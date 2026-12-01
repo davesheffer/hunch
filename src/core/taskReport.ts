@@ -123,7 +123,7 @@ export interface TaskReport {
   deliveries: TaskDelivery[];
   /** `supported_by` names a current, satisfied rule evaluation of the SAME record
    * revision; the attribution itself stays the agent's. */
-  claims: Array<ReportClaim & { at: string; attribution: "agent-reported"; supported_by: string | null }>;
+  claims: Array<ReportClaim & { at: string; attribution: "agent-reported" | "host-inferred"; supported_by: string | null }>;
   checks: Array<ReportCheck & { at: string; current: boolean }>;
   conformance: Array<ReportConformance & { event_id: string; at: string; current: boolean }>;
   saves: Array<ReportSave & { event_id: string; at: string; durability: "local" | "committed" | "pushed"; proofs: Array<ReportDurability & { at: string }> }>;
@@ -166,7 +166,11 @@ function taskDb<T>(root: string, run: (db: Database) => T, patient = false): T {
     );
     CREATE INDEX IF NOT EXISTS report_record_lookup ON report_record_links(kind, record_id, content_hash);
     CREATE TABLE IF NOT EXISTS report_history_progress (id INTEGER PRIMARY KEY CHECK(id = 1), through_rowid INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS report_task_aliases (alias_id TEXT PRIMARY KEY, task_id TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS report_task_aliases (alias_id TEXT PRIMARY KEY, task_id TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS report_consults (
+      task_id TEXT NOT NULL, record_id TEXT NOT NULL, after_rowid INTEGER NOT NULL, at TEXT NOT NULL, claim_event_id TEXT,
+      PRIMARY KEY (task_id, record_id, after_rowid)
+    );`);
     // Seed only when the row is missing: an unconditional INSERT made every pure
     // read take the writer lock. INSERT OR IGNORE still settles the race.
     if (!db.prepare("SELECT 1 FROM report_history_progress WHERE id = 1").get()) db.exec("INSERT OR IGNORE INTO report_history_progress VALUES (1, 0)");
@@ -252,7 +256,7 @@ export function readLessonHistory(root: string, reference: LessonReference, opti
       const rows = db.prepare(`SELECT e.rowid AS seq, e.event_id, e.kind, e.at, e.body, e.content_hash, t.body AS task
         FROM report_record_links l JOIN report_events e ON e.event_id = l.event_id
         JOIN report_tasks t ON t.task_id = e.task_id
-        WHERE t.scope IN (?, ?, ?) AND l.kind = ? AND l.record_id = ?
+        WHERE t.scope IN (?, ?, ?) AND l.kind = ? AND l.record_id = ? AND NOT (e.kind = 'delivery' AND COALESCE(json_extract(e.body, '$.target'), '') = '${PROMPT_DELIVERY_TARGET}')
           AND (? IS NULL OR l.content_hash = ?) AND e.rowid < ?
         ORDER BY e.rowid DESC LIMIT ?`).all(...scopePair(root), ref.kind, ref.record_id, ref.content_hash ?? null, ref.content_hash ?? null, before ?? Number.MAX_SAFE_INTEGER, limit + 1) as Array<{ seq: number; event_id: string; kind: string; at: string; body: string; content_hash: string; task: string }>;
       return { more, rows };
@@ -350,6 +354,13 @@ function pendingChecks(db: Database, taskId: string): number {
  * verification may still deliver a result. Returns the ids closed here so the
  * caller can persist their records. */
 export function settleSessionTasks(root: string, sessionKey: string, options: { keepId?: string | null; keepNewest?: boolean } = {}): string[] {
+  // Infer first, while those tasks are still open (a claim on a closed task reopens it).
+  const candidates = taskDb(root, db => {
+    const newest = options.keepNewest ? newestSessionTask(db, root, sessionKey)?.task_id : undefined;
+    return (db.prepare("SELECT task_id FROM report_tasks WHERE scope IN (?, ?, ?) AND json_extract(body, '$.session_key') = ? AND json_extract(body, '$.state') = 'open' ORDER BY rowid").all(...scopePair(root), sessionKey) as Array<{ task_id: string }>)
+      .map(r => r.task_id).filter(id => id !== options.keepId && id !== newest);
+  }, true);
+  for (const id of candidates) inferConsultedClaims(root, id);
   return taskDb(root, db => transaction(db, () => {
     const rows = db.prepare("SELECT body FROM report_tasks WHERE scope IN (?, ?, ?) AND json_extract(body, '$.session_key') = ? AND json_extract(body, '$.state') = 'open' ORDER BY rowid").all(...scopePair(root), sessionKey) as Array<{ body: string }>;
     const newest = options.keepNewest ? newestSessionTask(db, root, sessionKey)?.task_id : undefined;
@@ -383,15 +394,19 @@ export function episodeTasks(root: string, headId: string): ReportTask[] {
 }
 
 function appendEvent(root: string, taskId: string, kind: string, body: unknown, eventId?: string): string {
+  // Explicit CLI/agent operations; passive observers (delivery, save, refusal,
+  // conformance) keep the default so an observation never costs a delivery.
+  const patient = kind === "check-start" || kind === "check" || kind === "claim";
+  return taskDb(root, db => transaction(db, () => insertEvent(db, root, taskId, kind, body, eventId)), patient);
+}
+/** The body of appendEvent, runnable inside a caller's write transaction. */
+function insertEvent(db: Database, root: string, taskId: string, kind: string, body: unknown, eventId?: string): string {
   const encoded = JSON.stringify(body);
   if (Buffer.byteLength(encoded) > MAX_EVENT_BYTES) throw new Error("report event exceeds the bounded evidence limit");
   const id = eventId ?? `hev_${randomBytes(12).toString("hex")}`;
   if (!/^(hev|hocc)_[a-f0-9]{24}$/.test(id)) throw new Error("invalid report event identity");
   const contentHash = reportHash(body);
-  // Explicit CLI/agent operations; passive observers (delivery, save, refusal,
-  // conformance) keep the default so an observation never costs a delivery.
-  const patient = kind === "check-start" || kind === "check" || kind === "claim";
-  return taskDb(root, db => transaction(db, () => {
+  {
     const task = readTask(db, root, taskId);
     const prior = db.prepare("SELECT task_id, kind, content_hash FROM report_events WHERE event_id = ?").get(id) as { task_id: string; kind: string; content_hash: string } | undefined;
     if (prior) {
@@ -439,7 +454,7 @@ function appendEvent(root: string, taskId: string, kind: string, body: unknown, 
     const seq = Number(inserted.lastInsertRowid);
     db.prepare("UPDATE report_history_progress SET through_rowid = ? WHERE id = 1 AND through_rowid = ?").run(seq, seq - 1);
     return id;
-  }), patient);
+  }
 }
 
 /** The record revisions among `records` that this task has not received before.
@@ -447,12 +462,25 @@ function appendEvent(root: string, taskId: string, kind: string, body: unknown, 
  * in a task; repeats of the same revision stay silent (deduplicated per task and
  * revision, never per session or file). Read-only; never throws for callers
  * that must stay silent on failure — they catch. */
+/** Target of the deliveries recorded for the list a prompt printed (not file grounding). */
+export const PROMPT_DELIVERY_TARGET = "(prompt)";
+/** Action recorded by the host at close for a record the agent opened with hunch_why. */
+export const INFERRED_CONSULT_ACTION = "consulted (inferred at host close: hunch_why after delivery)";
+/** An inference by the host, never an application the agent reported. Decided by
+ * the attribution recorded by recordInferredConsultClaims, never by the action text. */
+export function isInferredConsultClaim(claim: { attribution: string }): boolean {
+  return claim.attribution === "host-inferred";
+}
+/** Deliveries that ground work (file/target deliveries); the prompt-list ones are not. */
+export function groundingDeliveries<T extends { target: string | null }>(deliveries: readonly T[]): T[] {
+  return deliveries.filter(d => d.target !== PROMPT_DELIVERY_TARGET);
+}
 export function unseenLessons(root: string, taskId: string, records: readonly ReportRecord[]): ReportRecord[] {
   if (!records.length) return [];
   return taskDb(root, db => {
     readTask(db, root, taskId);
     const seen = db.prepare(`SELECT 1 FROM report_record_links l JOIN report_events e ON e.event_id = l.event_id
-      WHERE e.task_id = ? AND e.kind = 'delivery' AND l.kind = ? AND l.record_id = ? AND l.content_hash = ? LIMIT 1`);
+      WHERE e.task_id = ? AND e.kind = 'delivery' AND COALESCE(json_extract(e.body, '$.target'), '') <> '${PROMPT_DELIVERY_TARGET}' AND l.kind = ? AND l.record_id = ? AND l.content_hash = ? LIMIT 1`);
     return records.filter(r => !seen.get(taskId, r.kind, r.record_id, r.content_hash));
   });
 }
@@ -476,6 +504,18 @@ export function recordReportClaim(root: string, taskId: string, claim: ReportCla
   const value = ReportClaimSchema.parse(claim);
   return appendEvent(root, taskId, "claim", value, `hev_${reportHash({ taskId, value }).slice(7, 31)}`);
 }
+/** Lenient input side for a claim: the agent names only record_id and action;
+ * occurrence_id and content_hash come from the LATEST delivery of that record in
+ * this task. The stored claim stays strict (recordReportClaim validates it). */
+export function resolveBareClaim(root: string, taskId: string, bare: { record_id: string; action: string }): ReportClaim {
+  const { record_id, action } = bare;
+  const deliveries = readTaskReport(root, taskId).deliveries;
+  for (let i = deliveries.length - 1; i >= 0; i--) {
+    const hit = deliveries[i]!.records.find(r => r.record_id === record_id);
+    if (hit) return ReportClaimSchema.parse({ occurrence_id: deliveries[i]!.occurrence_id, record_id, content_hash: hit.content_hash, action });
+  }
+  throw new Error(`claim record ${record_id} was not delivered in this task`);
+}
 /** Internal write-path observers; no MCP endpoint accepts fabricated saves or
  * publication claims. Retained observations never authorize memory mutations. */
 export function recordReportSave(root: string, taskId: string, save: ReportSave): string {
@@ -491,6 +531,67 @@ export function recordReportDurability(root: string, taskId: string, proof: Repo
  * assertion and does not establish that the host honored the response. */
 export function recordReportRefusal(root: string, taskId: string, refusal: ReportRefusal): string {
   return appendEvent(root, taskId, "refusal", ReportRefusalSchema.parse(refusal));
+}
+/** A hunch_why(record_id) the host observed for this task: an explicit open of a
+ * record, not proof it was applied. Idempotent per record. Internal observer. */
+export function recordReportConsult(root: string, taskId: string, recordId: string): void {
+  if (!/^(dec|con|bug|cmp|fnd)_[A-Za-z0-9_-]+$/.test(recordId) || recordId.length > 200) throw new Error("consult must name a record id");
+  // Kept out of report_events: builds that predate consults reject unknown event kinds.
+  // after_rowid orders the consult against deliveries (a delivery with a lower rowid preceded it).
+  taskDb(root, db => transaction(db, () => {
+    readTask(db, root, taskId);
+    const { seq } = db.prepare("SELECT COALESCE(MAX(rowid), 0) AS seq FROM report_events").get() as { seq: number };
+    db.prepare("INSERT OR IGNORE INTO report_consults (task_id, record_id, after_rowid, at, claim_event_id) VALUES (?, ?, ?, ?, NULL)").run(taskId, recordId, seq, new Date().toISOString());
+  }));
+}
+/** Record ids the agent opened with hunch_why during this task, oldest first. */
+export function readReportConsults(root: string, taskId: string): string[] {
+  return taskDb(root, db => (db.prepare("SELECT record_id FROM report_consults WHERE task_id = ? GROUP BY record_id ORDER BY MIN(rowid)").all(taskId) as Array<{ record_id: string }>).map(r => r.record_id), true);
+}
+/** The only writer of host-inferred claims: a consulted record gets a claim only when
+ * a delivery of it PRECEDED a consult of it in this task. Records in `skip` are left alone. */
+export function recordInferredConsultClaims(root: string, taskId: string, action: string, skip: ReadonlySet<string> = new Set()): string[] {
+  const plan = taskDb(root, db => {
+    readTask(db, root, taskId);
+    // The consult's own row (the latest per record) carries both the rowid watermark and its timestamp.
+    const consults = db.prepare("SELECT record_id, after_rowid AS after, at FROM report_consults WHERE task_id = ? AND claim_event_id IS NULL ORDER BY rowid").all(taskId) as Array<{ record_id: string; after: number; at: string }>;
+    const latest = new Map<string, { record_id: string; after: number; at: string }>();
+    for (const c of consults) { const cur = latest.get(c.record_id); if (!cur || c.after >= cur.after) latest.set(c.record_id, c); }
+    const deliveries = db.prepare("SELECT rowid AS seq, at, event_id, body FROM report_events WHERE task_id = ? AND kind = 'delivery' ORDER BY rowid").all(taskId) as Array<{ seq: number; at: string; event_id: string; body: string }>;
+    const out: ReportClaim[] = [];
+    for (const c of latest.values()) {
+      if (skip.has(c.record_id)) continue;
+      for (let i = deliveries.length - 1; i >= 0; i--) {
+        // Implicit rowids are reused after a forget/prune, so the watermark alone can
+        // admit a later delivery: it must also not be stamped after the consult.
+        if (deliveries[i]!.seq > c.after || deliveries[i]!.at > c.at) continue;
+        const hit = (JSON.parse(deliveries[i]!.body).records as ReportRecord[]).find(r => r.record_id === c.record_id);
+        if (hit) { out.push(ReportClaimSchema.parse({ occurrence_id: deliveries[i]!.event_id, record_id: c.record_id, content_hash: hit.content_hash, action })); break; }
+      }
+    }
+    return out;
+  }, true);
+  const done: string[] = [];
+  for (const claim of plan) {
+    // The salt keeps this id apart from any agent claim with identical fields.
+    // Insert and link in one patient write transaction: a failed link must not leave
+    // an orphan claim that reads as agent-reported.
+    taskDb(root, db => transaction(db, () => {
+      const id = insertEvent(db, root, taskId, "claim", claim, `hev_${reportHash({ taskId, claim, by: "host-consult" }).slice(7, 31)}`);
+      db.prepare("UPDATE report_consults SET claim_event_id = ? WHERE task_id = ? AND record_id = ?").run(id, taskId, claim.record_id);
+    }), true);
+    done.push(claim.record_id);
+  }
+  return done;
+}
+/** A task closes without the agent's report (host close, session settle, agent finish):
+ * a record delivered in it AND explicitly opened with hunch_why is credited as consulted
+ * (never "applied"), labelled as an inference. Best effort; records already claimed are
+ * skipped. Call while the task is still open: a claim on a closed task reopens it. */
+export function inferConsultedClaims(root: string, id: string): void {
+  try {
+    recordInferredConsultClaims(root, id, INFERRED_CONSULT_ACTION, new Set(readTaskReport(root, id).claims.map(c => c.record_id)));
+  } catch { /* inference is best effort */ }
 }
 /** Only the local rule runner calls this; no MCP endpoint accepts a submitted
  * outcome. The evaluated revision must be one this task actually received. */
@@ -560,7 +661,7 @@ export function finishReportTask(root: string, taskId: string, state: "completed
  * silent for it; the task row itself is retained so "never touched Hunch" is
  * still countable (hunch report / the VS Code view / task list). */
 export function isEmptyTaskReport(report: Pick<TaskReport, "deliveries" | "claims" | "checks" | "conformance" | "saves" | "refusals">): boolean {
-  return !report.deliveries.length && !report.claims.length && !report.checks.length && !report.conformance.length && !report.saves.length && !report.refusals.length;
+  return !report.deliveries.some(d => d.target !== PROMPT_DELIVERY_TARGET) && !report.claims.length && !report.checks.length && !report.conformance.length && !report.saves.length && !report.refusals.length;
 }
 
 export interface TaskSummary {
@@ -594,9 +695,9 @@ export function summarizeTaskReport(root: string, taskId: string, currentSnapsho
     const standing = new Map(report.conformance.map(r => [`${r.kind}:${r.record_id}:${r.content_hash}`, r]));
     return {
       task: report.task,
-      deliveries: report.deliveries.length,
-      lessons: new Set(report.deliveries.flatMap(d => d.records).map(r => `${r.kind}:${r.record_id}`)).size,
-      claims: report.claims.length,
+      deliveries: groundingDeliveries(report.deliveries).length,
+      lessons: new Set(groundingDeliveries(report.deliveries).flatMap(d => d.records).map(r => `${r.kind}:${r.record_id}`)).size,
+      claims: report.claims.filter(c => !isInferredConsultClaim(c)).length,
       saves: report.saves.length,
       refusals: report.refusals.length,
       check: last ? { label: last.label, state: last.cancelled ? "cancelled" : last.timed_out ? "timed out" : last.exit_code === 0 ? "passed" : "failed", current: last.current } : null,
@@ -659,14 +760,16 @@ export function taskReportStats(root: string, days = 7): TaskReportStats {
     const tasks = (db.prepare("SELECT body FROM report_tasks WHERE scope IN (?, ?, ?) AND json_extract(body, '$.started_at') >= ?").all(...scopePair(root), since) as Array<{ body: string }>)
       .map(r => TaskSchema.parse(JSON.parse(r.body)));
     if (!tasks.length) return empty;
-    const kinds = (taskId: string) => new Set((db.prepare("SELECT DISTINCT kind FROM report_events WHERE task_id = ?").all(taskId) as Array<{ kind: string }>).map(r => r.kind));
+    // Prompt-list deliveries are not evidence of grounding.
+    const kinds = (taskId: string) => new Set((db.prepare(`SELECT DISTINCT kind FROM report_events WHERE task_id = ? AND NOT (kind = 'delivery' AND COALESCE(json_extract(body, '$.target'), '') = '${PROMPT_DELIVERY_TARGET}')`).all(taskId) as Array<{ kind: string }>).map(r => r.kind));
+    const hasAgentClaim = (taskId: string) => db.prepare("SELECT 1 FROM report_events WHERE task_id = ? AND kind = 'claim' AND event_id NOT IN (SELECT claim_event_id FROM report_consults WHERE claim_event_id IS NOT NULL) LIMIT 1").get(taskId) !== undefined;
     const stats = { ...empty, tasks: tasks.length };
     for (const task of tasks) {
       const k = kinds(task.task_id);
       if (task.state === "completed") stats.completed++;
       if (k.has("delivery")) stats.with_delivery++;
       if (k.has("check") || k.has("check-start")) stats.with_check++;
-      if (k.has("claim")) stats.with_claim++;
+      if (k.has("claim") && hasAgentClaim(task.task_id)) stats.with_claim++;
       if (k.has("save")) stats.with_save++;
       if (k.has("refusal")) stats.with_refusal++;
       if (!k.size) stats.empty++;
@@ -684,7 +787,7 @@ export function reportActivity(root: string): string {
   try {
     return taskDb(root, db => {
       const row = db.prepare(`SELECT COUNT(*) AS total, SUM(CASE WHEN json_extract(body, '$.state') = 'completed' THEN 1 ELSE 0 END) AS completed FROM report_tasks WHERE scope IN (?, ?, ?)`).get(...scopePair(root)) as { total: number; completed: number | null };
-      const { deliveries } = db.prepare("SELECT COUNT(*) AS deliveries FROM report_events WHERE kind = 'delivery' AND task_id IN (SELECT task_id FROM report_tasks WHERE scope IN (?, ?, ?))").get(...scopePair(root)) as { deliveries: number };
+      const { deliveries } = db.prepare(`SELECT COUNT(*) AS deliveries FROM report_events WHERE kind = 'delivery' AND COALESCE(json_extract(body, '$.target'), '') <> '${PROMPT_DELIVERY_TARGET}' AND task_id IN (SELECT task_id FROM report_tasks WHERE scope IN (?, ?, ?))`).get(...scopePair(root)) as { deliveries: number };
       return `Task reporting: ${row.total} observed task(s), ${row.completed ?? 0} completed report(s), ${deliveries} linked context delivery(s). Activity alone does not prove contribution; inspect with \`hunch report\`.`;
     });
   } catch { return "Task reporting: observation ledger unavailable; activity and contribution are unverified."; }
@@ -699,6 +802,7 @@ export function forgetReportTask(root: string, taskId: string): void {
     rmSync(assertReportPath(root, ".hunch-cache", "reports", `${task.task_id}.public.html`), { force: true });
     db.prepare("DELETE FROM report_record_links WHERE event_id IN (SELECT event_id FROM report_events WHERE task_id = ?)").run(taskId);
     db.prepare("DELETE FROM report_events WHERE task_id = ?").run(taskId);
+    db.prepare("DELETE FROM report_consults WHERE task_id = ?").run(taskId);
     db.prepare("DELETE FROM report_tasks WHERE task_id = ?").run(taskId);
     db.exec("UPDATE report_history_progress SET through_rowid = 0 WHERE id = 1");
   }));
@@ -719,6 +823,7 @@ export function pruneReportHistory(root: string, olderThanDays = 90): number {
       rmSync(assertReportPath(root, ".hunch-cache", "reports", `${task.task_id}.public.html`), { force: true });
       db.prepare("DELETE FROM report_record_links WHERE event_id IN (SELECT event_id FROM report_events WHERE task_id = ?)").run(task.task_id);
       db.prepare("DELETE FROM report_events WHERE task_id = ?").run(task.task_id);
+      db.prepare("DELETE FROM report_consults WHERE task_id = ?").run(task.task_id);
       db.prepare("DELETE FROM report_tasks WHERE task_id = ?").run(task.task_id);
     }
     if (expired.length) db.exec("UPDATE report_history_progress SET through_rowid = 0 WHERE id = 1");
@@ -736,14 +841,15 @@ export type CurrentSnapshot = string | null | ((dir?: string) => string | null);
 
 export function readTaskReport(root: string, taskId: string, currentSnapshot: CurrentSnapshot = null): TaskReport {
   const snapshotAt = (dir?: string): string | null => typeof currentSnapshot === "function" ? currentSnapshot(dir) : dir === undefined ? currentSnapshot : null;
-  const { task, events } = taskDb(root, db => transaction(db, () => {
+  const { task, events, hostClaims } = taskDb(root, db => transaction(db, () => {
     const task = readTask(db, root, taskId);
     const { bytes } = db.prepare("SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) AS bytes FROM report_events WHERE task_id = ?").get(taskId) as { bytes: number };
     if (bytes > MAX_TASK_BYTES) throw new Error("report exceeds the bounded evidence byte limit");
     const events = db.prepare("SELECT event_id, kind, at, body, content_hash FROM report_events WHERE task_id = ? ORDER BY rowid LIMIT ?").all(taskId, MAX_EVENTS + 1) as Array<{ event_id: string; kind: string; at: string; body: string; content_hash: string }>;
     if (events.length > MAX_EVENTS) throw new Error("report exceeds the bounded observation limit");
     if (events.reduce((sum, event) => sum + Buffer.byteLength(event.body), 0) > MAX_TASK_BYTES) throw new Error("report exceeds the bounded evidence byte limit");
-    return { task, events };
+    const hostClaims = new Set((db.prepare("SELECT c.claim_event_id AS id FROM report_consults c JOIN report_events e ON e.event_id = c.claim_event_id WHERE e.task_id = ?").all(taskId) as Array<{ id: string }>).map(r => r.id));
+    return { task, events, hostClaims };
   }, true));
     // Parse and derive outside the transaction: rendering must not hold a write lock.
     const deliveries: TaskDelivery[] = [], claims: TaskReport["claims"] = [], checks: TaskReport["checks"] = [], refusals: TaskReport["refusals"] = [], saves: TaskReport["saves"] = [], conformance: TaskReport["conformance"] = [];
@@ -753,7 +859,7 @@ export function readTaskReport(root: string, taskId: string, currentSnapshot: Cu
       if (event.kind === "delivery") {
         assertDeliveryEnvelope(value.envelope);
         deliveries.push({ occurrence_id: event.event_id, at: event.at, receipt_id: value.envelope.receipt_id, envelope_hash: reportHash(value.envelope), envelope: value.envelope, records: z.array(ReportRecordSchema).parse(value.records), target: typeof value.target === "string" ? value.target : null });
-      } else if (event.kind === "claim") claims.push({ ...ReportClaimSchema.parse(value), at: event.at, attribution: "agent-reported", supported_by: null });
+      } else if (event.kind === "claim") claims.push({ ...ReportClaimSchema.parse(value), at: event.at, attribution: hostClaims.has(event.event_id) ? "host-inferred" : "agent-reported", supported_by: null });
       else if (event.kind === "conformance") {
         const rule = ReportConformanceSchema.parse(value);
         conformance.push({ ...rule, event_id: event.event_id, at: event.at, current: snapshotAt() !== null && rule.snapshot === snapshotAt() });
@@ -771,7 +877,8 @@ export function readTaskReport(root: string, taskId: string, currentSnapshot: Cu
         const check = ReportCheckSchema.parse(value);
         const now = snapshotAt(check.work_root);
         checks.push({ ...check, at: event.at, current: now !== null && check.before_snapshot === now && check.after_snapshot === now });
-      } else if (event.kind !== "check-start") throw new Error("unsupported report event kind; update Hunch before reading this report");
+      }
+      // check-start and any kind a newer build wrote: not part of this report's derivation.
     }
     // The LAST evaluation of a record revision is its standing; a satisfied rule
     // supports a claim only while the evaluated source is still the current source.
@@ -782,13 +889,16 @@ export function readTaskReport(root: string, taskId: string, currentSnapshot: Cu
       const rule = supported.find(r => r.record_id === claim.record_id && r.content_hash === claim.content_hash);
       claim.supported_by = rule?.event_id ?? null;
     }
-    const delivered = deliveries.reduce((n, d) => n + d.envelope.delivered.length, 0);
+    // Prompt-list deliveries are not grounding: coverage is from file/target deliveries only.
+    const grounding = deliveries.filter(d => d.target !== PROMPT_DELIVERY_TARGET);
+    const delivered = grounding.reduce((n, d) => n + d.envelope.delivered.length, 0);
+    const agentClaims = claims.filter(c => c.attribution === "agent-reported");
     const unknowns: string[] = [];
-    if (!deliveries.length) unknowns.push("No task-linked context delivery was observed. This does not establish that the agent did not use Hunch.");
-    if (deliveries.some(d => d.records.length !== d.envelope.delivered.length)) unknowns.push("Some delivered records lack an exact retained snapshot.");
-    if (deliveries.some(d => d.envelope.abstention.active)) unknowns.push("Some memory was withheld because relevance or confidence was insufficient.");
-    if (!claims.length && delivered && !supported.length) unknowns.push("Memory was delivered; its contribution to the result is unverified.");
-    if (claims.some(c => !c.supported_by)) unknowns.push("An agent-reported application has no current, satisfied rule evaluation supporting it.");
+    if (!grounding.length) unknowns.push("No task-linked context delivery was observed. This does not establish that the agent did not use Hunch.");
+    if (grounding.some(d => d.records.length !== d.envelope.delivered.length)) unknowns.push("Some delivered records lack an exact retained snapshot.");
+    if (grounding.some(d => d.envelope.abstention.active)) unknowns.push("Some memory was withheld because relevance or confidence was insufficient.");
+    if (!agentClaims.length && delivered && !supported.length) unknowns.push("Memory was delivered; its contribution to the result is unverified.");
+    if (agentClaims.some(c => !c.supported_by)) unknowns.push("An agent-reported application has no current, satisfied rule evaluation supporting it.");
     if ([...standing.values()].some(r => r.outcome === "violated")) unknowns.push("The changed files violate a delivered lesson's declared rule.");
     if ([...standing.values()].some(r => r.outcome === "satisfied" && !r.current)) unknowns.push("A delivered rule was satisfied when evaluated, but source has changed since; re-run the evaluation.");
     if ([...standing.values()].some(r => r.outcome === "not-exercised")) unknowns.push("Some delivered rules were not exercised: no changed file falls in their scope.");
@@ -799,6 +909,6 @@ export function readTaskReport(root: string, taskId: string, currentSnapshot: Cu
     if (events.filter(e => e.kind === "check-start").length > checks.filter(c => c.check_id).length) unknowns.push("A verification command is still running or its result was not retained.");
     if (task.state === "open") unknowns.push("Task is still open; completion has not been observed.");
     if (task.state === "interrupted") unknowns.push("Task was interrupted; no successful completion is implied.");
-    const unsigned = { schema: TASK_REPORT_SCHEMA, task, deliveries, claims, checks, conformance, refusals, saves, coverage: !deliveries.length ? "no-delivery-observed" as const : !delivered ? "no-relevant-memory" as const : "delivered" as const, unknowns };
+    const unsigned = { schema: TASK_REPORT_SCHEMA, task, deliveries, claims, checks, conformance, refusals, saves, coverage: !grounding.length ? "no-delivery-observed" as const : !delivered ? "no-relevant-memory" as const : "delivered" as const, unknowns };
     return { ...unsigned, content_hash: reportHash(unsigned) };
 }

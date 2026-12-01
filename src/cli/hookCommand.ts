@@ -23,7 +23,8 @@ import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, injectionMode, loadTaskSelection, resetSessionInjections, saveTaskSelection, taskSelectionEnabled } from "../core/hookcache.js";
 import { isBareFollowUp, isFilterableSelectionId, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
-import { readTaskReport, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons } from "../core/taskReport.js";
+import { WHY_RECORD_ID } from "../core/whyRecord.js";
+import { readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
 import { snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
 import { renderRecalledLine } from "../core/taskReportRender.js";
 import { closeHookTask, hookReportTaskId, isNotificationPrompt, nativeHookCwd, settleHookSession, startHookReport, stopHookReport, observeHookDenial } from "../core/taskReportHook.js";
@@ -93,6 +94,15 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       let lockBlock: string | null = null;
       let recall: FailureRecall = { text: "", bugs: [] };
       const recallScope = `${evt.agent_id ?? "main"}:`;
+      if (postTool === "PostToolUse" && evt.tool_name?.endsWith("hunch_why")) {
+        // An explicit hunch_why(record_id) joins the prompt's task, so a host-closed
+        // task can credit the consult. Best effort; never breaks the hook.
+        try {
+          const target = evt.tool_input?.target;
+          const taskId = typeof target === "string" && WHY_RECORD_ID.test(target) ? hookReportTaskId(root, provider, evt) : null;
+          if (taskId) recordReportConsult(root, taskId, target as string);
+        } catch { /* observation only */ }
+      }
       if (postTool) {
         const shell = evt.tool_name === "Bash" || evt.tool_name === "PowerShell";
         let stale = false;
@@ -142,7 +152,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             // Any other tool (and a first observation) re-reads the tree.
             const edited = EDIT_TOOLS.has(evt.tool_name ?? "") || evt.tool_input?.patch_files?.length ? editTargets(root, evt.tool_input).map((t) => t.target) : [];
             if (edited.length) noteEditedFiles(root, evt.session_id, evt.agent_id, edited, evt.tool_outcome?.status !== "failure");
-            else refreshShellBaseline(root, evt.session_id, evt.agent_id);
+            else if (!evt.tool_name?.startsWith("mcp__hunch__")) refreshShellBaseline(root, evt.session_id, evt.agent_id);
           }
         } catch { shellGround = ""; }
         // Locked design files: a shell command is the one route the pre-edit deny can't see.
@@ -346,7 +356,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const report = startHookReport(root, provider, evt, quiet ? { minimal: true } : undefined);
           if (report) {
             parts.push(report);
-            const selected = promptTaskSelection(root, provider, evt, scoreOnce());
+            const selected = promptTaskSelection(root, provider, evt, scoreOnce(), store ?? undefined);
             if (selected) parts.push(selected);
           }
         } catch { /* passive reporting remains fail-open */ }
@@ -860,7 +870,7 @@ function scorePromptSelection(root: string, store: HunchStore, provider: HookPro
   }), stripHostBlocks(evt.prompt ?? ""), { root, pathExists: (p) => existsSync(join(root, p)) });
 }
 
-function promptTaskSelection(root: string, provider: HookProvider, evt: HunchHookInput, selection: TaskSelection | null): string {
+export function promptTaskSelection(root: string, provider: HookProvider, evt: HunchHookInput, selection: TaskSelection | null, openStore?: HunchStore): string {
   if (!selection) return "";
   const taskId = hookReportTaskId(root, provider, evt);
   if (!taskId) return "";
@@ -897,7 +907,61 @@ function promptTaskSelection(root: string, provider: HookProvider, evt: HunchHoo
     const flat = text.replace(/\s+/g, " ").trim();
     return flat.length > TASK_SELECTION_TITLE_CHARS ? `${flat.slice(0, TASK_SELECTION_TITLE_CHARS - 1).trimEnd()}…` : flat;
   };
-  return `Hunch memory for this task: ${selection.top.map((item) => `${item.id} — ${clip(item.title)}`).join(" · ")} (hunch_why(id) for detail)`;
+  // The prompt omits records the delivery envelope abstains from (a low-confidence
+  // non-human decision); everything else prints. Receipts (hunch-private #72) let usage
+  // metrics see it as served. If the envelope cannot be built the list still
+  // prints in full, without receipts.
+  let top = selection.top;
+  try {
+    const ids = new Set(selection.top.map((item) => item.id));
+    const store = openStore ?? new HunchStore(hunchPaths(root));
+    const ctx = {
+      target: PROMPT_DELIVERY_TARGET,
+      constraints: store.recs("constraints").filter((r) => ids.has(r.id)),
+      decisions: store.recs("decisions").filter((r) => ids.has(r.id)),
+      bugs: store.recs("bugs").filter((r) => ids.has(r.id)),
+      blast_radius: [],
+      components: [],
+      findings: store.recs("findings").filter((r) => ids.has(r.id)),
+      budget_tokens: 1500,
+    };
+    const envelope = buildDeliveryEnvelope(ctx, {
+      profile: "builder",
+      root,
+      symbols: store.recs("symbols"),
+      components: store.recs("components"),
+      decisionCorpus: store.recs("decisions"),
+      supplements: [],
+      taskSelected: ids,
+      // A prompt receipt must not spawn git (hook-budget): reachability is checked at edit-time grounding.
+      commitReachability: () => "unknown" as const,
+    });
+    // Drop only what the confidence gate abstained from. Stale provenance (a glob
+    // scope checked against "(prompt)", a moved file) and budget cuts still print,
+    // as before receipts existed.
+    const abstained = new Set(envelope.omitted
+      .filter((o) => o.reason === "low-confidence" || o.reason === "insufficient-context" || o.reason === "low-relevance")
+      .map((o) => o.record_id));
+    top = selection.top.filter((item) => !abstained.has(item.id));
+    try {
+      recordTaskDelivery(root, taskId, envelope, snapshotDeliveredRecords(store, envelope), undefined, PROMPT_DELIVERY_TARGET);
+    } catch { /* the list still prints */ }
+    try {
+      const kinds = { decision: "decisions", bug: "bugs", constraint: "constraints", finding: "findings" } as const;
+      recordServed(root, top.map((item, index) => ({
+        event: "served" as const,
+        kind: kinds[item.kind],
+        record_id: item.id,
+        target: PROMPT_DELIVERY_TARGET,
+        session_id: evt.session_id,
+        rank: index + 1,
+        delivery_reason: "task-selection",
+        delivery_profile: "prompt",
+      })));
+    } catch { /* receipt only */ }
+  } catch { top = selection.top; }
+  if (!top.length) return "";
+  return `Hunch memory for this task: ${top.map((item) => `${item.id} — ${clip(item.title)}`).join(" · ")} (hunch_why(id) for detail)`;
 }
 
 type FileGrounding = { mode: "delta"; text: string } | { mode: "full"; text: string; recalled: string | null };
@@ -926,9 +990,16 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   // at warning, not relevance guesses. No selection (a host without a prompt
   // hook, a legacy session, a prompt that selected nothing) keeps the unfiltered
   // grounding.
+  // A selection that covers NONE of this file's decisions, bugs or findings is
+  // about other files (hunch-private #70): filtering by it would hide everything
+  // Hunch knows about the file. Like a constraint-only selection, it counts as no
+  // selection here. One that covers some of them still filters the rest (hub noise).
   const selection = loadTaskSelection(hookReportTaskId(ledgerRoot, provider, evt));
   const assembled = store.assembleContext(target);
-  const selected = selection ? new Set(selection.qualifying) : null;
+  const qualifying = selection ? new Set(selection.qualifying) : null;
+  const coversFile = qualifying !== null
+    && [...assembled.decisions, ...assembled.bugs, ...assembled.findings].some((r) => qualifying.has(r.id));
+  const selected = coversFile ? qualifying : null;
   const ctx = selected ? {
     ...assembled,
     decisions: assembled.decisions.filter((d) => selected.has(d.id)),
