@@ -10,6 +10,19 @@
 #
 # pull_request_target runs this workflow from main with a write token. That is
 # safe only because no step checks out or runs the PR's code; keep it that way.
+#
+# Trust decision (security review, 2026-12-01): ACCEPTED with the invariants
+# below. The contributor-assistant action is monolithic — one step comments,
+# commits signatures, locks, and re-runs checks — so the three write
+# permissions cannot be split across jobs without losing those features;
+# they are therefore granted to the single job below, and nowhere else.
+# Invariants that keep this safe, all of which must survive any edit:
+#   1. No step checks out, downloads, or executes PR code (no actions/checkout,
+#      no run: steps, no PR-head refs) — the only action is the SHA-pinned
+#      contributor-assistant below, fed only event metadata and its inputs.
+#   2. Signatures are committed only to the cla-signatures branch, never main.
+#   3. Any change to this file that adds a checkout/run step or a new action
+#      is a security change and needs a fresh review of this decision.
 name: CLA
 
 on:
@@ -25,14 +38,18 @@ concurrency:
   group: cla-${{ github.event.pull_request.number || github.event.issue.number }}
   cancel-in-progress: false
 
+# Default for any future job in this file: read-only. The write permissions
+# live on the single cla job below, per the trust decision above.
 permissions:
-  actions: write # re-runs the check after a signing comment
-  contents: write # commits signatures to the cla-signatures branch
-  pull-requests: write
+  contents: read
 
 jobs:
   cla:
     runs-on: ubuntu-latest
+    permissions:
+      actions: write # re-runs the check after a signing comment
+      contents: write # commits signatures to the cla-signatures branch only
+      pull-requests: write # comments, labels, and locking merged PRs
     timeout-minutes: 5
     # The action locks a PR on every close; skip closes that were not merges so
     # a closed-then-reopened PR can still be signed.
