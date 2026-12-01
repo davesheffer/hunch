@@ -358,10 +358,16 @@ function npmExecutable(): string {
 // through cmd.exe as ONE trusted line — every argv here is a fixed flag or a
 // lockfile-validated package name, so nothing can be shell-interpreted. POSIX
 // keeps shell:false with argv as-is.
+let npmShellNoticeShown = false;
+
 function spawnNpm(
   args: string[],
   opts: { cwd?: string; env: NodeJS.ProcessEnv; timeout: number; maxBuffer?: number; stdio: ("ignore" | "pipe")[] },
 ): SpawnSyncReturns<string> {
+  if (process.platform === "win32" && !npmShellNoticeShown) {
+    npmShellNoticeShown = true;
+    process.stderr.write("[hunch] g2: running npm through a cmd.exe shell line (Windows .cmd shim); argv is fixed flags or lockfile-validated package names only\n");
+  }
   return process.platform === "win32"
     ? spawnSync([npmExecutable(), ...args].join(" "), { ...opts, encoding: "utf8", shell: true, windowsHide: true })
     : spawnSync(npmExecutable(), args, { ...opts, encoding: "utf8", shell: false });

@@ -6709,15 +6709,16 @@ program
   .command("mcp")
   .description("Start the MCP server over stdio (Claude Code connects here).")
   .option("--root <dir>", "serve exactly this store or served partition and ignore the client's workspace roots and cwd hints")
-  .action(async (opts: { root?: string }) => {
+  .option("--read-only", "register only read tools; write tools (record/capture) are not exposed to the client")
+  .action(async (opts: { root?: string; readOnly?: boolean }) => {
     const { startServer } = await import("../mcp/server.js");
     if (opts.root) {
       const pinned = resolve(opts.root);
       if (!isDir(join(pinned, ".hunch"))) throw new Error(`--root ${pinned} has no .hunch/ store`);
-      await startServer(pinned, { pinned: true });
+      await startServer(pinned, { pinned: true, readOnly: opts.readOnly === true });
       return;
     }
-    await startServer(process.cwd());
+    await startServer(process.cwd(), { readOnly: opts.readOnly === true });
   });
 
 // ---- migrate (schema versioning) ------------------------------------------

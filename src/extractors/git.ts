@@ -2096,7 +2096,7 @@ function runObservedPush(args: string[], env: NodeJS.ProcessEnv, timeoutMs: numb
     directory = mkdtempSync(join(tmpdir(), "hunch-push-observation-"));
     descriptor = openSync(join(directory, "stdout"), "wx+", 0o600);
   } catch {
-    if (directory) { try { rmSync(directory, { recursive: true, force: true }); } catch {} }
+    if (directory) { try { rmSync(directory, { recursive: true, force: true }); } catch { /* best-effort temp-dir cleanup; a leftover dir is harmless */ } }
     boundedExecFileSync("git", args, { stdout: "ignore", env, timeout: timeoutMs });
     return null;
   }
@@ -2108,7 +2108,7 @@ function runObservedPush(args: string[], env: NodeJS.ProcessEnv, timeoutMs: numb
       return bytes <= 1_000_000 ? buffer.subarray(0, bytes).toString("utf8") : null;
     } catch { return null; }
   } finally {
-    if (descriptor !== undefined) { try { closeSync(descriptor); } catch {} }
+    if (descriptor !== undefined) { try { closeSync(descriptor); } catch { /* descriptor may already be closed; nothing to recover */ } }
     try { rmSync(directory, { recursive: true, force: true }); } catch { /* no effect on the Git outcome */ }
   }
 }

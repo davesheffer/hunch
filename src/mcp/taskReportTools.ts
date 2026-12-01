@@ -141,7 +141,7 @@ Claims    not recorded (not delivered in this task): ${skippedClaims.join(", ")}
       // Some hosts show structuredContent instead of text blocks. Return exact
       // recovery references there as well; never ask an agent to invent a hash.
       let references: ReturnType<typeof applicationReferences> = [];
-      if (task_id) { try { references = applicationReferences(readTaskReport(getRoot(), task_id)); } catch {} }
+      if (task_id) { try { references = applicationReferences(readTaskReport(getRoot(), task_id)); } catch { /* report unreadable: references stay empty, the tool result still stands */ } }
       return { isError: true, content: [{ type: "text" as const, text: message }], structuredContent: { error: message, application_references: references, recovery: "For a real application, copy an exact reference and add the action you took. Do not replace receipt prefixes or substitute a scope hash. For full evidence call hunch_report with the exact task ID." } };
     }
   });
