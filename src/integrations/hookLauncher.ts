@@ -71,7 +71,10 @@ export function ownsLauncherText(text: string): boolean {
 
 const npxSpec = (version: string) => `hunch-exact@npm:${HUNCH_PACKAGE_NAME}@${version}`;
 
-/** The pinned-npx fallback, shared by the bootstrap and the launcher. Expects
+/** The pinned-npx fallback, shared by the bootstrap and the launcher. This is a
+ *  FROZEN shape (matched verbatim by installed bootstraps), so the shell-path
+ *  stderr notice added for the V3 fallback must not be back-ported here.
+ *  Expects
  *  `e` (process.env), `P` (path), `F` (fs) and `a` (the hook args) in scope.
  *  HUNCH_HOOK_NPX_CLI names an npx-cli.js to use instead of npm's own. */
 function npxFallbackJs(version: string): string {
@@ -89,7 +92,7 @@ function npxFallbackJs(version: string): string {
 function npxFallbackJsV3(version: string): string {
   return "var N=P.dirname(process.execPath),c=e.HUNCH_HOOK_NPX_CLI||[P.join(N,'node_modules','npm','bin','npx-cli.js'),P.join(N,'..','lib','node_modules','npm','bin','npx-cli.js')].filter(F.existsSync)[0],"
     + `A=['-y','--package=${npxSpec(version)}','hunch'].concat(a),C=require('child_process'),U=Number(e.HUNCH_HOOK_NPX_TIMEOUT_MS),U=U>0&&U<2147483648?Math.floor(U):0,`
-    + "r=c?C.spawnSync(process.execPath,[c].concat(A),{stdio:'inherit',windowsHide:true,timeout:U||undefined}):C.spawnSync('npx '+A.join(' '),{stdio:'inherit',shell:true,windowsHide:true,timeout:U||undefined,env:Object.assign({},e,{NoDefaultCurrentDirectoryInExePath:'1'})});"
+    + "r=c?C.spawnSync(process.execPath,[c].concat(A),{stdio:'inherit',windowsHide:true,timeout:U||undefined}):(process.stderr.write('hunch hook: npx-cli.js not found; running the pinned npx package through the shell'+String.fromCharCode(10)),C.spawnSync('npx '+A.join(' '),{stdio:'inherit',shell:true,windowsHide:true,timeout:U||undefined,env:Object.assign({},e,{NoDefaultCurrentDirectoryInExePath:'1'})}));"
     + "if(r.error||r.signal||(r.status==0||r.status==2)==false){var W=r.error?(r.error.code=='ETIMEDOUT'?'timed out':r.error.message):r.signal?'timed out or killed by '+r.signal:'exit '+r.status,M='hunch hook: could not run Hunch through npx ('+W+'); this call ran without Hunch checks. Run npx @davesheffer/hunch@"
     + `${version} init in the repo (writes .claude/hunch-hook-launch.cjs) or install @davesheffer/hunch@${version} to warm the cache.`
     + "';process.stderr.write(M+String.fromCharCode(10));process.stdout.write(JSON.stringify({systemMessage:M})+String.fromCharCode(10));process.exitCode=0}else process.exitCode=r.status;";
