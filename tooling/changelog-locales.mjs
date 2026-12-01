@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "זיכרון שנספר, וכללים לקובץ המדויק קודם",
       "מחזור חיים לכללים עם שער אדם",
       "הוקים שקטים יותר ואישורי ADR שעמידים לסופי שורות",
       "פרומפטים רזים יותר, בדיקת אילוצים לרשימת נתיבים, ושיוך כתיבות shell לפי סשן",
@@ -117,6 +118,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "Память, которая учитывается, и правила для точного файла в первую очередь",
       "Жизненный цикл правил с проверкой человека",
       "Более тихие хуки и одобрения ADR, не зависящие от концов строк",
       "Более короткие промпты, проверка ограничений по списку путей и привязка записей через shell к сессии",
@@ -226,6 +228,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "ذاكرة تُحتسب، وقواعد الملف المحدد أولًا",
       "دورة حياة للقواعد مع بوابة الشخص",
       "خطافات أهدأ وموافقات ADR لا تتأثر بنهايات الأسطر",
       "مطالبات أخف، وفحص القيود لقائمة مسارات، ونسب كتابات الـ shell إلى كل جلسة",
@@ -335,6 +338,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "Memoria que cuenta y reglas del archivo exacto primero",
       "Ciclo de vida de las reglas con una puerta de persona",
       "Hooks más silenciosos y aprobaciones de ADR inmunes a los finales de línea",
       "Prompts más ligeros, comprobación de restricciones por lista de rutas y escrituras por shell atribuidas por sesión",
