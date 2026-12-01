@@ -458,6 +458,23 @@ function emptyAbstention(): DeliveryAbstention {
   };
 }
 
+/** A constraint whose scope names the exact target file is more specific than one matching it
+ *  through a broad glob or directory, so it ranks first within its severity: the bonus exceeds
+ *  the whole 0..1 confidence range but stays below the 10-point severity step, so it never lifts
+ *  a record across severities. Broad scopes get no penalty. Only an exact, normalized literal
+ *  counts (no wildcard, no trailing slash, no suffix match): a scope "README.md" must not boost
+ *  "docs/README.md" (the same-basename leak why() guards against). The assembled target is
+ *  already repo-relative. */
+const DIRECT_HIT_BONUS = 5;
+function namesTargetDirectly(scope: readonly string[], target: string): boolean {
+  const normalizedTarget = toPosixTarget(target.trim());
+  if (!normalizedTarget || /[*?\s]/.test(normalizedTarget) || normalizedTarget.endsWith("/")) return false;
+  return scope.some((entry) => {
+    const normalized = toPosixTarget(entry.trim());
+    return !/[*?]/.test(normalized) && !normalized.endsWith("/") && normalized === normalizedTarget;
+  });
+}
+
 function isSafeDeliveryAnchor(value: string): boolean {
   const path = toPosixTarget(value);
   const segments = path.split("/");
@@ -823,7 +840,8 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     candidates.push({
       ref: { kind: "constraints", record_id: constraint.id },
       mandatory: !retired && constraint.status !== "draft" && constraint.severity === "blocking",
-      score: PROFILE_BASE_SCORE[profile].constraints + SEVERITY[constraint.severity] * 10 + (constraint.provenance.confidence ?? 0),
+      score: PROFILE_BASE_SCORE[profile].constraints + SEVERITY[constraint.severity] * 10 + (constraint.provenance.confidence ?? 0)
+        + (namesTargetDirectly(constraint.scope, ctx.target) ? DIRECT_HIT_BONUS : 0),
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? "constraint is retired at HEAD" : undefined,

@@ -441,3 +441,83 @@ test("delivery profiles expose an honest eight-headline non-blocking cap", () =>
   assert.equal(envelope.omitted.filter((item) => item.reason === "profile-cap").length, 2);
   assert.match(envelope.text, /2 non-blocking record\(s\) withheld by the reviewer profile cap/);
 });
+
+function scopedConstraint(id: string, scope: string[]) {
+  return {
+    id,
+    type: "architecture",
+    statement: `Constraint ${id} applies here.`,
+    scope,
+    severity: "warning",
+    enforcement: "advisory_v1",
+    match: null,
+    forbids: null,
+    rationale: "",
+    source_decision: null,
+    violations: [],
+    status: "active",
+    valid_to: null,
+    provenance,
+  } as const;
+}
+
+function deliveredOrder(target: string, scopes: Record<string, string[]>): string[] {
+  const constraints = Object.entries(scopes).map(([id, scope]) => scopedConstraint(id, scope));
+  const envelope = buildDeliveryEnvelope(context({ target, constraints: constraints as never, budget_tokens: 10_000 }), {
+    symbols: [{ id: "sym_b", name: "b", file: "src/a/b.ts" }],
+  });
+  return envelope.delivered.map((item) => item.record_id);
+}
+
+test("delivery ranks a constraint naming the target file above broad-glob constraints", () => {
+  // Broad listed first so insertion order cannot explain the result.
+  assert.deepEqual(
+    deliveredOrder("src/a/b.ts", { con_broad: ["src/**"], con_direct: ["src/a/b.ts"] }).slice(0, 2),
+    ["con_direct", "con_broad"],
+  );
+});
+
+test("delivery gives no direct-hit bonus to a same-basename scope naming a different file", () => {
+  // Ties break by id, so con_z could only lead con_a by earning the bonus.
+  assert.deepEqual(
+    deliveredOrder("src/x/README.md", { con_z: ["README.md", "src/**"], con_a: ["src/**"] }).slice(0, 2),
+    ["con_a", "con_z"],
+    "root README.md scope must not boost src/x/README.md",
+  );
+  assert.deepEqual(
+    deliveredOrder("src/x/index.ts", { con_z_true: ["src/x/index.ts", "src/**"], con_a_collide: ["index.ts", "src/**"] }).slice(0, 2),
+    ["con_z_true", "con_a_collide"],
+    "the exact file scope outranks a basename collision",
+  );
+  assert.deepEqual(
+    deliveredOrder("src/a/b.ts", { con_z: ["a/b.ts", "src/**"], con_a: ["src/**"] }).slice(0, 2),
+    ["con_a", "con_z"],
+    "a suffix of the target path is not an exact hit",
+  );
+});
+
+test("delivery gives no direct-hit bonus to wildcard, directory, or phrase targets", () => {
+  for (const target of ["src/a/*.ts", "src/a/"]) {
+    assert.deepEqual(
+      deliveredOrder(target, { con_z: [target, "src/**"], con_a: ["src/**"] }).slice(0, 2),
+      ["con_a", "con_z"],
+      `target ${target} must not earn the bonus`,
+    );
+  }
+  assert.deepEqual(
+    deliveredOrder("fix the crash in src/a/b.ts", { con_z: ["b.ts", "src/**"], con_a: ["src/**"] }).slice(0, 2),
+    ["con_a", "con_z"],
+    "a task phrase is not a path",
+  );
+});
+
+test("delivery orders blocking constraints by direct hit before id", () => {
+  const constraints = [
+    { ...scopedConstraint("con_a_block_broad", ["src/**"]), severity: "blocking" },
+    { ...scopedConstraint("con_z_block_direct", ["src/a/b.ts"]), severity: "blocking" },
+  ];
+  const envelope = buildDeliveryEnvelope(context({ target: "src/a/b.ts", constraints: constraints as never, budget_tokens: 10_000 }), {
+    symbols: [{ id: "sym_b", name: "b", file: "src/a/b.ts" }],
+  });
+  assert.deepEqual(envelope.delivered.map((item) => item.record_id).slice(0, 2), ["con_z_block_direct", "con_a_block_broad"]);
+});
