@@ -16,7 +16,7 @@ import { flushCapture } from "../integrations/sync.js";
 import type { FlushGitFacts } from "../extractors/git.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { hunchPaths } from "./paths.js";
-import { episodeTasks, isEmptyTaskReport, readTaskReport, reportHash, sessionsOverlap, type TaskReport, type TaskSummary } from "./taskReport.js";
+import { episodeTasks, groundingDeliveries, isEmptyTaskReport, isInferredConsultClaim, readTaskReport, reportHash, sessionsOverlap, type TaskReport, type TaskSummary } from "./taskReport.js";
 import { currentSource } from "./taskReportEvidence.js";
 import { ENTITY_KINDS, TaskRecordSchema, type EntityKind, type TaskRecord } from "./types.js";
 import { refreshRankEval } from "./taskRankingMode.js";
@@ -76,10 +76,10 @@ export function taskRecordFromReports(reports: readonly TaskReport[], touched: r
   const lessons = new Map<string, TaskRecord["lessons"][number]>();
   const files = new Set<string>();
   const latestRule = new Map<string, TaskRecord["conformance"][number]>();
-  const applied: TaskRecord["applied"] = [], saved: TaskRecord["saved"] = [], checks: TaskRecord["checks"] = [];
+  const applied: TaskRecord["applied"] = [], consulted: TaskRecord["consulted"] = [], saved: TaskRecord["saved"] = [], checks: TaskRecord["checks"] = [];
   let refusals = 0, coverage: TaskRecord["coverage"] = "no-delivery-observed", sourceSnapshot: string | null = null;
   for (const report of closed) {
-    for (const delivery of report.deliveries) {
+    for (const delivery of groundingDeliveries(report.deliveries)) {
       if (delivery.target && targetLooksLikePath(delivery.target)) files.add(delivery.target.trim().replace(/\\/g, "/"));
       for (const r of delivery.records) lessons.set(`${r.kind}:${r.record_id}:${r.content_hash}`, { kind: r.kind, record_id: r.record_id, content_hash: r.content_hash, title: r.title.slice(0, 200) });
     }
@@ -88,7 +88,8 @@ export function taskRecordFromReports(reports: readonly TaskReport[], touched: r
       latestRule.set(`${c.kind}:${c.record_id}:${c.content_hash}`, { kind: c.kind, record_id: c.record_id, content_hash: c.content_hash, outcome: c.outcome });
     }
     for (const r of report.refusals) files.add(r.target);
-    applied.push(...report.claims.map((c) => ({ record_id: c.record_id, content_hash: c.content_hash, action: c.action.slice(0, 300), supported_by: c.supported_by })));
+    consulted.push(...report.claims.filter(isInferredConsultClaim).map((c) => ({ record_id: c.record_id, content_hash: c.content_hash, action: c.action.slice(0, 300) })));
+    applied.push(...report.claims.filter((c) => !isInferredConsultClaim(c)).map((c) => ({ record_id: c.record_id, content_hash: c.content_hash, action: c.action.slice(0, 300), supported_by: c.supported_by })));
     saved.push(...report.saves.map((s) => ({ kind: s.record.kind, record_id: s.record.record_id, content_hash: s.record.content_hash, home: s.home, operation: s.operation, durability: s.durability })));
     checks.push(...report.checks.map((c) => ({ label: c.label, state: (c.cancelled ? "cancelled" : c.timed_out ? "timed out" : c.exit_code === 0 ? "passed" : "failed") as TaskRecord["checks"][number]["state"], exit_code: c.exit_code })));
     refusals += report.refusals.length;
@@ -107,6 +108,7 @@ export function taskRecordFromReports(reports: readonly TaskReport[], touched: r
     coverage,
     lessons: [...lessons.values()],
     applied,
+    consulted,
     saved,
     checks: checks.slice(-64),
     conformance: [...latestRule.values()],
@@ -143,13 +145,13 @@ export function computeSupersedes(record: TaskRecord, others: readonly TaskRecor
   if (!last || last.state !== "passed") return [];
   if (record.conformance.some((c) => c.outcome === "violated")) return [];
   const files = new Set(record.files.map((f) => f.replace(/\\/g, "/")));
-  const ids = new Set([...record.lessons.map((l) => l.record_id), ...record.applied.map((a) => a.record_id), ...record.saved.map((s) => s.record_id)]);
+  const ids = new Set([...record.lessons.map((l) => l.record_id), ...record.applied.map((a) => a.record_id), ...record.consulted.map((a) => a.record_id), ...record.saved.map((s) => s.record_id)]);
   if (!files.size || !ids.size) return [];
   const out: string[] = [];
   for (const o of others) {
     if (o.id === record.id || o.finished_at >= record.finished_at) continue;
     if (!o.files.some((f) => files.has(f.replace(/\\/g, "/")))) continue;
-    const oids = [...o.lessons.map((l) => l.record_id), ...o.applied.map((a) => a.record_id), ...o.saved.map((s) => s.record_id)];
+    const oids = [...o.lessons.map((l) => l.record_id), ...o.applied.map((a) => a.record_id), ...o.consulted.map((a) => a.record_id), ...o.saved.map((s) => s.record_id)];
     if (!oids.some((id) => ids.has(id))) continue;
     out.push(o.id);
   }

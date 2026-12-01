@@ -551,6 +551,9 @@ export const TaskRecordSchema = z.object({
     record_id: z.string(), content_hash: z.string(), action: z.string(),
     supported_by: z.string().nullable().default(null),
   })).default([]).describe("agent-reported applications; supported_by names Hunch's own rule evaluation when one held"),
+  consulted: z.array(z.object({
+    record_id: z.string(), content_hash: z.string(), action: z.string(),
+  })).default([]).describe("records the host inferred the agent opened with hunch_why; never an application"),
   saved: z.array(z.object({
     kind: z.string(), record_id: z.string(), content_hash: z.string(),
     home: z.enum(["public", "private"]), operation: z.enum(["created", "updated"]),

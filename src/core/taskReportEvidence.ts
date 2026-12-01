@@ -11,7 +11,7 @@ import { assertCompleteRepoScan, scanRepo } from "../extractors/indexer.js";
 import { checkConformance, type ConformanceGraph } from "./conformance.js";
 import { effectiveForbids, matchForbids } from "./constraintmatch.js";
 import type { DeliveryEnvelope } from "./delivery.js";
-import { ReportCheckSchema, ReportRecordSchema, beginReportCheck, readTaskReport, recordReportCheck, recordReportConformance, reportHash, type ReportCheck, type ReportConformance, type ReportRecord } from "./taskReport.js";
+import { ReportCheckSchema, groundingDeliveries, ReportRecordSchema, beginReportCheck, readTaskReport, recordReportCheck, recordReportConformance, reportHash, type ReportCheck, type ReportConformance, type ReportRecord } from "./taskReport.js";
 
 export function snapshotDeliveredRecords(store: HunchStore, envelope: DeliveryEnvelope): ReportRecord[] {
   const records: ReportRecord[] = [];
@@ -168,7 +168,7 @@ export function trackedSource(root: string): TrackedSource {
 export function runReportConformance(root: string, store: HunchStore, taskId: string): ReportConformance[] {
   const report = readTaskReport(root, taskId);
   if (report.task.state !== "open" && report.task.closed_by !== "host") throw new Error("cannot evaluate rules for a closed task");
-  const delivered = [...new Map(report.deliveries.flatMap(d => d.records).filter(r => r.kind === "constraints" || r.kind === "decisions").map(r => [`${r.kind}:${r.record_id}:${r.content_hash}`, r])).values()];
+  const delivered = [...new Map(groundingDeliveries(report.deliveries).flatMap(d => d.records).filter(r => r.kind === "constraints" || r.kind === "decisions").map(r => [`${r.kind}:${r.record_id}:${r.content_hash}`, r])).values()];
   if (!delivered.length) return [];
   const before = reportSourceSnapshot(root).hash;
   const files = workingFiles(root);

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
 import type { AssembledContext } from "../src/store/hunchStore.js";
-import { beginReportCheck, CHECK_RESULT_GRACE_MS, finishReportTask, listReportTasks, pruneReportHistory, readLessonHistory, readTaskReport, recordReportCheck, recordReportClaim, recordTaskDelivery, reportHash, settleSessionTasks, startReportTask } from "../src/core/taskReport.js";
+import { beginReportCheck, CHECK_RESULT_GRACE_MS, finishReportTask, listReportTasks, pruneReportHistory, readLessonHistory, readTaskReport, recordReportCheck, recordReportClaim, recordTaskDelivery, resolveBareClaim, reportHash, settleSessionTasks, startReportTask } from "../src/core/taskReport.js";
 import { reportSourceSnapshot, runReportCheck, snapshotDeliveredRecords } from "../src/core/taskReportEvidence.js";
 import { CARD_RECALLED_LIMIT, renderRecalledLine, renderTaskReport, renderTaskReportHtml, writeTaskReportHtml } from "../src/core/taskReportRender.js";
 import { recordServed, servedSummary, withServedDatabase } from "../src/core/served.js";
@@ -589,4 +589,22 @@ test("the contribution card names every delivered lesson whole: no mid-word elli
   for (const lesson of many.slice(0, CARD_RECALLED_LIMIT)) assert.ok(crowdedCard.includes(lesson.title));
   assert.doesNotMatch(crowdedCard, new RegExp(many[CARD_RECALLED_LIMIT]!.title));
   assert.match(crowdedCard, /^          3 more lesson\(s\) in the evidence view$/m, "an overflow is counted, never silently cut");
+});
+
+test("a bare record_id + action claim resolves to the latest delivery of that record in the task", t => {
+  const root = fixture(t);
+  const a = startReportTask(root, "Bare claim");
+  recordTaskDelivery(root, a.task_id, envelope(), [record]);
+  const latest = recordTaskDelivery(root, a.task_id, envelope(), [record]);
+  const claim = resolveBareClaim(root, a.task_id, { record_id: record.record_id, action: "applied" });
+  assert.equal(claim.occurrence_id, latest);
+  assert.equal(claim.content_hash, record.content_hash);
+  recordReportClaim(root, a.task_id, claim);
+  const stored = readTaskReport(root, a.task_id).claims[0]!;
+  assert.equal(stored.occurrence_id, latest);
+  assert.equal(stored.content_hash, record.content_hash);
+  assert.equal(stored.action, "applied");
+  const b = startReportTask(root, "Never delivered");
+  assert.throws(() => resolveBareClaim(root, b.task_id, { record_id: record.record_id, action: "applied" }), /not delivered in this task/);
+  assert.throws(() => resolveBareClaim(root, a.task_id, { record_id: "con_unknown", action: "applied" }), /not delivered in this task/);
 });

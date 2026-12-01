@@ -64,7 +64,8 @@ test("scaffoldProviders writes MCP config + grounding for every assistant", () =
     const codexHooks = JSON.parse(readFileSync(join(root, ".codex/hooks.json"), "utf8"));
     assert.match(codexHooks.hooks.PreToolUse[0].hooks[0].command, /hook.*--provider.*codex/);
     assert.equal(codexHooks.hooks.PreToolUse[0].matcher, "apply_patch|Bash|PowerShell|shell|local_shell", "Codex edits through apply_patch; its shell tools take the shell-write baseline");
-    assert.equal(codexHooks.hooks.PostToolUse[0].matcher, "apply_patch|Bash|PowerShell|shell|local_shell", "Codex captures native command tools");
+    assert.equal(codexHooks.hooks.PostToolUse[0].matcher, "apply_patch|Bash|PowerShell|shell|local_shell|mcp__hunch__hunch_why", "Codex captures native command tools");
+    assert.match(codexHooks.hooks.PostToolUse[0].matcher, /mcp__hunch__hunch_why/);
     for (const event of ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "PreCompact", "SubagentStart"]) assert.ok(codexHooks.hooks[event]?.length, event);
 
     const antigravity = JSON.parse(readFileSync(join(root, ".agents/mcp_config.json"), "utf8"));

@@ -63,6 +63,8 @@ export interface HunchToolInput {
   edits?: Array<{ new_string?: string }>;
   command?: string;
   skill?: string;
+  /** hunch_why target: the record id or path an MCP consult named. */
+  target?: string;
   /** Codex `apply_patch` only: every file the patch touches. `file_path` is the
    * first entry's path and `content` the raw patch, for single-file consumers. */
   patch_files?: HunchPatchFile[];
@@ -208,6 +210,7 @@ function normalizeToolInput(value: unknown, allowPatch = false): HunchToolInput 
     command: stringAt(raw, "command", "commandLine", "CommandLine", "cmd")
       ?? (Array.isArray(raw.command) && raw.command.every(p => typeof p === "string") ? (raw.command as string[]).join(" ") : undefined),
     skill: stringAt(raw, "skill", "skillName", "name"),
+    ...(typeof raw.target === "string" ? { target: raw.target } : {}),
   };
   return Object.values(out).some((v) => v !== undefined) ? out : undefined;
 }
