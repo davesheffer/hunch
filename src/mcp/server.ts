@@ -1235,6 +1235,9 @@ export type RootControlledServer = {
 export interface RootControlOptions {
   /** Serve exactly `initialRoot`; never re-home to client roots or `cwd` hints. */
   pinned?: boolean;
+  /** Register only read tools: every tool in MCP_WRITE_TOOLS stays unregistered,
+   *  exactly as if its group were hidden. Also enabled by HUNCH_MCP_READ_ONLY=1. */
+  readOnly?: boolean;
   /** Validate the root now but pull and reindex after construction: on the first tool
    *  call or `runStartupSync`, whichever comes first. */
   deferStartupSync?: boolean;
@@ -1261,6 +1264,41 @@ export const MCP_INSTRUCTIONS_LEAN = [
 
 export function mcpInstructions(root?: string): string {
   return leanGroundingEnabled(root) ? MCP_INSTRUCTIONS_LEAN : MCP_INSTRUCTIONS;
+}
+
+/** Tools that create or mutate records. Everything else the server registers
+ *  is a read. Used for MCP tool annotations (so clients can gate calls) and
+ *  for read-only mode (HUNCH_MCP_READ_ONLY=1 / RootControlOptions.readOnly),
+ *  where these tools are never registered. Keep this list complete: a write
+ *  tool missing here would be advertised as read-only. */
+export const MCP_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  "hunch_capture_decision",
+  "hunch_record_decision",
+  "hunch_record_correction",
+  "hunch_record_finding",
+  "hunch_review_imported_adr",
+  "hunch_policy_upgrade_correction",
+  "hunch_challenge",
+  "nuryel_write",
+  "nuryel_capture",
+  "nuryel_capture_batch",
+  "nuryel_subscribe",
+]);
+
+/** MCP annotations for a tool, by name. Writes are record appends/reviews —
+ *  consequential but not destructive (nothing is deleted), hence
+ *  destructiveHint stays false; reads are idempotent and closed-world. */
+export function mcpToolAnnotations(name: string): { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean } {
+  const write = MCP_WRITE_TOOLS.has(name);
+  return { readOnlyHint: !write, destructiveHint: false, idempotentHint: !write, openWorldHint: false };
+}
+
+/** Merge mcpToolAnnotations into a registration config that lacks them. */
+export function withToolAnnotations(name: string, config: unknown): unknown {
+  if (config && typeof config === "object" && !("annotations" in config)) {
+    return { ...(config as Record<string, unknown>), annotations: mcpToolAnnotations(name) };
+  }
+  return config;
 }
 
 export function buildServerWithRootControl(initialRoot: string, options: RootControlOptions = {}): RootControlledServer {
@@ -1404,6 +1442,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   try { hasPolicies = new PolicyRepository(root, store).listPolicies().length > 0; } catch { /* unreadable policies: keep the group hidden */ }
   const toolset = resolveMcpToolset(root, { configSpec: readConfig(hunchPaths(root)).mcp_tools ?? null, pinned, hasPolicies });
   const hiddenTools = new Set(toolset.hidden);
+  const readOnlyMode = options.readOnly === true || process.env.HUNCH_MCP_READ_ONLY === "1";
+  if (readOnlyMode) {
+    for (const name of MCP_WRITE_TOOLS) hiddenTools.add(name);
+    process.stderr.write(`[hunch-mcp] read-only mode: ${MCP_WRITE_TOOLS.size} write tool(s) not registered\n`);
+  }
   if (toolset.hidden.length) process.stderr.write(`[hunch-mcp] tool groups: ${toolset.groups.length ? toolset.groups.join(", ") : "core only"} (${toolset.source}); ${toolset.hidden.length} specialist tool(s) hidden — HUNCH_MCP_TOOLS=all or .hunch/config.json mcp_tools to expose\n`);
   const server = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: mcpInstructions(root) });
   installLeanToolList(server);
@@ -1518,7 +1561,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     callback: UntypedToolHandler,
   ) => unknown;
   server.registerTool = ((name: string, config: unknown, callback: UntypedToolHandler) =>
-    hiddenTools.has(name) ? undefined : registerTool(name, config, async (...args: unknown[]) => {
+    hiddenTools.has(name) ? undefined : registerTool(name, withToolAnnotations(name, config), async (...args: unknown[]) => {
       // The Claude Code CLI never advertises roots/list_changed for an agent `cd` or worktree
       // entry, so the cached root never moves and writes land where the process was spawned.
       // Write tools therefore accept an optional `cwd` (see cwdHintField) as a client-agnostic
