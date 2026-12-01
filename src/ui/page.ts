@@ -270,8 +270,8 @@ export const uiJs = String.raw`
   const KEY = 'hunch-ui-key';
   let key = '';
   const fragment = /^#t=([A-Za-z0-9_-]+)$/.exec(location.hash);
-  if (fragment) { key = fragment[1]; try { sessionStorage.setItem(KEY, key); } catch {} history.replaceState(null, '', location.pathname + '#/brain'); }
-  else { try { key = sessionStorage.getItem(KEY) || ''; } catch {} }
+  if (fragment) { key = fragment[1]; try { sessionStorage.setItem(KEY, key); } catch { /* storage unavailable (privacy mode): key simply will not persist */ } history.replaceState(null, '', location.pathname + '#/brain'); }
+  else { try { key = sessionStorage.getItem(KEY) || ''; } catch { /* storage unavailable: fall back to no key */ } }
 
   // A history entry's headline: the verb a hunch move commits with when it names one, else the
   // shape of the change in git.
@@ -449,7 +449,7 @@ export const uiJs = String.raw`
     if (state.page === 'deliberate') loadReview(true);
     if (B.map) loadBrain(true);
   }
-  async function refreshAttentionCount() { try { setCount((await api('/api/pulse?since=' + P.seq)).attention); } catch {} }
+  async function refreshAttentionCount() { try { setCount((await api('/api/pulse?since=' + P.seq)).attention); } catch { /* pulse poll failed: keep the last count, next poll retries */ } }
   // ---- changes: every one is a CLI move on the server; the page only collects what changed.
   // done: the line to show instead of DONE, for an Undo (which offers no Undo of its own).
   async function change(id, action, body, done) {
