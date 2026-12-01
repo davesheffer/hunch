@@ -6,7 +6,7 @@ import type { HookProvider, HunchHookInput } from "./agenthook.js";
 import { findRoot } from "./paths.js";
 import { canonicalReportRoot } from "./taskReportPaths.js";
 import { isCredentialFreeText } from "./types.js";
-import { aliasReportTask, continuationLinks, finishReportTask, isEmptyTaskReport, latestSessionTask, readTaskReport, recordReportRefusal, reportHash, reportPresentationEnabled, reportTaskExists, resolveReportTask, settleSessionTasks, startReportTask, type TaskLinks } from "./taskReport.js";
+import { INFERRED_CONSULT_ACTION, aliasReportTask, inferConsultedClaims, continuationLinks, finishReportTask, isEmptyTaskReport, latestSessionTask, readTaskReport, recordReportRefusal, reportHash, reportPresentationEnabled, reportTaskExists, resolveReportTask, settleSessionTasks, startReportTask, type TaskLinks } from "./taskReport.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, currentSource } from "./taskReportEvidence.js";
 import { renderTaskReport } from "./taskReportRender.js";
 import { verificationLauncher } from "./verifyLauncher.js";
@@ -235,7 +235,11 @@ export function closeHookTask(root: string, provider: HookProvider, event: Hunch
   const closed: string[] = [];
   try {
     const task = readTaskReport(root, id).task;
-    if (task.state === "open") finishReportTask(root, id, "completed", { by: "host" });
+    if (task.state === "open") {
+      // Infer while the task is still open: a claim on a closed task reopens it.
+      inferConsultedClaims(root, id);
+      finishReportTask(root, id, "completed", { by: "host" });
+    }
     if (task.state !== "interrupted") closed.push(id);
   } catch {
     // No task for this prompt (a notification turn), or verification still running: leave it as it is.
@@ -243,6 +247,8 @@ export function closeHookTask(root: string, provider: HookProvider, event: Hunch
   for (const other of settleHookSession(root, provider, event, { keepId: id })) if (!closed.includes(other)) closed.push(other);
   return closed;
 }
+
+export { INFERRED_CONSULT_ACTION };
 
 /** A presentation notice never denies Stop or injects another model turn.
  * A prompt with no observation at all prints nothing: the empty task row stays

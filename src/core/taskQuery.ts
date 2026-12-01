@@ -5,7 +5,7 @@
  * applied or saved, and its title when the repository opted into prompt
  * titles. All of it is already in the local ledger; nothing new is stored and
  * no prompt text is read. Without a task id the query is the target alone. */
-import { readTaskReport } from "./taskReport.js";
+import { groundingDeliveries, readTaskReport } from "./taskReport.js";
 import { targetLooksLikePath } from "./taskRecord.js";
 import { normalizePath, type RankingQuery } from "./taskRanking.js";
 
@@ -29,7 +29,7 @@ export function buildTaskRankingQuery(root: string, taskId: string | null | unde
   if (taskId) {
     try {
       const report = readTaskReport(root, taskId);
-      for (const d of report.deliveries) {
+      for (const d of groundingDeliveries(report.deliveries)) {
         if (options.excludeTargetDeliveries && d.target && normalizePath(d.target) === normalizePath(target)) continue;
         if (d.target && targetLooksLikePath(d.target)) files.add(normalizePath(d.target));
         for (const r of d.records) recordIds.add(r.record_id);

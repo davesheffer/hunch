@@ -399,7 +399,7 @@ export function writeCodexHooks(root: string, inv: Invocation): string {
     PreToolUse: [entry("apply_patch|Bash|PowerShell|shell|local_shell")],
     // Codex's native command tool arrives as `Bash` (or `PowerShell` on
     // Windows), while older hosts may expose shell/local_shell names.
-    PostToolUse: [entry("apply_patch|Bash|PowerShell|shell|local_shell")],
+    PostToolUse: [entry("apply_patch|Bash|PowerShell|shell|local_shell|mcp__hunch__hunch_why")],
     Stop: [entry()],
     PreCompact: [entry()],
     SubagentStart: [entry()],

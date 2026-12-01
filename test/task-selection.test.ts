@@ -9,7 +9,8 @@ import { BugSchema, DecisionSchema, FindingSchema, type Decision } from "../src/
 import { identifierTokens, isBareFollowUp, selectForTask, liveSelectionRecords, promptPaths, type TaskSelectionRecords } from "../src/core/taskSelection.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
-import { listReportTasks } from "../src/core/taskReport.js";
+import { listReportTasks, readTaskReport, recordReportClaim, resolveBareClaim } from "../src/core/taskReport.js";
+import { servedSummary } from "../src/core/served.js";
 import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 
 const provenance = { source: "human_confirmed", confidence: 0.9, evidence: [] };
@@ -528,4 +529,118 @@ test("e2e: a prompt naming a bracketed route path selects the decision anchored 
   const text = hook(root, "PreToolUse", { tool_name: "Edit", tool_input: { file_path: join(root, ...route.split("/")), new_string: "x" } }).hookSpecificOutput.additionalContext as string;
   assert.match(text, /dec_route_terms/);
   assert.match(text, /dec_route_path/, "the path the prompt names qualifies its decision");
+});
+
+// hunch-private #69: Hunch's own vocabulary names the tool, not the task. A prompt
+// ABOUT Hunch ("is hunch helping") must not select a record that merely mentions it.
+test("#69: Hunch's own vocabulary (hunch, decision, constraint, finding) never counts as a task term", () => {
+  const filler = Array.from({ length: 100 }, (_, i) => dec(`dec_fill_${i}`, "Unrelated filler note"));
+  const visitor = dec("dec_visitor", "Add separate visitor interface builder", { context: "Recorded in hunch; help page links the builder." });
+  const counts = dec("dec_counts", "Refresh Hunch decision and open-finding counts in agent instruction file");
+  const recs = records({ decisions: [visitor, counts, ...filler] });
+  assert.deepEqual(selectForTask(recs, "is hunch helping in the decision making?").qualifying, []);
+  assert.deepEqual(selectForTask(recs, "every finding and constraint decision in hunch-private").qualifying, []);
+  // Real task words still select.
+  assert.deepEqual(selectForTask(recs, "rework the visitor interface builder").qualifying, ["dec_visitor"]);
+});
+
+test("#69: the verb \"find\" stays a task term although \"finding\" is Hunch vocabulary", () => {
+  const filler = Array.from({ length: 12 }, (_, i) => dec(`dec_fill_${i}`, "Unrelated filler note"));
+  const join = dec("dec_hash_join", "Find duplicates through a hash join");
+  const nightly = dec("dec_nightly", "Finding duplicates in exports is done nightly");
+  const recs = records({ decisions: [join, nightly, ...filler] });
+  assert.deepEqual([...selectForTask(recs, "find duplicates").qualifying].sort(), ["dec_hash_join", "dec_nightly"]);
+});
+
+test("#69: decision, constraint and invariant stay task words in a prompt that does not name Hunch", () => {
+  const filler = Array.from({ length: 4 }, (_, i) => dec(`dec_fill_${i}`, "Unrelated filler note"));
+  const fk = dec("dec_fk", "Constraint naming uses FK prefix for foreign references");
+  const price = dec("dec_price", "Pricing decision log lives in docs");
+  const inv = dec("dec_inv", "Ledger invariant asserted nightly");
+  const recs = records({ decisions: [fk, price, inv, ...filler] });
+  assert.deepEqual(selectForTask(recs, "drop the foreign key constraint on orders").qualifying, ["dec_fk"]);
+  assert.deepEqual(selectForTask(recs, "update the pricing decision screen").qualifying, ["dec_price"]);
+  assert.deepEqual(selectForTask(recs, "the ledger invariant broke").qualifying, ["dec_inv"]);
+});
+
+/** hubFixture plus dec_far, anchored only to src/other.ts. */
+function farFixture(t: { after: (f: () => void) => void }) {
+  const root = hubFixture(t);
+  const store = new HunchStore(hunchPaths(root));
+  store.json.put("decisions", dec("dec_far", "Invoice rounding uses banker rounding", { related_files: ["src/other.ts"], decision: "Round half to even." }));
+  store.reindex(); store.close();
+  return root;
+}
+
+// hunch-private #70: a selection about other files must not hide the edited file's memory.
+test("#70: a selection covering none of the edited file's records leaves that file's grounding unfiltered", t => {
+  const root = farFixture(t);
+  hook(root, "UserPromptSubmit", { prompt: "fix the invoice banker rounding" });
+  const [file] = [...selectionFiles(root).values()];
+  assert.ok(file && JSON.parse(file).qualifying.includes("dec_far"), "the fixture must select dec_far only");
+  assert.ok(!JSON.parse(file).qualifying.includes("dec_hub_a"));
+  const text = editHub(root);
+  assert.match(text, /dec_hub_a/, "an off-file selection hid the edited file's decision");
+  assert.match(text, /dec_hub_b/);
+});
+
+test("#70: a selection that covers one of the file's records still filters the rest (hub-noise design kept)", t => {
+  const root = farFixture(t);
+  hook(root, "UserPromptSubmit", { prompt: "make the webhook retry backoff exponential and fix the invoice banker rounding" });
+  const text = editHub(root);
+  assert.match(text, /dec_hub_a/);
+  assert.doesNotMatch(text, /dec_hub_b/);
+});
+
+// hunch-private #72: the prompt-time memory list must reach the served log.
+test("#72: the prompt's Hunch memory list is recorded in the served log", t => {
+  const root = farFixture(t);
+  const out = hook(root, "UserPromptSubmit", { prompt: "fix the invoice banker rounding" });
+  assert.match(JSON.stringify(out), /Hunch memory for this task: .*dec_far/);
+  const row = servedSummary(root).recent.find((r) => r.record_id === "dec_far");
+  assert.ok(row, "the listed record must have a served receipt");
+  assert.equal(row.kind, "decisions");
+  assert.equal(row.event, "served");
+  assert.equal(row.delivery_reason, "task-selection");
+  assert.equal(row.session_id, "session-sel");
+  assert.equal(row.rank, 1);
+  assert.equal(row.delivery_profile, "prompt");
+});
+
+test("#72: the prompt's Hunch memory list is a task delivery a claim can resolve", t => {
+  const root = farFixture(t);
+  hook(root, "UserPromptSubmit", { prompt: "fix the invoice banker rounding" });
+  const [task] = listReportTasks(root);
+  const report = readTaskReport(root, task!.task_id);
+  assert.ok(JSON.stringify(report.deliveries).includes("dec_far"), "dec_far must be a delivery of the task");
+  const claim = resolveBareClaim(root, task!.task_id, { record_id: "dec_far", action: "applied" });
+  assert.ok(recordReportClaim(root, task!.task_id, claim));
+});
+
+test("#72: every record the prompt prints is bare-claimable; a low-confidence non-human decision the envelope drops is not printed", t => {
+  const root = farFixture(t);
+  const store = new HunchStore(hunchPaths(root));
+  try {
+    store.json.put("decisions", dec("dec_lowconf", "Invoice rounding audit trail", { related_files: ["src/other.ts"], decision: "Round half to even and audit.", provenance: { source: "model", confidence: 0.3, evidence: [] } }));
+    store.reindex();
+  } finally { store.close(); }
+  const out = hook(root, "UserPromptSubmit", { prompt: "fix the invoice banker rounding audit" });
+  const text = JSON.stringify(out);
+  const [task] = listReportTasks(root);
+  const printed = [...new Set(text.match(/\b(?:dec|con|bug|fnd)_[a-z0-9_]+/g) ?? [])].filter(id => id === "dec_far" || id === "dec_lowconf");
+  assert.ok(printed.includes("dec_far"), "the fixture must print dec_far");
+  for (const id of printed) assert.ok(resolveBareClaim(root, task!.task_id, { record_id: id, action: "applied" }), `${id} was printed but is not claimable`);
+  assert.equal(printed.includes("dec_lowconf"), false, "low-confidence decision must not be printed");
+});
+
+test("#69: in a product repo whose records are about findings, \"findings\" stays a task term", () => {
+  const filler = Array.from({ length: 40 }, (_, i) => dec(`dec_fill_${i}`, "Unrelated filler note"));
+  const domain = [
+    dec("dec_audit_a", "Audit findings export uses CSV", { decision: "Export audit findings as CSV." }),
+    dec("dec_audit_b", "Audit findings severity scale", { decision: "Findings carry a severity." }),
+    dec("dec_audit_c", "Audit findings sign-off flow", { decision: "A manager signs off findings." }),
+  ];
+  const recs = records({ decisions: [...domain, ...filler] });
+  const out = selectForTask(recs, "audit findings");
+  assert.ok(out.qualifying.includes("dec_audit_b"), "findings is a domain word here, not Hunch's vocabulary");
 });

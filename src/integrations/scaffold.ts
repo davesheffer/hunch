@@ -246,7 +246,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   // product edits at firm/strict firmness. Delivery is enforced, not hoped for.
   json.hooks.PostToolUse = [
     ...keep(json.hooks.PostToolUse),
-    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Skill", hooks: [{ type: "command", command: hookCmd }] },
+    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Skill|mcp__hunch__hunch_why", hooks: [{ type: "command", command: hookCmd }] },
   ];
   // Modern Claude Code separates failed tools from PostToolUse. Observe that
   // event too so a failed test cannot be mistaken for a completed proof.

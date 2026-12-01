@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { verificationLauncherFor } from "../core/verifyLauncher.js";
-import { TaskIdSchema, ReportClaimSchema, LessonReferenceSchema, finishReportTask, listReportTasks, readTaskReport, readLessonHistory, recordReportClaim, reportPresentationEnabled, startReportTask } from "../core/taskReport.js";
+import { TaskIdSchema, ReportClaimSchema, LessonReferenceSchema, finishReportTask, inferConsultedClaims, listReportTasks, readTaskReport, readLessonHistory, recordReportClaim, resolveBareClaim, reportPresentationEnabled, startReportTask } from "../core/taskReport.js";
 import { persistTaskRecord } from "../core/taskRecord.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, currentSource, runReportConformance } from "../core/taskReportEvidence.js";
 import { renderTaskReport, writeTaskReportHtml } from "../core/taskReportRender.js";
@@ -63,15 +63,17 @@ function verificationLauncher(): { argv: string[]; shell: string; note: string }
  * must not pull in the MCP SDK. */
 export { verificationLauncherFor };
 
+const BareClaimSchema = z.object({ record_id: ReportClaimSchema.shape.record_id, action: ReportClaimSchema.shape.action }).strict();
+
 export function registerTaskReportTools(server: McpServer, getRoot: () => string, getStore: () => HunchStore): void {
   server.registerTool("hunch_task", {
     title: "Start or finish a task's contribution report",
-    description: "Start once per user task, unless the host's prompt hook already opened one — then reuse its task_id. Pass task_id to hunch_context. Finish before your final response and show the returned contribution card without asking; skip finish only when the hook said the host closes the task and the task used no Hunch (no hunch_* call, verified check, or hook context you acted on). A task you started must always be finished. Applications must name an exact delivered occurrence and record hash. Finishing never implies verification. Not for storing decisions or claiming tests passed; use the CLI task verify wrapper for command results.",
+    description: "Start once per user task, unless the host's prompt hook already opened one — then reuse its task_id. Pass task_id to hunch_context. Finish before your final response and show the returned contribution card without asking; skip finish only when the hook said the host closes the task and the task used no Hunch (no hunch_* call, verified check, or hook context you acted on). A task you started must always be finished. Finishing never implies verification. Not for storing decisions or claiming tests passed; use the CLI task verify wrapper for command results.",
     inputSchema: {
       action: z.enum(["start", "finish"]), task_id: TaskIdSchema.optional(),
       title: z.string().min(1).max(200).optional(),
       outcome: z.enum(["completed", "interrupted"]).optional().describe("\"interrupted\" when cut short."),
-      applications: z.array(ReportClaimSchema).max(20).optional().describe("Only lessons actually applied. Copy occurrence_id, record_id, content_hash exactly from hunch_report(task_id) application_references; never derive an ID from a receipt or use a scope hash."),
+      applications: z.array(z.union([ReportClaimSchema, BareClaimSchema])).max(20).optional().describe("Only lessons actually applied: {record_id, action}, or occurrence_id, record_id, content_hash copied exactly from hunch_report(task_id) application_references."),
       cwd: z.string().optional().describe("Actual repository/worktree directory for this task."),
     },
   }, async ({ action, task_id, title, outcome, applications }) => {
@@ -94,10 +96,23 @@ export function registerTaskReportTools(server: McpServer, getRoot: () => string
         return { content: [{ type: "text" as const, text: `Task ${task.task_id} · ${task.state}. Pass task_id to hunch_context and every decision/correction/finding capture (a capture is not proof of a commit or push). To claim an application, copy occurrence_id, record_id and content_hash exactly from hunch_report(task_id) application_references, with the action you took; omit applications you did not make. Before the final response, finish with hunch_task (outcome "interrupted" if cut short) and include its contribution card verbatim, Evidence line and agent-reported label included, unless presentation_enabled is false. Never rerun an expensive check only for reporting; missing evidence stays unverified. Checks, with this exact installation (a global hunch may be stale): ${launcher.shell} task verify ${task.task_id} -- <command> [arguments]${launcher.note} Verify with the tests that cover your change (the files you edited and their tests); the full suite is CI's job. The default budget is ${DEFAULT_CHECK_TIMEOUT_MS / 60_000} minutes; --timeout <seconds> before -- is only for when the whole suite is really needed.` }], structuredContent: { task: { task_id: task.task_id, state: task.state }, verification_argv: [...launcher.argv, "task", "verify", task.task_id, "--"] } };
       }
       if (!task_id) throw new Error("finish requires the exact task_id");
-      for (const claim of applications ?? []) recordReportClaim(root, task_id, claim);
+      // A bare claim names a record the task never delivered (printed in the prompt list
+      // but left out of its delivery, or simply unknown): skip it and say so on the card,
+      // so one unresolvable id cannot abort finish after earlier claims were written.
+      const skippedClaims: string[] = [];
+      for (const claim of applications ?? []) {
+        if ("occurrence_id" in claim) { recordReportClaim(root, task_id, claim); continue; }
+        let resolved: ReturnType<typeof resolveBareClaim>;
+        try { resolved = resolveBareClaim(root, task_id, claim); } catch (error) {
+          if (!/was not delivered in this task/.test(String((error as Error)?.message ?? error))) throw error;
+          skippedClaims.push(claim.record_id); continue;
+        }
+        recordReportClaim(root, task_id, resolved);
+      }
       // Hunch's own rule evaluation of the delivered lessons; the agent submits
       // no verdict. Failure is disclosed by the report and never blocks finish.
       if ((outcome ?? "completed") === "completed") { try { runReportConformance(root, getStore(), task_id); } catch { /* unknowns disclose it */ } }
+      inferConsultedClaims(root, task_id);
       finishReportTask(root, task_id, outcome ?? "completed");
       // The finished task becomes graph memory through the normal capture path;
       // a failed write is disclosed on the card, never a reason to lose it.
@@ -114,7 +129,9 @@ export function registerTaskReportTools(server: McpServer, getRoot: () => string
       const show = reportPresentationEnabled(root);
       // The HTML evidence view is rendered on demand (hunch_report(html: true),
       // `hunch report <id> --html`, or the VS Code view); finish writes no file.
-      const card = renderTaskReport(report) + graphNote;
+      const skippedNote = skippedClaims.length ? `
+Claims    not recorded (not delivered in this task): ${skippedClaims.join(", ")}` : "";
+      const card = renderTaskReport(report) + graphNote + skippedNote;
       // Compact by design (#370): the card (in structuredContent too — some hosts
       // show only that) and what an agent acts on. Deliveries, checks, conformance
       // and the graph record stay in hunch_report(task_id) / `hunch report <id> --json`.

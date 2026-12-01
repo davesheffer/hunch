@@ -262,6 +262,26 @@ function acronymTokens(text: string): string[] {
   return (text.match(TWO_CAPITALS) ?? []).map((m) => m.toLowerCase()).filter((m) => !TWO_LETTER_WORDS.has(m));
 }
 
+/** Hunch's own name (hunch-private #69): a prompt ABOUT Hunch ("is hunch helping") would
+ *  otherwise select records that merely mention it, since in a product repo the word sits
+ *  under the DF cap. */
+const SELECTION_TOOL_TERMS: ReadonlySet<string> = lexicalTokens("hunch hunches");
+
+/** Hunch's record vocabulary. These are ordinary words in a product repo ("drop the foreign
+ *  key constraint", "the pricing decision screen"), so they count as meta terms only in a
+ *  prompt that also names the tool ("every constraint decision in hunch-private"). The verb
+ *  "find" (the stem of "finding") is never one: "find duplicates in hunch" stays a task. */
+const SELECTION_VOCAB_TERMS: ReadonlySet<string> = (() => {
+  const terms = lexicalTokens("decision decisions constraint constraints findings invariant invariants");
+  for (const verb of lexicalTokens("find finds finding")) terms.delete(verb);
+  return terms;
+})();
+
+/** A meta term is repo vocabulary once at least this many records (and this share of the live
+ *  ones) carry it in their title or anchors. */
+const META_DOMAIN_MIN_RECORDS = 3;
+const META_DOMAIN_RATIO = 0.05;
+
 const termTokens = (text: string): Set<string> => new Set([...lexicalTokens(text), ...identifierTokens(text), ...acronymTokens(text)]);
 
 interface Scored {
@@ -286,7 +306,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   // Stack-frame lines name library APIs (writeFileSync, processTicksAndRejections), not the task:
   // when the prompt holds a real trace, neither their words nor their identifiers count.
   const promptIdentifiers = promptWordText(promptText ?? "");
-  const taskTerms = termTokens(promptIdentifiers);
+  let taskTerms = termTokens(promptIdentifiers);
   // Without an existence check (pure/offline) only a slashed token is trusted as a
   // path: "e.g.", "Node.js" or "v1.2" would otherwise match a broad glob.
   const paths = promptPaths(promptText ?? "", opts.root).filter((p) => opts.pathExists ? opts.pathExists(p) : p.includes("/"));
@@ -311,6 +331,20 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   }
   for (const f of records.findings) {
     consider(f.id, "finding", f.title, [f.title, f.observation], f.affected_files, base.findings + SEVERITY[f.severity] * 10, true);
+  }
+  // A meta term is dropped only when it is not this repo's own vocabulary: in a product repo
+  // whose records are about "findings", it is a real domain word. Hunch's own text mined back
+  // from a prompt reaches only a few titles/anchors; a domain word runs through many.
+  const namesTool = [...taskTerms].some((term) => SELECTION_TOOL_TERMS.has(term));
+  const isMeta = (term: string): boolean => SELECTION_TOOL_TERMS.has(term) || (namesTool && SELECTION_VOCAB_TERMS.has(term));
+  if (namesTool) {
+    const vocabDf = new Map<string, number>();
+    for (const c of candidates) {
+      for (const term of termTokens([c.title, ...c.anchors].join(" "))) vocabDf.set(term, (vocabDf.get(term) ?? 0) + 1);
+    }
+    const domainMin = Math.max(META_DOMAIN_MIN_RECORDS, Math.ceil(META_DOMAIN_RATIO * candidates.length));
+    taskTerms = new Set([...taskTerms].filter((term) => !isMeta(term) || (vocabDf.get(term) ?? 0) >= domainMin));
+    if (!taskTerms.size && !paths.length) return { qualifying: [], top: [] };
   }
   const dfCap = Math.max(MIN_DF_CAP, Math.ceil(DF_CAP_RATIO * candidates.length));
   const df = new Map<string, number>();
