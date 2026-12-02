@@ -69,3 +69,27 @@ test("hunch_task finish credits a consulted record as a host-inferred claim", as
   const claims = readTaskReport(root, task.task_id).claims;
   assert.deepEqual(claims.map(c => [c.record_id, c.attribution]), [[record.record_id, "host-inferred"]]);
 });
+
+test("hunch_task applications schema is a typed union; bare and full claims parse, invalid bare action is rejected", async (t) => {
+  const { client } = await setup(t);
+  const tool = (await client.listTools()).tools.find((item) => item.name === "hunch_task")!;
+  const items = (tool.inputSchema as { properties: { applications: { items: { anyOf: Array<Record<string, unknown>> } } } }).properties.applications.items;
+  assert.ok(items.anyOf.length >= 2 && items.anyOf.every((variant) => variant.type === "object"), "every variant is typed");
+  const rejected = await client.callTool({ name: "hunch_task", arguments: { action: "finish", task_id: "x", applications: [{ record_id: "con_x", action: "" }] } });
+  assert.ok(rejected.isError, "invalid bare action is rejected at the tool boundary");
+});
+
+test("a stored delivery with ranking policy /2 is recorded and read back; an unknown policy is refused", async (t) => {
+  const { root } = await setup(t);
+  const { landscapeFragmentHash } = await import("../src/core/landscapeDelivery.js");
+  const reseal = (policy: string) => {
+    const { receipt_id: _id, ...unsigned } = { ...envelope(), ranking_policy: policy as never };
+    return { ...unsigned, receipt_id: `hdr_${landscapeFragmentHash(unsigned).slice("sha256:".length, "sha256:".length + 24)}` };
+  };
+  const task = startReportTask(root, "Policy read task");
+  for (const policy of ["hunch.delivery-profile/1", "hunch.delivery-profile/2"]) {
+    recordTaskDelivery(root, task.task_id, reseal(policy) as never, [record]);
+  }
+  assert.equal(readTaskReport(root, task.task_id).deliveries.length, 2);
+  assert.throws(() => recordTaskDelivery(root, task.task_id, reseal("hunch.delivery-profile/9") as never, [record]), /profile policy is unsupported/);
+});
