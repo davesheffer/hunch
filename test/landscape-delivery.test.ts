@@ -234,3 +234,94 @@ test("HLG-3 preserves a tiny hard budget while exposing bounded omission evidenc
   assert.ok(envelope.landscape?.omitted.some((item) => item.recordId === repository.id && item.reason === "budget"));
   assert.doesNotThrow(() => assertDeliveryEnvelope(envelope));
 });
+
+test("architect direct-hit bonus is only an intra-constraint tiebreak and never reorders against relationships", () => {
+  const repository = reviewedResource("repository", "github.com/acme/payments", "Payments repository");
+  const api = reviewedResource("api", "openapi.yaml", "Payments API", [repository.id]);
+  const selection = selectReviewedLandscape([repository, api], [reviewedRelationship(repository.id, api.id, "contains")], "payments api");
+  const constraint = (id: string, scope: string[]) => ({
+    id, type: "architecture", statement: `Constraint ${id} applies here.`, scope, severity: "warning", enforcement: "advisory_v1",
+    match: null, forbids: null, rationale: "", source_decision: null, violations: [], status: "active", valid_to: null,
+    provenance: { source: "human_confirmed", confidence: 0.9, evidence: [] },
+  });
+  const order = (profile: "architect" | "builder", constraints: unknown[]) => buildDeliveryEnvelope(
+    { ...assembled(selection, 10_000), target: "src/a/b.ts", constraints: constraints as never },
+    { profile },
+  ).delivered.map((item) => `${item.kind}:${item.record_id}`);
+  const kinds = (ids: string[]) => ids.map((id) => id.split(":")[0]);
+  const direct = [constraint("con_direct", ["src/a/b.ts"])];
+  const miss = [constraint("con_direct", ["src/other.ts"])];
+  assert.deepEqual(kinds(order("architect", direct)), kinds(order("architect", miss)), "cross-kind order is unchanged by the bonus");
+  assert.ok(order("architect", direct).findIndex((id) => id.startsWith("relationships:"))
+    < order("architect", direct).findIndex((id) => id.startsWith("constraints:")));
+  const both = order("architect", [constraint("con_a_broad", ["src/**"]), constraint("con_z_direct", ["src/a/b.ts"])]).filter((id) => id.startsWith("constraints:"));
+  assert.deepEqual(both, ["constraints:con_z_direct", "constraints:con_a_broad"]);
+});
+
+test("architect: a confidence-1 warning constraint tied with a relationship keeps the same full order whether or not it names the target", () => {
+  const repository = reviewedResource("repository", "github.com/acme/payments", "Payments repository");
+  const api = reviewedResource("api", "openapi.yaml", "Payments API", [repository.id]);
+  const selection = selectReviewedLandscape([repository, api], [reviewedRelationship(repository.id, api.id, "contains")], "payments api");
+  const constraint = (scope: string[]) => ({
+    id: "zzz_con", type: "architecture", statement: "Constraint zzz_con applies here.", scope, severity: "warning", enforcement: "advisory_v1",
+    match: null, forbids: null, rationale: "", source_decision: null, violations: [], status: "active", valid_to: null,
+    provenance: { source: "human_confirmed", confidence: 1, evidence: [] },
+  });
+  const order = (scope: string[]) => buildDeliveryEnvelope(
+    { ...assembled(selection, 10_000), target: "src/a/b.ts", constraints: [constraint(scope)] as never },
+    { profile: "architect" },
+  ).delivered.map((item) => `${item.kind}:${item.record_id}`);
+  assert.deepEqual(order(["src/a/b.ts"]), order(["src/other.ts"]));
+});
+
+test("architect: two constraints tied with a relationship swap only among themselves; the relationship keeps its slot", () => {
+  const repository = reviewedResource("repository", "github.com/acme/payments", "Payments repository");
+  const api = reviewedResource("api", "openapi.yaml", "Payments API", [repository.id]);
+  const selection = selectReviewedLandscape([repository, api], [reviewedRelationship(repository.id, api.id, "contains")], "payments api");
+  const constraint = (id: string, scope: string[]) => ({
+    id, type: "architecture", statement: `Constraint ${id} applies here.`, scope, severity: "warning", enforcement: "advisory_v1",
+    match: null, forbids: null, rationale: "", source_decision: null, violations: [], status: "active", valid_to: null,
+    provenance: { source: "human_confirmed", confidence: 1, evidence: [] },
+  });
+  const order = (zzzScope: string[]) => buildDeliveryEnvelope(
+    { ...assembled(selection, 10_000), target: "src/a/b.ts", constraints: [constraint("aaa_con", ["src/**"]), constraint("zzz_con", zzzScope)] as never },
+    { profile: "architect" },
+  ).delivered.map((item) => `${item.kind}:${item.record_id}`);
+  const direct = order(["src/a/b.ts"]);
+  const miss = order(["src/other.ts"]);
+  const kinds = (ids: string[]) => ids.map((id) => id.split(":")[0]);
+  assert.deepEqual(kinds(direct), kinds(miss), "every non-constraint keeps its slot");
+  assert.deepEqual(direct.filter((id) => id.startsWith("constraints:")), ["constraints:zzz_con", "constraints:aaa_con"]);
+  assert.deepEqual(miss.filter((id) => id.startsWith("constraints:")), ["constraints:aaa_con", "constraints:zzz_con"]);
+});
+
+test("architect: an exact-file warning constraint ranks first within its severity even at lower confidence, without moving other kinds", () => {
+  const repository = reviewedResource("repository", "github.com/acme/payments", "Payments repository");
+  const api = reviewedResource("api", "openapi.yaml", "Payments API", [repository.id]);
+  const selection = selectReviewedLandscape([repository, api], [reviewedRelationship(repository.id, api.id, "contains")], "payments api");
+  const constraint = (id: string, scope: string[], confidence: number) => ({
+    id, type: "architecture", statement: `Constraint ${id} applies here.`, scope, severity: "warning", enforcement: "advisory_v1",
+    match: null, forbids: null, rationale: "", source_decision: null, violations: [], status: "active", valid_to: null,
+    provenance: { source: "human_confirmed", confidence, evidence: [] },
+  });
+  const order = (directScope: string[]) => buildDeliveryEnvelope(
+    { ...assembled(selection, 10_000), target: "src/a/b.ts", constraints: [constraint("con_direct", directScope, 0.9), constraint("con_broad", ["src/**"], 0.95)] as never },
+    { profile: "architect" },
+  ).delivered.map((item) => `${item.kind}:${item.record_id}`);
+  const direct = order(["src/a/b.ts"]);
+  const miss = order(["src/other.ts"]);
+  const kinds = (ids: string[]) => ids.map((id) => id.split(":")[0]);
+  assert.deepEqual(kinds(direct), kinds(miss), "kind sequence is unchanged by the bonus");
+  assert.deepEqual(direct.filter((id) => id.startsWith("constraints:")), ["constraints:con_direct", "constraints:con_broad"]);
+  assert.deepEqual(miss.filter((id) => id.startsWith("constraints:")), ["constraints:con_broad", "constraints:con_direct"]);
+});
+
+test("stored delivery envelopes accept ranking policy /1 and /2 and reject an unknown policy", () => {
+  const repository = reviewedResource("repository", "github.com/acme/payments", "Payments repository");
+  const envelope = buildDeliveryEnvelope(assembled(selectReviewedLandscape([repository], [], "payments")));
+  assert.equal(envelope.ranking_policy, "hunch.delivery-profile/1", "Hunch still stamps /1");
+  for (const policy of ["hunch.delivery-profile/1", "hunch.delivery-profile/2"] as const) {
+    assert.doesNotThrow(() => assertDeliveryEnvelope(resealEnvelope({ ...envelope, ranking_policy: policy })), policy);
+  }
+  assert.throws(() => assertDeliveryEnvelope(resealEnvelope({ ...envelope, ranking_policy: "hunch.delivery-profile/9" as never })), /profile policy is unsupported/);
+});

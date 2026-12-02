@@ -644,3 +644,10 @@ test("#69: in a product repo whose records are about findings, \"findings\" stay
   const out = selectForTask(recs, "audit findings");
   assert.ok(out.qualifying.includes("dec_audit_b"), "findings is a domain word here, not Hunch's vocabulary");
 });
+
+test("task selection ranks an exact-file-scoped constraint above a broad-glob one of the same severity and confidence", () => {
+  const broad = mkConstraint({ id: "con_a_broad", statement: "Rotate tokens carefully", scope: ["src/**"], severity: "warning" });
+  const direct = mkConstraint({ id: "con_z_direct", statement: "Rotate tokens carefully", scope: ["src/core/io.ts"], severity: "warning" });
+  const out = selectForTask(records({ constraints: [broad, direct] }), "rotate tokens in src/core/io.ts", { pathExists: () => true });
+  assert.deepEqual(out.qualifying.slice(0, 2), ["con_z_direct", "con_a_broad"]);
+});

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Delivery envelopes now accept ranking policy `hunch.delivery-profile/2` on read.** Hunch still writes `/1`; a later release switches to `/2` once installed readers accept it, so mixed Hunch versions sharing one checkout keep reading each other's task reports.
+- **The architect profile keeps its cross-kind order.** For architect delivery, an exact-file constraint still ranks first among constraints of its severity, but it now takes the slot of another constraint instead of moving past relationships or other kinds. Builder and reviewer are unchanged.
+- **Task selection uses the same constraint score as delivery.** When path hits and term score tie, a constraint scoped to a file named in the prompt now wins over a broad-glob constraint of the same severity.
+
 ## 1.62.0 — 2026-12-01
 
 - **A cold or failing npx download no longer blocks every tool call.** When the hook's pinned npx fallback cannot run Hunch (the download fails or times out, or npx exits non-zero), hosts that fail closed on a non-zero hook exit (Claude Code Code Mode) blocked every tool call with no Hunch message. Now that call runs without Hunch checks and says so on stderr and as a system message in Claude Code, with the fix (run `npx @davesheffer/hunch@<version> init` or install that version to warm the cache). A deliberate deny (exit 2) still passes through, and `HUNCH_HOOK_NPX_TIMEOUT_MS` optionally caps the npx fallback (unset: no cap). Re-running `hunch init` installs the new hook command, and `hunch doctor` now notes older hook commands and tells you to do so (#680).

@@ -57,7 +57,7 @@ import {
 import { collectCorrectionStageSources } from "../extractors/correctionSources.js";
 import {
   buildDeliveryEnvelope,
-  DELIVERY_PROFILE_POLICY_VERSION,
+  ACCEPTED_DELIVERY_PROFILE_POLICIES,
   DELIVERY_PROFILES,
   type DeliveryEnvelope,
 } from "../core/delivery.js";
@@ -722,7 +722,7 @@ const LANDSCAPE_FRAGMENT_SCHEMA = z.object({
 const DELIVERY_OUTPUT_SCHEMA = z.object({
   schema_version: z.literal("hunch.delivery-envelope/1"),
   profile: z.enum(DELIVERY_PROFILES),
-  ranking_policy: z.literal(DELIVERY_PROFILE_POLICY_VERSION),
+  ranking_policy: z.enum(ACCEPTED_DELIVERY_PROFILE_POLICIES),
   receipt_id: z.string().regex(/^hdr_[a-f0-9]{24}$/),
   text: z.string(),
   delivered: z.array(z.object({

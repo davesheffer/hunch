@@ -28,7 +28,9 @@ import {
 } from "./landscapeDelivery.js";
 
 export const DELIVERY_ENVELOPE_SCHEMA_VERSION = "hunch.delivery-envelope/1" as const;
+// Stamp stays /1 for now; it moves to /2 in a later release, once readers that accept /2 are deployed.
 export const DELIVERY_PROFILE_POLICY_VERSION = "hunch.delivery-profile/1" as const;
+export const ACCEPTED_DELIVERY_PROFILE_POLICIES = ["hunch.delivery-profile/1", "hunch.delivery-profile/2"] as const;
 export const DELIVERY_PROFILES = ["builder", "reviewer", "architect"] as const;
 export type DeliveryProfile = (typeof DELIVERY_PROFILES)[number];
 
@@ -114,7 +116,7 @@ export interface DeliveryEnvelope {
   schema_version: typeof DELIVERY_ENVELOPE_SCHEMA_VERSION;
   /** Role-specific ordering only; never enforcement or authority. */
   profile: DeliveryProfile;
-  ranking_policy: typeof DELIVERY_PROFILE_POLICY_VERSION;
+  ranking_policy: (typeof ACCEPTED_DELIVERY_PROFILE_POLICIES)[number];
   /** Content-addressed identity for exactly what this envelope returned. */
   receipt_id: string;
   text: string;
@@ -161,6 +163,10 @@ interface Candidate {
   ref?: DeliveryRef;
   mandatory: boolean;
   score: number;
+  /** Architect direct-hit bonus, applied only when reordering constraint slots; never crosses kinds. */
+  tie?: number;
+  /** Architect only: constraints with the same group (severity) are reordered among their own slots by score + tie. */
+  tieGroup?: string;
   line: string;
   provenance: ProvenanceState;
   staleDetail?: string;
@@ -464,7 +470,8 @@ function emptyAbstention(): DeliveryAbstention {
  *  a record across severities. Broad scopes get no penalty. Only an exact, normalized literal
  *  counts (no wildcard, no trailing slash, no suffix match): a scope "README.md" must not boost
  *  "docs/README.md" (the same-basename leak why() guards against). The assembled target is
- *  already repo-relative. */
+ *  already repo-relative. For the architect profile the bonus stays out of the score and only reorders
+ *  constraint slots within a severity, so it never moves a constraint across other kinds. */
 const DIRECT_HIT_BONUS = 5;
 function namesTargetDirectly(scope: readonly string[], target: string): boolean {
   const normalizedTarget = toPosixTarget(target.trim());
@@ -473,6 +480,17 @@ function namesTargetDirectly(scope: readonly string[], target: string): boolean 
     const normalized = toPosixTarget(entry.trim());
     return !/[*?]/.test(normalized) && !normalized.endsWith("/") && normalized === normalizedTarget;
   });
+}
+
+/** The one constraint ranking score (builder/reviewer/task selection), direct-hit bonus included. */
+export function constraintScore(
+  constraint: { severity: keyof typeof SEVERITY; scope: readonly string[]; provenance: { confidence?: number | null } },
+  profile: DeliveryProfile,
+  target: string,
+  includeBonus = true,
+): number {
+  return PROFILE_BASE_SCORE[profile].constraints + SEVERITY[constraint.severity] * 10 + (constraint.provenance.confidence ?? 0)
+    + (includeBonus && namesTargetDirectly(constraint.scope, target) ? DIRECT_HIT_BONUS : 0);
 }
 
 function isSafeDeliveryAnchor(value: string): boolean {
@@ -715,7 +733,7 @@ export function assertDeliveryEnvelope(envelope: DeliveryEnvelope): void {
   }
   if (!/^hdr_[a-f0-9]{24}$/.test(envelope.receipt_id)) throw new Error("delivery envelope receipt id is invalid");
   if (!DELIVERY_PROFILES.includes(envelope.profile)
-    || envelope.ranking_policy !== DELIVERY_PROFILE_POLICY_VERSION) {
+    || !(ACCEPTED_DELIVERY_PROFILE_POLICIES as readonly string[]).includes(envelope.ranking_policy)) {
     throw new Error("delivery envelope profile policy is unsupported");
   }
   if (!Number.isSafeInteger(envelope.budget_tokens) || envelope.budget_tokens < 0
@@ -840,8 +858,10 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     candidates.push({
       ref: { kind: "constraints", record_id: constraint.id },
       mandatory: !retired && constraint.status !== "draft" && constraint.severity === "blocking",
-      score: PROFILE_BASE_SCORE[profile].constraints + SEVERITY[constraint.severity] * 10 + (constraint.provenance.confidence ?? 0)
-        + (namesTargetDirectly(constraint.scope, ctx.target) ? DIRECT_HIT_BONUS : 0),
+      // Architect: the bonus must not reorder constraints against other kinds, so it is only an intra-constraint tiebreak.
+      score: constraintScore(constraint, profile, ctx.target, profile !== "architect"),
+      tie: profile === "architect" && namesTargetDirectly(constraint.scope, ctx.target) ? DIRECT_HIT_BONUS : 0,
+      tieGroup: profile === "architect" ? constraint.severity : undefined,
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? "constraint is retired at HEAD" : undefined,
@@ -1033,6 +1053,22 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     candidate.score += rarity * 10;
   }
   eligible.sort((left, right) => Number(right.mandatory) - Number(left.mandatory) || right.score - left.score || (left.ref?.record_id ?? left.line).localeCompare(right.ref?.record_id ?? right.line));
+  // Architect direct hit: among constraints of the same mandatory + severity, reorder only the constraint slots by
+  // score + bonus, so an exact-file constraint ranks first within its severity while every other kind keeps its
+  // position (the kind sequence is unchanged) and the sort comparator stays transitive.
+  const runKey = (candidate: Candidate): string => `${Number(candidate.mandatory)}:${candidate.tieGroup}`;
+  const constraintSlots = new Map<string, number[]>();
+  eligible.forEach((candidate, index) => {
+    if (candidate.ref?.kind !== "constraints" || candidate.tieGroup === undefined) return;
+    const key = runKey(candidate);
+    constraintSlots.set(key, [...(constraintSlots.get(key) ?? []), index]);
+  });
+  for (const slots of constraintSlots.values()) {
+    if (slots.length < 2) continue;
+    const ordered = slots.flatMap((index) => eligible.slice(index, index + 1)).sort((left, right) => (right.score + (right.tie ?? 0)) - (left.score + (left.tie ?? 0))
+      || (left.ref?.record_id ?? left.line).localeCompare(right.ref?.record_id ?? right.line));
+    slots.forEach((index, position) => { const candidate = ordered[position]; if (candidate) eligible[index] = candidate; });
+  }
 
   const boundedEligible: Candidate[] = [];
   let actionableHypotheses = 0;

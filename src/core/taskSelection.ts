@@ -16,7 +16,7 @@
  * no task and does not count toward the two.
  */
 import type { Bug, Constraint, Decision, Finding } from "./types.js";
-import { lexicalTokens, PROFILE_BASE_SCORE, SEVERITY } from "./delivery.js";
+import { constraintScore, lexicalTokens, PROFILE_BASE_SCORE, SEVERITY } from "./delivery.js";
 import { pathMatchesGlob } from "./glob.js";
 
 export interface TaskSelectionRecords {
@@ -319,7 +319,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   };
   for (const c of records.constraints) {
     consider(c.id, "constraint", c.statement, [c.statement, c.rationale], c.scope,
-      base.constraints + SEVERITY[c.severity] * 10 + (c.provenance.confidence ?? 0), c.severity !== "blocking");
+      paths.reduce((best, path) => Math.max(best, constraintScore(c, "builder", path)), constraintScore(c, "builder", "")), c.severity !== "blocking");
   }
   for (const d of records.decisions) {
     consider(d.id, "decision", d.title, [d.title, d.context, d.decision], d.related_files,
