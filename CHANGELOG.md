@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.62.1 — 2026-12-02
 
 - **Delivery envelopes now accept ranking policy `hunch.delivery-profile/2` on read.** Hunch still writes `/1`; a later release switches to `/2` once installed readers accept it, so mixed Hunch versions sharing one checkout keep reading each other's task reports.
 - **The architect profile keeps its cross-kind order.** For architect delivery, an exact-file constraint still ranks first among constraints of its severity, but it now takes the slot of another constraint instead of moving past relationships or other kinds. Builder and reviewer are unchanged.
