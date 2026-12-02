@@ -70,13 +70,15 @@ test("hunch_task finish credits a consulted record as a host-inferred claim", as
   assert.deepEqual(claims.map(c => [c.record_id, c.attribution]), [[record.record_id, "host-inferred"]]);
 });
 
-test("hunch_task applications schema is a typed union; bare and full claims parse, invalid bare action is rejected", async (t) => {
-  const { client } = await setup(t);
+test("hunch_task applications schema is a typed union and an empty bare action is rejected on the action field", async (t) => {
+  const { root, client } = await setup(t);
   const tool = (await client.listTools()).tools.find((item) => item.name === "hunch_task")!;
   const items = (tool.inputSchema as { properties: { applications: { items: { anyOf: Array<Record<string, unknown>> } } } }).properties.applications.items;
   assert.ok(items.anyOf.length >= 2 && items.anyOf.every((variant) => variant.type === "object"), "every variant is typed");
-  const rejected = await client.callTool({ name: "hunch_task", arguments: { action: "finish", task_id: "x", applications: [{ record_id: "con_x", action: "" }] } });
+  const task = startReportTask(root, "Empty action task");
+  const rejected = await client.callTool({ name: "hunch_task", arguments: { action: "finish", task_id: task.task_id, applications: [{ record_id: "con_x", action: "" }] } });
   assert.ok(rejected.isError, "invalid bare action is rejected at the tool boundary");
+  assert.match(JSON.stringify(rejected.content), /applications.{0,12}0.{0,12}action/, "rejected because of the action, not the task id");
 });
 
 test("a stored delivery with ranking policy /2 is recorded and read back; an unknown policy is refused", async (t) => {

@@ -3,8 +3,8 @@
 ## Unreleased
 
 - **Delivery envelopes now accept ranking policy `hunch.delivery-profile/2` on read.** Hunch still writes `/1`; a later release switches to `/2` once installed readers accept it, so mixed Hunch versions sharing one checkout keep reading each other's task reports.
-- **The architect profile keeps its cross-kind order.** For architect delivery, the exact-file bonus only breaks ties between constraints of equal score. It no longer lifts a constraint above relationships or other kinds. Builder and reviewer are unchanged.
-- **Task selection uses the same constraint score as delivery.** A constraint scoped to a file named in the prompt now outranks a broad-glob constraint of the same severity there too.
+- **The architect profile keeps its cross-kind order.** For architect delivery, an exact-file constraint still ranks first among constraints of its severity, but it now takes the slot of another constraint instead of moving past relationships or other kinds. Builder and reviewer are unchanged.
+- **Task selection uses the same constraint score as delivery.** When path hits and term score tie, a constraint scoped to a file named in the prompt now wins over a broad-glob constraint of the same severity.
 
 ## 1.62.0 — 2026-12-01
 

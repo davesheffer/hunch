@@ -163,8 +163,10 @@ interface Candidate {
   ref?: DeliveryRef;
   mandatory: boolean;
   score: number;
-  /** Intra-kind tiebreak applied after score; never crosses kinds (architect direct-hit bonus). */
+  /** Architect direct-hit bonus, applied only when reordering constraint slots; never crosses kinds. */
   tie?: number;
+  /** Architect only: constraints with the same group (severity) are reordered among their own slots by score + tie. */
+  tieGroup?: string;
   line: string;
   provenance: ProvenanceState;
   staleDetail?: string;
@@ -468,7 +470,8 @@ function emptyAbstention(): DeliveryAbstention {
  *  a record across severities. Broad scopes get no penalty. Only an exact, normalized literal
  *  counts (no wildcard, no trailing slash, no suffix match): a scope "README.md" must not boost
  *  "docs/README.md" (the same-basename leak why() guards against). The assembled target is
- *  already repo-relative. */
+ *  already repo-relative. For the architect profile the bonus stays out of the score and only reorders
+ *  constraint slots within a severity, so it never moves a constraint across other kinds. */
 const DIRECT_HIT_BONUS = 5;
 function namesTargetDirectly(scope: readonly string[], target: string): boolean {
   const normalizedTarget = toPosixTarget(target.trim());
@@ -858,6 +861,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       // Architect: the bonus must not reorder constraints against other kinds, so it is only an intra-constraint tiebreak.
       score: constraintScore(constraint, profile, ctx.target, profile !== "architect"),
       tie: profile === "architect" && namesTargetDirectly(constraint.scope, ctx.target) ? DIRECT_HIT_BONUS : 0,
+      tieGroup: profile === "architect" ? constraint.severity : undefined,
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? "constraint is retired at HEAD" : undefined,
@@ -1049,18 +1053,20 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     candidate.score += rarity * 10;
   }
   eligible.sort((left, right) => Number(right.mandatory) - Number(left.mandatory) || right.score - left.score || (left.ref?.record_id ?? left.line).localeCompare(right.ref?.record_id ?? right.line));
-  // Intra-constraint tiebreak (architect direct hit): within each run of equal mandatory+score, reorder only the
-  // constraint slots by tie, so other kinds keep their positions and the sort comparator stays transitive.
-  const runKey = (candidate: Candidate): string => `${Number(candidate.mandatory)}:${candidate.score}`;
+  // Architect direct hit: among constraints of the same mandatory + severity, reorder only the constraint slots by
+  // score + bonus, so an exact-file constraint ranks first within its severity while every other kind keeps its
+  // position (the kind sequence is unchanged) and the sort comparator stays transitive.
+  const runKey = (candidate: Candidate): string => `${Number(candidate.mandatory)}:${candidate.tieGroup}`;
   const constraintSlots = new Map<string, number[]>();
   eligible.forEach((candidate, index) => {
-    if (candidate.ref?.kind !== "constraints") return;
+    if (candidate.ref?.kind !== "constraints" || candidate.tieGroup === undefined) return;
     const key = runKey(candidate);
     constraintSlots.set(key, [...(constraintSlots.get(key) ?? []), index]);
   });
   for (const slots of constraintSlots.values()) {
     if (slots.length < 2) continue;
-    const ordered = slots.flatMap((index) => eligible.slice(index, index + 1)).sort((left, right) => (right.tie ?? 0) - (left.tie ?? 0));
+    const ordered = slots.flatMap((index) => eligible.slice(index, index + 1)).sort((left, right) => (right.score + (right.tie ?? 0)) - (left.score + (left.tie ?? 0))
+      || (left.ref?.record_id ?? left.line).localeCompare(right.ref?.record_id ?? right.line));
     slots.forEach((index, position) => { const candidate = ordered[position]; if (candidate) eligible[index] = candidate; });
   }
 

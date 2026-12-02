@@ -295,6 +295,27 @@ test("architect: two constraints tied with a relationship swap only among themse
   assert.deepEqual(miss.filter((id) => id.startsWith("constraints:")), ["constraints:aaa_con", "constraints:zzz_con"]);
 });
 
+test("architect: an exact-file warning constraint ranks first within its severity even at lower confidence, without moving other kinds", () => {
+  const repository = reviewedResource("repository", "github.com/acme/payments", "Payments repository");
+  const api = reviewedResource("api", "openapi.yaml", "Payments API", [repository.id]);
+  const selection = selectReviewedLandscape([repository, api], [reviewedRelationship(repository.id, api.id, "contains")], "payments api");
+  const constraint = (id: string, scope: string[], confidence: number) => ({
+    id, type: "architecture", statement: `Constraint ${id} applies here.`, scope, severity: "warning", enforcement: "advisory_v1",
+    match: null, forbids: null, rationale: "", source_decision: null, violations: [], status: "active", valid_to: null,
+    provenance: { source: "human_confirmed", confidence, evidence: [] },
+  });
+  const order = (directScope: string[]) => buildDeliveryEnvelope(
+    { ...assembled(selection, 10_000), target: "src/a/b.ts", constraints: [constraint("con_direct", directScope, 0.9), constraint("con_broad", ["src/**"], 0.95)] as never },
+    { profile: "architect" },
+  ).delivered.map((item) => `${item.kind}:${item.record_id}`);
+  const direct = order(["src/a/b.ts"]);
+  const miss = order(["src/other.ts"]);
+  const kinds = (ids: string[]) => ids.map((id) => id.split(":")[0]);
+  assert.deepEqual(kinds(direct), kinds(miss), "kind sequence is unchanged by the bonus");
+  assert.deepEqual(direct.filter((id) => id.startsWith("constraints:")), ["constraints:con_direct", "constraints:con_broad"]);
+  assert.deepEqual(miss.filter((id) => id.startsWith("constraints:")), ["constraints:con_broad", "constraints:con_direct"]);
+});
+
 test("stored delivery envelopes accept ranking policy /1 and /2 and reject an unknown policy", () => {
   const repository = reviewedResource("repository", "github.com/acme/payments", "Payments repository");
   const envelope = buildDeliveryEnvelope(assembled(selectReviewedLandscape([repository], [], "payments")));
