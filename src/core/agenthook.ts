@@ -93,6 +93,8 @@ export interface HunchHookInput {
   source?: string;
   /** SubagentStart: the delegated agent's type (e.g. "Explore", "Plan"). */
   agent_type?: string;
+  /** Stop: the host's session transcript (JSONL), when it supplies one. */
+  transcript_path?: string;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -217,8 +219,22 @@ function normalizeToolInput(value: unknown, allowPatch = false): HunchToolInput 
 
 const MAX_TOOL_OUTPUT = 200_000;
 
+/** MCP results reach Claude Code hooks as a list of content blocks; join their texts so line structure survives. */
+function textBlocks(value: unknown): string | undefined {
+  if (!Array.isArray(value) || !value.length) return undefined;
+  const texts: string[] = [];
+  for (const item of value) {
+    const b = obj(item);
+    if (!b || b.type !== "text" || typeof b.text !== "string") return undefined;
+    texts.push(b.text);
+  }
+  return texts.join("\n");
+}
+
 function toolOutput(value: unknown): string {
   if (typeof value === "string") return value.slice(0, MAX_TOOL_OUTPUT);
+  const blocks = textBlocks(value) ?? textBlocks(obj(value)?.content);
+  if (blocks !== undefined) return blocks.slice(0, MAX_TOOL_OUTPUT);
   const raw = obj(value);
   if (raw) {
     const parts = ["stdout", "stderr", "output", "content", "error", "message"]
@@ -412,6 +428,7 @@ export function normalizeHookEvent(raw: unknown, provider: HookProvider): HunchH
     prompt: stringAt(input, "prompt", "user_prompt", "userPrompt"),
     source: stringAt(input, "source"),
     agent_type: stringAt(input, "agent_type", "agentType", "subagent_type", "subagentType"),
+    ...(provider === "claude" && typeof input.transcript_path === "string" ? { transcript_path: input.transcript_path } : {}),
   };
 }
 

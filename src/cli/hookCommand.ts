@@ -21,8 +21,9 @@ import { readConfig } from "../core/config.js";
 import { blockingInScope, vetoInScope, proposedEditLines, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, injectionMode, loadTaskSelection, resetSessionInjections, saveTaskSelection, taskSelectionEnabled } from "../core/hookcache.js";
-import { isBareFollowUp, isFilterableSelectionId, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
+import { isBareFollowUp, isFilterableSelectionId, nonTaskPromptReason, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
+import { inferApplications, isRepoWideScope } from "../core/inferredApplications.js";
 import { WHY_RECORD_ID } from "../core/whyRecord.js";
 import { readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
 import { snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
@@ -46,6 +47,9 @@ import type { Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import { refusedLifecycleCommand } from "../core/lifecycleShellGuard.js";
+
+// Only a result line `• <id> [` of hunch_check_constraints names a returned record; ids quoted in statement/rationale text do not.
+const CHECK_RESULT_LINE_ID = /^\s*•\s+((?:dec|con|bug|fnd)_[0-9a-f]{10})\s+\[/gm;
 
 /** `input` supplies the event JSON; it defaults to the process's stdin. The hook daemon passes
  *  the payload it already holds. */
@@ -101,6 +105,22 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const target = evt.tool_input?.target;
           const taskId = typeof target === "string" && WHY_RECORD_ID.test(target) ? hookReportTaskId(root, provider, evt) : null;
           if (taskId) recordReportConsult(root, taskId, target as string);
+        } catch { /* observation only */ }
+      }
+      if (postTool === "PostToolUse" && /hunch_check_constraints$/.test(evt.tool_name ?? "")) {
+        // The record ids a constraint check returned count as opened, like hunch_why (hunch_context records its own delivery).
+        try {
+          let ids = [...new Set([...(evt.tool_outcome?.output ?? "").matchAll(CHECK_RESULT_LINE_ID)].map((m) => m[1]!))].slice(0, 20);
+          if (ids.length) {
+            // A repo-wide scope (`**`) matches every file: its being listed says nothing about this task.
+            const opened = openTeamStore(root);
+            try {
+              const scopes = new Map(opened.store.advisoryRecs("constraints").map((c) => [c.id, c.scope] as const));
+              ids = ids.filter((id) => { const sc = scopes.get(id); return !sc || !sc.length || !sc.every(isRepoWideScope); });
+            } finally { opened.store.close(); }
+          }
+          const taskId = ids.length ? hookReportTaskId(root, provider, evt) : null;
+          if (taskId) for (const id of ids) { try { recordReportConsult(root, taskId, id, "hunch_check_constraints"); } catch { /* one bad id never costs the rest */ } }
         } catch { /* observation only */ }
       }
       if (postTool) {
@@ -299,6 +319,15 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // record flushes write the tree, and each flush is followed by a re-hash of the
         // docs it rewrites, so each later reader sees the tree that flush left.
         const source = trackedSource(root);
+        try {
+          // Before the close: a host-inferred application lands on the still-open task.
+          const taskId = hookReportTaskId(root, provider, evt);
+          if (taskId && evt.transcript_path) {
+            store ??= openTeamStore(root).store;
+            const s = store;
+            inferApplications(root, taskId, { decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs"), constraints: s.advisoryRecs("constraints"), findings: s.advisoryRecs("findings") }, evt.transcript_path);
+          }
+        } catch { /* observation only */ }
         try {
           const closed = closeHookTask(root, provider, evt);
           if (closed.length) {
@@ -861,6 +890,8 @@ function scorePromptSelection(root: string, store: HunchStore, provider: HookPro
   // A host notification is not a task prompt: the earlier selection stands untouched.
   if (!taskSelectionEnabled() || isNotificationPrompt(evt.prompt)) return null;
   if (!hookReportTaskId(root, provider, evt)) return null;
+  // A relay continuation, compaction summary, interrupt or hand-back names no task: select nothing.
+  if (nonTaskPromptReason(evt.prompt)) return { qualifying: [], top: [] };
   // Host-injected blocks (reminders, browser instructions) are not the task the human named.
   return selectForTask(liveSelectionRecords({
     decisions: store.recs("decisions"),
@@ -881,7 +912,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
   // ungrounded. A substantive prompt names its own task: a same-session prompt
   // inside the continuation window must not hide memory behind an old selection.
   let previous = loadTaskSelection(taskId);
-  if (!previous && isBareFollowUp(humanText)) {
+  if (!previous && (isBareFollowUp(humanText) || nonTaskPromptReason(evt.prompt))) {
     try {
       const continues = readTaskReport(root, taskId).task.continues;
       previous = continues ? loadTaskSelection(continues) : null;
