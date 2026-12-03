@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **A Python type-comment change is not a sibling fix to carry.** In `.py`/`.pyi` files, a sibling commit whose only change is to whole-line `# type:` comments no longer counts as divergence, so Hunch stops warning "Fix not carried to this function" for it. Every other line, and every commit subject, is judged as before. Cached sibling lessons are recomputed once (#691).
+- **A Python type-comment change is not a sibling fix to carry.** In `.py`/`.pyi` files, a sibling commit whose only change is to whole-line `# type:` comments no longer counts as divergence, so Hunch stops warning "Fix not carried to this function" for it. Every other line, and every commit subject, is judged as before. Cached sibling lessons are recomputed once (#718).
 
 ## 1.62.1 — 2026-12-02
 
