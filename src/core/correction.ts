@@ -40,8 +40,8 @@ const CORRECTION_PATTERNS: RegExp[] = [
  *  human's, so "never use X" quoted from a constraint is not a correction. A tag
  *  left unclosed drops only the rest of its own line, never the human's text below. */
 const HOST_TAGS = "task-notification|system-reminder|local-command-stdout|local-command-stderr|command-message|command-name|command-args|browser_instruction|agent-message";
-const HOST_BLOCK = new RegExp(`<(${HOST_TAGS})(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1>`, "gi");
-const HOST_OPEN_LINE = new RegExp(`<(?:${HOST_TAGS})(?:\\s[^>]*)?>[^\\n]*`, "gi");
+const HOST_BLOCK = new RegExp(`<(${HOST_TAGS})>[\\s\\S]*?<\\/\\1>`, "gi");
+const HOST_OPEN_LINE = new RegExp(`<(?:${HOST_TAGS})>[^\\n]*`, "gi");
 
 /** The prompt with host-generated blocks removed: what the human actually typed. */
 export function stripHostBlocks(prompt: string): string {

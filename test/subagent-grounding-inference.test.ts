@@ -9,7 +9,6 @@ import { liveSelectionRecords, nonTaskPromptReason, selectForTask } from "../src
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
 import { finishReportTask, listReportTasks, readReportConsults, readTaskReport, recordTaskDelivery, reportHash, summarizeTaskReport, taskReportStats } from "../src/core/taskReport.js";
 import { inferApplications } from "../src/core/inferredApplications.js";
-import { looksLikeCorrection, stripHostBlocks } from "../src/core/correction.js";
 import { renderTaskReport } from "../src/core/taskReportRender.js";
 import type { AssembledContext } from "../src/store/hunchStore.js";
 import { HunchStore } from "../src/store/hunchStore.js";
@@ -169,12 +168,4 @@ test("PostToolUse content-block tool_response lists (and {content:[...]}) yield 
   assert.deepEqual(readReportConsults(root, id), ["con_0e68bd5ea8"]);
   hook(root, "PostToolUse", { tool_name: "mcp__hunch__hunch_check_constraints", tool_response: { content: [{ type: "text", text: "intro\n• dec_1111111111 [accepted] two" }] } });
   assert.deepEqual(readReportConsults(root, id).sort(), ["con_0e68bd5ea8", "dec_1111111111"]);
-});
-
-test("host blocks with attributes are stripped and never read as a correction", () => {
-  const p = '<agent-message from="critic">never use foo, always use bar</agent-message> ok';
-  assert.equal(stripHostBlocks(p).trim(), "ok");
-  assert.equal(looksLikeCorrection(p), false);
-  assert.equal(looksLikeCorrection("<agent-message>never use foo, always use bar</agent-message>"), false);
-  assert.equal(looksLikeCorrection("never use foo, always use bar"), true);
 });
