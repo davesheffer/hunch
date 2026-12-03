@@ -226,8 +226,22 @@ function normalizeToolInput(value: unknown, allowPatch = false): HunchToolInput 
 
 const MAX_TOOL_OUTPUT = 200_000;
 
+/** MCP results reach Claude Code hooks as a list of content blocks; join their texts so line structure survives. */
+function textBlocks(value: unknown): string | undefined {
+  if (!Array.isArray(value) || !value.length) return undefined;
+  const texts: string[] = [];
+  for (const item of value) {
+    const b = obj(item);
+    if (!b || b.type !== "text" || typeof b.text !== "string") return undefined;
+    texts.push(b.text);
+  }
+  return texts.join("\n");
+}
+
 function toolOutput(value: unknown): string {
   if (typeof value === "string") return value.slice(0, MAX_TOOL_OUTPUT);
+  const blocks = textBlocks(value) ?? textBlocks(obj(value)?.content);
+  if (blocks !== undefined) return blocks.slice(0, MAX_TOOL_OUTPUT);
   const raw = obj(value);
   if (raw) {
     const parts = ["stdout", "stderr", "output", "content", "error", "message"]

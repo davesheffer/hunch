@@ -505,6 +505,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             let moreBlocking = 0;
             // Blocking constraints the floor added: always shown, never described as matching the brief.
             let floorIds = new Set<string>();
+            // Constraints reached only through a matched record's files: listed apart, never counted as matches.
+            let extraIds = new Set<string>();
             try {
               const brief = takeSubagentBrief(root, evt.session_id, evt.agent_type);
               if (brief && taskSelectionEnabled()) {
@@ -512,10 +514,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
                 moreBlocking = (ranked as { moreBlocking?: number }).moreBlocking ?? 0;
                 floorIds = (ranked as { floorIds?: Set<string> }).floorIds ?? new Set<string>();
                 // Brief records first, then the floor; a floor-only result is no brief match at all.
-                ranked = [...ranked.filter((r) => !floorIds.has(r.id)), ...ranked.filter((r) => floorIds.has(r.id))];
-                if (ranked.every((r) => floorIds.has(r.id))) { ranked = []; moreBlocking = 0; floorIds = new Set<string>(); }
+                extraIds = (ranked as { extraIds?: Set<string> }).extraIds ?? new Set<string>();
+                const qualified = ranked.filter((r) => !floorIds.has(r.id) && !extraIds.has(r.id));
+                ranked = [...qualified, ...ranked.filter((r) => extraIds.has(r.id) && !floorIds.has(r.id)), ...ranked.filter((r) => floorIds.has(r.id))];
+                if (!qualified.length) { ranked = []; moreBlocking = 0; floorIds = new Set<string>(); extraIds = new Set<string>(); }
               }
-            } catch { ranked = []; floorIds = new Set<string>(); }
+            } catch { ranked = []; floorIds = new Set<string>(); extraIds = new Set<string>(); }
             if (ranked.length) deliveryReason = "brief-ranked";
             else {
               try {
@@ -544,9 +548,11 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
               } catch { ranked = []; }
             }
             if (ranked.length) {
-              L.push(`🧠 Hunch — memory ranked for this delegated task: ${ranked.length - floorIds.size} record(s)${deliveryReason === "brief-ranked" ? " matching its brief" : deliveryReason === "blocking-digest" ? " (blocking invariants first, then the parent task's records)" : " from the parent task"}.`);
+              L.push(`🧠 Hunch — memory ranked for this delegated task: ${ranked.length - floorIds.size - extraIds.size} record(s)${deliveryReason === "brief-ranked" ? " matching its brief" : deliveryReason === "blocking-digest" ? " (blocking invariants first, then the parent task's records)" : " from the parent task"}.`);
               let floorLabelled = false;
+              let extraLabelled = false;
               for (const r of ranked) {
+                if (extraIds.has(r.id) && !extraLabelled) { extraLabelled = true; L.push("Constraint(s) on the same files (not matched to the brief):"); }
                 if (floorIds.has(r.id) && !floorLabelled) { floorLabelled = true; L.push("Blocking constraint(s) always shown (not matched to the brief):"); }
                 const line = r.kind === "constraint"
                   ? `- [${r.rec.severity}] ${clip1(r.rec.statement, 140)}${r.rec.scope.length ? ` (scope: ${r.rec.scope.slice(0, 3).join(", ")})` : ""} (${r.id})`

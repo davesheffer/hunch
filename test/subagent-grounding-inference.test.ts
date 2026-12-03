@@ -309,3 +309,34 @@ test("blocking floor: a warning-only selection still gets the blocking constrain
   assert.deepEqual(hasOne.records.map((r) => r.id), ["con_block00005"]);
   assert.equal(hasOne.more, 4);
 });
+
+test("brief ranking: scope-adjacent extras never displace a brief-matched decision and are reported apart", () => {
+  const d = DecisionSchema.parse({ id: "dec_0000000001", title: "Fix the invoice rounding so banker rounding applies to totals", status: "accepted", decision: "", date: "2026-09-11", related_files: ["src/board.ts"], provenance: { source: "human_confirmed", confidence: 1, evidence: [] } });
+  const cons = Array.from({ length: 9 }, (_, i) => mkConstraint({ id: `con_bbbbbbbbb${i}`, scope: ["src/board.ts"], statement: `Zzz unrelated board rule number ${i} never drag lanes`, severity: "blocking" }));
+  const out = rankRecordsForBrief({ decisions: [d], bugs: [], constraints: cons, findings: [] }, "Fix the invoice rounding so banker rounding applies to totals");
+  assert.equal(out[0]!.id, "dec_0000000001");
+  const extraIds = (out as unknown as { extraIds: Set<string> }).extraIds;
+  assert.ok(extraIds.size >= 1 && extraIds.size <= 7, "extras fill at most cap-1 slots");
+  assert.ok(out.length <= 8);
+  assert.equal(out.filter(r => !extraIds.has(r.id)).length, 1, "only the decision is brief-qualified");
+});
+
+test("brief ranking: a brief-matched warning constraint is not pushed out by extra blocking ones", () => {
+  const d = DecisionSchema.parse({ id: "dec_0000000002", title: "Fix the invoice rounding so banker rounding applies to totals", status: "accepted", decision: "", date: "2026-09-11", related_files: ["src/board.ts"], provenance: { source: "human_confirmed", confidence: 1, evidence: [] } });
+  const w = mkConstraint({ id: "con_wwwwwwwww1", scope: ["src/money.ts"], statement: "Invoice rounding must use banker rounding on totals", severity: "warning" });
+  const cons = Array.from({ length: 9 }, (_, i) => mkConstraint({ id: `con_bbbbbbbbb${i}`, scope: ["src/board.ts"], statement: `Zzz unrelated board rule number ${i} never drag lanes`, severity: "blocking" }));
+  const out = rankRecordsForBrief({ decisions: [d], bugs: [], constraints: [w, ...cons], findings: [] }, "Fix the invoice rounding so banker rounding applies to totals");
+  const extraIds = (out as unknown as { extraIds: Set<string> }).extraIds;
+  assert.ok(out.some(r => r.id === "con_wwwwwwwww1" && !extraIds.has(r.id)));
+  assert.ok(out.some(r => r.id === "dec_0000000002"));
+});
+
+test("PostToolUse content-block tool_response lists (and {content:[...]}) yield consult ids", t => {
+  const root = fixture(t);
+  hook(root, "UserPromptSubmit", { prompt: "work" });
+  const id = listReportTasks(root)[0]!.task_id;
+  hook(root, "PostToolUse", { tool_name: "mcp__hunch__hunch_check_constraints", tool_response: [{ type: "text", text: "Checked 2 constraints\n\n• con_0e68bd5ea8 [warning/advisory_v1] Rule" }] });
+  assert.deepEqual(readReportConsults(root, id), ["con_0e68bd5ea8"]);
+  hook(root, "PostToolUse", { tool_name: "mcp__hunch__hunch_check_constraints", tool_response: { content: [{ type: "text", text: "intro\n• dec_1111111111 [accepted] two" }] } });
+  assert.deepEqual(readReportConsults(root, id).sort(), ["con_0e68bd5ea8", "dec_1111111111"]);
+});

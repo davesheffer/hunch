@@ -7,7 +7,8 @@
  * path hit); the scope filter only governs ADDING further constraints, those whose scope
  * matches a path the brief names or a file of a selected record. Blocking come first.
  * Records the blocking floor adds are reported apart (`floorIds`): they are not matches
- * for the brief. PURE: no fs, no store.
+ * for the brief. Constraints reached only through a selected record's files are reported apart
+ * too (`extraIds`) and only fill slots left after the brief-qualified records. PURE: no fs, no store.
  */
 import { stripHostBlocks } from "./correction.js";
 import { pathMatchesGlob } from "./glob.js";
@@ -47,17 +48,17 @@ export function rankRecordsForBrief(all: TaskSelectionRecords, brief: string, op
   // Constraints a selected record's files reach but the term score missed.
   const have = new Set(kept.map((r) => r.id));
   const extra: BriefRecord[] = live.constraints.filter((c) => !have.has(c.id) && inScope(c)).map((rec) => ({ kind: "constraint" as const, id: rec.id, rec }));
-  const all2 = [...kept, ...extra];
-  // Every in-scope constraint (blocking > warning > advisory) comes before any other record, so the cap never drops one for a decision.
-  const sortedCons = all2.filter((r): r is Extract<BriefRecord, { kind: "constraint" }> => r.kind === "constraint")
-    .sort((a, b) => SEV_RANK[a.rec.severity] - SEV_RANK[b.rec.severity]);
-  const seen = new Set<string>();
-  const ordered2 = [...sortedCons, ...all2.filter((r) => r.kind !== "constraint")].filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  // Brief-qualified records keep their own rank; scope-adjacent constraints only fill the slots left under the cap.
+  const extraSorted = extra.filter((r): r is Extract<BriefRecord, { kind: "constraint" }> => r.kind === "constraint")
+    .sort((a, b) => SEV_RANK[a.rec.severity] - SEV_RANK[b.rec.severity])
+    .slice(0, Math.max(0, cap - kept.length));
+  const ordered2: BriefRecord[] = [...kept, ...extraSorted];
   if (!ordered2.length) return [];
   const floored = blockingFloor(live, ordered2, cap);
   const fromBrief = new Set(ordered2.map((r) => r.id));
   const floorIds = new Set(floored.records.filter((r) => !fromBrief.has(r.id)).map((r) => r.id));
-  return Object.assign(floored.records, { moreBlocking: floored.more, floorIds });
+  const extraIds = new Set(extraSorted.filter((r) => floored.records.some((x) => x.id === r.id)).map((r) => r.id));
+  return Object.assign(floored.records, { moreBlocking: floored.more, floorIds, extraIds });
 }
 
 /** A delegated agent never starts without the blocking invariants: when `ranked` carries none, prepend up to 3
