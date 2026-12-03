@@ -57,7 +57,7 @@ export function readTranscriptFacts(root: string, transcriptPath: string | undef
   // Subagent transcripts: edits only (the final text is the parent's).
   try {
     const dir = join(transcriptPath.replace(/\.jsonl$/, ""), "subagents");
-    const files = readdirSync(dir).filter(f => f.endsWith(".jsonl")).map(f => { const p = join(dir, f); return { p, m: statSync(p).mtimeMs }; })
+    const files = readdirSync(dir).filter(f => f.endsWith(".jsonl")).flatMap(f => { const p = join(dir, f); try { return [{ p, m: statSync(p).mtimeMs }]; } catch { return []; } })
       .sort((x, y) => y.m - x.m).slice(0, MAX_SUBAGENT_FILES);
     for (const f of files) {
       const sub = readTail(f.p, MAX_SUBAGENT_BYTES);

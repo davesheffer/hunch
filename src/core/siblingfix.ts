@@ -237,8 +237,14 @@ export function isSubstantive(commit: LineLogCommit, file = ""): boolean {
     return lines.filter((l) => {
       const t = l.trim();
       const inside = open !== null;
-      for (const d of open ? [open] : ['"""', "'''"]) {
-        if ((t.split(d).length - 1) % 2 === 1) { open = open ? null : d; break; }
+      if (open !== null) {
+        if ((t.split(open).length - 1) % 2 === 1) open = null;
+      } else if (!t.startsWith("#")) {
+        // Whichever delimiter appears first opens the string; a comment line never toggles.
+        const dq = t.indexOf('"""');
+        const sq = t.indexOf("'''");
+        const d = dq < 0 ? (sq < 0 ? null : "'''") : sq < 0 || dq < sq ? '"""' : "'''";
+        if (d && (t.split(d).length - 1) % 2 === 1) open = d;
       }
       return !(!inside && PY_TYPE_COMMENT.test(t));
     });

@@ -61,12 +61,14 @@ test("relay prompt in a new task inherits the single recent same-root selection"
   assert.deepEqual(loadTaskSelection(fresh)?.qualifying, earlier.qualifying);
 });
 
-test("a non-relay prompt without filterable ids does not inherit", t => {
+test("a relay prompt with two recent same-root candidates inherits nothing", t => {
   withTmp(t);
   const root = fixture(t);
   hook(root, "s-one", PROMPT);
+  hook(root, "s-three", PROMPT);
   const first = listReportTasks(root).map(x => x.task_id);
-  hook(root, "s-two", "zzz qqq");
+  assert.equal(first.length, 2);
+  hook(root, "s-two", "relay:abcdef123456");
   const fresh = newTask(root, new Set(first));
   assert.equal(loadTaskSelection(fresh), null);
 });

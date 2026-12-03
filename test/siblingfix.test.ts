@@ -152,6 +152,8 @@ test("isSubstantive: a `# type:` line inside a docstring is content, outside it 
   assert.ok(isSubstantive({ ...base, added: doc("    # type: (int) -> str"), removed: doc("    # type: (str) -> str") }, "a.py"), "docstring content changed");
   assert.ok(!isSubstantive({ ...base, added: ["    # type: (int) -> str"], removed: ["    # type: (str) -> str"] }, "a.py"), "real type comment");
   assert.ok(!isSubstantive({ ...base, added: ['    """x"""', "    # type: int"], removed: ['    """x"""', "    # type: str"] }, "a.py"), "one-line docstring leaves no open state");
+  assert.ok(!isSubstantive({ ...base, added: ["    # see \"\"\" below", "    # type: int"], removed: ["    # see \"\"\" below", "    # type: str"] }, "a.py"), "a comment line never opens a string");
+  assert.ok(isSubstantive({ ...base, added: ["    s = ''' \"\"\"", "    # type: int", "    '''"], removed: ["    s = ''' \"\"\"", "    # type: str", "    '''"] }, "a.py"), "the first delimiter on the line opens the string");
   assert.ok(isSubstantive({ ...base, added: ["    # type: int"], removed: ["    # type: str"] }, "a.ts"), "not python");
 });
 
