@@ -1,19 +1,17 @@
 # Changelog
 
-## Unreleased
+## 1.62.3 — 2026-12-03
 
-### Fixed
-
-- **Prompt-list records are no longer inferred as applied.** Records shown only in the prompt memory list no longer get an inferred application, so `with_inferred` never exceeds `with_delivery`.
-- **Stop uses the host's last assistant message when given.** The inferred-application check reads the final text the host supplies instead of re-parsing it from the transcript.
-- **Edits made by subagents count toward inferred applications.** A record whose scope a subagent edited is now inferred as applied.
-- **A cited id must stand alone.** An id inside a longer identifier no longer counts as cited (no prefix match).
-- **Host tags with attributes are stripped from prompts.** Blocks such as `<agent-message from=...>` no longer drive selection or read as the human's words.
-- **A relay continuation inherits the selection.** With no `continues` link, a `relay:` prompt now inherits the selection when exactly one recent selection exists for the same repo.
-- **Subagent briefs put the task's selected records first.**
-- **Stop is cheaper when nothing was delivered.** It skips the team store and the transcript read, and subagent transcripts are read with a 2MB cap.
-- **Python `# type:` lines inside a docstring count as changes.** Limit: only when the docstring opener is part of the diff.
-- **Sibling-fix lessons are covered end to end.** A new test runs them through `computeLessons`.
+- **Prompt-list records are no longer inferred as applied.** Records shown only in the prompt memory list no longer get an inferred application, so `with_inferred` never exceeds `with_delivery` (#721).
+- **Stop uses the host's last assistant message when given.** The inferred-application check reads the final text the host supplies instead of re-parsing it from the transcript (#721).
+- **Edits made by subagents count toward inferred applications.** A record whose scope a subagent edited is now inferred as applied (#721).
+- **A cited id must stand alone.** An id inside a longer identifier no longer counts as cited (no prefix match) (#721).
+- **Host tags with attributes are stripped from prompts.** Blocks such as `<agent-message from=...>` no longer drive selection or read as the human's words (#721).
+- **A relay continuation inherits the selection.** With no `continues` link, a `relay:` prompt now inherits the selection when exactly one recent selection exists for the same repo (#721).
+- **Subagent briefs put the task's selected records first.** (#721)
+- **Stop is cheaper when nothing was delivered.** It skips the team store and the transcript read, and subagent transcripts are read with a 2MB cap (#721).
+- **Python `# type:` lines inside a docstring count as changes.** Limit: only when the docstring opener is part of the diff (#721).
+- **Sibling-fix lessons are covered end to end.** A new test runs them through `computeLessons` (#721).
 
 ## 1.62.2 — 2026-12-03
 
