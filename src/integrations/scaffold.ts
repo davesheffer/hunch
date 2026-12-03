@@ -217,7 +217,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   // Shell tools too: their PreToolUse takes the baseline a shell write is measured from.
   json.hooks.PreToolUse = [
     ...keep(json.hooks.PreToolUse),
-    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Agent|Task", hooks: [{ type: "command", command: hookCmd }] },
+    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell", hooks: [{ type: "command", command: hookCmd }] },
   ];
   json.hooks.UserPromptSubmit = [
     ...keep(json.hooks.UserPromptSubmit),

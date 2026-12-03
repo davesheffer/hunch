@@ -68,10 +68,6 @@ export interface HunchToolInput {
   /** Codex `apply_patch` only: every file the patch touches. `file_path` is the
    * first entry's path and `content` the raw patch, for single-file consumers. */
   patch_files?: HunchPatchFile[];
-  /** Claude Agent/Task tool: the delegated brief (read by the SubagentStart ranking). */
-  prompt?: string;
-  description?: string;
-  subagent_type?: string;
 }
 
 /** A provider-neutral observation of the tool result. Output is ephemeral: the
@@ -217,9 +213,6 @@ function normalizeToolInput(value: unknown, allowPatch = false): HunchToolInput 
       ?? (Array.isArray(raw.command) && raw.command.every(p => typeof p === "string") ? (raw.command as string[]).join(" ") : undefined),
     skill: stringAt(raw, "skill", "skillName", "name"),
     ...(typeof raw.target === "string" ? { target: raw.target } : {}),
-    ...(typeof raw.prompt === "string" ? { prompt: raw.prompt } : {}),
-    ...(typeof raw.description === "string" ? { description: raw.description } : {}),
-    ...(typeof raw.subagent_type === "string" ? { subagent_type: raw.subagent_type } : {}),
   };
   return Object.values(out).some((v) => v !== undefined) ? out : undefined;
 }

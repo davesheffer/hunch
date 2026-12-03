@@ -24,8 +24,6 @@ import { clearTaskSelection, injectionMode, loadTaskSelection, resetSessionInjec
 import { isBareFollowUp, isFilterableSelectionId, nonTaskPromptReason, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
 import { inferApplications, isRepoWideScope } from "../core/inferredApplications.js";
-import { isSubagentTool, recordSubagentBrief, takeSubagentBrief } from "../core/subagentBriefs.js";
-import { KIND_PLURAL, blockingFloor, rankRecordsForBrief, type BriefRecord } from "../core/subagentGrounding.js";
 import { WHY_RECORD_ID } from "../core/whyRecord.js";
 import { readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
 import { snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
@@ -438,10 +436,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // A native host that supplied cwd made an explicit scope claim. If it is
         // malformed or names another checkout, serving this process root's memory
         // would cross worktrees; stay silent instead of guessing which side is right.
-        if ((provider === "claude" || provider === "codex") && evt.cwd !== undefined && !routedCwd) {
-          try { takeSubagentBrief(root, evt.session_id, evt.agent_type); } catch { /* consume so it does not linger */ }
-          return;
-        }
+        if ((provider === "claude" || provider === "codex") && evt.cwd !== undefined && !routedCwd) return;
         // The prompt's baseline is the session's, not this agent's: without its
         // own, a first tool call that is a shell write would go ungrounded.
         // Without an agent id the key would be the SESSION's baseline, and
@@ -458,15 +453,11 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const tools = roleHasHunchTools(root, evt.agent_type ?? "");
           const L: string[] = [];
           const served: Array<{ kind: string; record_id: string; token_cost: number }> = [];
-          let deliveryReason = "ranked";
           const route = routedCwd && tools
             ? `Worktree routing: call hunch_context first with cwd: ${JSON.stringify(routedCwd)}, and pass the same cwd to hunch_task, hunch_report, and every Hunch capture/write call in this delegated task.`
             : null;
           const activeProvider = provider;
           const emitRouteOnly = (): void => { if (route) emitContext(activeProvider, "SubagentStart", route); };
-          if (/explore|search|investigat|plan|architect|design/.test(type)) {
-            try { takeSubagentBrief(root, evt.session_id, evt.agent_type); } catch { /* consume so it does not linger */ }
-          }
           if (/explore|search|investigat/.test(type)) {
             // Orient from the graph, not grep rounds: the component map IS the shape.
             const components = s.advisoryRecs("components").filter((c) => c.status === "active");
@@ -494,88 +485,18 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             if (tools) L.push("Before finalizing a plan: hunch_why(target) · hunch_current_decision(topic) · hunch_check_constraints(scope).");
           } else {
             const sevRank = { blocking: 0, warning: 1, advisory: 2 } as const;
-            // The brief the parent gave this agent (stashed by the Agent tool's PreToolUse)
-            // ranks what it is told; no brief -> the task's own selection -> the fixed digest.
-            const loadAll = () => ({
-              decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs"),
-              constraints: s.advisoryRecs("constraints"), findings: s.advisoryRecs("findings"),
-            });
-            const pathExists = (p: string) => existsSync(join(root, p));
-            let ranked: BriefRecord[] = [];
-            let moreBlocking = 0;
-            // Blocking constraints the floor added: always shown, never described as matching the brief.
-            let floorIds = new Set<string>();
-            // Constraints reached only through a matched record's files: listed apart, never counted as matches.
-            let extraIds = new Set<string>();
-            try {
-              const brief = takeSubagentBrief(root, evt.session_id, evt.agent_type);
-              if (brief && taskSelectionEnabled()) {
-                ranked = rankRecordsForBrief(loadAll(), brief, { root, pathExists });
-                moreBlocking = (ranked as { moreBlocking?: number }).moreBlocking ?? 0;
-                floorIds = (ranked as { floorIds?: Set<string> }).floorIds ?? new Set<string>();
-                // Brief records first, then the floor; a floor-only result is no brief match at all.
-                extraIds = (ranked as { extraIds?: Set<string> }).extraIds ?? new Set<string>();
-                const qualified = ranked.filter((r) => !floorIds.has(r.id) && !extraIds.has(r.id));
-                ranked = [...qualified, ...ranked.filter((r) => extraIds.has(r.id) && !floorIds.has(r.id)), ...ranked.filter((r) => floorIds.has(r.id))];
-                if (!qualified.length) { ranked = []; moreBlocking = 0; floorIds = new Set<string>(); extraIds = new Set<string>(); }
-              }
-            } catch { ranked = []; floorIds = new Set<string>(); extraIds = new Set<string>(); }
-            if (ranked.length) deliveryReason = "brief-ranked";
-            else {
-              try {
-                const selected = loadTaskSelection(hookReportTaskId(root, provider, evt));
-                if (selected) {
-                  const ids = new Set([...selected.top, ...selected.qualifying]);
-                  const live = liveSelectionRecords(loadAll());
-                  const cons = live.constraints.filter((r) => ids.has(r.id)).sort((a, b) => sevRank[a.severity] - sevRank[b.severity]).map((rec) => ({ kind: "constraint" as const, id: rec.id, rec }));
-                  const others: BriefRecord[] = [
-                    ...live.decisions.filter((r) => ids.has(r.id)).map((rec) => ({ kind: "decision" as const, id: rec.id, rec })),
-                    ...live.bugs.filter((r) => ids.has(r.id)).map((rec) => ({ kind: "bug" as const, id: rec.id, rec })),
-                    ...live.findings.filter((r) => ids.has(r.id)).map((rec) => ({ kind: "finding" as const, id: rec.id, rec })),
-                  ];
-                  // Constraints first; when the selection carries no blocking constraint, the blocking
-                  // floor prepends up to 3; the rest stay behind the pointer line.
-                  // A selection with no live record left (all superseded since the prompt) leaves `ranked`
-                  // empty, so the full severity-sorted digest below runs, as on base.
-                  if (cons.length || others.length) {
-                    const floored = blockingFloor(live, [...cons, ...others]);
-                    ranked = floored.records;
-                    moreBlocking = floored.more;
-                    const floorAdded = ranked.some((r) => r.kind === "constraint" && !ids.has(r.id));
-                    deliveryReason = floorAdded ? "blocking-digest" : "task-selection";
-                  }
-                }
-              } catch { ranked = []; }
+            const constraints = s.advisoryRecs("constraints")
+              .filter((c) => c.status === "active")
+              .sort((a, b) => sevRank[a.severity] - sevRank[b.severity]);
+            if (!constraints.length) { emitRouteOnly(); return; }
+            L.push(`🧠 Hunch — delegated agent grounding: ${constraints.length} invariant(s) in force in this repo.`);
+            for (const c of constraints.slice(0, 8)) {
+              const line = `- [${c.severity}] ${clip1(c.statement, 140)}${c.scope.length ? ` (scope: ${c.scope.slice(0, 3).join(", ")})` : ""}`;
+              L.push(line);
+              served.push({ kind: "constraints", record_id: c.id, token_cost: Math.ceil([...line].length / 4) });
             }
-            if (ranked.length) {
-              L.push(`🧠 Hunch — memory ranked for this delegated task: ${ranked.length - floorIds.size - extraIds.size} record(s)${deliveryReason === "brief-ranked" ? " matching its brief" : deliveryReason === "blocking-digest" ? " (blocking invariants first, then the parent task's records)" : " from the parent task"}.`);
-              let floorLabelled = false;
-              let extraLabelled = false;
-              for (const r of ranked) {
-                if (extraIds.has(r.id) && !extraLabelled) { extraLabelled = true; L.push("Constraint(s) on the same files (not matched to the brief):"); }
-                if (floorIds.has(r.id) && !floorLabelled) { floorLabelled = true; L.push("Blocking constraint(s) always shown (not matched to the brief):"); }
-                const line = r.kind === "constraint"
-                  ? `- [${r.rec.severity}] ${clip1(r.rec.statement, 140)}${r.rec.scope.length ? ` (scope: ${r.rec.scope.slice(0, 3).join(", ")})` : ""} (${r.id})`
-                  : `- ${r.kind === "decision" ? "" : `[${r.kind}] `}${clip1(r.rec.title, 140)} (${r.id})`;
-                L.push(line);
-                served.push({ kind: KIND_PLURAL[r.kind], record_id: r.id, token_cost: Math.ceil([...line].length / 4) });
-              }
-              if (moreBlocking) L.push(`…and ${moreBlocking} more${tools ? " — hunch_check_constraints(scope) for your files" : "; the edit hook shows the ones your files touch"}.`);
-              if (tools) L.push("Before editing: hunch_check_constraints(scope) · hunch_why(target). Orient: hunch_context(task).");
-            } else {
-              const constraints = s.advisoryRecs("constraints")
-                .filter((c) => c.status === "active")
-                .sort((a, b) => sevRank[a.severity] - sevRank[b.severity]);
-              if (!constraints.length) { emitRouteOnly(); return; }
-              L.push(`🧠 Hunch — delegated agent grounding: ${constraints.length} invariant(s) in force in this repo.`);
-              for (const c of constraints.slice(0, 8)) {
-                const line = `- [${c.severity}] ${clip1(c.statement, 140)}${c.scope.length ? ` (scope: ${c.scope.slice(0, 3).join(", ")})` : ""}`;
-                L.push(line);
-                served.push({ kind: "constraints", record_id: c.id, token_cost: Math.ceil([...line].length / 4) });
-              }
-              if (constraints.length > 8) L.push(`…and ${constraints.length - 8} more${tools ? " — hunch_check_constraints(scope) for your files" : "; the edit hook shows the ones your files touch"}.`);
-              if (tools) L.push("Before editing: hunch_check_constraints(scope) · hunch_why(target). Orient: hunch_context(task).");
-            }
+            if (constraints.length > 8) L.push(`…and ${constraints.length - 8} more${tools ? " — hunch_check_constraints(scope) for your files" : "; the edit hook shows the ones your files touch"}.`);
+            if (tools) L.push("Before editing: hunch_check_constraints(scope) · hunch_why(target). Orient: hunch_context(task).");
           }
           if (route) L.push(route);
           // No dedup here: the hook event carries the PARENT session id, but each
@@ -587,7 +508,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             target: `(subagent:${evt.agent_type ?? "any"})`,
             session_id: evt.session_id,
             rank: index + 1,
-            delivery_reason: deliveryReason,
+            delivery_reason: "ranked",
             provenance_status: "unverified",
           })));
           emitContext(provider, "SubagentStart", L.join("\n"));
@@ -686,12 +607,6 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         return;
       }
       if (evt.hook_event_name !== "PreToolUse") return;
-
-      // The Agent/Task tool's brief is the only place the delegated task's text exists
-      // (SubagentStart carries no prompt): stash it for the agent's grounding. Output unchanged.
-      if (isSubagentTool(evt.tool_name)) {
-        recordSubagentBrief(root, { session_id: evt.session_id, subagent_type: evt.tool_input?.subagent_type, description: evt.tool_input?.description, prompt: evt.tool_input?.prompt });
-      }
 
       // A shell command's writes are measured from its own start: a file written
       // before it (a parallel tool call, another process, a host that skipped the
