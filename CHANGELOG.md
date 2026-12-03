@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.62.2 — 2026-12-03
 
 - **Prompts with no task content select nothing.** A one-word prompt such as "ok", "status" or "continue" no longer pulls records into the task selection; a prompt needs at least two content words unless it names a path or a distinctive identifier. Relay continuations, compaction summaries, interrupts and subagent hand-back prompts also select nothing of their own and keep the selection of the task they continue. Text inside a bare `<agent-message>…</agent-message>` block (no attributes on the open tag) is treated like other host text: it is not read as the human's correction and does not drive selection (#719).
 - **Applications are inferred from what the task did.** At Stop, Hunch infers an application claim (`host-inferred`) for a record delivered in the task when the task edited a file in that record's scope, or when the final assistant message cites the record's id (Claude Code transcript). An edit never counts for a constraint scoped only to the whole repo. The task report shows a new "application inferred by host" line (#719).

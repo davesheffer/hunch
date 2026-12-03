@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "זיכרון שעוקב אחרי מה שהמשימה עשתה",
       "כללים לקובץ המדויק קודם, בלי לערבב את תצוגת הארכיטקט",
       "זיכרון שנספר, וכללים לקובץ המדויק קודם",
       "מחזור חיים לכללים עם שער אדם",
@@ -119,6 +120,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "Память, которая следит за тем, что сделала задача",
       "Правила для точного файла первыми, без перестановки вида архитектора",
       "Память, которая учитывается, и правила для точного файла в первую очередь",
       "Жизненный цикл правил с проверкой человека",
@@ -230,6 +232,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "ذاكرة تتبع ما فعلته المهمة",
       "قواعد الملف المحدد أولًا، دون إعادة ترتيب عرض المعماري",
       "ذاكرة تُحتسب، وقواعد الملف المحدد أولًا",
       "دورة حياة للقواعد مع بوابة الشخص",
@@ -341,6 +344,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "Memoria que sigue lo que hizo la tarea",
       "Reglas del archivo exacto primero, sin reordenar la vista del arquitecto",
       "Memoria que cuenta y reglas del archivo exacto primero",
       "Ciclo de vida de las reglas con una puerta de persona",
