@@ -65,6 +65,35 @@ test("brief ranking: a brief naming a file gets that file's constraint; the bloc
   assert.deepEqual(out.map(r => r.id), ["con_2222222222", "con_1111111111"]);
 });
 
+test("brief ranking: a path-less brief keeps the constraint it matches by words, labels it brief-derived and the unrelated blocking ones as floor only", () => {
+  const cons = [
+    mkConstraint({ id: "con_aaaaaaaaa1", statement: "Unrelated billing rule one never break invoices", scope: ["billing/**"], severity: "blocking" }),
+    mkConstraint({ id: "con_aaaaaaaaa2", statement: "Unrelated billing rule two never break receipts", scope: ["billing/**"], severity: "blocking" }),
+    mkConstraint({ id: "con_aaaaaaaaa3", statement: "Unrelated mailer rule never spam customers", scope: ["mailer/**"], severity: "blocking" }),
+    mkConstraint({ id: "con_aaaaaaaaa4", statement: "Session refresh token rotation must revoke the previous refresh token", scope: ["src/auth/session.ts"], severity: "blocking" }),
+  ];
+  const out = rankRecordsForBrief(recs(cons), "Review the session refresh token rotation logic and check that the previous refresh token is revoked.", { root: "/x", pathExists: () => false });
+  assert.ok(out.some(r => r.id === "con_aaaaaaaaa4"), "the term-matched constraint is delivered");
+  const floorIds = (out as unknown as { floorIds: Set<string> }).floorIds;
+  assert.equal(floorIds.has("con_aaaaaaaaa4"), false, "it came from the brief");
+  for (const u of ["con_aaaaaaaaa1", "con_aaaaaaaaa2", "con_aaaaaaaaa3"]) assert.equal(!out.some(r => r.id === u) || floorIds.has(u), true, "unrelated blocking constraints are floor, never brief matches");
+});
+
+test("brief ranking: a brief matching nothing yields no records, so SubagentStart falls through to task selection", t => {
+  const c = mkConstraint({ id: "con_bbbbbbbbbb", statement: "Billing totals round half even", scope: ["billing/**"], severity: "blocking" });
+  assert.deepEqual(rankRecordsForBrief(recs([c]), "Summarize the weather forecast for tomorrow afternoon please", { root: "/x", pathExists: () => false }).map(r => r.id), []);
+  const root = fixture(t);
+  const store = new HunchStore(hunchPaths(root));
+  store.json.put("constraints", mkConstraint({ id: "con_eeeeeeeeee", scope: ["src/z.ts"], statement: "Never break zebra", severity: "blocking" }));
+  store.reindex();
+  store.close();
+  hook(root, "UserPromptSubmit", { prompt: "change zebra handling in src/z.ts please" });
+  recordSubagentBrief(root, { session_id: "session-s", subagent_type: "builder", prompt: "Summarize the weather forecast for tomorrow afternoon please" });
+  const out = JSON.stringify(hook(root, "SubagentStart", { agent_type: "builder" }));
+  assert.doesNotMatch(out, /matching its brief/);
+  assert.match(out, /Never break zebra/);
+});
+
 test("brief cache: take removes the entry, an expired entry is ignored, no entry gives null", t => {
   const root = fixture(t);
   assert.equal(takeSubagentBrief(root, "s1", "Explore"), null);
@@ -100,8 +129,28 @@ test("PostToolUse hunch_check_constraints ids become consults, deduped; hunch_co
   const id = listReportTasks(root)[0]!.task_id;
   hook(root, "PostToolUse", { tool_name: "mcp__hunch__hunch_context", tool_response: "see con_dddddddddd" });
   assert.deepEqual(readReportConsults(root, id), []);
-  hook(root, "PostToolUse", { tool_name: "mcp__hunch__hunch_check_constraints", tool_response: "see con_aaaaaaaaaa and dec_bbbbbbbbbb and con_aaaaaaaaaa; not con_short" });
+  hook(root, "PostToolUse", { tool_name: "mcp__hunch__hunch_check_constraints", tool_response: "• con_aaaaaaaaaa [blocking/advisory_v1] one\n    rationale: see con_cccccccccc\n• dec_bbbbbbbbbb [accepted] two\n• con_aaaaaaaaaa [blocking/advisory_v1] again; not con_short" });
   assert.deepEqual(readReportConsults(root, id).sort(), ["con_aaaaaaaaaa", "dec_bbbbbbbbbb"]);
+});
+
+test("hunch_check_constraints consults: repo-wide constraints and ids quoted in rationale are not credited; the claim names check_constraints", t => {
+  const root = fixture(t);
+  const store = new HunchStore(hunchPaths(root));
+  store.json.put("constraints", mkConstraint({ id: "con_ffffffffff", scope: ["**"], statement: "Never log secrets", severity: "blocking" }));
+  store.json.put("constraints", mkConstraint({ id: "con_5555555555", scope: ["src/a.ts"], statement: "Keep a.ts stable", severity: "blocking" }));
+  store.reindex();
+  store.close();
+  hook(root, "UserPromptSubmit", { prompt: "work" });
+  const id = listReportTasks(root)[0]!.task_id;
+  deliver(root, id, "con_5555555555");
+  deliver(root, id, "con_ffffffffff");
+  deliver(root, id, "con_1111111111");
+  hook(root, "PostToolUse", { tool_name: "mcp__hunch__hunch_check_constraints", tool_response: "• con_ffffffffff [blocking/advisory_v1] Never log secrets\n    rationale: x\n• con_5555555555 [blocking/advisory_v1] Keep a.ts stable\n    rationale: relates to con_1111111111" });
+  assert.deepEqual(readReportConsults(root, id), ["con_5555555555"]);
+  hook(root, "Stop", {});
+  const claims = readTaskReport(root, id).claims;
+  assert.deepEqual(claims.map(c => c.record_id), ["con_5555555555"]);
+  assert.match(claims[0]!.action, /hunch_check_constraints after delivery/);
 });
 
 test("FIFO brief take: A then B, the first take gets A; explore start consumes its brief", t => {
@@ -156,10 +205,10 @@ test("selection fallback: 10 blocking constraints, 5 selected decisions -> 3 con
 });
 
 test("brief ranking: a repo-wide blocking constraint is delivered even when the brief matches only a decision with no files", () => {
-  const c = mkConstraint({ id: "con_wwwwwwwwww", scope: ["**"], statement: "Never log secrets", severity: "blocking" });
+  const c = mkConstraint({ id: "con_ffffffffff", scope: ["**"], statement: "Never log secrets", severity: "blocking" });
   const d = DecisionSchema.parse({ id: "dec_0000000099", title: "Invoice banker rounding for ledger totals", status: "accepted", decision: "", date: "2026-09-11", related_files: [], provenance: { source: "human_confirmed", confidence: 1, evidence: [] } });
   const out = rankRecordsForBrief({ decisions: [d], bugs: [], constraints: [c], findings: [] }, "Implement invoice banker rounding for ledger totals in the billing module", {});
-  assert.ok(out.some((r) => r.id === "con_wwwwwwwwww"), "blocking constraint delivered");
+  assert.ok(out.some((r) => r.id === "con_ffffffffff"), "blocking constraint delivered");
   assert.ok(out.some((r) => r.id === "dec_0000000099"));
 });
 

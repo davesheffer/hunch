@@ -23,7 +23,7 @@ import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, injectionMode, loadTaskSelection, resetSessionInjections, saveTaskSelection, taskSelectionEnabled } from "../core/hookcache.js";
 import { isBareFollowUp, isFilterableSelectionId, nonTaskPromptReason, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
-import { inferApplications } from "../core/inferredApplications.js";
+import { inferApplications, isRepoWideScope } from "../core/inferredApplications.js";
 import { isSubagentTool, recordSubagentBrief, takeSubagentBrief } from "../core/subagentBriefs.js";
 import { KIND_PLURAL, blockingFloor, rankRecordsForBrief, type BriefRecord } from "../core/subagentGrounding.js";
 import { WHY_RECORD_ID } from "../core/whyRecord.js";
@@ -50,7 +50,8 @@ import { openTeamStore } from "./teamStore.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import { refusedLifecycleCommand } from "../core/lifecycleShellGuard.js";
 
-const CONSULT_RECORD_ID = /\b(?:dec|con|bug|fnd)_[0-9a-f]{10}\b/g;
+// Only a result line `• <id> [` of hunch_check_constraints names a returned record; ids quoted in statement/rationale text do not.
+const CHECK_RESULT_LINE_ID = /^\s*•\s+((?:dec|con|bug|fnd)_[0-9a-f]{10})\s+\[/gm;
 
 /** `input` supplies the event JSON; it defaults to the process's stdin. The hook daemon passes
  *  the payload it already holds. */
@@ -111,9 +112,17 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       if (postTool === "PostToolUse" && /hunch_check_constraints$/.test(evt.tool_name ?? "")) {
         // The record ids a constraint check returned count as opened, like hunch_why (hunch_context records its own delivery).
         try {
-          const ids = [...new Set(evt.tool_outcome?.output?.match(CONSULT_RECORD_ID) ?? [])].slice(0, 20);
+          let ids = [...new Set([...(evt.tool_outcome?.output ?? "").matchAll(CHECK_RESULT_LINE_ID)].map((m) => m[1]!))].slice(0, 20);
+          if (ids.length) {
+            // A repo-wide scope (`**`) matches every file: its being listed says nothing about this task.
+            const opened = openTeamStore(root);
+            try {
+              const scopes = new Map(opened.store.advisoryRecs("constraints").map((c) => [c.id, c.scope] as const));
+              ids = ids.filter((id) => { const sc = scopes.get(id); return !sc || !sc.length || !sc.every(isRepoWideScope); });
+            } finally { opened.store.close(); }
+          }
           const taskId = ids.length ? hookReportTaskId(root, provider, evt) : null;
-          if (taskId) for (const id of ids) { try { recordReportConsult(root, taskId, id); } catch { /* one bad id never costs the rest */ } }
+          if (taskId) for (const id of ids) { try { recordReportConsult(root, taskId, id, "hunch_check_constraints"); } catch { /* one bad id never costs the rest */ } }
         } catch { /* observation only */ }
       }
       if (postTool) {
@@ -315,8 +324,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         try {
           // Before the close: a host-inferred application lands on the still-open task.
           const taskId = hookReportTaskId(root, provider, evt);
-          if (taskId) {
-            store ??= new HunchStore(paths);
+          if (taskId && evt.transcript_path) {
+            store ??= openTeamStore(root).store;
             const s = store;
             inferApplications(root, taskId, { decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs"), constraints: s.advisoryRecs("constraints"), findings: s.advisoryRecs("findings") }, evt.transcript_path);
           }
@@ -494,10 +503,19 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             const pathExists = (p: string) => existsSync(join(root, p));
             let ranked: BriefRecord[] = [];
             let moreBlocking = 0;
+            // Blocking constraints the floor added: always shown, never described as matching the brief.
+            let floorIds = new Set<string>();
             try {
               const brief = takeSubagentBrief(root, evt.session_id, evt.agent_type);
-              if (brief && taskSelectionEnabled()) { ranked = rankRecordsForBrief(loadAll(), brief, { root, pathExists }); moreBlocking = (ranked as { moreBlocking?: number }).moreBlocking ?? 0; }
-            } catch { ranked = []; }
+              if (brief && taskSelectionEnabled()) {
+                ranked = rankRecordsForBrief(loadAll(), brief, { root, pathExists });
+                moreBlocking = (ranked as { moreBlocking?: number }).moreBlocking ?? 0;
+                floorIds = (ranked as { floorIds?: Set<string> }).floorIds ?? new Set<string>();
+                // Brief records first, then the floor; a floor-only result is no brief match at all.
+                ranked = [...ranked.filter((r) => !floorIds.has(r.id)), ...ranked.filter((r) => floorIds.has(r.id))];
+                if (ranked.every((r) => floorIds.has(r.id))) { ranked = []; moreBlocking = 0; floorIds = new Set<string>(); }
+              }
+            } catch { ranked = []; floorIds = new Set<string>(); }
             if (ranked.length) deliveryReason = "brief-ranked";
             else {
               try {
@@ -526,8 +544,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
               } catch { ranked = []; }
             }
             if (ranked.length) {
-              L.push(`🧠 Hunch — memory ranked for this delegated task: ${ranked.length} record(s)${deliveryReason === "brief-ranked" ? " matching its brief" : deliveryReason === "blocking-digest" ? " (blocking invariants first, then the parent task's records)" : " from the parent task"}.`);
+              L.push(`🧠 Hunch — memory ranked for this delegated task: ${ranked.length - floorIds.size} record(s)${deliveryReason === "brief-ranked" ? " matching its brief" : deliveryReason === "blocking-digest" ? " (blocking invariants first, then the parent task's records)" : " from the parent task"}.`);
+              let floorLabelled = false;
               for (const r of ranked) {
+                if (floorIds.has(r.id) && !floorLabelled) { floorLabelled = true; L.push("Blocking constraint(s) always shown (not matched to the brief):"); }
                 const line = r.kind === "constraint"
                   ? `- [${r.rec.severity}] ${clip1(r.rec.statement, 140)}${r.rec.scope.length ? ` (scope: ${r.rec.scope.slice(0, 3).join(", ")})` : ""} (${r.id})`
                   : `- ${r.kind === "decision" ? "" : `[${r.kind}] `}${clip1(r.rec.title, 140)} (${r.id})`;

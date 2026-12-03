@@ -174,6 +174,10 @@ function taskDb<T>(root: string, run: (db: Database) => T, patient = false): T {
       task_id TEXT NOT NULL, record_id TEXT NOT NULL, after_rowid INTEGER NOT NULL, at TEXT NOT NULL, claim_event_id TEXT,
       PRIMARY KEY (task_id, record_id, after_rowid)
     );
+    CREATE TABLE IF NOT EXISTS report_consult_sources (
+      task_id TEXT NOT NULL, record_id TEXT NOT NULL, after_rowid INTEGER NOT NULL, source TEXT NOT NULL,
+      PRIMARY KEY (task_id, record_id, after_rowid, source)
+    );
     CREATE TABLE IF NOT EXISTS report_inferred_applications (
       task_id TEXT NOT NULL, record_id TEXT NOT NULL, signal TEXT NOT NULL, at TEXT NOT NULL,
       PRIMARY KEY (task_id, record_id, signal)
@@ -473,6 +477,9 @@ function insertEvent(db: Database, root: string, taskId: string, kind: string, b
 export const PROMPT_DELIVERY_TARGET = "(prompt)";
 /** Action recorded by the host at close for a record the agent opened with hunch_why. */
 export const INFERRED_CONSULT_ACTION = "consulted (inferred at host close: hunch_why after delivery)";
+/** Same, for a record whose id a hunch_check_constraints result listed. */
+export const INFERRED_CHECK_CONSULT_ACTION = "consulted (inferred at host close: hunch_check_constraints after delivery)";
+export type ConsultSource = "hunch_why" | "hunch_check_constraints";
 /** An inference by the host, never an application the agent reported. Decided by
  * the attribution recorded by recordInferredConsultClaims, never by the action text. */
 export function isInferredConsultClaim(claim: { attribution: string }): boolean {
@@ -557,7 +564,7 @@ export function recordInferredApplications(root: string, taskId: string, items: 
   }));
   return written;
 }
-export function recordReportConsult(root: string, taskId: string, recordId: string): void {
+export function recordReportConsult(root: string, taskId: string, recordId: string, source: ConsultSource = "hunch_why"): void {
   if (!/^(dec|con|bug|cmp|fnd)_[A-Za-z0-9_-]+$/.test(recordId) || recordId.length > 200) throw new Error("consult must name a record id");
   // Kept out of report_events: builds that predate consults reject unknown event kinds.
   // after_rowid orders the consult against deliveries (a delivery with a lower rowid preceded it).
@@ -565,6 +572,8 @@ export function recordReportConsult(root: string, taskId: string, recordId: stri
     readTask(db, root, taskId);
     const { seq } = db.prepare("SELECT COALESCE(MAX(rowid), 0) AS seq FROM report_events").get() as { seq: number };
     db.prepare("INSERT OR IGNORE INTO report_consults (task_id, record_id, after_rowid, at, claim_event_id) VALUES (?, ?, ?, ?, NULL)").run(taskId, recordId, seq, new Date().toISOString());
+    // Beside the consult row (older readers ignore it); a consult with no source row is a hunch_why.
+    db.prepare("INSERT OR IGNORE INTO report_consult_sources (task_id, record_id, after_rowid, source) VALUES (?, ?, ?, ?)").run(taskId, recordId, seq, source);
   }));
 }
 /** Record ids the agent opened with hunch_why during this task, oldest first. */
@@ -580,6 +589,12 @@ export function recordInferredConsultClaims(root: string, taskId: string, action
     const consults = db.prepare("SELECT record_id, after_rowid AS after, at FROM report_consults WHERE task_id = ? AND claim_event_id IS NULL ORDER BY rowid").all(taskId) as Array<{ record_id: string; after: number; at: string }>;
     const latest = new Map<string, { record_id: string; after: number; at: string }>();
     for (const c of consults) { const cur = latest.get(c.record_id); if (!cur || c.after >= cur.after) latest.set(c.record_id, c); }
+    const sources = db.prepare("SELECT record_id, after_rowid AS after, source FROM report_consult_sources WHERE task_id = ?").all(taskId) as Array<{ record_id: string; after: number; source: string }>;
+    // hunch_why outranks a constraint check for the same consult; no source row = hunch_why (rows from older builds).
+    const viaCheckOnly = (c: { record_id: string; after: number }) => {
+      const mine = sources.filter(x => x.record_id === c.record_id && x.after === c.after);
+      return mine.length > 0 && mine.every(x => x.source === "hunch_check_constraints");
+    };
     const deliveries = db.prepare("SELECT rowid AS seq, at, event_id, body FROM report_events WHERE task_id = ? AND kind = 'delivery' ORDER BY rowid").all(taskId) as Array<{ seq: number; at: string; event_id: string; body: string }>;
     const out: ReportClaim[] = [];
     for (const c of latest.values()) {
@@ -589,7 +604,7 @@ export function recordInferredConsultClaims(root: string, taskId: string, action
         // admit a later delivery: it must also not be stamped after the consult.
         if (deliveries[i]!.seq > c.after || deliveries[i]!.at > c.at) continue;
         const hit = (JSON.parse(deliveries[i]!.body).records as ReportRecord[]).find(r => r.record_id === c.record_id);
-        if (hit) { out.push(ReportClaimSchema.parse({ occurrence_id: deliveries[i]!.event_id, record_id: c.record_id, content_hash: hit.content_hash, action })); break; }
+        if (hit) { out.push(ReportClaimSchema.parse({ occurrence_id: deliveries[i]!.event_id, record_id: c.record_id, content_hash: hit.content_hash, action: action === INFERRED_CONSULT_ACTION && viaCheckOnly(c) ? INFERRED_CHECK_CONSULT_ACTION : action })); break; }
       }
     }
     return out;
@@ -829,6 +844,7 @@ export function forgetReportTask(root: string, taskId: string): void {
     db.prepare("DELETE FROM report_record_links WHERE event_id IN (SELECT event_id FROM report_events WHERE task_id = ?)").run(taskId);
     db.prepare("DELETE FROM report_events WHERE task_id = ?").run(taskId);
     db.prepare("DELETE FROM report_consults WHERE task_id = ?").run(taskId);
+    db.prepare("DELETE FROM report_consult_sources WHERE task_id = ?").run(taskId);
     db.prepare("DELETE FROM report_inferred_applications WHERE task_id = ?").run(taskId);
     db.prepare("DELETE FROM report_tasks WHERE task_id = ?").run(taskId);
     db.exec("UPDATE report_history_progress SET through_rowid = 0 WHERE id = 1");
@@ -851,6 +867,7 @@ export function pruneReportHistory(root: string, olderThanDays = 90): number {
       db.prepare("DELETE FROM report_record_links WHERE event_id IN (SELECT event_id FROM report_events WHERE task_id = ?)").run(task.task_id);
       db.prepare("DELETE FROM report_events WHERE task_id = ?").run(task.task_id);
       db.prepare("DELETE FROM report_consults WHERE task_id = ?").run(task.task_id);
+      db.prepare("DELETE FROM report_consult_sources WHERE task_id = ?").run(task.task_id);
       db.prepare("DELETE FROM report_inferred_applications WHERE task_id = ?").run(task.task_id);
       db.prepare("DELETE FROM report_tasks WHERE task_id = ?").run(task.task_id);
     }
