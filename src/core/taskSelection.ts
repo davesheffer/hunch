@@ -18,6 +18,7 @@
 import type { Bug, Constraint, Decision, Finding } from "./types.js";
 import { constraintScore, lexicalTokens, PROFILE_BASE_SCORE, SEVERITY } from "./delivery.js";
 import { pathMatchesGlob } from "./glob.js";
+import { stripHostBlocks, stripQuotedText } from "./correction.js";
 
 export interface TaskSelectionRecords {
   decisions: readonly Decision[];
@@ -58,6 +59,26 @@ export function isBareFollowUp(prompt: string): boolean {
   const words = (prompt ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   return words.length > 0 && words.every((word) => CONTINUATION_WORDS.has(word));
 }
+
+/** Why a prompt is not a task the human named, or null when it may be one. Relay
+ *  continuations, compaction summaries, interrupts and subagent hand-backs carry
+ *  words (ids, summaries of old work) that select unrelated records: such a prompt
+ *  inherits the continued task's selection like a bare follow-up. */
+export function nonTaskPromptReason(text: string | undefined | null): string | null {
+  if (typeof text !== "string" || !text) return null;
+  // Quoted or pasted spans never classify a prompt; markers must open the human's own text.
+  const own = stripQuotedText(text);
+  const head = stripHostBlocks(own).trimStart();
+  if (head.startsWith("relay-inplace plugin sent a message") || /^relay:[ 	]*[0-9a-f]{6,}/i.test(head)) return "relay-continuation";
+  if (head.startsWith("This session is being continued from a previous conversation")) return "compaction-summary";
+  if (head.startsWith("[Request interrupted by user")) return "interrupt";
+  if (/^<agent-message[\s>]/.test(own.trimStart()) || head.startsWith("Another Claude session sent a message") || head.startsWith("[Subagent hand-back]")) return "subagent-hand-back";
+  return null;
+}
+
+/** Fewer content tokens than this in the human's own words (host blocks and quoted or
+ *  pasted spans removed): a record then qualifies only on a path or strong identifier hit. */
+const MIN_CONTENT_TOKENS = 2;
 
 const BRACKET_PAIRS: Readonly<Record<string, string>> = { "(": ")", "[": "]", "{": "}" };
 const CLOSING_BRACKETS: Readonly<Record<string, string>> = { ")": "(", "]": "[", "}": "{" };
@@ -357,6 +378,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     const common = keys.filter((key) => (df.get(key) ?? 0) > MIN_DF_CAP);
     if (common.length) wordGroups.set(word, common);
   }
+  const shortPrompt = lexicalTokens(stripQuotedText(stripHostBlocks(promptText ?? ""))).size < MIN_CONTENT_TOKENS;
   const strongIds = new Set([...scanIdentifiers(promptIdentifiers)].filter(([, strong]) => strong).map(([term]) => term));
   const rareTerms = new Map<string, { weight: number; strong: boolean }>();
   for (const term of taskTerms) {
@@ -382,7 +404,8 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     }
     const pathHits = paths.filter((p) => anchors.some((anchor) => pathMatchesGlob(p, anchor))).length;
     // One rare identifier alone qualifies (it counts double); a lone rare word does not.
-    if (pathHits > 0 || words.size + IDENTIFIER_WEIGHT * identifiers >= MIN_DISTINCT_TERMS) scored.push({ ...rest, pathHits, termScore });
+    const termsQualify = shortPrompt ? identifiers > 0 : words.size + IDENTIFIER_WEIGHT * identifiers >= MIN_DISTINCT_TERMS;
+    if (pathHits > 0 || termsQualify) scored.push({ ...rest, pathHits, termScore });
   }
   // A record anchored to more of the files the prompt names outranks one that
   // shares a single (often hub) file with it; idf-weighted rare terms break the remaining ties.

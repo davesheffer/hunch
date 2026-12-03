@@ -217,7 +217,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   // Shell tools too: their PreToolUse takes the baseline a shell write is measured from.
   json.hooks.PreToolUse = [
     ...keep(json.hooks.PreToolUse),
-    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell", hooks: [{ type: "command", command: hookCmd }] },
+    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Agent|Task", hooks: [{ type: "command", command: hookCmd }] },
   ];
   json.hooks.UserPromptSubmit = [
     ...keep(json.hooks.UserPromptSubmit),
@@ -246,7 +246,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   // product edits at firm/strict firmness. Delivery is enforced, not hoped for.
   json.hooks.PostToolUse = [
     ...keep(json.hooks.PostToolUse),
-    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Skill|mcp__hunch__hunch_why", hooks: [{ type: "command", command: hookCmd }] },
+    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Skill|mcp__hunch__hunch_why|mcp__hunch__hunch_check_constraints", hooks: [{ type: "command", command: hookCmd }] },
   ];
   // Modern Claude Code separates failed tools from PostToolUse. Observe that
   // event too so a failed test cannot be mistaken for a completed proof.

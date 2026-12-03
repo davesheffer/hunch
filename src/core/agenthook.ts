@@ -68,6 +68,10 @@ export interface HunchToolInput {
   /** Codex `apply_patch` only: every file the patch touches. `file_path` is the
    * first entry's path and `content` the raw patch, for single-file consumers. */
   patch_files?: HunchPatchFile[];
+  /** Claude Agent/Task tool: the delegated brief (read by the SubagentStart ranking). */
+  prompt?: string;
+  description?: string;
+  subagent_type?: string;
 }
 
 /** A provider-neutral observation of the tool result. Output is ephemeral: the
@@ -93,6 +97,8 @@ export interface HunchHookInput {
   source?: string;
   /** SubagentStart: the delegated agent's type (e.g. "Explore", "Plan"). */
   agent_type?: string;
+  /** Stop: the host's session transcript (JSONL), when it supplies one. */
+  transcript_path?: string;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -211,6 +217,9 @@ function normalizeToolInput(value: unknown, allowPatch = false): HunchToolInput 
       ?? (Array.isArray(raw.command) && raw.command.every(p => typeof p === "string") ? (raw.command as string[]).join(" ") : undefined),
     skill: stringAt(raw, "skill", "skillName", "name"),
     ...(typeof raw.target === "string" ? { target: raw.target } : {}),
+    ...(typeof raw.prompt === "string" ? { prompt: raw.prompt } : {}),
+    ...(typeof raw.description === "string" ? { description: raw.description } : {}),
+    ...(typeof raw.subagent_type === "string" ? { subagent_type: raw.subagent_type } : {}),
   };
   return Object.values(out).some((v) => v !== undefined) ? out : undefined;
 }
@@ -412,6 +421,7 @@ export function normalizeHookEvent(raw: unknown, provider: HookProvider): HunchH
     prompt: stringAt(input, "prompt", "user_prompt", "userPrompt"),
     source: stringAt(input, "source"),
     agent_type: stringAt(input, "agent_type", "agentType", "subagent_type", "subagentType"),
+    ...(provider === "claude" && typeof input.transcript_path === "string" ? { transcript_path: input.transcript_path } : {}),
   };
 }
 

@@ -75,6 +75,7 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
       console.log(`  reached by memory (delivery)  ${stats.with_delivery}  ${pct(stats.with_delivery)}`);
       console.log(`  independent check recorded    ${stats.with_check}  ${pct(stats.with_check)}`);
       console.log(`  application claimed by agent  ${stats.with_claim}  ${pct(stats.with_claim)}`);
+      console.log(`  application inferred by host  ${stats.with_inferred}  ${pct(stats.with_inferred)}`);
       console.log(`  memory saved                  ${stats.with_save}  ${pct(stats.with_save)}`);
       console.log(`  edit denied                   ${stats.with_refusal}  ${pct(stats.with_refusal)}`);
       console.log(`  nothing observed              ${stats.empty}  ${pct(stats.empty)}`);

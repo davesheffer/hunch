@@ -86,7 +86,7 @@ test("no inference when the agent finished the task itself", t => {
 });
 
 test("the scaffolded PostToolUse matcher observes hunch_why", () => {
-  assert.match(readFileSync(resolve("src/integrations/scaffold.ts"), "utf8"), /matcher: "Edit\|Write\|MultiEdit\|Bash\|PowerShell\|Skill\|mcp__hunch__hunch_why"/);
+  assert.match(readFileSync(resolve("src/integrations/scaffold.ts"), "utf8"), /matcher: "Edit\|Write\|MultiEdit\|Bash\|PowerShell\|Skill\|mcp__hunch__hunch_why\|mcp__hunch__hunch_check_constraints"/);
 });
 
 test("host close with an inferred consult leaves the task completed by host and persistable", t => {

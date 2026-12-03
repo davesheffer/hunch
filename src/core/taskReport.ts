@@ -130,6 +130,9 @@ export interface TaskReport {
   refusals: Array<ReportRefusal & { event_id: string; at: string }>;
   coverage: "no-delivery-observed" | "no-relevant-memory" | "delivered";
   unknowns: string[];
+  /** Host inference at Stop (an edit touched the record's files, or the final message cited it).
+   * Never merged with `claims`; outside content_hash so existing report hashes stay put. */
+  inferred_applications: Array<{ event_id: string; at: string; record_id: string; signal: "edit" | "cited" }>;
   content_hash: string;
 }
 
@@ -170,6 +173,10 @@ function taskDb<T>(root: string, run: (db: Database) => T, patient = false): T {
     CREATE TABLE IF NOT EXISTS report_consults (
       task_id TEXT NOT NULL, record_id TEXT NOT NULL, after_rowid INTEGER NOT NULL, at TEXT NOT NULL, claim_event_id TEXT,
       PRIMARY KEY (task_id, record_id, after_rowid)
+    );
+    CREATE TABLE IF NOT EXISTS report_inferred_applications (
+      task_id TEXT NOT NULL, record_id TEXT NOT NULL, signal TEXT NOT NULL, at TEXT NOT NULL,
+      PRIMARY KEY (task_id, record_id, signal)
     );`);
     // Seed only when the row is missing: an unconditional INSERT made every pure
     // read take the writer lock. INSERT OR IGNORE still settles the race.
@@ -256,7 +263,7 @@ export function readLessonHistory(root: string, reference: LessonReference, opti
       const rows = db.prepare(`SELECT e.rowid AS seq, e.event_id, e.kind, e.at, e.body, e.content_hash, t.body AS task
         FROM report_record_links l JOIN report_events e ON e.event_id = l.event_id
         JOIN report_tasks t ON t.task_id = e.task_id
-        WHERE t.scope IN (?, ?, ?) AND l.kind = ? AND l.record_id = ? AND NOT (e.kind = 'delivery' AND COALESCE(json_extract(e.body, '$.target'), '') = '${PROMPT_DELIVERY_TARGET}')
+        WHERE t.scope IN (?, ?, ?) AND l.kind = ? AND l.record_id = ? AND e.kind IN ('delivery', 'save') AND NOT (e.kind = 'delivery' AND COALESCE(json_extract(e.body, '$.target'), '') = '${PROMPT_DELIVERY_TARGET}')
           AND (? IS NULL OR l.content_hash = ?) AND e.rowid < ?
         ORDER BY e.rowid DESC LIMIT ?`).all(...scopePair(root), ref.kind, ref.record_id, ref.content_hash ?? null, ref.content_hash ?? null, before ?? Number.MAX_SAFE_INTEGER, limit + 1) as Array<{ seq: number; event_id: string; kind: string; at: string; body: string; content_hash: string; task: string }>;
       return { more, rows };
@@ -534,6 +541,22 @@ export function recordReportRefusal(root: string, taskId: string, refusal: Repor
 }
 /** A hunch_why(record_id) the host observed for this task: an explicit open of a
  * record, not proof it was applied. Idempotent per record. Internal observer. */
+/** Host inference at Stop: a delivered record whose files were edited, or whose id the final message cited.
+ * Kept in a side table like consults (no event row, no history link: builds that predate this reject
+ * unknown link kinds, and inference must work on a closed task without reopening it). Never a claim. */
+export function recordInferredApplications(root: string, taskId: string, items: ReadonlyArray<{ kind: string; record_id: string; content_hash: string; signal: "edit" | "cited" }>): number {
+  let written = 0;
+  taskDb(root, db => transaction(db, () => {
+    readTask(db, root, taskId);
+    for (const item of items) {
+      try {
+        if (db.prepare("SELECT 1 FROM report_inferred_applications WHERE task_id = ? AND record_id = ? LIMIT 1").get(taskId, item.record_id)) continue;
+        written += Number(db.prepare("INSERT OR IGNORE INTO report_inferred_applications (task_id, record_id, signal, at) VALUES (?, ?, ?, ?)").run(taskId, item.record_id, item.signal, new Date().toISOString()).changes);
+      } catch { /* one bad item never costs the rest */ }
+    }
+  }));
+  return written;
+}
 export function recordReportConsult(root: string, taskId: string, recordId: string): void {
   if (!/^(dec|con|bug|cmp|fnd)_[A-Za-z0-9_-]+$/.test(recordId) || recordId.length > 200) throw new Error("consult must name a record id");
   // Kept out of report_events: builds that predate consults reject unknown event kinds.
@@ -743,6 +766,8 @@ export interface TaskReportStats {
   with_delivery: number;
   with_check: number;
   with_claim: number;
+  /** Tasks with at least one host-inferred application (separate from with_claim). */
+  with_inferred: number;
   with_save: number;
   with_refusal: number;
   empty: number;
@@ -754,7 +779,7 @@ export interface TaskReportStats {
  * come from the ledger, never from agent claims; a claim is counted as a claim. */
 export function taskReportStats(root: string, days = 7): TaskReportStats {
   const since = new Date(Date.now() - Math.max(1, days) * 86_400_000).toISOString();
-  const empty: TaskReportStats = { since, tasks: 0, completed: 0, with_delivery: 0, with_check: 0, with_claim: 0, with_save: 0, with_refusal: 0, empty: 0, delivery_rate: null };
+  const empty: TaskReportStats = { since, tasks: 0, completed: 0, with_delivery: 0, with_check: 0, with_claim: 0, with_inferred: 0, with_save: 0, with_refusal: 0, empty: 0, delivery_rate: null };
   if (!existsSync(join(root, ".hunch-cache", "served.db"))) return empty;
   return taskDb(root, db => {
     const tasks = (db.prepare("SELECT body FROM report_tasks WHERE scope IN (?, ?, ?) AND json_extract(body, '$.started_at') >= ?").all(...scopePair(root), since) as Array<{ body: string }>)
@@ -770,6 +795,7 @@ export function taskReportStats(root: string, days = 7): TaskReportStats {
       if (k.has("delivery")) stats.with_delivery++;
       if (k.has("check") || k.has("check-start")) stats.with_check++;
       if (k.has("claim") && hasAgentClaim(task.task_id)) stats.with_claim++;
+      if (db.prepare("SELECT 1 FROM report_inferred_applications WHERE task_id = ? LIMIT 1").get(task.task_id)) stats.with_inferred++;
       if (k.has("save")) stats.with_save++;
       if (k.has("refusal")) stats.with_refusal++;
       if (!k.size) stats.empty++;
@@ -803,6 +829,7 @@ export function forgetReportTask(root: string, taskId: string): void {
     db.prepare("DELETE FROM report_record_links WHERE event_id IN (SELECT event_id FROM report_events WHERE task_id = ?)").run(taskId);
     db.prepare("DELETE FROM report_events WHERE task_id = ?").run(taskId);
     db.prepare("DELETE FROM report_consults WHERE task_id = ?").run(taskId);
+    db.prepare("DELETE FROM report_inferred_applications WHERE task_id = ?").run(taskId);
     db.prepare("DELETE FROM report_tasks WHERE task_id = ?").run(taskId);
     db.exec("UPDATE report_history_progress SET through_rowid = 0 WHERE id = 1");
   }));
@@ -824,6 +851,7 @@ export function pruneReportHistory(root: string, olderThanDays = 90): number {
       db.prepare("DELETE FROM report_record_links WHERE event_id IN (SELECT event_id FROM report_events WHERE task_id = ?)").run(task.task_id);
       db.prepare("DELETE FROM report_events WHERE task_id = ?").run(task.task_id);
       db.prepare("DELETE FROM report_consults WHERE task_id = ?").run(task.task_id);
+      db.prepare("DELETE FROM report_inferred_applications WHERE task_id = ?").run(task.task_id);
       db.prepare("DELETE FROM report_tasks WHERE task_id = ?").run(task.task_id);
     }
     if (expired.length) db.exec("UPDATE report_history_progress SET through_rowid = 0 WHERE id = 1");
@@ -841,7 +869,7 @@ export type CurrentSnapshot = string | null | ((dir?: string) => string | null);
 
 export function readTaskReport(root: string, taskId: string, currentSnapshot: CurrentSnapshot = null): TaskReport {
   const snapshotAt = (dir?: string): string | null => typeof currentSnapshot === "function" ? currentSnapshot(dir) : dir === undefined ? currentSnapshot : null;
-  const { task, events, hostClaims } = taskDb(root, db => transaction(db, () => {
+  const { task, events, hostClaims, inferred } = taskDb(root, db => transaction(db, () => {
     const task = readTask(db, root, taskId);
     const { bytes } = db.prepare("SELECT COALESCE(SUM(length(CAST(body AS BLOB))), 0) AS bytes FROM report_events WHERE task_id = ?").get(taskId) as { bytes: number };
     if (bytes > MAX_TASK_BYTES) throw new Error("report exceeds the bounded evidence byte limit");
@@ -849,7 +877,9 @@ export function readTaskReport(root: string, taskId: string, currentSnapshot: Cu
     if (events.length > MAX_EVENTS) throw new Error("report exceeds the bounded observation limit");
     if (events.reduce((sum, event) => sum + Buffer.byteLength(event.body), 0) > MAX_TASK_BYTES) throw new Error("report exceeds the bounded evidence byte limit");
     const hostClaims = new Set((db.prepare("SELECT c.claim_event_id AS id FROM report_consults c JOIN report_events e ON e.event_id = c.claim_event_id WHERE e.task_id = ?").all(taskId) as Array<{ id: string }>).map(r => r.id));
-    return { task, events, hostClaims };
+    const inferred = (db.prepare("SELECT record_id, signal, at FROM report_inferred_applications WHERE task_id = ? ORDER BY rowid").all(taskId) as Array<{ record_id: string; signal: string; at: string }>)
+      .filter(r => r.signal === "edit" || r.signal === "cited").map(r => ({ event_id: `inferred:${r.record_id}`, at: r.at, record_id: r.record_id, signal: r.signal as "edit" | "cited" }));
+    return { task, events, hostClaims, inferred };
   }, true));
     // Parse and derive outside the transaction: rendering must not hold a write lock.
     const deliveries: TaskDelivery[] = [], claims: TaskReport["claims"] = [], checks: TaskReport["checks"] = [], refusals: TaskReport["refusals"] = [], saves: TaskReport["saves"] = [], conformance: TaskReport["conformance"] = [];
@@ -910,5 +940,5 @@ export function readTaskReport(root: string, taskId: string, currentSnapshot: Cu
     if (task.state === "open") unknowns.push("Task is still open; completion has not been observed.");
     if (task.state === "interrupted") unknowns.push("Task was interrupted; no successful completion is implied.");
     const unsigned = { schema: TASK_REPORT_SCHEMA, task, deliveries, claims, checks, conformance, refusals, saves, coverage: !grounding.length ? "no-delivery-observed" as const : !delivered ? "no-relevant-memory" as const : "delivered" as const, unknowns };
-    return { ...unsigned, content_hash: reportHash(unsigned) };
+    return { ...unsigned, inferred_applications: inferred, content_hash: reportHash(unsigned) };
 }
