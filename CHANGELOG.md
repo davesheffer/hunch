@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **One-word prompts with no task content select nothing.** A prompt such as "ok", "status" or "continue" no longer pulls records into the task selection; a prompt needs at least two content words before Hunch selects records for it.
+- **Subagents get records ranked by their brief.** The Claude Code PreToolUse hook now captures the `Agent`/`Task` brief, and SubagentStart ranks the subagent's grounding by that brief. Without a brief, the parent task's selection is used, with a floor of up to 3 live blocking constraints when the selection holds none and a pointer that counts the blocking constraints left out; an empty selection falls back to the base digest.
+- **Consulting a record counts as using it.** `hunch_why` and `hunch_check_constraints` calls seen by the PostToolUse hook are recorded as consults, and the task report adds inferred applications for consulted records that the task then edits against. Repo-wide scopes never count. Claude Code PostToolUse hooks now match `mcp__hunch__hunch_check_constraints`; re-run `hunch init` to install them.
+
 ## 1.62.1 — 2026-12-02
 
 - **Delivery envelopes now accept ranking policy `hunch.delivery-profile/2` on read.** Hunch still writes `/1`; a later release switches to `/2` once installed readers accept it, so mixed Hunch versions sharing one checkout keep reading each other's task reports.
