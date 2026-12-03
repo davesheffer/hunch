@@ -1,5 +1,6 @@
 /** Stop-time inference of applied memory without agent claims. A delivered record is
- *  "inferred applied" when, after its delivery, a successful edit touched one of its files,
+ *  "inferred applied" when a successful edit whose result came back after its delivery
+ *  (so the edit's own PreToolUse grounding counts) touched one of its files,
  *  or the last assistant message names its id. Evidence is the host's own transcript; it is
  *  recorded in a side table, never as a claim. */
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
@@ -53,10 +54,15 @@ export function readTranscriptFacts(root: string, transcriptPath: string | undef
     try { entry = JSON.parse(line); } catch { continue; }
     const content = entry.message?.content;
     if (entry.type === "user" && Array.isArray(content)) {
+      // The edit lands when its result comes back: the edit's own PreToolUse grounding is
+      // recorded after the tool_use entry but before this result, so time the edit here.
+      const resultAt = Date.parse(entry.timestamp ?? "");
       for (const block of content as Array<{ type?: string; tool_use_id?: string; is_error?: boolean }>) {
         if (block.type !== "tool_result" || !block.tool_use_id) continue;
         const edit = pending.get(block.tool_use_id);
-        if (edit) { pending.delete(block.tool_use_id); if (!block.is_error) facts.edits.push(edit); }
+        if (!edit) continue;
+        pending.delete(block.tool_use_id);
+        if (!block.is_error) facts.edits.push(Number.isNaN(resultAt) ? edit : { ...edit, at: resultAt });
       }
       continue;
     }

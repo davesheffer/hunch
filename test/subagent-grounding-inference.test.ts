@@ -137,6 +137,21 @@ test("inferred rows: no history link, closed task still accepts, denied and outs
   assert.equal(links?.n, 0);
 });
 
+test("an edit's own pre-edit grounding counts: the edit is timed by its tool_result", t => {
+  const root = fixture(t);
+  hook(root, "UserPromptSubmit", { prompt: "work" });
+  const id = listReportTasks(root)[0]!.task_id;
+  const asked = new Date(Date.now() - 60_000).toISOString();
+  deliver(root, id, "con_aaaaaaaaaa"); // PreToolUse grounding: after the tool_use, before the result
+  const c1 = mkConstraint({ id: "con_aaaaaaaaaa", scope: ["src/a.ts"] });
+  const use = { type: "assistant", timestamp: asked, message: { content: [{ type: "tool_use", id: "tg", name: "Edit", input: { file_path: join(root, "src", "a.ts") } }] } };
+  const before = { type: "user", timestamp: asked, message: { content: [{ type: "tool_result", tool_use_id: "tg", is_error: false }] } };
+  assert.equal(inferApplications(root, id, recs([c1]), transcript(root, [use, before])), 0, "edit finished before delivery does not count");
+  const after = { type: "user", timestamp: later(), message: { content: [{ type: "tool_result", tool_use_id: "tg", is_error: false }] } };
+  assert.equal(inferApplications(root, id, recs([c1]), transcript(root, [use, after])), 1);
+  assert.deepEqual(readTaskReport(root, id).inferred_applications.map(a => `${a.record_id}:${a.signal}`), ["con_aaaaaaaaaa:edit"]);
+});
+
 test("a constraint scoped only to repo-wide globs is never an inferred application", t => {
   const root = fixture(t);
   hook(root, "UserPromptSubmit", { prompt: "work" });
