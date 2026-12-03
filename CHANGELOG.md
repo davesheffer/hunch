@@ -6,6 +6,7 @@
 - **Applications are inferred from what the task did.** At Stop, Hunch infers an application claim (`host-inferred`) for a record delivered in the task when the task edited a file in that record's scope, or when the final assistant message cites the record's id (Claude Code transcript). An edit never counts for a constraint scoped only to the whole repo. The task report shows a new "application inferred by host" line (#719).
 - **`hunch_check_constraints` counts as a consult.** Constraint ids listed in a `hunch_check_constraints` result are recorded as consulted, like `hunch_why`, except repo-wide-only constraints; the inferred claim says which tool consulted the record. Claude Code PostToolUse hooks now match `mcp__hunch__hunch_check_constraints`; re-run `hunch init` to install them (#719).
 - **Lesson history counts only real deliveries.** The lesson-history query now reads only delivery and save events (#719).
+- **A Python type-comment change is not a sibling fix to carry.** In `.py`/`.pyi` files, a sibling commit whose only change is to whole-line `# type:` comments no longer counts as divergence, so Hunch stops warning "Fix not carried to this function" for it. Every other line, and every commit subject, is judged as before. Cached sibling lessons are recomputed once (#718).
 
 ## 1.62.1 — 2026-12-02
 
