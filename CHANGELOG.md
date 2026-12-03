@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A Python type-comment change is not a sibling fix to carry.** In `.py`/`.pyi` files, a sibling commit whose only change is to whole-line `# type:` comments no longer counts as divergence, so Hunch stops warning "Fix not carried to this function" for it. Every other line, and every commit subject, is judged as before. Cached sibling lessons are recomputed once (#718).
+
 ## 1.62.1 — 2026-12-02
 
 - **Delivery envelopes now accept ranking policy `hunch.delivery-profile/2` on read.** Hunch still writes `/1`; a later release switches to `/2` once installed readers accept it, so mixed Hunch versions sharing one checkout keep reading each other's task reports.
