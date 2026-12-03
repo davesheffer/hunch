@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { liveSelectionRecords, nonTaskPromptReason, selectForTask } from "../src/core/taskSelection.js";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
-import { finishReportTask, listReportTasks, readReportConsults, readTaskReport, recordTaskDelivery, reportHash, summarizeTaskReport, taskReportStats } from "../src/core/taskReport.js";
+import { finishReportTask, listReportTasks, readReportConsults, readTaskReport, recordTaskDelivery, reportHash, PROMPT_DELIVERY_TARGET, summarizeTaskReport, taskReportStats } from "../src/core/taskReport.js";
 import { inferApplications } from "../src/core/inferredApplications.js";
 import { renderTaskReport } from "../src/core/taskReportRender.js";
 import type { AssembledContext } from "../src/store/hunchStore.js";
@@ -86,10 +86,10 @@ test("hunch_check_constraints consults: repo-wide constraints and ids quoted in 
   assert.match(claims[0]!.action, /hunch_check_constraints after delivery/);
 });
 
-function deliver(root: string, taskId: string, id: string) {
+function deliver(root: string, taskId: string, id: string, target = "src/a.ts") {
   const ctx = { target: "src/a.ts", constraints: [{ id, type: "architecture", statement: "x", scope: ["src/a.ts"], severity: "blocking", enforcement: "advisory_v1", match: null, forbids: null, rationale: "", source_decision: null, violations: [], status: "active", provenance: { source: "human_confirmed", confidence: 1, evidence: [] } }], decisions: [], bugs: [], blast_radius: [], components: [], findings: [], budget_tokens: 1500 } as unknown as AssembledContext;
   const env = buildDeliveryEnvelope(ctx);
-  recordTaskDelivery(root, taskId, env, [{ record_id: id, kind: "constraints", title: "Rule", lesson: "Keep it.", content_hash: reportHash(`rev ${id}`), recorded_at: null }], undefined, "src/a.ts");
+  recordTaskDelivery(root, taskId, env, [{ record_id: id, kind: "constraints", title: "Rule", lesson: "Keep it.", content_hash: reportHash(`rev ${id}`), recorded_at: null }], undefined, target);
 }
 function transcript(root: string, lines: unknown[]) {
   const p = join(root, "t.jsonl");
@@ -183,4 +183,64 @@ test("PostToolUse content-block tool_response lists (and {content:[...]}) yield 
   assert.deepEqual(readReportConsults(root, id), ["con_0e68bd5ea8"]);
   hook(root, "PostToolUse", { tool_name: "mcp__hunch__hunch_check_constraints", tool_response: { content: [{ type: "text", text: "intro\n• dec_1111111111 [accepted] two" }] } });
   assert.deepEqual(readReportConsults(root, id).sort(), ["con_0e68bd5ea8", "dec_1111111111"]);
+});
+
+test("a (prompt)-list delivery is never grounding: nothing inferred", t => {
+  const root = fixture(t);
+  hook(root, "UserPromptSubmit", { prompt: "work" });
+  const id = listReportTasks(root)[0]!.task_id;
+  deliver(root, id, "con_aaaaaaaaaa", PROMPT_DELIVERY_TARGET);
+  const c1 = mkConstraint({ id: "con_aaaaaaaaaa", scope: ["src/a.ts"] });
+  const use = { type: "assistant", timestamp: later(), message: { content: [{ type: "tool_use", id: "tp", name: "Edit", input: { file_path: join(root, "src", "a.ts") } }] } };
+  const res = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tp", is_error: false }] } };
+  assert.equal(inferApplications(root, id, recs([c1]), transcript(root, [use, res])), 0);
+  const s = taskReportStats(root);
+  assert.ok(s.with_inferred <= s.with_delivery);
+});
+
+test("final text: host last_assistant_message overrides the transcript; absent falls back", t => {
+  const root = fixture(t);
+  hook(root, "UserPromptSubmit", { prompt: "work" });
+  const id = listReportTasks(root)[0]!.task_id;
+  deliver(root, id, "con_aaaaaaaaaa");
+  const c1 = mkConstraint({ id: "con_aaaaaaaaaa", scope: ["src/zzz.ts"] });
+  const old = { type: "assistant", timestamp: later(), message: { content: [{ type: "text", text: "stale: nothing here" }] } };
+  const p = transcript(root, [old]);
+  assert.equal(inferApplications(root, id, recs([c1]), p), 0);
+  assert.equal(inferApplications(root, id, recs([c1]), p, "honoured con_aaaaaaaaaa"), 1, "override wins");
+  const root2 = fixture(t);
+  hook(root2, "UserPromptSubmit", { prompt: "work" });
+  const id2 = listReportTasks(root2)[0]!.task_id;
+  deliver(root2, id2, "con_aaaaaaaaaa");
+  const cited = { type: "assistant", timestamp: later(), message: { content: [{ type: "text", text: "see con_aaaaaaaaaa" }] } };
+  assert.equal(inferApplications(root2, id2, recs([c1]), transcript(root2, [cited]), undefined), 1, "fallback to transcript");
+});
+
+test("subagent transcript edits count as edit", t => {
+  const root = fixture(t);
+  hook(root, "UserPromptSubmit", { prompt: "work" });
+  const id = listReportTasks(root)[0]!.task_id;
+  deliver(root, id, "con_aaaaaaaaaa");
+  const c1 = mkConstraint({ id: "con_aaaaaaaaaa", scope: ["src/a.ts"] });
+  const quiet = { type: "assistant", timestamp: later(), message: { content: [{ type: "text", text: "all good" }] } };
+  const p = transcript(root, [quiet]);
+  assert.equal(inferApplications(root, id, recs([c1]), p), 0);
+  mkdirSync(join(root, "t", "subagents"), { recursive: true });
+  const use = { type: "assistant", timestamp: later(), message: { content: [{ type: "tool_use", id: "ts", name: "Edit", input: { file_path: join(root, "src", "a.ts") } }] } };
+  const res = { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "ts", is_error: false }] } };
+  writeFileSync(join(root, "t", "subagents", "agent-1.jsonl"), [use, res].map(l => JSON.stringify(l)).join("\n"));
+  assert.equal(inferApplications(root, id, recs([c1]), p), 1);
+  assert.deepEqual(readTaskReport(root, id).inferred_applications.map(a => a.signal), ["edit"]);
+});
+
+test("cited uses an id boundary", t => {
+  const root = fixture(t);
+  hook(root, "UserPromptSubmit", { prompt: "work" });
+  const id = listReportTasks(root)[0]!.task_id;
+  deliver(root, id, "dec_abc123");
+  const d = { id: "dec_abc123", related_files: ["src/zzz.ts"] };
+  const r = { decisions: [d], bugs: [], constraints: [], findings: [] } as unknown as Parameters<typeof inferApplications>[2];
+  const say = (text: string) => transcript(root, [{ type: "assistant", timestamp: later(), message: { content: [{ type: "text", text }] } }]);
+  assert.equal(inferApplications(root, id, r, say("saw dec_abc123x here")), 0);
+  assert.equal(inferApplications(root, id, r, say("applied (dec_abc123).")), 1);
 });

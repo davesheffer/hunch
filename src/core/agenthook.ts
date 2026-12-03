@@ -95,6 +95,8 @@ export interface HunchHookInput {
   agent_type?: string;
   /** Stop: the host's session transcript (JSONL), when it supplies one. */
   transcript_path?: string;
+  /** Stop: the host's final assistant message, when it supplies one. */
+  last_assistant_message?: string;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -429,6 +431,7 @@ export function normalizeHookEvent(raw: unknown, provider: HookProvider): HunchH
     source: stringAt(input, "source"),
     agent_type: stringAt(input, "agent_type", "agentType", "subagent_type", "subagentType"),
     ...(provider === "claude" && typeof input.transcript_path === "string" ? { transcript_path: input.transcript_path } : {}),
+    ...(provider === "claude" && typeof input.last_assistant_message === "string" ? { last_assistant_message: input.last_assistant_message } : {}),
   };
 }
 

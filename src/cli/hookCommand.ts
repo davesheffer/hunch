@@ -20,12 +20,12 @@ import { buildDeliveryEnvelope, deliveryDedupeInput } from "../core/delivery.js"
 import { readConfig } from "../core/config.js";
 import { blockingInScope, vetoInScope, proposedEditLines, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
-import { clearTaskSelection, injectionMode, loadTaskSelection, resetSessionInjections, saveTaskSelection, taskSelectionEnabled } from "../core/hookcache.js";
+import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, resetSessionInjections, saveTaskSelection, taskSelectionEnabled } from "../core/hookcache.js";
 import { isBareFollowUp, isFilterableSelectionId, nonTaskPromptReason, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
 import { inferApplications, isRepoWideScope } from "../core/inferredApplications.js";
 import { WHY_RECORD_ID } from "../core/whyRecord.js";
-import { readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
+import { groundingDeliveries, readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
 import { snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
 import { renderRecalledLine } from "../core/taskReportRender.js";
 import { closeHookTask, hookReportTaskId, isNotificationPrompt, nativeHookCwd, settleHookSession, startHookReport, stopHookReport, observeHookDenial } from "../core/taskReportHook.js";
@@ -322,10 +322,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         try {
           // Before the close: a host-inferred application lands on the still-open task.
           const taskId = hookReportTaskId(root, provider, evt);
-          if (taskId && evt.transcript_path) {
+          if (taskId && evt.transcript_path && groundingDeliveries(readTaskReport(root, taskId).deliveries).length) {
             store ??= openTeamStore(root).store;
             const s = store;
-            inferApplications(root, taskId, { decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs"), constraints: s.advisoryRecs("constraints"), findings: s.advisoryRecs("findings") }, evt.transcript_path);
+            inferApplications(root, taskId, { decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs"), constraints: s.advisoryRecs("constraints"), findings: s.advisoryRecs("findings") }, evt.transcript_path, evt.last_assistant_message);
           }
         } catch { /* observation only */ }
         try {
@@ -449,6 +449,17 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
           };
           const type = (evt.agent_type ?? "").toLowerCase();
+          // Rank by the parent task's prompt-time selection (the payload has no subagent
+          // prompt): top first, then qualifying, then the existing order. No selection: unchanged.
+          const subSel = loadTaskSelection(hookReportTaskId(root, provider, evt));
+          const tier = (id: string): number => {
+            if (!subSel) return 0;
+            const t = subSel.top.indexOf(id);
+            return t >= 0 ? t : subSel.qualifying.includes(id) ? subSel.top.length : subSel.top.length + 1;
+          };
+          const byTier = <T extends { id: string }>(list: T[]): T[] => subSel
+            ? list.map((r, i) => ({ r, i, t: tier(r.id) })).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.r)
+            : list;
           // A role whose tool list leaves out Hunch's MCP tools is not told to call them.
           const tools = roleHasHunchTools(root, evt.agent_type ?? "");
           const L: string[] = [];
@@ -460,7 +471,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const emitRouteOnly = (): void => { if (route) emitContext(activeProvider, "SubagentStart", route); };
           if (/explore|search|investigat/.test(type)) {
             // Orient from the graph, not grep rounds: the component map IS the shape.
-            const components = s.advisoryRecs("components").filter((c) => c.status === "active");
+            const components = byTier(s.advisoryRecs("components").filter((c) => c.status === "active"));
             if (!components.length) { emitRouteOnly(); return; }
             L.push(`🧠 Hunch — repo shape for a delegated explorer: ${components.length} component(s).`);
             for (const c of components.slice(0, 12)) {
@@ -472,9 +483,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             if (tools) L.push("Orient: hunch_structure(target) · hunch_why(target) · hunch_context(task).");
           } else if (/plan|architect|design/.test(type)) {
             // A plan drafted blind re-proposes what the graph already rejected.
-            const decisions = s.advisoryRecs("decisions")
+            const decisions = byTier(s.advisoryRecs("decisions")
               .filter((d) => d.status === "accepted")
-              .sort((a, b) => (a.date < b.date ? 1 : -1));
+              .sort((a, b) => (a.date < b.date ? 1 : -1)));
             if (!decisions.length) { emitRouteOnly(); return; }
             L.push(`🧠 Hunch — live decisions for a delegated planner (${decisions.length} in force; plans must not re-propose the rejected).`);
             for (const d of decisions.slice(0, 6)) {
@@ -485,9 +496,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             if (tools) L.push("Before finalizing a plan: hunch_why(target) · hunch_current_decision(topic) · hunch_check_constraints(scope).");
           } else {
             const sevRank = { blocking: 0, warning: 1, advisory: 2 } as const;
-            const constraints = s.advisoryRecs("constraints")
+            const constraints = byTier(s.advisoryRecs("constraints")
               .filter((c) => c.status === "active")
-              .sort((a, b) => sevRank[a.severity] - sevRank[b.severity]);
+              .sort((a, b) => sevRank[a.severity] - sevRank[b.severity]));
             if (!constraints.length) { emitRouteOnly(); return; }
             L.push(`🧠 Hunch — delegated agent grounding: ${constraints.length} invariant(s) in force in this repo.`);
             for (const c of constraints.slice(0, 8)) {
@@ -917,6 +928,9 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
       const continues = readTaskReport(root, taskId).task.continues;
       previous = continues ? loadTaskSelection(continues) : null;
     } catch { /* no continuity; the prompt's own selection stands */ }
+    // A relay continuation opens a new session: no `continues` link. Inherit the one
+    // unambiguous recent selection of this repo, else nothing.
+    if (!previous && nonTaskPromptReason(evt.prompt) === "relay-continuation") previous = findRelaySelection(root, taskId);
   }
   const qualifying = [...new Set([...(previous?.qualifying ?? []), ...selection.qualifying])];
   // An empty selection is no selection: the task keeps the unfiltered grounding.
@@ -930,6 +944,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
       task_id: taskId,
       qualifying,
       top: selection.qualifying.length ? selection.top.map((item) => item.id) : previous?.top ?? [],
+      root,
     });
   }
   // An inherited selection was listed when its own prompt ran: not again.

@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, statSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { BugSchema, DecisionSchema, FindingSchema, type Decision } from "../src/core/types.js";
+import { nonTaskPromptReason } from "../src/core/taskSelection.js";
 import { identifierTokens, isBareFollowUp, selectForTask, liveSelectionRecords, promptPaths, type TaskSelectionRecords } from "../src/core/taskSelection.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
@@ -650,4 +651,8 @@ test("task selection ranks an exact-file-scoped constraint above a broad-glob on
   const direct = mkConstraint({ id: "con_z_direct", statement: "Rotate tokens carefully", scope: ["src/core/io.ts"], severity: "warning" });
   const out = selectForTask(records({ constraints: [broad, direct] }), "rotate tokens in src/core/io.ts", { pathExists: () => true });
   assert.deepEqual(out.qualifying.slice(0, 2), ["con_z_direct", "con_a_broad"]);
+});
+
+test("nonTaskPromptReason still classifies an attributed agent-message as a hand-back", () => {
+  assert.equal(nonTaskPromptReason("<agent-message from=x>done</agent-message>"), "subagent-hand-back");
 });

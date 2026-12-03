@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { tsxLoaderUrl } from "./helpers.js";
+import { looksLikeCorrection, stripHostBlocks } from "../src/core/correction.js";
 
 // Corrections come only from what a human typed (#678). Command and tool output,
 // foreground or from a background task that reports late, is data: a log line that
@@ -69,4 +70,11 @@ test("background task output that arrives late, as a host notification, is not a
   // A background shell's own completion event is tool output too.
   const done = hook(root, "PostToolUse", { tool_name: "Bash", tool_input: { command: `echo "${OUTPUT}"`, run_in_background: true }, tool_response: { stdout: OUTPUT, backgroundTaskId: "bg2" } });
   assert.ok(!nudged(done), `background completion must not nudge: ${done}`);
+});
+
+test("a host tag with attributes is stripped; text inside it is not a human correction", () => {
+  const block = '<agent-message from="abc">never use X</agent-message>';
+  assert.equal(stripHostBlocks(`${block} please continue`).trim(), "please continue");
+  assert.ok(!looksLikeCorrection(`${block} thanks`));
+  assert.ok(!looksLikeCorrection("<agent-message from=\"abc\">No, that's wrong. Never do X again."));
 });

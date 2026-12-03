@@ -3,14 +3,16 @@
  *  (so the edit's own PreToolUse grounding counts) touched one of its files,
  *  or the last assistant message names its id. Evidence is the host's own transcript; it is
  *  recorded in a side table, never as a claim. */
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { relative, isAbsolute } from "node:path";
+import { closeSync, fstatSync, openSync, readSync, readdirSync, statSync } from "node:fs";
+import { relative, isAbsolute, join } from "node:path";
 import { pathMatchesGlob } from "./glob.js";
-import { readTaskReport, recordInferredApplications } from "./taskReport.js";
+import { groundingDeliveries, readTaskReport, recordInferredApplications } from "./taskReport.js";
 import type { TaskSelectionRecords } from "./taskSelection.js";
 
 const EDIT_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const MAX_TRANSCRIPT_BYTES = 8 * 1024 * 1024;
+const MAX_SUBAGENT_BYTES = 2 * 1024 * 1024;
+const MAX_SUBAGENT_FILES = 20;
 
 export interface TranscriptFacts { edits: Array<{ at: number; path: string }>; finalText: string }
 
@@ -34,22 +36,42 @@ function editMatches(edited: string, scope: string): boolean {
 
 /** Successful edits and the last assistant text from a Claude transcript JSONL; absent or unreadable gives nothing.
  *  An edit counts only when its tool_result came back without is_error. */
+function readTail(path: string, cap: number): string | null {
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const size = fstatSync(fd).size, start = Math.max(0, size - cap);
+      const buf = Buffer.alloc(size - start);
+      readSync(fd, buf, 0, buf.length, start);
+      return buf.toString("utf8");
+    } finally { closeSync(fd); }
+  } catch { return null; }
+}
+
 export function readTranscriptFacts(root: string, transcriptPath: string | undefined): TranscriptFacts {
   const facts: TranscriptFacts = { edits: [], finalText: "" };
   if (!transcriptPath) return facts;
-  let raw = "";
+  const raw = readTail(transcriptPath, MAX_TRANSCRIPT_BYTES);
+  if (raw === null) return facts;
+  parseTranscript(root, raw, facts, true);
+  // Subagent transcripts: edits only (the final text is the parent's).
   try {
-    const fd = openSync(transcriptPath, "r");
-    try {
-      const size = fstatSync(fd).size, start = Math.max(0, size - MAX_TRANSCRIPT_BYTES);
-      const buf = Buffer.alloc(size - start);
-      readSync(fd, buf, 0, buf.length, start);
-      raw = buf.toString("utf8");
-    } finally { closeSync(fd); }
-  } catch { return facts; }
+    const dir = join(transcriptPath.replace(/\.jsonl$/, ""), "subagents");
+    const files = readdirSync(dir).filter(f => f.endsWith(".jsonl")).flatMap(f => { const p = join(dir, f); try { return [{ p, m: statSync(p).mtimeMs }]; } catch { return []; } })
+      .sort((x, y) => y.m - x.m).slice(0, MAX_SUBAGENT_FILES);
+    for (const f of files) {
+      const sub = readTail(f.p, MAX_SUBAGENT_BYTES);
+      if (sub !== null) parseTranscript(root, sub, facts, false);
+    }
+  } catch { /* no subagents dir */ }
+  return facts;
+}
+
+function parseTranscript(root: string, raw: string, facts: TranscriptFacts, withText: boolean): void {
   const pending = new Map<string, { at: number; path: string }>();
   for (const line of raw.split("\n")) {
     if (!line.trim()) continue;
+    if (!line.includes("tool_use") && !line.includes("tool_result") && !line.includes('"assistant"')) continue;
     let entry: { type?: string; timestamp?: string; message?: { content?: unknown } };
     try { entry = JSON.parse(line); } catch { continue; }
     const content = entry.message?.content;
@@ -77,9 +99,14 @@ export function readTranscriptFacts(root: string, transcriptPath: string | undef
         if (rel && block.id) pending.set(block.id, { at: Number.isNaN(at) ? 0 : at, path: rel });
       }
     }
-    if (text.trim()) facts.finalText = text;
+    if (withText && text.trim()) facts.finalText = text;
   }
-  return facts;
+}
+
+/** The id appears as a whole token: not glued to [A-Za-z0-9_] on either side. */
+function cites(text: string, id: string): boolean {
+  const esc = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![A-Za-z0-9_])${esc}(?![A-Za-z0-9_])`).test(text);
 }
 
 /** Kinds are plural in delivery snapshots and singular elsewhere, so resolve by id alone. */
@@ -92,21 +119,23 @@ function filesOf(recs: TaskSelectionRecords, id: string): readonly string[] | nu
 }
 
 /** Records one inferred application per delivered record that qualifies; returns how many were written. Never throws. */
-export function inferApplications(root: string, taskId: string, recs: TaskSelectionRecords, transcriptPath?: string): number {
+export function inferApplications(root: string, taskId: string, recs: TaskSelectionRecords, transcriptPath?: string, finalTextOverride?: string): number {
   try {
     const report = readTaskReport(root, taskId);
-    if (!report.deliveries.length) return 0;
+    const deliveries = groundingDeliveries(report.deliveries);
+    if (!deliveries.length) return 0;
     const facts = readTranscriptFacts(root, transcriptPath);
+    if (typeof finalTextOverride === "string" && finalTextOverride.trim()) facts.finalText = finalTextOverride;
     if (!facts.edits.length && !facts.finalText) return 0;
     const found: Array<{ kind: string; record_id: string; content_hash: string; signal: "edit" | "cited" }> = [];
     const seen = new Set<string>();
-    for (const delivery of report.deliveries) {
+    for (const delivery of deliveries) {
       const deliveredAt = Date.parse(delivery.at);
       for (const record of delivery.records) {
         if (seen.has(record.record_id)) continue;
         const files = filesOf(recs, record.record_id);
         const edited = files && facts.edits.some(e => e.at >= deliveredAt && files.some(f => editMatches(e.path, f)));
-        const signal = edited ? "edit" as const : facts.finalText.includes(record.record_id) ? "cited" as const : null;
+        const signal = edited ? "edit" as const : cites(facts.finalText, record.record_id) ? "cited" as const : null;
         if (!signal) continue;
         seen.add(record.record_id);
         found.push({ kind: record.kind, record_id: record.record_id, content_hash: record.content_hash, signal });

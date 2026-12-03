@@ -146,6 +146,56 @@ test("a fix to one copy surfaces on the other copy, with the change itself", t =
   assert.deepEqual(siblingLessonsFor(root, "src/providers.ts", [], { cache: false }), []);
 });
 
+test("isSubstantive: a `# type:` line inside a docstring is content, outside it is a comment", () => {
+  const base = { sha: "a".repeat(40), subject: "x", span: 4, created: false, diff: [] };
+  const doc = (l: string) => ['def f():', '    """Doc.', l, '    """'];
+  assert.ok(isSubstantive({ ...base, added: doc("    # type: (int) -> str"), removed: doc("    # type: (str) -> str") }, "a.py"), "docstring content changed");
+  assert.ok(!isSubstantive({ ...base, added: ["    # type: (int) -> str"], removed: ["    # type: (str) -> str"] }, "a.py"), "real type comment");
+  assert.ok(!isSubstantive({ ...base, added: ['    """x"""', "    # type: int"], removed: ['    """x"""', "    # type: str"] }, "a.py"), "one-line docstring leaves no open state");
+  assert.ok(!isSubstantive({ ...base, added: ["    # see \"\"\" below", "    # type: int"], removed: ["    # see \"\"\" below", "    # type: str"] }, "a.py"), "a comment line never opens a string");
+  assert.ok(isSubstantive({ ...base, added: ["    s = ''' \"\"\"", "    # type: int", "    '''"], removed: ["    s = ''' \"\"\"", "    # type: str", "    '''"] }, "a.py"), "the first delimiter on the line opens the string");
+  assert.ok(isSubstantive({ ...base, added: ["    # type: int"], removed: ["    # type: str"] }, "a.ts"), "not python");
+});
+
+const pyFn = (name: string, typeLine: string, doc = "") => `def ${name}(entries):
+    ${typeLine}
+${doc}    out = []
+    for entry in entries:
+        if entry is None:
+            continue
+        key = entry.get("key")
+        out.append((key, entry.get("value")))
+    return sorted(out)
+`;
+test("a `# type:` comment change is no lesson; the same line inside a docstring is", t => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-sibling-"));
+  t.after(() => cleanupDir(root));
+  execFileSync("git", ["init", "-q", root]);
+  writeFileSync(join(root, ".gitignore"), ".hunch-cache/\n");
+  mkdirSync(join(root, "pkg"), { recursive: true });
+  // The docstring opener is re-spaced, so it is in the diff and the walk sees the string open.
+  const docA = (l: string, gap = "") => `    """${gap}Collect.
+    ${l}
+    """
+`;
+  writeFileSync(join(root, "pkg", "a.py"), `
+${pyFn("collect_entries", "# type: (list) -> list", docA("# type: (list) -> list"))}`);
+  writeFileSync(join(root, "pkg", "b.py"), `
+${pyFn("collect_entries_all", "# type: (list) -> list", docA("# type: (list) -> list"))}`);
+  commit(root, "feat: two copies");
+  writeFileSync(join(root, "pkg", "b.py"), `
+${pyFn("collect_entries_all", "# type: (tuple) -> list", docA("# type: (list) -> list"))}`);
+  commit(root, "fix: annotation");
+  const opts = { cache: false, budgetMs: 60_000 };
+  assert.deepEqual(siblingLessonsFor(root, "pkg/a.py", [], opts), [], "a type comment alone is no fix");
+  writeFileSync(join(root, "pkg", "b.py"), `
+${pyFn("collect_entries_all", "# type: (tuple) -> list", docA("# type: (tuple) -> list", "  "))}`);
+  commit(root, "fix: docstring example");
+  const lessons = siblingLessonsFor(root, "pkg/a.py", [], opts);
+  assert.equal(lessons.length, 1);
+  assert.equal(lessons[0]?.siblingFile, "pkg/b.py");
+});
+
 test("an interface every variant implements is an override, not a copy; two copies stay a copy", t => {
   const root = mkdtempSync(join(tmpdir(), "hunch-sibling-"));
   t.after(() => cleanupDir(root));
