@@ -226,10 +226,24 @@ const PY_FILE = /\.pyi?$/i;
  *  endings (a reformat, a CRLF→LF sweep, a re-indent) or, in a Python file, in
  *  `# type:` comments (sphinx's "Fix annotations of process_link()") changed
  *  nothing. The subject is never consulted: "Fix typo" and "refactor … and
- *  fix …" commits change behaviour often enough that only the diff can tell. */
+ *  fix …" commits change behaviour often enough that only the diff can tell.
+ *  A `# type:` line inside a triple-quoted string (a docstring) is content, not a
+ *  comment, so it is dropped only outside one: the added and removed lines are
+ *  each walked in order, toggling on an odd count of the opening `"""`/`'''`. */
 export function isSubstantive(commit: LineLogCommit, file = ""): boolean {
   const typed = PY_FILE.test(file);
-  const norm = (lines: string[]) => lines.filter((l) => !(typed && PY_TYPE_COMMENT.test(l.trim()))).map((l) => l.replace(/\s+/g, "")).filter(Boolean).sort().join("\n");
+  const dropTypeComments = (lines: string[]): string[] => {
+    let open: string | null = null;
+    return lines.filter((l) => {
+      const t = l.trim();
+      const inside = open !== null;
+      for (const d of open ? [open] : ['"""', "'''"]) {
+        if ((t.split(d).length - 1) % 2 === 1) { open = open ? null : d; break; }
+      }
+      return !(!inside && PY_TYPE_COMMENT.test(t));
+    });
+  };
+  const norm = (lines: string[]) => (typed ? dropTypeComments(lines) : lines).map((l) => l.replace(/\s+/g, "")).filter(Boolean).sort().join("\n");
   return norm(commit.added) !== norm(commit.removed);
 }
 

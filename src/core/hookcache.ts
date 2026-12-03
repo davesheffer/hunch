@@ -88,6 +88,8 @@ export interface TaskSelectionFile {
   task_id: string;
   qualifying: string[];
   top: string[];
+  /** Resolved repo root the selection was written for (relay inheritance matches on it). */
+  root?: string;
 }
 
 export function taskSelectionPath(taskId: string): string {
@@ -101,6 +103,7 @@ export function saveTaskSelection(selection: TaskSelectionFile): void {
   sweep(dir);
   writeFileAtomic(taskSelectionPath(selection.task_id), JSON.stringify({
     task_id: selection.task_id, qualifying: [...selection.qualifying], top: [...selection.top],
+    ...(selection.root ? { root: selection.root } : {}),
   }));
 }
 
@@ -129,7 +132,39 @@ export function loadTaskSelection(taskId: string | null | undefined): TaskSelect
     if (!raw || raw.task_id !== taskId || !Array.isArray(raw.qualifying) || !Array.isArray(raw.top)) return null;
     const qualifying = raw.qualifying.filter((id): id is string => typeof id === "string");
     if (!qualifying.some(isFilterableSelectionId)) return null;
-    return { task_id: taskId, qualifying, top: raw.top.filter((id) => typeof id === "string") };
+    return {
+      task_id: taskId, qualifying, top: raw.top.filter((id) => typeof id === "string"),
+      ...(typeof raw.root === "string" ? { root: raw.root } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** A relay continuation opens a new session with no `continues` link. Inherit the
+ *  selection of the one other recent task written for the SAME repo root; with
+ *  zero or several candidates (ambiguous) inherit nothing. Never throws. */
+export function findRelaySelection(root: string, excludeTaskId: string, nowMs: number = Date.now(), maxAgeMs: number = 2 * 3600 * 1000): TaskSelectionFile | null {
+  try {
+    if (!root || !taskSelectionEnabled()) return null;
+    const dir = hookCacheDir();
+    const found: TaskSelectionFile[] = [];
+    for (const f of readdirSync(dir)) {
+      if (!/^task-.*\.json$/.test(f)) continue;
+      try {
+        const file = join(dir, f);
+        if (nowMs - statSync(file).mtimeMs > maxAgeMs) continue;
+        const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<TaskSelectionFile>;
+        if (!raw || raw.root !== root || typeof raw.task_id !== "string" || raw.task_id === excludeTaskId) continue;
+        if (!Array.isArray(raw.qualifying) || !Array.isArray(raw.top)) continue;
+        const qualifying = raw.qualifying.filter((id): id is string => typeof id === "string");
+        if (!qualifying.some(isFilterableSelectionId)) continue;
+        found.push({ task_id: raw.task_id, qualifying, top: raw.top.filter((id) => typeof id === "string"), root });
+      } catch {
+        /* unreadable / raced — skip */
+      }
+    }
+    return found.length === 1 ? found[0]! : null;
   } catch {
     return null;
   }
