@@ -19,10 +19,11 @@ function repoRelative(root: string, file: string): string | null {
   return rel === ".." || rel.startsWith("../") || isAbsolute(rel) || /^[A-Za-z]:/.test(rel) ? null : rel;
 }
 
-/** Exact path, or containment under a directory scope; glob scopes use the glob matcher. */
+/** True for a scope that covers the whole repo (`**`, `**\/*`, `*`). */
 export function isRepoWideScope(scope: string): boolean {
   return /^(\*\*\/\*|\*\*|\*)$/.test(scope.replace(/\\/g, "/").replace(/^\.\//, ""));
 }
+/** Exact path, or containment under a directory scope; glob scopes use the glob matcher. */
 function editMatches(edited: string, scope: string): boolean {
   const f = scope.replace(/\\/g, "/").replace(/^\.\//, "");
   if (isRepoWideScope(f)) return false; // repo-wide globs say nothing about this record
