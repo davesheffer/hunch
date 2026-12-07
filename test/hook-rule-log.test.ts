@@ -1,8 +1,8 @@
 import { cleanupDir } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { appendRuleLog, ruleLogLimits } from "../src/core/lifecycle.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -125,4 +125,78 @@ test("appendRuleLog: a directory at .1 skips rotation but keeps logging", (t) =>
   const cur = readFileSync(join(dir, "rule-checks.jsonl"), "utf8");
   assert.match(cur, /"n":2/);
   assert.match(cur, /"n":3/);
+});
+
+test("appendRuleLog: a live rotation lock stops a second process rotating; a stale one is taken over (#705)", (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-rulelog-lock-")));
+  t.after(() => { cleanupDir(root); ruleLogLimits.maxBytes = 4 * 1024 * 1024; });
+  ruleLogLimits.maxBytes = 50;
+  appendRuleLog(root, { kind: "check", n: 1, pad: "x".repeat(60) });
+  const dir = join(root, ".hunch", "local");
+  const lock = join(dir, "rule-checks.jsonl.lock");
+  writeFileSync(lock, ""); // another process is mid-rotation
+  appendRuleLog(root, { kind: "check", n: 2 });
+  assert.equal(existsSync(join(dir, "rule-checks.jsonl.1")), false);
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl"), "utf8"), /"n":1[\s\S]*"n":2/); // nothing lost
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+  appendRuleLog(root, { kind: "check", n: 3 });
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl.1"), "utf8"), /"n":1/);
+  assert.equal(existsSync(lock), false);
+});
+
+test("appendRuleLog: an unsafe lock path (hardlink, directory) never stops logging, and a future-dated lock is stale (#705)", (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-rulelog-lockkinds-")));
+  t.after(() => { cleanupDir(root); ruleLogLimits.maxBytes = 4 * 1024 * 1024; });
+  ruleLogLimits.maxBytes = 50;
+  const dir = join(root, ".hunch", "local"), lock = join(dir, "rule-checks.jsonl.lock");
+  appendRuleLog(root, { n: 1, pad: "x".repeat(60) });
+  const old = new Date(Date.now() - 60_000), future = new Date(Date.now() + 3_600_000);
+  mkdirSync(lock); utimesSync(lock, old, old); // stale non-file at the lock path
+  appendRuleLog(root, { n: 2, pad: "x".repeat(60) });
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl.1"), "utf8"), /"n":1/);
+  assert.equal(existsSync(lock), false);
+  writeFileSync(lock, ""); utimesSync(lock, future, future); // future mtime = stale
+  appendRuleLog(root, { n: 3, pad: "x".repeat(60) });
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl.1"), "utf8"), /"n":2/);
+  assert.equal(existsSync(lock), false);
+  writeFileSync(join(root, "other.txt"), "x"); linkSync(join(root, "other.txt"), lock); utimesSync(lock, old, old);
+  appendRuleLog(root, { n: 4, pad: "x".repeat(60) }); // must not throw or lose the line, and rotation still happens
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl.1"), "utf8"), /"n":3/);
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl"), "utf8"), /"n":4/);
+  assert.equal(existsSync(lock), false);
+  try { symlinkSync(join(root, "other.txt"), lock); } catch { return; } // no symlink privilege: skip that case
+  appendRuleLog(root, { n: 5, pad: "x".repeat(60) });
+  appendRuleLog(root, { n: 6 });
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl.1"), "utf8"), /"n":5/);
+  assert.equal(existsSync(lock), false);
+});
+
+test("appendRuleLog: concurrent processes with a stale lock lose no line and rotate once (#705)", async (t) => {
+  const lifecycleUrl = new URL("../src/core/lifecycle.ts", import.meta.url).href;
+  const script = `const [url, root, cap, n, tag, at] = process.argv.slice(1);
+const m = await import(url); m.ruleLogLimits.maxBytes = Number(cap);
+while (Date.now() < Number(at)) {}
+for (let i = 0; i < Number(n); i++) m.appendRuleLog(root, { tag, i, pad: "x".repeat(80) });`;
+  for (let round = 0; round < 4; round++) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-rulelog-mp-")));
+    t.after(() => cleanupDir(root));
+    const dir = join(root, ".hunch", "local"), file = join(dir, "rule-checks.jsonl"), cap = 8000, procs = 4, per = 12;
+    mkdirSync(dir, { recursive: true });
+    let orig = 0, body = "";
+    while (body.length < cap) body += JSON.stringify({ tag: "ORIG", i: orig++, pad: "y".repeat(80) }) + "\n";
+    writeFileSync(file, body); writeFileSync(file + ".1", '{"tag":"ANCIENT"}\n');
+    writeFileSync(file + ".lock", ""); const old = new Date(Date.now() - 60_000); utimesSync(file + ".lock", old, old);
+    const at = Date.now() + 2500;
+    await Promise.all(Array.from({ length: procs }, (_, p) => new Promise<void>((res, rej) => {
+      const c = spawn(process.execPath, ["--import", tsxLoaderUrl(), "--input-type=module", "-e", script, lifecycleUrl, root, String(cap), String(per), `p${p}`, String(at)], { stdio: ["ignore", "ignore", "inherit"], windowsHide: true });
+      c.on("exit", (code) => code === 0 ? res() : rej(new Error(`child exit ${code}`)));
+    })));
+    const all = readFileSync(file, "utf8") + readFileSync(file + ".1", "utf8");
+    const count = (needle: string) => all.split("\n").filter((l) => l.includes(needle)).length;
+    assert.equal(count('"tag":"p'), procs * per, `round ${round}: appended lines lost`);
+    assert.equal(count('"tag":"ORIG"'), orig, `round ${round}: pre-existing lines lost`);
+    assert.equal(readFileSync(file + ".1", "utf8").split(String.fromCharCode(10)).filter((l) => l.includes('"tag":"ORIG"')).length, orig, `round ${round}: rotated exactly once (ORIG intact in .1)`);
+    assert.equal(existsSync(file + ".lock"), false);
+  }
 });

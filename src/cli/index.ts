@@ -73,7 +73,7 @@ import { runbookId, decisionId } from "../core/ids.js";
 import { deriveForbids, effectiveForbids } from "../core/constraintmatch.js";
 import type { Runbook } from "../core/types.js";
 import { requirePerson, personTokenVerified, personTokenHome, initPersonToken, takePersonToken } from "../core/personGate.js";
-import { appendRuleLog, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
+import { appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
 import { extractInlineIntent } from "../extractors/comments.js";
 import { parseDocRules, planDocRules, docRulePlanIsDirty, withoutMarkedRules, recordedDocRuleKey, recordedDocRuleSource, recordedDocRuleHash, docRuleHash, type DocRule, type DocRuleIssue } from "../extractors/docRules.js";
 import { hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
@@ -7866,6 +7866,10 @@ program
     }
     const integrations = inspectIntegrations(doctorRoot);
     console.log(formatIntegrationHealth(integrations));
+    try {
+      const { store: rulesStore } = storeFor();
+      try { for (const p of pendingReplaces(rulesStore)) console.log(`WARN replace pending: ${displayId(p.old)} still active, superseded by ${displayId(p.next)}. Finish: ${finishReplaceHint(p.old, p.next)}`); } finally { rulesStore.close(); }
+    } catch { /* doctor must not fail on an unreadable store */ }
     // A pin npm cannot serve kills every npx launcher (hooks and MCP) before Hunch
     // runs, and the hosts report nothing. Name it here; bounded, offline-safe.
     const published = new Map<string, PublishedStatus>();
@@ -8176,6 +8180,7 @@ function keepLifecycle(prev: Constraint | undefined): Partial<Constraint> {
   const keep: Partial<Constraint> = { status: prev.status, valid_to: prev.valid_to };
   if (prev.challenge !== undefined) keep.challenge = prev.challenge;
   if (prev.retired_from !== undefined) keep.retired_from = prev.retired_from;
+  if (prev.replaces !== undefined) keep.replaces = prev.replaces;
   if (prev.source_session !== undefined) keep.source_session = prev.source_session;
   if (prev.source_run !== undefined) keep.source_run = prev.source_run;
   return keep;

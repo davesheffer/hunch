@@ -7,7 +7,7 @@ import { hunchPaths } from "../src/core/paths.js";
 import type { Constraint } from "../src/core/types.js";
 import { JsonStore } from "../src/store/jsonStore.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { displayState, challengeRule, clearChallenge, activateRule, replaceRule, ruleView, ruleDetail, appendRuleLog, currentRunContext } from "../src/core/lifecycle.js";
+import { displayState, challengeRule, clearChallenge, activateRule, replaceRule, pendingReplaces, finishReplaceHint, displayId, ruleView, ruleDetail, appendRuleLog, currentRunContext } from "../src/core/lifecycle.js";
 import { cleanupDir } from "./helpers.js";
 import { restoreRecord } from "../src/core/memoryEdit.js";
 
@@ -126,4 +126,62 @@ test("retireConstraint and replaceRule record retired_from; restore returns to i
     const r2 = restoreRecord("constraint", old, {}, new Date().toISOString());
     assert.equal((r2 as { record: Constraint }).record.status, "active");
   } finally { store.close(); cleanupDir(root); }
+});
+
+test("replaceRule: a crash at any write never lapses enforcement, is visible, and a re-run completes (#702)", () => {
+  for (const failAt of [1, 2, 3]) {
+    const { root, store } = setup();
+    try {
+      const real = store.putWhereItLives.bind(store);
+      let n = 0;
+      (store as { putWhereItLives: unknown }).putWhereItLives = ((...a: Parameters<typeof real>) => {
+        if (++n === failAt) throw new Error("crash");
+        return real(...a);
+      }) as typeof real;
+      if (failAt === 3) replaceRule(store, "con_a", "con_b", { reason: "finish" }); // marker-clear failure is swallowed
+      else assert.throws(() => replaceRule(store, "con_a", "con_b", {}), failAt === 1 ? /crash/ : /incomplete[\s\S]*hunch replace con_a --with con_b/);
+      const active = () => store.recs("constraints").filter((r) => (r.id === "con_a" || r.id === "con_b") && r.status === "active").length;
+      assert.ok(active() >= 1, `failAt=${failAt}: enforcement lapsed`);
+      if (failAt === 2) assert.deepEqual(pendingReplaces(store), [{ old: "con_a", next: "con_b" }]);
+      (store as { putWhereItLives: unknown }).putWhereItLives = real;
+      if (failAt !== 3) replaceRule(store, "con_a", "con_b", { reason: "finish" });
+      const recs = store.recs("constraints");
+      assert.equal(recs.find((r) => r.id === "con_a")!.status, "retired");
+      assert.equal(recs.find((r) => r.id === "con_a")!.rationale.split("Superseded by").length, 2);
+      assert.equal(recs.find((r) => r.id === "con_b")!.status, "active");
+      if (failAt !== 3) assert.equal(recs.find((r) => r.id === "con_b")!.replaces, undefined);
+      assert.deepEqual(pendingReplaces(store), []);
+      assert.throws(() => replaceRule(store, "con_a", "con_b", {}), /already retired/);
+    } finally { store.close(); cleanupDir(root); }
+  }
+});
+
+test("replaceRule: replace, restore, replace to another successor, crash, re-run completes (#702)", () => {
+  const { root, store } = setup();
+  try {
+    const { old } = replaceRule(store, "con_a", "con_b", { reason: "first" });
+    const r = restoreRecord("constraint", old, {}, new Date().toISOString()) as { record: Constraint };
+    store.putWhereItLives("constraints", r.record);
+    const real = store.putWhereItLives.bind(store);
+    let n = 0;
+    (store as { putWhereItLives: unknown }).putWhereItLives = ((...a: Parameters<typeof real>) => { if (++n === 2) throw new Error("crash"); return real(...a); }) as typeof real;
+    store.putWhereItLives("constraints", { ...store.recs("constraints").find((x) => x.id === "con_c")!, status: "draft" });
+    n = 0;
+    assert.throws(() => replaceRule(store, "con_a", "con_c", { reason: "second" }), /incomplete/);
+    (store as { putWhereItLives: unknown }).putWhereItLives = real;
+    replaceRule(store, "con_a", "con_c", { reason: "second" });
+    const recs = store.recs("constraints");
+    assert.equal(recs.find((x) => x.id === "con_a")!.status, "retired");
+    assert.equal(recs.find((x) => x.id === "con_c")!.status, "active");
+  } finally { store.close(); cleanupDir(root); }
+});
+
+test("finishReplaceHint never prints a pasteable command for unsafe ids (quotes, $, backticks, escapes)", () => {
+  assert.equal(finishReplaceHint("con_a1", "con_b2"), 'hunch replace con_a1 --with con_b2 --reason "<why>"');
+  for (const bad of ['con_x"; rm -rf ~; "', "con_$(id)", "con_`id`", "con_\u001b[2Jx", "con a", "--with", "-h", "--", "con_\u009b2J", "con_\u202ex"]) {
+    const hint = finishReplaceHint(bad, "con_b2");
+    assert.ok(hint.startsWith("hunch replace <old> --with <new>"), hint);
+    assert.ok(!/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/.test(hint), "raw control/bidi chars must not reach the terminal");
+    assert.ok(hint.includes(displayId(bad)));
+  }
 });

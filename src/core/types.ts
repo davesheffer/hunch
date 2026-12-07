@@ -478,6 +478,8 @@ export const ConstraintSchema = z.object({
     .optional(),
   // Status before `hunch remove`, so `hunch restore` returns a draft as a draft.
   retired_from: z.enum(["draft", "active"]).optional(),
+  // Set on a successor while `hunch replace <old> --with <this>` is half done (both active); cleared once <old> is retired.
+  replaces: z.string().optional(),
   source_session: z.string().nullable().optional(),
   source_run: z.string().nullable().optional(),
   valid_from: z.string().optional().describe("ISO instant the invariant took effect"),
