@@ -76,7 +76,7 @@ export function replaceRule(store: HunchStore, oldId: string, newId: string, o: 
     if (nextSaved.replaces === oldId) { try { nextSaved = store.putWhereItLives("constraints", { ...nextSaved, replaces: undefined }); } catch { /* stale marker is harmless */ } }
     return { old: oldSaved, next: nextSaved };
   } catch (e) {
-    throw new Error(`replace ${JSON.stringify(oldId)} -> ${JSON.stringify(newId)} is incomplete: ${JSON.stringify(newId)} is active and ${JSON.stringify(oldId)} is still active (both enforced). Finish with: ${finishReplaceHint(oldId, newId)} (cause: ${(e as Error).message})`);
+    throw new Error(`replace ${displayId(oldId)} -> ${displayId(newId)} is incomplete: ${displayId(newId)} is active and ${displayId(oldId)} is still active (both enforced). Finish with: ${finishReplaceHint(oldId, newId)} (cause: ${(e as Error).message})`);
   }
 }
 
@@ -85,20 +85,28 @@ export function replaceRule(store: HunchStore, oldId: string, newId: string, o: 
  *  whitespace or control/escape characters). Ids are free-form for compatibility, so any printed
  *  "Finish with: hunch replace ..." hint must check this first. */
 export function isShellSafeId(id: string): boolean {
-  return /^[A-Za-z0-9_.-]{1,128}$/.test(id);
+  // Same first-character rule as the store's safeFileId: a leading "-" would be parsed as a CLI option.
+  return /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(id);
+}
+
+/** An id quoted for terminal display: JSON escapes C0 controls; also escape DEL, C1 controls
+ *  (e.g. U+009B CSI), line/paragraph separators and bidi overrides, which JSON.stringify leaves raw. */
+export function displayId(id: string): string {
+  return JSON.stringify(id).replace(/[\u007f-\u009f\u2028\u2029\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
+    (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
 }
 
 /** The finishing command for a half-done replace, or a quoted description when an id is unsafe. */
 export function finishReplaceHint(oldId: string, newId: string): string {
   return isShellSafeId(oldId) && isShellSafeId(newId)
     ? `hunch replace ${oldId} --with ${newId} --reason "<why>"`
-    : `hunch replace <old> --with <new> (ids ${JSON.stringify(oldId)} and ${JSON.stringify(newId)} contain characters that are unsafe to paste)`;
+    : `hunch replace <old> --with <new> (ids ${displayId(oldId)} and ${displayId(newId)} contain characters that are unsafe to paste)`;
 }
 
 export function pendingReplaces(store: HunchStore): Array<{ old: string; next: string }> {
   const recs = store.recs("constraints");
   return recs.filter((n) => n.status === "active" && n.replaces)
-    .filter((n) => recs.some((o) => o.id === n.replaces && o.status !== "retired"))
+    .filter((n) => n.replaces !== n.id && recs.some((o) => o.id === n.replaces && o.status !== "retired"))
     .map((n) => ({ old: n.replaces as string, next: n.id }));
 }
 
