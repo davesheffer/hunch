@@ -60,7 +60,7 @@ import {
   extractJson,
   type SynthPreference,
 } from "../synthesis/provider.js";
-import { isGitRepo, isGitRepoRoot, batchedLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, gitUntrackCached, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
+import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, gitUntrackCached, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
 import { runbookDraft } from "../core/runbookDraft.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
@@ -418,9 +418,10 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
 });
 
 
-function staleBatched(store: HunchStore, root: string) {
-  const b = batchedLastChange(root);
-  return store.staleness(b.lastChange, b.prefetch);
+async function staleBatched(store: HunchStore, root: string) {
+  const b = parallelLastChange(root);
+  await b.prefetch(store.stalenessFiles());
+  return store.staleness(b.lastChange);
 }
 
 function storeFor(opts: TeamStoreOptions = {}): { store: HunchStore; root: string; teamPullStatus: HunchPullStatus | null; teamPullDetail?: HunchPullFailureDetail } {
@@ -4406,13 +4407,13 @@ program
   .argument("<target>", "file path, symbol name, or record id (dec_/con_/bug_/fnd_/cmp_)")
   .option("--as-of <ref>", "time-travel: what was believed as of a commit/tag/branch (e.g. v0.7.0, HEAD~5)")
   .option("--json", "print the same data as one JSON object")
-  .action((target: string, opts: { asOf?: string; json?: boolean }) => {
+  .action(async (target: string, opts: { asOf?: string; json?: boolean }) => {
     const { store, root } = storeFor();
     const asOf = opts.asOf ? asOfDate(opts.asOf, root) : undefined;
     if (opts.asOf && !asOf) return fail(`could not resolve --as-of "${opts.asOf}" to a commit (need a git repo and a valid ref)`);
     const w = store.why(target, { asOf });
     if (opts.json) {
-      const stale = new Set(staleBatched(store, root).map((x) => x.id));
+      const stale = new Set((await staleBatched(store, root)).map((x) => x.id));
       console.log(JSON.stringify(whyJson(target, w, stale), null, 2));
       store.close();
       return;
@@ -4423,7 +4424,7 @@ program
       store.close();
       return;
     }
-    const staleIds = new Set(staleBatched(store, root).map((s) => s.id));
+    const staleIds = new Set((await staleBatched(store, root)).map((s) => s.id));
     const drift = (id: string) => (staleIds.has(id) ? " ⚠STALE" : "");
     console.log(asOf ? `Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n` : `Why "${target}":\n`);
     if (w.decisions.length) {
@@ -5095,7 +5096,7 @@ program
   .option("--resync", "re-synthesize stale decisions from their commit via the LLM (drift repair)")
   .action(async (opts: { resync?: boolean }) => {
     const { store, root } = storeFor();
-    const stale = staleBatched(store, root);
+    const stale = await staleBatched(store, root);
     if (!stale.length) {
       console.log("✓ No drift detected — every verified decision/constraint is current.");
       store.close();
@@ -6117,7 +6118,7 @@ program
 program
   .command("status")
   .description("Enforcement readiness at a glance: what's enforcing, what's waiting to confirm, what went stale.")
-  .action(() => {
+  .action(async () => {
     const { store, root } = storeFor();
     const firmness = readConfig(hunchPaths(root)).firmness;
     const vouchedSrc = (s?: string) => !!s && (s.includes("human_confirmed") || s === "derived");
@@ -6127,7 +6128,7 @@ program
     const drafts = store.json.loadAll("decisions").filter(isReviewDraft);
     const importedReviews = pendingImportedAdrReviews(store.json.loadAll("decisions"));
     const { ready, scrutiny } = partitionReview(drafts, READY_MIN_GROUNDED);
-    const stale = staleBatched(store, root).filter((s) => s.kind === "constraint");
+    const stale = (await staleBatched(store, root)).filter((s) => s.kind === "constraint");
 
     const fnote: Record<string, string> = {
       off: "not enforcing — `hunch firmness advisory` to start",

@@ -1,8 +1,8 @@
 /** Deterministic git introspection for the extractor + learning loop.
  *  No LLM here — just parsing what git already knows. */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { devNull, tmpdir } from "node:os";
+import { availableParallelism, devNull, tmpdir } from "node:os";
 import { isAbsolute, resolve, join, basename, dirname, relative, sep, posix } from "node:path";
 import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync, lstatSync, realpathSync, readFileSync, renameSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -3742,61 +3742,39 @@ export function lastChangeDate(file: string, cwd: string, rev?: string): string 
 }
 
 /**
- * Memoised, batch-prefetched `lastChangeDate(file, cwd)` for `staleness()`: ONE history walk
- * answers every plain (non-glob) path or directory scope, instead of one `git log -1` spawn
- * per file per record. Results match the per-file call: the first commit in log order that
- * touches the path or anything beneath it. Glob/odd scopes, and every scope when the walk
- * fails or exceeds `maxChangedPaths`, fall back to the per-file call (never to "unchanged").
+ * Memoised `lastChangeDate(file, cwd)` whose answers are computed up front, concurrently.
+ * `prefetch` runs the SAME command as `lastChangeDate` (`git log -1 --format=%aI -- <path>`,
+ * same env, same pathspec text) once per unique path through a bounded async pool, so each
+ * answer is exact by construction. `lastChange` reads the memo and falls back to the sync
+ * `lastChangeDate` for anything missing or whose spawn failed, never to "unchanged".
  */
-export function batchedLastChange(cwd: string, maxChangedPaths = 200_000): {
+export function parallelLastChange(cwd: string, concurrency = Math.min(16, availableParallelism())): {
   lastChange: (file: string) => string;
-  prefetch: (files: readonly string[]) => void;
+  prefetch: (files: readonly string[]) => Promise<void>;
+  fallbacks: () => number;
 } {
-  const norm = (f: string) => f.replace(/\/+$/, "");
-  const plain = (f: string) => f !== "" && !/[*?[\\]/.test(f) && !f.startsWith(":") && !f.startsWith("/")
-    && !f.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
   const memo = new Map<string, string>();
-  const prefetch = (files: readonly string[]) => {
-    const scopes = [...new Set(files.map(norm).filter(plain))];
-    if (scopes.length === 0) return;
-    // Pathspecs keep the walk narrow, but the Windows command line caps at ~32k chars, so a
-    // large scope set walks the whole history (no pathspec) and is filtered in memory instead.
-    const specs = scopes.reduce((n, sc) => n + sc.length + 12, 0) < 20_000 ? ["--", ...scopes.map((sc) => `:(literal)${sc}`)] : [];
-    const raw = gitRawSafeIsolated([
-      "-c", "core.quotePath=false",
-      "log", "-z", "--no-renames", "--name-only", "--format=HUNCH_DATE:%aI%x00", ...specs,
-    ], cwd, 256 * 1024 * 1024);
-    if (raw === null) return;
-    // changed path -> date of its first commit in log order (Map keeps insertion = log order)
-    const first = new Map<string, string>();
-    let date = "";
-    for (const rawToken of raw.split("\0")) {
-      const token = rawToken.startsWith("\n") ? rawToken.slice(1) : rawToken;
-      if (!token) continue;
-      if (token.startsWith("HUNCH_DATE:")) { date = token.slice("HUNCH_DATE:".length); continue; }
-      if (date && !first.has(token)) {
-        first.set(token, date);
-        if (first.size > maxChangedPaths) return;
-      }
-    }
-    // `first` iterates in log order of each path's first appearance, so the first path
-    // covering a scope (itself or a descendant) carries that scope's newest commit date.
-    const wanted = new Set(scopes);
-    const best = new Map<string, string>();
-    for (const [p, d] of first) {
-      for (let q = p; ; q = q.slice(0, q.lastIndexOf("/"))) {
-        if (wanted.has(q) && !best.has(q)) best.set(q, d);
-        if (!q.includes("/")) break;
-      }
-    }
-    for (const scope of scopes) if (!best.has(scope)) best.set(scope, "");
-    best.forEach((d, scope) => memo.set(scope, d));
+  let fallbacks = 0;
+  const one = (file: string) => new Promise<void>((done) => {
+    execFile("git", ["log", "-1", "--format=%aI", "--", file], {
+      cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: initiatorChildEnv(), windowsHide: true,
+    }, (err, stdout) => {
+      if (!err) memo.set(file, String(stdout).trim());
+      done();
+    });
+  });
+  const prefetch = async (files: readonly string[]) => {
+    const queue = [...new Set(files)].filter((f) => !memo.has(f));
+    const worker = async () => { for (let f = queue.pop(); f !== undefined; f = queue.pop()) await one(f); };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, worker));
   };
   const lastChange = (file: string) => {
-    const hit = memo.get(norm(file));
-    return hit !== undefined ? hit : lastChangeDate(file, cwd);
+    const hit = memo.get(file);
+    if (hit !== undefined) return hit;
+    fallbacks++;
+    return lastChangeDate(file, cwd);
   };
-  return { lastChange, prefetch };
+  return { lastChange, prefetch, fallbacks: () => fallbacks };
 }
 
 /** The revision a checked change starts from, so freshness is judged WITHOUT the change

@@ -5,39 +5,36 @@ import { mkdtempSync, mkdirSync, writeFileSync, renameSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { batchedLastChange, lastChangeDate } from "../src/extractors/git.js";
+import { parallelLastChange, lastChangeDate } from "../src/extractors/git.js";
 
-test("batchedLastChange matches per-file lastChangeDate for files, dirs, globs, renamed and missing paths", () => {
+test("parallelLastChange prefetch equals per-file lastChangeDate (merges, globs, renames, missing) and answers from the memo", async () => {
   const root = mkdtempSync(join(tmpdir(), "hunch-blc-"));
   try {
-    const g = (date: string, ...a: string[]) => execFileSync("git", a, { cwd: root, stdio: "ignore", env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
-    g("2024-01-01T00:00:00Z", "init", "-q");
-    g("2024-01-01T00:00:00Z", "config", "user.email", "t@example.com");
-    g("2024-01-01T00:00:00Z", "config", "user.name", "T");
-    mkdirSync(join(root, "src", "sub"), { recursive: true });
-    writeFileSync(join(root, "a.ts"), "1\n");
-    writeFileSync(join(root, "src", "b.ts"), "1\n");
-    writeFileSync(join(root, "src", "sub", "c.ts"), "1\n");
-    g("2024-01-01T00:00:00Z", "add", "-A"); g("2024-01-01T00:00:00Z", "commit", "-qm", "one");
-    writeFileSync(join(root, "src", "sub", "c.ts"), "2\n");
-    g("2024-02-01T00:00:00Z", "add", "-A"); g("2024-02-01T00:00:00Z", "commit", "-qm", "two");
+    let n = 0;
+    const g = (...a: string[]) => {
+      const date = `2024-0${1 + Math.floor(n++ / 3)}-01T00:00:00Z`;
+      execFileSync("git", a, { cwd: root, stdio: "ignore", env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } });
+    };
+    const w = (f: string, c: string) => { mkdirSync(join(root, f, ".."), { recursive: true }); writeFileSync(join(root, f), c); };
+    g("init", "-q", "-b", "main"); g("config", "user.email", "t@example.com"); g("config", "user.name", "T");
+    w("f.txt", "1\n"); w("g.txt", "1\n"); w("a.ts", "1\n"); w("src/b.ts", "1\n"); w("src/sub/c.ts", "1\n");
+    g("add", "-A"); g("commit", "-qm", "base");
+    g("checkout", "-qb", "side");
+    w("f.txt", "1\nside\n"); g("commit", "-qam", "side f");
+    g("checkout", "-q", "main");
+    w("f.txt", "main\n1\n"); w("g.txt", "2\n"); g("commit", "-qam", "main f g");
+    g("merge", "-q", "--no-edit", "side");           // clean merge, both sides touched f.txt
     renameSync(join(root, "a.ts"), join(root, "a2.ts"));
-    g("2024-03-01T00:00:00Z", "add", "-A"); g("2024-03-01T00:00:00Z", "commit", "-qm", "three");
-    const scopes = ["a.ts", "a2.ts", "src", "src/", "src/b.ts", "src/sub", "src/sub/c.ts", "src/*.ts", "src/**/*.ts", "missing.ts", "src/none/"];
-    const b = batchedLastChange(root);
-    b.prefetch(scopes);
-    for (const s of scopes) assert.equal(b.lastChange(s), lastChangeDate(s.replace(/\/+$/, "") === s ? s : s, root), s);
-    assert.equal(b.lastChange("src"), lastChangeDate("src", root));
-    assert.notEqual(b.lastChange("src"), "");
-    assert.equal(b.lastChange("missing.ts"), "");
-    // oversized walk -> every scope falls back to the per-file answer, not ""
-    const small = batchedLastChange(root, 1);
-    small.prefetch(scopes);
-    for (const s of scopes) assert.equal(small.lastChange(s), lastChangeDate(s, root), s);
-    // a scope set too long for one command line walks the whole history and filters in memory
-    const many = [...scopes, ...Array.from({ length: 400 }, (_, i) => `nonexistent/${"x".repeat(60)}-${i}.ts`)];
-    const wide = batchedLastChange(root);
-    wide.prefetch(many);
-    for (const s of scopes) assert.equal(wide.lastChange(s), lastChangeDate(s, root), s);
+    g("add", "-A"); g("commit", "-qm", "rename");
+    const scopes = ["f.txt", "g.txt", "a.ts", "a2.ts", "src", "src/", "src/b.ts", "src/sub", "src/*.ts", "src/**/*.ts", "missing.ts", "src/none/"];
+    const b = parallelLastChange(root, 3);
+    await b.prefetch(scopes);
+    for (const s of scopes) assert.equal(b.lastChange(s), lastChangeDate(s, root), s);
+    assert.equal(b.fallbacks(), 0, "every answer must come from the prefetch memo");
+    assert.notEqual(b.lastChange("f.txt"), "");
+    // un-prefetched paths fall back to the sync call (never "unchanged")
+    const c = parallelLastChange(root);
+    assert.equal(c.lastChange("g.txt"), lastChangeDate("g.txt", root));
+    assert.equal(c.fallbacks(), 1);
   } finally { cleanupDir(root); }
 });
