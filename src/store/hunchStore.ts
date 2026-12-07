@@ -2570,6 +2570,15 @@ export class HunchStore {
     return this.recs("edges");
   }
 
+  /** Every file `staleness()` would ask `lastChange` about (for concurrent prefetch). */
+  stalenessFiles(): string[] {
+    const all = new Set<string>();
+    for (const d of this.recs("decisions")) if (d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
+    for (const c of this.recs("constraints")) if (c.provenance.last_verified) c.scope.forEach((f) => all.add(f));
+    for (const f of this.recs("findings")) if (f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
+    return [...all];
+  }
+
   /** Drift detection (DESIGN §9 "staleness kills trust"): a decision/constraint
    *  is STALE when a file in its scope changed AFTER it was last verified. The
    *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). */

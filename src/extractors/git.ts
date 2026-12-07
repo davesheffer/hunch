@@ -1,8 +1,8 @@
 /** Deterministic git introspection for the extractor + learning loop.
  *  No LLM here — just parsing what git already knows. */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { devNull, tmpdir } from "node:os";
+import { availableParallelism, devNull, tmpdir } from "node:os";
 import { isAbsolute, resolve, join, basename, dirname, relative, sep, posix } from "node:path";
 import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync, lstatSync, realpathSync, readFileSync, renameSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -3739,6 +3739,48 @@ export function firstCommitForFile(file: string, cwd: string): string {
  *  (default HEAD). */
 export function lastChangeDate(file: string, cwd: string, rev?: string): string {
   return gitSafe(["log", "-1", "--format=%aI", ...(rev ? [rev] : []), "--", file], cwd);
+}
+
+/**
+ * Memoised `lastChangeDate(file, cwd)` whose answers are computed up front, concurrently.
+ * `prefetch` runs the SAME command as `lastChangeDate` (`git log -1 --format=%aI -- <path>`,
+ * same env, same pathspec text) once per unique path through a bounded async pool, so each
+ * answer is exact by construction. `lastChange` reads the memo and falls back to the sync
+ * `lastChangeDate` for anything missing or whose spawn failed, never to "unchanged".
+ */
+export function parallelLastChange(cwd: string, concurrency = Math.min(16, availableParallelism())): {
+  lastChange: (file: string) => string;
+  prefetch: (files: readonly string[]) => Promise<void>;
+  fallbacks: () => number;
+} {
+  const memo = new Map<string, string>();
+  let fallbacks = 0;
+  const one = (file: string) => new Promise<void>((done) => {
+    try {
+      execFile("git", ["log", "-1", "--format=%aI", "--", file], {
+        cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: initiatorChildEnv(), windowsHide: true,
+      }, (err, stdout) => {
+        if (!err) memo.set(file, String(stdout).trim());
+        done();
+      });
+    } catch {
+      // A synchronous spawn error (e.g. a NUL byte in the path) is not memoised: the sync
+      // lastChangeDate fallback answers it exactly as before.
+      done();
+    }
+  });
+  const prefetch = async (files: readonly string[]) => {
+    const queue = [...new Set(files)].filter((f) => !memo.has(f));
+    const worker = async () => { for (let f = queue.pop(); f !== undefined; f = queue.pop()) await one(f); };
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, worker));
+  };
+  const lastChange = (file: string) => {
+    const hit = memo.get(file);
+    if (hit !== undefined) return hit;
+    fallbacks++;
+    return lastChangeDate(file, cwd);
+  };
+  return { lastChange, prefetch, fallbacks: () => fallbacks };
 }
 
 /** The revision a checked change starts from, so freshness is judged WITHOUT the change
