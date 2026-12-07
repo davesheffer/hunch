@@ -76,11 +76,25 @@ export function replaceRule(store: HunchStore, oldId: string, newId: string, o: 
     if (nextSaved.replaces === oldId) { try { nextSaved = store.putWhereItLives("constraints", { ...nextSaved, replaces: undefined }); } catch { /* stale marker is harmless */ } }
     return { old: oldSaved, next: nextSaved };
   } catch (e) {
-    throw new Error(`replace ${oldId} -> ${newId} is incomplete: ${newId} is active and ${oldId} is still active (both enforced). Finish with: hunch replace ${oldId} --with ${newId} --reason "<why>" (cause: ${(e as Error).message})`);
+    throw new Error(`replace ${JSON.stringify(oldId)} -> ${JSON.stringify(newId)} is incomplete: ${JSON.stringify(newId)} is active and ${JSON.stringify(oldId)} is still active (both enforced). Finish with: ${finishReplaceHint(oldId, newId)} (cause: ${(e as Error).message})`);
   }
 }
 
 /** Replaces left half-done by a crash: an active rule whose active successor still carries the marker. */
+/** True when a record id is safe to paste into a shell command line (no quotes, `$`, backticks,
+ *  whitespace or control/escape characters). Ids are free-form for compatibility, so any printed
+ *  "Finish with: hunch replace ..." hint must check this first. */
+export function isShellSafeId(id: string): boolean {
+  return /^[A-Za-z0-9_.-]{1,128}$/.test(id);
+}
+
+/** The finishing command for a half-done replace, or a quoted description when an id is unsafe. */
+export function finishReplaceHint(oldId: string, newId: string): string {
+  return isShellSafeId(oldId) && isShellSafeId(newId)
+    ? `hunch replace ${oldId} --with ${newId} --reason "<why>"`
+    : `hunch replace <old> --with <new> (ids ${JSON.stringify(oldId)} and ${JSON.stringify(newId)} contain characters that are unsafe to paste)`;
+}
+
 export function pendingReplaces(store: HunchStore): Array<{ old: string; next: string }> {
   const recs = store.recs("constraints");
   return recs.filter((n) => n.status === "active" && n.replaces)

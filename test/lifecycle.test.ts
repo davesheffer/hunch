@@ -7,7 +7,7 @@ import { hunchPaths } from "../src/core/paths.js";
 import type { Constraint } from "../src/core/types.js";
 import { JsonStore } from "../src/store/jsonStore.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { displayState, challengeRule, clearChallenge, activateRule, replaceRule, pendingReplaces, ruleView, ruleDetail, appendRuleLog, currentRunContext } from "../src/core/lifecycle.js";
+import { displayState, challengeRule, clearChallenge, activateRule, replaceRule, pendingReplaces, finishReplaceHint, ruleView, ruleDetail, appendRuleLog, currentRunContext } from "../src/core/lifecycle.js";
 import { cleanupDir } from "./helpers.js";
 import { restoreRecord } from "../src/core/memoryEdit.js";
 
@@ -174,4 +174,14 @@ test("replaceRule: replace, restore, replace to another successor, crash, re-run
     assert.equal(recs.find((x) => x.id === "con_a")!.status, "retired");
     assert.equal(recs.find((x) => x.id === "con_c")!.status, "active");
   } finally { store.close(); cleanupDir(root); }
+});
+
+test("finishReplaceHint never prints a pasteable command for unsafe ids (quotes, $, backticks, escapes)", () => {
+  assert.equal(finishReplaceHint("con_a1", "con_b2"), 'hunch replace con_a1 --with con_b2 --reason "<why>"');
+  for (const bad of ['con_x"; rm -rf ~; "', "con_$(id)", "con_`id`", "con_\u001b[2Jx", "con a"]) {
+    const hint = finishReplaceHint(bad, "con_b2");
+    assert.ok(hint.startsWith("hunch replace <old> --with <new>"), hint);
+    assert.ok(!hint.includes("\u001b"), "raw escape must not reach the terminal");
+    assert.ok(hint.includes(JSON.stringify(bad)));
+  }
 });
