@@ -454,6 +454,11 @@ export class HunchStore {
     return !!this.privateJson?.hasRecordFile(kind, id);
   }
 
+  /** Whether the overlay's file for this id is a 0-byte merge tombstone (deleted by merge). */
+  hasPrivateTombstone(kind: EntityKind, id: string): boolean {
+    return !!this.privateJson?.hasTombstone(kind, id);
+  }
+
   getStateDirect<K extends "derived" | "receipts" | "commitments">(kind: K, id: string, home: "public" | "private"): EntityFor[K] | undefined {
     return (home === "private" ? this.privateJson : this.json)?.getDirect(kind, id);
   }

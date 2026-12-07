@@ -206,7 +206,7 @@ function scanKind(store: HunchStore, json: JsonStore, checkout: string, kind: En
       unreadable = true;
     }
     strays.push(unreadable
-      ? { checkout, kind, id, status: "differs", source: sourceOf(id), note: "overlay file unreadable" }
+      ? { checkout, kind, id, status: "differs", source: sourceOf(id), note: store.hasPrivateTombstone(kind, id) ? "overlay holds a merge tombstone (deleted by merge); remove it to restore" : "overlay file unreadable" }
       : { checkout, kind, id, status: "missing", source: sourceOf(id), record });
   }
 

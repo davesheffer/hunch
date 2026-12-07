@@ -1989,8 +1989,9 @@ memoryPolicyCmd
           } catch {
             unreadable = true;
           }
+          const tombstone = unreadable && !existing && store.hasPrivateTombstone(kind, id);
           if (unreadable || (existing && !sameCanonical(existing, record))) {
-            console.log(`conflict: ${kind} ${id} ${unreadable ? "has an overlay file the loader could not read" : "differs between the public store and the overlay"} — kept both; reconcile by hand, then re-run`);
+            console.log(`conflict: ${kind} ${id} ${tombstone ? "was deleted by a merge (0-byte tombstone in the overlay); remove the tombstone to restore it" : unreadable ? "has an overlay file the loader could not read" : "differs between the public store and the overlay"} — kept both; reconcile by hand, then re-run`);
             conflicts++;
             continue;
           }
