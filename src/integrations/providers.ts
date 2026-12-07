@@ -28,7 +28,7 @@ import { isHunchHookCommand } from "./hookmatch.js";
 import { renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile } from "./claudemd.js";
 import { execFileSync } from "node:child_process";
 import { lineEolAt, withEol } from "../core/eol.js";
-import { gitCleanPaths, headFileContent, mainWorktreeRoot, foreignRepoEnv } from "../extractors/git.js";
+import { gitCleanPaths, headFileContent, foreignRepoEnv } from "../extractors/git.js";
 import { parseJsonc } from "../core/jsonc.js";
 import { parse as parseToml } from "smol-toml";
 import { publishedMcpInvocation } from "../cli/invocation.js";
@@ -576,22 +576,35 @@ function groundingPlans(root: string, store: HunchStore): Array<[string, () => s
   ];
 }
 
-/** True when `root` is a linked git worktree whose `.hunch/` is NOT tracked: its local
- *  graph is a tiny slice, so refreshing tracked grounding docs from it would rewrite
- *  them with wrong counts (#727). Any git failure returns false (refresh as before). */
+/** True when `root` is inside a linked git worktree whose `.hunch/` is NOT tracked: its
+ *  local graph is a tiny slice, so refreshing tracked grounding docs from it would rewrite
+ *  them with wrong counts (#727). Linked is detected by git itself (git dir != common dir),
+ *  so a Hunch root in a SUBDIRECTORY of the main checkout (monorepo package), a bare-backed
+ *  checkout or a submodule is never misread as linked. Any git failure returns false
+ *  (refresh as before). Cached per root for the life of the process. */
+const groundingSuppressedCache = new Map<string, boolean>();
 export function groundingRefreshSuppressed(root: string): boolean {
+  const key = process.platform === "win32" ? resolve(root).toLowerCase() : resolve(root);
+  const cached = groundingSuppressedCache.get(key);
+  if (cached !== undefined) return cached;
+  let suppressed = false;
   try {
-    const norm = (p: string): string => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
-    if (norm(mainWorktreeRoot(root)) === norm(root)) return false;
-    const tracked = execFileSync("git", ["-C", root, "ls-files", "--", ".hunch"], {
+    const run = (args: string[]): string => execFileSync("git", ["-C", root, ...args], {
       encoding: "utf8",
       env: foreignRepoEnv(process.env),
       stdio: ["ignore", "pipe", "ignore"],
     });
-    return tracked.trim() === "";
+    const [gitDir, commonDir] = run(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])
+      .split(/\r?\n/).filter(Boolean);
+    const norm = (p: string): string => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+    if (gitDir && commonDir && norm(gitDir) !== norm(commonDir)) {
+      suppressed = run(["ls-files", "--", ".hunch"]).trim() === "";
+    }
   } catch {
-    return false;
+    suppressed = false;
   }
+  groundingSuppressedCache.set(key, suppressed);
+  return suppressed;
 }
 
 /** Self-heal: refresh the Hunch section in each grounding doc that ALREADY exists,

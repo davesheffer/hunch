@@ -73,3 +73,31 @@ test("refreshCommittableGrounding still refreshes in a linked worktree with trac
   const { linked, store } = fixture(t, true);
   assert.ok(refreshCommittableGrounding(linked, store).length > 0);
 });
+
+test("main checkout with the Hunch root in a subdirectory still refreshes", (t) => {
+  const empty = tempStore();
+  t.after(empty.cleanup);
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "hunch-wt727sub-")));
+  t.after(() => cleanupDir(base));
+  const pkg = join(base, "packages", "app");
+  mkdirSync(pkg, { recursive: true });
+  git(base, "init", "-q");
+  const block = renderHunchSection(empty.store, pkg);
+  writeFileSync(join(pkg, "CLAUDE.md"), `# Mine\n\n${block}\n`);
+  writeFileSync(join(base, ".gitignore"), ".hunch/\n");
+  git(base, "add", "-A");
+  git(base, "commit", "-q", "-m", "init");
+  const rich = tempStore();
+  t.after(rich.cleanup);
+  rich.store.json.put("constraints", mkConstraint({ id: "con_wt727bbbb", statement: "WT727_SUBDIR_CONSTRAINT", severity: "blocking" }));
+  assert.equal(groundingRefreshSuppressed(pkg), false);
+  assert.ok(refreshExistingGrounding(pkg, rich.store).includes("CLAUDE.md"));
+  assert.match(readFileSync(join(pkg, "CLAUDE.md"), "utf8"), /WT727_SUBDIR_CONSTRAINT/);
+});
+
+test("linked worktree with the Hunch root in a subdirectory is still suppressed", (t) => {
+  const { linked } = fixture(t, false);
+  const sub = join(linked, "sub");
+  mkdirSync(sub);
+  assert.equal(groundingRefreshSuppressed(sub), true);
+});
