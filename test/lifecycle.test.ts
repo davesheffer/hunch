@@ -127,3 +127,25 @@ test("retireConstraint and replaceRule record retired_from; restore returns to i
     assert.equal((r2 as { record: Constraint }).record.status, "active");
   } finally { store.close(); cleanupDir(root); }
 });
+
+test("replaceRule: a crash between the two writes never leaves two active rules, and a re-run finishes (#702)", () => {
+  for (const failAt of [1, 2]) {
+    const { root, store } = setup();
+    try {
+      const real = store.putWhereItLives.bind(store);
+      let n = 0;
+      (store as { putWhereItLives: unknown }).putWhereItLives = ((...a: Parameters<typeof real>) => {
+        if (++n === failAt) throw new Error("crash");
+        return real(...a);
+      }) as typeof real;
+      assert.throws(() => replaceRule(store, "con_a", "con_b", {}), /crash/);
+      const active = () => store.recs("constraints").filter((r) => (r.id === "con_a" || r.id === "con_b") && r.status === "active").length;
+      assert.ok(active() <= 1, `failAt=${failAt}: ${active()} active`);
+      (store as { putWhereItLives: unknown }).putWhereItLives = real;
+      replaceRule(store, "con_a", "con_b", {});
+      const recs = store.recs("constraints");
+      assert.equal(recs.find((r) => r.id === "con_a")!.status, "retired");
+      assert.equal(recs.find((r) => r.id === "con_b")!.status, "active");
+    } finally { store.close(); cleanupDir(root); }
+  }
+});

@@ -52,24 +52,28 @@ export function activateRule(store: HunchStore, id: string): Constraint {
   return store.putWhereItLives("constraints", { ...c, status: "active" });
 }
 
+const SUPERSEDED_RE = /Superseded by (con_[A-Za-z0-9_]+)/;
+
 /** Retire `oldId` in favour of `newId` (a draft successor becomes active). ConstraintSchema has no
  *  superseded_by field, so the link is recorded in the old rule's rationale ("Superseded by con_x"). */
 export function replaceRule(store: HunchStore, oldId: string, newId: string, o: { reason?: string } = {}): { old: Constraint; next: Constraint } {
   if (oldId === newId) throw new Error("a rule cannot replace itself");
   const old = find(store, oldId), next = find(store, newId);
-  if (old.status === "retired") throw new Error(`${oldId} is already retired`);
+  // Retire the old rule FIRST: a crash between the two writes then leaves the successor still
+  // a draft (zero enforced, fail-safe) instead of two active rules. Re-running finishes the job.
+  const resume = old.status === "retired" && (SUPERSEDED_RE.exec(old.rationale ?? "")?.[1] === newId);
+  if (old.status === "retired" && !resume) throw new Error(`${oldId} is already retired`);
   if (next.status === "retired") throw new Error(`${newId} is retired and cannot replace ${oldId}`);
   const now = new Date().toISOString();
   const reason = o.reason?.trim();
   const note = `Superseded by ${newId} ${now}${reason ? `: ${reason}` : ""}`;
-  const nextSaved = next.status === "draft" ? store.putWhereItLives("constraints", { ...next, status: "active" }) : next;
-  const oldSaved = store.putWhereItLives("constraints", {
-    ...retireRecord(old, now, { rationale: old.rationale ? `${old.rationale}\n${note}` : note }),
+  const oldSaved = resume ? old : store.putWhereItLives("constraints", {
+    ...retireRecord(old, now, { rationale: old.rationale ? `${old.rationale}
+${note}` : note }),
   });
+  const nextSaved = next.status === "draft" ? store.putWhereItLives("constraints", { ...next, status: "active" }) : next;
   return { old: oldSaved, next: nextSaved };
 }
-
-const SUPERSEDED_RE = /Superseded by (con_[A-Za-z0-9_]+)/;
 
 function sourceDecision(store: HunchStore, c: Constraint) {
   return c.source_decision ? store.recs("decisions").find((d) => d.id === c.source_decision) : undefined;
