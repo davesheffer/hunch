@@ -47,7 +47,7 @@ import { assertCompleteRepoScan, assertNoTotalParseFailure, indexRepo, mergeScan
 // Importing this module is free (the addon load is a function call, not a
 // top-level side effect); only `doctor` below actually calls the loader.
 import { isParserLoadError, loadNativeTreeSitter } from "../extractors/nativeTreeSitter.js";
-import { syncCommit, recordFailure, captureTestRun, type SyncResult } from "../synthesis/synthesize.js";
+import { syncCommit, recordFailure, captureTestRun, testCaptureSummary, type SyncResult } from "../synthesis/synthesize.js";
 import { rangeCommits as syncRangeCommits, syncRange } from "../synthesis/syncrange.js";
 import { parseTestReport } from "../extractors/testreport.js";
 import {
@@ -5075,12 +5075,8 @@ program
     store.reindex();
     if (cap.touchedHomes.length) pumpMemoryHomes(store, root, cap.touchedHomes, `hunch: capture test results`);
     store.close();
-    const recurrences = cap.results.filter((r) => r.bug.lineage.recurrence_of).length;
-    const promoted = cap.results.filter((r) => r.constraint && !r.constraintKept).length;
-    console.log(
-      `\n${run.status === 0 ? "✓ suite passed" : "✗ suite failed"} — ` +
-      `${cap.results.length} bug(s) captured (${recurrences} recurrence, ${promoted} constraint${promoted ? " draft(s) needing approval unless a person token was supplied" : ""}), ${cap.fixed.length} resolved.`,
-    );
+    console.log(`
+${testCaptureSummary(cap.results, cap.fixed.length, run.status)}`);
     if (run.status !== 0) process.exitCode = 1; // preserve CI semantics
   });
 
