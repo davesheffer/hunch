@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "hunch why מהיר בהרבה",
       "הסקת שימוש מדויקת יותר בזיכרון",
       "זיכרון שעוקב אחרי מה שהמשימה עשתה",
       "כללים לקובץ המדויק קודם, בלי לערבב את תצוגת הארכיטקט",
@@ -121,6 +122,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "Заметно более быстрый hunch why",
       "Более точный учёт применённой памяти",
       "Память, которая следит за тем, что сделала задача",
       "Правила для точного файла первыми, без перестановки вида архитектора",
@@ -234,6 +236,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "hunch why أسرع بكثير",
       "استنتاج أدق للذاكرة المطبّقة",
       "ذاكرة تتبع ما فعلته المهمة",
       "قواعد الملف المحدد أولًا، دون إعادة ترتيب عرض المعماري",
@@ -347,6 +350,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "hunch why mucho más rápido",
       "Inferencia más precisa de la memoria aplicada",
       "Memoria que sigue lo que hizo la tarea",
       "Reglas del archivo exacto primero, sin reordenar la vista del arquitecto",

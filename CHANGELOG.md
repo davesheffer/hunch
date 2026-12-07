@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.62.4 — 2026-12-07
+
+- **`hunch why <file>` is much faster on large repos.** It, and the status/drift staleness check, prefetch last-change dates concurrently with the exact per-file git command, taking about 196 s down to about 17 s on a 9.7k-doc repo with identical output (#723).
+- **A 0-byte merge tombstone is reported as deleted-by-merge.** It is no longer reported as unreadable (#703, #724).
+- **The capture-tests summary counts promoted rules and drafts correctly.** (#704, #724)
+
 ## 1.62.3 — 2026-12-03
 
 - **Prompt-list records are no longer inferred as applied.** Records shown only in the prompt memory list no longer get an inferred application, so `with_inferred` never exceeds `with_delivery` (#721).
