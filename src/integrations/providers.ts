@@ -20,14 +20,15 @@
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { writeFileAtomic, sameBytesRewriteIsNoop } from "../core/io.js";
 import { homedir } from "node:os";
-import { join, dirname, delimiter } from "node:path";
+import { join, dirname, delimiter, resolve } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import type { Invocation } from "./scaffold.js";
 import type { HookProvider } from "../core/agenthook.js";
 import { isHunchHookCommand } from "./hookmatch.js";
 import { renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile } from "./claudemd.js";
+import { execFileSync } from "node:child_process";
 import { lineEolAt, withEol } from "../core/eol.js";
-import { gitCleanPaths, headFileContent } from "../extractors/git.js";
+import { gitCleanPaths, headFileContent, mainWorktreeRoot, foreignRepoEnv } from "../extractors/git.js";
 import { parseJsonc } from "../core/jsonc.js";
 import { parse as parseToml } from "smol-toml";
 import { publishedMcpInvocation } from "../cli/invocation.js";
@@ -575,6 +576,24 @@ function groundingPlans(root: string, store: HunchStore): Array<[string, () => s
   ];
 }
 
+/** True when `root` is a linked git worktree whose `.hunch/` is NOT tracked: its local
+ *  graph is a tiny slice, so refreshing tracked grounding docs from it would rewrite
+ *  them with wrong counts (#727). Any git failure returns false (refresh as before). */
+export function groundingRefreshSuppressed(root: string): boolean {
+  try {
+    const norm = (p: string): string => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+    if (norm(mainWorktreeRoot(root)) === norm(root)) return false;
+    const tracked = execFileSync("git", ["-C", root, "ls-files", "--", ".hunch"], {
+      encoding: "utf8",
+      env: foreignRepoEnv(process.env),
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return tracked.trim() === "";
+  } catch {
+    return false;
+  }
+}
+
 /** Self-heal: refresh the Hunch section in each grounding doc that ALREADY exists,
  *  and report which ones actually changed. Unlike regenerateGrounding it NEVER creates
  *  a file (so it can't scaffold grounding into a project that opted out of an
@@ -582,6 +601,7 @@ function groundingPlans(root: string, store: HunchStore): Array<[string, () => s
  *  picks up generator fixes (e.g. corrected MCP tool param names) and fresh record
  *  counts on the next refresh — no manual `hunch init`. */
 export function refreshExistingGrounding(root: string, store: HunchStore, opts?: GroundingWriteOptions): string[] {
+  if (groundingRefreshSuppressed(root)) return [];
   const changed: string[] = [];
   for (const [rel, write] of groundingTargets(root, store, opts)) {
     const file = join(root, rel);
@@ -624,6 +644,7 @@ function generatedDirtOnly(root: string, rel: string, current: string): boolean 
  *  every later flush FOREVER, and each release needed a manual chore commit. A doc
  *  whose USER PROSE differs from HEAD is still left completely untouched. */
 export function refreshCommittableGrounding(root: string, store: HunchStore): string[] {
+  if (groundingRefreshSuppressed(root)) return [];
   // Every doc renders the same section (per variant): render it once for the pass.
   return withGroundingRenderMemo(store, () => {
     const changed: string[] = [];

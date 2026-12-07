@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Linked worktrees no longer rewrite tracked grounding docs.** In a linked git worktree where `.hunch/` is gitignored, the automatic grounding refresh rewrote CLAUDE.md, AGENTS.md and the other instruction docs from the worktree's tiny local graph. It now skips them there; `hunch init` and migrate still regenerate explicitly (#727).
+
 ## 1.62.4 — 2026-12-07
 
 - **`hunch why <file>` is much faster on large repos.** It, and the status/drift staleness check, prefetch last-change dates concurrently with the exact per-file git command, taking about 196 s down to about 17 s on a 9.7k-doc repo with identical output (#723).
