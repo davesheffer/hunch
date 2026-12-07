@@ -1,7 +1,7 @@
 /** Rule lifecycle: draft -> active -> (challenged) -> retired. Helpers over the store. */
-import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { storeArtifactPath } from "./storeArtifact.js";
 import type { Constraint } from "./types.js";
 import type { HunchStore } from "../store/hunchStore.js";
@@ -72,6 +72,7 @@ export function replaceRule(store: HunchStore, oldId: string, newId: string, o: 
       ...retireRecord(old, now, { rationale: old.rationale ? `${old.rationale}\n${note}` : note }),
     });
     // Clearing the marker is cosmetic (pendingReplaces ignores it once old is retired), so a failure here is not an error.
+    for (const o2 of store.recs("constraints")) if (o2.id !== newId && o2.replaces === oldId) { try { store.putWhereItLives("constraints", { ...o2, replaces: undefined }); } catch { /* cosmetic */ } }
     if (nextSaved.replaces === oldId) { try { nextSaved = store.putWhereItLives("constraints", { ...nextSaved, replaces: undefined }); } catch { /* stale marker is harmless */ } }
     return { old: oldSaved, next: nextSaved };
   } catch (e) {
@@ -130,12 +131,27 @@ function removeAny(path: string): void {
   try { unlinkSync(path); } catch { try { rmdirSync(path); } catch { /* best effort */ } }
 }
 
-/** Create the lock with a unique token; undefined if it exists. */
+/** Create the lock exclusively and stamp it with our token; false if it already exists (or cannot be made). */
 function createLock(lock: string, token: string): boolean {
   let fd: number | undefined;
   try { fd = openSync(lock, "wx"); writeFileSync(fd, token); return true; }
   catch { return fd !== undefined; }
   finally { if (fd !== undefined) { try { closeSync(fd); } catch { /* */ } } }
+}
+
+/** Under the lock: fold orphan .rot files (a crashed rotator) back into the log and drop leftover .stale locks. */
+function sweepOrphans(lock: string, file: string): void {
+  try {
+    const dir = dirname(file), base = basename(file);
+    for (const n of readdirSync(dir)) {
+      const p = join(dir, n);
+      const isRot = n.startsWith(base + ".") && n.endsWith(".rot"), isStale = n.startsWith(basename(lock) + ".") && n.endsWith(".stale");
+      if (!isRot && !isStale) continue;
+      const st = lstatOrNull(p);
+      if (!st || Date.now() - st.mtimeMs < LOCK_STALE_MS) continue;
+      if (isRot && st.isFile()) { appendFileSync(file, readFileSync(p)); unlinkSync(p); } else removeAny(p);
+    }
+  } catch { /* best effort */ }
 }
 
 /** Rotate under an exclusive lock file so two processes cannot both rotate (the second would
@@ -147,24 +163,27 @@ function rotateLocked(hunchDir: string, file: string): void {
   const token = `${process.pid}-${randomBytes(8).toString("hex")}`;
   let lock: string | undefined, held = false;
   try {
-    lock = storeArtifactPath(hunchDir, "local", "rule-checks.jsonl.lock");
+    lock = join(storeArtifactPath(hunchDir, "local"), "rule-checks.jsonl.lock"); // the dir is vetted; the lock itself is lstat-ed, never followed
     held = createLock(lock, token);
     if (!held) {
       const ls = lstatOrNull(lock);
       if (!ls) return;
       const age = Date.now() - ls.mtimeMs;
-      if (age > -5_000 && age < LOCK_STALE_MS) return; // a live rotation (small clock skew tolerated): skip, append anyway
+      const unsafe = !ls.isFile() || ls.nlink > 1; // directory, symlink, hard link: never a valid lock, treat as stale
+      if (!unsafe && age > -5_000 && age < LOCK_STALE_MS) return; // a live rotation (small clock skew tolerated): skip, append anyway
       const away = `${lock}.${token}.stale`;
       try { renameSync(lock, away); } catch { return; } // someone else took it over
       const moved = lstatOrNull(away);
-      if (!moved || moved.ino !== ls.ino || moved.dev !== ls.dev) { // we grabbed a live lock created meanwhile: put it back
-        try { if (!lstatOrNull(lock)) renameSync(away, lock); } catch { /* */ }
+      const movedStale = !!moved && (!moved.isFile() || moved.nlink > 1 || Date.now() - moved.mtimeMs >= LOCK_STALE_MS || Date.now() - moved.mtimeMs < -5_000);
+      if (!moved || !movedStale) { // we grabbed a live lock created meanwhile: put it back (inode alone can be reused)
+        try { if (!lstatOrNull(lock)) renameSync(away, lock); else removeAny(away); } catch { /* */ }
         return;
       }
       removeAny(away);
       held = createLock(lock, token);
       if (!held) return;
     }
+    sweepOrphans(lock, file);
     const st = lstatOrNull(file);
     if (!st || !st.isFile() || st.size < ruleLogLimits.maxBytes) return;
     // Best effort: a non-regular .1 (directory, symlink) must not stop logging for good.

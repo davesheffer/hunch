@@ -161,8 +161,15 @@ test("appendRuleLog: an unsafe lock path (hardlink, directory) never stops loggi
   assert.match(readFileSync(join(dir, "rule-checks.jsonl.1"), "utf8"), /"n":2/);
   assert.equal(existsSync(lock), false);
   writeFileSync(join(root, "other.txt"), "x"); linkSync(join(root, "other.txt"), lock); utimesSync(lock, old, old);
-  appendRuleLog(root, { n: 4 }); // must not throw or lose the line
+  appendRuleLog(root, { n: 4, pad: "x".repeat(60) }); // must not throw or lose the line, and rotation still happens
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl.1"), "utf8"), /"n":3/);
   assert.match(readFileSync(join(dir, "rule-checks.jsonl"), "utf8"), /"n":4/);
+  assert.equal(existsSync(lock), false);
+  try { symlinkSync(join(root, "other.txt"), lock); } catch { return; } // no symlink privilege: skip that case
+  appendRuleLog(root, { n: 5, pad: "x".repeat(60) });
+  appendRuleLog(root, { n: 6 });
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl.1"), "utf8"), /"n":5/);
+  assert.equal(existsSync(lock), false);
 });
 
 test("appendRuleLog: concurrent processes with a stale lock lose no line and rotate once (#705)", async (t) => {
@@ -189,6 +196,7 @@ for (let i = 0; i < Number(n); i++) m.appendRuleLog(root, { tag, i, pad: "x".rep
     const count = (needle: string) => all.split("\n").filter((l) => l.includes(needle)).length;
     assert.equal(count('"tag":"p'), procs * per, `round ${round}: appended lines lost`);
     assert.equal(count('"tag":"ORIG"'), orig, `round ${round}: pre-existing lines lost`);
+    assert.equal(readFileSync(file + ".1", "utf8").split(String.fromCharCode(10)).filter((l) => l.includes('"tag":"ORIG"')).length, orig, `round ${round}: rotated exactly once (ORIG intact in .1)`);
     assert.equal(existsSync(file + ".lock"), false);
   }
 });

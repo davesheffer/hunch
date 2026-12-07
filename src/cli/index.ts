@@ -8180,6 +8180,7 @@ function keepLifecycle(prev: Constraint | undefined): Partial<Constraint> {
   const keep: Partial<Constraint> = { status: prev.status, valid_to: prev.valid_to };
   if (prev.challenge !== undefined) keep.challenge = prev.challenge;
   if (prev.retired_from !== undefined) keep.retired_from = prev.retired_from;
+  if (prev.replaces !== undefined) keep.replaces = prev.replaces;
   if (prev.source_session !== undefined) keep.source_session = prev.source_session;
   if (prev.source_run !== undefined) keep.source_run = prev.source_run;
   return keep;

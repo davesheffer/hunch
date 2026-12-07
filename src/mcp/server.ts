@@ -2880,6 +2880,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           status: existing && existing.status !== "retired" ? existing.status : "draft",
           challenge: existing && existing.status !== "retired" ? existing.challenge ?? null : null,
           ...(existing && existing.status !== "retired" && existing.retired_from ? { retired_from: existing.retired_from } : {}),
+          replaces: existing && existing.status !== "retired" ? existing.replaces : undefined,
           ...(existing?.status === "retired" ? { valid_to: null } : {}),
           source_session: existing?.source_session ?? runCtx.session_id,
           source_run: existing?.source_run ?? runCtx.run_id,

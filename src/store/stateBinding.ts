@@ -676,7 +676,7 @@ function writeStateAuthorized(store: HunchStore, input: unknown, opts: WriteOpti
   if (facet === "constraints") {
     const prior = getHere(id) as Record<string, unknown> | undefined;
     const rule = record as unknown as Record<string, unknown>;
-    for (const k of ["status", "challenge", "retired_from", "source_session", "source_run"]) {
+    for (const k of ["status", "challenge", "retired_from", "replaces", "source_session", "source_run"]) {
       if (prior && k in prior) rule[k] = prior[k]; else delete rule[k];
     }
     if (!prior) { rule.status = "draft"; rule.challenge = null; }
