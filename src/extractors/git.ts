@@ -3756,12 +3756,18 @@ export function parallelLastChange(cwd: string, concurrency = Math.min(16, avail
   const memo = new Map<string, string>();
   let fallbacks = 0;
   const one = (file: string) => new Promise<void>((done) => {
-    execFile("git", ["log", "-1", "--format=%aI", "--", file], {
-      cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: initiatorChildEnv(), windowsHide: true,
-    }, (err, stdout) => {
-      if (!err) memo.set(file, String(stdout).trim());
+    try {
+      execFile("git", ["log", "-1", "--format=%aI", "--", file], {
+        cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: initiatorChildEnv(), windowsHide: true,
+      }, (err, stdout) => {
+        if (!err) memo.set(file, String(stdout).trim());
+        done();
+      });
+    } catch {
+      // A synchronous spawn error (e.g. a NUL byte in the path) is not memoised: the sync
+      // lastChangeDate fallback answers it exactly as before.
       done();
-    });
+    }
   });
   const prefetch = async (files: readonly string[]) => {
     const queue = [...new Set(files)].filter((f) => !memo.has(f));
