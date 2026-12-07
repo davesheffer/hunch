@@ -1,5 +1,6 @@
 /** Rule lifecycle: draft -> active -> (challenged) -> retired. Helpers over the store. */
-import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, rmdirSync, unlinkSync, writeFileSync, type Stats } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { storeArtifactPath } from "./storeArtifact.js";
 import type { Constraint } from "./types.js";
@@ -59,20 +60,31 @@ const SUPERSEDED_RE = /Superseded by (con_[A-Za-z0-9_]+)/;
 export function replaceRule(store: HunchStore, oldId: string, newId: string, o: { reason?: string } = {}): { old: Constraint; next: Constraint } {
   if (oldId === newId) throw new Error("a rule cannot replace itself");
   const old = find(store, oldId), next = find(store, newId);
-  // Retire the old rule FIRST: a crash between the two writes then leaves the successor still
-  // a draft (zero enforced, fail-safe) instead of two active rules. Re-running finishes the job.
-  const resume = old.status === "retired" && (SUPERSEDED_RE.exec(old.rationale ?? "")?.[1] === newId);
-  if (old.status === "retired" && !resume) throw new Error(`${oldId} is already retired`);
+  if (old.status === "retired") throw new Error(`${oldId} is already retired`);
   if (next.status === "retired") throw new Error(`${newId} is retired and cannot replace ${oldId}`);
   const now = new Date().toISOString();
   const reason = o.reason?.trim();
   const note = `Superseded by ${newId} ${now}${reason ? `: ${reason}` : ""}`;
-  const oldSaved = resume ? old : store.putWhereItLives("constraints", {
-    ...retireRecord(old, now, { rationale: old.rationale ? `${old.rationale}
-${note}` : note }),
-  });
-  const nextSaved = next.status === "draft" ? store.putWhereItLives("constraints", { ...next, status: "active" }) : next;
-  return { old: oldSaved, next: nextSaved };
+  // Activate the successor FIRST (enforcement never lapses); the `replaces` marker lets a re-run finish a half-done replace.
+  let nextSaved = next.status === "draft" ? store.putWhereItLives("constraints", { ...next, status: "active", replaces: oldId }) : next;
+  try {
+    const oldSaved = store.putWhereItLives("constraints", {
+      ...retireRecord(old, now, { rationale: old.rationale ? `${old.rationale}\n${note}` : note }),
+    });
+    // Clearing the marker is cosmetic (pendingReplaces ignores it once old is retired), so a failure here is not an error.
+    if (nextSaved.replaces === oldId) { try { nextSaved = store.putWhereItLives("constraints", { ...nextSaved, replaces: undefined }); } catch { /* stale marker is harmless */ } }
+    return { old: oldSaved, next: nextSaved };
+  } catch (e) {
+    throw new Error(`replace ${oldId} -> ${newId} is incomplete: ${newId} is active and ${oldId} is still active (both enforced). Finish with: hunch replace ${oldId} --with ${newId} --reason "<why>" (cause: ${(e as Error).message})`);
+  }
+}
+
+/** Replaces left half-done by a crash: an active rule whose active successor still carries the marker. */
+export function pendingReplaces(store: HunchStore): Array<{ old: string; next: string }> {
+  const recs = store.recs("constraints");
+  return recs.filter((n) => n.status === "active" && n.replaces)
+    .filter((n) => recs.some((o) => o.id === n.replaces && o.status !== "retired"))
+    .map((n) => ({ old: n.replaces as string, next: n.id }));
 }
 
 function sourceDecision(store: HunchStore, c: Constraint) {
@@ -112,19 +124,46 @@ function lstatOrNull(path: string): Stats | null {
   try { return lstatSync(path); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
 }
 
+const LOCK_STALE_MS = 10_000;
+
+function removeAny(path: string): void {
+  try { unlinkSync(path); } catch { try { rmdirSync(path); } catch { /* best effort */ } }
+}
+
+/** Create the lock with a unique token; undefined if it exists. */
+function createLock(lock: string, token: string): boolean {
+  let fd: number | undefined;
+  try { fd = openSync(lock, "wx"); writeFileSync(fd, token); return true; }
+  catch { return fd !== undefined; }
+  finally { if (fd !== undefined) { try { closeSync(fd); } catch { /* */ } } }
+}
+
 /** Rotate under an exclusive lock file so two processes cannot both rotate (the second would
  *  delete the first's .1 and rename a fresh log over it). Size is re-checked under the lock.
- *  Best effort: a held lock, a stale-lock race, or a Windows EPERM/EBUSY on rename just skips rotation. */
+ *  A stale lock (older than LOCK_STALE_MS, future-dated, or not a regular file) is taken over by
+ *  atomically renaming it to a unique name: only one process wins that rename.
+ *  Best effort: a held lock or a rename failure skips rotation; logging continues. */
 function rotateLocked(hunchDir: string, file: string): void {
-  const lock = storeArtifactPath(hunchDir, "local", "rule-checks.jsonl.lock");
-  let lfd: number | undefined;
+  const token = `${process.pid}-${randomBytes(8).toString("hex")}`;
+  let lock: string | undefined, held = false;
   try {
-    try { lfd = openSync(lock, "wx"); }
-    catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") return;
+    lock = storeArtifactPath(hunchDir, "local", "rule-checks.jsonl.lock");
+    held = createLock(lock, token);
+    if (!held) {
       const ls = lstatOrNull(lock);
-      if (!ls || Date.now() - ls.mtimeMs < 10_000) return; // a live rotation: skip, append anyway
-      try { unlinkSync(lock); lfd = openSync(lock, "wx"); } catch { return; }
+      if (!ls) return;
+      const age = Date.now() - ls.mtimeMs;
+      if (age > -5_000 && age < LOCK_STALE_MS) return; // a live rotation (small clock skew tolerated): skip, append anyway
+      const away = `${lock}.${token}.stale`;
+      try { renameSync(lock, away); } catch { return; } // someone else took it over
+      const moved = lstatOrNull(away);
+      if (!moved || moved.ino !== ls.ino || moved.dev !== ls.dev) { // we grabbed a live lock created meanwhile: put it back
+        try { if (!lstatOrNull(lock)) renameSync(away, lock); } catch { /* */ }
+        return;
+      }
+      removeAny(away);
+      held = createLock(lock, token);
+      if (!held) return;
     }
     const st = lstatOrNull(file);
     if (!st || !st.isFile() || st.size < ruleLogLimits.maxBytes) return;
@@ -132,12 +171,23 @@ function rotateLocked(hunchDir: string, file: string): void {
     const old = storeArtifactPath(hunchDir, "local", "rule-checks.jsonl.1");
     const oldSt = lstatOrNull(old);
     if (oldSt && !oldSt.isFile()) return;
-    // rename replaces .1 atomically on POSIX; on Windows it can fail (EPERM/EBUSY), so fall back to unlink+rename.
-    try { renameSync(file, old); }
-    catch { if (oldSt) { unlinkSync(old); renameSync(file, old); } }
+    // Move the log to a unique name first (never over .1): if a second holder raced us and this is now a fresh
+    // small file, it is merged back instead of clobbering .1. Only a verified full log replaces .1.
+    const rot = `${file}.${token}.rot`;
+    try { renameSync(file, rot); } catch { return; }
+    const mv = lstatOrNull(rot);
+    const restore = () => { try { appendFileSync(file, readFileSync(rot)); unlinkSync(rot); } catch { /* keep rot rather than lose lines */ } };
+    if (!mv || !mv.isFile() || mv.size < ruleLogLimits.maxBytes) { restore(); return; }
+    try { renameSync(rot, old); }
+    catch (e) {
+      // Windows can refuse to replace .1 (EPERM/EBUSY); delete it only if it is still the file we stat'ed.
+      const code = (e as NodeJS.ErrnoException).code, old2 = lstatOrNull(old);
+      if (!oldSt || (code !== "EPERM" && code !== "EBUSY") || !old2 || old2.ino !== oldSt.ino) { restore(); return; }
+      try { unlinkSync(old); renameSync(rot, old); } catch { restore(); }
+    }
   } catch { /* rotation is best effort */ }
   finally {
-    if (lfd !== undefined) { try { closeSync(lfd); } catch { /* */ } try { unlinkSync(lock); } catch { /* */ } }
+    if (held && lock) { try { if (readFileSync(lock, "utf8") === token) unlinkSync(lock); } catch { /* not ours any more */ } }
   }
 }
 
@@ -152,15 +202,25 @@ export function appendRuleLog(root: string, entry: Record<string, unknown> | Arr
     const dir = storeArtifactPath(hunchDir, "local");
     if (!lstatOrNull(dir)) mkdirSync(dir, { recursive: true });
     const ign = storeArtifactPath(hunchDir, "local", ".gitignore");
-    if (!lstatOrNull(ign)) writeFileSync(ign, "*\n", { flag: "wx" });
+    if (!lstatOrNull(ign)) { try { writeFileSync(ign, "*\n", { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; } }
     const file = storeArtifactPath(hunchDir, "local", "rule-checks.jsonl");
-    const st = lstatOrNull(file);
-    if (st && st.isFile() && st.size >= ruleLogLimits.maxBytes) rotateLocked(hunchDir, file);
-    fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW);
-    const opened = fstatSync(fd);
-    const current = lstatSync(storeArtifactPath(hunchDir, "local", "rule-checks.jsonl"));
-    if (!opened.isFile() || opened.nlink !== 1 || opened.dev !== current.dev || opened.ino !== current.ino) return;
-    appendFileSync(fd, (Array.isArray(entry) ? entry : [entry]).map((e) => JSON.stringify(e) + "\n").join(""));
+    try { // a rotation race (Windows EPERM/EBUSY on stat) must never cost the line
+      const st = lstatOrNull(file);
+      if (st && st.isFile() && st.size >= ruleLogLimits.maxBytes) rotateLocked(hunchDir, file);
+    } catch { /* append anyway */ }
+    // An append can race a concurrent rotation's rename: re-open (up to 3 tries) if the file we hold is no longer the log.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW);
+      const opened = fstatSync(fd);
+      let current: Stats | null = null;
+      try { current = lstatOrNull(file); } catch { /* mid-rename: treat as changed and retry */ }
+      if (!opened.isFile() || opened.nlink > 1) return;
+      if (current && opened.dev === current.dev && opened.ino === current.ino) {
+        try { appendFileSync(fd, (Array.isArray(entry) ? entry : [entry]).map((e) => JSON.stringify(e) + "\n").join("")); return; }
+        catch { /* a rename can fail the write on Windows: retry on a fresh handle */ }
+      }
+      closeSync(fd); fd = undefined;
+    }
   } catch { /* logging must never break the caller */ }
   finally { if (fd !== undefined) { try { closeSync(fd); } catch { /* best effort */ } } }
 }
