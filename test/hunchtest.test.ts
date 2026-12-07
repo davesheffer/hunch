@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tempStore } from "./helpers.js";
-import { captureTestRun } from "../src/synthesis/synthesize.js";
+import { captureTestRun, testCaptureSummary } from "../src/synthesis/synthesize.js";
 import type { TestReport } from "../src/extractors/testreport.js";
 
 // Force the deterministic provider so the loop needs no credentials/network.
@@ -84,4 +84,14 @@ test("captureTestRun promotes a Constraint when a failure recurs", async () => {
     assert.ok(r.constraint, "a recurrence auto-promotes a regression Constraint");
     assert.equal(r.bug.lineage.spawned_constraint, r.constraint!.id);
   } finally { cleanup(); }
+});
+
+test("testCaptureSummary distinguishes active promoted rules from drafts and reads cleanly at 0 (#704)", () => {
+  const bug = { lineage: { recurrence_of: null } };
+  assert.match(testCaptureSummary([{ bug }], 0, 1), /0 constraints promoted\)/);
+  const active = testCaptureSummary([{ bug, constraint: { status: "active" } }, { bug, constraint: { status: "active" } }], 0, 1);
+  assert.match(active, /2 constraint\(s\) promoted\)/);
+  assert.doesNotMatch(active, /draft|awaiting/);
+  const mixed = testCaptureSummary([{ bug, constraint: { status: "draft" } }, { bug, constraint: { status: "active" } }], 1, 0);
+  assert.match(mixed, /2 constraint\(s\) promoted \(1 awaiting `hunch review --confirm`\)/);
 });

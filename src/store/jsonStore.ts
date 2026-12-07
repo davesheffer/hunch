@@ -1005,6 +1005,19 @@ export class JsonStore {
     }
   }
 
+  /** Whether the canonical file for this id is a 0-byte merge tombstone: an
+   *  intentional absence ("deleted by merge"), not an unreadable or corrupt file.
+   *  Always false for single-file kinds and when the file is missing. */
+  hasTombstone(kind: EntityKind, id: string): boolean {
+    if (SINGLE_FILE[kind]) return false;
+    try {
+      const st = lstatSync(this.fileFor(kind, id));
+      return st.isFile() && st.size === 0;
+    } catch {
+      return false;
+    }
+  }
+
   /** How many raw entries of a single-file index carry this id, valid or not
    *  (delete() removes them all, put() replaces them all). Per-record kinds hold at
    *  most one canonical file, so they answer 0 or 1. A corrupt index throws. */

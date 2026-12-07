@@ -432,3 +432,22 @@ test("a worktree record that differs from the repo's public copy of the id is a 
     store.close();
   }
 });
+
+test("a 0-byte overlay tombstone is reported as deleted by merge, not as an unreadable file (#703)", () => {
+  const { root, priv, wt, wtJson } = fixture();
+  wtJson.put("decisions", DEC("dec_t"));
+  const store = open(root, priv);
+  try {
+    mkdirSync(join(priv, "decisions"), { recursive: true });
+    writeFileSync(join(priv, "decisions", "dec_t.json"), "");
+    assert.equal(store.hasPrivateTombstone("decisions", "dec_t"), true);
+    const stray = findStrays(store, root).strays.find((s) => s.id === "dec_t");
+    assert.ok(stray);
+    assert.equal(stray.status, "differs");
+    assert.match(stray.note ?? "", /tombstone/);
+    assert.doesNotMatch(stray.note ?? "", /unreadable/);
+  } finally {
+    store.close();
+  }
+  void wt;
+});

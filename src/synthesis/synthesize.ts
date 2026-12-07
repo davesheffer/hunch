@@ -407,6 +407,22 @@ export interface TestRunCapture {
   touchedHomes: Array<"public" | "private">;
 }
 
+/** The closing line of `hunch capture-tests`: promoted constraints split into active
+ *  rules and drafts still awaiting `hunch review --confirm` (#704). */
+export function testCaptureSummary(
+  results: Array<{ bug: { lineage: { recurrence_of?: string | null } }; constraint?: { status: string } | null; constraintKept?: boolean }>,
+  fixed: number,
+  suiteStatus: number | null,
+): string {
+  const recurrences = results.filter((r) => r.bug.lineage.recurrence_of).length;
+  const promotedRules = results.filter((r) => r.constraint && !r.constraintKept);
+  const drafts = promotedRules.filter((r) => r.constraint!.status === "draft").length;
+  const promoted = promotedRules.length
+    ? `${promotedRules.length} constraint(s) promoted${drafts ? ` (${drafts} awaiting \`hunch review --confirm\`)` : ""}`
+    : "0 constraints promoted";
+  return `${suiteStatus === 0 ? "✓ suite passed" : "✗ suite failed"} — ${results.length} bug(s) captured (${recurrences} recurrence, ${promoted}), ${fixed} resolved.`;
+}
+
 /** Orchestrate one `hunch test` run into graph writes: capture each failing test
  *  as a Bug (recordFailure → suspects / recurrence / Constraint promotion), and
  *  resolve any open Bug whose test now passes. Kept free of console I/O so the
