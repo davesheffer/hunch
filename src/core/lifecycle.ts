@@ -112,6 +112,35 @@ function lstatOrNull(path: string): Stats | null {
   try { return lstatSync(path); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return null; throw e; }
 }
 
+/** Rotate under an exclusive lock file so two processes cannot both rotate (the second would
+ *  delete the first's .1 and rename a fresh log over it). Size is re-checked under the lock.
+ *  Best effort: a held lock, a stale-lock race, or a Windows EPERM/EBUSY on rename just skips rotation. */
+function rotateLocked(hunchDir: string, file: string): void {
+  const lock = storeArtifactPath(hunchDir, "local", "rule-checks.jsonl.lock");
+  let lfd: number | undefined;
+  try {
+    try { lfd = openSync(lock, "wx"); }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") return;
+      const ls = lstatOrNull(lock);
+      if (!ls || Date.now() - ls.mtimeMs < 10_000) return; // a live rotation: skip, append anyway
+      try { unlinkSync(lock); lfd = openSync(lock, "wx"); } catch { return; }
+    }
+    const st = lstatOrNull(file);
+    if (!st || !st.isFile() || st.size < ruleLogLimits.maxBytes) return;
+    // Best effort: a non-regular .1 (directory, symlink) must not stop logging for good.
+    const old = storeArtifactPath(hunchDir, "local", "rule-checks.jsonl.1");
+    const oldSt = lstatOrNull(old);
+    if (oldSt && !oldSt.isFile()) return;
+    // rename replaces .1 atomically on POSIX; on Windows it can fail (EPERM/EBUSY), so fall back to unlink+rename.
+    try { renameSync(file, old); }
+    catch { if (oldSt) { unlinkSync(old); renameSync(file, old); } }
+  } catch { /* rotation is best effort */ }
+  finally {
+    if (lfd !== undefined) { try { closeSync(lfd); } catch { /* */ } try { unlinkSync(lock); } catch { /* */ } }
+  }
+}
+
 /** Append JSON lines to <root>/.hunch/local/rule-checks.jsonl. Same safe open as
  *  events.log: symlinked/junctioned .hunch or .hunch/local, a symlinked or hard-linked
  *  log, and a swapped file are all refused. Rotates to .1 at the size cap. Never throws. */
@@ -126,15 +155,7 @@ export function appendRuleLog(root: string, entry: Record<string, unknown> | Arr
     if (!lstatOrNull(ign)) writeFileSync(ign, "*\n", { flag: "wx" });
     const file = storeArtifactPath(hunchDir, "local", "rule-checks.jsonl");
     const st = lstatOrNull(file);
-    if (st && st.isFile() && st.size >= ruleLogLimits.maxBytes) {
-      // Best effort: a non-regular .1 (directory, symlink) must not stop logging for good.
-      const old = storeArtifactPath(hunchDir, "local", "rule-checks.jsonl.1");
-      const oldSt = lstatOrNull(old);
-      if (!oldSt || oldSt.isFile()) {
-        if (oldSt) unlinkSync(old);
-        renameSync(file, old);
-      }
-    }
+    if (st && st.isFile() && st.size >= ruleLogLimits.maxBytes) rotateLocked(hunchDir, file);
     fd = openSync(file, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW);
     const opened = fstatSync(fd);
     const current = lstatSync(storeArtifactPath(hunchDir, "local", "rule-checks.jsonl"));

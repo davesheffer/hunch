@@ -2,7 +2,7 @@ import { cleanupDir } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { appendRuleLog, ruleLogLimits } from "../src/core/lifecycle.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -125,4 +125,22 @@ test("appendRuleLog: a directory at .1 skips rotation but keeps logging", (t) =>
   const cur = readFileSync(join(dir, "rule-checks.jsonl"), "utf8");
   assert.match(cur, /"n":2/);
   assert.match(cur, /"n":3/);
+});
+
+test("appendRuleLog: a live rotation lock stops a second process rotating; a stale one is taken over (#705)", (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-rulelog-lock-")));
+  t.after(() => { cleanupDir(root); ruleLogLimits.maxBytes = 4 * 1024 * 1024; });
+  ruleLogLimits.maxBytes = 50;
+  appendRuleLog(root, { kind: "check", n: 1, pad: "x".repeat(60) });
+  const dir = join(root, ".hunch", "local");
+  const lock = join(dir, "rule-checks.jsonl.lock");
+  writeFileSync(lock, ""); // another process is mid-rotation
+  appendRuleLog(root, { kind: "check", n: 2 });
+  assert.equal(existsSync(join(dir, "rule-checks.jsonl.1")), false);
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl"), "utf8"), /"n":1[\s\S]*"n":2/); // nothing lost
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+  appendRuleLog(root, { kind: "check", n: 3 });
+  assert.match(readFileSync(join(dir, "rule-checks.jsonl.1"), "utf8"), /"n":1/);
+  assert.equal(existsSync(lock), false);
 });
