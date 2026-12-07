@@ -2573,8 +2573,15 @@ export class HunchStore {
   /** Drift detection (DESIGN §9 "staleness kills trust"): a decision/constraint
    *  is STALE when a file in its scope changed AFTER it was last verified. The
    *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). */
-  staleness(lastChange: (file: string) => string): StaleRecord[] {
+  staleness(lastChange: (file: string) => string, prefetch?: (files: string[]) => void): StaleRecord[] {
     const out: StaleRecord[] = [];
+    if (prefetch) {
+      const all = new Set<string>();
+      for (const d of this.recs("decisions")) if (d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
+      for (const c of this.recs("constraints")) if (c.provenance.last_verified) c.scope.forEach((f) => all.add(f));
+      for (const f of this.recs("findings")) if (f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
+      prefetch([...all]);
+    }
     const check = (kind: string, id: string, files: string[], verified: string | undefined) => {
       if (!verified) return; // never verified → not flagged as drift (it's just new)
       const vt = Date.parse(verified);

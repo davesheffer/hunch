@@ -3741,6 +3741,64 @@ export function lastChangeDate(file: string, cwd: string, rev?: string): string 
   return gitSafe(["log", "-1", "--format=%aI", ...(rev ? [rev] : []), "--", file], cwd);
 }
 
+/**
+ * Memoised, batch-prefetched `lastChangeDate(file, cwd)` for `staleness()`: ONE history walk
+ * answers every plain (non-glob) path or directory scope, instead of one `git log -1` spawn
+ * per file per record. Results match the per-file call: the first commit in log order that
+ * touches the path or anything beneath it. Glob/odd scopes, and every scope when the walk
+ * fails or exceeds `maxChangedPaths`, fall back to the per-file call (never to "unchanged").
+ */
+export function batchedLastChange(cwd: string, maxChangedPaths = 200_000): {
+  lastChange: (file: string) => string;
+  prefetch: (files: readonly string[]) => void;
+} {
+  const norm = (f: string) => f.replace(/\/+$/, "");
+  const plain = (f: string) => f !== "" && !/[*?[\\]/.test(f) && !f.startsWith(":") && !f.startsWith("/")
+    && !f.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
+  const memo = new Map<string, string>();
+  const prefetch = (files: readonly string[]) => {
+    const scopes = [...new Set(files.map(norm).filter(plain))];
+    if (scopes.length === 0) return;
+    // Pathspecs keep the walk narrow, but the Windows command line caps at ~32k chars, so a
+    // large scope set walks the whole history (no pathspec) and is filtered in memory instead.
+    const specs = scopes.reduce((n, sc) => n + sc.length + 12, 0) < 20_000 ? ["--", ...scopes.map((sc) => `:(literal)${sc}`)] : [];
+    const raw = gitRawSafeIsolated([
+      "-c", "core.quotePath=false",
+      "log", "-z", "--no-renames", "--name-only", "--format=HUNCH_DATE:%aI%x00", ...specs,
+    ], cwd, 256 * 1024 * 1024);
+    if (raw === null) return;
+    // changed path -> date of its first commit in log order (Map keeps insertion = log order)
+    const first = new Map<string, string>();
+    let date = "";
+    for (const rawToken of raw.split("\0")) {
+      const token = rawToken.startsWith("\n") ? rawToken.slice(1) : rawToken;
+      if (!token) continue;
+      if (token.startsWith("HUNCH_DATE:")) { date = token.slice("HUNCH_DATE:".length); continue; }
+      if (date && !first.has(token)) {
+        first.set(token, date);
+        if (first.size > maxChangedPaths) return;
+      }
+    }
+    // `first` iterates in log order of each path's first appearance, so the first path
+    // covering a scope (itself or a descendant) carries that scope's newest commit date.
+    const wanted = new Set(scopes);
+    const best = new Map<string, string>();
+    for (const [p, d] of first) {
+      for (let q = p; ; q = q.slice(0, q.lastIndexOf("/"))) {
+        if (wanted.has(q) && !best.has(q)) best.set(q, d);
+        if (!q.includes("/")) break;
+      }
+    }
+    for (const scope of scopes) if (!best.has(scope)) best.set(scope, "");
+    best.forEach((d, scope) => memo.set(scope, d));
+  };
+  const lastChange = (file: string) => {
+    const hit = memo.get(norm(file));
+    return hit !== undefined ? hit : lastChangeDate(file, cwd);
+  };
+  return { lastChange, prefetch };
+}
+
 /** The revision a checked change starts from, so freshness is judged WITHOUT the change
  *  itself: a committed change under review must not make its own guarding record stale
  *  (#426). `--base` diffs are 3-dot, so the merge-base; `--commit` is its parent;
