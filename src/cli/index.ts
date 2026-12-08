@@ -918,6 +918,7 @@ program
   .action((opts: { quiet?: boolean }) => {
     try {
       const folded = foldHeldCaptures(hunchPaths(findRoot()).hunch);
+      if (folded.notice) console.error(`hunch: ${folded.notice}`);
       if (folded.reason) console.error(`hunch: ${folded.reason}`);
       else if (folded.staged.length && !opts.quiet) console.log(`hunch: staged ${folded.staged.length} held .hunch/ file(s) into this commit`);
     } catch { /* a fold never blocks a commit */ }

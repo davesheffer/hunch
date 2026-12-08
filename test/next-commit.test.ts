@@ -7,6 +7,7 @@ Object.assign(process.env, sharedPersonEnv());
  * temp git repos and real installed hooks, never a checkout of this repo.
  */
 import { test } from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -410,4 +411,69 @@ test("a failing staging step stages nothing and leaves the index as it was", t =
   assert.deepEqual(folded.staged, []);
   assert.match(folded.reason ?? "", /not staged/);
   assert.equal(git(f.root, "ls-files", "-s"), before);
+});
+
+/** Repo where a held new file's add fails (required clean filter) while the index stays writable. */
+function failingAddFixture(t: { after: (f: () => void) => void }): Fixture {
+  const f = fixture(t, { auto_commit: "next-commit" }, { hook: false });
+  mkdirSync(join(f.hunch, "constraints"), { recursive: true });
+  writeFileSync(join(f.root, "config.json"), "ROOT CONFIG\n");
+  writeFileSync(join(f.hunch, "constraints", "t.json"), '{"t":0}\n');
+  writeFileSync(join(f.root, ".gitattributes"), ".hunch/constraints/x.json filter=boom\n");
+  git(f.root, "config", "filter.boom.clean", "false");
+  git(f.root, "config", "filter.boom.required", "true");
+  git(f.root, "add", "-A");
+  git(f.root, "commit", "-q", "-m", "setup");
+  writeFileSync(join(f.hunch, "config.json"), '{"auto_commit":"next-commit","x":1}\n');
+  writeFileSync(join(f.hunch, "constraints", "t.json"), '{"t":1}\n');
+  writeFileSync(join(f.hunch, "constraints", "x.json"), '{"x":1}\n');
+  return f;
+}
+
+test("a failed add restores the index exactly (root-level same-named file untouched)", t => {
+  const f = failingAddFixture(t);
+  recordHeldCaptures(f.hunch);
+  const before = git(f.root, "ls-files", "-s");
+  const folded = foldHeldCaptures(f.hunch);
+  assert.deepEqual(folded.staged, []);
+  assert.match(folded.reason ?? "", /not staged: git add failed/);
+  assert.equal(git(f.root, "ls-files", "-s"), before);
+});
+
+test("a failed add keeps an intent-to-add held path intent-to-add", t => {
+  const f = failingAddFixture(t);
+  recordHeldCaptures(f.hunch);
+  git(f.root, "add", "-N", ".hunch/constraints/x.json");
+  const before = git(f.root, "ls-files", "-s");
+  const folded = foldHeldCaptures(f.hunch);
+  assert.deepEqual(folded.staged, []);
+  assert.match(folded.reason ?? "", /not staged/);
+  assert.equal(git(f.root, "ls-files", "-s"), before);
+  assert.equal(git(f.root, "diff", "--diff-filter=A", "--name-only"), ".hunch/constraints/x.json");
+});
+
+test("a held-list key escaping .hunch/ stages nothing and says why", t => {
+  const f = fixture(t, { auto_commit: "next-commit" }, { hook: false });
+  writeFileSync(join(f.root, "evil.txt"), "e\n");
+  mkdirSync(join(f.root, ".hunch-cache"), { recursive: true });
+  const sha = createHash("sha256").update("e\n").digest("hex");
+  writeFileSync(join(f.root, ".hunch-cache", "held-captures.json"), JSON.stringify({ version: 1, entries: { "../evil.txt": sha } }));
+  const before = git(f.root, "ls-files", "-s");
+  const folded = foldHeldCaptures(f.hunch);
+  assert.deepEqual(folded.staged, []);
+  assert.match(folded.reason ?? "", /outside \.hunch\//);
+  assert.equal(git(f.root, "ls-files", "-s"), before);
+});
+
+test("cli:fold-held prints a notice, even with --quiet, when it folds a deletion", t => {
+  const f = fixture(t);
+  f.capture("con_n");
+  writeFileSync(join(f.root, "u.txt"), "u\n");
+  git(f.root, "add", "u.txt");
+  assert.equal(userCommit(f.root).status, 0);
+  rmSync(join(f.root, ".hunch", "constraints", "con_n.json"));
+  recordHeldCaptures(f.hunch);
+  const run = spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "fold-held", "--quiet"], { cwd: f.root, env: baseEnv, encoding: "utf8" });
+  assert.equal(run.status, 0);
+  assert.match(run.stderr, /hunch: folding 1 deletion\(s\) of held \.hunch\/ files into this commit/);
 });

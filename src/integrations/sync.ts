@@ -402,6 +402,8 @@ export interface FoldResult {
   staged: string[];
   /** Why something that should have folded did not; null for a clean no-op or a success. */
   reason: string | null;
+  /** One-line heads-up printed even with --quiet (a fold that stages deletions). */
+  notice?: string;
 }
 
 /** The pre-commit fold (`hunch fold-held`): stage the held public .hunch/ files into the
@@ -430,6 +432,9 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
       }
       const paths = Object.keys(held);
       if (paths.length === 0) return;
+      // A held key must stay inside .hunch/: nothing absolute, no `..`, no backslashes.
+      const escaping = paths.find((path) => isAbsolute(path) || /^[a-zA-Z]:/.test(path) || path.includes("\\") || path.split("/").includes(".."));
+      if (escaping !== undefined) { result = none(`held .hunch/ files not staged: ${escaping} is outside .hunch/`); return; }
       const head = headOids(publicHunchDir, env, paths);
       const preFold = new Map<string, string>();
       const index = indexOids(publicHunchDir, env, paths, preFold);
@@ -457,11 +462,20 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
       const deleted = paths.filter((path) => held[path] === "deleted");
       // All or nothing: a failed chunk puts every path this fold touched back to its pre-fold entry.
       const rollback = (reason: string): void => {
-        const lines = paths.map((path) => { const was = preFold.get(path); return was ? `${was} 0	${path}
-` : `0 ${"0".repeat(40)}	${path}
-`; });
-        for (const chunk of chunksOf(lines)) foldGit(publicHunchDir, env, ["update-index", "--index-info"], chunk.join(""));
-        result = none(reason);
+        // Pathspec commands only: `update-index --index-info` reads paths root-relative and would
+        // ignore the `-C .hunch` prefix. Each path goes back to its pre-fold index state.
+        const toHead: string[] = [], toAbsent: string[] = [], toIntent: string[] = [];
+        for (const path of paths) {
+          if (intentToAdd.has(path)) toIntent.push(path);
+          else if (!preFold.has(path)) toAbsent.push(path);
+          else if (preFold.get(path)!.split(" ")[1] === head.get(path)) toHead.push(path);
+          // else: already staged with the worktree bytes; re-adding the same bytes changed nothing.
+        }
+        let failed = 0;
+        for (const chunk of chunksOf(toHead)) if (foldGit(publicHunchDir, env, ["reset", "-q", "--", ...chunk]) === null) failed += chunk.length;
+        for (const chunk of chunksOf([...toAbsent, ...toIntent])) if (foldGit(publicHunchDir, env, ["rm", "--cached", "-q", "--ignore-unmatch", "--", ...chunk]) === null) failed += chunk.length;
+        for (const chunk of chunksOf(toIntent)) if (foldGit(publicHunchDir, env, ["add", "-N", "--", ...chunk]) === null) failed += chunk.length;
+        result = none(failed ? `${reason}; index restore failed for ${failed} path(s)` : reason);
       };
       for (const chunk of chunksOf(present)) {
         if (foldGit(publicHunchDir, env, ["-c", `core.attributesFile=${gitNullDevice()}`, "-c", "core.autocrlf=false", "add", "-f", "--", ...chunk]) === null) {
@@ -475,7 +489,7 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
           return;
         }
       }
-      result = { staged: paths, reason: null };
+      result = { staged: paths, reason: null, ...(deleted.length ? { notice: `folding ${deleted.length} deletion(s) of held .hunch/ files into this commit` } : {}) };
     });
     return locked ? result : none("held .hunch/ files not staged: the held list is busy");
   } catch (error) {
