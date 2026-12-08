@@ -634,6 +634,16 @@
       }
     ]
   },
+  "HUNCH_SYNC": {
+    "class": "hunch-config",
+    "purpose": "Set by Hunch's own git hooks and commits; in next-commit mode a hook-run grounding refresh and the pre-commit fold are skipped under it",
+    "tests": [
+      {
+        "file": "test/next-commit.test.ts",
+        "title": "grounding --refresh from a hook (HUNCH_SYNC=1) is a no-op in next-commit mode; by hand it still refreshes"
+      }
+    ]
+  },
   "HUNCH_SYNTH_PROVIDER": {
     "class": "hunch-synthesis",
     "purpose": "Synthesis provider preference (deterministic/auto/named CLI)",

@@ -38,7 +38,7 @@ import { leanGroundingEnabled } from "../integrations/claudemd.js";
 import { workspaceLedgerView, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
 import { workspacesConfig } from "../core/config.js";
 import { revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, rangeFiles, rangeGateDiff, commitFiles, commitGateDiff, stagedFiles, stagedGateDiff, workingFiles, workingGateDiff, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
-import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice } from "../integrations/sync.js";
+import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
 import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
 import { formatSearchHit, formatStructure } from "../core/format.js";
@@ -2396,7 +2396,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const home = store.captureHome(false, "decisions");
         store.putCapture("decisions", reviewed, home === "private");
         store.reindex();
-        if (home === "public" && !store.autoCommit) refreshExistingGrounding(root, store);
+        // next-commit (#729): an MCP call never rewrites a grounding doc, whatever this machine's autoCommit says.
+        if (home === "public" && !store.autoCommit && !inNextCommitMode(hunchPaths(root).hunch)) refreshExistingGrounding(root, store);
         const flush = flushCapture(store, hunchPaths(root).hunch, home === "private", `hunch: ${disposition} imported ADR ${decision_id}`, startupTeamRoute ?? undefined, undefined, "decisions");
         const remaining = pendingImportedAdrReviews(store.advisoryRecs("decisions"));
         const outcome = disposition === "approve"
@@ -2964,7 +2965,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // Pre-refreshing would make those paths dirty first, causing the clean-path
         // selector to skip them and leave successful captures with stale HEAD plus
         // dirty AGENTS/assistant docs. Manual mode still refreshes in place.
-        if (home === "public" && !store.autoCommit) refreshExistingGrounding(root, store); // overlay rules never render into committed grounding
+        if (home === "public" && !store.autoCommit && !inNextCommitMode(hunchPaths(root).hunch)) refreshExistingGrounding(root, store); // overlay rules never render into committed grounding; next-commit never rewrites docs (#729)
         const retiredIds = toRetire.filter((c) => !alreadyChallenged.includes(c.id)).map((c) => c.id).join(", ");
         const flush = flushCapture(store, hunchPaths(root).hunch, !!input.private, `hunch: capture ${rec.id}${retiredIds ? `, challenge ${retiredIds}` : ""}`, startupTeamRoute ?? undefined, observed.observe, "constraints");
         const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;

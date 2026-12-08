@@ -81,9 +81,9 @@ import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
 import { renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras } from "../core/checkreport.js";
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
-import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
+import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
-import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, recordHeldCaptures, type MemoryHome } from "../integrations/sync.js";
+import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
@@ -910,6 +910,21 @@ program
     store.close();
   });
 
+// ---- fold-held (pre-commit hook, auto_commit "next-commit") ---------------
+program
+  .command("fold-held")
+  .description("Stage the held .hunch/ files into the commit being made (run by the pre-commit hook under auto_commit \"next-commit\"). Never fails a commit.")
+  .option("--quiet", "no output on success (a reason for staging nothing still prints)")
+  .action((opts: { quiet?: boolean }) => {
+    try {
+      const folded = foldHeldCaptures(hunchPaths(findRoot()).hunch);
+      if (folded.notice) console.error(`hunch: ${folded.notice}`);
+      if (folded.reason) console.error(`hunch: ${folded.reason}`);
+      else if (folded.staged.length && !opts.quiet) console.log(`hunch: staged ${folded.staged.length} held .hunch/ file(s) into this commit`);
+    } catch { /* a fold never blocks a commit */ }
+    process.exitCode = 0;
+  });
+
 // ---- sync (post-commit hook) ----------------------------------------------
 program
   .command("sync")
@@ -963,6 +978,8 @@ program
     const toOverlay = !!(opts.private || opts.overlay || store.unified);
     if (toOverlay && !store.hasPrivate) { store.close(); return opts.quiet ? undefined : fail("--private/--overlay needs HUNCH_PRIVATE_DIR set to an overlay store"); }
     store.json.ensureDirs();
+    // next-commit: the user's commit may have taken held files with it; drop them first.
+    if (opts.fromHook) reconcileHeldCaptures(hunchPaths(root).hunch);
     // Self-repair rides every sync (Phase 5, §59.5): a commit's renames heal the
     // exact-path bindings they break. Sync defers the repair commit so every
     // touched home is flushed at most once after all capture/review writes.
@@ -1102,7 +1119,9 @@ program
     // Decided before the grounding refresh: a held capture leaves tracked docs at HEAD,
     // so `git commit -a` cannot commit counts whose record it leaves untracked.
     const publicHeld = doCommit && publicNeedsFlush && (opts.fromHook || opts.commit === undefined) && holdsOnDefaultBranch(hunchPaths(root).hunch);
-    const groundingToStage = publicNeedsFlush && !publicHeld ? refreshCommittableGrounding(root, store) : [];
+    // next-commit (#729): the hook never touches a grounding doc, whatever this machine's autoCommit says.
+    const hookInNextCommit = !!opts.fromHook && inNextCommitMode(hunchPaths(root).hunch);
+    const groundingToStage = publicNeedsFlush && !publicHeld && !hookInNextCommit ? refreshCommittableGrounding(root, store) : [];
     if (!opts.fromHook && (written.length > 0 || graphRefreshed || publicRepairTouched)) {
       const healed = refreshExistingGrounding(root, store);
       const refreshed = [...new Set([...groundingToStage.map((file) => relative(root, file)), ...healed])];
@@ -6153,6 +6172,9 @@ program
     if (firmness !== "strict" && precise.length) {
       console.log(`\n  ⚡ ${precise.length} precise rule(s) are armed but firmness is "${firmness}" — set \`hunch firmness strict\` to hard-block them.`);
     }
+    if (readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit" && isGitRepo(root) && preCommitFoldMissing(root)) {
+      console.log("\n  ⚠ auto_commit is \"next-commit\" but the pre-commit hook has no fold-held line (or there is no pre-commit hook): held .hunch/ records never reach your commits → hunch init");
+    }
     console.log("");
     store.close();
   });
@@ -7334,6 +7356,9 @@ program
   .option("--quiet", "print nothing on success")
   .action((opts: { refresh?: boolean; force?: boolean; json?: boolean; quiet?: boolean }) => {
     const root = findRoot();
+    // next-commit (#729): a hook never rewrites grounding docs (the post-merge hook runs this
+    // with HUNCH_SYNC=1); a hand-typed `hunch grounding --refresh` still does.
+    if (opts.refresh && process.env.HUNCH_SYNC && readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit") return;
     if (opts.force && !opts.refresh) console.error("hunch grounding: --force only applies with --refresh; checking without re-rendering.");
     // PUBLIC-ONLY by construction, exactly as the release gate and the freshness test
     // read it: HUNCH_PRIVATE_DIR at an empty overlay beats .hunch/local.json and the
@@ -8041,6 +8066,10 @@ program
     const autoCommitPolicy = readAutoCommitPolicy(hunchPaths(root).hunch);
     if (autoCommitPolicy.kind === "invalid") console.log(`auto-commit: ⚠ ${autoCommitPolicy.problem} — public memory is never auto-committed until it is fixed`);
     else if (autoCommitPolicy.kind === "off") console.log("auto-commit: public memory is never auto-committed (.hunch/config.json \"auto_commit\": false)");
+    else if (autoCommitPolicy.kind === "next-commit") {
+      console.log("auto-commit: public memory is never committed by Hunch; the pre-commit hook stages it into your next commit (.hunch/config.json \"auto_commit\": \"next-commit\")");
+      if (isGitRepo(root) && preCommitFoldMissing(root)) console.log("auto-commit: ⚠ the installed pre-commit hook has no fold-held line (or there is no pre-commit hook), so held .hunch/ records never reach your commits — run `hunch init` to install it");
+    }
     else if (autoCommitPolicy.kind === "branches") console.log(`auto-commit: public memory commits only on ${autoCommitPolicy.branches.length ? autoCommitPolicy.branches.join(", ") : "(no branch)"} (.hunch/config.json auto_commit.branches)`);
     if (typeof rawPolicy?.min_version === "string" && isNewerVersion(rawPolicy.min_version, HUNCH_VERSION)) {
       console.log(`memory policy: ⛔ requires Hunch ${rawPolicy.min_version} or newer (this is ${HUNCH_VERSION}) — upgrade Hunch`);
