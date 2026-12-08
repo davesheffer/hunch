@@ -332,7 +332,12 @@ export function withHeldLock(publicHunchDir: string, fn: () => void): boolean {
         break;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") return false;
-        if (heldLockStale(lock)) { breakStaleLock(lock); continue; }
+        if (heldLockStale(lock)) {
+          if (Date.now() >= deadline) return false;
+          breakStaleLock(lock);
+          Atomics.wait(heldLockWaiter, 0, 0, 25);
+          continue;
+        }
         if (Date.now() >= deadline) return false;
         Atomics.wait(heldLockWaiter, 0, 0, 25);
       }
@@ -536,7 +541,7 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
         if (idx === EMPTY_BLOB_OID && head.get(path) === undefined && intentToAdd?.has(path)) idx = undefined;
         // The blob this fold staged last time counts as Hunch's own staging (a commit that was
         // rejected after the fold leaves it behind): the fold re-stages the current bytes over it.
-        if (idx === "conflict" || (idx !== head.get(path) && idx !== sha1Blob(wt) && idx !== ownStaged[path])) {
+        if (idx === "conflict" || (idx !== head.get(path) && idx !== sha1Blob(wt) && !(ownStaged[path] !== undefined && idx === ownStaged[path]))) {
           result = none(`held .hunch/ files not staged: ${path} already has different staged content`);
           return;
         }

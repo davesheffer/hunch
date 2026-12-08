@@ -500,6 +500,22 @@ test("a tracked .hunch deletion is never held or folded: one count line, the res
   assert.equal(existsSync(join(f.hunch, "constraints", "con_d.json")), false, "the file is still deleted in the worktree");
 });
 
+test("a user-staged removal of a held tracked record is user content: the fold refuses and keeps it", t => {
+  const f = fixture(t);
+  f.capture("con_s");
+  commitFile(f.root, "u.txt");
+  assert.ok(git(f.root, "ls-files", ".hunch/constraints/con_s.json").includes("con_s"), "con_s is tracked");
+  writeFileSync(join(f.hunch, "constraints", "con_s.json"), "{\"edited\":true}\n");
+  git(f.root, "rm", "--cached", "-q", ".hunch/constraints/con_s.json");
+  f.capture("con_t");
+  assert.ok(Object.keys(f.heldList()).includes("constraints/con_s.json"), "the edited record is held");
+  heldFile(f.root, f.heldList()); // no staged-oid record: the path was never staged by a fold
+  const folded = foldHeldCaptures(f.hunch);
+  assert.deepEqual(folded.staged, []);
+  assert.match(folded.reason ?? "", /different staged content/);
+  assert.equal(git(f.root, "ls-files", ".hunch/constraints/con_s.json"), "", "the user's staged removal is kept");
+});
+
 test("a path ignored after the hold is dropped with one line; the rest folds", t => {
   const f = fixture(t);
   f.capture("con_i");

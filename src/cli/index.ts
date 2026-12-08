@@ -649,7 +649,7 @@ program
       // --no-enforce; --enforce-strict makes blocking near/direct hits fail the commit.
       if (opts.enforce !== false || opts.enforceStrict) {
         // A bare re-run never downgrades an installed strict guard (there is no opt-out flag).
-        const strict = !!opts.enforceStrict || (hookReport(root).preCommit.state === "installed" && !!hookReport(root).preCommit.flags?.includes("--strict"));
+        const strict = !!opts.enforceStrict || !!hookReport(root).preCommit.flags?.includes("--strict");
         const p = installPreCommitHook(root, inv.shell, strict);
         installs.push(p);
         sayHook(formatHookInstall(root, "pre-commit constraint guard", p, ` (${strict ? "strict — fails only on direct, high-confidence, non-stale blocking invariants" : "advisory — flags invariants in scope or blast radius"})`), `pre-commit guard (${strict ? "strict" : "advisory"})`);
