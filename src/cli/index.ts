@@ -94,7 +94,7 @@ import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } 
 import { mergeGroundingFile } from "../core/groundingMerge.js";
 import { writeMcpJson, writeSlashCommands, installClaudeHooks } from "../integrations/scaffold.js";
 import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
-import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
+import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
 import { healClaudeConfigCaseSplit } from "../integrations/claudeConfig.js";
 import { formatContext, formatSearchHit, formatStructure } from "../core/format.js";
 import { isStateKind, renderStateLine, stateSupplements, type StateRecord } from "../core/stateDelivery.js";
@@ -7355,6 +7355,9 @@ program
         return { doc: rel, verdict: classifyGroundingBlock(committed, generated) };
       });
       const refreshed = opts.refresh ? refreshExistingGrounding(root, store, { force: opts.force }) : [];
+      if (opts.refresh && groundingRefreshSuppressed(root)) {
+        console.error("hunch grounding: skipped --refresh — this is a linked git worktree with an untracked .hunch/ (its local graph is a partial slice, #727); refresh from the main checkout.");
+      }
       // `newer` (a block from a newer Hunch template) is reported, never failing.
       const failing = verdicts.filter((v) => v.verdict.kind === "ahead" || v.verdict.kind === "diverged");
       const lagging = verdicts.filter((v) => v.verdict.kind === "lagging");

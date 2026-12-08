@@ -20,14 +20,15 @@
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { writeFileAtomic, sameBytesRewriteIsNoop } from "../core/io.js";
 import { homedir } from "node:os";
-import { join, dirname, delimiter } from "node:path";
+import { join, dirname, delimiter, resolve } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import type { Invocation } from "./scaffold.js";
 import type { HookProvider } from "../core/agenthook.js";
 import { isHunchHookCommand } from "./hookmatch.js";
 import { renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile } from "./claudemd.js";
+import { execFileSync } from "node:child_process";
 import { lineEolAt, withEol } from "../core/eol.js";
-import { gitCleanPaths, headFileContent } from "../extractors/git.js";
+import { gitCleanPaths, headFileContent, foreignRepoEnv } from "../extractors/git.js";
 import { parseJsonc } from "../core/jsonc.js";
 import { parse as parseToml } from "smol-toml";
 import { publishedMcpInvocation } from "../cli/invocation.js";
@@ -575,6 +576,37 @@ function groundingPlans(root: string, store: HunchStore): Array<[string, () => s
   ];
 }
 
+/** True when `root` is inside a linked git worktree whose `.hunch/` is NOT tracked: its
+ *  local graph is a tiny slice, so refreshing tracked grounding docs from it would rewrite
+ *  them with wrong counts (#727). Linked is detected by git itself (git dir != common dir),
+ *  so a Hunch root in a SUBDIRECTORY of the main checkout (monorepo package), a bare-backed
+ *  checkout or a submodule is never misread as linked. Any git failure returns false
+ *  (refresh as before). Cached per root for the life of the process. */
+const groundingSuppressedCache = new Map<string, boolean>();
+export function groundingRefreshSuppressed(root: string): boolean {
+  const key = process.platform === "win32" ? resolve(root).toLowerCase() : resolve(root);
+  const cached = groundingSuppressedCache.get(key);
+  if (cached !== undefined) return cached;
+  let suppressed = false;
+  try {
+    const run = (args: string[]): string => execFileSync("git", ["-C", root, ...args], {
+      encoding: "utf8",
+      env: foreignRepoEnv(process.env),
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const [gitDir, commonDir] = run(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])
+      .split(/\r?\n/).filter(Boolean);
+    const norm = (p: string): string => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
+    if (gitDir && commonDir && norm(gitDir) !== norm(commonDir)) {
+      suppressed = run(["ls-files", "--", ".hunch"]).trim() === "";
+    }
+  } catch {
+    suppressed = false;
+  }
+  groundingSuppressedCache.set(key, suppressed);
+  return suppressed;
+}
+
 /** Self-heal: refresh the Hunch section in each grounding doc that ALREADY exists,
  *  and report which ones actually changed. Unlike regenerateGrounding it NEVER creates
  *  a file (so it can't scaffold grounding into a project that opted out of an
@@ -582,6 +614,7 @@ function groundingPlans(root: string, store: HunchStore): Array<[string, () => s
  *  picks up generator fixes (e.g. corrected MCP tool param names) and fresh record
  *  counts on the next refresh — no manual `hunch init`. */
 export function refreshExistingGrounding(root: string, store: HunchStore, opts?: GroundingWriteOptions): string[] {
+  if (groundingRefreshSuppressed(root)) return [];
   const changed: string[] = [];
   for (const [rel, write] of groundingTargets(root, store, opts)) {
     const file = join(root, rel);
@@ -624,6 +657,7 @@ function generatedDirtOnly(root: string, rel: string, current: string): boolean 
  *  every later flush FOREVER, and each release needed a manual chore commit. A doc
  *  whose USER PROSE differs from HEAD is still left completely untouched. */
 export function refreshCommittableGrounding(root: string, store: HunchStore): string[] {
+  if (groundingRefreshSuppressed(root)) return [];
   // Every doc renders the same section (per variant): render it once for the pass.
   return withGroundingRenderMemo(store, () => {
     const changed: string[] = [];
