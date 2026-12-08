@@ -83,7 +83,7 @@ import { renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStric
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
-import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, recordHeldCaptures, type MemoryHome } from "../integrations/sync.js";
+import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
@@ -910,6 +910,20 @@ program
     store.close();
   });
 
+// ---- fold-held (pre-commit hook, auto_commit "next-commit") ---------------
+program
+  .command("fold-held")
+  .description("Stage the held .hunch/ files into the commit being made (run by the pre-commit hook under auto_commit \"next-commit\"). Never fails a commit.")
+  .option("--quiet", "no output on success (a reason for staging nothing still prints)")
+  .action((opts: { quiet?: boolean }) => {
+    try {
+      const folded = foldHeldCaptures(hunchPaths(findRoot()).hunch);
+      if (folded.reason) console.error(`hunch: ${folded.reason}`);
+      else if (folded.staged.length && !opts.quiet) console.log(`hunch: staged ${folded.staged.length} held .hunch/ file(s) into this commit`);
+    } catch { /* a fold never blocks a commit */ }
+    process.exitCode = 0;
+  });
+
 // ---- sync (post-commit hook) ----------------------------------------------
 program
   .command("sync")
@@ -963,6 +977,8 @@ program
     const toOverlay = !!(opts.private || opts.overlay || store.unified);
     if (toOverlay && !store.hasPrivate) { store.close(); return opts.quiet ? undefined : fail("--private/--overlay needs HUNCH_PRIVATE_DIR set to an overlay store"); }
     store.json.ensureDirs();
+    // next-commit: the user's commit may have taken held files with it; drop them first.
+    if (opts.fromHook) reconcileHeldCaptures(hunchPaths(root).hunch);
     // Self-repair rides every sync (Phase 5, §59.5): a commit's renames heal the
     // exact-path bindings they break. Sync defers the repair commit so every
     // touched home is flushed at most once after all capture/review writes.
@@ -8041,6 +8057,7 @@ program
     const autoCommitPolicy = readAutoCommitPolicy(hunchPaths(root).hunch);
     if (autoCommitPolicy.kind === "invalid") console.log(`auto-commit: ⚠ ${autoCommitPolicy.problem} — public memory is never auto-committed until it is fixed`);
     else if (autoCommitPolicy.kind === "off") console.log("auto-commit: public memory is never auto-committed (.hunch/config.json \"auto_commit\": false)");
+    else if (autoCommitPolicy.kind === "next-commit") console.log("auto-commit: public memory is never committed by Hunch; the pre-commit hook stages it into your next commit (.hunch/config.json \"auto_commit\": \"next-commit\")");
     else if (autoCommitPolicy.kind === "branches") console.log(`auto-commit: public memory commits only on ${autoCommitPolicy.branches.length ? autoCommitPolicy.branches.join(", ") : "(no branch)"} (.hunch/config.json auto_commit.branches)`);
     if (typeof rawPolicy?.min_version === "string" && isNewerVersion(rawPolicy.min_version, HUNCH_VERSION)) {
       console.log(`memory policy: ⛔ requires Hunch ${rawPolicy.min_version} or newer (this is ${HUNCH_VERSION}) — upgrade Hunch`);

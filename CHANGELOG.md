@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **`"auto_commit": "next-commit"` (#729).** An opt-in team mode in `.hunch/config.json`: Hunch never creates a commit of its own (hooks, MCP, `hunch serve` and state writes included), on any branch. It holds every dirty public `.hunch/` file (modified, new or deleted) in the clone-local `.hunch-cache/held-captures.json` with the hash of its bytes, and the pre-commit hook (`hunch fold-held`) stages exactly those into your next commit, so a review or CI gate keyed on the pushed file set sees no separate `hunch: capture` commit. The fold is all or nothing and never blocks a commit: it stages nothing if a held file changed since capture, if you staged different content for it, during a merge/rebase/cherry-pick/revert, or for a partial commit (`git commit <paths>`). `git commit --amend` does fold (it is still your commit). Grounding docs (CLAUDE.md, AGENTS.md, ...) are never refreshed or staged by any hook or MCP path in this mode; only an explicit `hunch sync` or `hunch update` refreshes them, and a hand-typed `hunch sync --commit` still commits. Re-run `hunch init` (or reinstall hooks) to add the fold line to an existing pre-commit hook. The default mode and `true`, `false` and `{ "branches": [...] }` behave as before.
+
 ## 1.62.5 — 2026-12-08
 
 - **Rule replace is crash-safe.** `hunch replace` activates the new rule before retiring the old one and records a `replaces` marker, so a crash never leaves zero rules enforced; `hunch doctor` reports a pending replace with a finish command (#702, #726).

@@ -1308,6 +1308,14 @@
       }
     ]
   },
+  "fold-held --quiet": {
+    "tests": [
+      {
+        "file": "test/next-commit.test.ts",
+        "title": "cli:fold-held: stages held .hunch files into the next commit and never fails it"
+      }
+    ]
+  },
   "footprint --json": {
     "tests": [
       {

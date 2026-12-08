@@ -882,7 +882,10 @@ export function installPreCommitHook(root: string, invocation: string, strict = 
   const build: BlockBuilder = (inv, _ctx, keep) => {
     const on = strict || keep?.flags.includes("--strict");
     const cmd = `${inv} check --staged${on ? " --strict" : ""}`;
-    return [PRE_MARK, on ? cmd : `${cmd} || true`, PRE_END].join("\n");
+    // auto_commit "next-commit": stage the held .hunch/ files into this commit. A no-op in every
+    // other mode, and it can never fail the commit.
+    const fold = `if [ -z "$HUNCH_SYNC" ]; then ${inv} fold-held --quiet || true; fi`;
+    return [PRE_MARK, on ? `${cmd} || exit $?` : `${cmd} || true`, fold, PRE_END].join("\n");
   };
   return installManagedBlock(root, "pre-commit", PRE_MARK, PRE_END, build, invocation);
 }

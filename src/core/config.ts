@@ -58,7 +58,9 @@ export interface HunchConfig {
   hooks?: Partial<Record<HookSwitchName, HookSwitchValue>>;
   /** On which branches Hunch auto-commits PUBLIC memory (the tracked .hunch/): absent or
    *  true = the default (every branch but the default one, per-machine opt-in there),
-   *  false = never, `{ "branches": [...] }` = only those exact branches. Read as written;
+   *  false = never, `{ "branches": [...] }` = only those exact branches, "next-commit" =
+   *  never a commit of its own: the pre-commit hook stages the held .hunch/ files into the
+   *  user's next commit. Read as written;
    *  autoCommitPolicyOf decides. */
   auto_commit?: unknown;
 }
@@ -67,6 +69,7 @@ export interface HunchConfig {
 export type AutoCommitPolicy =
   | { kind: "default" }
   | { kind: "off" }
+  | { kind: "next-commit" }
   | { kind: "branches"; branches: string[] }
   | { kind: "invalid"; problem: string };
 
@@ -75,7 +78,8 @@ export type AutoCommitPolicy =
 export function autoCommitPolicyOf(raw: unknown): AutoCommitPolicy {
   if (raw === undefined || raw === true) return { kind: "default" };
   if (raw === false) return { kind: "off" };
-  const expected = 'expected true, false or { "branches": ["<branch>", ...] }';
+  if (raw === "next-commit") return { kind: "next-commit" };
+  const expected = 'expected true, false, "next-commit" or { "branches": ["<branch>", ...] }';
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { kind: "invalid", problem: `.hunch/config.json has an auto_commit value ${JSON.stringify(raw)}; ${expected}` };
   }
