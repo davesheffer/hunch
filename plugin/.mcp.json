@@ -2,7 +2,7 @@
   "mcpServers": {
     "hunch": {
       "command": "npx",
-      "args": ["-y", "--package=hunch-exact@npm:@davesheffer/hunch@1.62.5", "hunch", "mcp"]
+      "args": ["-y", "--package=hunch-exact@npm:@davesheffer/hunch@1.63.0", "hunch", "mcp"]
     }
   }
 }
