@@ -1085,9 +1085,12 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
     // core.autocrlf=false on every memory add/checkout: the Git-for-Windows
     // installer default (system gitconfig autocrlf=true) would re-encode the
     // graph's JSON bytes in transit, breaking byte-exact content hashes.
+    // Grounding docs (alsoStage) are NOT .hunch JSON: they stage with the repo's own EOL
+    // settings, so a CRLF working copy of an LF-stored CLAUDE.md is normalised, not committed
+    // verbatim.
     const addArgs = (files: string[]): string[] => opts.push === false
-      ? ["-c", "core.autocrlf=false", "add", "--", ...files]
-      : ["-c", `core.attributesFile=${gitNullDevice()}`, "-c", "core.autocrlf=false", "add", "--", ...files];
+      ? ["add", "--", ...files]
+      : ["-c", `core.attributesFile=${gitNullDevice()}`, "add", "--", ...files];
     // One add for every doc. On any failure the per-file adds run exactly as before;
     // each add is idempotent, so whatever the failed combined add staged ends the same.
     if (alsoStage.length > 1 ? !run(addArgs(alsoStage)) : alsoStage.length === 1) {
@@ -1125,7 +1128,10 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
           "-C", hunchDir,
           "-c", `core.hooksPath=${hooksDir}`,
           ...(opts.push === false ? [] : ["-c", `core.attributesFile=${gitNullDevice()}`]),
-          "-c", "core.autocrlf=false",
+          // Byte-exact .hunch JSON needs autocrlf off, but `commit --only` re-adds every path under
+          // the commit's config: with grounding docs in the commit the repo's EOL settings win
+          // (hunch's own JSON is LF, which autocrlf never rewrites on add).
+          ...(alsoStage.length > 0 ? [] : ["-c", "core.autocrlf=false"]),
           "-c", "commit.gpgsign=false",
           "-c", "gc.auto=0",
           "commit", "--no-gpg-sign", "--only", ...memoryCommitMessageArgs(message, trailers), "--", ...commitPaths,
@@ -1155,7 +1161,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
         // fail and take the held records down with it. Docs never block the held carry.
         grounding = grounding.filter((file) => run(["ls-files", "--error-unmatch", "--", file]));
         const carry = [...heldBack, ...grounding];
-        if (foldIntoCommit(hunchDir, env, hooksDir, parentSha, stateSha, carry, message, trailers)) holdBack.onResult([]);
+        if (foldIntoCommit(hunchDir, env, hooksDir, parentSha, stateSha, carry, message, trailers, grounding.length > 0)) holdBack.onResult([]);
         else {
           // The fold could not run (HEAD moved past our commit, it was already on a remote, or a
           // git step failed): carry them in a follow-up commit, the pre-fold behavior. If the
@@ -1168,7 +1174,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
               execFileSync("git", [
                 "-C", hunchDir,
                 "-c", `core.hooksPath=${hooksDir}`,
-                "-c", "core.autocrlf=false",
+                ...(grounding.length > 0 ? [] : ["-c", "core.autocrlf=false"]),
                 "-c", "commit.gpgsign=false",
                 "-c", "gc.auto=0",
                 "commit", "--no-gpg-sign", "--only",
@@ -1289,10 +1295,10 @@ function heldRecordIds(hunchDir: string, path: string): string[] | null {
  *  swap leaves staged additions (what the follow-up commits), never a staged deletion.
  *  Hooks are disabled for every call, as for the state commit. Returns false when any step
  *  fails or HEAD moved; the caller then carries the paths in a follow-up commit. Never throws. */
-function foldIntoCommit(hunchDir: string, env: NodeJS.ProcessEnv, hooksDir: string, parentSha: string, ours: string, paths: string[], message: string, trailers: string): boolean {
+function foldIntoCommit(hunchDir: string, env: NodeJS.ProcessEnv, hooksDir: string, parentSha: string, ours: string, paths: string[], message: string, trailers: string, docs = false): boolean {
   const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
   if (!sha.test(parentSha) || !sha.test(ours)) return false;
-  const g = (args: string[], gitEnv: NodeJS.ProcessEnv): string => execFileSync("git", ["-C", hunchDir, "-c", `core.hooksPath=${hooksDir}`, "-c", "core.autocrlf=false", "-c", "commit.gpgsign=false", "-c", "gc.auto=0", ...args], {
+  const g = (args: string[], gitEnv: NodeJS.ProcessEnv): string => execFileSync("git", ["-C", hunchDir, "-c", `core.hooksPath=${hooksDir}`, ...(docs ? [] : ["-c", "core.autocrlf=false"]), "-c", "commit.gpgsign=false", "-c", "gc.auto=0", ...args], {
     encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: gitEnv, timeout: commitGitTimeoutMs(),
   }).trim();
   let scratch = "";

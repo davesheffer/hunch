@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Capture commits no longer rewrite grounding doc line endings (#730).** With `core.autocrlf=true`, CLAUDE.md/AGENTS.md were committed with their CRLF working bytes; they now stage with the repo's own EOL settings.
+- **Codex TOML and slash-command writers keep the file's line endings (#731).** CRLF stays CRLF, LF stays LF, new files are LF.
+
 ## 1.62.4 — 2026-12-07
 
 - **`hunch why <file>` is much faster on large repos.** It, and the status/drift staleness check, prefetch last-change dates concurrently with the exact per-file git command, taking about 196 s down to about 17 s on a 9.7k-doc repo with identical output (#723).

@@ -5,6 +5,7 @@
  */
 import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { writeFileAtomic } from "../core/io.js";
+import { lineEolAt, withEol } from "../core/eol.js";
 import { join, dirname } from "node:path";
 import { isHunchHookCommand } from "./hookmatch.js";
 
@@ -303,7 +304,9 @@ export function writeSlashCommands(root: string): { written: string[]; skipped: 
       skipped.push(p);
       continue;
     }
-    writeFileAtomic(p, `${body}\n${CMD_MARKER}\n`);
+    // An existing file keeps its line endings (a CRLF checkout must not show a whole-file change); new files are LF.
+    const eol = existsSync(p) ? lineEolAt(readFileSync(p, "utf8")) : "\n";
+    writeFileAtomic(p, withEol(`${body}\n${CMD_MARKER}\n`, eol));
     written.push(p);
   }
   return { written, skipped };

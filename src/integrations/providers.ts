@@ -254,7 +254,10 @@ export function writeCodexConfig(root: string, inv: Invocation): string {
   }
 
   base = base.trimEnd();
-  const next = base ? `${base}\n\n${block}\n` : `${block}\n`;
+  // Keep the file's own line endings (LF for a new file) so a CRLF config is not left mixed.
+  const eol = lineEolAt(content);
+  const tomlBlock = withEol(block, eol);
+  const next = base ? `${base}${eol}${eol}${tomlBlock}${eol}` : `${tomlBlock}${eol}`;
   // A syntactically valid parent value can still make the appended table
   // illegal (`mcp_servers = 42` followed by `[mcp_servers.hunch]`). Validate
   // the exact candidate before touching the user's file.
