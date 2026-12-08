@@ -7350,6 +7350,9 @@ program
   .option("--quiet", "print nothing on success")
   .action((opts: { refresh?: boolean; force?: boolean; json?: boolean; quiet?: boolean }) => {
     const root = findRoot();
+    // next-commit (#729): a hook never rewrites grounding docs (the post-merge hook runs this
+    // with HUNCH_SYNC=1); a hand-typed `hunch grounding --refresh` still does.
+    if (opts.refresh && process.env.HUNCH_SYNC && readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit") return;
     if (opts.force && !opts.refresh) console.error("hunch grounding: --force only applies with --refresh; checking without re-rendering.");
     // PUBLIC-ONLY by construction, exactly as the release gate and the freshness test
     // read it: HUNCH_PRIVATE_DIR at an empty overlay beats .hunch/local.json and the

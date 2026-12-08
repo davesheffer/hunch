@@ -8,7 +8,7 @@ Object.assign(process.env, sharedPersonEnv());
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -20,7 +20,6 @@ import { flushCapture, flushStateWrite, foldHeldCaptures, publicCommitHold, reco
 import { installPreCommitHook } from "../src/integrations/hooks.js";
 import { updateClaudeMd } from "../src/integrations/claudemd.js";
 import { recordWorkspaceSnapshot } from "../src/integrations/workspaceLedger.js";
-import { repositoryScope, writeState } from "../src/store/stateBinding.js";
 
 const cli = resolve("src/cli/index.ts");
 const tsx = resolve("node_modules/tsx/dist/cli.mjs");
@@ -192,6 +191,7 @@ test("a held file the user edited after capture folds nothing, prints one reason
 test("user-staged divergent content (status MM) is never overwritten, and nothing folds", t => {
   const f = fixture(t);
   f.capture("con_m");
+  f.capture("con_o");
   const file = join(f.root, ".hunch", "constraints", "con_m.json");
   const held = readFileSync(file);
   writeFileSync(file, '{"user":"staged"}\n');
@@ -203,7 +203,8 @@ test("user-staged divergent content (status MM) is never overwritten, and nothin
   assert.equal(result.status, 0);
   assert.match(result.stderr, /already has different staged content/);
   assert.equal(git(f.root, "show", "HEAD:.hunch/constraints/con_m.json"), '{"user":"staged"}', "the user's staged bytes are what committed");
-  assert.ok(!f.lastFiles().some((p) => p.includes("con_other")), "no other held file folded either");
+  assert.ok(!f.lastFiles().includes(".hunch/constraints/con_o.json"), "no other held file folded either");
+  assert.ok("constraints/con_o.json" in f.heldList(), "the other held file stays listed");
 });
 
 test("all or nothing: one divergent entry keeps every other held file out", t => {
@@ -277,15 +278,12 @@ test("flushStateWrite and the workspace snapshot create no commit in next-commit
   const f = fixture(t, { auto_commit: "next-commit", workspaces: { publish_public: true } });
   const store = new HunchStore(hunchPaths(f.root));
   try {
-    const scope = repositoryScope(store);
-    const principal = { id: "sofia@david", kind: "agent", grants: [scope] };
     store.json.put("constraints", mkConstraint({ id: "con_s", statement: "rule s", scope: ["src/**"] }));
     assert.equal(flushStateWrite(store, f.hunch, false, "nuryel: write con_s"), null);
     assert.equal(f.commits(), 1);
     assert.ok("constraints/con_s.json" in f.heldList(), "recorded, not committed");
-    void principal; void writeState;
     const outcome = recordWorkspaceSnapshot(store, f.root);
-    assert.ok(outcome.status === "written" || outcome.status === "no-home" || outcome.status === "unchanged" || outcome.status === "deferred", outcome.status);
+    assert.equal(outcome.status, "written");
     if (outcome.status === "written") assert.equal(outcome.flushed, "held");
   } finally { store.close(); }
   assert.equal(f.commits(), 1, "no commit from either path");
@@ -313,4 +311,103 @@ test("lock: a stale lock is broken, and a held lock makes the fold a no-op witho
   assert.deepEqual(f.lastFiles(), ["u2.txt"], "nothing folded while the lock is held");
   assert.ok("constraints/con_l2.json" in f.heldList());
   assert.equal(readdirSync(join(f.root, ".hunch-cache")).includes("held-captures.json.lock"), true);
+});
+
+test("recordHeldCaptures: a concurrent writer's entry survives a queued record (snapshot is taken under the lock)", t => {
+  const f = fixture(t);
+  f.capture("con_a");
+  const listFile = join(f.root, ".hunch-cache", "held-captures.json");
+  const lock = listFile + ".lock";
+  const fileB = join(f.root, ".hunch", "constraints", "con_b.json");
+  // Writer B holds the lock; while A's record is queued it writes b and its list entry, then releases.
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), nonce: "b" }));
+  const script = [
+    'const fs=require("fs");',
+    `setTimeout(()=>{ fs.writeFileSync(${JSON.stringify(fileB)}, "{}\\n");`,
+    `const f=${JSON.stringify(listFile)}; const j=JSON.parse(fs.readFileSync(f,"utf8")); j.entries["constraints/con_b.json"]="x";`,
+    `fs.writeFileSync(f, JSON.stringify(j)); fs.rmSync(${JSON.stringify(lock)}); }, 300);`,
+  ].join("\n");
+  const child = spawn(process.execPath, ["--eval", script], { stdio: "ignore" });
+  t.after(() => child.kill());
+  recordHeldCaptures(f.hunch);
+  const list = f.heldList();
+  assert.ok("constraints/con_a.json" in list && "constraints/con_b.json" in list, JSON.stringify(list));
+});
+
+test("a lock owned by a dead pid is broken at once; a live owner's fresh lock is kept", t => {
+  const f = fixture(t);
+  f.capture("con_x");
+  const lock = join(f.root, ".hunch-cache", "held-captures.json.lock");
+  writeFileSync(lock, JSON.stringify({ pid: 2147483646, at: new Date().toISOString(), nonce: "dead" }));
+  recordHeldCaptures(f.hunch);
+  assert.equal(existsSync(lock), false, "dead owner's lock broken and released");
+  writeFileSync(lock, JSON.stringify({ pid: process.ppid, at: new Date().toISOString(), nonce: "live" }));
+  assert.deepEqual(foldHeldCaptures(f.hunch), { staged: [], reason: "held .hunch/ files not staged: the held list is busy" });
+  assert.equal(existsSync(lock), true, "a live owner's lock is untouched");
+});
+
+test("grounding --refresh from a hook (HUNCH_SYNC=1) is a no-op in next-commit mode; by hand it still refreshes", t => {
+  const f = fixture(t, { auto_commit: "next-commit" }, { hook: false });
+  const store = new HunchStore(hunchPaths(f.root));
+  try { updateClaudeMd(f.root, store); } finally { store.close(); }
+  git(f.root, "add", "-A");
+  git(f.root, "commit", "-q", "-m", "docs", "--no-verify");
+  const doc = join(f.root, "CLAUDE.md");
+  const stale = readFileSync(doc, "utf8").replace(/\d+ decisions/, "999 decisions");
+  assert.notEqual(stale, readFileSync(doc, "utf8"), "fixture doc has a count to make stale");
+  writeFileSync(doc, stale);
+  const run = (env: NodeJS.ProcessEnv) => spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "grounding", "--refresh", "--quiet"], { cwd: f.root, env, encoding: "utf8" });
+  run({ ...baseEnv, HUNCH_SYNC: "1" });
+  assert.equal(readFileSync(doc, "utf8"), stale, "hook-run refresh left the doc alone");
+  run(baseEnv);
+  assert.notEqual(readFileSync(doc, "utf8"), stale, "hand-typed refresh still works");
+});
+
+test("partial commit prints one reason line and folds nothing", t => {
+  const f = fixture(t);
+  f.capture("con_p");
+  writeFileSync(join(f.root, "u.txt"), "u\n");
+  git(f.root, "add", "u.txt");
+  const result = userCommit(f.root, "--", "u.txt");
+  assert.equal(result.status, 0);
+  assert.match(result.stderr, /partial commit: held Hunch records not folded/);
+  assert.ok("constraints/con_p.json" in f.heldList());
+});
+
+test("intent-to-add (git add -N) on a held untracked record is unstaged, so the fold proceeds", t => {
+  const f = fixture(t);
+  f.capture("con_n");
+  git(f.root, "add", "-N", ".hunch/constraints/con_n.json");
+  const folded = foldHeldCaptures(f.hunch);
+  assert.equal(folded.reason, null);
+  assert.ok(folded.staged.includes("constraints/con_n.json"));
+  assert.match(git(f.root, "diff", "--cached", "--name-only"), /con_n\.json/);
+});
+
+test("a really staged empty file for a held path is user content: the fold refuses and keeps it", t => {
+  const f = fixture(t);
+  f.capture("con_e");
+  const p = join(f.root, ".hunch", "constraints", "con_e.json");
+  const bytes = readFileSync(p);
+  writeFileSync(p, "");
+  git(f.root, "add", ".hunch/constraints/con_e.json");
+  writeFileSync(p, bytes);
+  const before = git(f.root, "ls-files", "-s");
+  const folded = foldHeldCaptures(f.hunch);
+  assert.deepEqual(folded.staged, []);
+  assert.match(folded.reason ?? "", /different staged content/);
+  assert.equal(git(f.root, "ls-files", "-s"), before);
+});
+
+test("a failing staging step stages nothing and leaves the index as it was", t => {
+  const f = fixture(t);
+  f.capture("con_r1");
+  f.capture("con_r2");
+  const before = git(f.root, "ls-files", "-s");
+  writeFileSync(join(f.root, ".git", "index.lock"), "");
+  const folded = foldHeldCaptures(f.hunch);
+  rmSync(join(f.root, ".git", "index.lock"), { force: true });
+  assert.deepEqual(folded.staged, []);
+  assert.match(folded.reason ?? "", /not staged/);
+  assert.equal(git(f.root, "ls-files", "-s"), before);
 });
