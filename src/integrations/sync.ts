@@ -576,7 +576,14 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
       // rewritten since) does not read as the user's own divergent staging next time.
       const after = indexOids(publicHunchDir, env, paths);
       const newStaged: Record<string, string> = {};
-      if (after) for (const path of paths) { const oid = after.get(path); if (oid && oid !== "conflict") newStaged[path] = oid; }
+      if (after) for (const path of paths) {
+        const oid = after.get(path);
+        if (!oid || oid === "conflict") continue;
+        // Only an entry this fold changed (or one it staged before and found again) is Hunch's own:
+        // content the user staged that already matched the worktree stays the user's.
+        const before = index.get(path);
+        if (oid !== before || (ownStaged[path] !== undefined && before === ownStaged[path])) newStaged[path] = oid;
+      }
       writeHeldCaptures(publicHunchDir, held, newStaged);
       result = { staged: paths, reason: null, ...notice };
     });

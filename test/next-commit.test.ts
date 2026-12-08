@@ -516,6 +516,20 @@ test("a user-staged removal of a held tracked record is user content: the fold r
   assert.equal(git(f.root, "ls-files", ".hunch/constraints/con_s.json"), "", "the user's staged removal is kept");
 });
 
+test("content the user staged before the fold is never recorded as Hunch's own staging", t => {
+  const f = fixture(t);
+  f.capture("con_u");
+  commitFile(f.root, "u.txt");
+  writeFileSync(join(f.hunch, "constraints", "con_u.json"), "{\"user\":1}\n");
+  git(f.root, "add", ".hunch/constraints/con_u.json");
+  f.capture("con_v");
+  const folded = foldHeldCaptures(f.hunch);
+  assert.equal(folded.reason, null);
+  const list = JSON.parse(readFileSync(join(f.root, ".hunch-cache", "held-captures.json"), "utf8")) as { staged?: Record<string, string> };
+  assert.ok(!(list.staged && "constraints/con_u.json" in list.staged), "the user's own staging is not recorded");
+  assert.ok(list.staged && "constraints/con_v.json" in list.staged, "what the fold staged is recorded");
+});
+
 test("a path ignored after the hold is dropped with one line; the rest folds", t => {
   const f = fixture(t);
   f.capture("con_i");
