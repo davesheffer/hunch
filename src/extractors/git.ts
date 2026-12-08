@@ -2925,10 +2925,25 @@ export function hunchDirHasChanges(hunchDir: string): boolean {
  *  to its unscoped behavior on null. */
 export function hunchDirChangedPaths(hunchDir: string): { all: string[]; untracked: Set<string> } | null {
   if (gitRawSafeIsolated(["rev-parse", "--verify", "-q", "HEAD^{commit}"], hunchDir) === null) return null;
-  const diff = gitRawSafeIsolated(["diff", "--name-only", "--relative", "--no-renames", "HEAD", "--", "."], hunchDir);
-  const others = gitRawSafeIsolated(["ls-files", "--others", "--exclude-standard", "--", "."], hunchDir);
+  // -z: paths come back NUL-separated and unquoted, so a non-ASCII or oddly named file is
+  // recorded under its real name. --no-renames keeps every record a plain path.
+  const diff = gitRawSafeIsolated(["diff", "--name-only", "-z", "--relative", "--no-renames", "HEAD", "--", "."], hunchDir);
+  const others = gitRawSafeIsolated(["ls-files", "--others", "-z", "--exclude-standard", "--", "."], hunchDir);
   if (diff === null || others === null) return null;
-  return { all: memoryPathsOf([diff, others]), untracked: new Set(memoryPathsOf([others])) };
+  return { all: memoryPathsOfNul([diff, others]), untracked: new Set(memoryPathsOfNul([others])) };
+}
+
+/** Tracked files removed from the worktree and not staged as a deletion (index vs worktree),
+ *  relative to `hunchDir`; memory files only. Null when git cannot answer. */
+export function hunchDirUnstagedDeletions(hunchDir: string): string[] | null {
+  const out = gitRawSafeIsolated(["diff", "--name-only", "-z", "--relative", "--no-renames", "--diff-filter=D", "--", "."], hunchDir);
+  return out === null ? null : memoryPathsOfNul([out]);
+}
+
+function memoryPathsOfNul(outputs: string[]): string[] {
+  const paths = outputs.flatMap((out) => out.split("\0")).map((raw) => raw.replace(/\\/g, "/"))
+    .filter((path) => path !== "" && path !== "local.json" && !isDerivedStoreArtifact(path));
+  return [...new Set(paths)];
 }
 
 function memoryPathsOf(outputs: string[]): string[] {

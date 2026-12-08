@@ -81,9 +81,9 @@ import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
 import { renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras } from "../core/checkreport.js";
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
-import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
+import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
-import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
+import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
@@ -648,7 +648,8 @@ program
       // touched directly OR via blast radius, never blocks). Opt out with
       // --no-enforce; --enforce-strict makes blocking near/direct hits fail the commit.
       if (opts.enforce !== false || opts.enforceStrict) {
-        const strict = !!opts.enforceStrict;
+        // A bare re-run never downgrades an installed strict guard (there is no opt-out flag).
+        const strict = !!opts.enforceStrict || (hookReport(root).preCommit.state === "installed" && !!hookReport(root).preCommit.flags?.includes("--strict"));
         const p = installPreCommitHook(root, inv.shell, strict);
         installs.push(p);
         sayHook(formatHookInstall(root, "pre-commit constraint guard", p, ` (${strict ? "strict — fails only on direct, high-confidence, non-stale blocking invariants" : "advisory — flags invariants in scope or blast radius"})`), `pre-commit guard (${strict ? "strict" : "advisory"})`);
@@ -1119,7 +1120,9 @@ program
     // Decided before the grounding refresh: a held capture leaves tracked docs at HEAD,
     // so `git commit -a` cannot commit counts whose record it leaves untracked.
     const publicHeld = doCommit && publicNeedsFlush && (opts.fromHook || opts.commit === undefined) && holdsOnDefaultBranch(hunchPaths(root).hunch);
-    const groundingToStage = publicNeedsFlush && !publicHeld ? refreshCommittableGrounding(root, store) : [];
+    // next-commit (#729): the hook never touches a grounding doc, whatever this machine's autoCommit says.
+    const hookInNextCommit = !!opts.fromHook && inNextCommitMode(hunchPaths(root).hunch);
+    const groundingToStage = publicNeedsFlush && !publicHeld && !hookInNextCommit ? refreshCommittableGrounding(root, store) : [];
     if (!opts.fromHook && (written.length > 0 || graphRefreshed || publicRepairTouched)) {
       const healed = refreshExistingGrounding(root, store);
       const refreshed = [...new Set([...groundingToStage.map((file) => relative(root, file)), ...healed])];
@@ -6170,6 +6173,9 @@ program
     if (firmness !== "strict" && precise.length) {
       console.log(`\n  ⚡ ${precise.length} precise rule(s) are armed but firmness is "${firmness}" — set \`hunch firmness strict\` to hard-block them.`);
     }
+    if (readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit" && isGitRepo(root) && preCommitFoldMissing(root)) {
+      console.log("\n  ⚠ auto_commit is \"next-commit\" but the pre-commit hook has no fold-held line (or there is no pre-commit hook): held .hunch/ records never reach your commits → hunch init");
+    }
     console.log("");
     store.close();
   });
@@ -8061,7 +8067,10 @@ program
     const autoCommitPolicy = readAutoCommitPolicy(hunchPaths(root).hunch);
     if (autoCommitPolicy.kind === "invalid") console.log(`auto-commit: ⚠ ${autoCommitPolicy.problem} — public memory is never auto-committed until it is fixed`);
     else if (autoCommitPolicy.kind === "off") console.log("auto-commit: public memory is never auto-committed (.hunch/config.json \"auto_commit\": false)");
-    else if (autoCommitPolicy.kind === "next-commit") console.log("auto-commit: public memory is never committed by Hunch; the pre-commit hook stages it into your next commit (.hunch/config.json \"auto_commit\": \"next-commit\")");
+    else if (autoCommitPolicy.kind === "next-commit") {
+      console.log("auto-commit: public memory is never committed by Hunch; the pre-commit hook stages it into your next commit (.hunch/config.json \"auto_commit\": \"next-commit\")");
+      if (isGitRepo(root) && preCommitFoldMissing(root)) console.log("auto-commit: ⚠ the installed pre-commit hook has no fold-held line (or there is no pre-commit hook), so held .hunch/ records never reach your commits — run `hunch init` to install it");
+    }
     else if (autoCommitPolicy.kind === "branches") console.log(`auto-commit: public memory commits only on ${autoCommitPolicy.branches.length ? autoCommitPolicy.branches.join(", ") : "(no branch)"} (.hunch/config.json auto_commit.branches)`);
     if (typeof rawPolicy?.min_version === "string" && isNewerVersion(rawPolicy.min_version, HUNCH_VERSION)) {
       console.log(`memory policy: ⛔ requires Hunch ${rawPolicy.min_version} or newer (this is ${HUNCH_VERSION}) — upgrade Hunch`);

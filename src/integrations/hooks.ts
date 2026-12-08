@@ -882,9 +882,10 @@ export function installPreCommitHook(root: string, invocation: string, strict = 
   const build: BlockBuilder = (inv, _ctx, keep) => {
     const on = strict || keep?.flags.includes("--strict");
     const cmd = `${inv} check --staged${on ? " --strict" : ""}`;
-    // auto_commit "next-commit": stage the held .hunch/ files into this commit. A no-op in every
-    // other mode, and it can never fail the commit.
-    const fold = `if [ -z "$HUNCH_SYNC" ]; then ${inv} fold-held --quiet || true; fi`;
+    // auto_commit "next-commit": stage the held .hunch/ files into this commit. The shell checks
+    // the mode itself (hooks run at the worktree root), so no process is spawned in any other
+    // mode, and it can never fail the commit.
+    const fold = `if [ -z "$HUNCH_SYNC" ] && grep -q '"next-commit"' .hunch/config.json 2>/dev/null; then ${inv} fold-held --quiet || true; fi`;
     return [PRE_MARK, on ? `${cmd} || exit $?` : `${cmd} || true`, fold, PRE_END].join("\n");
   };
   return installManagedBlock(root, "pre-commit", PRE_MARK, PRE_END, build, invocation);
@@ -1058,6 +1059,16 @@ export function hookReport(root: string): HookReport {
     postMerge: reportEntry(root, "post-merge", [GROUNDING_MERGE_MARK, REPAIR_MERGE_MARK]),
     postCheckout: reportEntry(root, "post-checkout", [CHECKOUT_MARK]),
   };
+}
+
+/** Under `auto_commit: "next-commit"`: whether the pre-commit hook git runs lacks the
+ *  `fold-held` line (or there is no pre-commit hook at all), so held records would never fold. */
+export function preCommitFoldMissing(root: string): boolean {
+  try {
+    const t = resolveHookTarget(root, "pre-commit", PRE_MARK);
+    const text = [t.ownerFile, t.hookPath].map((p) => (existsSync(p) ? readText(p) : null)).filter((x): x is string => x !== null).join("\n");
+    return !/\bfold-held\b/.test(text);
+  } catch { return false; }
 }
 
 /** Boolean view of `hookReport`: a hook counts as installed only when its

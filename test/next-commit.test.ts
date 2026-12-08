@@ -17,7 +17,8 @@ import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { autoCommitPolicyOf } from "../src/core/config.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { flushCapture, flushStateWrite, foldHeldCaptures, publicCommitHold, recordHeldCaptures, reconcileHeldCaptures } from "../src/integrations/sync.js";
+import { flushCapture, flushStateWrite, foldHeldCaptures, publicCommitHold, recordHeldCaptures, reconcileHeldCaptures, withHeldLock } from "../src/integrations/sync.js";
+import { commitAndPushHunch } from "../src/extractors/git.js";
 import { installPreCommitHook } from "../src/integrations/hooks.js";
 import { updateClaudeMd } from "../src/integrations/claudemd.js";
 import { recordWorkspaceSnapshot } from "../src/integrations/workspaceLedger.js";
@@ -260,21 +261,6 @@ test("a commit rejected by a later hook leaves the list intact, and the next com
   assert.deepEqual(f.heldList(), {});
 });
 
-test("a deleted tracked .hunch file is recorded and folded as a deletion", t => {
-  const f = fixture(t);
-  f.capture("con_d");
-  writeFileSync(join(f.root, "u.txt"), "u\n");
-  git(f.root, "add", "u.txt");
-  assert.equal(userCommit(f.root).status, 0);
-  rmSync(join(f.root, ".hunch", "constraints", "con_d.json"));
-  recordHeldCaptures(f.hunch);
-  assert.equal(f.heldList()["constraints/con_d.json"], "deleted");
-  writeFileSync(join(f.root, "u2.txt"), "u\n");
-  git(f.root, "add", "u2.txt");
-  assert.equal(userCommit(f.root).status, 0);
-  assert.equal(git(f.root, "show", "--name-status", "--format=", "HEAD").includes("D\t.hunch/constraints/con_d.json"), true);
-});
-
 test("flushStateWrite and the workspace snapshot create no commit in next-commit mode", t => {
   const f = fixture(t, { auto_commit: "next-commit", workspaces: { publish_public: true } });
   const store = new HunchStore(hunchPaths(f.root));
@@ -465,15 +451,223 @@ test("a held-list key escaping .hunch/ stages nothing and says why", t => {
   assert.equal(git(f.root, "ls-files", "-s"), before);
 });
 
-test("cli:fold-held prints a notice, even with --quiet, when it folds a deletion", t => {
+const heldFile = (root: string, entries: Record<string, string>): void => {
+  mkdirSync(join(root, ".hunch-cache"), { recursive: true });
+  writeFileSync(join(root, ".hunch-cache", "held-captures.json"), JSON.stringify({ version: 1, entries }));
+};
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
+const foldCli = (root: string) => spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "fold-held", "--quiet"], { cwd: root, env: baseEnv, encoding: "utf8" });
+const commitFile = (root: string, name: string): void => { writeFileSync(join(root, name), `${name}\n`); git(root, "add", name); assert.equal(userCommit(root).status, 0); };
+
+test("a held name is a literal path: a glob-named file never drags its siblings into the fold", t => {
   const f = fixture(t);
-  f.capture("con_n");
+  for (const name of ["a.json", "b.json", "[ab].json"]) writeFileSync(join(f.hunch, name), `{"n":"${name}","v":0}\n`);
+  git(f.root, "add", "-A");
+  assert.equal(userCommit(f.root).status, 0);
+  for (const name of ["a.json", "b.json", "[ab].json"]) writeFileSync(join(f.hunch, name), `{"n":"${name}","v":1}\n`);
+  heldFile(f.root, { "[ab].json": sha256('{"n":"[ab].json","v":1}\n') });
+  const folded = foldHeldCaptures(f.hunch);
+  assert.deepEqual(folded, { staged: ["[ab].json"], reason: null });
+  assert.equal(git(f.root, "diff", "--cached", "--name-only"), ".hunch/[ab].json");
+});
+
+test("a non-ASCII held name is recorded exactly and folds", t => {
+  const f = fixture(t);
+  const name = "constraints/שלום.json";
+  writeFileSync(join(f.hunch, name), '{"id":"shalom"}\n');
+  recordHeldCaptures(f.hunch);
+  assert.deepEqual(Object.keys(f.heldList()), [name]);
+  commitFile(f.root, "u.txt");
+  assert.ok(git(f.root, "-c", "core.quotePath=false", "show", "--name-only", "--format=", "HEAD").split("\n").includes(`.hunch/${name}`));
+  reconcileHeldCaptures(f.hunch);
+  assert.deepEqual(f.heldList(), {});
+});
+
+test("a tracked .hunch deletion is never held or folded: one count line, the rest folds", t => {
+  const f = fixture(t);
+  f.capture("con_d");
+  commitFile(f.root, "u.txt");
+  rmSync(join(f.hunch, "constraints", "con_d.json"));
+  f.capture("con_e");
+  assert.deepEqual(Object.keys(f.heldList()).filter((p) => p.includes("con_")), ["constraints/con_e.json"], "the deletion is not recorded");
+  heldFile(f.root, { ...f.heldList(), "constraints/con_d.json": "deleted" });
+  const run = foldCli(f.root);
+  assert.equal(run.status, 0);
+  assert.match(run.stderr, /hunch: 1 tracked \.hunch\/ deletion\(s\) not folded: restore them or commit the deletion yourself/);
+  assert.equal(git(f.root, "diff", "--cached", "--name-only"), ".hunch/constraints/con_e.json");
+  commitFile(f.root, "u2.txt");
+  assert.ok(!git(f.root, "show", "--name-status", "--format=", "HEAD").includes("con_d"), "the deletion is not in the commit");
+  assert.equal(existsSync(join(f.hunch, "constraints", "con_d.json")), false, "the file is still deleted in the worktree");
+});
+
+test("a path ignored after the hold is dropped with one line; the rest folds", t => {
+  const f = fixture(t);
+  f.capture("con_i");
+  f.capture("con_j");
+  writeFileSync(join(f.root, ".gitignore"), `${readFileSync(join(f.root, ".gitignore"), "utf8")}.hunch/constraints/con_i.json\n`);
+  git(f.root, "add", ".gitignore");
+  const run = foldCli(f.root);
+  assert.equal(run.status, 0);
+  assert.match(run.stderr, /1 held \.hunch\/ file\(s\) are now gitignored and were not folded/);
+  const staged = git(f.root, "diff", "--cached", "--name-only").split("\n");
+  assert.ok(staged.includes(".hunch/constraints/con_j.json") && !staged.includes(".hunch/constraints/con_i.json"), staged.join(","));
+  assert.ok(!("constraints/con_i.json" in f.heldList()), "dropped from the list");
+});
+
+test("withHeldLock: a stale lock is claimed atomically by exactly one of several racing processes", async t => {
+  const f = fixture(t);
+  const cache = join(f.root, ".hunch-cache");
+  mkdirSync(cache, { recursive: true });
+  const lock = join(cache, "held-captures.json.lock");
+  writeFileSync(lock, JSON.stringify({ pid: 2147483646, at: new Date(Date.now() - 60_000).toISOString(), nonce: "dead" }));
+  const counter = join(cache, "counter.txt");
+  writeFileSync(counter, "0");
+  const script = join(cache, "child.mjs");
+  writeFileSync(script, [
+    `import { withHeldLock } from ${JSON.stringify(new URL("../src/integrations/sync.ts", import.meta.url).href)};`,
+    'import { readFileSync, writeFileSync } from "node:fs";',
+    "const [hunch, counter] = process.argv.slice(2);",
+    "let ok = 0;",
+    "for (let i = 0; i < 10; i++) {",
+    "  if (withHeldLock(hunch, () => { const n = Number(readFileSync(counter, 'utf8')); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2); writeFileSync(counter, String(n + 1)); })) ok++;",
+    "}",
+    "console.log(ok);",
+  ].join("\n"));
+  const runs = await Promise.all(Array.from({ length: 5 }, () => new Promise<number>((done) => {
+    const child = spawn(process.execPath, ["--import", tsxLoaderUrl(), script, f.hunch, counter], { env: baseEnv, stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    child.stdout.on("data", (d: Buffer) => { out += d.toString(); });
+    child.on("close", () => done(Number(out.trim()) || 0));
+  })));
+  const total = runs.reduce((a, b) => a + b, 0);
+  assert.ok(total > 0, "some process ran under the lock");
+  assert.equal(Number(readFileSync(counter, "utf8")), total, "no lost update: the lock stayed exclusive while the stale one was broken");
+  assert.deepEqual(readdirSync(cache).filter((n) => n.includes(".stale-") || n.endsWith(".lock")), [], "no leftover lock or claimed-aside file");
+});
+
+test("withHeldLock: a lock past the hard age cap is stale even when its pid is alive and unprovable", t => {
+  const f = fixture(t);
+  mkdirSync(join(f.root, ".hunch-cache"), { recursive: true });
+  const lock = join(f.root, ".hunch-cache", "held-captures.json.lock");
+  writeFileSync(lock, JSON.stringify({ pid: process.ppid, at: new Date(Date.now() - 11 * 60_000).toISOString(), nonce: "old" }));
+  const old = new Date(Date.now() - 11 * 60_000);
+  utimesSync(lock, old, old);
+  let ran = false;
+  assert.equal(withHeldLock(f.hunch, () => { ran = true; }), true);
+  assert.equal(ran, true);
+});
+
+test("a held entry whose file is gone from worktree, index and HEAD is dropped, not reported as changed", t => {
+  const f = fixture(t);
+  heldFile(f.root, { "constraints/ghost.json": sha256("x") });
+  assert.deepEqual(foldHeldCaptures(f.hunch), { staged: [], reason: null });
+  assert.deepEqual(f.heldList(), {});
+  heldFile(f.root, { "constraints/ghost.json": sha256("x") });
+  reconcileHeldCaptures(f.hunch);
+  assert.deepEqual(f.heldList(), {});
+});
+
+test("per-machine autoCommit:false: a hook sync in next-commit mode still never refreshes a grounding doc", t => {
+  const docRefreshed = (config: unknown): boolean => {
+    const f = fixture(t, config, { hook: false });
+    const store = new HunchStore(hunchPaths(f.root));
+    try { updateClaudeMd(f.root, store); } finally { store.close(); }
+    git(f.root, "add", "-A");
+    git(f.root, "commit", "-q", "-m", "docs", "--no-verify");
+    writeFileSync(join(f.hunch, "local.json"), JSON.stringify({ autoCommit: false }));
+    const doc = join(f.root, "CLAUDE.md");
+    const stale = readFileSync(doc, "utf8").replace(/\d+ decisions/, "999 decisions");
+    assert.notEqual(stale, readFileSync(doc, "utf8"));
+    writeFileSync(doc, stale);
+    mkdirSync(join(f.root, "src"));
+    writeFileSync(join(f.root, "src", "cache.ts"), "export const size = 20;\nexport function evict(keys: string[]): string[] { return keys.slice(20); }\n");
+    git(f.root, "add", "src");
+    commitSubject = "feat(cache): bound the cache at 20 entries";
+    assert.equal(userCommit(f.root, "--no-verify").status, 0);
+    commitSubject = "user commit";
+    const run = spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "sync", "HEAD", "--from-hook", "--quiet"], { cwd: f.root, env: { ...baseEnv, HUNCH_SYNC: "1" }, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    return readFileSync(doc, "utf8") !== stale;
+  };
+  assert.equal(docRefreshed({ auto_commit: true }), true, "control: the default mode refreshes it");
+  assert.equal(docRefreshed({ auto_commit: "next-commit" }), false, "next-commit leaves the doc alone");
+});
+
+test("EOL: the fold commits the same blob the default capture path commits (autocrlf=true, attributes file)", t => {
+  const blobOf = (config: unknown, commitIt: (f: Fixture) => void): string => {
+    const f = fixture(t, config);
+    git(f.root, "config", "core.autocrlf", "true");
+    writeFileSync(join(f.root, ".git", "eol-attrs"), "*.json text eol=lf\n");
+    git(f.root, "config", "core.attributesFile", join(f.root, ".git", "eol-attrs"));
+    writeFileSync(join(f.hunch, "constraints", "con_eol.json"), '{"id":"con_eol",\r\n"v":1}\r\n');
+    commitIt(f);
+    return git(f.root, "rev-parse", "HEAD:.hunch/constraints/con_eol.json");
+  };
+  const byDefault = blobOf({ auto_commit: true }, (f) => { assert.equal(commitAndPushHunch(f.hunch, "hunch: capture", { push: false }), "committed"); });
+  const byFold = blobOf({ auto_commit: "next-commit" }, (f) => { recordHeldCaptures(f.hunch); commitFile(f.root, "u.txt"); });
+  assert.equal(byFold, byDefault);
+});
+
+test("a commit that fails after the fold and a record rewritten since: the next commit carries the NEW bytes", t => {
+  const f = fixture(t);
+  f.capture("con_s");
+  const msgHook = join(f.root, ".git", "hooks", "commit-msg");
+  writeFileSync(msgHook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   writeFileSync(join(f.root, "u.txt"), "u\n");
   git(f.root, "add", "u.txt");
-  assert.equal(userCommit(f.root).status, 0);
-  rmSync(join(f.root, ".hunch", "constraints", "con_n.json"));
+  assert.notEqual(userCommit(f.root).status, 0);
+  const file = join(f.hunch, "constraints", "con_s.json");
+  const rewritten = `${readFileSync(file, "utf8").trimEnd()}\n\n`;
+  writeFileSync(file, rewritten);
   recordHeldCaptures(f.hunch);
-  const run = spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "fold-held", "--quiet"], { cwd: f.root, env: baseEnv, encoding: "utf8" });
-  assert.equal(run.status, 0);
-  assert.match(run.stderr, /hunch: folding 1 deletion\(s\) of held \.hunch\/ files into this commit/);
+  rmSync(msgHook);
+  assert.equal(userCommit(f.root).status, 0);
+  assert.equal(readFileSync(file, "utf8"), rewritten);
+  assert.equal(git(f.root, "show", "HEAD:.hunch/constraints/con_s.json") + "\n\n", rewritten.trimEnd() + "\n\n", "HEAD has the rewritten bytes");
+  reconcileHeldCaptures(f.hunch);
+  assert.deepEqual(f.heldList(), {});
+});
+
+test("the staged-oid record keeps the held list readable as version 1 by older readers", t => {
+  const f = fixture(t);
+  f.capture("con_v");
+  assert.deepEqual(foldHeldCaptures(f.hunch).reason, null);
+  const raw = JSON.parse(readFileSync(join(f.root, ".hunch-cache", "held-captures.json"), "utf8")) as { version: number; entries: Record<string, string>; staged: Record<string, string> };
+  assert.equal(raw.version, 1);
+  assert.ok(raw.entries["constraints/con_v.json"] && /^[0-9a-f]{40}$/.test(raw.staged["constraints/con_v.json"] ?? ""));
+});
+
+test("the pre-commit fold line spawns nothing outside next-commit mode (shell guard)", t => {
+  const traceFor = (config: unknown): string => {
+    const f = fixture(t, config);
+    const hook = readFileSync(join(f.root, ".git", "hooks", "pre-commit"), "utf8");
+    const line = hook.split("\n").find((l) => l.includes("fold-held"));
+    assert.ok(line, "hook carries the fold line");
+    assert.match(line!, /grep -q '"next-commit"' \.hunch\/config\.json/);
+    const trace = join(f.root, ".git", "trace.txt");
+    const probe = line!.replace(`${hookInvocation} fold-held`, `echo ran >> "${slash(trace)}"`).replace(" --quiet", "");
+    writeFileSync(join(f.root, ".git", "hooks", "pre-commit"), `#!/bin/sh\n${probe}\n`, { mode: 0o755 });
+    commitFile(f.root, "u.txt");
+    return existsSync(trace) ? readFileSync(trace, "utf8").trim() : "";
+  };
+  assert.equal(traceFor({ auto_commit: true }), "");
+  assert.equal(traceFor({ auto_commit: "next-commit" }), "ran");
+});
+
+test("doctor and status warn when next-commit is on and the pre-commit hook lacks the fold line", t => {
+  const warn = (hook: boolean, cmd: "doctor" | "status"): string => {
+    const f = fixture(t, { auto_commit: "next-commit" }, { hook });
+    return spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, cmd], { cwd: f.root, env: baseEnv, encoding: "utf8" }).stdout;
+  };
+  assert.match(warn(false, "doctor"), /no fold-held line/);
+  assert.match(warn(false, "status"), /no fold-held line/);
+  assert.doesNotMatch(warn(true, "doctor"), /no fold-held line/);
+  assert.doesNotMatch(warn(true, "status"), /no fold-held line/);
+});
+
+test("the strict pre-commit guard re-installs idempotently", t => {
+  const f = fixture(t, { auto_commit: "next-commit" }, { hook: false });
+  installPreCommitHook(f.root, hookInvocation, true);
+  assert.equal(installPreCommitHook(f.root, hookInvocation, true).action, "unchanged");
+  assert.match(readFileSync(join(f.root, ".git", "hooks", "pre-commit"), "utf8"), /check --staged --strict \|\| exit/);
 });

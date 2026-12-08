@@ -35,14 +35,14 @@
  * sync reconciles what that commit took. Grounding docs are never refreshed or staged there.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import type { EntityKind } from "../core/types.js";
 import { readAutoCommitPolicy } from "../core/config.js";
-import { checkedOutBranch, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, gitNullDevice, hunchDirChangedPaths, hunchDirHasChanges, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
-import { createdAfterLock } from "../core/procstart.js";
+import { checkedOutBranch, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
+import { createdAfterLock, ownerInstance, selfStartToken } from "../core/procstart.js";
 import { takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
 import { pinSharedRemote, sharedRemoteFor } from "./sharedRoute.js";
@@ -175,24 +175,35 @@ function heldCapturesFile(publicHunchDir: string): string {
   return join(dirname(publicHunchDir), ".hunch-cache", "held-captures.json");
 }
 
-/** Tolerant: a missing or unreadable list is empty. */
-function readHeldCaptures(publicHunchDir: string): Record<string, string> {
+const stringMap = (value: unknown): Record<string, string> => value && typeof value === "object" && !Array.isArray(value)
+  ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"))
+  : {};
+
+/** Tolerant: a missing or unreadable list is empty. `staged` (next-commit only) is the blob oid
+ *  the fold last staged per path; a version-1 reader that ignores it still reads `entries`. */
+function readHeldFile(publicHunchDir: string): { entries: Record<string, string>; staged: Record<string, string> } {
   try {
-    const parsed = JSON.parse(readFileSync(heldCapturesFile(publicHunchDir), "utf8")) as { version?: unknown; entries?: unknown } | null;
+    const parsed = JSON.parse(readFileSync(heldCapturesFile(publicHunchDir), "utf8")) as { version?: unknown; entries?: unknown; staged?: unknown } | null;
     const entries = parsed?.entries;
-    if (parsed?.version !== 1 || !entries || typeof entries !== "object" || Array.isArray(entries)) return {};
-    return Object.fromEntries(Object.entries(entries).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
-  } catch { return {}; }
+    if (parsed?.version !== 1 || !entries || typeof entries !== "object" || Array.isArray(entries)) return { entries: {}, staged: {} };
+    return { entries: stringMap(entries), staged: stringMap(parsed.staged) };
+  } catch { return { entries: {}, staged: {} }; }
 }
 
-/** Best effort, never throws: a lost list only means a later state write takes base behavior. */
-function writeHeldCaptures(publicHunchDir: string, entries: Record<string, string>): void {
+function readHeldCaptures(publicHunchDir: string): Record<string, string> {
+  return readHeldFile(publicHunchDir).entries;
+}
+
+/** Best effort, never throws: a lost list only means a later state write takes base behavior.
+ *  `staged` omitted keeps the recorded staged oids of the paths that remain listed. */
+function writeHeldCaptures(publicHunchDir: string, entries: Record<string, string>, staged?: Record<string, string>): void {
   const file = heldCapturesFile(publicHunchDir);
   try {
     if (Object.keys(entries).length === 0) { rmSync(file, { force: true }); return; }
+    const keptStaged = Object.fromEntries(Object.entries(staged ?? readHeldFile(publicHunchDir).staged).filter(([path]) => path in entries));
     mkdirSync(dirname(file), { recursive: true });
-    const sorted = Object.fromEntries(Object.entries(entries).sort(([a], [b]) => a.localeCompare(b)));
-    writeFileAtomic(file, JSON.stringify({ version: 1, entries: sorted }, null, 2) + "\n");
+    const byPath = (record: Record<string, string>) => Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
+    writeFileAtomic(file, JSON.stringify({ version: 1, entries: byPath(entries), ...(Object.keys(keptStaged).length ? { staged: byPath(keptStaged) } : {}) }, null, 2) + "\n");
   } catch { /* best effort */ }
 }
 
@@ -212,7 +223,7 @@ export function recordHeldCaptures(publicHunchDir: string): Set<string> | null {
   let dirty: Set<string> | null = null;
   try {
     const writes = takeCaptureWrites(publicHunchDir).filter((path) => path !== "manifest.json");
-    // next-commit holds EVERY committable change, so it needs no capture-write log.
+    // next-commit holds every committable change, so it needs no capture-write log.
     const nextCommit = readAutoCommitPolicy(publicHunchDir).kind === "next-commit";
     if (!nextCommit && writes.length === 0) return null;
     withHeldLock(publicHunchDir, () => {
@@ -221,10 +232,11 @@ export function recordHeldCaptures(publicHunchDir: string): Set<string> | null {
       if (changed === null) return;
       dirty = new Set(changed.all);
       if (nextCommit) {
-        // Tracked-modified, untracked and deleted alike, each with the hash of its current
-        // bytes: the pre-commit fold stages exactly these and nothing the user changed since.
+        // Tracked-modified and untracked, each with the hash of its current bytes: the
+        // pre-commit fold stages exactly these and nothing the user changed since. A deletion
+        // is never held: the default commit path refuses to commit one (no-deletion backstop).
         const all: Record<string, string> = {};
-        for (const path of changed.all) all[path] = heldHashOf(publicHunchDir, path);
+        for (const path of changed.all) { const hash = heldHashOf(publicHunchDir, path); if (hash !== "deleted") all[path] = hash; }
         writeHeldCaptures(publicHunchDir, all);
         return;
       }
@@ -243,9 +255,12 @@ export function recordHeldCaptures(publicHunchDir: string): Set<string> | null {
 
 const HELD_LOCK_WAIT_MS = 2000;
 const HELD_LOCK_STALE_MS = 30_000;
+/** A lock this old is stale even when its pid is alive and cannot be proven reused (no start
+ *  token off linux, no creation time): a fold takes milliseconds. */
+const HELD_LOCK_MAX_AGE_MS = 10 * 60_000;
 const heldLockWaiter = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
 
-interface HeldLockOwner { pid: number; at: string; nonce: string }
+interface HeldLockOwner { pid: number; at: string; nonce: string; start?: string }
 
 function readHeldLockOwner(lock: string): HeldLockOwner | null {
   try {
@@ -265,16 +280,45 @@ function heldLockStale(lock: string): boolean {
   try { age = Date.now() - statSync(lock).mtimeMs; } catch { return false; }
   const owner = readHeldLockOwner(lock);
   if (!owner) return age > HELD_LOCK_STALE_MS;
-  if (owner.pid === process.pid) return false;
+  if (owner.pid === process.pid) return age > HELD_LOCK_MAX_AGE_MS;
+  // Linux records a process-instance token (/proc start time + boot id): string equality
+  // proves the owner (live) or a reused pid (stale) without any clock.
+  const instance = ownerInstance(owner.start, owner.pid);
+  if (instance === "recycled") return true;
+  if (instance === "same") return false;
+  if (instance === "unprobeable") return age > HELD_LOCK_STALE_MS;
   if (!heldPidAlive(owner.pid)) return true;
+  if (age > HELD_LOCK_MAX_AGE_MS) return true;
   return age > HELD_LOCK_STALE_MS && createdAfterLock(owner);
+}
+
+/** Claim a stale lock: one contender at a time holds `<lock>.break` (O_EXCL), re-checks that the
+ *  lock is STILL stale (a fresh lock cannot appear while the stale one exists, so it cannot be
+ *  taken by mistake), renames it to `<lock>.stale-<nonce>` and deletes that. Losers just retry. */
+function breakStaleLock(lock: string): void {
+  const gate = `${lock}.break`;
+  let fd: number;
+  try { fd = openSync(gate, "wx"); } catch {
+    // A breaker that died leaves its gate behind: an old one is removed.
+    try { if (Date.now() - statSync(gate).mtimeMs > HELD_LOCK_STALE_MS) rmSync(gate, { force: true }); } catch { /* retry */ }
+    return;
+  }
+  try {
+    if (!heldLockStale(lock)) return;
+    const aside = `${lock}.stale-${randomBytes(6).toString("hex")}`;
+    try { renameSync(lock, aside); } catch { return; }
+    try { rmSync(aside, { force: true }); } catch { /* best effort */ }
+  } finally {
+    try { closeSync(fd); } catch { /* best effort */ }
+    try { rmSync(gate, { force: true }); } catch { /* best effort */ }
+  }
 }
 
 /** Run `fn` holding `held-captures.json.lock` (O_EXCL create with an owner record of pid, time
  *  and nonce; broken only when its owner is dead or the pid was reused, and released only if
  *  still ours). Every read-modify-write of the held list goes through it. Returns false
  *  without running `fn` when the lock cannot be taken within ~2 s. Never throws. */
-function withHeldLock(publicHunchDir: string, fn: () => void): boolean {
+export function withHeldLock(publicHunchDir: string, fn: () => void): boolean {
   const lock = heldCapturesFile(publicHunchDir) + ".lock";
   const nonce = randomBytes(8).toString("hex");
   let fd: number | null = null;
@@ -284,11 +328,11 @@ function withHeldLock(publicHunchDir: string, fn: () => void): boolean {
     for (;;) {
       try {
         fd = openSync(lock, "wx");
-        try { writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), nonce })); } catch { /* unreadable owner falls back to age */ }
+        try { writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), nonce, start: selfStartToken() ?? undefined })); } catch { /* unreadable owner falls back to age */ }
         break;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") return false;
-        if (heldLockStale(lock)) { try { rmSync(lock, { force: true }); } catch { /* retry */ } continue; }
+        if (heldLockStale(lock)) { breakStaleLock(lock); continue; }
         if (Date.now() >= deadline) return false;
         Atomics.wait(heldLockWaiter, 0, 0, 25);
       }
@@ -310,7 +354,8 @@ const chunksOf = <T,>(items: T[], size = 100): T[][] => Array.from({ length: Mat
 
 function foldGit(dir: string, env: NodeJS.ProcessEnv, args: string[], input?: string): Buffer | null {
   try {
-    return execFileSync("git", ["-C", dir, "-c", "gc.auto=0", "-c", "core.quotePath=false", ...args], { env, input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024, timeout: FOLD_GIT_TIMEOUT_MS });
+    // --literal-pathspecs: a held key is a file name, never a glob or `:/` magic.
+    return execFileSync("git", ["-C", dir, "--literal-pathspecs", "-c", "gc.auto=0", "-c", "core.quotePath=false", ...args], { env, input, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024, timeout: FOLD_GIT_TIMEOUT_MS });
   } catch { return null; }
 }
 
@@ -364,18 +409,21 @@ function worktreeBytes(publicHunchDir: string, relPath: string): Buffer | null {
   try { return readFileSync(join(publicHunchDir, relPath)); } catch { return null; }
 }
 
-/** Held paths whose recorded bytes are already in HEAD (committed by the user's commit). */
-function committedHeld(publicHunchDir: string, env: NodeJS.ProcessEnv, held: Record<string, string>): Set<string> | null {
+/** Held paths that need no folding: already in HEAD with the recorded bytes (the user's commit
+ *  took them), vanished (a recorded hash whose path is in the worktree, index and HEAD nowhere),
+ *  or a legacy "deleted" record (a tracked deletion is never folded). */
+function settledHeld(publicHunchDir: string, env: NodeJS.ProcessEnv, held: Record<string, string>): Set<string> | null {
   const paths = Object.keys(held);
   const head = headOids(publicHunchDir, env, paths);
   if (head === null) return null;
+  const index = indexOids(publicHunchDir, env, paths);
   const done = new Set<string>();
   for (const path of paths) {
     const recorded = held[path]!;
+    if (recorded === "deleted") { done.add(path); continue; }
     const oid = head.get(path);
-    if (recorded === "deleted") { if (oid === undefined) done.add(path); continue; }
-    if (oid === undefined) continue;
     const wt = worktreeBytes(publicHunchDir, path);
+    if (oid === undefined) { if (wt === null && index && !index.has(path)) done.add(path); continue; }
     if (wt && sha256Of(wt) === recorded && sha1Blob(wt) === oid) { done.add(path); continue; }
     const blob = foldGit(publicHunchDir, env, ["cat-file", "blob", oid]);
     if (blob && sha256Of(blob) === recorded) done.add(path);
@@ -383,26 +431,44 @@ function committedHeld(publicHunchDir: string, env: NodeJS.ProcessEnv, held: Rec
   return done;
 }
 
-/** next-commit only: drop held entries whose recorded bytes are already in HEAD, so a user
- *  commit (with or without the fold) leaves nothing stale on the list. Never throws. */
+/** Held paths git now ignores (a rule added after the hold). The default commit path never
+ *  stages an ignored path; check-ignore reports tracked files as not ignored, as `git add` sees them.
+ *  Null when git cannot answer. */
+function ignoredHeld(dir: string, env: NodeJS.ProcessEnv, paths: string[]): Set<string> | null {
+  try {
+    const r = spawnSync("git", ["-C", dir, "check-ignore", "-z", "--stdin"], { env, input: paths.join("\0") + "\0", timeout: FOLD_GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 });
+    if (r.error || (r.status !== 0 && r.status !== 1)) return null;
+    return new Set(r.stdout.toString("utf8").split("\0").filter(Boolean).map((p) => p.replace(/\\/g, "/")));
+  } catch { return null; }
+}
+
+/** next-commit only: drop held entries already settled (recorded bytes in HEAD, or gone
+ *  everywhere), so a user commit (with or without the fold) leaves nothing stale on the list.
+ *  Never throws. */
 export function reconcileHeldCaptures(publicHunchDir: string): void {
   try {
     if (readAutoCommitPolicy(publicHunchDir).kind !== "next-commit") return;
     withHeldLock(publicHunchDir, () => {
       const held = readHeldCaptures(publicHunchDir);
       if (Object.keys(held).length === 0) return;
-      const done = committedHeld(publicHunchDir, foreignRepoEnv(process.env), held);
+      const done = settledHeld(publicHunchDir, foreignRepoEnv(process.env), held);
       if (!done || done.size === 0) return;
       writeHeldCaptures(publicHunchDir, Object.fromEntries(Object.entries(held).filter(([path]) => !done.has(path))));
     });
   } catch { /* best effort */ }
 }
 
+/** Whether `auto_commit` is "next-commit": no hook, MCP call or state write of this process
+ *  may then commit, or refresh a grounding doc on its own. */
+export function inNextCommitMode(publicHunchDir: string): boolean {
+  try { return readAutoCommitPolicy(publicHunchDir).kind === "next-commit"; } catch { return false; }
+}
+
 export interface FoldResult {
   staged: string[];
   /** Why something that should have folded did not; null for a clean no-op or a success. */
   reason: string | null;
-  /** One-line heads-up printed even with --quiet (a fold that stages deletions). */
+  /** One-line heads-up printed even with --quiet (files left out of an otherwise clean fold). */
   notice?: string;
 }
 
@@ -424,17 +490,33 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
     if (indexFile) env.GIT_INDEX_FILE = isAbsolute(indexFile) ? indexFile : resolve(process.cwd(), indexFile);
     let result = none();
     const locked = withHeldLock(publicHunchDir, () => {
-      let held = readHeldCaptures(publicHunchDir);
-      const done = committedHeld(publicHunchDir, env, held);
+      let { entries: held, staged: ownStaged } = readHeldFile(publicHunchDir);
+      const done = settledHeld(publicHunchDir, env, held);
       if (done && done.size > 0) {
         held = Object.fromEntries(Object.entries(held).filter(([path]) => !done.has(path)));
         writeHeldCaptures(publicHunchDir, held);
       }
-      const paths = Object.keys(held);
-      if (paths.length === 0) return;
+      if (Object.keys(held).length === 0) return;
+      // The default commit path refuses a tracked .hunch/ deletion; so does the fold (it is
+      // never recorded either). Say so once, with the count.
+      const notices: string[] = [];
+      const deletions = hunchDirUnstagedDeletions(publicHunchDir);
+      if (deletions && deletions.length > 0) notices.push(`${deletions.length} tracked .hunch/ deletion(s) not folded: restore them or commit the deletion yourself`);
+      let paths = Object.keys(held);
       // A held key must stay inside .hunch/: nothing absolute, no `..`, no backslashes.
       const escaping = paths.find((path) => isAbsolute(path) || /^[a-zA-Z]:/.test(path) || path.includes("\\") || path.split("/").includes(".."));
       if (escaping !== undefined) { result = none(`held .hunch/ files not staged: ${escaping} is outside .hunch/`); return; }
+      // A path ignored after the hold is not staged (the default path never stages an ignored file).
+      const ignored = ignoredHeld(publicHunchDir, env, paths);
+      if (!ignored) { result = none("held .hunch/ files not staged: git could not report ignore rules"); return; }
+      if (ignored.size > 0) {
+        notices.push(`${ignored.size} held .hunch/ file(s) are now gitignored and were not folded`);
+        held = Object.fromEntries(Object.entries(held).filter(([path]) => !ignored.has(path)));
+        writeHeldCaptures(publicHunchDir, held);
+        paths = Object.keys(held);
+      }
+      const notice = notices.length ? { notice: notices.join("; ") } : {};
+      if (paths.length === 0) { result = { ...none(), ...notice }; return; }
       const head = headOids(publicHunchDir, env, paths);
       const preFold = new Map<string, string>();
       const index = indexOids(publicHunchDir, env, paths, preFold);
@@ -444,7 +526,7 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
       for (const path of paths) {
         const recorded = held[path]!;
         const wt = worktreeBytes(publicHunchDir, path);
-        if (recorded === "deleted" ? wt !== null : wt === null || sha256Of(wt) !== recorded) {
+        if (wt === null || sha256Of(wt) !== recorded) {
           result = none(`held .hunch/ files not staged: ${path} changed since Hunch held it`);
           return;
         }
@@ -452,14 +534,13 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
         // `git add -N` leaves an intent-to-add entry: nothing is staged yet. Only git's own
         // intent-to-add flag counts; a really staged empty file stays "different staged content".
         if (idx === EMPTY_BLOB_OID && head.get(path) === undefined && intentToAdd?.has(path)) idx = undefined;
-        const wtOid = wt ? sha1Blob(wt) : undefined;
-        if (idx === "conflict" || (idx !== head.get(path) && idx !== wtOid)) {
+        // The blob this fold staged last time counts as Hunch's own staging (a commit that was
+        // rejected after the fold leaves it behind): the fold re-stages the current bytes over it.
+        if (idx === "conflict" || (idx !== head.get(path) && idx !== sha1Blob(wt) && idx !== ownStaged[path])) {
           result = none(`held .hunch/ files not staged: ${path} already has different staged content`);
           return;
         }
       }
-      const present = paths.filter((path) => held[path] !== "deleted");
-      const deleted = paths.filter((path) => held[path] === "deleted");
       // All or nothing: a failed chunk puts every path this fold touched back to its pre-fold entry.
       const rollback = (reason: string): void => {
         // Pathspec commands only: `update-index --index-info` reads paths root-relative and would
@@ -477,19 +558,22 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
         for (const chunk of chunksOf(toIntent)) if (foldGit(publicHunchDir, env, ["add", "-N", "--", ...chunk]) === null) failed += chunk.length;
         result = none(failed ? `${reason}; index restore failed for ${failed} path(s)` : reason);
       };
-      for (const chunk of chunksOf(present)) {
-        if (foldGit(publicHunchDir, env, ["-c", `core.attributesFile=${gitNullDevice()}`, "-c", "core.autocrlf=false", "add", "-f", "--", ...chunk]) === null) {
+      // Same EOL handling as the default public capture commit (`commit --only` under
+      // core.autocrlf=false, repository attributes honored): raw .hunch JSON bytes, no filters of
+      // our own.
+      for (const chunk of chunksOf(paths)) {
+        if (foldGit(publicHunchDir, env, ["-c", "core.autocrlf=false", "add", "--", ...chunk]) === null) {
           rollback("held .hunch/ files not staged: git add failed");
           return;
         }
       }
-      for (const chunk of chunksOf(deleted)) {
-        if (foldGit(publicHunchDir, env, ["rm", "--cached", "-q", "--ignore-unmatch", "--", ...chunk]) === null) {
-          rollback("held .hunch/ files not staged: git rm failed");
-          return;
-        }
-      }
-      result = { staged: paths, reason: null, ...(deleted.length ? { notice: `folding ${deleted.length} deletion(s) of held .hunch/ files into this commit` } : {}) };
+      // Remember the blobs staged here, so a commit that fails after the fold (and a record
+      // rewritten since) does not read as the user's own divergent staging next time.
+      const after = indexOids(publicHunchDir, env, paths);
+      const newStaged: Record<string, string> = {};
+      if (after) for (const path of paths) { const oid = after.get(path); if (oid && oid !== "conflict") newStaged[path] = oid; }
+      writeHeldCaptures(publicHunchDir, held, newStaged);
+      result = { staged: paths, reason: null, ...notice };
     });
     return locked ? result : none("held .hunch/ files not staged: the held list is busy");
   } catch (error) {
