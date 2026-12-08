@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.62.5 — 2026-12-08
 
+- **Rule replace is crash-safe.** `hunch replace` activates the new rule before retiring the old one and records a `replaces` marker, so a crash never leaves zero rules enforced; `hunch doctor` reports a pending replace with a finish command (#702, #726).
+- **Rule-check log rotation is race-safe.** Concurrent hooks no longer lose or duplicate log lines while the log rotates (#705, #726).
+- **Printed commands escape unsafe ids.** Copy-paste hints quote ids and escape control and bidi characters (#726).
 - **Linked worktrees no longer rewrite tracked grounding docs.** In a linked git worktree where `.hunch/` is gitignored, the automatic grounding refresh rewrote CLAUDE.md, AGENTS.md and the other instruction docs from the worktree's tiny local graph. It now skips them there, and `hunch grounding --refresh` prints a note saying it skipped; `hunch init` and migrate still regenerate explicitly. A Hunch root in a subdirectory of the main checkout still refreshes (#727).
 - **Capture commits no longer rewrite grounding doc line endings (#730).** With `core.autocrlf=true`, CLAUDE.md/AGENTS.md were committed with their CRLF working bytes; they now stage with the repo's own EOL settings.
 - **Codex TOML and slash-command writers keep the file's line endings (#731).** CRLF stays CRLF, LF stays LF, new files are LF.

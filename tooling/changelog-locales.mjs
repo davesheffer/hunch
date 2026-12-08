@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "החלפת כללים בטוח לקריסות, וסיבוב לוג בטוח למרוצים",
       "hunch why מהיר בהרבה",
       "הסקת שימוש מדויקת יותר בזיכרון",
       "זיכרון שעוקב אחרי מה שהמשימה עשתה",
@@ -122,6 +123,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "Безопасная при сбоях замена правил и гонкобезопасная ротация лога",
       "Заметно более быстрый hunch why",
       "Более точный учёт применённой памяти",
       "Память, которая следит за тем, что сделала задача",
@@ -236,6 +238,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "استبدال قواعد آمن عند الانهيار وتدوير سجل آمن من التسابق",
       "hunch why أسرع بكثير",
       "استنتاج أدق للذاكرة المطبّقة",
       "ذاكرة تتبع ما فعلته المهمة",
@@ -350,6 +353,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "Reemplazo de reglas a prueba de fallos y rotación de log sin carreras",
       "hunch why mucho más rápido",
       "Inferencia más precisa de la memoria aplicada",
       "Memoria que sigue lo que hizo la tarea",
