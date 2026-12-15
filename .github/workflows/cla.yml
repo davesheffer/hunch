@@ -55,7 +55,8 @@ jobs:
           # set. So it holds bots only (the maintainer signs like everyone
           # else), and an unlinked commit named after a bot needs a look.
           # github-actions[bot] is skipped by the action itself.
-          allowlist: dependabot[bot],hunch-agent[bot]
+          # claude: commits made by Claude for the maintainer (GitHub login `claude`).
+          allowlist: dependabot[bot],hunch-agent[bot],claude
           # Exact match, as CLA.md section 1 requires (the default is a loose regex).
           custom-pr-sign-comment: I have read the CLA Document and I hereby sign the CLA
           # Locking a merged PR keeps the signing comment, the evidence of
