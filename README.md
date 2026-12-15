@@ -168,7 +168,7 @@ The vision is continuity across people, tools, and agents: an operations agent r
 
 The underlying memory and state tools ship today. The broader claim—that different agents reliably use that shared state and avoid contradictory work—is still being measured.
 
-**Hunch remains the product name.** The `nuryel.state/1` protocol and `nuryel_*` tool names are existing technical identifiers; a possible future rename is undecided.
+The shared-state protocol is `nuryel.state/1`, and its MCP tools are named `nuryel_*`.
 
 ## Project DNA: help the agent understand how the project works
 
