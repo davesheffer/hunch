@@ -94,7 +94,7 @@ import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } 
 import { mergeGroundingFile } from "../core/groundingMerge.js";
 import { writeMcpJson, writeSlashCommands, installClaudeHooks } from "../integrations/scaffold.js";
 import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
-import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
+import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, GROUNDING_DOC_PATHS, groundingDocAheadOfLocalStore } from "../integrations/providers.js";
 import { healClaudeConfigCaseSplit } from "../integrations/claudeConfig.js";
 import { formatContext, formatSearchHit, formatStructure } from "../core/format.js";
 import { isStateKind, renderStateLine, stateSupplements, type StateRecord } from "../core/stateDelivery.js";
@@ -901,7 +901,7 @@ program
       } else skipped++;
     });
     store.reindex();
-    if (written && home === "public" && !store.autoCommit) updateClaudeMd(root, store);
+    if (written && home === "public" && !store.autoCommit && !groundingDocAheadOfLocalStore(root, "CLAUDE.md", store)) updateClaudeMd(root, store);
     if (written) pumpMemoryHome(store, root, home, `hunch: backfill ${written} decision(s)`);
     // Honest tally of where the tokens went: trivial commits are seeded by the
     // free deterministic heuristic, only substantive ones spend the LLM.
@@ -7379,7 +7379,11 @@ program
         const generated = groundingBlockContent(rendered) ?? rendered.trim();
         return { doc: rel, verdict: classifyGroundingBlock(committed, generated) };
       });
-      const refreshed = opts.refresh ? refreshExistingGrounding(root, store, { force: opts.force }) : [];
+      const skippedAhead: string[] = [];
+      const refreshed = opts.refresh ? refreshExistingGrounding(root, store, { force: opts.force, skipped: skippedAhead }) : [];
+      if (skippedAhead.length) {
+        console.error(`hunch grounding: skipped ${skippedAhead.join(", ")} — its committed counts are ahead of this checkout's local store (.hunch/ is untracked, #674); refreshing would lower them. Pass --force to write anyway.`);
+      }
       if (opts.refresh && groundingRefreshSuppressed(root)) {
         console.error("hunch grounding: skipped --refresh — this is a linked git worktree with an untracked .hunch/ (its local graph is a partial slice, #727); refresh from the main checkout.");
       }
@@ -7389,7 +7393,7 @@ program
       if (opts.json) {
         console.log(JSON.stringify({ docs: verdicts, refreshed, ok: opts.refresh ? true : failing.length === 0 }, null, 2));
       } else if (opts.refresh) {
-        if (!opts.quiet) console.log(refreshed.length ? `grounding refreshed: ${refreshed.join(", ")}` : "grounding already fresh — nothing to regenerate");
+        if (!opts.quiet) console.log(refreshed.length ? `grounding refreshed: ${refreshed.join(", ")}` : skippedAhead.length ? `grounding NOT refreshed: ${skippedAhead.length} doc(s) skipped (counts ahead of the local store; --force overrides)` : "grounding already fresh — nothing to regenerate");
       } else {
         for (const v of verdicts) {
           if (v.verdict.kind === "absent") continue;
