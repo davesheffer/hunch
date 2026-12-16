@@ -80,6 +80,13 @@ export function stripManagedSection(text: string): string {
   return text.slice(0, iStart) + text.slice(iEnd + END.length);
 }
 
+/** The managed HUNCH section alone (the whole text when its markers are missing or malformed). */
+export function managedSection(text: string): string {
+  const iStart = text.indexOf(START);
+  const iEnd = text.indexOf(END);
+  return iStart < 0 || iEnd <= iStart ? text : text.slice(iStart, iEnd + END.length);
+}
+
 export function renderHunchSection(store: HunchStore, root?: string, existing?: string): string {
   return renderHunchSectionAs(store, root, resolveGroundingVariant(existing, root));
 }

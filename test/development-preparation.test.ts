@@ -50,12 +50,16 @@ test('one-task launcher refuses primary/dirty worktrees, retains proposal identi
     rmSync(join(plan.gitDir, 'hunch-development-run.lock'));
     const overflow = await runDevelopmentProcess({ ...plan, argv: [process.execPath, '-e', "setInterval(()=>process.stdout.write('x'.repeat(1024)),1)"], timeoutMs: 5000 }, { maxOutputBytes: 8192 });
     assert.equal(overflow.outcome, 'output-limit');
-    const marker = join(dir, 'escaped.txt');
-    const descendant = `setTimeout(()=>require('node:fs').writeFileSync(${JSON.stringify(marker)},'late'),800)`;
-    const timeout = await runDevelopmentProcess({ ...plan, argv: [process.execPath, '-e', `require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'inherit'});setInterval(()=>{},1000)`], timeoutMs: 200 });
+    // The descendant beats until it is killed. Once the run has returned, the beat must have stopped;
+    // how long the kill itself takes is the OS's business (taskkill /T needs over a second on Windows).
+    const beat = join(dir, 'beat.txt');
+    const descendant = `setInterval(()=>require('node:fs').appendFileSync(${JSON.stringify(beat)},'.'),50)`;
+    const timeout = await runDevelopmentProcess({ ...plan, argv: [process.execPath, '-e', `require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'inherit'});setInterval(()=>{},1000)`], timeoutMs: 2000 });
     assert.equal(timeout.outcome, 'timeout');
+    const beats = existsSync(beat) ? readFileSync(beat, 'utf8').length : 0;
+    assert.ok(beats > 0, 'the descendant ran before the timeout');
     await new Promise(r => setTimeout(r, 900));
-    assert.equal(existsSync(marker), false, 'descendant must not survive the timeout');
+    assert.equal(readFileSync(beat, 'utf8').length, beats, 'descendant must not survive the timeout');
     assert.equal(existsSync(join(plan.gitDir, 'hunch-development-run.lock')), false);
   } finally { cleanupDir(dir); }
 });

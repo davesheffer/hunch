@@ -94,7 +94,7 @@ import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } 
 import { mergeGroundingFile } from "../core/groundingMerge.js";
 import { writeMcpJson, writeSlashCommands, installClaudeHooks } from "../integrations/scaffold.js";
 import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
-import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, GROUNDING_DOC_PATHS, groundingDocAheadOfLocalStore } from "../integrations/providers.js";
+import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, refreshGroundingAfterMove, writeUnlessAhead, takeGroundingSkipNotice, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
 import { healClaudeConfigCaseSplit } from "../integrations/claudeConfig.js";
 import { formatContext, formatSearchHit, formatStructure } from "../core/format.js";
 import { isStateKind, renderStateLine, stateSupplements, type StateRecord } from "../core/stateDelivery.js";
@@ -417,6 +417,13 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
   }
 });
 
+// Docs a capture or refresh left alone (#674) are reported once per command, on stderr:
+// stdout may be a --json payload. The agent hook and quiet runs stay silent.
+program.hook("postAction", (_thisCommand, actionCommand) => {
+  const notice = takeGroundingSkipNotice();
+  const { quiet, fromHook } = actionCommand.opts() as { quiet?: boolean; fromHook?: boolean };
+  if (notice && actionCommand.name() !== "hook" && !quiet && !fromHook) console.error(`  ⚠ ${notice}`);
+});
 
 async function staleBatched(store: HunchStore, root: string) {
   const b = parallelLastChange(root);
@@ -672,8 +679,8 @@ program
     for (const s of cmds.skipped) {
       say(`  ⚠ kept your existing ${rel(root, s)} (no hunch:generated marker — delete the file and re-run init to adopt Hunch's version)`);
     }
-    const cmd = updateClaudeMd(root, store);
-    say(`  ✓ updated ${rel(root, cmd)} with ambient Hunch context`);
+    const [cmd] = writeUnlessAhead(root, "CLAUDE.md", store, () => updateClaudeMd(root, store));
+    say(cmd ? `  ✓ updated ${rel(root, cmd)} with ambient Hunch context` : "  ✓ kept CLAUDE.md as committed");
 
     // Firmness: stamp .hunch/config.json (default advisory) so `hunch hook` reads a
     // level even before the user runs `hunch firmness` (--firmness validated above).
@@ -810,8 +817,7 @@ program
     // while the docs are still Git-clean so it can stage them atomically with
     // the graph. Pre-refreshing would make the safety filter treat generated
     // docs as user-dirty and leave them stranded outside the memory commit.
-    const groundingSkipped: string[] = [];
-    const healed = shouldAutoCommit && publicFlushCommitsGrounding(store, root) ? [] : refreshExistingGrounding(root, store, { skipped: groundingSkipped });
+    const healed = shouldAutoCommit && publicFlushCommitsGrounding(store, root) ? [] : refreshExistingGrounding(root, store);
     console.log(`Indexed ${res.files} files:`);
     console.log(`  ${counts.symbols} symbols, ${counts.edges} edges, ${counts.components} components`);
     for (const item of res.coverage) {
@@ -822,7 +828,6 @@ program
       console.log(`  correction reviews: ${correctionSweep.proved} proved · ${correctionSweep.already_proved} current · ${correctionSweep.pending} pending · ${correctionSweep.legacy_only} legacy-only · ${correctionSweep.conflicted} conflicted · ${correctionSweep.failed.length} failed; authority none`);
     }
     if (healed.length) console.log(`  grounding refreshed: ${healed.join(", ")}`);
-    if (groundingSkipped.length) console.error(groundingSkippedLine(groundingSkipped));
     if (res.skipped) console.log(`  ⚠ ${res.skipped} file(s) could not be parsed (skipped)`);
     if (shouldAutoCommit) {
       pumpMemoryHomes(store, root, store.privateDir ? ["public", "private"] : ["public"],
@@ -903,7 +908,7 @@ program
       } else skipped++;
     });
     store.reindex();
-    if (written && home === "public" && !store.autoCommit && !groundingDocAheadOfLocalStore(root, "CLAUDE.md", store)) updateClaudeMd(root, store);
+    if (written && home === "public" && !store.autoCommit) writeUnlessAhead(root, "CLAUDE.md", store, () => updateClaudeMd(root, store));
     if (written) pumpMemoryHome(store, root, home, `hunch: backfill ${written} decision(s)`);
     // Honest tally of where the tokens went: trivial commits are seeded by the
     // free deterministic heuristic, only substantive ones spend the LLM.
@@ -1125,11 +1130,9 @@ program
     const hookInNextCommit = !!opts.fromHook && inNextCommitMode(hunchPaths(root).hunch);
     const groundingToStage = publicNeedsFlush && !publicHeld && !hookInNextCommit ? refreshCommittableGrounding(root, store) : [];
     if (!opts.fromHook && (written.length > 0 || graphRefreshed || publicRepairTouched)) {
-      const skippedDocs: string[] = [];
-      const healed = refreshExistingGrounding(root, store, { skipped: skippedDocs });
+      const healed = refreshExistingGrounding(root, store);
       const refreshed = [...new Set([...groundingToStage.map((file) => relative(root, file)), ...healed])];
       if (refreshed.length && !opts.quiet) console.log(`  ↳ grounding refreshed: ${refreshed.join(", ")}`);
-      if (skippedDocs.length && !opts.quiet) console.error(groundingSkippedLine(skippedDocs));
     }
     if (doCommit) {
       const privateNeedsFlush = privateCapture || (privateCorrectionQueued && graphRefreshed) || g2Recorded > 0 || privateRepairTouched;
@@ -1960,6 +1963,24 @@ memoryPolicyCmd
     process.exitCode = 1;
   });
 
+/** Print what `migrate` did to the committed grounding docs; true when some still need work. */
+function reportMigratedGrounding(root: string, docs: ReturnType<typeof refreshGroundingAfterMove>): boolean {
+  const finish = "hunch grounding --refresh --force";
+  console.log(docs.changed.length
+    ? `grounding docs updated (commit them with the deletions): ${docs.changed.join(", ")}`
+    : "grounding docs: none changed");
+  for (const doc of docs.newer) console.log(`  ${doc} was written by a newer Hunch: its text was kept, only moved rules and counts were updated`);
+  for (const { doc, error } of docs.failed) console.log(`⛔ ${doc} could not be updated and may still show moved records: ${error}`);
+  for (const { doc, ids } of docs.published) console.log(`⛔ ${doc} STILL PUBLISHES moved private record(s): ${ids.join(", ")} — do not commit or push it as it is`);
+  if (!docs.failed.length && !docs.published.length) return false;
+  console.log(docs.published.some(({ doc }) => docs.newer.includes(doc))
+    ? `Finish: upgrade Hunch, then run \`${finish}\` (with this older version it would replace the newer block)`
+    : groundingRefreshSuppressed(root)
+      ? `Finish: this is a linked worktree whose .hunch/ is not tracked, so its docs were not touched; run \`${finish}\` in the main checkout, or remove the rule from the doc by hand`
+      : `Finish: fix the cause above, then run \`${finish}\`${docs.newer.length ? " after upgrading Hunch (with this older version it would replace the newer block)" : ""}`);
+  return true;
+}
+
 memoryPolicyCmd
   .command("migrate")
   .description("Move public records of overlay-homed kinds into the overlay and delete the public files. Commits nothing; review and commit yourself.")
@@ -1976,9 +1997,11 @@ memoryPolicyCmd
         return fail("Refused: memory-policy migrate needs an overlay to move records into, and none is configured. Configure one with `hunch private <dir>`, `hunch shared --repo <url>`, or HUNCH_PRIVATE_DIR; nothing was moved.");
       }
       let moved = 0, conflicts = 0, leftovers = 0, skipped = 0;
+      const movedRecords: Array<{ id: string; statement?: string }> = [];
       for (const kind of ENTITY_KINDS) {
         if (store.memoryPolicy.publicKinds.has(kind)) continue;
         const deleted: string[] = [];
+        const statements = new Map<string, string>();
         const seen = new Set<string>();
         // Only records the validating loader returned are moved; anything it skipped
         // stays in place (never silently dropped, con_947c578b2c).
@@ -2046,6 +2069,7 @@ memoryPolicyCmd
             continue;
           }
           deleted.push(id);
+          if (kind === "constraints") statements.set(id, (record as Constraint).statement);
         }
         // delete() removes only the canonical `<id>.json`; a misnamed copy the loader
         // still reads (`<id>.orig.json`, a mergetool `<id>_BASE_1.json`) keeps the record
@@ -2062,6 +2086,7 @@ memoryPolicyCmd
             continue;
           }
           console.log(`moved ${kind} ${id} → overlay`);
+          movedRecords.push({ id, statement: statements.get(id) });
           moved++;
         }
         // A public file the loader skipped (a stray copy beside its canonical file, an
@@ -2084,9 +2109,9 @@ memoryPolicyCmd
       if (conflicts) console.log(`⛔ ${conflicts} conflicting record(s) were not moved`);
       if (leftovers) console.log(`⛔ ${leftovers} record(s) still have a public copy in a misnamed file`);
       if (skipped) console.log(`⛔ ${skipped} public file(s) the loader skipped stay public`);
-      // A moved record's text must not stay published in the committed docs, so this refresh is forced past the #674 guard.
-      if (moved > 0 && !opts.dryRun) refreshExistingGrounding(root, store, { force: true });
-      if (conflicts || leftovers || skipped) process.exitCode = 1;
+      // A moved record's text must not stay published in the committed docs, so this refresh goes past the #674 guard.
+      const docsUnfinished = movedRecords.length > 0 && !opts.dryRun && reportMigratedGrounding(root, refreshGroundingAfterMove(root, store, movedRecords));
+      if (conflicts || leftovers || skipped || docsUnfinished) process.exitCode = 1;
     } finally {
       store.close();
     }
@@ -7343,11 +7368,6 @@ program
     }
   });
 
-/** One short stderr line for docs a refresh left alone because the local store is smaller (#674). */
-function groundingSkippedLine(docs: string[]): string {
-  return `  ⚠ grounding not refreshed (${docs.join(", ")}): this checkout's untracked .hunch/ holds fewer records than the committed counts; \`hunch grounding --refresh --force\` overrides`;
-}
-
 // ---- grounding (the committed grounding docs vs the PUBLIC graph) -------------
 const GROUNDING_START = "<!-- HUNCH:START — auto-generated, do not edit by hand -->";
 const GROUNDING_END = "<!-- HUNCH:END -->";
@@ -7362,7 +7382,7 @@ program
   .command("grounding")
   .description("Check the committed grounding docs (CLAUDE.md, AGENTS.md, copilot-instructions, hunch.mdc, hunch.md) against what the PUBLIC graph generates — direction-aware: counts that merely LAG a merge are reported, counts AHEAD of the store (a record never committed) or divergent prose fail. --refresh regenerates every existing doc from the public store (never the overlay union, never a doc the project lacks). Exits 1 on ahead/diverged unless refreshed.")
   .option("--refresh", "regenerate the existing grounding docs from the public store (what the post-merge hook and the release remedy run)")
-  .option("--force", "with --refresh: re-render even a block written by a newer Hunch template")
+  .option("--force", "with --refresh: write even when that lowers the committed counts or replaces a block written by a newer Hunch template")
   .option("--json", "machine-readable verdicts")
   .option("--quiet", "print nothing on success")
   .action((opts: { refresh?: boolean; force?: boolean; json?: boolean; quiet?: boolean }) => {
@@ -7392,9 +7412,8 @@ program
       });
       const skippedAhead: string[] = [];
       const refreshed = opts.refresh ? refreshExistingGrounding(root, store, { force: opts.force, skipped: skippedAhead }) : [];
-      if (skippedAhead.length) {
-        console.error(`hunch grounding: skipped ${skippedAhead.join(", ")} — its committed counts are ahead of, or this checkout's local store is emptier than, what is committed (.hunch/ is untracked, #674); refreshing would lower them. Pass --force to write anyway.`);
-      }
+      const skipNotice = takeGroundingSkipNotice();
+      if (skipNotice) console.error(`hunch ${skipNotice}`);
       if (opts.refresh && groundingRefreshSuppressed(root)) {
         console.error("hunch grounding: skipped --refresh — this is a linked git worktree with an untracked .hunch/ (its local graph is a partial slice, #727); refresh from the main checkout.");
       }
@@ -7402,9 +7421,9 @@ program
       const failing = verdicts.filter((v) => v.verdict.kind === "ahead" || v.verdict.kind === "diverged");
       const lagging = verdicts.filter((v) => v.verdict.kind === "lagging");
       if (opts.json) {
-        console.log(JSON.stringify({ docs: verdicts, refreshed, ok: opts.refresh ? true : failing.length === 0 }, null, 2));
+        console.log(JSON.stringify({ docs: verdicts, refreshed, ...(opts.refresh ? { kept: skippedAhead } : {}), ok: opts.refresh ? true : failing.length === 0 }, null, 2));
       } else if (opts.refresh) {
-        if (!opts.quiet) console.log(refreshed.length ? `grounding refreshed: ${refreshed.join(", ")}` : skippedAhead.length ? `grounding NOT refreshed: ${skippedAhead.length} doc(s) skipped (counts ahead of the local store; --force overrides)` : "grounding already fresh — nothing to regenerate");
+        if (!opts.quiet) console.log(refreshed.length ? `grounding refreshed: ${refreshed.join(", ")}` : skippedAhead.length ? `grounding not refreshed: kept ${skippedAhead.join(", ")} (the committed counts are higher than this checkout's)` : "grounding already fresh — nothing to regenerate");
       } else {
         for (const v of verdicts) {
           if (v.verdict.kind === "absent") continue;

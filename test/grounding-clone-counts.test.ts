@@ -1,22 +1,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { buildServer } from "../src/mcp/server.js";
 import { tempStore, mkConstraint } from "./helpers.js";
 import { cleanupDir, isolatedCliEnv } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import type { HunchStore } from "../src/store/hunchStore.js";
 import { renderHunchSection } from "../src/integrations/claudemd.js";
-import { refreshExistingGrounding, refreshCommittableGrounding, groundingDocAheadOfLocalStore } from "../src/integrations/providers.js";
+import { refreshExistingGrounding, refreshCommittableGrounding, groundingDocAheadOfLocalStore, takeGroundingSkipNotice } from "../src/integrations/providers.js";
 
 const git = (cwd: string | null, ...args: string[]): void => {
   execFileSync("git", [...(cwd ? ["-C", cwd] : []), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { stdio: "ignore" });
 };
 
 /** A repo whose committed docs hold a block rendered from `docStore`, cloned to a separate checkout. */
-function fixture(t: { after: (fn: () => void) => void }, trackHunch: boolean, docConstraints: number, extra?: (s: HunchStore) => void) {
+function fixture(t: { after: (fn: () => void) => void }, trackHunch: boolean | "constraints-only", docConstraints: number, extra?: (s: HunchStore) => void) {
   const docStore = tempStore();
   t.after(docStore.cleanup);
   for (let i = 0; i < docConstraints; i++) docStore.store.json.put("constraints", mkConstraint({ id: `con_clone674_${i}`, statement: `C674_${i}`, severity: "blocking" }));
@@ -33,6 +36,7 @@ function fixture(t: { after: (fn: () => void) => void }, trackHunch: boolean, do
   if (trackHunch) {
     mkdirSync(join(origin, ".hunch"));
     writeFileSync(join(origin, ".hunch", "keep.json"), "{}\n");
+    if (trackHunch === "constraints-only") writeFileSync(join(origin, ".gitignore"), ".hunch/decisions/\n");
   } else {
     writeFileSync(join(origin, ".gitignore"), ".hunch/\n");
   }
@@ -55,7 +59,9 @@ test("clone with an ignored store does not lower committed counts (#674)", (t) =
   const skipped: string[] = [];
   assert.deepEqual(refreshExistingGrounding(clone, small.store, { skipped }), []);
   assert.deepEqual(skipped.sort(), ["AGENTS.md", "CLAUDE.md"]);
+  takeGroundingSkipNotice();
   assert.deepEqual(refreshCommittableGrounding(clone, small.store), []);
+  assert.match(takeGroundingSkipNotice(clone) ?? "", /kept CLAUDE\.md, AGENTS\.md/, "the auto-commit path reports its skip too");
   assert.equal(claude(clone), before);
 });
 
@@ -123,6 +129,107 @@ test("an empty store under a doc that only counts components is skipped", (t) =>
   assert.match(countsOf(claude(clone)), /2 components/);
 });
 
+const decision = (id: string) => ({
+  id, title: id, topic: null, status: "accepted", context: "", decision: id, consequences: [], alternatives_rejected: [],
+  related_components: [], related_files: [], supersedes: null, superseded_by: null, caused_by_bug: null, commit: null,
+  provenance: { source: "human", confidence: 1, evidence: [] }, date: "2026-01-01T00:00:00Z",
+}) as never;
+const withDecisions = (s: HunchStore): void => { for (const n of [1, 2]) s.json.put("decisions", decision(`dec_clone674_${n}`)); };
+
+test("ignored decisions under a partly tracked .hunch/ keep their committed count", (t) => {
+  const clone = fixture(t, "constraints-only", 1, withDecisions);
+  const local = tempStore();
+  t.after(local.cleanup);
+  local.store.json.put("constraints", mkConstraint({ id: "con_clone674_0", statement: "C674_0", severity: "blocking" }));
+  const before = claude(clone);
+  assert.match(countsOf(before), /2 decisions/);
+  const skipped: string[] = [];
+  assert.deepEqual(refreshExistingGrounding(clone, local.store, { skipped }), []);
+  assert.deepEqual(skipped.sort(), ["AGENTS.md", "CLAUDE.md"]);
+  assert.deepEqual(refreshCommittableGrounding(clone, local.store), []);
+  assert.equal(claude(clone), before);
+});
+
+test("a tracked kind still lowers its count when only another kind is ignored", (t) => {
+  const clone = fixture(t, "constraints-only", 2, withDecisions);
+  const local = tempStore();
+  t.after(local.cleanup);
+  withDecisions(local.store);
+  assert.ok(refreshExistingGrounding(clone, local.store).includes("CLAUDE.md"));
+  assert.match(countsOf(claude(clone)), /2 decisions.* 0 constraints/);
+});
+
+test("the skip notice names an unreadable record file, and is given once", (t) => {
+  const clone = fixture(t, false, 1);
+  const local = tempStore();
+  t.after(local.cleanup);
+  local.store.json.ensureDirs();
+  const dir = join(local.store.publicRoot, ".hunch", "constraints");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "con_broken674.json"), "{ not json");
+  takeGroundingSkipNotice();
+  refreshExistingGrounding(clone, local.store);
+  const notice = takeGroundingSkipNotice(clone) ?? "";
+  assert.match(notice, /kept CLAUDE\.md, AGENTS\.md unchanged/);
+  assert.match(notice, /could not be read: \.hunch\/constraints\/con_broken674\.json/);
+  assert.equal(takeGroundingSkipNotice(clone), null);
+});
+
+function cliIn(t: { after: (fn: () => void) => void }, clone: string) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "hunch-clone674-home-")));
+  t.after(() => cleanupDir(home));
+  const env = isolatedCliEnv({ HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, "cfg"), HUNCH_NO_UPDATE_CHECK: "1", HUNCH_PRIVATE_DIR: "", NO_COLOR: "1", CI: "1" });
+  return (args: string[], input = "") => spawnSync(process.execPath, hunchCliArgs(...args), { cwd: clone, encoding: "utf8", env, input, timeout: 120_000 });
+}
+
+test("CLI: hunch init in a fresh clone keeps the committed counts and says so", (t) => {
+  const clone = fixture(t, false, 2);
+  const before = claude(clone);
+  const agents = readFileSync(join(clone, "AGENTS.md"), "utf8");
+  const r = cliIn(t, clone)(["init", "--all-assistants"]);
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.equal(claude(clone), before);
+  assert.equal(readFileSync(join(clone, "AGENTS.md"), "utf8"), agents);
+  assert.ok(existsSync(join(clone, ".cursor", "rules", "hunch.mdc")), "an absent doc is still created");
+  assert.match(r.stderr, /kept CLAUDE\.md, AGENTS\.md unchanged.*--force/);
+});
+
+test("CLI: a capture command reports a kept doc once on stderr; the agent hook stays silent", (t) => {
+  const clone = fixture(t, false, 3);
+  const run = cliIn(t, clone);
+  const r = run(["record-constraint", "Keep the parser pure", "--scope", "src/**"]);
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.equal(r.stderr.split("grounding: kept ").length - 1, 1, r.stderr);
+  assert.doesNotMatch(r.stdout, /grounding: kept/);
+  assert.match(countsOf(claude(clone)), /3 constraints/);
+  const hook = run(["hook"], JSON.stringify({ hook_event_name: "UserPromptSubmit", session_id: "s674", cwd: clone, prompt: "add a parser" }));
+  assert.equal(hook.status, 0, `${hook.stdout}${hook.stderr}`);
+  assert.doesNotMatch(`${hook.stdout}${hook.stderr}`, /grounding: kept/);
+});
+
+test("MCP: a capture result reports a kept doc once per server", async (t) => {
+  const clone = fixture(t, false, 5);
+  mkdirSync(join(clone, ".hunch"), { recursive: true });
+  writeFileSync(join(clone, ".hunch", "local.json"), JSON.stringify({ autoCommit: false }));
+  const server = buildServer(clone);
+  const [clientT, serverT] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(serverT), client.connect(clientT)]);
+  const capture = async (rule: string): Promise<string> => {
+    const res = await client.callTool({ name: "hunch_record_correction", arguments: { rule, scope: ["src/**"], severity: "warning" } });
+    return (res.content as Array<{ text?: string }>).map((c) => c.text ?? "").join("\n");
+  };
+  let first: string, second: string;
+  try {
+    first = await capture("never parse twice");
+    second = await capture("never print from the parser");
+  } finally { await client.close(); } // releases the server's store before the clone is removed
+  assert.match(first, /grounding: kept CLAUDE\.md, AGENTS\.md unchanged/, first);
+  assert.match(second, /constraint con_/, second);
+  assert.doesNotMatch(second, /grounding: kept/);
+  assert.match(countsOf(claude(clone)), /5 constraints/);
+});
+
 test("CLI: hunch grounding --refresh in an unindexed clone skips and says why; --force writes", (t) => {
   const clone = fixture(t, false, 2);
   const home = realpathSync(mkdtempSync(join(tmpdir(), "hunch-clone674-home-")));
@@ -132,9 +239,11 @@ test("CLI: hunch grounding --refresh in an unindexed clone skips and says why; -
   const before = claude(clone);
   const skip = run("--refresh");
   assert.equal(skip.status, 0, `${skip.stdout}${skip.stderr}`);
-  assert.match(skip.stderr, /skipped CLAUDE\.md.*--force/);
+  assert.match(skip.stderr, /kept CLAUDE\.md, AGENTS\.md unchanged, because.*--force/);
   assert.doesNotMatch(skip.stdout, /already fresh/);
-  assert.match(skip.stdout, /NOT refreshed/);
+  assert.match(skip.stdout, /not refreshed: kept CLAUDE\.md, AGENTS\.md/);
+  const json = run("--refresh", "--json");
+  assert.deepEqual(JSON.parse(json.stdout).kept, ["CLAUDE.md", "AGENTS.md"]);
   assert.equal(claude(clone), before);
   const forced = run("--refresh", "--force");
   assert.equal(forced.status, 0, `${forced.stdout}${forced.stderr}`);

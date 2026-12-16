@@ -15,7 +15,9 @@ import { classifyGroundingBlock } from "../src/core/groundingLag.js";
 import { OVERLAY_ATTRIBUTES } from "../tooling/matrix-release-verification.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
-const CLI = [JSON.stringify(process.execPath), resolvePath(REPO_ROOT, "node_modules", "tsx", "dist", "cli.mjs"), resolvePath(REPO_ROOT, "src", "cli", "index.ts")].join(" ");
+// Every token quoted, as resolveInvocation does: git runs the driver through sh, which eats the
+// backslashes of an unquoted Windows path.
+const CLI = [process.execPath, resolvePath(REPO_ROOT, "node_modules", "tsx", "dist", "cli.mjs"), resolvePath(REPO_ROOT, "src", "cli", "index.ts")].map((s) => JSON.stringify(s)).join(" ");
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();

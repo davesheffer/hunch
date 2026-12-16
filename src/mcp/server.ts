@@ -33,7 +33,7 @@ import { decisionId, findingId } from "../core/ids.js";
 import { buildCorrectionConstraint } from "../core/correction.js";
 import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
-import { refreshExistingGrounding } from "../integrations/providers.js";
+import { refreshExistingGrounding, takeGroundingSkipNotice } from "../integrations/providers.js";
 import { leanGroundingEnabled } from "../integrations/claudemd.js";
 import { workspaceLedgerView, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
 import { workspacesConfig } from "../core/config.js";
@@ -153,17 +153,27 @@ function cwdHintOf(input: unknown): string | undefined {
   return typeof cwd === "string" && cwd.trim() !== "" ? cwd : undefined;
 }
 
+/** Once per server process for the same notice: the grounding docs a capture left unchanged
+ *  (#674). Only plain-text results carry it; a JSON result leaves it for the next capture. */
+const groundingSkipsShown = new Set<string>();
+const groundingSkipNote = (root: string): string => {
+  const notice = takeGroundingSkipNotice(root);
+  if (!notice || groundingSkipsShown.has(`${root}\0${notice}`)) return "";
+  groundingSkipsShown.add(`${root}\0${notice}`);
+  return `\n\n⚠ ${notice}\n`;
+};
+
 /** Honest auto-commit suffix: reports only what flushCapture ACTUALLY did. A skipped
  *  commit (backstop/lock/nothing staged) says nothing — the record is on disk and the
  *  next flush sweeps it up; claiming "auto-committed" there would be a lie. */
 const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public" | "private", mode: string, publicHunchDir: string): string =>
-  flush === "held" ? ` (${heldNotice(publicHunchDir)})`
+  (flush === "held" ? ` (${heldNotice(publicHunchDir)})`
   : flush === "pushed" ? ` (committed + pushed to the ${mode === "shared" ? "shared team store" : "private repo"})`
     : flush === "committed"
       ? home === "private"
         ? " (committed to the overlay repo — push deferred: offline, no upstream, or merge conflict; the next capture or `hunch private --sync` retries)"
         : " (auto-committed to .hunch/ — rides your next push)"
-      : "";
+      : "") + groundingSkipNote(dirname(publicHunchDir));
 
 /** When an overlay exists, a PUBLIC write deserves one visible line: a record that
  *  lands in the committed store publishes on the next push, and an agent writing
@@ -3035,7 +3045,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         appendRuleLog(root, { kind: "challenge", at: new Date().toISOString(), rule_id, reason, session_id: ctx.session_id, run_id: ctx.run_id });
         store.reindex();
         flushCapture(store, hunchPaths(root).hunch, !!store.getPrivateRec("constraints", c.id), `hunch: challenge ${c.id}`, startupTeamRoute ?? undefined, undefined, "constraints");
-        return ok(`Challenge recorded on ${c.id}. The rule stays enforced until a person clears it (a person runs: hunch challenge clear ${c.id} --reason "<why>").`);
+        return ok(`Challenge recorded on ${c.id}. The rule stays enforced until a person clears it (a person runs: hunch challenge clear ${c.id} --reason "<why>").${groundingSkipNote(root)}`);
       } catch (e) {
         const m = (e as Error).message;
         return /reason/.test(m) ? err(`Invalid: ${m}`) : refused(m);
