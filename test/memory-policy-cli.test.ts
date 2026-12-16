@@ -974,7 +974,7 @@ test("§9 memory-policy migrate warns about generated wiki pages and exports tha
     assert.match(warning ?? r.out, /docs\/adr\/\S+\.md.*wiki\/now\.md.*`hunch wiki --heal`/);
     assert.doesNotMatch(warning!, /notes\.md|longer\.md/);
     assert.doesNotMatch(r.out, /SECRETPLAN/);
-    rmSync(join(f.root, ".git"), { recursive: true, force: true });
+    rmSync(join(f.root, ".git"), { recursive: true, force: true }); // rmSync-ok: the test needs a folder that is no longer a git repository
     const unchecked = cli(f, ["memory-policy", "migrate"], env);
     assert.equal(unchecked.status, 0, unchecked.out);
     assert.match(unchecked.stdout, /generated wiki pages and exports were not checked/);
