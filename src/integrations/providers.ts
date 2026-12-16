@@ -27,6 +27,7 @@ import type { HookProvider } from "../core/agenthook.js";
 import { isHunchHookCommand } from "./hookmatch.js";
 import { renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile } from "./claudemd.js";
 import { execFileSync } from "node:child_process";
+import { parseGroundingCounts, ACCRUING_COUNT_KINDS } from "../core/groundingLag.js";
 import { lineEolAt, withEol } from "../core/eol.js";
 import { gitCleanPaths, headFileContent, foreignRepoEnv } from "../extractors/git.js";
 import { parseJsonc } from "../core/jsonc.js";
@@ -295,6 +296,9 @@ function planCopilotInstructions(root: string, store: HunchStore, opts?: Groundi
 /** `force` re-renders even a block written by a newer Hunch template. */
 export interface GroundingWriteOptions {
   force?: boolean;
+  /** refreshExistingGrounding only: filled with the docs it left alone because their counts
+   *  are ahead of an untracked local store (#674). `force` bypasses that guard. */
+  skipped?: string[];
 }
 
 /** The block for a wholly-owned rule file, never downgrading newer prose (unless forced). */
@@ -610,6 +614,49 @@ export function groundingRefreshSuppressed(root: string): boolean {
   return suppressed;
 }
 
+/** True when `root` is a git repo whose `.hunch/` has no tracked files: every checkout or
+ *  clone then keeps its OWN local store while the grounding docs are committed. */
+function hunchStoreUntracked(root: string): boolean {
+  try {
+    const run = (args: string[]): string => execFileSync("git", ["-C", root, ...args], {
+      encoding: "utf8",
+      env: foreignRepoEnv(process.env),
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    run(["rev-parse", "--git-dir"]);
+    return run(["ls-files", "--", ".hunch"]).trim() === "";
+  } catch {
+    return false;
+  }
+}
+
+/** Is the doc's committed block bigger than what `next` (the doc as the local store would render it)
+ *  says: an accruing count ahead, or a store with no records at all (a clone never indexed) under a
+ *  non-empty doc? A lower components count alone is not (index re-derives it). Unreadable counts: no. */
+function shrinksCommittedCounts(current: string, next: string): boolean {
+  const c = parseGroundingCounts(current);
+  const g = parseGroundingCounts(next);
+  if (!c || !g) return false;
+  if (ACCRUING_COUNT_KINDS.some((k) => c.counts[k] > g.counts[k])) return true;
+  const kinds = [...ACCRUING_COUNT_KINDS, "components"] as const;
+  return kinds.every((k) => g.counts[k] === 0) && kinds.some((k) => c.counts[k] > 0);
+}
+
+/** #674: with an untracked `.hunch/`, a checkout (main or a separate clone) whose store is
+ *  smaller than the committed doc's counts must not rewrite them DOWN. True = leave the doc. */
+function lowersCountsOfUntrackedStore(root: string, current: string, next: string): boolean {
+  return shrinksCommittedCounts(current, next) && hunchStoreUntracked(root);
+}
+
+/** Would regenerating grounding doc `rel` (repo-relative) from `store` lower its committed
+ *  counts while `.hunch/` is untracked (#674)? Absent docs are never ahead. */
+export function groundingDocAheadOfLocalStore(root: string, rel: string, store: HunchStore): boolean {
+  const file = join(root, rel);
+  if (!existsSync(file)) return false;
+  const plan = groundingPlans(root, store).find(([r]) => r === rel);
+  return !!plan && lowersCountsOfUntrackedStore(root, readFileSync(file, "utf8"), plan[1]());
+}
+
 /** Self-heal: refresh the Hunch section in each grounding doc that ALREADY exists,
  *  and report which ones actually changed. Unlike regenerateGrounding it NEVER creates
  *  a file (so it can't scaffold grounding into a project that opted out of an
@@ -618,15 +665,19 @@ export function groundingRefreshSuppressed(root: string): boolean {
  *  counts on the next refresh — no manual `hunch init`. */
 export function refreshExistingGrounding(root: string, store: HunchStore, opts?: GroundingWriteOptions): string[] {
   if (groundingRefreshSuppressed(root)) return [];
+  return withGroundingRenderMemo(store, () => {
   const changed: string[] = [];
+  const plans = new Map(groundingPlans(root, store));
   for (const [rel, write] of groundingTargets(root, store, opts)) {
     const file = join(root, rel);
     if (!existsSync(file)) continue; // refresh-only: never scaffold a doc the project doesn't have
     const before = readFileSync(file, "utf8");
+    if (!opts?.force && lowersCountsOfUntrackedStore(root, before, plans.get(rel)!())) { opts?.skipped?.push(rel); continue; }
     write();
     if (readFileSync(file, "utf8") !== before) changed.push(rel);
   }
   return changed;
+  });
 }
 
 /** Wholly-Hunch-owned grounding docs (namespaced rule files the generators emit
@@ -675,6 +726,7 @@ export function refreshCommittableGrounding(root: string, store: HunchStore): st
       const clean = cleanRels.has(rel);
       if (!clean && !generatedDirtOnly(root, rel, before)) continue;
       const next = plan();
+      if (lowersCountsOfUntrackedStore(root, before, next)) continue;
       const bytes = Buffer.from(next, "utf8");
       // The writer's own write, skipped when it would put back the same bytes.
       if (!bytes.equals(raw) || !sameBytesRewriteIsNoop(file)) {

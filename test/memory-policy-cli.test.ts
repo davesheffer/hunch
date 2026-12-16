@@ -18,6 +18,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir, writeLocalPointer } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { HunchStore } from "../src/store/hunchStore.js";
+import { renderHunchSection } from "../src/integrations/claudemd.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { readRepoProfile, repoProfileFile, repoProfileKey, writeRepoProfile } from "../src/core/repoProfile.js";
 import { ensureTeamOverlay, readTeamConfig, trustTeamStore, writeTeamConfig } from "../src/integrations/team.js";
@@ -777,6 +778,26 @@ test("§9 memory-policy migrate moves a public finding into the overlay, deletes
       assert.equal(store.getPrivateRec("constraints", "con_mpckeep01"), undefined, "the constraint was not moved");
     } finally { store.close(); }
     assert.equal(git(f.root, f.env, "rev-parse", "HEAD"), head, "migrate never commits");
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 memory-policy migrate removes a moved rule from the committed grounding docs even with an untracked .hunch/ (#674)", () => {
+  const f = fixture("mp-migrate-docs", null);
+  try {
+    const overlay = join(f.base, "overlay", ".hunch");
+    mkdirSync(overlay, { recursive: true });
+    const rule = writeRecord(f.root, "constraints", CON("con_mpc674moved"));
+    setPolicy(f.root, { home: "overlay", public_kinds: [] });
+    const store = open(f.root);
+    try { writeFileSync(join(f.root, "CLAUDE.md"), `# Mine\n\n${renderHunchSection(store, f.root)}\n`); } finally { store.close(); }
+    assert.match(readFileSync(join(f.root, "CLAUDE.md"), "utf8"), /con_mpc674moved/, "the doc publishes the rule before the move");
+    writeFileSync(join(f.root, ".gitignore"), ".hunch/\n");
+    git(f.root, f.env, "add", "-A");
+    git(f.root, f.env, "commit", "-qm", "docs published, store ignored");
+    const r = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay });
+    assert.equal(r.status, 0, r.out);
+    assert.equal(existsSync(rule), false, "the public rule file moved");
+    assert.doesNotMatch(readFileSync(join(f.root, "CLAUDE.md"), "utf8"), /con_mpc674moved/, "the moved rule is no longer published in the doc");
   } finally { cleanupDir(f.base); }
 });
 
