@@ -154,26 +154,26 @@ function cwdHintOf(input: unknown): string | undefined {
 }
 
 /** Once per server process for the same notice: the grounding docs a capture left unchanged
- *  (#674). Only plain-text results carry it; a JSON result leaves it for the next capture. */
+ *  (#674). It goes last in a result. Only plain-text results carry it; a JSON result leaves it for the next capture. */
 const groundingSkipsShown = new Set<string>();
 const groundingSkipNote = (root: string): string => {
   const notice = takeGroundingSkipNotice(root);
   if (!notice || groundingSkipsShown.has(`${root}\0${notice}`)) return "";
   groundingSkipsShown.add(`${root}\0${notice}`);
-  return `\n\n⚠ ${notice}\n`;
+  return `\n\n⚠ ${notice}`;
 };
 
 /** Honest auto-commit suffix: reports only what flushCapture ACTUALLY did. A skipped
  *  commit (backstop/lock/nothing staged) says nothing — the record is on disk and the
  *  next flush sweeps it up; claiming "auto-committed" there would be a lie. */
 const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public" | "private", mode: string, publicHunchDir: string): string =>
-  (flush === "held" ? ` (${heldNotice(publicHunchDir)})`
+  flush === "held" ? ` (${heldNotice(publicHunchDir)})`
   : flush === "pushed" ? ` (committed + pushed to the ${mode === "shared" ? "shared team store" : "private repo"})`
     : flush === "committed"
       ? home === "private"
         ? " (committed to the overlay repo — push deferred: offline, no upstream, or merge conflict; the next capture or `hunch private --sync` retries)"
         : " (auto-committed to .hunch/ — rides your next push)"
-      : "") + groundingSkipNote(dirname(publicHunchDir));
+      : "";
 
 /** When an overlay exists, a PUBLIC write deserves one visible line: a record that
  *  lands in the committed store publishes on the next push, and an agent writing
@@ -2416,7 +2416,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const next = remaining.length
           ? ` ${remaining.length} imported live ADR(s) remain; call hunch_escalations and ask the next question separately.`
           : " No imported ADR review questions remain.";
-        return ok(`✓ ${outcome}${flushNote(flush, home, store.mode, hunchPaths(root).hunch)}${next}`);
+        return ok(`✓ ${outcome}${flushNote(flush, home, store.mode, hunchPaths(root).hunch)}${next}${groundingSkipNote(root)}`);
       } catch (error) {
         return err(`Could not apply the imported-ADR answer: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -2811,7 +2811,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const onFile = store.getRec("decisions", id) ?? rec;
         const restsOn = JSON.stringify({ kind: "record", id, record_hash: stateHash(onFile), scope: partitionOf(store) });
         const chainNote = `\n\nrests_on ref (for a nuryel receipt that implements this decision): ${restsOn}`;
-        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${chainNote}${captureNote}${quality}`);
+        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record decision: ${(e as Error).message}`);
       }
@@ -3015,9 +3015,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
             `. If this correction REVERSES one, re-record it with supersedes:["<id>"] so the reversed rule is retired instead of served beside this one.`
           : "";
         if (existing?.status === "retired") {
-          return ok(`Recorded ${rec.id} as a draft; a person approves it with \`hunch review --confirm ${rec.id}\`.${where}${dest}${retiredNote}${reviewNote}${tierNote}${sameScopeNote}`);
+          return ok(`Recorded ${rec.id} as a draft; a person approves it with \`hunch review --confirm ${rec.id}\`.${where}${dest}${retiredNote}${reviewNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
         }
-        return ok(`${existing ? "Updated" : "Recorded"} ${rec.severity} constraint ${rec.id}: "${rec.statement}" (scope: ${rec.scope.join(", ")}).${where}${dest}${retiredNote} It now ${enforce}.${reviewNote}${tierNote}${sameScopeNote}`);
+        return ok(`${existing ? "Updated" : "Recorded"} ${rec.severity} constraint ${rec.id}: "${rec.statement}" (scope: ${rec.scope.join(", ")}).${where}${dest}${retiredNote} It now ${enforce}.${reviewNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record correction: ${(e as Error).message}`);
       }
@@ -3130,7 +3130,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const noEvidence = rec.evidence.length ? "" : "\n\n△ No evidence attached — a finding without the query/output that produced it is an opinion. Re-record with evidence when you have it.";
         const dest = destinationNote(destinationRoot(home, store, root));
         const grounds = [...rec.affected_files, ...rec.affected_symbols].join(", ") || "(nothing — add affected_files/symbols so it surfaces at edit time)";
-        return ok(`${existing ? "Updated" : "Recorded"} finding ${id}: "${rec.title}" (${rec.triage}/${rec.severity}, observed ${rec.observed_at.slice(0, 10)}).${where}${dest} It now grounds edits to: ${grounds}.${danglingCon}${noEvidence}`);
+        return ok(`${existing ? "Updated" : "Recorded"} finding ${id}: "${rec.title}" (${rec.triage}/${rec.severity}, observed ${rec.observed_at.slice(0, 10)}).${where}${dest} It now grounds edits to: ${grounds}.${danglingCon}${noEvidence}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record finding: ${(e as Error).message}`);
       }

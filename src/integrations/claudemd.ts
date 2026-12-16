@@ -37,8 +37,10 @@ export { groundingTemplate };
  *  and move only the record counts, so the counts stay true without reverting text
  *  this version did not author. The preserved block keeps its wiki line and those
  *  Top-invariants lines whose constraint this version still renders.
+ *  `rebuildRules` (records just left the public store) trusts no kept rule line at all: the
+ *  whole list is replaced by this version's, when locateRuleList can place it.
  *  Returns the section to write. */
-export function preserveNewerTemplate(existing: string, section: string): string {
+export function preserveNewerTemplate(existing: string, section: string, opts?: { rebuildRules?: boolean }): string {
   const iStart = existing.indexOf(START);
   const iEnd = existing.indexOf(END);
   if (iStart < 0 || iEnd <= iStart) return section;
@@ -48,7 +50,10 @@ export function preserveNewerTemplate(existing: string, section: string): string
   // was retired, deleted, or moved to the private overlay drops out of the kept list.
   const rendered = new Set(section.split(/\r?\n/).map((line) => INVARIANT_LINE_RE.exec(line)?.[1]).filter(Boolean));
   const eol = current.includes("\r\n") ? "\r\n" : "\n";
-  const lines = current.split(/\r?\n/).filter((line) => {
+  const all = current.split(/\r?\n/);
+  const list = opts?.rebuildRules ? locateRuleList(all) : null;
+  if (list) all.splice(list.start, list.end - list.start, ...ruleListLines(section), "");
+  const lines = all.filter((line) => {
     const id = INVARIANT_LINE_RE.exec(line)?.[1];
     return !id || rendered.has(id);
   });
@@ -69,6 +74,55 @@ const INVARIANTS_HEADING = "### ⛔ Top invariants";
 /** A Top-invariants line; group 1 is its constraint id. */
 const INVARIANT_LINE_RE = /^- \*\*\[[a-z]+\]\*\* .*; (con_[A-Za-z0-9_]+)\)_\r?$/;
 
+/** What a rule line or a rule list's heading can look like in a block this version did not write. */
+const RULE_LIKE = /\bcon_[A-Za-z0-9_]+|[[(](?:blocking|warning|advisory)[\])]|^#{1,6}\s.*\b(?:invariants?|constraints?|rules?)\b/i;
+
+const LIST_ITEM = /^\s*(?:[-*+•|>]|\d+[.)])/;
+/** The bullets every known template writes around the list. */
+const PROSE_ITEM = /^- (?:\*\*(?:Start|Design|Edit|Merge|Record|Finish):\*\*|To update Hunch)/;
+/** Could this line outside the list be a rule, or open another list of them? */
+const maybeRule = (line: string): boolean =>
+  RULE_LIKE.test(line) || /^#{3,6}\s/.test(line) || (LIST_ITEM.test(line) && !PROSE_ITEM.test(line));
+
+/** The Top-invariants list of a block (heading up to the next section or the end marker), or null
+ *  when it cannot be placed for certain: no heading, or other lines that could be rules elsewhere. */
+function locateRuleList(lines: string[]): { start: number; end: number } | null {
+  const start = lines.findIndex((line) => line.startsWith(INVARIANTS_HEADING));
+  if (start < 0) return null;
+  const next = lines.findIndex((line, i) => i > start && (/^#{1,3}\s/.test(line) || line.startsWith(END)));
+  const end = next < 0 ? lines.length : next;
+  return lines.some((line, i) => (i < start || i >= end) && maybeRule(line)) ? null : { start, end };
+}
+
+/** This version's own list, heading to footer; empty when it renders no rule. */
+function ruleListLines(section: string): string[] {
+  const lines = section.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.startsWith(INVARIANTS_HEADING));
+  return start < 0 ? [] : lines.slice(start, lines.findIndex((line, i) => i > start && line.startsWith(END)));
+}
+
+/** The rendered rule lines of a doc with their constraint ids. */
+export function renderedRules(text: string): Array<{ id: string; line: string }> {
+  return text.split(/\r?\n/).flatMap((line) => {
+    const id = INVARIANT_LINE_RE.exec(line)?.[1];
+    return id ? [{ id, line }] : [];
+  });
+}
+
+/** May a block from a newer template list rules this version cannot account for? True when its list
+ *  holds an item that is not a known rule line of a `publicIds` constraint, or cannot be placed while
+ *  some line could be a rule. */
+export function hasUnknownRules(block: string, publicIds: ReadonlySet<string>): boolean {
+  const lines = block.split(/\r?\n/);
+  const list = locateRuleList(lines);
+  if (!list) return lines.some(maybeRule);
+  return lines.slice(list.start + 1, list.end).some((line) => {
+    if (!LIST_ITEM.test(line)) return false;
+    const id = INVARIANT_LINE_RE.exec(line)?.[1];
+    return !id || !publicIds.has(id);
+  });
+}
+
 /** Remove the managed HUNCH section (markers inclusive), leaving only the
  *  user-authored surroundings. Lets a caller decide whether two versions of a
  *  doc differ ONLY in generated content (the stranded-grounding heal,
@@ -87,8 +141,16 @@ export function managedSection(text: string): string {
   return iStart < 0 || iEnd <= iStart ? text : text.slice(iStart, iEnd + END.length);
 }
 
-export function renderHunchSection(store: HunchStore, root?: string, existing?: string): string {
-  return renderHunchSectionAs(store, root, resolveGroundingVariant(existing, root));
+/** Committed values a render keeps instead of the local store's (#674: an untracked, smaller store). */
+export interface GroundingCarry {
+  counts: GroundingCounts;
+  /** Committed rule lines to keep ahead of the local store's. */
+  rules?: Array<{ id: string; line: string }>;
+}
+
+export function renderHunchSection(store: HunchStore, root?: string, existing?: string, carry?: GroundingCarry): string {
+  const variant = resolveGroundingVariant(existing, root);
+  return carry ? renderSectionFresh(store, root, variant, carry) : renderHunchSectionAs(store, root, variant);
 }
 
 /** Render in an explicit variant, ignoring the env: freshness checks judge a committed
@@ -113,15 +175,18 @@ export function withGroundingRenderMemo<T>(store: HunchStore, fn: () => T): T {
   try { return fn(); } finally { renderMemo = outer; }
 }
 
-function renderSectionFresh(store: HunchStore, root: string | undefined, variant: "lean" | "full"): string {
+function renderSectionFresh(store: HunchStore, root: string | undefined, variant: "lean" | "full", carry?: GroundingCarry): string {
   const lean = variant === "lean";
-  const constraints = store.json
+  const local = store.json
     .loadAll("constraints")
     .filter((c) => c.status !== "retired" && !c.valid_to)
     .sort((a, b) => sev(b.severity) - sev(a.severity))
-    .slice(0, 8);
+    .slice(0, 8)
+    .map((c) => ({ id: c.id, line: ruleLine(c) }));
+  const kept = carry?.rules ?? [];
+  const rules = [...kept, ...local.filter((r) => !kept.some((k) => k.id === r.id))].slice(0, 8).map((r) => r.line);
 
-  const counts: GroundingCounts = {
+  const counts: GroundingCounts = carry?.counts ?? {
     decisions: store.json.loadAll("decisions").length,
     bugs: store.json.loadAll("bugs").length,
     constraints: store.json.loadAll("constraints").length,
@@ -153,7 +218,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
     );
     lines.push("");
     lines.push(LEAN_CONTRACT);
-    pushInvariants(lines, constraints);
+    pushInvariants(lines, rules);
     lines.push(END);
     return lines.join("\n");
   }
@@ -179,7 +244,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
       `📖 Component wiki: \`${wiki.dir}/\` (${wiki.pages} page(s)) — a GENERATED view of this graph; the graph stays the source of truth. Stale pages surface in \`hunch drift\`; regenerate with \`hunch wiki --heal\`.`,
     );
   }
-  pushInvariants(lines, constraints);
+  pushInvariants(lines, rules);
   lines.push("");
   lines.push("_Records carry provenance and confidence; treat low-confidence items as advisory._");
   lines.push(END);
@@ -223,19 +288,28 @@ function readIfExists(file: string): string | undefined {
   return existsSync(file) ? readFileSync(file, "utf8") : undefined;
 }
 
-function pushInvariants(lines: string[], constraints: { severity: string; status?: string; statement: string; scope: string[]; id: string }[]): void {
-  if (!constraints.length) return;
+function ruleLine(c: { severity: string; status?: string; statement: string; scope: string[]; id: string }): string {
+  return `- **[${c.severity}]**${c.status === "draft" ? " (draft)" : ""} ${c.severity === "blocking" ? c.statement : clip(c.statement, INVARIANT_CHARS)} _(scope: ${c.scope.join(", ") || "repo"}; ${c.id})_`;
+}
+
+function pushInvariants(lines: string[], rules: string[]): void {
+  if (!rules.length) return;
   lines.push("");
-  lines.push(INVARIANTS_HEADING + " (do not break)");
-  for (const c of constraints) {
-    lines.push(`- **[${c.severity}]**${c.status === "draft" ? " (draft)" : ""} ${c.severity === "blocking" ? c.statement : clip(c.statement, INVARIANT_CHARS)} _(scope: ${c.scope.join(", ") || "repo"}; ${c.id})_`);
-  }
+  lines.push(INVARIANTS_HEADING + " (do not break)", ...rules);
+}
+
+/** `force` replaces a newer template's block; `rebuildRules` is preserveNewerTemplate's; `carry`
+ *  keeps committed counts and rules (GroundingCarry). */
+export interface SectionWriteOptions {
+  force?: boolean;
+  rebuildRules?: boolean;
+  carry?: GroundingCarry;
 }
 
 /** Insert/replace the marker-delimited HUNCH section in a markdown doc, preserving
  *  all user-authored content outside the markers. Shared by CLAUDE.md, AGENTS.md,
  *  and .github/copilot-instructions.md so every assistant gets the same grounding. */
-export function upsertSection(file: string, section: string, fallbackTitle: string, opts?: { force?: boolean }): string {
+export function upsertSection(file: string, section: string, fallbackTitle: string, opts?: SectionWriteOptions): string {
   // Atomic: this file carries the USER'S prose around the managed block — a torn
   // write must not be able to truncate it (issue #43).
   writeGroundingFile(file, planSection(file, section, fallbackTitle, opts));
@@ -251,9 +325,9 @@ export function writeGroundingFile(file: string, content: string): void {
 }
 
 /** The content upsertSection writes, without writing it. */
-export function planSection(file: string, section: string, fallbackTitle: string, opts?: { force?: boolean }): string {
+export function planSection(file: string, section: string, fallbackTitle: string, opts?: SectionWriteOptions): string {
   let content = existsSync(file) ? readFileSync(file, "utf8") : "";
-  if (!opts?.force) section = preserveNewerTemplate(content, section);
+  if (!opts?.force) section = preserveNewerTemplate(content, section, opts);
   // User prose is spliced byte-for-byte; only the generated block (and the separators
   // we add) take one EOL: the existing block's, else the file's first line's, else LF.
   const iStart = content.indexOf(START);
@@ -277,13 +351,13 @@ export function planSection(file: string, section: string, fallbackTitle: string
 }
 
 /** Insert/replace the HUNCH section in CLAUDE.md, preserving everything else. */
-export function updateClaudeMd(root: string, store: HunchStore, opts?: { force?: boolean }): string {
-  return upsertSection(join(root, "CLAUDE.md"), renderHunchSection(store, root, readIfExists(join(root, "CLAUDE.md"))), `# ${basename(root)}`, opts);
+export function updateClaudeMd(root: string, store: HunchStore, opts?: SectionWriteOptions): string {
+  return upsertSection(join(root, "CLAUDE.md"), renderHunchSection(store, root, readIfExists(join(root, "CLAUDE.md")), opts?.carry), `# ${basename(root)}`, opts);
 }
 
 /** The content updateClaudeMd writes, without writing it. */
-export function planClaudeMd(root: string, store: HunchStore, opts?: { force?: boolean }): string {
-  return planSection(join(root, "CLAUDE.md"), renderHunchSection(store, root, readIfExists(join(root, "CLAUDE.md"))), `# ${basename(root)}`, opts);
+export function planClaudeMd(root: string, store: HunchStore, opts?: SectionWriteOptions): string {
+  return planSection(join(root, "CLAUDE.md"), renderHunchSection(store, root, readIfExists(join(root, "CLAUDE.md")), opts?.carry), `# ${basename(root)}`, opts);
 }
 
 /** Cut at the last whitespace at or before `max - 1` chars, so a word is never split. */

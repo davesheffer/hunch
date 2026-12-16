@@ -94,7 +94,8 @@ import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } 
 import { mergeGroundingFile } from "../core/groundingMerge.js";
 import { writeMcpJson, writeSlashCommands, installClaudeHooks } from "../integrations/scaffold.js";
 import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
-import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, refreshGroundingAfterMove, writeUnlessAhead, takeGroundingSkipNotice, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
+import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, writeKeepingCounts, takeGroundingSkipNotice, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
+import { refreshGroundingAfterMove, type GroundingMoveRefresh } from "../integrations/movedRecords.js";
 import { healClaudeConfigCaseSplit } from "../integrations/claudeConfig.js";
 import { formatContext, formatSearchHit, formatStructure } from "../core/format.js";
 import { isStateKind, renderStateLine, stateSupplements, type StateRecord } from "../core/stateDelivery.js";
@@ -679,8 +680,8 @@ program
     for (const s of cmds.skipped) {
       say(`  ⚠ kept your existing ${rel(root, s)} (no hunch:generated marker — delete the file and re-run init to adopt Hunch's version)`);
     }
-    const [cmd] = writeUnlessAhead(root, "CLAUDE.md", store, () => updateClaudeMd(root, store));
-    say(cmd ? `  ✓ updated ${rel(root, cmd)} with ambient Hunch context` : "  ✓ kept CLAUDE.md as committed");
+    const cmd = writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o));
+    say(`  ✓ updated ${rel(root, cmd)} with ambient Hunch context`);
 
     // Firmness: stamp .hunch/config.json (default advisory) so `hunch hook` reads a
     // level even before the user runs `hunch firmness` (--firmness validated above).
@@ -908,7 +909,7 @@ program
       } else skipped++;
     });
     store.reindex();
-    if (written && home === "public" && !store.autoCommit) writeUnlessAhead(root, "CLAUDE.md", store, () => updateClaudeMd(root, store));
+    if (written && home === "public" && !store.autoCommit) writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o));
     if (written) pumpMemoryHome(store, root, home, `hunch: backfill ${written} decision(s)`);
     // Honest tally of where the tokens went: trivial commits are seeded by the
     // free deterministic heuristic, only substantive ones spend the LLM.
@@ -1963,21 +1964,29 @@ memoryPolicyCmd
     process.exitCode = 1;
   });
 
-/** Print what `migrate` did to the committed grounding docs; true when some still need work. */
-function reportMigratedGrounding(root: string, docs: ReturnType<typeof refreshGroundingAfterMove>): boolean {
-  const finish = "hunch grounding --refresh --force";
-  console.log(docs.changed.length
-    ? `grounding docs updated (commit them with the deletions): ${docs.changed.join(", ")}`
-    : "grounding docs: none changed");
-  for (const doc of docs.newer) console.log(`  ${doc} was written by a newer Hunch: its text was kept, only moved rules and counts were updated`);
-  for (const { doc, error } of docs.failed) console.log(`⛔ ${doc} could not be updated and may still show moved records: ${error}`);
-  for (const { doc, ids } of docs.published) console.log(`⛔ ${doc} STILL PUBLISHES moved private record(s): ${ids.join(", ")} — do not commit or push it as it is`);
-  if (!docs.failed.length && !docs.published.length) return false;
-  console.log(docs.published.some(({ doc }) => docs.newer.includes(doc))
-    ? `Finish: upgrade Hunch, then run \`${finish}\` (with this older version it would replace the newer block)`
-    : groundingRefreshSuppressed(root)
-      ? `Finish: this is a linked worktree whose .hunch/ is not tracked, so its docs were not touched; run \`${finish}\` in the main checkout, or remove the rule from the doc by hand`
-      : `Finish: fix the cause above, then run \`${finish}\`${docs.newer.length ? " after upgrading Hunch (with this older version it would replace the newer block)" : ""}`);
+/** Print what `migrate` did to, and found in, the committed docs: names and ids only, never the
+ *  private text. True when something still needs work. */
+function reportMigratedGrounding(root: string, docs: GroundingMoveRefresh, moved: boolean): boolean {
+  const recheck = "run `hunch memory-policy migrate` again to check";
+  if (moved || docs.changed.length) {
+    console.log(docs.changed.length
+      ? `grounding docs updated (commit them with the deletions): ${docs.changed.join(", ")}`
+      : "grounding docs: none changed");
+  }
+  for (const doc of docs.newer) console.log(`  ${doc} was written by a newer Hunch: its prose was kept and its rule list rebuilt from the public records (checked: it lists no private record)`);
+  for (const { doc, error } of docs.failed) console.log(`⛔ ${doc} could not be updated and may still show private records: ${error}`);
+  for (const { doc, why } of docs.uncertain) console.log(`⛔ ${doc} MAY STILL PUBLISH moved private records: ${why}`);
+  for (const { doc, ids } of docs.published) console.log(`⛔ ${doc} STILL PUBLISHES private record(s): ${ids.join(", ")} — do not commit or push it as it is`);
+  for (const { file, ids, fix } of docs.generated) console.log(`⛔ ${file} STILL PUBLISHES private record(s): ${ids.join(", ")} — ${fix}`);
+  if (!docs.failed.length && !docs.uncertain.length && !docs.published.length && !docs.generated.length) return false;
+  const newerBlock = docs.uncertain.some((u) => u.newer);
+  const byHand = [...new Set([...docs.published.filter((p) => p.outside), ...docs.uncertain.filter((u) => !u.newer)].map((d) => d.doc))];
+  if (byHand.length) console.log(`Finish: remove any private rule text from ${byHand.join(", ")} by hand (Hunch never edits text outside its own block), then ${recheck}`);
+  if (docs.failed.length || newerBlock || docs.published.some((p) => p.inBlock)) {
+    console.log(groundingRefreshSuppressed(root)
+      ? `Finish: Hunch does not refresh docs in a linked worktree whose .hunch/ is not tracked, so remove those rule lines from the doc(s) here by hand, then ${recheck}`
+      : `Finish: fix the cause above, run \`hunch grounding --refresh --force\`${newerBlock ? " (it replaces a newer Hunch's block with this version's; to keep the newer one, upgrade Hunch first)" : ""}, then ${recheck}`);
+  }
   return true;
 }
 
@@ -1997,11 +2006,9 @@ memoryPolicyCmd
         return fail("Refused: memory-policy migrate needs an overlay to move records into, and none is configured. Configure one with `hunch private <dir>`, `hunch shared --repo <url>`, or HUNCH_PRIVATE_DIR; nothing was moved.");
       }
       let moved = 0, conflicts = 0, leftovers = 0, skipped = 0;
-      const movedRecords: Array<{ id: string; statement?: string }> = [];
       for (const kind of ENTITY_KINDS) {
         if (store.memoryPolicy.publicKinds.has(kind)) continue;
         const deleted: string[] = [];
-        const statements = new Map<string, string>();
         const seen = new Set<string>();
         // Only records the validating loader returned are moved; anything it skipped
         // stays in place (never silently dropped, con_947c578b2c).
@@ -2069,7 +2076,6 @@ memoryPolicyCmd
             continue;
           }
           deleted.push(id);
-          if (kind === "constraints") statements.set(id, (record as Constraint).statement);
         }
         // delete() removes only the canonical `<id>.json`; a misnamed copy the loader
         // still reads (`<id>.orig.json`, a mergetool `<id>_BASE_1.json`) keeps the record
@@ -2086,7 +2092,6 @@ memoryPolicyCmd
             continue;
           }
           console.log(`moved ${kind} ${id} → overlay`);
-          movedRecords.push({ id, statement: statements.get(id) });
           moved++;
         }
         // A public file the loader skipped (a stray copy beside its canonical file, an
@@ -2109,8 +2114,9 @@ memoryPolicyCmd
       if (conflicts) console.log(`⛔ ${conflicts} conflicting record(s) were not moved`);
       if (leftovers) console.log(`⛔ ${leftovers} record(s) still have a public copy in a misnamed file`);
       if (skipped) console.log(`⛔ ${skipped} public file(s) the loader skipped stay public`);
-      // A moved record's text must not stay published in the committed docs, so this refresh goes past the #674 guard.
-      const docsUnfinished = movedRecords.length > 0 && !opts.dryRun && reportMigratedGrounding(root, refreshGroundingAfterMove(root, store, movedRecords));
+      // A private record's text must not stay published in the committed docs, so this refresh goes past the
+      // #674 guard. Checked on every run: an earlier run may have moved the records and failed on a doc.
+      const docsUnfinished = !opts.dryRun && reportMigratedGrounding(root, refreshGroundingAfterMove(root, store, moved > 0), moved > 0);
       if (conflicts || leftovers || skipped || docsUnfinished) process.exitCode = 1;
     } finally {
       store.close();

@@ -17,7 +17,7 @@
  * Every writer MERGES into existing files (preserving other servers / user prose)
  * and is idempotent, so re-running `hunch init` is safe.
  */
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { writeFileAtomic, sameBytesRewriteIsNoop } from "../core/io.js";
 import { homedir } from "node:os";
 import { join, dirname, delimiter, resolve } from "node:path";
@@ -25,7 +25,7 @@ import type { HunchStore } from "../store/hunchStore.js";
 import type { Invocation } from "./scaffold.js";
 import type { HookProvider } from "../core/agenthook.js";
 import { isHunchHookCommand } from "./hookmatch.js";
-import { renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile, managedSection, groundingTemplate, GROUNDING_TEMPLATE } from "./claudemd.js";
+import { renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile, renderedRules, type GroundingCarry, type SectionWriteOptions } from "./claudemd.js";
 import { execFileSync } from "node:child_process";
 import { parseGroundingCounts, ACCRUING_COUNT_KINDS } from "../core/groundingLag.js";
 import { lineEolAt, withEol } from "../core/eol.js";
@@ -277,25 +277,24 @@ function readIfExists(file: string): string | undefined {
 /** AGENTS.md — the cross-tool ambient-instruction standard (Codex and a growing
  *  set of assistants read it). Marker-delimited so user prose is preserved. */
 export function writeAgentsMd(root: string, store: HunchStore, opts?: GroundingWriteOptions): string {
-  return upsertSection(join(root, "AGENTS.md"), renderHunchSection(store, root, readIfExists(join(root, "AGENTS.md"))), "# AGENTS.md", opts);
+  return upsertSection(join(root, "AGENTS.md"), renderHunchSection(store, root, readIfExists(join(root, "AGENTS.md")), opts?.carry), "# AGENTS.md", opts);
 }
 
 function planAgentsMd(root: string, store: HunchStore, opts?: GroundingWriteOptions): string {
-  return planSection(join(root, "AGENTS.md"), renderHunchSection(store, root, readIfExists(join(root, "AGENTS.md"))), "# AGENTS.md", opts);
+  return planSection(join(root, "AGENTS.md"), renderHunchSection(store, root, readIfExists(join(root, "AGENTS.md")), opts?.carry), "# AGENTS.md", opts);
 }
 
 /** GitHub Copilot custom instructions (VS Code / github.com). Same grounding. */
 export function writeCopilotInstructions(root: string, store: HunchStore, opts?: GroundingWriteOptions): string {
-  return upsertSection(join(root, ".github", "copilot-instructions.md"), renderHunchSection(store, root, readIfExists(join(root, ".github", "copilot-instructions.md"))), "# Copilot instructions", opts);
+  return upsertSection(join(root, ".github", "copilot-instructions.md"), renderHunchSection(store, root, readIfExists(join(root, ".github", "copilot-instructions.md")), opts?.carry), "# Copilot instructions", opts);
 }
 
 function planCopilotInstructions(root: string, store: HunchStore, opts?: GroundingWriteOptions): string {
-  return planSection(join(root, ".github", "copilot-instructions.md"), renderHunchSection(store, root, readIfExists(join(root, ".github", "copilot-instructions.md"))), "# Copilot instructions", opts);
+  return planSection(join(root, ".github", "copilot-instructions.md"), renderHunchSection(store, root, readIfExists(join(root, ".github", "copilot-instructions.md")), opts?.carry), "# Copilot instructions", opts);
 }
 
 /** `force` re-renders even a block written by a newer Hunch template. */
-export interface GroundingWriteOptions {
-  force?: boolean;
+export interface GroundingWriteOptions extends SectionWriteOptions {
   /** refreshExistingGrounding only: filled with the docs it left alone because their counts
    *  are ahead of an untracked local store (#674). `force` and `allowLower` bypass that guard. */
   skipped?: string[];
@@ -303,14 +302,16 @@ export interface GroundingWriteOptions {
   allowLower?: boolean;
   /** refreshExistingGrounding only: collect a doc that cannot be refreshed and go on, instead of throwing. */
   failed?: Array<{ doc: string; error: string }>;
+  /** refreshExistingGrounding only: refresh just these docs (repo-relative). */
+  only?: ReadonlySet<string>;
 }
 
 /** The block for a wholly-owned rule file, never downgrading newer prose (unless forced). */
 function ownedSection(file: string, store: HunchStore, root: string, opts?: GroundingWriteOptions): string {
   const existing = existsSync(file) ? readFileSync(file, "utf8") : "";
-  const section = renderHunchSection(store, root, existing);
+  const section = renderHunchSection(store, root, existing, opts?.carry);
   if (opts?.force) return section;
-  return preserveNewerTemplate(existing, section);
+  return preserveNewerTemplate(existing, section, opts);
 }
 
 /** Cursor project rule (.mdc = frontmatter + body). `alwaysApply` keeps the Hunch
@@ -621,9 +622,19 @@ export function groundingRefreshSuppressed(root: string): boolean {
 const COUNTED_KINDS = [...ACCRUING_COUNT_KINDS, "components"] as const;
 type CountedKind = (typeof COUNTED_KINDS)[number];
 
+const RECORD_PREFIX: Record<CountedKind, string> = { decisions: "dec", bugs: "bug", constraints: "con", policies: "pol", components: "cmp" };
+
+/** A record file name of `kind`: an existing plainly named one, else one shaped like a generated id. */
+function sampleRecordName(root: string, kind: CountedKind): string {
+  let names: string[] = [];
+  try { names = readdirSync(join(root, ".hunch", kind)); } catch { /* no such directory yet */ }
+  return names.sort().find((name) => /^[A-Za-z0-9._-]+\.json$/.test(name)) ?? `${RECORD_PREFIX[kind]}_0123456789.json`;
+}
+
 /** The counted kinds whose records git does not carry from this repository, so every checkout or
  *  clone holds its OWN copies while the grounding docs are committed: all of them when nothing
  *  under `.hunch/` is tracked, else each kind with no tracked record whose files git ignores.
+ *  The ignore rule may name record files (`dec_*.json`), so a real one is probed when there is one.
  *  A kind that is merely empty in a tracking repository is tracked: its count may fall to 0. */
 function untrackedCountedKinds(root: string): ReadonlySet<CountedKind> {
   const run = (args: string[]): string => execFileSync("git", ["-C", root, ...args], {
@@ -635,16 +646,17 @@ function untrackedCountedKinds(root: string): ReadonlySet<CountedKind> {
   try {
     const tracked = run(["ls-files", "-z", "--", ".hunch"]).split("\0").filter(Boolean);
     if (!tracked.length) return new Set(COUNTED_KINDS);
-    const candidates = COUNTED_KINDS.filter((kind) => !tracked.some((path) => path.startsWith(`.hunch/${kind}/`)));
+    const candidates = COUNTED_KINDS.filter((kind) => !tracked.some((path) => path.startsWith(`.hunch/${kind}/`) && path.endsWith(".json")));
     if (!candidates.length) return new Set();
+    const probes = new Map(candidates.map((kind) => [kind, `.hunch/${kind}/${sampleRecordName(root, kind)}`]));
     let ignored: string[];
     try {
-      ignored = run(["check-ignore", "--", ...candidates.map((kind) => `.hunch/${kind}/record.json`)]).split(/\r?\n/);
+      ignored = run(["check-ignore", "--", ...probes.values()]).split(/\r?\n/);
     } catch (error) {
       if ((error as { status?: number }).status !== 1) throw error; // 1 = none of them is ignored
       ignored = [];
     }
-    return new Set(candidates.filter((kind) => ignored.includes(`.hunch/${kind}/record.json`)));
+    return new Set(candidates.filter((kind) => ignored.includes(probes.get(kind)!)));
   } catch {
     return new Set(); // not a git repo, or git failed: refresh as before
   }
@@ -667,13 +679,14 @@ function lowersUntrackedCounts(root: string, current: string, next: string): boo
 
 /** Docs left alone by the #674 guard since the last takeGroundingSkipNotice, per root. Every
  *  refresh path records here, so the CLI and the MCP server each report a skip in one place. */
-const groundingSkips = new Map<string, { docs: Set<string>; unreadable: Set<string> }>();
+const groundingSkips = new Map<string, { docs: Set<string>; counts: Set<string>; unreadable: Set<string> }>();
 
-function noteGroundingSkip(root: string, store: HunchStore, rel: string): void {
+/** `kept`: the whole doc, or only its record counts (setup rewrites the rest). */
+function noteGroundingSkip(root: string, store: HunchStore, rel: string, kept: "docs" | "counts" = "docs"): void {
   const key = resolve(root);
-  const skip = groundingSkips.get(key) ?? { docs: new Set(), unreadable: new Set() };
+  const skip = groundingSkips.get(key) ?? { docs: new Set(), counts: new Set(), unreadable: new Set() };
   groundingSkips.set(key, skip);
-  skip.docs.add(rel);
+  skip[kept].add(rel);
   // Policies are not listed: the policy loader refuses a corrupt file by name instead of skipping it.
   for (const kind of ["decisions", "bugs", "constraints", "components"] as const) {
     for (const file of store.json.unreadableRecordFiles(kind)) skip.unreadable.add(`.hunch/${file}`);
@@ -688,7 +701,11 @@ export function takeGroundingSkipNotice(root?: string): string | null {
     const skip = groundingSkips.get(key);
     if (!skip) continue;
     groundingSkips.delete(key);
-    lines.push(`grounding: kept ${[...skip.docs].join(", ")} unchanged, because the committed counts are higher than what this checkout's .hunch/ holds and git does not track those records here.` +
+    const what = [
+      ...(skip.docs.size ? [`${[...skip.docs].join(", ")} unchanged`] : []),
+      ...(skip.counts.size ? [`the committed record counts in ${[...skip.counts].join(", ")}`] : []),
+    ];
+    lines.push(`grounding: kept ${what.join(" and ")}, because the committed counts are higher than what this checkout's .hunch/ holds and git does not track those records here.` +
       (skip.unreadable.size ? ` Not counted because they could not be read: ${[...skip.unreadable].join(", ")}; repair or remove them, then run \`hunch grounding --refresh\`.` : "") +
       " To write this checkout's lower counts anyway, run `hunch grounding --refresh --force`.");
   }
@@ -704,12 +721,44 @@ export function groundingDocAheadOfLocalStore(root: string, rel: string, store: 
   return !!plan && lowersUntrackedCounts(root, readFileSync(file, "utf8"), plan[1]());
 }
 
-/** Run a setup writer (init, backfill) for doc `rel` unless the #674 guard keeps the doc; the
- *  files written. */
-export function writeUnlessAhead(root: string, rel: string, store: HunchStore, write: () => string): string[] {
-  if (!groundingDocAheadOfLocalStore(root, rel, store)) return [write()];
-  noteGroundingSkip(root, store, rel);
-  return [];
+/** Constraint ids held only by the private overlay. */
+function privateOnlyRules(store: HunchStore): Set<string> {
+  const open = new Set(store.recsInHome("constraints", "public").map((c) => c.id));
+  return new Set(store.recsInHome("constraints", "private").map((c) => c.id).filter((id) => !open.has(id)));
+}
+
+/** What a setup writer keeps from the committed docs when the #674 guard applies to doc `rel`: the
+ *  higher counts of untracked records and, when it lists rules this checkout lacks, the rule lines.
+ *  A doc with no counts of its own takes them from the first doc the guard applies to. Null: the
+ *  local store decides everything. */
+function committedCarry(root: string, rel: string, store: HunchStore): GroundingCarry | null {
+  const read = (doc: string): string => { const file = join(root, doc); return existsSync(file) ? readFileSync(file, "utf8") : ""; };
+  const own = read(rel);
+  const sources = parseGroundingCounts(own) ? [own] : groundingPlans(root, store).map(([doc]) => read(doc));
+  for (const text of sources) {
+    const rendered = renderHunchSection(store, root, text);
+    if (!lowersUntrackedCounts(root, text, rendered)) continue;
+    const committed = parseGroundingCounts(text)!.counts;
+    const local = parseGroundingCounts(rendered)!.counts;
+    const untracked = untrackedCountedKinds(root);
+    const counts = { ...local, findings: committed.findings };
+    for (const kind of untracked) counts[kind] = Math.max(committed[kind], local[kind]);
+    const hidden = privateOnlyRules(store);
+    const rules = untracked.has("constraints") && committed.constraints > local.constraints
+      ? renderedRules(text).filter((rule) => !hidden.has(rule.id))
+      : [];
+    return { counts, rules };
+  }
+  return null;
+}
+
+/** Run a setup writer (init, backfill) for doc `rel`: current prose always, but never counts lowered
+ *  by an untracked smaller store (#674). Returns the file written. */
+export function writeKeepingCounts(root: string, rel: string, store: HunchStore, write: (opts?: GroundingWriteOptions) => string): string {
+  const carry = committedCarry(root, rel, store);
+  if (!carry) return write();
+  noteGroundingSkip(root, store, rel, "counts");
+  return write({ carry });
 }
 
 /** Self-heal: refresh the Hunch section in each grounding doc that ALREADY exists,
@@ -725,6 +774,7 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
   const plans = new Map(groundingPlans(root, store));
   for (const [rel, write] of groundingTargets(root, store, opts)) {
     const file = join(root, rel);
+    if (opts?.only && !opts.only.has(rel)) continue;
     if (!existsSync(file)) continue; // refresh-only: never scaffold a doc the project doesn't have
     try {
       const before = readFileSync(file, "utf8");
@@ -742,44 +792,6 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
   }
   return changed;
   });
-}
-
-/** What refreshGroundingAfterMove did. Docs are repo-relative. */
-export interface GroundingMoveRefresh {
-  changed: string[];
-  failed: Array<{ doc: string; error: string }>;
-  /** Docs whose block a newer Hunch wrote: its prose was kept. */
-  newer: string[];
-  /** Docs whose block still names a moved record, with the ids. */
-  published: Array<{ doc: string; ids: string[] }>;
-}
-
-/** After `memory-policy migrate` moved records to the overlay: refresh every existing doc past the
- *  #674 count guard, never stopping at one that fails, and report each block that still carries a
- *  moved record. A newer Hunch's block keeps its prose (preserveNewerTemplate drops the invariant
- *  lines it recognizes). */
-export function refreshGroundingAfterMove(root: string, store: HunchStore, moved: ReadonlyArray<{ id: string; statement?: string }>): GroundingMoveRefresh {
-  const failed: GroundingMoveRefresh["failed"] = [];
-  const changed = refreshExistingGrounding(root, store, { allowLower: true, failed });
-  const newer: string[] = [];
-  const published: GroundingMoveRefresh["published"] = [];
-  const stillPublic = new Set(store.json.loadAll("constraints").map((c) => c.statement));
-  for (const rel of groundingTargets(root, store).map(([doc]) => doc)) {
-    let text: string;
-    try {
-      const file = join(root, rel);
-      if (!existsSync(file)) continue;
-      text = readFileSync(file, "utf8");
-    } catch { continue; } // already in `failed`
-    const block = managedSection(text);
-    if (groundingTemplate(block) > GROUNDING_TEMPLATE) newer.push(rel);
-    const ids = moved
-      .filter((r) => new RegExp(`(?<![\\w-])${r.id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`).test(block)
-        || (!!r.statement && !stillPublic.has(r.statement) && block.includes(r.statement)))
-      .map((r) => r.id);
-    if (ids.length) published.push({ doc: rel, ids });
-  }
-  return { changed, failed, newer, published };
 }
 
 /** Wholly-Hunch-owned grounding docs (namespaced rule files the generators emit
@@ -901,13 +913,13 @@ export function scaffoldProviders(root: string, inv: Invocation, store: HunchSto
   const hooks = options.agentHooks !== false;
   const home = options.home;
   const tasks: Array<[string, () => Omit<ProviderScaffold, "assistant">]> = [
-    ["Cursor", () => runProvider([() => writeCursorMcp(root, inv), () => writeUnlessAhead(root, join(".cursor", "rules", "hunch.mdc"), store, () => writeCursorRule(root, store)), ...(hooks ? [() => writeCursorHooks(root, inv)] : [])])],
-    ["VS Code (Copilot)", () => runProvider([() => writeVscodeMcp(root, inv), () => writeUnlessAhead(root, join(".github", "copilot-instructions.md"), store, () => writeCopilotInstructions(root, store)), ...(hooks ? [() => writeVscodeHooks(root, inv)] : [])])],
+    ["Cursor", () => runProvider([() => writeCursorMcp(root, inv), () => writeKeepingCounts(root, join(".cursor", "rules", "hunch.mdc"), store, (opts) => writeCursorRule(root, store, opts)), ...(hooks ? [() => writeCursorHooks(root, inv)] : [])])],
+    ["VS Code (Copilot)", () => runProvider([() => writeVscodeMcp(root, inv), () => writeKeepingCounts(root, join(".github", "copilot-instructions.md"), store, (opts) => writeCopilotInstructions(root, store, opts)), ...(hooks ? [() => writeVscodeHooks(root, inv)] : [])])],
     ["Codex CLI", () => runProvider([() => writeCodexConfig(root, inv), ...(hooks ? [() => writeCodexHooks(root, inv)] : [])])],
     ["Windsurf", () => {
       return runProvider([
         () => writeWindsurfMcp(root, inv),
-        () => writeUnlessAhead(root, join(".windsurf", "rules", "hunch.md"), store, () => writeWindsurfRule(root, store)),
+        () => writeKeepingCounts(root, join(".windsurf", "rules", "hunch.md"), store, (opts) => writeWindsurfRule(root, store, opts)),
         ...(hooks ? [() => writeWindsurfHooks(root, inv)] : []),
         () => { const global = writeWindsurfGlobalMcp(inv, home); return global ?? []; },
       ]);
@@ -919,7 +931,7 @@ export function scaffoldProviders(root: string, inv: Invocation, store: HunchSto
         () => { const global = writeAntigravityMcp(inv, home); return global ?? []; },
       ]);
     }],
-    ["Any (AGENTS.md)", () => runProvider([() => writeUnlessAhead(root, "AGENTS.md", store, () => writeAgentsMd(root, store))])],
+    ["Any (AGENTS.md)", () => runProvider([() => writeKeepingCounts(root, "AGENTS.md", store, (opts) => writeAgentsMd(root, store, opts))])],
   ];
   const only = options.only;
   return tasks

@@ -54,7 +54,10 @@ test('one-task launcher refuses primary/dirty worktrees, retains proposal identi
     // how long the kill itself takes is the OS's business (taskkill /T needs over a second on Windows).
     const beat = join(dir, 'beat.txt');
     const descendant = `setInterval(()=>require('node:fs').appendFileSync(${JSON.stringify(beat)},'.'),50)`;
-    const timeout = await runDevelopmentProcess({ ...plan, argv: [process.execPath, '-e', `require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'inherit'});setInterval(()=>{},1000)`], timeoutMs: 2000 });
+    const timedOut = (timeoutMs: number) => runDevelopmentProcess({ ...plan, argv: [process.execPath, '-e', `require('node:child_process').spawn(process.execPath,['-e',${JSON.stringify(descendant)}],{stdio:'inherit'});setInterval(()=>{},1000)`], timeoutMs });
+    // Two node processes must start before the first beat; on a loaded machine give them more time.
+    let timeoutMs = 2000, timeout = await timedOut(timeoutMs);
+    while (!existsSync(beat) && timeoutMs < 60_000) { timeoutMs *= 3; timeout = await timedOut(timeoutMs); }
     assert.equal(timeout.outcome, 'timeout');
     const beats = existsSync(beat) ? readFileSync(beat, 'utf8').length : 0;
     assert.ok(beats > 0, 'the descendant ran before the timeout');

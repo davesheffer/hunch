@@ -167,11 +167,13 @@ test("the skip notice names an unreadable record file, and is given once", (t) =
   const dir = join(local.store.publicRoot, ".hunch", "constraints");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "con_broken674.json"), "{ not json");
+  writeFileSync(join(dir, "con_huge674.json"), " ".repeat(8 * 1024 * 1024 + 1));
+  writeFileSync(join(dir, "con_invalid674.json"), JSON.stringify({ id: "con_invalid674" }));
   takeGroundingSkipNotice();
   refreshExistingGrounding(clone, local.store);
   const notice = takeGroundingSkipNotice(clone) ?? "";
   assert.match(notice, /kept CLAUDE\.md, AGENTS\.md unchanged/);
-  assert.match(notice, /could not be read: \.hunch\/constraints\/con_broken674\.json/);
+  assert.match(notice, /could not be read: \.hunch\/constraints\/con_broken674\.json, \.hunch\/constraints\/con_huge674\.json, \.hunch\/constraints\/con_invalid674\.json;/);
   assert.equal(takeGroundingSkipNotice(clone), null);
 });
 
@@ -191,7 +193,37 @@ test("CLI: hunch init in a fresh clone keeps the committed counts and says so", 
   assert.equal(claude(clone), before);
   assert.equal(readFileSync(join(clone, "AGENTS.md"), "utf8"), agents);
   assert.ok(existsSync(join(clone, ".cursor", "rules", "hunch.mdc")), "an absent doc is still created");
-  assert.match(r.stderr, /kept CLAUDE\.md, AGENTS\.md unchanged.*--force/);
+  assert.match(r.stderr, /kept the committed record counts in CLAUDE\.md, .*AGENTS\.md.*--force/);
+  assert.equal(countsOf(readFileSync(join(clone, ".cursor", "rules", "hunch.mdc"), "utf8")), countsOf(before), "a created doc shows the counts the others keep");
+});
+
+test("CLI: hunch init in a fresh clone replaces old prose but keeps counts and rules", (t) => {
+  const clone = fixture(t, false, 2);
+  const committed = claude(clone);
+  const old = committed.replace(/<!-- hunch:template \d+ -->/, "<!-- hunch:template 2 -->\nOUTDATED PROSE");
+  assert.notEqual(old, committed);
+  writeFileSync(join(clone, "CLAUDE.md"), old);
+  const r = cliIn(t, clone)(["init"]);
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.doesNotMatch(claude(clone), /OUTDATED PROSE|hunch:template 2 /, "the new prose is written");
+  assert.equal(countsOf(claude(clone)), countsOf(committed));
+  assert.match(claude(clone), /C674_0/, "the rules this clone lacks are not dropped");
+  assert.match(claude(clone), /C674_1/);
+});
+
+test("an ignore rule that names record files makes the kind untracked", (t) => {
+  const clone = fixture(t, "constraints-only", 1, withDecisions);
+  writeFileSync(join(clone, ".gitignore"), ".hunch/decisions/dec_*.json\n");
+  const local = tempStore();
+  t.after(local.cleanup);
+  local.store.json.put("constraints", mkConstraint({ id: "con_clone674_0", statement: "C674_0", severity: "blocking" }));
+  assert.deepEqual(refreshExistingGrounding(clone, local.store), []);
+  // A rule that names none but this file is only visible through an existing record.
+  writeFileSync(join(clone, ".gitignore"), ".hunch/decisions/team-*.json\n");
+  mkdirSync(join(clone, ".hunch", "decisions"));
+  writeFileSync(join(clone, ".hunch", "decisions", "team-a.json"), "{}\n");
+  assert.deepEqual(refreshExistingGrounding(clone, local.store), []);
+  takeGroundingSkipNotice();
 });
 
 test("CLI: a capture command reports a kept doc once on stderr; the agent hook stays silent", (t) => {
@@ -224,7 +256,7 @@ test("MCP: a capture result reports a kept doc once per server", async (t) => {
     first = await capture("never parse twice");
     second = await capture("never print from the parser");
   } finally { await client.close(); } // releases the server's store before the clone is removed
-  assert.match(first, /grounding: kept CLAUDE\.md, AGENTS\.md unchanged/, first);
+  assert.match(first, /\n\n⚠ grounding: kept CLAUDE\.md, AGENTS\.md unchanged[^\n]*--refresh --force`\.$/, `the notice ends the result: ${first}`);
   assert.match(second, /constraint con_/, second);
   assert.doesNotMatch(second, /grounding: kept/);
   assert.match(countsOf(claude(clone)), /5 constraints/);
