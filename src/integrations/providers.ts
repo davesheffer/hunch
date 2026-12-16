@@ -27,7 +27,7 @@ import type { HookProvider } from "../core/agenthook.js";
 import { isHunchHookCommand } from "./hookmatch.js";
 import { renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile } from "./claudemd.js";
 import { execFileSync } from "node:child_process";
-import { parseGroundingCounts, APPEND_ONLY_COUNT_KINDS } from "../core/groundingLag.js";
+import { parseGroundingCounts, ACCRUING_COUNT_KINDS } from "../core/groundingLag.js";
 import { lineEolAt, withEol } from "../core/eol.js";
 import { gitCleanPaths, headFileContent, foreignRepoEnv } from "../extractors/git.js";
 import { parseJsonc } from "../core/jsonc.js";
@@ -630,19 +630,22 @@ function hunchStoreUntracked(root: string): boolean {
   }
 }
 
-/** Append-only count kinds where the doc's current block is AHEAD of what `next` (the
- *  doc as the local store would render it) says. Unreadable counts yield []. */
-function aheadKinds(current: string, next: string): string[] {
+/** Is the doc's committed block bigger than what `next` (the doc as the local store would render it)
+ *  says: an accruing count ahead, or a store with no records at all (a clone never indexed) under a
+ *  non-empty doc? A lower components count alone is not (index re-derives it). Unreadable counts: no. */
+function shrinksCommittedCounts(current: string, next: string): boolean {
   const c = parseGroundingCounts(current);
   const g = parseGroundingCounts(next);
-  if (!c || !g) return [];
-  return APPEND_ONLY_COUNT_KINDS.filter((k) => c.counts[k] > g.counts[k]);
+  if (!c || !g) return false;
+  if (ACCRUING_COUNT_KINDS.some((k) => c.counts[k] > g.counts[k])) return true;
+  const kinds = [...ACCRUING_COUNT_KINDS, "components"] as const;
+  return kinds.every((k) => g.counts[k] === 0) && kinds.some((k) => c.counts[k] > 0);
 }
 
 /** #674: with an untracked `.hunch/`, a checkout (main or a separate clone) whose store is
  *  smaller than the committed doc's counts must not rewrite them DOWN. True = leave the doc. */
 function lowersCountsOfUntrackedStore(root: string, current: string, next: string): boolean {
-  return aheadKinds(current, next).length > 0 && hunchStoreUntracked(root);
+  return shrinksCommittedCounts(current, next) && hunchStoreUntracked(root);
 }
 
 /** Would regenerating grounding doc `rel` (repo-relative) from `store` lower its committed
@@ -662,6 +665,7 @@ export function groundingDocAheadOfLocalStore(root: string, rel: string, store: 
  *  counts on the next refresh — no manual `hunch init`. */
 export function refreshExistingGrounding(root: string, store: HunchStore, opts?: GroundingWriteOptions): string[] {
   if (groundingRefreshSuppressed(root)) return [];
+  return withGroundingRenderMemo(store, () => {
   const changed: string[] = [];
   const plans = new Map(groundingPlans(root, store));
   for (const [rel, write] of groundingTargets(root, store, opts)) {
@@ -673,6 +677,7 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
     if (readFileSync(file, "utf8") !== before) changed.push(rel);
   }
   return changed;
+  });
 }
 
 /** Wholly-Hunch-owned grounding docs (namespaced rule files the generators emit

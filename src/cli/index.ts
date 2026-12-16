@@ -810,7 +810,8 @@ program
     // while the docs are still Git-clean so it can stage them atomically with
     // the graph. Pre-refreshing would make the safety filter treat generated
     // docs as user-dirty and leave them stranded outside the memory commit.
-    const healed = shouldAutoCommit && publicFlushCommitsGrounding(store, root) ? [] : refreshExistingGrounding(root, store);
+    const groundingSkipped: string[] = [];
+    const healed = shouldAutoCommit && publicFlushCommitsGrounding(store, root) ? [] : refreshExistingGrounding(root, store, { skipped: groundingSkipped });
     console.log(`Indexed ${res.files} files:`);
     console.log(`  ${counts.symbols} symbols, ${counts.edges} edges, ${counts.components} components`);
     for (const item of res.coverage) {
@@ -821,6 +822,7 @@ program
       console.log(`  correction reviews: ${correctionSweep.proved} proved · ${correctionSweep.already_proved} current · ${correctionSweep.pending} pending · ${correctionSweep.legacy_only} legacy-only · ${correctionSweep.conflicted} conflicted · ${correctionSweep.failed.length} failed; authority none`);
     }
     if (healed.length) console.log(`  grounding refreshed: ${healed.join(", ")}`);
+    if (groundingSkipped.length) console.error(groundingSkippedLine(groundingSkipped));
     if (res.skipped) console.log(`  ⚠ ${res.skipped} file(s) could not be parsed (skipped)`);
     if (shouldAutoCommit) {
       pumpMemoryHomes(store, root, store.privateDir ? ["public", "private"] : ["public"],
@@ -1123,9 +1125,11 @@ program
     const hookInNextCommit = !!opts.fromHook && inNextCommitMode(hunchPaths(root).hunch);
     const groundingToStage = publicNeedsFlush && !publicHeld && !hookInNextCommit ? refreshCommittableGrounding(root, store) : [];
     if (!opts.fromHook && (written.length > 0 || graphRefreshed || publicRepairTouched)) {
-      const healed = refreshExistingGrounding(root, store);
+      const skippedDocs: string[] = [];
+      const healed = refreshExistingGrounding(root, store, { skipped: skippedDocs });
       const refreshed = [...new Set([...groundingToStage.map((file) => relative(root, file)), ...healed])];
       if (refreshed.length && !opts.quiet) console.log(`  ↳ grounding refreshed: ${refreshed.join(", ")}`);
+      if (skippedDocs.length && !opts.quiet) console.error(groundingSkippedLine(skippedDocs));
     }
     if (doCommit) {
       const privateNeedsFlush = privateCapture || (privateCorrectionQueued && graphRefreshed) || g2Recorded > 0 || privateRepairTouched;
@@ -2080,6 +2084,8 @@ memoryPolicyCmd
       if (conflicts) console.log(`⛔ ${conflicts} conflicting record(s) were not moved`);
       if (leftovers) console.log(`⛔ ${leftovers} record(s) still have a public copy in a misnamed file`);
       if (skipped) console.log(`⛔ ${skipped} public file(s) the loader skipped stay public`);
+      // A moved record's text must not stay published in the committed docs, so this refresh is forced past the #674 guard.
+      if (moved > 0 && !opts.dryRun) refreshExistingGrounding(root, store, { force: true });
       if (conflicts || leftovers || skipped) process.exitCode = 1;
     } finally {
       store.close();
@@ -7337,6 +7343,11 @@ program
     }
   });
 
+/** One short stderr line for docs a refresh left alone because the local store is smaller (#674). */
+function groundingSkippedLine(docs: string[]): string {
+  return `  ⚠ grounding not refreshed (${docs.join(", ")}): this checkout's untracked .hunch/ holds fewer records than the committed counts; \`hunch grounding --refresh --force\` overrides`;
+}
+
 // ---- grounding (the committed grounding docs vs the PUBLIC graph) -------------
 const GROUNDING_START = "<!-- HUNCH:START — auto-generated, do not edit by hand -->";
 const GROUNDING_END = "<!-- HUNCH:END -->";
@@ -7382,7 +7393,7 @@ program
       const skippedAhead: string[] = [];
       const refreshed = opts.refresh ? refreshExistingGrounding(root, store, { force: opts.force, skipped: skippedAhead }) : [];
       if (skippedAhead.length) {
-        console.error(`hunch grounding: skipped ${skippedAhead.join(", ")} — its committed counts are ahead of this checkout's local store (.hunch/ is untracked, #674); refreshing would lower them. Pass --force to write anyway.`);
+        console.error(`hunch grounding: skipped ${skippedAhead.join(", ")} — its committed counts are ahead of, or this checkout's local store is emptier than, what is committed (.hunch/ is untracked, #674); refreshing would lower them. Pass --force to write anyway.`);
       }
       if (opts.refresh && groundingRefreshSuppressed(root)) {
         console.error("hunch grounding: skipped --refresh — this is a linked git worktree with an untracked .hunch/ (its local graph is a partial slice, #727); refresh from the main checkout.");

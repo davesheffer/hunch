@@ -61,6 +61,10 @@ export interface GroundingCounts {
 /** Record kinds whose committed count may only ever lag behind the store. */
 export const APPEND_ONLY_COUNT_KINDS = ["decisions", "bugs", "constraints", "components", "policies"] as const;
 
+/** Kinds whose count only grows on a local checkout (components is re-derived by every index, so deleting
+ *  source legitimately lowers it): a doc ahead of the store in one of these was written by a bigger store. */
+export const ACCRUING_COUNT_KINDS = ["decisions", "bugs", "constraints", "policies"] as const;
+
 /** Render the bold counts segment `parseGroundingCounts` reads. Shared by claudemd.ts and the merge driver. */
 export function renderCountsMatch(counts: GroundingCounts): string {
   const tail = counts.findings ? `, ${counts.findings} open findings` : "";
