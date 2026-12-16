@@ -1973,12 +1973,13 @@ function reportMigratedGrounding(root: string, docs: GroundingMoveRefresh, moved
       ? `grounding docs updated (commit them with the deletions): ${docs.changed.join(", ")}`
       : "grounding docs: none changed");
   }
-  for (const doc of docs.newer) console.log(`  ${doc} was written by a newer Hunch: its prose was kept and its rule list rebuilt from the public records (checked: it lists no private record)`);
+  for (const doc of docs.rebuilt) console.log(`  ${doc} was written by a newer Hunch: its prose was kept and its rule list rebuilt from the public records (checked: it lists no private record)`);
   for (const { doc, error } of docs.failed) console.log(`⛔ ${doc} could not be updated and may still show private records: ${error}`);
   for (const { doc, why } of docs.uncertain) console.log(`⛔ ${doc} MAY STILL PUBLISH moved private records: ${why}`);
   for (const { doc, ids } of docs.published) console.log(`⛔ ${doc} STILL PUBLISHES private record(s): ${ids.join(", ")} — do not commit or push it as it is`);
   for (const { file, ids, fix } of docs.generated) console.log(`⛔ ${file} STILL PUBLISHES private record(s): ${ids.join(", ")} — ${fix}`);
-  if (!docs.failed.length && !docs.uncertain.length && !docs.published.length && !docs.generated.length) return false;
+  for (const { what, error } of docs.unchecked) console.log(`⛔ ${what} was NOT CHECKED for private records: ${error} — fix that, then ${recheck}`);
+  if (!docs.failed.length && !docs.uncertain.length && !docs.published.length && !docs.generated.length && !docs.unchecked.length) return false;
   const newerBlock = docs.uncertain.some((u) => u.newer);
   const byHand = [...new Set([...docs.published.filter((p) => p.outside), ...docs.uncertain.filter((u) => !u.newer)].map((d) => d.doc))];
   if (byHand.length) console.log(`Finish: remove any private rule text from ${byHand.join(", ")} by hand (Hunch never edits text outside its own block), then ${recheck}`);

@@ -12,7 +12,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir, writeLocalPointer } from "./fixtures.js";
@@ -875,6 +875,105 @@ test("§9 memory-policy migrate rebuilds a newer block's rule list, so a shorten
     assert.doesNotMatch(doc, /SECRETRULE|reworded beyond/);
     assert.equal(r.status, 0, r.out);
     assert.match(r.stdout, /CLAUDE\.md was written by a newer Hunch.*checked/);
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 memory-policy migrate does not trust a newer block without a rule list it can place", () => {
+  const { f, overlay } = docsFixture("mp-newer-para", (root, doc) => {
+    const para = asNewer(doc, `Rule: ${LONG_RULE.slice(0, 30)}`);
+    writeFileSync(join(root, "CLAUDE.md"), para.replace(/^### .*\n/m, ""));
+    writeFileSync(join(root, "AGENTS.md"), para); // the heading is there, but the rule under it is a paragraph
+  }, LONG_RULE);
+  try {
+    for (const run of ["first", "idle"]) {
+      const r = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay });
+      assert.equal(r.status, 1, `${run}: ${r.out}`);
+      assert.match(r.stdout, /CLAUDE\.md MAY STILL PUBLISH/, run);
+      assert.match(r.stdout, /AGENTS\.md MAY STILL PUBLISH/, run);
+      assert.doesNotMatch(r.stdout, /rebuilt/, run);
+    }
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 a rebuilt newer block keeps the prose after its list, its footer and its markers, and stays trusted", () => {
+  const { f, overlay } = docsFixture("mp-newer-tail", (root, doc) => {
+    const tail = "\nKEEPME paragraph\n\n- **Start:** KEEPME bullet\n\n_KEEPME footer_ <!-- HUNCH:END --> KEEPME after";
+    writeFileSync(join(root, "CLAUDE.md"), asNewer(doc, `- **[warning]** ${LONG_RULE.slice(0, 20)}…\n  SECRETRULE continued`)
+      .replace("<!-- hunch:variant lean -->\n", "") // the full variant renders a footer of its own
+      .replace("<!-- HUNCH:END -->", tail));
+  }, LONG_RULE);
+  try {
+    for (const run of ["first", "idle"]) {
+      const r = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay });
+      assert.equal(r.status, 0, `${run}: ${r.out}`);
+      const doc = readFileSync(join(f.root, "CLAUDE.md"), "utf8");
+      assert.doesNotMatch(doc, /SECRETRULE/, run);
+      assert.equal(doc.match(/KEEPME/g)?.length, 4, `${run}: ${doc}`);
+      assert.equal(doc.match(/<!-- HUNCH:(START|END)/g)?.length, 2, run);
+      assert.doesNotMatch(doc, /_Records carry provenance/, "no second footer");
+    }
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 an idle migrate ignores Hunch's own prose and parts of words, and never lowers a count", () => {
+  const { f, overlay } = docsFixture("mp-own-prose", () => {});
+  try {
+    const env = { HUNCH_PRIVATE_DIR: overlay };
+    assert.equal(cli(f, ["memory-policy", "migrate"], env).status, 0);
+    for (const [id, statement] of [["con_mpcown01", "Engineering Memory"], ["con_mpcown02", "rate limiter"]] as const) {
+      writeFileSync(join(overlay, "constraints", `${id}.json`), JSON.stringify({ ...CON(id), statement }));
+    }
+    const file = join(f.root, "CLAUDE.md");
+    const doc = `${readFileSync(file, "utf8").replace("**0 decisions", "**7 decisions")}\nThe corporate limiters stay.\n`;
+    writeFileSync(file, doc);
+    const idle = cli(f, ["memory-policy", "migrate"], env);
+    assert.equal(idle.status, 0, idle.out);
+    assert.equal(readFileSync(file, "utf8"), doc);
+    // A doc that really shows a private rule is cleaned with its counts kept.
+    writeFileSync(file, doc.replace("<!-- HUNCH:END -->", "- **[warning]** x _(con_mpcown01)_\n<!-- HUNCH:END -->"));
+    const cleaned = cli(f, ["memory-policy", "migrate"], env);
+    assert.equal(cleaned.status, 0, cleaned.out);
+    assert.doesNotMatch(readFileSync(file, "utf8"), /con_mpcown01/);
+    assert.match(readFileSync(file, "utf8"), /\*\*7 decisions/);
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 memory-policy migrate checks the generated exports outside a git repository too", () => {
+  const { f, overlay } = docsFixture("mp-nogit", (root) => {
+    const dir = join(root, "a", "b", "c", "d", "e", "f");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "adr.md"), `<!-- hunch:generated -->\n${LONG_RULE}\n`);
+  }, LONG_RULE);
+  try {
+    rmSync(join(f.root, ".git"), { recursive: true, force: true });
+    const r = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay });
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.stdout, /a\/b\/c\/d\/e\/f\/adr\.md STILL PUBLISHES private record\(s\): con_mpc674moved/);
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 memory-policy migrate says when it could not check the wiki, and writes nothing to it", () => {
+  const { f, overlay } = docsFixture("mp-wiki-error", () => {});
+  try {
+    const env = { HUNCH_PRIVATE_DIR: overlay };
+    const made = cli(f, ["wiki", "--heal", "--no-llm"]);
+    assert.equal(made.status, 0, made.out);
+    const manifest = join(f.root, ".hunch", "wiki-manifest.json");
+    const snapshot = () => [manifest, ...readdirSync(join(f.root, "wiki")).map((name) => join(f.root, "wiki", name))]
+      .map((path) => [path, statSync(path).mtimeMs, statSync(path).isFile() ? readFileSync(path, "utf8") : "dir"]);
+    const index = join(f.root, "wiki", "README.md");
+    rmSync(index);
+    mkdirSync(index); // reading it fails on every platform
+    const before = snapshot();
+    const r = cli(f, ["memory-policy", "migrate"], env);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.stdout, /^1 record\(s\) moved/m);
+    assert.match(r.stdout, /the generated wiki was NOT CHECKED for private records: EISDIR/);
+    assert.deepEqual(snapshot(), before, "migrate only reads the wiki");
+    writeFileSync(manifest, "{ SECRETRULE");
+    const broken = cli(f, ["memory-policy", "migrate"], env);
+    assert.equal(broken.status, 1, broken.out);
+    assert.match(broken.stdout, /the generated wiki was NOT CHECKED .*wiki-manifest\.json cannot be read/);
   } finally { cleanupDir(f.base); }
 });
 

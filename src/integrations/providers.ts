@@ -302,7 +302,7 @@ export interface GroundingWriteOptions extends SectionWriteOptions {
   allowLower?: boolean;
   /** refreshExistingGrounding only: collect a doc that cannot be refreshed and go on, instead of throwing. */
   failed?: Array<{ doc: string; error: string }>;
-  /** refreshExistingGrounding only: refresh just these docs (repo-relative). */
+  /** refreshExistingGrounding only: refresh just these docs (repo-relative), never lowering a count. */
   only?: ReadonlySet<string>;
 }
 
@@ -721,35 +721,35 @@ export function groundingDocAheadOfLocalStore(root: string, rel: string, store: 
   return !!plan && lowersUntrackedCounts(root, readFileSync(file, "utf8"), plan[1]());
 }
 
-/** Constraint ids held only by the private overlay. */
-function privateOnlyRules(store: HunchStore): Set<string> {
-  const open = new Set(store.recsInHome("constraints", "public").map((c) => c.id));
-  return new Set(store.recsInHome("constraints", "private").map((c) => c.id).filter((id) => !open.has(id)));
+/** The committed values of `text` to keep over `rendered` (the local store's) for the kinds in `keep`:
+ *  the higher counts and, when `text` counts more rules, the lines of rules neither home holds here.
+ *  For a rule this checkout holds, its record decides (retired, changed, or private). */
+function carryFrom(store: HunchStore, text: string, rendered: string, keep: Iterable<CountedKind>): GroundingCarry | undefined {
+  const committed = parseGroundingCounts(text)?.counts;
+  const local = parseGroundingCounts(rendered)?.counts;
+  if (!committed || !local) return undefined;
+  const kinds = new Set(keep);
+  const counts = { ...local, findings: committed.findings };
+  for (const kind of kinds) counts[kind] = Math.max(committed[kind], local[kind]);
+  const held = new Set((["public", "private"] as const).flatMap((home) => store.recsInHome("constraints", home).map((c) => c.id)));
+  const rules = kinds.has("constraints") && committed.constraints > local.constraints
+    ? renderedRules(text).filter((rule) => !held.has(rule.id))
+    : [];
+  return { counts, rules };
 }
 
-/** What a setup writer keeps from the committed docs when the #674 guard applies to doc `rel`: the
- *  higher counts of untracked records and, when it lists rules this checkout lacks, the rule lines.
- *  A doc with no counts of its own takes them from the first doc the guard applies to. Null: the
+/** What a setup writer keeps from the committed docs when the #674 guard applies to doc `rel`. A doc
+ *  with no counts of its own takes them from the first doc the guard applies to. Undefined: the
  *  local store decides everything. */
-function committedCarry(root: string, rel: string, store: HunchStore): GroundingCarry | null {
+function committedCarry(root: string, rel: string, store: HunchStore): GroundingCarry | undefined {
   const read = (doc: string): string => { const file = join(root, doc); return existsSync(file) ? readFileSync(file, "utf8") : ""; };
   const own = read(rel);
   const sources = parseGroundingCounts(own) ? [own] : groundingPlans(root, store).map(([doc]) => read(doc));
   for (const text of sources) {
     const rendered = renderHunchSection(store, root, text);
-    if (!lowersUntrackedCounts(root, text, rendered)) continue;
-    const committed = parseGroundingCounts(text)!.counts;
-    const local = parseGroundingCounts(rendered)!.counts;
-    const untracked = untrackedCountedKinds(root);
-    const counts = { ...local, findings: committed.findings };
-    for (const kind of untracked) counts[kind] = Math.max(committed[kind], local[kind]);
-    const hidden = privateOnlyRules(store);
-    const rules = untracked.has("constraints") && committed.constraints > local.constraints
-      ? renderedRules(text).filter((rule) => !hidden.has(rule.id))
-      : [];
-    return { counts, rules };
+    if (lowersUntrackedCounts(root, text, rendered)) return carryFrom(store, text, rendered, untrackedCountedKinds(root));
   }
-  return null;
+  return undefined;
 }
 
 /** Run a setup writer (init, backfill) for doc `rel`: current prose always, but never counts lowered
@@ -783,7 +783,10 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
         opts?.skipped?.push(rel);
         continue;
       }
-      write();
+      if (opts?.only) {
+        const carry = carryFrom(store, before, renderHunchSection(store, root, before), COUNTED_KINDS);
+        groundingTargets(root, store, { ...opts, carry }).find(([doc]) => doc === rel)![1]();
+      } else write();
       if (readFileSync(file, "utf8") !== before) changed.push(rel);
     } catch (error) {
       if (!opts?.failed) throw error;

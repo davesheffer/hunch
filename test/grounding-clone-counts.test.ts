@@ -211,6 +211,24 @@ test("CLI: hunch init in a fresh clone replaces old prose but keeps counts and r
   assert.match(claude(clone), /C674_1/);
 });
 
+test("CLI: hunch init lets the local record decide a rule the clone holds, and keeps the others", (t) => {
+  const clone = fixture(t, false, 4);
+  const dir = join(clone, ".hunch", "constraints");
+  mkdirSync(dir, { recursive: true });
+  const put = (c: ReturnType<typeof mkConstraint>) => writeFileSync(join(dir, `${c.id}.json`), JSON.stringify(c));
+  put(mkConstraint({ id: "con_clone674_0", statement: "C674_0", severity: "blocking", status: "retired" }));
+  put(mkConstraint({ id: "con_clone674_1", statement: "C674_CHANGED", severity: "blocking" }));
+  const r = cliIn(t, clone)(["init"]);
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  const text = claude(clone);
+  assert.doesNotMatch(text, /C674_0/, "retired here");
+  assert.doesNotMatch(text, /C674_1/, "reworded here");
+  assert.match(text, /C674_CHANGED/);
+  assert.match(text, /C674_2/, "a rule this clone lacks is kept");
+  assert.match(text, /C674_3/);
+  assert.match(countsOf(text), /4 constraints/);
+});
+
 test("an ignore rule that names record files makes the kind untracked", (t) => {
   const clone = fixture(t, "constraints-only", 1, withDecisions);
   writeFileSync(join(clone, ".gitignore"), ".hunch/decisions/dec_*.json\n");
