@@ -66,8 +66,16 @@ export function preserveNewerTemplate(existing: string, section: string): string
 }
 
 const INVARIANTS_HEADING = "### ⛔ Top invariants";
-/** A Top-invariants line; group 1 is its constraint id. */
-const INVARIANT_LINE_RE = /^- \*\*\[[a-z]+\]\*\* .*; (con_[A-Za-z0-9_]+)\)_\r?$/;
+/** A Top-invariants line; group 1 is its constraint id: any id the store can hold as a file name. */
+const INVARIANT_LINE_RE = /^- \*\*\[[a-z]+\]\*\* .*; ([A-Za-z0-9][A-Za-z0-9._-]*)\)_\r?$/;
+
+/** The rendered rule lines of a doc with their constraint ids. */
+export function renderedRules(text: string): Array<{ id: string; line: string }> {
+  return text.split(/\r?\n/).flatMap((line) => {
+    const id = INVARIANT_LINE_RE.exec(line)?.[1];
+    return id ? [{ id, line }] : [];
+  });
+}
 
 /** Remove the managed HUNCH section (markers inclusive), leaving only the
  *  user-authored surroundings. Lets a caller decide whether two versions of a
@@ -80,8 +88,16 @@ export function stripManagedSection(text: string): string {
   return text.slice(0, iStart) + text.slice(iEnd + END.length);
 }
 
-export function renderHunchSection(store: HunchStore, root?: string, existing?: string): string {
-  return renderHunchSectionAs(store, root, resolveGroundingVariant(existing, root));
+/** Committed values a render keeps instead of the local store's (#674: an untracked, smaller store). */
+export interface GroundingCarry {
+  counts: GroundingCounts;
+  /** Committed rule lines to keep beside the local store's. */
+  rules?: Array<{ id: string; line: string }>;
+}
+
+export function renderHunchSection(store: HunchStore, root?: string, existing?: string, carry?: GroundingCarry): string {
+  const variant = resolveGroundingVariant(existing, root);
+  return carry ? renderSectionFresh(store, root, variant, carry) : renderHunchSectionAs(store, root, variant);
 }
 
 /** Render in an explicit variant, ignoring the env: freshness checks judge a committed
@@ -106,15 +122,18 @@ export function withGroundingRenderMemo<T>(store: HunchStore, fn: () => T): T {
   try { return fn(); } finally { renderMemo = outer; }
 }
 
-function renderSectionFresh(store: HunchStore, root: string | undefined, variant: "lean" | "full"): string {
+function renderSectionFresh(store: HunchStore, root: string | undefined, variant: "lean" | "full", carry?: GroundingCarry): string {
   const lean = variant === "lean";
-  const constraints = store.json
+  const local = store.json
     .loadAll("constraints")
     .filter((c) => c.status !== "retired" && !c.valid_to)
     .sort((a, b) => sev(b.severity) - sev(a.severity))
-    .slice(0, 8);
+    .slice(0, 8)
+    .map((c) => ({ id: c.id, line: ruleLine(c) }));
+  const lineSev = (line: string): number => sev(/\[([a-z]+)\]/.exec(line)?.[1] ?? "");
+  const rules = [...(carry?.rules ?? []), ...local].map((r) => r.line).sort((a, b) => lineSev(b) - lineSev(a)).slice(0, 8);
 
-  const counts: GroundingCounts = {
+  const counts: GroundingCounts = carry?.counts ?? {
     decisions: store.json.loadAll("decisions").length,
     bugs: store.json.loadAll("bugs").length,
     constraints: store.json.loadAll("constraints").length,
@@ -146,7 +165,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
     );
     lines.push("");
     lines.push(LEAN_CONTRACT);
-    pushInvariants(lines, constraints);
+    pushInvariants(lines, rules);
     lines.push(END);
     return lines.join("\n");
   }
@@ -172,7 +191,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
       `📖 Component wiki: \`${wiki.dir}/\` (${wiki.pages} page(s)) — a GENERATED view of this graph; the graph stays the source of truth. Stale pages surface in \`hunch drift\`; regenerate with \`hunch wiki --heal\`.`,
     );
   }
-  pushInvariants(lines, constraints);
+  pushInvariants(lines, rules);
   lines.push("");
   lines.push("_Records carry provenance and confidence; treat low-confidence items as advisory._");
   lines.push(END);
@@ -216,19 +235,26 @@ function readIfExists(file: string): string | undefined {
   return existsSync(file) ? readFileSync(file, "utf8") : undefined;
 }
 
-function pushInvariants(lines: string[], constraints: { severity: string; status?: string; statement: string; scope: string[]; id: string }[]): void {
-  if (!constraints.length) return;
+function ruleLine(c: { severity: string; status?: string; statement: string; scope: string[]; id: string }): string {
+  return `- **[${c.severity}]**${c.status === "draft" ? " (draft)" : ""} ${c.severity === "blocking" ? c.statement : clip(c.statement, INVARIANT_CHARS)} _(scope: ${c.scope.join(", ") || "repo"}; ${c.id})_`;
+}
+
+function pushInvariants(lines: string[], rules: string[]): void {
+  if (!rules.length) return;
   lines.push("");
-  lines.push(INVARIANTS_HEADING + " (do not break)");
-  for (const c of constraints) {
-    lines.push(`- **[${c.severity}]**${c.status === "draft" ? " (draft)" : ""} ${c.severity === "blocking" ? c.statement : clip(c.statement, INVARIANT_CHARS)} _(scope: ${c.scope.join(", ") || "repo"}; ${c.id})_`);
-  }
+  lines.push(INVARIANTS_HEADING + " (do not break)", ...rules);
+}
+
+/** `force` replaces a newer template's block; `carry` keeps committed counts and rules. */
+export interface SectionWriteOptions {
+  force?: boolean;
+  carry?: GroundingCarry;
 }
 
 /** Insert/replace the marker-delimited HUNCH section in a markdown doc, preserving
  *  all user-authored content outside the markers. Shared by CLAUDE.md, AGENTS.md,
  *  and .github/copilot-instructions.md so every assistant gets the same grounding. */
-export function upsertSection(file: string, section: string, fallbackTitle: string, opts?: { force?: boolean }): string {
+export function upsertSection(file: string, section: string, fallbackTitle: string, opts?: SectionWriteOptions): string {
   // Atomic: this file carries the USER'S prose around the managed block — a torn
   // write must not be able to truncate it (issue #43).
   writeGroundingFile(file, planSection(file, section, fallbackTitle, opts));
@@ -244,7 +270,7 @@ export function writeGroundingFile(file: string, content: string): void {
 }
 
 /** The content upsertSection writes, without writing it. */
-export function planSection(file: string, section: string, fallbackTitle: string, opts?: { force?: boolean }): string {
+export function planSection(file: string, section: string, fallbackTitle: string, opts?: SectionWriteOptions): string {
   let content = existsSync(file) ? readFileSync(file, "utf8") : "";
   if (!opts?.force) section = preserveNewerTemplate(content, section);
   // User prose is spliced byte-for-byte; only the generated block (and the separators
@@ -270,13 +296,13 @@ export function planSection(file: string, section: string, fallbackTitle: string
 }
 
 /** Insert/replace the HUNCH section in CLAUDE.md, preserving everything else. */
-export function updateClaudeMd(root: string, store: HunchStore, opts?: { force?: boolean }): string {
-  return upsertSection(join(root, "CLAUDE.md"), renderHunchSection(store, root, readIfExists(join(root, "CLAUDE.md"))), `# ${basename(root)}`, opts);
+export function updateClaudeMd(root: string, store: HunchStore, opts?: SectionWriteOptions): string {
+  return upsertSection(join(root, "CLAUDE.md"), renderHunchSection(store, root, readIfExists(join(root, "CLAUDE.md")), opts?.carry), `# ${basename(root)}`, opts);
 }
 
 /** The content updateClaudeMd writes, without writing it. */
-export function planClaudeMd(root: string, store: HunchStore, opts?: { force?: boolean }): string {
-  return planSection(join(root, "CLAUDE.md"), renderHunchSection(store, root, readIfExists(join(root, "CLAUDE.md"))), `# ${basename(root)}`, opts);
+export function planClaudeMd(root: string, store: HunchStore, opts?: SectionWriteOptions): string {
+  return planSection(join(root, "CLAUDE.md"), renderHunchSection(store, root, readIfExists(join(root, "CLAUDE.md")), opts?.carry), `# ${basename(root)}`, opts);
 }
 
 /** Cut at the last whitespace at or before `max - 1` chars, so a word is never split. */

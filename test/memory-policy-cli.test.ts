@@ -12,7 +12,7 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir, writeLocalPointer } from "./fixtures.js";
@@ -798,6 +798,208 @@ test("§9 memory-policy migrate removes a moved rule from the committed groundin
     assert.equal(r.status, 0, r.out);
     assert.equal(existsSync(rule), false, "the public rule file moved");
     assert.doesNotMatch(readFileSync(join(f.root, "CLAUDE.md"), "utf8"), /con_mpc674moved/, "the moved rule is no longer published in the doc");
+  } finally { cleanupDir(f.base); }
+});
+
+/** A repo whose CLAUDE.md publishes one rule that `migrate` will move; `edit` adjusts the docs first. */
+function docsFixture(label: string, edit: (root: string, doc: string) => void, statement = "con_mpc674moved", id = "con_mpc674moved"): { f: Fx; overlay: string; rule: string } {
+  const f = fixture(label, null);
+  const overlay = join(f.base, "overlay", ".hunch");
+  mkdirSync(overlay, { recursive: true });
+  const rule = writeRecord(f.root, "constraints", { ...CON(id), statement });
+  setPolicy(f.root, { home: "overlay", public_kinds: [] });
+  const store = open(f.root);
+  let doc: string;
+  try { doc = `# Mine\n\n${renderHunchSection(store, f.root)}\n`; } finally { store.close(); }
+  writeFileSync(join(f.root, "CLAUDE.md"), doc);
+  edit(f.root, doc);
+  git(f.root, f.env, "add", "-A");
+  git(f.root, f.env, "commit", "-qm", "docs published");
+  return { f, overlay, rule };
+}
+
+test("§9 memory-policy migrate refreshes the other docs when one cannot be written, names it and the command to finish", () => {
+  // A directory where the file belongs fails on every platform, for every user.
+  const { f, overlay, rule } = docsFixture("mp-migrate-fail", (root, doc) => {
+    mkdirSync(join(root, "AGENTS.md"));
+    writeFileSync(join(root, "AGENTS.md", "x.txt"), "x\n");
+    mkdirSync(join(root, ".github"));
+    writeFileSync(join(root, ".github", "copilot-instructions.md"), doc);
+  });
+  try {
+    const r = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay });
+    assert.equal(r.status, 1, r.out);
+    assert.equal(existsSync(rule), false, "the record moved");
+    for (const rel of ["CLAUDE.md", ".github/copilot-instructions.md"]) {
+      assert.doesNotMatch(readFileSync(join(f.root, rel), "utf8"), /con_mpc674moved/, `${rel} was refreshed`);
+    }
+    assert.match(r.stdout, /grounding docs updated .*CLAUDE\.md, \.github.copilot-instructions\.md/);
+    assert.match(r.stdout, /AGENTS\.md could not be updated/);
+    assert.match(r.stdout, /`hunch grounding --refresh --force`/);
+  } finally { cleanupDir(f.base); }
+});
+
+const PRIVATE_RULE = `SECRETRULE ${"alpha beta gamma delta ".repeat(14)}TAILSECRET`;
+const asNewer = (text: string): string => text.replace(/<!-- hunch:template \d+ -->/, "<!-- hunch:template 99 -->\nNEWER PROSE");
+
+test("§9 memory-policy migrate replaces a newer Hunch's block whole, so no moved rule text stays in it", () => {
+  const { f, overlay } = docsFixture("mp-migrate-newer", (root, doc) => {
+    writeFileSync(join(root, "CLAUDE.md"), `${asNewer(doc)}My own closing words.\n`);
+    // A rule cut short in a paragraph after the list, where no line names its id.
+    writeFileSync(join(root, "AGENTS.md"), asNewer(doc).replace("<!-- HUNCH:END -->", `\nAlso: ${PRIVATE_RULE.slice(0, 30)}\n<!-- HUNCH:END -->`));
+  }, PRIVATE_RULE);
+  try {
+    const r = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay });
+    assert.equal(r.status, 0, r.out);
+    for (const rel of ["CLAUDE.md", "AGENTS.md"]) {
+      assert.doesNotMatch(readFileSync(join(f.root, rel), "utf8"), /NEWER PROSE|SECRETRULE|con_mpc674moved/, rel);
+    }
+    assert.match(readFileSync(join(f.root, "CLAUDE.md"), "utf8"), /^# Mine\n\n<!-- HUNCH:START[^]*HUNCH:END -->\nMy own closing words\.\n$/);
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 memory-policy migrate does not report a public rule that cites a moved rule's id", () => {
+  const { f, overlay, rule } = docsFixture("mp-cites", (root) => {
+    writeRecord(root, "constraints", { ...CON("con_mpc674public"), statement: "Replaces the older rule (scope: src; con_mpc674moved)_ in every service" });
+    setPolicy(root, { home: "overlay", public_kinds: ["constraints"] });
+  });
+  try {
+    // Move one rule by hand: the policy keeps the public one. The finding makes the first run a move.
+    mkdirSync(join(overlay, "constraints"), { recursive: true });
+    writeFileSync(join(overlay, "constraints", "con_mpc674moved.json"), readFileSync(rule));
+    rmSync(rule);
+    writeRecord(f.root, "findings", FINDING("fnd_mpcmove01"));
+    for (const moved of [1, 0]) {
+      const r = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay });
+      assert.equal(r.status, 0, r.out);
+      assert.match(r.stdout, new RegExp(`^${moved} record\\(s\\) moved`, "m"));
+      assert.doesNotMatch(r.stdout, /STILL PUBLISHES/);
+    }
+    assert.match(readFileSync(join(f.root, "CLAUDE.md"), "utf8"), /con_mpc674moved\)_ in every service.*con_mpc674public\)_/, "the citing rule is published");
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 memory-policy migrate names a doc that holds the old rule outside the block, on every run until it is removed", () => {
+  const { f, overlay } = docsFixture("mp-damaged", (root, doc) => {
+    writeFileSync(join(root, "CLAUDE.md"), doc.replace("<!-- HUNCH:END -->\n", ""));
+  }, PRIVATE_RULE);
+  try {
+    const file = join(f.root, "CLAUDE.md");
+    const env = { HUNCH_PRIVATE_DIR: overlay };
+    for (const run of ["first", "second"]) {
+      const before = readFileSync(file, "utf8");
+      const r = cli(f, ["memory-policy", "migrate"], env);
+      assert.equal(r.status, 1, `${run}: ${r.out}`);
+      assert.match(r.stdout, /CLAUDE\.md STILL PUBLISHES private record\(s\): con_mpc674moved\. Finish: remove those rule lines by hand/, run);
+      assert.doesNotMatch(r.out, /SECRETRULE/);
+      if (run === "second") assert.equal(readFileSync(file, "utf8"), before, "a refresh cannot help, so the doc is left alone");
+    }
+    writeFileSync(file, readFileSync(file, "utf8").split("\n").filter((line) => !line.includes("con_mpc674moved")).join("\n"));
+    const done = cli(f, ["memory-policy", "migrate"], env);
+    assert.equal(done.status, 0, done.out);
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 a migrate rerun that moves nothing still cleans a doc that shows a private rule, and leaves the others alone", () => {
+  let published = "";
+  const { f, overlay } = docsFixture("mp-rerun", (_root, doc) => { published = doc; });
+  try {
+    const first = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay });
+    assert.equal(first.status, 0, first.out);
+    const clean = readFileSync(join(f.root, "CLAUDE.md"), "utf8");
+    const untouched = { "CLAUDE.md": clean.replace("**0 decisions", "**7 decisions"), ".github/copilot-instructions.md": asNewer(clean) };
+    mkdirSync(join(f.root, ".github"));
+    for (const [rel, text] of Object.entries(untouched)) writeFileSync(join(f.root, rel), text);
+    const idle = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay });
+    assert.equal(idle.status, 0, idle.out);
+    assert.doesNotMatch(idle.stdout, /grounding docs/);
+    const stale = ["AGENTS.md", ".windsurf/rules/hunch.md"]; // as after docs the first run could not write
+    mkdirSync(join(f.root, ".windsurf", "rules"), { recursive: true });
+    for (const rel of stale) writeFileSync(join(f.root, rel), published);
+    const r = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay });
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.stdout, /^0 record\(s\) moved/m);
+    assert.match(r.stdout, /grounding docs updated .*: AGENTS\.md, \.windsurf.rules.hunch\.md$/m);
+    for (const rel of stale) assert.doesNotMatch(readFileSync(join(f.root, rel), "utf8"), /con_mpc674moved/, rel);
+    for (const [rel, text] of Object.entries(untouched)) assert.equal(readFileSync(join(f.root, rel), "utf8"), text, rel);
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 memory-policy migrate recognizes every id the store accepts, in and outside the block", () => {
+  for (const [i, id] of ["con_no-eval", "con_v1.2-rule", "no-eval"].entries()) {
+    let published = "";
+    const { f, overlay } = docsFixture(`mp-id-${i}`, (_root, doc) => { published = doc; }, PRIVATE_RULE, id);
+    try {
+      const file = join(f.root, "CLAUDE.md");
+      const env = { HUNCH_PRIVATE_DIR: overlay };
+      const line = published.split("\n").find((l) => l.includes(`; ${id})_`));
+      assert.ok(line, "the rule is published");
+      writeFileSync(file, `${line}\n\n${published}`);
+      const r = cli(f, ["memory-policy", "migrate"], env);
+      assert.equal(r.status, 1, r.out);
+      assert.ok(r.stdout.includes(`STILL PUBLISHES private record(s): ${id}. `), r.out);
+      writeFileSync(file, published); // as after a doc the first run could not write
+      const rerun = cli(f, ["memory-policy", "migrate"], env);
+      assert.equal(rerun.status, 0, rerun.out);
+      assert.match(rerun.stdout, /grounding docs updated/);
+      assert.ok(!readFileSync(file, "utf8").includes(id), `${id} is gone`);
+    } finally { cleanupDir(f.base); }
+  }
+});
+
+test("§9 memory-policy migrate warns about generated wiki pages and exports that name a moved record", () => {
+  const { f, overlay } = docsFixture("mp-generated", (root) => {
+    writeRecord(root, "decisions", {
+      id: "dec_mpc674moved", title: "Keep the SECRETPLAN ledger", topic: null, status: "accepted", context: "why it matters here",
+      decision: "SECRETPLAN text goes here", consequences: [], alternatives_rejected: [], related_components: [], related_files: [],
+      supersedes: null, superseded_by: null, caused_by_bug: null, commit: null, date: "2026-01-01T00:00:00Z",
+      provenance: { source: "human_confirmed", confidence: 1, evidence: [] },
+    } as { id: string });
+    writeFileSync(join(root, "notes.md"), "dec_mpc674moved in my own notes\n");
+    writeFileSync(join(root, "longer.md"), "<!-- hunch:generated -->\ndec_mpc674movedtoo\n");
+    mkdirSync(join(root, "src"));
+    for (const name of ["a", "b", "c", "d"]) writeFileSync(join(root, "src", `${name}.ts`), `export function ${name}(x: number): number { return x + 1; }\n`);
+  });
+  try {
+    const env = { HUNCH_PRIVATE_DIR: overlay };
+    // --heal: this fixture has no component, only the decision pages.
+    for (const args of [["index", "--no-auto-commit"], ["wiki", "--heal", "--no-llm"], ["export-adr"], ["export-hld"]]) {
+      const made = cli(f, args);
+      assert.equal(made.status, 0, `${args.join(" ")}: ${made.out}`);
+    }
+    git(f.root, f.env, "config", "color.ui", "always"); // must not garble the file names
+    const r = cli(f, ["memory-policy", "migrate"], env);
+    assert.equal(r.status, 0, r.out);
+    const warning = r.stdout.split("\n").find((line) => line.startsWith("⚠ generated files"));
+    assert.match(warning ?? r.out, /docs\/adr\/\S+\.md.*wiki\/now\.md.*`hunch wiki --heal`/);
+    assert.doesNotMatch(warning!, /notes\.md|longer\.md/);
+    assert.doesNotMatch(r.out, /SECRETPLAN/);
+    rmSync(join(f.root, ".git"), { recursive: true, force: true }); // rmSync-ok: the test needs a folder that is no longer a git repository
+    const unchecked = cli(f, ["memory-policy", "migrate"], env);
+    assert.equal(unchecked.status, 0, unchecked.out);
+    assert.match(unchecked.stdout, /generated wiki pages and exports were not checked/);
+  } finally { cleanupDir(f.base); }
+});
+
+test("§9 memory-policy migrate in a linked worktree with an untracked .hunch/ says the doc still publishes the rule", () => {
+  const { f, overlay } = docsFixture("mp-migrate-linked", (root) => writeFileSync(join(root, ".gitignore"), ".hunch/\n"));
+  try {
+    const linked = join(f.base, "linked");
+    git(f.root, f.env, "worktree", "add", "-q", "-b", "linked", linked);
+    const rule = writeRecord(linked, "constraints", CON("con_mpc674moved"));
+    setPolicy(linked, { home: "overlay", public_kinds: [] });
+    const r = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay }, linked);
+    assert.equal(existsSync(rule), false, r.out);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.stdout, /CLAUDE\.md STILL PUBLISHES private record\(s\): con_mpc674moved/);
+    assert.match(r.stdout, /remove those rule lines by hand/);
+    const forced = cli(f, ["grounding", "--refresh", "--force"], { HUNCH_PRIVATE_DIR: overlay }, linked);
+    assert.match(readFileSync(join(linked, "CLAUDE.md"), "utf8"), /con_mpc674moved/, `a forced refresh does nothing here, so it is not advised: ${forced.out}`);
+    // Follow the advice.
+    const file = join(linked, "CLAUDE.md");
+    writeFileSync(file, readFileSync(file, "utf8").split("\n").filter((line) => !line.includes("con_mpc674moved")).join("\n"));
+    const again = cli(f, ["memory-policy", "migrate"], { HUNCH_PRIVATE_DIR: overlay }, linked);
+    assert.equal(again.status, 0, again.out);
   } finally { cleanupDir(f.base); }
 });
 

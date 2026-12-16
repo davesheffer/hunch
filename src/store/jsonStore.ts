@@ -285,6 +285,8 @@ export class JsonStore {
    *  process self-invalidates on the next read. In-process writes also invalidate
    *  explicitly (exact, independent of mtime granularity). */
   private cache = new Map<EntityKind, { mtimeMs: number; data: readonly unknown[] }>();
+  /** File names the last loadAll of a kind skipped as corrupt or invalid. */
+  private skippedNames = new Map<EntityKind, Set<string>>();
 
   private readonly lexicalRoot: string;
   private readonly canonicalRoot: string;
@@ -652,9 +654,18 @@ export class JsonStore {
     return data;
   }
 
+  /** The files loadAll(kind) skipped as corrupt or invalid (stray copies and merge
+   *  tombstones lose no record, so they are not listed), as `<kind>/<name>`. */
+  unreadableRecordFiles(kind: EntityKind): string[] {
+    this.loadAll(kind);
+    return [...(this.skippedNames.get(kind) ?? [])].map((name) => `${kind}/${name}`);
+  }
+
   /** Uncached disk read + validate. Invalid records are skipped with a warning
    *  rather than crashing the whole load. */
   private readAllFromDisk<K extends EntityKind>(kind: K): EntityFor[K][] {
+    const skippedNames = new Set<string>();
+    this.skippedNames.set(kind, skippedNames);
     const directory = this.safeKindDirectory(kind, false);
     if (!directory) return [];
     const schema = SCHEMAS[kind];
@@ -669,13 +680,17 @@ export class JsonStore {
         if (text === null) return [];
         arr = JSON.parse(text);
       } catch (e) {
+        skippedNames.add(single);
         console.warn(`[hunch] skipping corrupt ${kind}/${single}: ${(e as Error).message}`);
         return out;
       }
       for (const raw of Array.isArray(arr) ? arr : []) {
         const r = schema.safeParse(this.migrate(kind, raw, version));
         if (r.success) out.push(r.data as EntityFor[K]);
-        else console.warn(`[hunch] skipping invalid ${kind} record: ${r.error.issues[0]?.message}`);
+        else {
+          skippedNames.add(single);
+          console.warn(`[hunch] skipping invalid ${kind} record: ${r.error.issues[0]?.message}`);
+        }
       }
       return out;
     }
@@ -703,11 +718,13 @@ export class JsonStore {
         if (text.trim() === "") continue;
         raw = JSON.parse(text);
       } catch (e) {
+        skippedNames.add(name);
         console.warn(`[hunch] skipping corrupt ${kind}/${name}: ${(e as Error).message}`);
         continue;
       }
       const r = schema.safeParse(this.migrate(kind, raw, version));
       if (!r.success) {
+        skippedNames.add(name);
         console.warn(`[hunch] skipping invalid ${kind}/${name}: ${r.error.issues[0]?.message}`);
         continue;
       }
