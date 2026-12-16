@@ -703,9 +703,13 @@ export function takeGroundingSkipNotice(root?: string): string | null {
       ...(skip.docs.size ? [`${[...skip.docs].join(", ")} unchanged`] : []),
       ...(skip.counts.size ? [`the committed record counts in ${[...skip.counts].join(", ")}`] : []),
     ];
+    // `grounding --refresh` refuses to run in such a worktree (#727).
+    const where = groundingRefreshSuppressed(key) ? " in the main checkout" : "";
     lines.push(`grounding: kept ${what.join(" and ")}, because the committed counts are higher than what this checkout's .hunch/ holds and git does not track those records here.` +
-      (skip.unreadable.size ? ` Not counted because they could not be read: ${[...skip.unreadable].join(", ")}; repair or remove them, then run \`hunch grounding --refresh\`.` : "") +
-      " To write this checkout's lower counts anyway, run `hunch grounding --refresh --force`.");
+      (skip.unreadable.size ? ` Not counted because they could not be read: ${[...skip.unreadable].join(", ")}; repair or remove them, then run \`hunch grounding --refresh\`${where}.` : "") +
+      (where
+        ? " A linked worktree whose .hunch/ is not tracked does not refresh them; run `hunch grounding --refresh` in the main checkout."
+        : " To write this checkout's lower counts anyway, run `hunch grounding --refresh --force`."));
   }
   return lines.length ? lines.join("\n") : null;
 }

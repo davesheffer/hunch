@@ -802,11 +802,11 @@ test("§9 memory-policy migrate removes a moved rule from the committed groundin
 });
 
 /** A repo whose CLAUDE.md publishes one rule that `migrate` will move; `edit` adjusts the docs first. */
-function docsFixture(label: string, edit: (root: string, doc: string) => void, statement = "con_mpc674moved"): { f: Fx; overlay: string; rule: string } {
+function docsFixture(label: string, edit: (root: string, doc: string) => void, statement = "con_mpc674moved", id = "con_mpc674moved"): { f: Fx; overlay: string; rule: string } {
   const f = fixture(label, null);
   const overlay = join(f.base, "overlay", ".hunch");
   mkdirSync(overlay, { recursive: true });
-  const rule = writeRecord(f.root, "constraints", { ...CON("con_mpc674moved"), statement });
+  const rule = writeRecord(f.root, "constraints", { ...CON(id), statement });
   setPolicy(f.root, { home: "overlay", public_kinds: [] });
   const store = open(f.root);
   let doc: string;
@@ -925,6 +925,28 @@ test("§9 a migrate rerun that moves nothing still cleans a doc that shows a pri
   } finally { cleanupDir(f.base); }
 });
 
+test("§9 memory-policy migrate recognizes every id the store accepts, in and outside the block", () => {
+  for (const [i, id] of ["con_no-eval", "con_v1.2-rule", "no-eval"].entries()) {
+    let published = "";
+    const { f, overlay } = docsFixture(`mp-id-${i}`, (_root, doc) => { published = doc; }, PRIVATE_RULE, id);
+    try {
+      const file = join(f.root, "CLAUDE.md");
+      const env = { HUNCH_PRIVATE_DIR: overlay };
+      const line = published.split("\n").find((l) => l.includes(`; ${id})_`));
+      assert.ok(line, "the rule is published");
+      writeFileSync(file, `${line}\n\n${published}`);
+      const r = cli(f, ["memory-policy", "migrate"], env);
+      assert.equal(r.status, 1, r.out);
+      assert.ok(r.stdout.includes(`STILL PUBLISHES private record(s): ${id}. `), r.out);
+      writeFileSync(file, published); // as after a doc the first run could not write
+      const rerun = cli(f, ["memory-policy", "migrate"], env);
+      assert.equal(rerun.status, 0, rerun.out);
+      assert.match(rerun.stdout, /grounding docs updated/);
+      assert.ok(!readFileSync(file, "utf8").includes(id), `${id} is gone`);
+    } finally { cleanupDir(f.base); }
+  }
+});
+
 test("§9 memory-policy migrate warns about generated wiki pages and exports that name a moved record", () => {
   const { f, overlay } = docsFixture("mp-generated", (root) => {
     writeRecord(root, "decisions", {
@@ -945,6 +967,7 @@ test("§9 memory-policy migrate warns about generated wiki pages and exports tha
       const made = cli(f, args);
       assert.equal(made.status, 0, `${args.join(" ")}: ${made.out}`);
     }
+    git(f.root, f.env, "config", "color.ui", "always"); // must not garble the file names
     const r = cli(f, ["memory-policy", "migrate"], env);
     assert.equal(r.status, 0, r.out);
     const warning = r.stdout.split("\n").find((line) => line.startsWith("⚠ generated files"));

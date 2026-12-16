@@ -7410,7 +7410,7 @@ program
       const skippedAhead: string[] = [];
       const refreshed = opts.refresh ? refreshExistingGrounding(root, store, { force: opts.force, skipped: skippedAhead }) : [];
       const skipNotice = takeGroundingSkipNotice();
-      if (skipNotice) console.error(`hunch ${skipNotice}`);
+      if (skipNotice && !opts.quiet) console.error(`hunch ${skipNotice}`);
       if (opts.refresh && groundingRefreshSuppressed(root)) {
         console.error("hunch grounding: skipped --refresh — this is a linked git worktree with an untracked .hunch/ (its local graph is a partial slice, #727); refresh from the main checkout.");
       }

@@ -66,8 +66,8 @@ export function preserveNewerTemplate(existing: string, section: string): string
 }
 
 const INVARIANTS_HEADING = "### ⛔ Top invariants";
-/** A Top-invariants line; group 1 is its constraint id. */
-const INVARIANT_LINE_RE = /^- \*\*\[[a-z]+\]\*\* .*; (con_[A-Za-z0-9_]+)\)_\r?$/;
+/** A Top-invariants line; group 1 is its constraint id: any id the store can hold as a file name. */
+const INVARIANT_LINE_RE = /^- \*\*\[[a-z]+\]\*\* .*; ([A-Za-z0-9][A-Za-z0-9._-]*)\)_\r?$/;
 
 /** The rendered rule lines of a doc with their constraint ids. */
 export function renderedRules(text: string): Array<{ id: string; line: string }> {

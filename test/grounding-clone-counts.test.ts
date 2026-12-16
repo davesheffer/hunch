@@ -195,6 +195,16 @@ test("CLI: hunch init in a fresh clone keeps the committed counts and says so", 
   assert.equal(countsOf(readFileSync(join(clone, ".cursor", "rules", "hunch.mdc"), "utf8")), countsOf(before), "a created doc shows the counts the others keep");
 });
 
+test("CLI: hunch init in a linked worktree does not advise a refresh that refuses to run there", (t) => {
+  const clone = fixture(t, false, 2);
+  const linked = join(clone, "..", "linked");
+  git(clone, "worktree", "add", "-q", "-b", "linked", linked);
+  const r = cliIn(t, linked)(["init"]);
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /kept the committed record counts in CLAUDE\.md.*run `hunch grounding --refresh` in the main checkout\./);
+  assert.doesNotMatch(r.stderr, /--force/);
+});
+
 test("CLI: hunch init in a fresh clone replaces old prose but keeps counts and rules", (t) => {
   const clone = fixture(t, false, 2);
   const committed = claude(clone);
@@ -290,6 +300,9 @@ test("CLI: hunch grounding --refresh in an unindexed clone skips and says why; -
   assert.match(skip.stderr, /kept CLAUDE\.md, AGENTS\.md unchanged, because.*--force/);
   assert.doesNotMatch(skip.stdout, /already fresh/);
   assert.match(skip.stdout, /not refreshed: kept CLAUDE\.md, AGENTS\.md/);
+  const quiet = run("--refresh", "--quiet");
+  assert.equal(quiet.status, 0);
+  assert.equal(`${quiet.stdout}${quiet.stderr}`, "");
   const json = run("--refresh", "--json");
   assert.deepEqual(JSON.parse(json.stdout).kept, ["CLAUDE.md", "AGENTS.md"]);
   assert.equal(claude(clone), before);

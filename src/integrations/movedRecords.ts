@@ -53,7 +53,7 @@ function generatedNaming(root: string, ids: readonly string[]): string[] | null 
   const names = (text: string, id: string): boolean =>
     text.split(id).some((after, i, parts) => i > 0 && !/\w$/.test(parts[i - 1]!) && !/^\w/.test(after));
   try {
-    return execFileSync("git", ["-C", root, "grep", "--untracked", "-lzF", "-e", "<!-- hunch:generated", "-e", "<!-- hunch:wiki ", "--", "*.md", "*.html", ":(exclude).hunch"], {
+    return execFileSync("git", ["-C", root, "-c", "grep.fullName=false", "grep", "--no-color", "--untracked", "-lzF", "-e", "<!-- hunch:generated", "-e", "<!-- hunch:wiki ", "--", "*.md", "*.html", ":(exclude).hunch"], {
       encoding: "utf8", env: foreignRepoEnv(process.env), stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024,
     }).split("\0").filter(Boolean).filter((file) => {
       const text = readFileSync(join(root, file), "utf8");
