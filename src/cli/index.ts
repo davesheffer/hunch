@@ -1965,30 +1965,20 @@ memoryPolicyCmd
   });
 
 /** Print what `migrate` did to, and found in, the committed docs: names and ids only, never the
- *  private text. True when something still needs work. */
+ *  private text. True when a grounding doc still needs work. */
 function reportMigratedGrounding(root: string, docs: GroundingMoveRefresh, moved: boolean): boolean {
-  const recheck = "run `hunch memory-policy migrate` again to check";
-  if (moved || docs.changed.length) {
-    console.log(docs.changed.length
-      ? `grounding docs updated (commit them with the deletions): ${docs.changed.join(", ")}`
-      : "grounding docs: none changed");
+  if (docs.changed.length) console.log(`grounding docs updated (commit them with the deletions): ${docs.changed.join(", ")}`);
+  else if (moved) console.log("grounding docs: none changed");
+  const refresh = groundingRefreshSuppressed(root)
+    ? "remove those rule lines by hand (Hunch does not refresh docs in a linked worktree whose .hunch/ is not tracked)"
+    : "run `hunch grounding --refresh --force`";
+  for (const { doc, error } of docs.failed) console.log(`⛔ ${doc} could not be updated and may still show private records: ${error}. Finish: fix that, then ${refresh}`);
+  for (const { doc, ids, outside } of docs.published) {
+    console.log(`⛔ ${doc} STILL PUBLISHES private record(s): ${ids.join(", ")}. Finish: ${outside ? "remove those rule lines by hand (they are outside Hunch's block)" : refresh}`);
   }
-  for (const doc of docs.rebuilt) console.log(`  ${doc} was written by a newer Hunch: its prose was kept and its rule list rebuilt from the public records (checked: it lists no private record)`);
-  for (const { doc, error } of docs.failed) console.log(`⛔ ${doc} could not be updated and may still show private records: ${error}`);
-  for (const { doc, why } of docs.uncertain) console.log(`⛔ ${doc} MAY STILL PUBLISH moved private records: ${why}`);
-  for (const { doc, ids } of docs.published) console.log(`⛔ ${doc} STILL PUBLISHES private record(s): ${ids.join(", ")} — do not commit or push it as it is`);
-  for (const { file, ids, fix } of docs.generated) console.log(`⛔ ${file} STILL PUBLISHES private record(s): ${ids.join(", ")} — ${fix}`);
-  for (const { what, error } of docs.unchecked) console.log(`⛔ ${what} was NOT CHECKED for private records: ${error} — fix that, then ${recheck}`);
-  if (!docs.failed.length && !docs.uncertain.length && !docs.published.length && !docs.generated.length && !docs.unchecked.length) return false;
-  const newerBlock = docs.uncertain.some((u) => u.newer);
-  const byHand = [...new Set([...docs.published.filter((p) => p.outside), ...docs.uncertain.filter((u) => !u.newer)].map((d) => d.doc))];
-  if (byHand.length) console.log(`Finish: remove any private rule text from ${byHand.join(", ")} by hand (Hunch never edits text outside its own block), then ${recheck}`);
-  if (docs.failed.length || newerBlock || docs.published.some((p) => p.inBlock)) {
-    console.log(groundingRefreshSuppressed(root)
-      ? `Finish: Hunch does not refresh docs in a linked worktree whose .hunch/ is not tracked, so remove those rule lines from the doc(s) here by hand, then ${recheck}`
-      : `Finish: fix the cause above, run \`hunch grounding --refresh --force\`${newerBlock ? " (it replaces a newer Hunch's block with this version's; to keep the newer one, upgrade Hunch first)" : ""}, then ${recheck}`);
-  }
-  return true;
+  if (!docs.generated) console.log("⚠ generated wiki pages and exports were not checked for private records (git grep failed)");
+  else if (docs.generated.length) console.log(`⚠ generated files that may still show private records: ${docs.generated.join(", ")}. Regenerate them with \`hunch wiki --heal\`, \`hunch export-adr\` or \`hunch export-hld\``);
+  return docs.failed.length > 0 || docs.published.length > 0;
 }
 
 memoryPolicyCmd

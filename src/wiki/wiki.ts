@@ -734,26 +734,6 @@ export function wikiStatus(store: HunchStore, home: WikiHome, srcRoot: string): 
   return { home, entries, docs, adoptions, adoptionOrphans, decisions, specs, index, now, graph, repoWide, orphans };
 }
 
-/** Committed wiki pages that no longer match the public graph and are still on disk, with their
- *  text: after records left the public store, only these can still carry them. */
-export function outdatedPublicPages(store: HunchStore, srcRoot: string): Array<{ page: string; text: string }> {
-  const home = publicHome(srcRoot);
-  if (!readWikiManifestAt(home.manifestPath)) {
-    if (existsSync(home.manifestPath)) throw new Error("wiki-manifest.json cannot be read");
-    return [];
-  }
-  const status = wikiStatus(store, home, srcRoot);
-  const pages = [
-    ...[...status.entries, ...status.adoptions, status.specs, status.index, status.now, status.graph]
-      .filter((p) => p.state !== "fresh").map((p) => p.page),
-    ...status.orphans, ...status.adoptionOrphans,
-  ];
-  return pages.flatMap((page) => {
-    const abs = containedPagePath(home, page);
-    return abs && existsSync(abs) ? [{ page, text: readFileSync(abs, "utf8") }] : [];
-  });
-}
-
 // ---------------------------------------------------------------------------
 // Generation
 // ---------------------------------------------------------------------------

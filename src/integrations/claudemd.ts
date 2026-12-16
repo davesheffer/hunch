@@ -37,10 +37,8 @@ export { groundingTemplate };
  *  and move only the record counts, so the counts stay true without reverting text
  *  this version did not author. The preserved block keeps its wiki line and those
  *  Top-invariants lines whose constraint this version still renders.
- *  `rebuildRules` (records just left the public store) trusts no kept rule line at all: the
- *  whole list is replaced by this version's, when locateRuleList can place it.
  *  Returns the section to write. */
-export function preserveNewerTemplate(existing: string, section: string, opts?: { rebuildRules?: boolean }): string {
+export function preserveNewerTemplate(existing: string, section: string): string {
   const iStart = existing.indexOf(START);
   const iEnd = existing.indexOf(END);
   if (iStart < 0 || iEnd <= iStart) return section;
@@ -50,20 +48,16 @@ export function preserveNewerTemplate(existing: string, section: string, opts?: 
   // was retired, deleted, or moved to the private overlay drops out of the kept list.
   const rendered = new Set(section.split(/\r?\n/).map((line) => INVARIANT_LINE_RE.exec(line)?.[1]).filter(Boolean));
   const eol = current.includes("\r\n") ? "\r\n" : "\n";
-  const all = blockLines(current);
-  const list = opts?.rebuildRules ? locateRuleList(all) : null;
-  if (list) all.splice(list.start, list.end - list.start, ...ruleListLines(section));
-  const lines = all.filter((line) => {
+  const lines = current.split(/\r?\n/).filter((line) => {
     const id = INVARIANT_LINE_RE.exec(line)?.[1];
     return !id || rendered.has(id);
   });
   // A heading left with no invariants under it goes too.
   const h = lines.findIndex((line) => line.startsWith(INVARIANTS_HEADING));
-  if (h >= 0 && !lines.slice(h + 1).some((line) => INVARIANT_LINE_RE.test(line) || line === NO_RULES)) {
+  if (h >= 0 && !lines.slice(h + 1).some((line) => INVARIANT_LINE_RE.test(line))) {
     lines.splice(lines[h - 1] === "" ? h - 1 : h, lines[h - 1] === "" ? 2 : 1);
   }
-  if (lines.at(-1) !== "") lines.push(""); // the end marker gets a line of its own
-  const kept = lines.join(eol) + END;
+  const kept = lines.join(eol);
   const have = parseGroundingCounts(kept);
   const next = parseGroundingCounts(section);
   // Unreadable counts leave the counts sentence as written rather than downgrading
@@ -75,72 +69,11 @@ const INVARIANTS_HEADING = "### ⛔ Top invariants";
 /** A Top-invariants line; group 1 is its constraint id. */
 const INVARIANT_LINE_RE = /^- \*\*\[[a-z]+\]\*\* .*; (con_[A-Za-z0-9_]+)\)_\r?$/;
 
-/** What a rule line or a rule list's heading can look like in a block this version did not write. */
-const RULE_LIKE = /\bcon_[A-Za-z0-9_]+|[[(](?:blocking|warning|advisory)[\])]|^#{1,6}\s.*\b(?:invariants?|constraints?|rules?)\b/i;
-
-const LIST_ITEM = /^\s*(?:[-*+•|>]|\d+[.)])/;
-/** The bullets every known template writes around the list. */
-const PROSE_ITEM = /^- (?:\*\*(?:Start|Design|Edit|Merge|Record|Finish):\*\*|To update Hunch)/;
-/** Could this line outside the list be a rule, or open another list of them? */
-const maybeRule = (line: string): boolean =>
-  RULE_LIKE.test(line) || /^#{3,6}\s/.test(line) || (LIST_ITEM.test(line) && !PROSE_ITEM.test(line));
-
-/** Stands under the heading when a rebuilt list is empty, so a later check still finds the list. */
-const NO_RULES = "_No public rules are recorded._";
-
-/** The lines of a block before its end marker, which may share its line with other content. */
-const blockLines = (block: string): string[] => block.slice(0, block.indexOf(END)).split(/\r?\n/);
-
-/** The Top-invariants list of a block: its heading and the list items under it (with their indented
- *  or blank-separated continuations). Null when it cannot be placed for certain: no heading, text
- *  that is not a list item where an item should start or end, or lines elsewhere that could be rules. */
-function locateRuleList(lines: string[]): { start: number; end: number } | null {
-  const start = lines.findIndex((line) => line.startsWith(INVARIANTS_HEADING));
-  if (start < 0) return null;
-  const isItem = (line: string): boolean => line === NO_RULES || (LIST_ITEM.test(line) && !PROSE_ITEM.test(line));
-  let end = start + 1;
-  for (let i = end; i < lines.length; i++) {
-    const line = lines[i]!;
-    if (line.trim() === "") continue;
-    if (isItem(line) || (end > start + 1 && /^\s/.test(line))) { end = i + 1; continue; }
-    // Text directly under an item continues it; text where the first item belongs may be a rule.
-    if (!/^#{1,6}\s/.test(line) && (i === end || end === start + 1)) return null;
-    break;
-  }
-  return lines.some((line, i) => (i < start || i >= end) && maybeRule(line)) ? null : { start, end };
-}
-
-/** This version's own list under its heading. */
-function ruleListLines(section: string): string[] {
-  const lines = blockLines(section);
-  const start = lines.findIndex((line) => line.startsWith(INVARIANTS_HEADING));
-  if (start < 0) return [`${INVARIANTS_HEADING} (do not break)`, "", NO_RULES];
-  const list = lines.slice(start);
-  while (list.at(-1) === "" || list.at(-1) === FOOTER) list.pop();
-  return list;
-}
-
 /** The rendered rule lines of a doc with their constraint ids. */
 export function renderedRules(text: string): Array<{ id: string; line: string }> {
   return text.split(/\r?\n/).flatMap((line) => {
     const id = INVARIANT_LINE_RE.exec(line)?.[1];
     return id ? [{ id, line }] : [];
-  });
-}
-
-/** Can preserveNewerTemplate's `rebuildRules` replace this block's rule list? */
-export const canRebuildRules = (block: string): boolean => locateRuleList(blockLines(block)) !== null;
-
-/** May a block from a newer template list rules this version cannot account for? True when its list
- *  cannot be placed, or holds an item that is not a known rule line of a `publicIds` constraint. */
-export function hasUnknownRules(block: string, publicIds: ReadonlySet<string>): boolean {
-  const lines = blockLines(block);
-  const list = locateRuleList(lines);
-  if (!list) return true;
-  return lines.slice(list.start + 1, list.end).some((line) => {
-    if (!LIST_ITEM.test(line)) return false;
-    const id = INVARIANT_LINE_RE.exec(line)?.[1];
-    return !id || !publicIds.has(id);
   });
 }
 
@@ -153,13 +86,6 @@ export function stripManagedSection(text: string): string {
   const iEnd = text.indexOf(END);
   if (iStart < 0 || iEnd <= iStart) return text;
   return text.slice(0, iStart) + text.slice(iEnd + END.length);
-}
-
-/** The managed HUNCH section alone (the whole text when its markers are missing or malformed). */
-export function managedSection(text: string): string {
-  const iStart = text.indexOf(START);
-  const iEnd = text.indexOf(END);
-  return iStart < 0 || iEnd <= iStart ? text : text.slice(iStart, iEnd + END.length);
 }
 
 /** Committed values a render keeps instead of the local store's (#674: an untracked, smaller store). */
@@ -267,12 +193,10 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
   }
   pushInvariants(lines, rules);
   lines.push("");
-  lines.push(FOOTER);
+  lines.push("_Records carry provenance and confidence; treat low-confidence items as advisory._");
   lines.push(END);
   return lines.join("\n");
 }
-
-const FOOTER = "_Records carry provenance and confidence; treat low-confidence items as advisory._";
 
 const LEAN_CONTRACT =
   'Per task: reuse the hook\'s task or `hunch_task(action: "start", title)` once; `hunch_context(target, task_id)` first; `hunch_check_constraints(scope)` before editing shared code; run checks through the hook\'s `task verify` launcher; `hunch_task(action: "finish", task_id)` and show its card verbatim at the end; record only what the human decides or corrects.';
@@ -321,11 +245,9 @@ function pushInvariants(lines: string[], rules: string[]): void {
   lines.push(INVARIANTS_HEADING + " (do not break)", ...rules);
 }
 
-/** `force` replaces a newer template's block; `rebuildRules` is preserveNewerTemplate's; `carry`
- *  keeps committed counts and rules (GroundingCarry). */
+/** `force` replaces a newer template's block; `carry` keeps committed counts and rules. */
 export interface SectionWriteOptions {
   force?: boolean;
-  rebuildRules?: boolean;
   carry?: GroundingCarry;
 }
 
@@ -350,7 +272,7 @@ export function writeGroundingFile(file: string, content: string): void {
 /** The content upsertSection writes, without writing it. */
 export function planSection(file: string, section: string, fallbackTitle: string, opts?: SectionWriteOptions): string {
   let content = existsSync(file) ? readFileSync(file, "utf8") : "";
-  if (!opts?.force) section = preserveNewerTemplate(content, section, opts);
+  if (!opts?.force) section = preserveNewerTemplate(content, section);
   // User prose is spliced byte-for-byte; only the generated block (and the separators
   // we add) take one EOL: the existing block's, else the file's first line's, else LF.
   const iStart = content.indexOf(START);

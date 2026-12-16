@@ -12,7 +12,7 @@ import { cleanupDir, isolatedCliEnv } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import type { HunchStore } from "../src/store/hunchStore.js";
 import { renderHunchSection } from "../src/integrations/claudemd.js";
-import { refreshExistingGrounding, refreshCommittableGrounding, groundingDocAheadOfLocalStore, takeGroundingSkipNotice } from "../src/integrations/providers.js";
+import { refreshExistingGrounding, refreshCommittableGrounding, takeGroundingSkipNotice } from "../src/integrations/providers.js";
 
 const git = (cwd: string | null, ...args: string[]): void => {
   execFileSync("git", [...(cwd ? ["-C", cwd] : []), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { stdio: "ignore" });
@@ -55,7 +55,6 @@ test("clone with an ignored store does not lower committed counts (#674)", (t) =
   t.after(small.cleanup);
   const before = claude(clone);
   assert.match(countsOf(before), /2 constraints/);
-  assert.equal(groundingDocAheadOfLocalStore(clone, "CLAUDE.md", small.store), true);
   const skipped: string[] = [];
   assert.deepEqual(refreshExistingGrounding(clone, small.store, { skipped }), []);
   assert.deepEqual(skipped.sort(), ["AGENTS.md", "CLAUDE.md"]);
@@ -86,7 +85,6 @@ test("tracked .hunch/ still lowers counts as before", (t) => {
   const clone = fixture(t, true, 2);
   const small = tempStore();
   t.after(small.cleanup);
-  assert.equal(groundingDocAheadOfLocalStore(clone, "CLAUDE.md", small.store), false);
   assert.ok(refreshExistingGrounding(clone, small.store).includes("CLAUDE.md"));
   assert.match(countsOf(claude(clone)), /0 constraints/);
 });

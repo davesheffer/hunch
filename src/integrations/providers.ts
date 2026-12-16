@@ -296,13 +296,11 @@ function planCopilotInstructions(root: string, store: HunchStore, opts?: Groundi
 /** `force` re-renders even a block written by a newer Hunch template. */
 export interface GroundingWriteOptions extends SectionWriteOptions {
   /** refreshExistingGrounding only: filled with the docs it left alone because their counts
-   *  are ahead of an untracked local store (#674). `force` and `allowLower` bypass that guard. */
+   *  are ahead of an untracked local store (#674). `force` bypasses that guard. */
   skipped?: string[];
-  /** refreshExistingGrounding only: write lower counts too, still keeping a newer template's prose. */
-  allowLower?: boolean;
   /** refreshExistingGrounding only: collect a doc that cannot be refreshed and go on, instead of throwing. */
   failed?: Array<{ doc: string; error: string }>;
-  /** refreshExistingGrounding only: refresh just these docs (repo-relative), never lowering a count. */
+  /** refreshExistingGrounding only: refresh just these docs (repo-relative). */
   only?: ReadonlySet<string>;
 }
 
@@ -311,7 +309,7 @@ function ownedSection(file: string, store: HunchStore, root: string, opts?: Grou
   const existing = existsSync(file) ? readFileSync(file, "utf8") : "";
   const section = renderHunchSection(store, root, existing, opts?.carry);
   if (opts?.force) return section;
-  return preserveNewerTemplate(existing, section, opts);
+  return preserveNewerTemplate(existing, section);
 }
 
 /** Cursor project rule (.mdc = frontmatter + body). `alwaysApply` keeps the Hunch
@@ -712,15 +710,6 @@ export function takeGroundingSkipNotice(root?: string): string | null {
   return lines.length ? lines.join("\n") : null;
 }
 
-/** Would regenerating grounding doc `rel` (repo-relative) from `store` lower its committed
- *  counts of untracked records (#674)? Absent docs are never ahead. */
-export function groundingDocAheadOfLocalStore(root: string, rel: string, store: HunchStore): boolean {
-  const file = join(root, rel);
-  if (!existsSync(file)) return false;
-  const plan = groundingPlans(root, store).find(([r]) => r === rel);
-  return !!plan && lowersUntrackedCounts(root, readFileSync(file, "utf8"), plan[1]());
-}
-
 /** The committed values of `text` to keep over `rendered` (the local store's) for the kinds in `keep`:
  *  the higher counts and, when `text` counts more rules, the lines of rules neither home holds here.
  *  For a rule this checkout holds, its record decides (retired, changed, or private). */
@@ -778,15 +767,12 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
     if (!existsSync(file)) continue; // refresh-only: never scaffold a doc the project doesn't have
     try {
       const before = readFileSync(file, "utf8");
-      if (!opts?.force && !opts?.allowLower && lowersUntrackedCounts(root, before, plans.get(rel)!())) {
+      if (!opts?.force && lowersUntrackedCounts(root, before, plans.get(rel)!())) {
         noteGroundingSkip(root, store, rel);
         opts?.skipped?.push(rel);
         continue;
       }
-      if (opts?.only) {
-        const carry = carryFrom(store, before, renderHunchSection(store, root, before), COUNTED_KINDS);
-        groundingTargets(root, store, { ...opts, carry }).find(([doc]) => doc === rel)![1]();
-      } else write();
+      write();
       if (readFileSync(file, "utf8") !== before) changed.push(rel);
     } catch (error) {
       if (!opts?.failed) throw error;
