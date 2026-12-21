@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDeliveryEnvelope } from "../src/core/delivery.js";
+import { buildDeliveryEnvelope, CLOSING_REMINDER_PREFIX, deliveryDedupeInput } from "../src/core/delivery.js";
 import type { AssembledContext } from "../src/store/hunchStore.js";
 
 const provenance = { source: "human_confirmed", confidence: 1, evidence: [] };
@@ -520,4 +520,81 @@ test("delivery orders blocking constraints by direct hit before id", () => {
     symbols: [{ id: "sym_b", name: "b", file: "src/a/b.ts" }],
   });
   assert.deepEqual(envelope.delivered.map((item) => item.record_id).slice(0, 2), ["con_z_block_direct", "con_a_block_broad"]);
+});
+
+// "Lost in the middle": the top record leads the payload and is re-stated in one
+// closing line once the payload holds three or more items.
+function reminderBug(id: string, severity = "medium") {
+  return {
+    id,
+    title: `Bug title ${id}`,
+    symptom: "risk",
+    root_cause: `root cause body for ${id} that the reminder must not duplicate`,
+    severity,
+    status: "open",
+    affected_files: ["src/x.ts"],
+    affected_symbols: [],
+    lineage: {},
+    provenance,
+  };
+}
+
+test("closing reminder: blocking constraint leads and is re-stated once as the last line when ≥3 items", () => {
+  const blocker = {
+    ...scopedConstraint("con_top", ["src/x.ts"]),
+    severity: "blocking",
+    statement: "The top invariant must sit at both ends of the payload.",
+  };
+  const envelope = buildDeliveryEnvelope(context({
+    constraints: [blocker] as never,
+    bugs: [reminderBug("bug_a", "critical"), reminderBug("bug_b")] as never,
+    budget_tokens: 10_000,
+  }), { symbols: [{ id: "sym_x", name: "x", file: "src/x.ts" }] });
+
+  assert.deepEqual(envelope.delivered.map((item) => item.record_id), ["con_top", "bug_a", "bug_b"]);
+  const lines = envelope.text.trimEnd().split("\n");
+  const firstItem = lines.find((line) => line.startsWith("- "));
+  assert.ok(firstItem?.startsWith("- con_top |"), "the blocking constraint is the first item");
+  assert.equal(lines.at(-1), `${CLOSING_REMINDER_PREFIX}con_top — The top invariant must sit at both ends of the payload.`);
+  assert.equal(lines.filter((line) => line.startsWith(CLOSING_REMINDER_PREFIX)).length, 1);
+});
+
+test("closing reminder: names the highest-ranked record's one-line statement, not its body", () => {
+  const envelope = buildDeliveryEnvelope(context({
+    bugs: [reminderBug("bug_low", "low"), reminderBug("bug_crit", "critical"), reminderBug("bug_mid")] as never,
+    budget_tokens: 10_000,
+  }));
+  assert.equal(envelope.delivered[0]?.record_id, "bug_crit");
+  const last = envelope.text.trimEnd().split("\n").at(-1) ?? "";
+  assert.equal(last, `${CLOSING_REMINDER_PREFIX}bug_crit — Bug title bug_crit`);
+  assert.ok(!last.includes("root cause body"), "the reminder is not a duplicate of the record body");
+});
+
+test("closing reminder: absent when the payload has fewer than three items", () => {
+  for (const bugs of [[reminderBug("bug_a")], [reminderBug("bug_a"), reminderBug("bug_b")]]) {
+    const envelope = buildDeliveryEnvelope(context({ bugs: bugs as never, budget_tokens: 10_000 }));
+    assert.equal(envelope.delivered.length, bugs.length);
+    assert.ok(!envelope.text.includes(CLOSING_REMINDER_PREFIX), `${bugs.length} item(s): no reminder`);
+  }
+});
+
+test("closing reminder: is order-derived, so it never enters the dedupe identity", () => {
+  const envelope = buildDeliveryEnvelope(context({
+    bugs: [reminderBug("bug_a"), reminderBug("bug_b"), reminderBug("bug_c")] as never,
+    budget_tokens: 10_000,
+  }));
+  assert.ok(envelope.text.includes(CLOSING_REMINDER_PREFIX));
+  assert.ok(!deliveryDedupeInput(envelope).includes(CLOSING_REMINDER_PREFIX));
+});
+
+test("closing reminder: the item cap still holds and the reminder stays inside the hard budget", () => {
+  const bugs = Array.from({ length: 20 }, (_, index) => reminderBug(`bug_${String(index).padStart(2, "0")}`));
+  const envelope = buildDeliveryEnvelope(context({ bugs: bugs as never, budget_tokens: 10_000 }));
+  assert.equal(envelope.delivered.length, 8, "non-blocking records stay capped at eight");
+  assert.equal(envelope.omitted.filter((item) => item.reason === "profile-cap").length, 12);
+  assert.ok(envelope.text.trimEnd().split("\n").at(-1)?.startsWith(`${CLOSING_REMINDER_PREFIX}bug_00 — `));
+
+  const tight = buildDeliveryEnvelope(context({ bugs: bugs.slice(0, 3) as never, budget_tokens: 140 }));
+  assert.ok(tight.accounted_chars <= 140 * 4, "the reminder only spends leftover budget");
+  assert.equal(tight.blocking_overflow, false);
 });
