@@ -235,7 +235,8 @@ function readIfExists(file: string): string | undefined {
   return existsSync(file) ? readFileSync(file, "utf8") : undefined;
 }
 
-function ruleLine(c: { severity: string; status?: string; statement: string; scope: string[]; id: string }): string {
+/** One Top-invariants rule line; also the post-compaction rule list's format (core/compactRules.ts). */
+export function ruleLine(c: { severity: string; status?: string; statement: string; scope: string[]; id: string }): string {
   return `- **[${c.severity}]**${c.status === "draft" ? " (draft)" : ""} ${c.severity === "blocking" ? c.statement : clip(c.statement, INVARIANT_CHARS)} _(scope: ${c.scope.join(", ") || "repo"}; ${c.id})_`;
 }
 

@@ -20,7 +20,8 @@ import { buildDeliveryEnvelope, deliveryDedupeInput } from "../core/delivery.js"
 import { readConfig } from "../core/config.js";
 import { blockingInScope, vetoInScope, proposedEditLines, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
-import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, resetSessionInjections, saveTaskSelection, taskSelectionEnabled } from "../core/hookcache.js";
+import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled } from "../core/hookcache.js";
+import { postCompactRules } from "../core/compactRules.js";
 import { isBareFollowUp, isFilterableSelectionId, nonTaskPromptReason, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
 import { inferApplications, isRepoWideScope } from "../core/inferredApplications.js";
@@ -419,8 +420,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       if (evt.hook_event_name === "PreCompact") {
         // Compaction is about to summarize injected grounding out of the agent's
         // context while the dedup map still says "delivered". Reset it so every
-        // post-compact injection is full again. Emit nothing — this event has no
-        // context channel worth spending.
+        // post-compact injection is full again. Emit nothing: PreCompact output
+        // never reaches the model. The blocking rules are re-stated by the
+        // SessionStart(source: compact) that follows (core/compactRules.ts).
         resetSessionInjections(evt.session_id);
         return;
       }
@@ -567,6 +569,16 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // `hunch escalations`. A provider with no prompt event would never ask,
           // so its orientation event keeps asking every actionable entry.
           const actionableEsc = deliversPromptEvent(provider) ? [] : (await actionableEscalationsWithAnchors(paths.root, s)).actionable;
+          // After compaction (or /clear) the summary may have dropped the rules that
+          // can block: re-state them, the session's own files' rules first. Fail-open.
+          let compactRules = "";
+          if (evt.source === "compact" || evt.source === "clear") {
+            try {
+              const scoped = new Set<string>();
+              for (const f of sessionFiles(evt.session_id)) for (const c of s.checkConstraints(f)) scoped.add(c.id);
+              compactRules = postCompactRules(s.advisoryRecs("constraints"), scoped);
+            } catch { /* orientation still goes out; edit grounding re-delivers in full */ }
+          }
           // Quiet mode (default on; hookSwitches.ts quiet_empty): no live constraint, bug or finding and nothing to
           // ask means there is nothing to orient on. The operating loop is opt-in
           // (hooks.loop / HUNCH_LOOP) since the 2026-11-16 gap1 bench: the loop text roughly
@@ -579,7 +591,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             && !s.advisoryRecs("constraints").some((c) => c.status === "active")
             && !s.advisoryRecs("bugs").length
             && !s.advisoryRecs("findings").some((f) => f.triage === "open")) {
-            const quietStart = [loopEnabled(root) ? PIPELINE_LOOP : "", controllerBrief].filter(Boolean).join("\n\n");
+            const quietStart = [compactRules, loopEnabled(root) ? PIPELINE_LOOP : "", controllerBrief].filter(Boolean).join("\n\n");
             // With the pipeline on, the integration warning still goes out on its own.
             if (quietStart || pipelineEnabled()) emitContext(provider, "SessionStart", quietStart);
             return;
@@ -589,8 +601,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             // integration warning, the opt-in loop and the obligations brief go out. A queued commit-repair escalation
             // (checked against the full store) is enough reason NOT to bail here
             // even when the visible decisions list is empty.
-            if (pipelineEnabled()) {
-              const freshStart = [loopEnabled(root) ? PIPELINE_LOOP : "", controllerBrief].filter(Boolean).join("\n\n");
+            if (pipelineEnabled() || compactRules) {
+              const freshStart = [compactRules, pipelineEnabled() && loopEnabled(root) ? PIPELINE_LOOP : "", controllerBrief].filter(Boolean).join("\n\n");
               emitContext(provider, "SessionStart", freshStart);
             }
             return;
@@ -602,6 +614,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             L.push(`⚖ ${actionableEsc.length} decision(s) need YOUR call — ASK the user inline (don't queue): ${actionableEsc.map((e) => e.question).join(" · ")}`);
           }
           L.push("Orient further: hunch_context(task) · hunch_structure() · `hunch now`.");
+          if (compactRules) L.push("", compactRules);
           // When opted in, the operating loop rides session start, once
           // (the zod bench showed ambient skills are read in ~0% of sessions).
           if (loopEnabled(root)) L.push("", PIPELINE_LOOP);
@@ -631,6 +644,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       }
 
       const targets = editTargets(root, evt.tool_input);
+      noteSessionFiles(evt.session_id, targets.map((t) => t.target));
       // Nothing inside the repo → nothing for Hunch to say, except for a file in a
       // linked worktree of this repository Hunch could not ground (never silently).
       if (!targets.length) {
