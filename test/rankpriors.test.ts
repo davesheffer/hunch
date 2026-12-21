@@ -229,11 +229,11 @@ test("rank priors: a weakly matching successor already in the pool takes its pre
   // The successor uses new vocabulary and shares only one weak term with the query, so it
   // enters the pool far behind the stale record and unrelated noise; promotion used to
   // skip it because it was "already present".
-  store.json.put("decisions", DEC({ id: "dec_old", topic: "glorp.pagination", title: "Glorp orders API paginates with offset and limit", decision: "Glorp orders API paginates with offset and limit query parameters.", status: "superseded", superseded_by: "dec_new", valid_to: "2026-03-01T00:00:00Z", valid_from: "2026-01-01T00:00:00Z", date: "2026-01-01T00:00:00Z" }) as never);
+  store.json.put("decisions", DEC({ id: "dec_old", topic: "listing.scheme", title: "Glorp orders API paginates with offset and limit", decision: "Glorp orders API paginates with offset and limit query parameters.", status: "superseded", superseded_by: "dec_new", valid_to: "2026-03-01T00:00:00Z", valid_from: "2026-01-01T00:00:00Z", date: "2026-01-01T00:00:00Z" }) as never);
   for (let i = 0; i < 6; i++) {
     store.json.put("decisions", DEC({ id: `dec_noise${i}`, title: `Glorp orders noise ${i}`, decision: `Glorp orders API note ${i}.`, valid_from: "2026-01-01T00:00:00Z", date: "2026-01-01T00:00:00Z" }) as never);
   }
-  store.json.put("decisions", DEC({ id: "dec_new", topic: "glorp.pagination", title: "Listing endpoints hand back a continuation token", decision: "Clients pass the opaque token to fetch the next batch of glorp results.", supersedes: "dec_old", valid_from: "2026-03-01T00:00:00Z", date: "2026-03-01T00:00:00Z" }) as never);
+  store.json.put("decisions", DEC({ id: "dec_new", topic: "listing.scheme", title: "Listing endpoints hand back a continuation token", decision: "Clients pass the opaque token to fetch the next batch of glorp results.", supersedes: "dec_old", valid_from: "2026-03-01T00:00:00Z", date: "2026-03-01T00:00:00Z" }) as never);
   store.reindex();
   const refs = (await store.hybridSearch("how does glorp orders API paginate", 10)).map((h) => h.ref);
   assert.ok(refs.includes("dec_new") && refs.includes("dec_old"), `both present, got ${refs.join(",")}`);
@@ -346,8 +346,8 @@ test("rank priors: a dead record fused ahead of a superseded decision does not s
   const { store, cleanup } = tempStore();
   t.after(cleanup);
   store.json.put("decisions", DEC({ id: "dec_D", title: "Wobblecrank wobblecrank cache uses memcached", decision: "Wobblecrank wobblecrank caches in memcached.", status: "rejected" }) as never);
-  store.json.put("decisions", DEC({ id: "dec_P", topic: "wobblecrank.cache", title: "Wobblecrank cache uses Redis", decision: "Wobblecrank caches in Redis.", status: "superseded", superseded_by: "dec_C" }) as never);
-  store.json.put("decisions", DEC({ id: "dec_C", topic: "wobblecrank.cache", title: "In-process LRU now", decision: "LRU only.", supersedes: "dec_P" }) as never);
+  store.json.put("decisions", DEC({ id: "dec_P", topic: "kv.layer", title: "Wobblecrank cache uses Redis", decision: "Wobblecrank caches in Redis.", status: "superseded", superseded_by: "dec_C" }) as never);
+  store.json.put("decisions", DEC({ id: "dec_C", topic: "kv.layer", title: "In-process LRU now", decision: "LRU only.", supersedes: "dec_P" }) as never);
   store.reindex();
   const lexical = store.search("wobblecrank cache", 5).map((h) => h.ref);
   assert.deepEqual(lexical.slice(0, 2), ["dec_D", "dec_P"], `precondition: the rejected record fuses first, got ${lexical.join(",")}`);
