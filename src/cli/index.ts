@@ -119,7 +119,7 @@ import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
 import { findStrays, importStrays } from "../store/strays.js";
 import { loadOrCreateMachine, setMachineLabel, machineFile, labelLeaksIdentity } from "../core/machine.js";
 import { worktreeRows, branchRows, publicWorkspaceRemovalRecipe } from "../core/workspace.js";
-import { workspaceLedgerView, recordWorkspaceSnapshot, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, prunePlanFor, renderPrunePlan, applyPrune, confirmPrune, pruneConfirmQuestion } from "../integrations/workspaceLedger.js";
+import { workspaceLedgerView, localChangeRows, recordWorkspaceSnapshot, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, prunePlanFor, renderPrunePlan, applyPrune, confirmPrune, pruneConfirmQuestion } from "../integrations/workspaceLedger.js";
 import { blockingInScope, vetoInScope, proposedEditLines, type BlockingHit } from "../core/hookpolicy.js";
 import { isHumanConfirmed } from "../core/strictgate.js";
 import { appendEvent, readEvents } from "../core/events.js";
@@ -2270,11 +2270,11 @@ workspacesCmd
     const { store, root } = storeFor();
     try {
       if (!isGitRepo(root)) return fail("`hunch workspaces` needs a git repo");
-      const view = workspaceLedgerView(store, root, { fetch: opts.fetch });
+      const view = workspaceLedgerView(store, root, { fetch: opts.fetch, localChanges: true });
       let rows = worktreeRows(view.records, { staleAfterDays: view.config.stale_after_days });
       if (opts.machine) rows = rows.filter((r) => r.machine === opts.machine);
       if (opts.branch) rows = rows.filter((r) => r.branch === opts.branch);
-      if (opts.json) return console.log(JSON.stringify({ machine: view.machine.label, worktrees: rows }, null, 2));
+      if (opts.json) return console.log(JSON.stringify({ machine: view.machine.label, worktrees: rows, local_changes: localChangeRows(view.local), same_branch: view.local?.sameBranch ?? [] }, null, 2));
       console.log(renderWorktreeTable(view, rows));
     } finally {
       store.close();
