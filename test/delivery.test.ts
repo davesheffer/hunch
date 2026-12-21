@@ -52,7 +52,8 @@ function context(overrides: Partial<AssembledContext> = {}): AssembledContext {
 
 test("delivery envelope: budget receipts only records whose headline was rendered", () => {
   const ctx = context({
-    budget_tokens: 105,
+    // Includes the one memory-is-data framing line every envelope carries.
+    budget_tokens: 135,
     decisions: [
       fixtureDecision("dec_a", "src/x.ts", "A".repeat(180)),
       fixtureDecision("dec_b", "src/x.ts", "B".repeat(180)),
@@ -80,7 +81,7 @@ test("delivery envelope: budget receipts only records whose headline was rendere
 });
 
 test("delivery envelope: supplemental grounding shares the hard budget instead of overflowing afterward", () => {
-  const ctx = context({ budget_tokens: 75 });
+  const ctx = context({ budget_tokens: 105 }); // header incl. the memory-is-data framing line
   const envelope = buildDeliveryEnvelope(ctx, {
     supplements: [
       { id: "retired", kind: "retired-code", text: "Do not reintroduce retiredFunction (dec_retired).", priority: 2 },
@@ -186,7 +187,7 @@ test("delivery envelope: a low-authority decision is delivered when task evidenc
     rank: 1,
     why: "Matches task evidence (union, parse, throw, empty, option) and is anchored to src/union.ts.",
     where: ["src/union.ts"],
-    historical_pattern: "Commit abcdef1: Handle empty options during parse so construction does not throw.",
+    historical_pattern: "Commit abcdef1: «Handle empty options during parse so construction does not throw.»",
     verify: "Inspect the recorded change before editing: git show --stat --oneline abcdef1 -- src/union.ts; then git show abcdef1 -- src/union.ts. Compare that diff with the current code, then reproduce: union parse throws for empty options.",
     disprove: "Reject this hypothesis if the reproduction does not execute src/union.ts, or if checking the recorded pattern leaves the observed failure unchanged.",
     obligations: [

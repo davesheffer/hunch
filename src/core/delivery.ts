@@ -15,6 +15,7 @@ import type { ExecutionObligation } from "./pipeline.js";
 import { pathMatchesGlob, pathsRelated } from "./glob.js";
 import { toPosixTarget } from "./paths.js";
 import { renderGrounding } from "./topics.js";
+import { quoteRecord, MEMORY_DATA_FRAMING } from "./injectionScan.js";
 import {
   LANDSCAPE_FRAGMENT_SCHEMA_VERSION,
   assertLandscapeDeliveryFragment,
@@ -328,7 +329,7 @@ function decisionHypothesis(decision: Decision, matches: string[], target: strin
     ? `Matches task evidence (${matches.join(", ")}) and is anchored to ${location}.`
     : `No symptom-term overlap was found; it is included because its authority/confidence passed delivery and its recorded scope is ${location}. Treat it as a hypothesis, not proof.`;
   const consequences = decision.consequences.slice(0, 2).join("; ");
-  const pattern = clipHeadline(
+  const pattern = quoteRecord(
     `${decision.decision || decision.title}${consequences ? ` Expected outcomes: ${consequences}` : ""}`,
     420,
   );
@@ -865,7 +866,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? "constraint is retired at HEAD" : undefined,
-      line: `${constraint.id} | constraint/${constraint.severity} | ${clipHeadline(constraint.statement, 180)} | scope ${clipHeadline(constraint.scope.join(", ") || "repo", 100)} | ${sourceTier(constraint.provenance.source)}/${validation.state} | hunch_why("${constraint.id}")`,
+      line: `${constraint.id} | constraint/${constraint.severity} | ${quoteRecord(constraint.statement, 180)} | scope ${clipHeadline(constraint.scope.join(", ") || "repo", 100)} | ${sourceTier(constraint.provenance.source)}/${validation.state} | hunch_why("${constraint.id}")`,
     });
   }
 
@@ -899,7 +900,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       relevanceTerms,
       line: hypothesis
         ? renderHypothesis(hypothesis, validation.state, decision.provenance.source)
-        : `${decision.id} | decision/${decision.status} | ${clipHeadline(`${decision.title}: ${decision.decision}`, 220)} | scope ${clipHeadline(decision.related_files.join(", ") || decision.related_components.join(", ") || "unanchored", 100)} | ${sourceTier(decision.provenance.source)}/${validation.state} | hunch_why("${decision.id}")`,
+        : `${decision.id} | decision/${decision.status} | ${quoteRecord(`${decision.title}: ${decision.decision}`, 220)} | scope ${clipHeadline(decision.related_files.join(", ") || decision.related_components.join(", ") || "unanchored", 100)} | ${sourceTier(decision.provenance.source)}/${validation.state} | hunch_why("${decision.id}")`,
     });
   }
 
@@ -921,7 +922,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       score: PROFILE_BASE_SCORE[profile].bugs + SEVERITY[bug.severity] * 10 + (bug.status === "open" || bug.status === "regressed" ? 10 : 0),
       provenance: validation.state,
       staleDetail: validation.detail,
-      line: `${bug.id} | bug/${bug.status}/${bug.severity} | ${clipHeadline(`${bug.title} — root cause: ${bug.root_cause}`, 220)} | ${sourceTier(bug.provenance.source)}/${validation.state} | hunch_why("${bug.id}")`,
+      line: `${bug.id} | bug/${bug.status}/${bug.severity} | ${quoteRecord(`${bug.title} — root cause: ${bug.root_cause}`, 220)} | ${sourceTier(bug.provenance.source)}/${validation.state} | hunch_why("${bug.id}")`,
     });
   }
 
@@ -944,7 +945,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       score: PROFILE_BASE_SCORE[profile].findings + SEVERITY[finding.severity] * 10,
       provenance: validation.state,
       staleDetail: validation.detail,
-      line: `${finding.id} | finding/${finding.triage}/${finding.severity} | ${clipHeadline(`${finding.title} — ${finding.observation}${evidence}`, 240)} | ${sourceTier(finding.provenance.source)}/${validation.state} | hunch_why("${finding.id}")`,
+      line: `${finding.id} | finding/${finding.triage}/${finding.severity} | ${quoteRecord(`${finding.title} — ${finding.observation}`, Math.max(80, 240 - evidence.length))}${clipHeadline(evidence, 120)} | ${sourceTier(finding.provenance.source)}/${validation.state} | hunch_why("${finding.id}")`,
     });
   }
 
@@ -1112,6 +1113,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     query.taskPhrase
       ? `## 🧠 ${profile === "builder" ? "Bounded" : `${profile[0]!.toUpperCase()}${profile.slice(1)}-bounded`} memory (Invariants · max ${MAX_ACTIONABLE_HYPOTHESES} decision hypotheses · Bugs · Known findings)`
       : `## 🧠 ${profile === "builder" ? "Ranked" : `${profile[0]!.toUpperCase()}${profile.slice(1)}-ranked`} memory (Invariants · Decisions · Bugs · Known findings)`,
+    MEMORY_DATA_FRAMING,
   ];
   if (candidates.some((candidate) => candidate.abstainReason)) {
     lines.push("Evidence rule: explicit task, repro, and test evidence outranks advisory memory; weak unverified matches are withheld.");

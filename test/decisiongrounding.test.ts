@@ -29,5 +29,5 @@ test("end-to-end: assembleContext surfaces an anchored decision, and grounding f
   const grounding = renderGrounding(ctx.decisions);
   assert.match(grounding, /auth-transport/);
   assert.match(grounding, /Use GraphQL for the public API/);
-  assert.match(grounding, /rejected: REST/);
+  assert.match(grounding, /rejected: «REST»/);
 });

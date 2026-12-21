@@ -37,7 +37,7 @@ test("promptTaskSelection: when the delivery envelope cannot be built, every sel
   };
   const broken = { recs() { throw new Error("store unavailable"); } } as unknown as HunchStore;
   const out = promptTaskSelection(root, "claude", evt, selection, broken);
-  assert.match(out, /^Hunch memory for this task: dec_one — Invoice rounding uses banker rounding · dec_two — Invoice totals are cached/);
+  assert.match(out, /^Hunch memory for this task: dec_one — «Invoice rounding uses banker rounding» · dec_two — «Invoice totals are cached/);
   assert.equal(servedSummary(root).total, 0, "no served receipt");
   const [task] = listReportTasks(root);
   assert.deepEqual(readTaskReport(root, task!.task_id).deliveries, [], "no task delivery");
@@ -59,6 +59,6 @@ test("promptTaskSelection: a glob-scoped constraint and a moved-file decision st
     ],
   };
   const out = promptTaskSelection(root, "claude", evt, selection);
-  assert.match(out, /dec_moved — Invoice rounding uses banker rounding/);
-  assert.match(out, /con_docs — Docs invoice pages keep rounding examples/);
+  assert.match(out, /dec_moved — «Invoice rounding uses banker rounding»/);
+  assert.match(out, /con_docs — «Docs invoice pages keep rounding examples»/);
 });
