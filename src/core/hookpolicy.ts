@@ -20,6 +20,10 @@ export interface BlockingHit {
    *  is visible). No subject/object/assert here — a plain block has no conformance
    *  predicate to report (dec_6253f7e6d6). */
   event: { kind: "constraint" | "veto"; constraint?: string; decision?: string };
+  /** The rule's own wording and what in THIS edit tripped it — kept apart from
+   *  `reason` so a repeated block can quote both (repeatedBlockReason). Model-facing
+   *  only: never written to the catch-log, which stays ids-only. */
+  detail?: { statement: string; matched: string };
 }
 
 /** Return a BlockingHit if editing `file` (repo-relative) hits a blocking
@@ -34,10 +38,15 @@ export function blockingInScope(store: HunchStore, file: string, proposedAddedLi
     if (c.severity !== "blocking" || c.status === "draft") continue;
     const forbids = effectiveForbids(c);
     // content-matched & not tripped by the proposed edit → allow (don't block every edit in scope)
-    if (forbids && !matchForbids(forbids, addedDeps, proposedAddedLines)) continue;
+    const m = forbids ? matchForbids(forbids, addedDeps, proposedAddedLines) : null;
+    if (forbids && !m) continue;
     return {
       reason: `Hunch: editing ${file} would touch a BLOCKING invariant — "${c.statement}" (${c.id}). Do not proceed unless this change is meant to modify that invariant; otherwise preserve it.`,
       event: { kind: "constraint", constraint: c.id },
+      detail: {
+        statement: c.statement,
+        matched: m ? `the proposed lines (${m.evidence.join(", ")})` : `the rule's scope (${c.scope.join(", ")}) covers ${file}`,
+      },
     };
   }
   for (const b of store.blastRadiusFiles(file)) {
@@ -50,6 +59,7 @@ export function blockingInScope(store: HunchStore, file: string, proposedAddedLi
       return {
         reason: `Hunch: ${file} is in the blast radius of a BLOCKING invariant — "${c.statement}" (${c.id}; via ${b.file}, ${b.via} depth ${b.depth}). Verify the invariant still holds before editing.`,
         event: { kind: "constraint", constraint: c.id },
+        detail: { statement: c.statement, matched: `${file} is a dependency of ${b.file} (${b.via}, depth ${b.depth}), which the rule's scope covers` },
       };
     }
   }
@@ -107,5 +117,49 @@ export function vetoInScope(store: HunchStore, file: string, proposedAddedLines:
   return {
     reason: `Hunch: editing ${file} would REVERSE decision ${hit.decision} — you rejected "${hit.alternative}" and chose "${hit.chosen}". Do not re-introduce the rejected approach; preserve the chosen design.`,
     event: { kind: "veto", decision: hit.decision },
+    detail: {
+      statement: `decision ${hit.decision} rejected "${hit.alternative}" and chose "${hit.chosen}"`,
+      matched: hit.evidence.length ? `the proposed lines (${hit.evidence.join(", ")})` : `the proposed lines re-introduce the rejected approach`,
+    },
   };
+}
+
+/** How many IDENTICAL blocks in a row (same rule, same file, one session) before
+ *  the deny text escalates. An edit-blocking linter that repeats the same refusal
+ *  verbatim can trap an agent in a loop of near-identical retries; the escalated
+ *  text names the loop and points at the ways out. */
+export const REPEAT_BLOCK_THRESHOLD = 3;
+
+/** The current run of identical blocks in a session. Stored in the hook's session
+ *  state (core/pipeline.ts PipelineState.blockStreak). */
+export interface BlockStreak { key: string; count: number }
+
+/** Identity of a block: which rule, on which file. */
+export function blockKey(file: string, hit: BlockingHit): string {
+  return `${hit.event.kind}:${hit.event.constraint ?? hit.event.decision ?? "?"}@${file}`;
+}
+
+/** Advance the streak for a new block: the same rule on the same file extends it,
+ *  anything else starts a new run at 1. */
+export function nextBlockStreak(prev: BlockStreak | undefined, key: string): BlockStreak {
+  return prev && prev.key === key ? { key, count: prev.count + 1 } : { key, count: 1 };
+}
+
+const ordinal = (n: number): string => {
+  const v = n % 100;
+  return `${n}${v >= 11 && v <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
+};
+
+/** The deny text for the Nth identical block (N >= REPEAT_BLOCK_THRESHOLD). The
+ *  edit is STILL denied; the text only breaks the retry loop. Like every deny
+ *  reason here it never says how to switch the guard off: the ways out are a
+ *  different approach, or the user, who alone can retire or replace the rule. */
+export function repeatedBlockReason(file: string, hit: BlockingHit, count: number): string {
+  const id = hit.event.constraint ?? hit.event.decision ?? "this rule";
+  const rule = hit.detail?.statement ?? hit.reason;
+  const matched = hit.detail?.matched ?? "the same edit target";
+  return `Hunch: this is the ${ordinal(count)} identical block of an edit to ${file} by ${id} in this session — retrying a variation of the same edit will be blocked again.\n`
+    + `Rule: "${rule}"\n`
+    + `What matched: ${matched}.\n`
+    + `Instead: (1) change approach so the edit no longer trips this rule (a different design, file, or API that preserves it), or (2) stop and ask the user — if the rule is wrong for this change, only a person can retire or replace it.`;
 }

@@ -234,6 +234,10 @@ export interface PipelineState {
   lessons: PendingLesson[];
   /** `<agent_id|main>:<bug id>` entries a failed check already recalled this session (see core/failureRecall.ts). */
   recalled: string[];
+  /** The current run of IDENTICAL pre-edit blocks (same rule, same file) this
+   *  session; escalates the deny text at REPEAT_BLOCK_THRESHOLD (core/hookpolicy.ts).
+   *  Session-scoped, not reset per prompt. Optional: older state. */
+  blockStreak?: { key: string; count: number };
 }
 
 /** A delivered lesson the agent has not visibly acted on yet. `hash` is the
@@ -1393,6 +1397,9 @@ export function loadPipelineState(sessionId: string): PipelineState {
     state.probeBlocks = Number.isSafeInteger(raw.probeBlocks) && raw.probeBlocks! >= 0 ? raw.probeBlocks! : 0;
     state.vetoBlocks = Number.isSafeInteger(raw.vetoBlocks) && raw.vetoBlocks! >= 0 ? raw.vetoBlocks! : 0;
     state.shellWritten = (Array.isArray(raw.shellWritten) ? raw.shellWritten : []).filter((f): f is string => typeof f === "string").slice(-MAX_SHELL_WRITTEN);
+    state.blockStreak = raw.blockStreak && typeof raw.blockStreak === "object" && typeof raw.blockStreak.key === "string"
+      && Number.isSafeInteger(raw.blockStreak.count) && raw.blockStreak.count > 0
+      ? { key: raw.blockStreak.key, count: raw.blockStreak.count } : undefined;
     state.vetoLogged = (Array.isArray(raw.vetoLogged) ? raw.vetoLogged : []).filter((k): k is string => typeof k === "string");
     state.lessons = (Array.isArray(raw.lessons) ? raw.lessons : []).filter((l): l is PendingLesson => !!l && typeof l === "object"
       && typeof l.id === "string" && typeof l.file === "string" && typeof l.symbol === "string" && typeof l.sibling === "string"
