@@ -6648,8 +6648,8 @@ function printAutoEntry(e: AutoReviewEntry): void {
 
 program
   .command("auto-review")
-  .description("Harness-driven draft triage: delegate relevance to the coding-assistant CLI, then dedup, auto-confirm the verified+relevant, and reject duplicates/irrelevant with lifecycle tombstones. Dry-run unless --apply; apply refuses an incomplete requested harness batch.")
-  .option("--apply", "execute the plan (accept/reject) only after a complete requested harness batch. Without it, print the plan and change nothing.")
+  .description("Harness-driven draft triage: delegate relevance to the coding-assistant CLI, then dedup, auto-confirm the verified+relevant, and reject duplicates/irrelevant with lifecycle tombstones. Dry-run unless --apply; apply is person-only (terminal or person token) and refuses an incomplete requested harness batch.")
+  .option("--apply", "execute the plan (accept/reject) only after a complete requested harness batch; person-only, since accepting confirms drafts and arms blocking tripwires. Without it, print the plan and change nothing.")
   .option("--min-grounded <n>", "grounded-ness threshold for the auto-accept gate", String(READY_MIN_GROUNDED))
   .option("--min-reject-confidence <n>", "minimum harness confidence to DELETE an irrelevant draft (else kept for a human)", "0.7")
   .option("--no-llm", "skip the harness judgment (dedup + grounding only — no relevance deletion)")
@@ -6723,6 +6723,12 @@ program
         fail(`incomplete harness batch (${verdicts.size}/${drafts.length} judged); no changes applied. Re-run when the provider is healthy, or explicitly choose deterministic-only triage with --no-llm --apply.`);
         return;
       }
+
+      // Accepting stamps human_confirmed and arms blocking tripwires, so applying a
+      // plan is a person act exactly like `review --accept-verified` /
+      // `--reject-duplicates`. Gate BEFORE any store mutation; an empty plan
+      // changes nothing and needs no person.
+      if (planMutations(plan) && !await gatePerson("apply an auto-review plan (accept/reject drafts)", "auto-review")) return;
 
       // Apply: accept the verified+relevant, lifecycle-reject duplicates + irrelevant.
       let accepted = 0, rejected = 0, armedTotal = 0, publicAccepted = false;
