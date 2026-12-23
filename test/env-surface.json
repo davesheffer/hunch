@@ -13,6 +13,16 @@
       }
     ]
   },
+  "BUN_INSTALL": {
+    "class": "platform",
+    "purpose": "Bun's install root, where hunch update looks for a Bun global install",
+    "tests": [
+      {
+        "file": "test/update.test.ts",
+        "title": "a Bun global install under BUN_INSTALL is detected"
+      }
+    ]
+  },
   "CI": {
     "class": "platform",
     "purpose": "Suppresses the npm update check in CI",

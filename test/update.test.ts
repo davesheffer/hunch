@@ -1,10 +1,10 @@
 import { cleanupDir } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { updateHunch, runNpm } from "../src/cli/update.js";
+import { updateHunch, runNpm, runningFromGlobalInstall, probeGlobalRoot, type Manager } from "../src/cli/update.js";
 import { Command } from "commander";
 import { registerIntegrationCommands } from "../src/cli/integrations.js";
 import { writeCodexConfig, writeCodexHooks } from "../src/integrations/providers.js";
@@ -15,7 +15,7 @@ function fixture(manifest?: unknown) {
   if (manifest !== undefined) writeFileSync(join(root, "package.json"), JSON.stringify(manifest));
   const calls: string[][] = [];
   const logs: string[] = [];
-  const run = (args: string[]) => { calls.push(args); return JSON.stringify("9.8.7"); };
+  const run = (args: string[]) => { calls.push(args); return args[0] === "ls" ? JSON.stringify({ dependencies: { [pkg]: { version: "9.8.7" } } }) : JSON.stringify("9.8.7"); };
   return { root, calls, logs, run, log: (line: string) => { logs.push(line); }, cleanup: () => cleanupDir(root) };
 }
 
@@ -23,7 +23,7 @@ for (const [section, flag] of [["dependencies", "--save-prod"], ["devDependencie
   test(`update preserves ${section}, uses exact latest and a fresh aliased repair process`, () => {
     const f = fixture({ [section!]: { [pkg]: "1.0.0" } });
     try {
-      updateHunch(f.root, {}, f.run, f.log);
+      updateHunch(f.root, {}, f.run, f.log, () => null);
       assert.deepEqual(f.calls, [
         ["view", `${pkg}@latest`, "version", "--json"],
         ["install", flag, "--save-exact", `${pkg}@9.8.7`],
@@ -38,8 +38,8 @@ test("global-only installations need no package.json; --global also updates a lo
   for (const manifest of [undefined, { devDependencies: { [pkg]: "1.0.0" } }]) {
     const f = fixture(manifest);
     try {
-      updateHunch(f.root, { global: true }, f.run, f.log);
-      assert.deepEqual(f.calls.at(-2), ["install", "--global", `${pkg}@9.8.7`]);
+      updateHunch(f.root, { global: true }, f.run, f.log, () => null);
+      assert.ok(f.calls.some(c => c.join(" ") === `install --global ${pkg}@9.8.7`));
     } finally { f.cleanup(); }
   }
 });
@@ -47,7 +47,7 @@ test("global-only installations need no package.json; --global also updates a lo
 test("preview only reads the registry", () => {
   const f = fixture();
   try {
-    updateHunch(f.root, { dryRun: true }, f.run, f.log);
+    updateHunch(f.root, { dryRun: true }, f.run, f.log, () => null);
     assert.equal(f.calls.length, 1);
     assert.ok(f.logs.some(line => line.includes("repair-pins")));
     assert.ok(!f.logs.some(line => line.includes("check passed")));
@@ -60,7 +60,7 @@ test("updates with Codex hooks explain trust renewal and remaining runtime verif
     mkdirSync(join(f.root, ".codex"));
     const file = join(f.root, ".codex", "hooks.json");
     writeFileSync(file, '{"hooks":{}}');
-    updateHunch(f.root, {}, f.run, f.log);
+    updateHunch(f.root, {}, f.run, f.log, () => null);
     assert.match(f.logs.join("\n"), /\/hooks.*review.*trust.*changed commands/i);
     assert.match(f.logs.join("\n"), /new session/i);
     assert.match(f.logs.join("\n"), /runtime.*not verified/i);
@@ -106,8 +106,8 @@ test("failed install never launches repair; failed repair never reports success"
       assert.throws(() => updateHunch(f.root, {}, args => {
         f.calls.push(args);
         if (args[0] === failure) throw new Error("simulated failure");
-        return '"9.8.7"';
-      }, f.log), /simulated failure/);
+        return args[0] === "ls" ? JSON.stringify({ dependencies: { [pkg]: { version: "9.8.7" } } }) : '"9.8.7"';
+      }, f.log, () => null), /simulated failure/);
       assert.equal(f.calls.at(-1)![0], failure);
       assert.ok(!f.logs.some(line => line.includes("check passed")));
     } finally { f.cleanup(); }
@@ -121,7 +121,7 @@ test("ambiguous, unsupported and source manifests fail before package installati
     { dependencies: { [pkg]: "1" }, workspaces: ["packages/*"] }]) {
     const f = fixture(manifest);
     try {
-      assert.throws(() => updateHunch(f.root, {}, f.run, f.log));
+      assert.throws(() => updateHunch(f.root, {}, f.run, f.log, () => null));
       assert.equal(f.calls.length, 0);
     } finally { f.cleanup(); }
   }
@@ -131,7 +131,7 @@ test("invalid registry versions and shell metacharacters cannot reach a subproce
   const f = fixture();
   try {
     for (const version of ["1.2.3 & echo bad", "latest", ["1.2.3"], null]) {
-      assert.throws(() => updateHunch(f.root, {}, () => JSON.stringify(version), f.log), /invalid Hunch version/);
+      assert.throws(() => updateHunch(f.root, {}, () => JSON.stringify(version), f.log, () => null), /invalid Hunch version/);
     }
     assert.throws(() => runNpm(f.root, ["--version", "&echo"]), /unsafe npm argument/);
   } finally { f.cleanup(); }
@@ -143,4 +143,166 @@ test("npm runner resolves the platform launcher and propagates subprocess failur
     assert.match(runNpm(f.root, ["--version"], true).trim(), /^\d+\.\d+\.\d+$/);
     assert.throws(() => runNpm(f.root, ["hunch-nonexistent-command"], true), /failed/);
   } finally { f.cleanup(); }
+});
+
+test("a globally running CLI with a local dependency is upgraded globally too (#752)", () => {
+  const f = fixture({ devDependencies: { [pkg]: "1.0.0" } });
+  try {
+    updateHunch(f.root, {}, f.run, f.log, () => "npm");
+    assert.deepEqual(f.calls.map(c => c.join(" ")), [
+      `view ${pkg}@latest version --json`,
+      `install --save-dev --save-exact ${pkg}@9.8.7`,
+      `exec --yes --package=hunch-exact@npm:${pkg}@9.8.7 -- hunch integrations repair-pins`,
+      `install --global ${pkg}@9.8.7`,
+      `ls --global --depth=0 --json ${pkg}`,
+    ]);
+  } finally { f.cleanup(); }
+});
+
+test("a failing npm install propagates and stops before repair-pins (#752)", () => {
+  const f = fixture();
+  try {
+    const run = (args: string[]) => {
+      f.calls.push(args);
+      if (args[0] === "install") throw new Error("npm install --global failed (1): EACCES");
+      return JSON.stringify("9.8.7");
+    };
+    assert.throws(() => updateHunch(f.root, {}, run, f.log, () => null), /EACCES/);
+    assert.ok(!f.calls.some(c => c[0] === "exec"));
+    assert.ok(!f.logs.some(l => /Hunch updated/.test(l)));
+  } finally { f.cleanup(); }
+});
+
+test("the global version is verified after install and a mismatch fails (#752)", () => {
+  const f = fixture();
+  try {
+    const run = (args: string[]) => args[0] === "ls" ? JSON.stringify({ dependencies: { [pkg]: { version: "1.0.0" } } }) : JSON.stringify("9.8.7");
+    assert.throws(() => updateHunch(f.root, {}, run, f.log, () => null), /global Hunch is 1\.0\.0 after install, expected 9\.8\.7/);
+    assert.ok(!f.logs.some(l => /Hunch updated/.test(l)));
+  } finally { f.cleanup(); }
+});
+
+test("a failing global step after a local update leaves pins repaired and prints the exact command to finish (#752)", () => {
+  const f = fixture({ devDependencies: { [pkg]: "1.0.0" } });
+  try {
+    const run = (args: string[]) => {
+      f.calls.push(args);
+      if (args.includes("--global") && args[0] === "install") throw new Error("EACCES");
+      return JSON.stringify("9.8.7");
+    };
+    assert.throws(() => updateHunch(f.root, {}, run, f.log, () => "npm"), /EACCES/);
+    assert.ok(f.calls.some(c => c[0] === "exec"), "repair-pins ran before the global step");
+    assert.ok(f.logs.some(l => l.includes(`Run this to finish: npm install --global ${pkg}@9.8.7`)));
+  } finally { f.cleanup(); }
+});
+
+for (const [label, opts, isGlobal] of [["explicit --global", { global: true }, () => null], ["auto-detected global", {}, () => "npm"]] as const) {
+  test(`a failing repair-pins still installs and verifies globally, then rethrows (${label}) (#752)`, () => {
+    const f = fixture({ devDependencies: { [pkg]: "1.0.0" } });
+    try {
+      const run = (args: string[]) => {
+        f.calls.push(args);
+        if (args[0] === "exec") throw new Error("Missing Hunch PostToolUseFailure handler");
+        return f.run(args);
+      };
+      assert.throws(() => updateHunch(f.root, opts, run, f.log, isGlobal), /PostToolUseFailure/);
+      const lines = f.calls.map(c => c.join(" "));
+      assert.ok(lines.includes(`install --global ${pkg}@9.8.7`) && lines.some(l => l.startsWith("ls --global")));
+    } finally { f.cleanup(); }
+  });
+}
+
+test("repair-pins and global install both failing are both reported (#752)", () => {
+  const f = fixture({ devDependencies: { [pkg]: "1.0.0" } });
+  try {
+    const run = (args: string[]) => {
+      if (args[0] === "exec") throw new Error("drift");
+      if (args[0] === "install" && args.includes("--global")) throw new Error("EACCES");
+      return f.run(args);
+    };
+    assert.throws(() => updateHunch(f.root, { global: true }, run, f.log, () => null), /drift.*EACCES/);
+    assert.ok(f.logs.some(l => l.includes(`Run this to finish: npm install --global ${pkg}@9.8.7`)));
+  } finally { f.cleanup(); }
+});
+
+test("the manager that owns the running binary is detected; failing probes mean not global", () => {
+  const f = fixture();
+  try {
+    for (const owner of ["npm", "pnpm"] as const) {
+      const dir = join(f.root, owner);
+      mkdirSync(join(dir, "pkg"), { recursive: true });
+      const entry = join(dir, "pkg", "index.js");
+      writeFileSync(entry, "");
+      const probe = (manager: Manager) => {
+        if (manager !== owner) throw new Error("not installed");
+        return dir;
+      };
+      assert.equal(runningFromGlobalInstall(f.root, probe, entry), owner);
+    }
+    const entry = join(f.root, "npm", "pkg", "index.js");
+    assert.equal(runningFromGlobalInstall(f.root, () => { throw new Error("missing"); }, entry), null);
+  } finally { f.cleanup(); }
+});
+
+test("a link under the global root that resolves outside it is still global (pnpm 11 store)", t => {
+  const f = fixture();
+  try {
+    const store = join(f.root, "store", "hunch");
+    const globalRoot = join(f.root, "global");
+    mkdirSync(store, { recursive: true });
+    mkdirSync(globalRoot);
+    writeFileSync(join(store, "index.js"), "");
+    try { symlinkSync(store, join(globalRoot, "hunch"), process.platform === "win32" ? "junction" : "dir"); }
+    catch { return t.skip("cannot create a directory link"); }
+    const probe = (manager: Manager) => {
+      if (manager !== "pnpm") throw new Error("not installed");
+      return globalRoot;
+    };
+    assert.equal(runningFromGlobalInstall(f.root, probe, join(globalRoot, "hunch", "index.js")), "pnpm");
+  } finally { f.cleanup(); }
+});
+
+test("an npm-linked checkout under npm's global root is not a global install", t => {
+  const f = fixture();
+  try {
+    const checkout = join(f.root, "checkout");
+    const globalRoot = join(f.root, "npm-global");
+    mkdirSync(checkout, { recursive: true });
+    mkdirSync(globalRoot);
+    writeFileSync(join(checkout, "index.js"), "");
+    try { symlinkSync(checkout, join(globalRoot, "hunch"), process.platform === "win32" ? "junction" : "dir"); }
+    catch { return t.skip("cannot create a directory link"); }
+    const probe = (manager: Manager) => {
+      if (manager !== "npm") throw new Error("not installed");
+      return globalRoot;
+    };
+    assert.equal(runningFromGlobalInstall(f.root, probe, join(globalRoot, "hunch", "index.js")), null);
+  } finally { f.cleanup(); }
+});
+
+test("a pnpm global CLI gets the pnpm command and no npm global install", () => {
+  for (const manifest of [undefined, { devDependencies: { [pkg]: "1.0.0" } }]) {
+    const f = fixture(manifest);
+    try {
+      updateHunch(f.root, { global: true }, f.run, f.log, () => "pnpm");
+      assert.equal(f.logs.filter(l => l.includes(`Run: pnpm add -g ${pkg}@latest`)).length, 2);
+      assert.match(f.logs.at(-2)!, /pnpm add -g/);
+      assert.ok(!f.calls.some(c => c.includes("--global")));
+      assert.ok(f.calls.some(c => c[0] === "exec"));
+      assert.match(f.logs.at(-1)!, /Restart or reconnect/);
+    } finally { f.cleanup(); }
+  }
+});
+
+test("a Bun global install under BUN_INSTALL is detected", () => {
+  const f = fixture();
+  const saved = process.env.BUN_INSTALL;
+  try {
+    const bunHome = join(f.root, "bun-home");
+    process.env.BUN_INSTALL = bunHome;
+    assert.equal(probeGlobalRoot("bun", f.root), join(bunHome, "install", "global", "node_modules"));
+  } finally {
+    if (saved === undefined) delete process.env.BUN_INSTALL; else process.env.BUN_INSTALL = saved;
+    f.cleanup();
+  }
 });

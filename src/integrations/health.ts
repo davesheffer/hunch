@@ -10,7 +10,7 @@ import { HUNCH_VERSION } from "../core/version.js";
 import { readConfig } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
 import { readHookObservations, type HookObservation } from "../core/hookObservations.js";
-import { HOOK_LAUNCHER_FILE, HOOK_LAUNCHER_MARKER, LEGACY_HOOK_LAUNCHER_FILE, isLauncherHookCommand, isShape1LauncherHookCommand, isLegacyLauncherHookCommand, bootstrapRunsLauncher, declaredLauncherPin, launcherIsCurrent, launcherPinOf, ownsLauncherText, renderHookLauncher } from "./hookLauncher.js";
+import { HOOK_LAUNCHER_FILE, claudeHookLauncherCommand, HOOK_LAUNCHER_MARKER, LEGACY_HOOK_LAUNCHER_FILE, isLauncherHookCommand, isShape1LauncherHookCommand, isLegacyLauncherHookCommand, bootstrapRunsLauncher, declaredLauncherPin, launcherIsCurrent, launcherPinOf, ownsLauncherText, renderHookLauncher } from "./hookLauncher.js";
 
 /** Normalized hook events that prove each capability was delivered by the host. */
 const CAPABILITY_EVIDENCE: Record<Exclude<Capability, "mcp">, readonly string[]> = {
@@ -372,11 +372,19 @@ export function repairIntegrationPins(root: string, opts: { skip?: (file: string
         const values = file === spec.mcp
           ? strings(object(object(config[spec.key]).hunch).args)
           : Object.values(object(name === "antigravity" ? config.hunch : config.hooks)).flatMap(v => hookCommands(v, true));
+        const enabledHooks = new Set(file === spec.hooks ? Object.values(object(name === "antigravity" ? config.hunch : config.hooks)).flatMap(v => hookCommands(v)) : []);
         const replacements = new Map(values.map(v => {
           // Every recognized npm token is shell-safe. Bare tokens also repair
           // the legacy quoted executable, which PowerShell treats as a string.
           const published = file === spec.hooks || file === DEVIN_HOOKS ? publishedHookCommand(v) : undefined;
-          const repaired = published?.replace(" hunch mcp hook", " hunch hook") ?? v;
+          let repaired = published?.replace(" hunch mcp hook", " hunch hook") ?? v;
+          // An older shape-2 bootstrap (what doctor's "older hook command" NOTE flags) is swapped in
+          // place for the current one at its own pin; events, matchers, timeout and formatting stay.
+          // Only enabled commands are flagged by doctor; the rewrite is by string, so a disabled hook sharing the command gets it too and stays disabled. Shape 1 is `hunch init`'s.
+          if (name === "claude" && file === spec.hooks && enabledHooks.has(v) && isLegacyLauncherHookCommand(v) && !isShape1LauncherHookCommand(v)) {
+            const pin = v.match(/@davesheffer\/hunch@([0-9A-Za-z.+-]+)/)?.[1];
+            if (pin && exactVersion.test(pin)) repaired = claudeHookLauncherCommand(pin);
+          }
           return [v, replace(repaired)];
         }).filter(([a, b]) => a !== b) as Array<[string, string]>);
         const counts = new Map<string, number>();
