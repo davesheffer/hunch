@@ -11,25 +11,34 @@ Draft -> Active -> (Challenged) -> Retired
 | State | Meaning | Effect in hooks |
 | --- | --- | --- |
 | Draft | Proposed, not yet approved by a person. | Warns, never blocks. |
-| Active | Approved by a person. | Enforced as written (blocking, warning or advisory). |
-| Challenged | An agent or person disputes it; it stays Active underneath. | Keeps blocking until a person clears or retires it. |
+| Active | In force. | Blocking, warning or advisory, as written. See "When a blocking rule stops something". |
+| Challenged | An agent or person disputes it; it stays Active underneath. | Keeps its effect until a person clears or retires it. |
 | Retired | Removed or replaced. | Not enforced. Kept for history. |
 
 A challenge cannot lift a block. Only a person can end it.
+
+## When a blocking rule stops something
+
+- **The pre-edit hook at strict firmness** denies an edit only when all of this is true: the rule is blocking, it is not a Draft, a person signed it, it has a content check (`forbids`, or the older `match`), and the lines the edit adds match that check.
+- **A signed blocking rule without a content check** is shown to the agent once per session for each file. The edit goes through, because Hunch can't tell a good edit from a bad one.
+- **Blast radius** never denies an edit.
+- **`hunch check --strict`** (the strict pre-commit guard and CI) has its own gate. It can fail on a direct scope touch when the rule has no content check. It accepts a signed rule or one with confidence of at least 0.8, and skips stale rules.
 
 ## Commands
 
 | Action | Who | Command |
 | --- | --- | --- |
-| Approve a Draft | person | `hunch review --confirm <id>` |
+| Approve a Draft | person | sign-off (`apply`), or `hunch review --confirm <id>` |
 | Challenge | any agent or person | MCP `hunch_challenge`, or `hunch challenge <id> --reason "<why>"` |
-| Clear a challenge | person only | `hunch challenge clear <id> --reason "<why>"` |
+| Clear a challenge | person only | sign-off (`apply`), or `hunch challenge clear <id> --reason "<why>"` |
 | Replace | person | `hunch replace <old> --with <new> --reason "<why>"` |
-| Retire | person | `hunch remove <id> --reason "<why>"` |
+| Retire | person | sign-off (`discard` or `archive`), or `hunch remove <id> --reason "<why>"` |
 | List rules | anyone | `hunch rules [--json]` |
 | Show one rule | anyone | `hunch rule show <id> [--json]` |
 
-A reason is recorded with every challenge, clear, replace and retire.
+Sign-off takes rules that wait for a person: Drafts, challenged rules and rules nobody signed. Start it with `hunch signoff`, or ask your assistant for a sign-off session. A signed rule nobody disputes is retired with `hunch remove`.
+
+A reason is recorded with every challenge, clear, replace and retire made by command. At sign-off your reason is optional (`discard: <why>`), and a cleared challenge is logged as "kept at sign-off".
 
 ### Who may do what
 
@@ -37,7 +46,7 @@ The person gate is a guard against agents acting by mistake with normal tools, n
 
 Also gated: MCP `hunch_review_imported_adr` (decline needs the human's confirmation like approve), `hunch test` promotion and `review-memory capture --apply` (drafts without a person token), and MCP `hunch_record_correction` over an existing active rule (refused; use `hunch_challenge`).
 
-An agent has exactly one lifecycle tool over MCP: `hunch_challenge`. No MCP tool clears a challenge, approves a Draft, retires a rule or replaces one. `hunch_record_correction` with `supersedes` does not retire the old rule either: it opens a challenge on each superseded rule (reason "superseded by <new id>", logged like `hunch_challenge`) and the old rule stays enforced until a person runs `hunch replace`. An agent that re-records a retired rule gets a Draft back, never an Active rule. `nuryel_write` on the constraints facet keeps an existing rule's status, challenge and source fields, and creates a new rule as a Draft. The CLI enforces the person-only commands itself: `hunch review --confirm`, `--unconfirm`, `--accept`, `--accept-verified` and `--reject`, `hunch challenge clear`, `hunch replace`, `hunch retire-constraint`, `hunch derive-rules --accept`, `hunch record-constraint`, and `hunch remove`, `restore`, `edit` and `link` on a rule. Each one asks a person to type the rule id in a terminal, or accepts a registered person token (`HUNCH_PERSON_TOKEN`, set up with `hunch person-token init`; the Nuryel control plane sends it on a person's click). With neither it prints "Only a person can ..." and exits 4 before writing anything. A rule recorded with `hunch record-constraint` without a person becomes a Draft with `agent_recorded` provenance, and an existing rule keeps its status and challenge. Setup, the full command list and the limits of this check are in [person-actions.md](person-actions.md). The hook's PreToolUse Bash guard still denies these commands by command text as an early warning; it is best-effort (a script can bypass it), and the CLI check is the enforcement. Restoring a removed rule returns it to the state it had before removal, so a Draft never becomes Active without a person.
+An agent has two lifecycle tools over MCP. `hunch_challenge` flags a rule for review. `hunch_signoff` opens a question about a record and can redraft it. The agent can't answer that question: approving a Draft, clearing a challenge or retiring a rule this way takes the person's own chat message, menu choice, client form or terminal answer. What counts as one is in [person-actions.md](person-actions.md#sign-off). No MCP tool replaces a rule. `hunch_record_correction` with `supersedes` does not retire the old rule either: it opens a challenge on each superseded rule (reason "superseded by <new id>", logged like `hunch_challenge`) and the old rule stays enforced until a person runs `hunch replace`. An agent that re-records a retired rule gets a Draft back, never an Active rule. `nuryel_write` on the constraints facet keeps an existing rule's status, challenge and source fields, and creates a new rule as a Draft. The CLI enforces the person-only commands itself: `hunch review --confirm`, `--unconfirm`, `--accept`, `--accept-verified` and `--reject`, `hunch challenge clear`, `hunch replace`, `hunch retire-constraint`, `hunch derive-rules --accept`, `hunch record-constraint`, and `hunch remove`, `restore`, `edit` and `link` on a rule. Each one asks a person to type the rule id in a terminal, or accepts a registered person token (`HUNCH_PERSON_TOKEN`, set up with `hunch person-token init`; the Nuryel control plane sends it on a person's click). With neither it prints "Only a person can ..." and exits 4 before writing anything. A rule recorded with `hunch record-constraint` without a person becomes a Draft with `agent_recorded` provenance, and an existing rule keeps its status and challenge. Setup, the full command list and the limits of this check are in [person-actions.md](person-actions.md). The hook's PreToolUse Bash guard still denies these commands by command text as an early warning; it is best-effort (a script can bypass it), and the CLI check is the enforcement. Sign-off does not go through this gate; it has its own check of who answered. Restoring a removed rule returns it to the state it had before removal, so a Draft never becomes Active without a person.
 
 ## Source linking
 

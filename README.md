@@ -36,7 +36,7 @@ Reload your assistant, then ask:
 
 > Why is this built this way, and what should I preserve when changing it?
 
-`hunch init` indexes the code, configures supported assistant integrations, and adds memory instructions while preserving existing settings. For Codex hooks, review and trust the commands in `/hooks`, then start a new session. **Memory is advisory by default.** Blocking requires an explicitly trusted rule and strict enforcement.
+`hunch init` indexes the code, configures supported assistant integrations, and adds memory instructions while preserving existing settings. For Codex hooks, review and trust the commands in `/hooks`, then start a new session. **Memory is advisory by default.** Blocking an edit takes strict firmness and a rule you signed. A new repository also starts quiet: Hunch makes no commits of its own, and the derived code graph stays out of Git.
 
 Hunch works with Claude Code, Codex, Cursor, VS Code/Copilot, Windsurf, Antigravity, and other MCP clients. Automatic context and hook coverage vary by assistant; a connected MCP server alone does not prove they are running. [Check your integration](https://www.hunchmemory.com/docs#update).
 
@@ -54,7 +54,7 @@ Hunch works with Claude Code, Codex, Cursor, VS Code/Copilot, Windsurf, Antigrav
 | Inspect what the agents know | A read-only browser view shows current records, commitments, completed work and writer-supplied citations. |
 | Keep access and conventions explicit | Optional per-record audiences, key-bound credentials and sourced conventions use the same state contract. |
 
-For example, a team fixes a logout bug by keeping sessions on the server. Months later, an agent proposes removing that code. Hunch can surface the original reason and rejected alternative before the edit. A supported, trusted rule can flag the conflict; strict mode can block it. Recording the lesson and configuring the integration are what make this possible.
+For example, a team fixes a logout bug by keeping sessions on the server. Months later, an agent proposes removing that code. Hunch can surface the original reason and rejected alternative before the edit. A rule with a content check can flag the conflict; once you sign the rule, strict mode blocks an edit that breaks it. Recording the lesson and configuring the integration are what make this possible.
 
 ## Day-to-day
 
@@ -67,6 +67,8 @@ For example, a team fixes a logout bug by keeping sessions on the server. Months
 | `hunch impact origin/main` | See what a branch could affect |
 | `hunch check --working` | Check current changes against recorded rules |
 | `hunch conform` | Check supported architectural relationships |
+| `hunch signoff` | Think through the rules and decisions waiting for you, then apply, discard, change or archive each one |
+| `hunch quiet` | See what Hunch adds to your Git history; `--apply` takes it out |
 | `hunch now` | Read recent decisions and the recorded roadmap |
 | `hunch doctor` | Diagnose setup and storage problems |
 
@@ -77,7 +79,9 @@ hunch firmness strict
 hunch check --staged --strict
 ```
 
-Generated notes, observed habits, and imported documents do not silently gain blocking authority.
+`firmness strict` makes the pre-edit hook deny an edit that breaks the content check of a blocking rule you signed, or brings back an approach you rejected. A signed rule without a content check is shown to the agent, and the edit goes through. `hunch check --strict` is broader: it can also fail a commit or CI run that only touches a file such a rule covers.
+
+Generated notes, observed habits, and imported documents do not silently gain blocking authority. To sign one, ask your assistant for a sign-off session or run `hunch signoff`. Only your own answer counts ([how that is checked](docs/person-actions.md)).
 
 ## Update without losing your settings
 

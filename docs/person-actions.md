@@ -1,11 +1,12 @@
 # Person-only actions
 
-Some rule actions are decisions a person makes. The `hunch` CLI enforces this itself, in `src/core/personGate.ts`, before it writes anything.
+Some rule actions are decisions a person makes. The `hunch` CLI enforces this for the commands below, in `src/core/personGate.ts`, before it writes anything. Sign-off by conversation is a separate path with its own check, in `src/core/signoff.ts` and `src/integrations/signoffSession.ts`.
 
 ## Which commands need a person
 
 - `hunch review --confirm <id>` and `hunch review --unconfirm <id>` (approve a draft, countersign a record, take it back)
 - `hunch review --accept <id>`, `--accept-verified` and `--reject <id>`, and `hunch derive-rules --accept <id> --expect <hash>` (approve or reject a draft or queued proposal)
+- `hunch auto-review --apply`, when the plan accepts or rejects anything
 - `hunch challenge clear <id>`
 - `hunch replace <old> --with <new>`
 - `hunch retire-constraint <id>`
@@ -21,10 +22,55 @@ Some rule actions are decisions a person makes. The `hunch` CLI enforces this it
 
 Challenging a rule (`hunch challenge <id>`) is open to agents: it only flags a rule for review.
 
-## Two ways to prove you are a person
+## Three ways to prove you are a person
 
 1. **Terminal confirmation.** In an interactive terminal (stdin and stdout are both a TTY) the CLI asks you to type the rule id: `Type con_x to confirm: <action>`. Anything else refuses.
 2. **Person token.** A trusted tool, such as the Nuryel control plane, sends the token in the `HUNCH_PERSON_TOKEN` environment variable. The CLI compares its sha256 with the hash in `~/.hunch/person-token.json` (constant-time). If `HUNCH_PERSON_TOKEN` is set and the check fails for any reason (no file, symlink, not a regular file, unreadable, wrong token) the action is refused and the CLI does not fall back to a terminal prompt.
+
+3. **Sign-off.** You answer an open question about one record, in your chat or in a terminal. This works only for sign-off. It does not unlock the commands above.
+
+## Sign-off
+
+Start a session by asking your assistant for one, with `/signoff` in Claude Code, or with `hunch signoff` in a terminal. The agent uses the `hunch_signoff` MCP tool to open a question, show it, redraft it or list what is waiting. No argument of that tool is an answer.
+
+### The four answers
+
+| Answer | What it does |
+| --- | --- |
+| `apply` | Signs the record. A Draft rule becomes Active, and a challenge on a rule is cleared. |
+| `discard` | It was wrong or isn't wanted. A rule is retired. A decision becomes rejected. An imported ADR stays as unsigned advice. |
+| `change` | Writes nothing and withdraws the question. The agent redrafts and asks again. |
+| `archive` | It was right once. A rule is retired. A decision becomes superseded. An imported ADR can't be archived here: change the ADR file and import it again. |
+
+Signing a decision does not arm blocking tripwires for the alternatives it rejected. `hunch review --accept` does that for a draft.
+
+### Exact wording
+
+Upper or lower case doesn't matter. One final `.` or `!` is fine. The whole message has to match one of these forms. Parts in brackets are optional:
+
+- `[yes] apply [it] [<id>] [as advisory|warning|blocking]`. The strength is for rules only.
+- `discard [it] [<id>]` or `archive [it] [<id>]`, then optionally `: <why>`, `, <why>`, `- <why>` or `because <why>`
+- `change [it] [<id>] [<what to change>]`
+
+So `apply`, `yes, apply it`, `apply con_x as warning` and `discard: we dropped that service` are answers. `yes`, `ok`, `apply?`, `please apply`, `apply but only for src` and `discard the draft` are not.
+
+`undo sign-off` puts the last answered record back, unless it changed since. `undo my last sign-off` works too.
+
+### What counts
+
+- **Your chat message**, as the assistant's prompt hook reports it. The question must be open. A bare answer counts only if the assistant's last message named exactly one open record. Otherwise name the record: `apply con_x`. Hunch can read the assistant's last message only in Claude Code, so in other assistants always include the id. Antigravity has no prompt hook, and firmness `off` turns the hook off. In both cases use a form or a terminal.
+- **Your menu choice** in Claude Code. The question must name exactly one open record, and the option you pick must be one of the forms above.
+- **A form your MCP client shows**, through the tool's `ask` action. It needs a client that supports forms.
+- **`hunch signoff` in an interactive terminal.** Without one it only lists what is waiting. Records in a private overlay can be signed only here.
+
+A question stays open for 12 hours. The answer is refused if the stored record changed after the question was asked. When your answer is recorded, Hunch returns a line quoting the stored text for the host to show you.
+
+### What doesn't count
+
+- Anything the agent writes, including a tool argument. In Claude Code, a menu call that already contains answers is denied.
+- Text inside quotes, code, `>` lines or pasted blocks. An `apply` typed next to a pasted block doesn't count either. Send it as its own message.
+- Host notifications, messages marked as coming from another agent or session, and any prompt or menu answer in a subagent.
+- An answer about a record with no open question.
 
 ## Creating the token
 
@@ -45,8 +91,16 @@ A refused person-only action exits with code **4** ("person required") and print
 
 The gate is a guard against an agent acting by mistake with normal tools. It is not a security boundary against a determined program running as the same user. This stops agents acting through normal tools: an agent's shell has no terminal and no token, so the CLI refuses. It is not a defence against a deliberately hostile process running as the same user, which can read the token file's directory, edit the store files directly, or run its own code.
 
+Sign-off has the same limit, and three more:
+
+- **It trusts the host.** Hunch believes the host when it says "this is the user's message" or "this is the form answer". If the host submits a plain-text prompt by itself, such as a scheduled message, Hunch can't tell it from your typing. Don't schedule a message that is only an answer word.
+- **It can't see what you were shown.** The question text is built from the record, but in chat the agent relays it. An agent can describe a record wrongly, or redraft it without showing you the new version. Your `apply` signs the current redraft. Read the line that says what was stored, and use `undo sign-off` if it isn't what you agreed to.
+- **Open questions are a local file.** They live in `.hunch-cache/signoff.json`, which a process running as you can edit.
+
 ## The shell guard is advisory
 
-The PreToolUse shell guard (`src/core/lifecycleShellGuard.ts`) still refuses these commands typed from an agent's shell, so the agent gets a clear message early. It matches command text and can be bypassed by scripts or indirection. The CLI gate above is the enforcement.
+The PreToolUse shell guard (`src/core/lifecycleShellGuard.ts`) still refuses these commands typed from an agent's shell, so the agent gets a clear message early. It matches command text and can be bypassed by scripts or indirection. The CLI gate above is the enforcement for those commands.
+
+The guard also refuses `hunch hook` typed from an agent's shell, because that command carries your prompts and answers. There is no second check behind this one, so a script that hides the command can get past it.
 
 The UI (`hunch ui`) never holds the token: its spawned CLI runs without `HUNCH_PERSON_TOKEN`, so a person-only action from the page is refused (exit 4) and the page shows the exact command to run in your own terminal.
