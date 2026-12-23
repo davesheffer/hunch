@@ -85,8 +85,8 @@ test("renderGrounding surfaces in-force topic-anchored decisions; skips un-ancho
   const anchored = dec({ id: "dec_1", topic: "auth-transport", decision: "Use GraphQL", alternatives_rejected: ["REST"] });
   const g = renderGrounding([anchored]);
   assert.match(g, /auth-transport/);
-  assert.match(g, /Use GraphQL \[dec_1\]/);
-  assert.match(g, /rejected: REST/);
+  assert.match(g, /«Use GraphQL» \[dec_1\]/);
+  assert.match(g, /rejected: «REST»/);
   assert.match(g, /graph, not a stale doc/);
   assert.equal(renderGrounding([dec({ id: "d", topic: null, decision: "x" })]), "", "un-anchored → nothing");
   assert.equal(renderGrounding([dec({ id: "d", topic: "t", status: "superseded", superseded_by: "d2" })]), "", "superseded → nothing");

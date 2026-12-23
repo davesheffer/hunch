@@ -162,6 +162,7 @@ import {
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
 import { draftDuplicateOf, isAcceptedDuplicateAnchor } from "../core/dupdetect.js";
 import { planAutoReview, planMutations, type AutoReviewPlan, type AutoReviewEntry } from "../core/autoreview.js";
+import { scanDecision, injectionReason } from "../core/injectionScan.js";
 import type { RelevanceVerdict, ExistingDecisionRef } from "../synthesis/provider.js";
 import { loadGoldenSet, evaluateRetrieval, evaluateTraversalLift } from "../eval/harness.js";
 import { loadGuardCases, evalGuards, generateGuardCases } from "../eval/guards.js";
@@ -6606,7 +6607,14 @@ program
       // Batch path: only Critic-verified, well-grounded drafts qualify — still the
       // human-driven accept gate (the operator runs this), just over a safe subset.
       const proposed = decisions().filter((d) => d.status === "proposed");
-      const { ready } = partitionReview(proposed, minGrounded);
+      const { ready: verified } = partitionReview(proposed, minGrounded);
+      // Memory is data: a draft whose text reads as instructions to an agent is
+      // never batch-accepted. A person reviews it and accepts it one at a time.
+      const ready = verified.filter((it) => {
+        const hits = scanDecision(it.d);
+        if (hits.length) console.log(`  ⚠ skipped ${it.d.id} — ${injectionReason(hits)} (hunch review --accept ${it.d.id} after reading it)`);
+        return !hits.length;
+      });
       if (!ready.length) {
         console.log(`✓ No Critic-verified drafts at grounded ≥ ${minGrounded} to batch-accept.`);
       } else {

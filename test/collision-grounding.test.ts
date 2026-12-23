@@ -69,8 +69,8 @@ test("a collision whose sides live in DIFFERENT files is still caught (#5)", () 
 test("an UNcontested topic is still asserted normally (no regression) (#5)", () => {
   const solo = DEC({ id: "dec_solo", topic: "api.paging", title: "Cursor paging", decision: "Page by cursor.", alternatives_rejected: ["offset"] });
   const out = renderGrounding([solo] as never, [solo] as never);
-  assert.match(out, /• "api\.paging": Page by cursor\. \[dec_solo\]/);
-  assert.match(out, /rejected: offset/);
+  assert.match(out, /• "api\.paging": «Page by cursor\.» \[dec_solo\]/);
+  assert.match(out, /rejected: «offset»/);
   assert.ok(!/UNRESOLVED/.test(out));
 });
 

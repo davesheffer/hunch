@@ -14,7 +14,10 @@
  *   rejectDuplicate — reject: a near-duplicate of an accepted record (deterministic
  *                     dupdetect, OR the harness named an existing decision it restates).
  *   rejectIrrelevant— reject: the harness judged it not worth keeping, confidently.
- *   keep            — everything else stays for a human (the safe default).
+ *   keep            — everything else stays for a human (the safe default). A draft
+ *                     whose text reads as instructions to an agent (injectionScan)
+ *                     ALWAYS lands here: memory is data, and a poisoned commit/PR
+ *                     must never be promoted to trusted memory by a machine.
  *
  * No I/O, no LLM calls here — verdicts are passed in — so it's fully unit-testable
  * and deterministic given its inputs.
@@ -23,6 +26,7 @@ import type { Decision } from "./types.js";
 import type { RelevanceVerdict } from "../synthesis/provider.js";
 import { draftDuplicateOf, isAcceptedDuplicateAnchor } from "./dupdetect.js";
 import { parseSynth, isReady, READY_MIN_GROUNDED } from "./reviewqueue.js";
+import { scanDecision, injectionReason } from "./injectionScan.js";
 
 export type AutoReviewAction = "accept" | "rejectDuplicate" | "rejectIrrelevant" | "keep";
 
@@ -73,6 +77,15 @@ export function planAutoReview(
     const synth = parseSynth(d.provenance?.evidence);
     const grounded = synth.grounded;
     const base = { d, verdict, grounded };
+
+    // 0) Instruction-like text — kept for a human before any other bucket. Neither
+    //    the harness (which read the same poisoned text) nor the Critic can clear
+    //    it, and rejecting it silently would hide the attempt from the person.
+    const injection = scanDecision(d);
+    if (injection.length) {
+      plan.keep.push({ ...base, action: "keep", reason: injectionReason(injection) });
+      continue;
+    }
 
     // 1) Duplicate — deterministic match against accepted records, or the harness
     //    naming an existing decision. Deterministic wins first (cheapest, surest).
