@@ -779,6 +779,7 @@ export class HunchStore {
       }
       counts.symbols = syms.length;
 
+      const compNames = new Map(comps.map((c) => [c.id, c.name]));
       const decs = this.recs("decisions");
       const insDec = db.prepare(
         `INSERT INTO decisions VALUES (@id,@title,@status,@context,@decision,@cons,@alts,@rc,@rf,@sup,@cbb,@commit,@ps,@pc,@pe,@date)`,
@@ -789,7 +790,7 @@ export class HunchStore {
           rc: JSON.stringify(d.related_components), rf: JSON.stringify(d.related_files),
           sup: d.supersedes, cbb: d.caused_by_bug, commit: d.commit,
           ps: d.provenance.source, pc: d.provenance.confidence, pe: JSON.stringify(d.provenance.evidence), date: d.date });
-        fts(d.id, "decisions", d.title, `${d.context} ${d.decision} ${d.consequences.join(" ")}`);
+        fts(d.id, "decisions", d.title, decisionSearchBody(d, compNames));
       }
       counts.decisions = decs.length;
 
@@ -801,7 +802,7 @@ export class HunchStore {
         insBug.run({ id: b.id, title: b.title, symptom: b.symptom, rc: b.root_cause, sev: b.severity, status: b.status,
           af: JSON.stringify(b.affected_files), as: JSON.stringify(b.affected_symbols), lin: JSON.stringify(b.lineage),
           ps: b.provenance.source, pc: b.provenance.confidence, pe: JSON.stringify(b.provenance.evidence) });
-        fts(b.id, "bugs", b.title, `${b.symptom} ${b.root_cause}`);
+        fts(b.id, "bugs", b.title, bugSearchBody(b));
       }
       counts.bugs = bugs.length;
 
@@ -2711,6 +2712,41 @@ export interface AssembledContext {
  *  Shared by reindex() and reindexTask() so the two can never index differently. */
 function taskSearchBody(t: TaskRecord): string {
   return `${t.lessons.map((l) => `${l.record_id} ${l.title}`).join(" ")} ${t.applied.map((a) => a.record_id).join(" ")} ${t.saved.map((s) => s.record_id).join(" ")} ${t.files.join(" ")} ${t.state} ${t.coverage}`;
+}
+
+/** Most file paths a record contributes to its search text: enough to situate it,
+ *  bounded so a decision touching hundreds of files can't drown its own prose in bm25
+ *  length normalization or the embedding window. */
+const SEARCH_CONTEXT_FILE_CAP = 12;
+
+/** Deterministic "contextual retrieval" text for a decision (no LLM): its prose, then
+ *  a short context block naming what situates it — the topic anchor, the related
+ *  components by NAME (ids resolved through `compNames`; an unknown id is kept as-is),
+ *  related file paths (capped; the porter/unicode61 tokenizer splits a path into its
+ *  dir and basename terms), and the alternatives it rejected — so a decision is found
+ *  by "why not Redis?", its topic key, or a file it governs, even when none of those
+ *  words appear in its prose. Appended rather than prepended so the cosine-path
+ *  snippet (body head) stays the decision's own prose.
+ *
+ *  This is the ONE text the decision's `search` row carries; searchDocs() reads that
+ *  row back for embeddings and embedHash(), so FTS, vectors and the reconcile hash
+ *  can never disagree — changing this text re-embeds on the next reindex. */
+export function decisionSearchBody(d: Decision, compNames: ReadonlyMap<string, string> = new Map()): string {
+  const prose = `${d.context} ${d.decision} ${d.consequences.join(" ")}`;
+  const ctx: string[] = [];
+  if (d.topic) ctx.push(`Topic: ${d.topic}.`);
+  const comps = [...new Set(d.related_components.map((id) => compNames.get(id) ?? id))];
+  if (comps.length) ctx.push(`Components: ${comps.join(", ")}.`);
+  if (d.related_files.length) ctx.push(`Files: ${d.related_files.slice(0, SEARCH_CONTEXT_FILE_CAP).join(" ")}.`);
+  if (d.alternatives_rejected.length) ctx.push(`Rejected: ${d.alternatives_rejected.join("; ")}.`);
+  return ctx.length ? `${prose}\n${ctx.join(" ")}` : prose;
+}
+
+/** Bug search text: symptom + root cause, plus the affected file paths (capped) so a
+ *  bug is findable by the file it lives in — same contextual rule as decisions. */
+export function bugSearchBody(b: Bug): string {
+  const prose = `${b.symptom} ${b.root_cause}`;
+  return b.affected_files.length ? `${prose}\nFiles: ${b.affected_files.slice(0, SEARCH_CONTEXT_FILE_CAP).join(" ")}.` : prose;
 }
 
 /** True when two sourceStamp() values differ at most in their `tasks:` segments
