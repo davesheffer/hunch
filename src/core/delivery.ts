@@ -192,6 +192,12 @@ const MAX_PROFILE_HEADLINES = 8;
 /** How far a supplement's text is clipped in the rendered line. Shared so
  *  `deliveryDedupeInput` can reconstruct that exact line to project over it. */
 const SUPPLEMENT_HEADLINE_CHARS = 700;
+/** A clip inside a «quoted» record must not leave the quote open: everything after it would
+ *  read as part of that record. */
+function clipSupplement(text: string): string {
+  const content = clipHeadline(text, SUPPLEMENT_HEADLINE_CHARS);
+  return content.lastIndexOf("«") > content.lastIndexOf("»") ? `${content}»` : content;
+}
 /** "Lost in the middle": readers use the start and end of a context far more
  *  than its middle. A payload with at least this many items ends by repeating
  *  the top-ranked record's id and one-line statement (never its full body). */
@@ -825,7 +831,7 @@ export function deliveryDedupeInput(envelope: DeliveryEnvelope, supplements: rea
       // Key on the line exactly as the assembler rendered it, so the swap is a
       // substitution and never a guess about the text's shape.
       identity.set(
-        `- supplemental/${s.kind} | ${clipHeadline(s.text, SUPPLEMENT_HEADLINE_CHARS)}`,
+        `- supplemental/${s.kind} | ${clipSupplement(s.text)}`,
         `- supplemental/${s.kind} | identity\u0000${s.hash_text}`,
       );
     }
@@ -1205,7 +1211,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   ].sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || left.id.localeCompare(right.id));
 
   for (const [index, supplement] of supplementalCandidates.entries()) {
-    const content = clipHeadline(supplement.text, SUPPLEMENT_HEADLINE_CHARS);
+    const content = clipSupplement(supplement.text);
     if (!content) {
       supplements.push({ id: supplement.id, kind: supplement.kind, delivered: false, reason: "empty", rank: index + 1, token_cost: 0 });
       continue;
