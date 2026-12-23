@@ -669,12 +669,12 @@ program
       say(`  ✓ team merge driver ${m.action}`);
       // Auto-install the pre-commit guard by default (advisory: flags invariants
       // touched directly OR via blast radius, never blocks). Opt out with
-      // --no-enforce; --enforce-strict makes blocking near/direct hits fail the commit.
+      // --no-enforce; --enforce-strict makes a broken blocking invariant fail the commit.
       if (opts.enforce !== false || opts.enforceStrict) {
         const strict = !!opts.enforceStrict;
         const p = installPreCommitHook(root, inv.shell, strict);
         installs.push(p);
-        sayHook(formatHookInstall(root, "pre-commit constraint guard", p, ` (${strict ? "strict — fails only on direct, high-confidence, non-stale blocking invariants" : "advisory — flags invariants in scope or blast radius"})`), `pre-commit guard (${strict ? "strict" : "advisory"})`);
+        sayHook(formatHookInstall(root, "pre-commit constraint guard", p, ` (${strict ? "strict — fails only on a change that breaks a high-confidence blocking invariant" : "advisory — flags invariants in scope or blast radius"})`), `pre-commit guard (${strict ? "strict" : "advisory"})`);
       }
       if (firstInit && useNextCommit(root)) say("  ✓ Hunch makes no commits of its own: memory rides your next commit");
     } else {

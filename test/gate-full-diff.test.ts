@@ -298,6 +298,7 @@ test("incomplete diff: only content-matched BLOCKING rules over files missing fr
     assert.equal(byId.has("con_warn_pattern"), false, "non-blocking content rules stay quiet");
     assert.ok(byId.has("con_scope_only"), "scope-only rules work from the file list");
     assert.equal(byId.get("con_scope_only")?.unevaluable, undefined);
+    assert.equal(byId.get("con_scope_only")?.strictBlocks, false, "a scope touch is listed, never failed, even on an incomplete diff");
 
     // Complete-diff behavior is unchanged: the early file alone is clean.
     const clean = store.buildCheckReport(["src/early.ts"], block("src/early.ts", "export const ok = 2;"), strictOpts());

@@ -84,7 +84,13 @@ test("buildCheckReport flags a direct blocking hit WITH a causal why → BLOCK v
   const { store, cleanup } = tempStore();
   try {
     seed(store);
-    const report = store.buildCheckReport(["src/store/jsonStore.ts"], "", STRICT);
+    const con = store.json.loadAll("constraints").find((c) => c.id === "con_atomic")!;
+    store.json.put("constraints", { ...con, forbids: { deps: [], symbols: ["writeFileSync"], patterns: [] } });
+    store.reindex();
+    const file = "src/store/jsonStore.ts";
+    const diff = (line: string) => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1,2 @@\n const a = 1;\n+${line}\n`;
+    assert.equal(verdict(store.buildCheckReport([file], diff("const b = 2;"), STRICT)), "pass", "a change that keeps the rule is clean");
+    const report = store.buildCheckReport([file], diff("writeFileSync(path, body);"), STRICT);
     assert.equal(report.direct.length, 1);
     const d = report.direct[0]!;
     assert.equal(d.id, "con_atomic");
@@ -92,6 +98,22 @@ test("buildCheckReport flags a direct blocking hit WITH a causal why → BLOCK v
     assert.equal(d.why?.decision?.id, "dec_atomic");
     assert.equal(d.why?.bug?.id, "bug_trunc");
     assert.equal(verdict(report), "block");
+  } finally { cleanup(); }
+});
+
+test("touching the scope of a blocking rule without a content check → WARN with the why, never BLOCK", () => {
+  const { store, cleanup } = tempStore();
+  try {
+    seed(store);
+    const report = store.buildCheckReport(["src/store/jsonStore.ts"], "", STRICT);
+    assert.equal(report.direct.length, 1);
+    const d = report.direct[0]!;
+    assert.equal(d.id, "con_atomic");
+    assert.equal(d.strictBlocks, false);
+    assert.equal(d.downgrade, "no-content-check");
+    assert.equal(d.why?.bug?.id, "bug_trunc");
+    assert.equal(report.strictBlockers, 0);
+    assert.equal(verdict(report), "warn");
   } finally { cleanup(); }
 });
 

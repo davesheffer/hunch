@@ -93,13 +93,16 @@ test("legacy --match regex still works via the pattern tier and is staleness-imm
 });
 
 // ── scope-only contrast (the gap content-matching closes) ─────────────────
-test("scope-only rule (no matcher) still downgrades to advisory when stale", () => {
+test("scope-only rule (no matcher) never blocks, and says why: stale or no content check", () => {
   const { store, cleanup } = tempStore();
   try {
     seed(store, {});
     const r = report(store, diffAdding('import _ from "lodash";'));
     assert.equal(r.strictBlockers, 0, "scope-only fails open once stale");
     assert.equal(r.direct[0]?.downgrade, "stale");
+    const fresh = store.buildCheckReport(["src/cart.ts"], diffAdding('import _ from "lodash";'), { strict: true, lastChange: () => "2000-01-01T00:00:00Z" });
+    assert.equal(fresh.strictBlockers, 0, "nor when fresh: a touch is not a break");
+    assert.equal(fresh.direct[0]?.downgrade, "no-content-check");
   } finally { cleanup(); }
 });
 

@@ -277,7 +277,7 @@ test("strict denial is retained in its prompt report without claiming host compl
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ firmness: "strict" }));
   const store = new HunchStore(hunchPaths(root));
   store.json.ensureDirs();
-  store.json.put("constraints", mkConstraint({ id: "con_denial_report", statement: "PRIVATE_REFUSAL_SENTINEL", scope: ["src/config.ts"], severity: "blocking" }));
+  store.json.put("constraints", mkConstraint({ id: "con_denial_report", statement: "PRIVATE_REFUSAL_SENTINEL", scope: ["src/config.ts"], severity: "blocking", match: "replace settings" }));
   store.reindex(); store.close();
   hook(root, "UserPromptSubmit");
   const task = listReportTasks(root)[0]!;

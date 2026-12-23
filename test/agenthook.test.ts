@@ -341,7 +341,7 @@ const denialOf = (out: { hookSpecificOutput?: { permissionDecision?: string; per
   out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason ?? "" : null;
 
 test("strict gate denies a multi-file patch when a later file hits a blocking invariant, naming that file", { timeout: 120_000 }, t => {
-  const root = patchRepo(t, [mkConstraint({ id: "con_billing_guard", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking" })]);
+  const root = patchRepo(t, [mkConstraint({ id: "con_billing_guard", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking", match: "^export const " })]);
   const reason = denialOf(preEdit(root, patchOf(
     "*** Update File: src/other.ts", "@@", "-export const other = 1;", "+export const other = 2;",
     "*** Update File: src/billing/charge.ts", "@@", "-export const charge = 1;", "+export const charge = 2;",
@@ -354,10 +354,33 @@ test("strict gate denies a multi-file patch when a later file hits a blocking in
   assert.equal(denialOf(preEdit(root, patchOf("*** Update File: src/other.ts", "@@", "-export const other = 1;", "+export const other = 2;"))), null);
 });
 
-test("strict gate escalates the 3rd identical block in a session; a different file or rule resets", { timeout: 180_000 }, t => {
+test("strict gate: touching a signed scope-only rule's file goes through and says the rule once per session and file", { timeout: 180_000 }, t => {
   const root = patchRepo(t, [
     mkConstraint({ id: "con_billing_guard", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking" }),
-    mkConstraint({ id: "con_other_guard", statement: "Other is frozen", scope: ["src/other.ts"], severity: "blocking" }),
+    mkConstraint({ id: "con_unsigned", statement: "Other is a guess", scope: ["src/other.ts"], severity: "blocking", match: "^export const ", provenance: { source: "llm_draft", confidence: 0.99, evidence: [] } }),
+  ]);
+  const session = `signed-note-${process.pid}-${Date.now()}`;
+  const edit = (session_id: string, file = "src/billing/charge.ts") => codexHook(root, {
+    hook_event_name: "PreToolUse", tool_name: "apply_patch", session_id,
+    tool_input: { input: patchOf(`*** Update File: ${file}`, "@@", "-export const x = 1;", "+export const x = 2;") },
+  });
+  const signed = /covered by a rule the user signed[\s\S]*"Billing is frozen" \(con_billing_guard\)/;
+  const first = edit(session);
+  assert.equal(denialOf(first), null, "a scope touch no longer denies");
+  assert.match(first?.hookSpecificOutput?.additionalContext ?? "", signed);
+  const again = edit(session);
+  assert.equal(denialOf(again), null);
+  assert.doesNotMatch(JSON.stringify(again), /the user signed/, "said once, not on every edit");
+  assert.match(edit(`${session}-b`)?.hookSpecificOutput?.additionalContext ?? "", signed, "a new session hears it again");
+  const unsigned = edit(session, "src/other.ts");
+  assert.equal(denialOf(unsigned), null, "an unsigned blocking rule never denies, even when its content check matches");
+  assert.doesNotMatch(JSON.stringify(unsigned), /the user signed/, "nor is it presented as signed");
+});
+
+test("strict gate escalates the 3rd identical block in a session; a different file or rule resets", { timeout: 180_000 }, t => {
+  const root = patchRepo(t, [
+    mkConstraint({ id: "con_billing_guard", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking", match: "^export const " }),
+    mkConstraint({ id: "con_other_guard", statement: "Other is frozen", scope: ["src/other.ts"], severity: "blocking", match: "^export const " }),
   ]);
   const session = `repeat-block-${process.pid}-${Date.now()}`;
   const editOf = (file: string, n: number) => patchOf(`*** Update File: ${file}`, "@@", `-export const x = ${n};`, `+export const x = ${n + 1};`);
@@ -373,7 +396,7 @@ test("strict gate escalates the 3rd identical block in a session; a different fi
   assert.ok(third, "the 3rd identical edit is STILL denied, never auto-allowed");
   assert.match(third, /3rd identical block of an edit to src\/billing\/charge\.ts by con_billing_guard/);
   assert.match(third, /Rule: "Billing is frozen"/);
-  assert.match(third, /What matched: the rule's scope \(src\/billing\/\*\*\) covers src\/billing\/charge\.ts/);
+  assert.match(third, /What matched: the proposed lines \(.*matched: export const x = 4;\)/);
   assert.match(third, /ask the user/);
   assert.match(deny("src/billing/charge.ts", 4) ?? "", /4th identical block/);
   const otherRule = deny("src/other.ts", 5);
@@ -383,7 +406,7 @@ test("strict gate escalates the 3rd identical block in a session; a different fi
 });
 
 test("strict gate evaluates a Move-to destination inside a guarded scope", { timeout: 120_000 }, t => {
-  const root = patchRepo(t, [mkConstraint({ id: "con_billing_guard", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking" })]);
+  const root = patchRepo(t, [mkConstraint({ id: "con_billing_guard", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking", match: "^export const " })]);
   const reason = denialOf(preEdit(root, patchOf("*** Update File: src/other.ts", "*** Move to: src/billing/other.ts", "@@", "-export const other = 1;", "+export const other = 3;")));
   assert.ok(reason, "moving a file into a guarded scope is an edit there");
   assert.match(reason, /src\/billing\/other\.ts/);
@@ -405,16 +428,16 @@ test("content-matched gate reads only added patch lines: removing a forbidden pa
 });
 
 test("absolute patch paths are normalized to repo-relative paths; paths outside the repo are skipped", { timeout: 120_000 }, t => {
-  const root = patchRepo(t, [mkConstraint({ id: "con_billing_guard", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking" })]);
+  const root = patchRepo(t, [mkConstraint({ id: "con_billing_guard", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking", match: "^export const " })]);
   const outside = mkdtempSync(join(tmpdir(), "hunch-codex-outside-"));
   t.after(() => cleanupDir(outside));
   // join() yields backslash paths on Windows (the shape Codex sends there) and POSIX paths elsewhere.
   const absolutes = [join(root, "src", "billing", "charge.ts")];
   if (process.platform === "win32") absolutes.push(join(root, "src", "billing", "charge.ts").replace(/\\/g, "/"));
   for (const abs of absolutes) {
-    const reason = denialOf(preEdit(root, patchOf(`*** Update File: ${join(outside, "x.ts")}`, "@@", "+x", `*** Update File: ${abs}`, "@@", "+y")));
+    const reason = denialOf(preEdit(root, patchOf(`*** Update File: ${join(outside, "x.ts")}`, "@@", "+x", `*** Update File: ${abs}`, "@@", "+export const y = 1;")));
     assert.ok(reason, `absolute path ${abs} is gated`);
-    assert.match(reason, /editing src\/billing\/charge\.ts would touch/);
+    assert.match(reason, /this edit of src\/billing\/charge\.ts breaks/);
   }
   assert.equal(preEdit(root, patchOf(`*** Update File: ${join(outside, "x.ts")}`, "@@", "+x")), null, "a patch touching only outside files says nothing");
 });
@@ -469,14 +492,14 @@ test("e2e: `hunch init` wires Windsurf and its documented pre_write_code payload
   assert.match(installed.pre_write_code[0].command, /hook --provider windsurf/);
 
   const store = new HunchStore(hunchPaths(root));
-  store.json.put("constraints", mkConstraint({ id: "con_billing_frozen", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking" }));
+  store.json.put("constraints", mkConstraint({ id: "con_billing_frozen", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking", match: "^export const " }));
   store.reindex(); store.close();
 
   const run = spawnSync(process.execPath, ["--import", tsxLoaderUrl(), hookCli, "hook", "--provider", "windsurf"], {
     cwd: root, env, encoding: "utf8",
     input: JSON.stringify({
       agent_action_name: "pre_write_code", trajectory_id: "traj-e2e", execution_id: "exec-1", timestamp: new Date().toISOString(),
-      tool_info: { file_path: join(root, "src", "billing", "charge.ts"), edits: [{ old_string: "1", new_string: "2" }] },
+      tool_info: { file_path: join(root, "src", "billing", "charge.ts"), edits: [{ old_string: "export const charge = 1;", new_string: "export const charge = 2;" }] },
     }),
   });
   assert.equal(run.status, 2, `Windsurf blocks a pre-hook with exit code 2; stderr: ${run.stderr}`);
