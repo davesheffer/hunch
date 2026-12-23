@@ -41,6 +41,7 @@ const EXPECTED: Record<string, Kind> = {
   "state write --input": "input",
   "state records --input": "input",
   "state subscribe --input": "input",
+  "review --confirm-file": "input",
   "review-memory auto --from": "input",
   "review-memory auto --cli-config": "input",
   "review-memory auto --output": "output",

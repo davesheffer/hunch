@@ -35,6 +35,7 @@ const ABSTAIN = /cannot confirm/i;
 const CLASSIFICATION: Record<string, string> = {
   hunch_current_decision: "checked",
   hunch_why: "checked",
+  hunch_signoff: "checked",
   hunch_findings: "checked",
   hunch_policy_upgrade_correction: "checked",
   hunch_policy_plan: "checked",
@@ -336,6 +337,13 @@ test("team absence claims: id-taking MCP tools never present local absence as te
         absence: (topic) => new RegExp(`No current decision for topic "${esc(topic)}"`),
       },
       {
+        tool: "hunch_signoff",
+        create: async (n) => recordDecision(a, `absence.signoff-${n}`),
+        args: (id) => ({ action: "show", id }),
+        found: (id) => new RegExp(`Sign-off ${esc(id)}`),
+        absence: (id) => new RegExp(`${esc(id)} was not found`),
+      },
+      {
         tool: "hunch_why",
         create: async (n) => recordDecision(a, `absence.why-${n}`),
         args: (id) => ({ target: id }),
@@ -457,6 +465,7 @@ test("team absence claims: id-taking MCP tools never present local absence as te
     const absent: { tool: string; args: Record<string, unknown>; absence: RegExp }[] = [
       { tool: "hunch_current_decision", args: { topic: "absence.never-recorded" }, absence: /No current decision/ },
       { tool: "hunch_why", args: { target: "dec_absence_never" }, absence: /No record|not found/i },
+      { tool: "hunch_signoff", args: { action: "show", id: "dec_absence_never" }, absence: /was not found/ },
       { tool: "hunch_findings", args: { id: "fnd_absence_never" }, absence: /No finding|not found/i },
       { tool: "hunch_policy_upgrade_correction", args: { constraint_id: "con_absence_never" }, absence: /not found/i },
       ...["hunch_policy_plan", "hunch_policy_card", "hunch_policy_shadow", "hunch_policy_proof", "hunch_policy_evaluate"]

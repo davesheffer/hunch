@@ -133,7 +133,7 @@ test("review --accept-verified accepts the well-grounded drafts and skips one th
     const draft = (id: string, title: string, decision: string) => ({
       id, title, topic: null, status: "proposed", context: "", decision, consequences: [], alternatives_rejected: [], rejected_tripwires: [],
       related_components: [], related_files: [], supersedes: null, superseded_by: null, caused_by_bug: null, commit: null, valid_to: null,
-      retired: { symbols: [], deps: [] }, provenance: { source: "llm_draft_verified", confidence: 0.9, evidence: ["grounded:0.95"] }, date: "2026-01-01T00:00:00Z",
+      retired: { symbols: [], deps: [] }, provenance: { source: "llm_draft_verified", confidence: 0.9, evidence: ["synth: grounded=0.95"] }, date: "2026-01-01T00:00:00Z",
     }) as never;
     try {
       store.json.put("decisions", draft("dec_good0001", "Cache the parser output", "Keep parsed files in an LRU cache."));

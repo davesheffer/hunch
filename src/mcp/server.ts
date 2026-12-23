@@ -3119,6 +3119,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       try {
         if (about !== undefined && action !== "list") return invalid("about goes with action \"list\"");
         if (plan && action !== "plan") return invalid("a plan goes with action \"plan\"");
+        // "Not found" would speak for the whole team: check a fresh pull before saying it.
+        const unknown = [...(id ? [id] : []), ...(plan ?? []).map((step) => step.id)]
+          .find((wanted) => !store.getRec(wanted.startsWith("con_") ? "constraints" : "decisions", wanted));
+        if (unknown) {
+          const abstention = confirmSharedRecord(`record ${unknown}`);
+          if (abstention) return err(abstention);
+        }
         if (action === "plan") {
           if (!plan) return invalid("plan needs its steps");
           const laid = openPlan(store, root, plan.map(({ id: step, answer, note }) => ({ id: step, verdict: answer, ...(note ? { note } : {}) })));
