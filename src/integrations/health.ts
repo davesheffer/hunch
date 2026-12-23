@@ -380,7 +380,7 @@ export function repairIntegrationPins(root: string, opts: { skip?: (file: string
           let repaired = published?.replace(" hunch mcp hook", " hunch hook") ?? v;
           // An older shape-2 bootstrap (what doctor's "older hook command" NOTE flags) is swapped in
           // place for the current one at its own pin; events, matchers, timeout and formatting stay.
-          // Disabled hooks are not flagged by doctor, so they are left as written. Shape 1 is `hunch init`'s.
+          // Only enabled commands are flagged by doctor; the rewrite is by string, so a disabled hook sharing the command gets it too and stays disabled. Shape 1 is `hunch init`'s.
           if (name === "claude" && file === spec.hooks && enabledHooks.has(v) && isLegacyLauncherHookCommand(v) && !isShape1LauncherHookCommand(v)) {
             const pin = v.match(/@davesheffer\/hunch@([0-9A-Za-z.+-]+)/)?.[1];
             if (pin && exactVersion.test(pin)) repaired = claudeHookLauncherCommand(pin);

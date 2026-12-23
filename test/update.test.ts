@@ -195,3 +195,32 @@ test("a failing global step after a local update leaves pins repaired and prints
     assert.ok(f.logs.some(l => l.includes(`Run this to finish: npm install --global ${pkg}@9.8.7`)));
   } finally { f.cleanup(); }
 });
+
+for (const [label, opts, isGlobal] of [["explicit --global", { global: true }, () => false], ["auto-detected global", {}, () => true]] as const) {
+  test(`a failing repair-pins still installs and verifies globally, then rethrows (${label}) (#752)`, () => {
+    const f = fixture({ devDependencies: { [pkg]: "1.0.0" } });
+    try {
+      const run = (args: string[]) => {
+        f.calls.push(args);
+        if (args[0] === "exec") throw new Error("Missing Hunch PostToolUseFailure handler");
+        return f.run(args);
+      };
+      assert.throws(() => updateHunch(f.root, opts, run, f.log, isGlobal), /PostToolUseFailure/);
+      const lines = f.calls.map(c => c.join(" "));
+      assert.ok(lines.includes(`install --global ${pkg}@9.8.7`) && lines.some(l => l.startsWith("ls --global")));
+    } finally { f.cleanup(); }
+  });
+}
+
+test("repair-pins and global install both failing are both reported (#752)", () => {
+  const f = fixture({ devDependencies: { [pkg]: "1.0.0" } });
+  try {
+    const run = (args: string[]) => {
+      if (args[0] === "exec") throw new Error("drift");
+      if (args[0] === "install" && args.includes("--global")) throw new Error("EACCES");
+      return f.run(args);
+    };
+    assert.throws(() => updateHunch(f.root, { global: true }, run, f.log), /drift.*EACCES/);
+    assert.ok(f.logs.some(l => l.includes(`Run this to finish: npm install --global ${pkg}@9.8.7`)));
+  } finally { f.cleanup(); }
+});

@@ -81,16 +81,31 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   commands.push(["exec", "--yes", `--package=hunch-exact@npm:${spec}`, "--", "hunch", "integrations", "repair-pins"]);
   if (global && declared.length) commands.push(globalInstall);
   log(`${opts.dryRun ? "Preview" : "Updating"}: Hunch ${version} for ${root}`);
+  const finishGlobal = (): void => {
+    try {
+      run(globalInstall);
+      verifyGlobalVersion(run, version);
+    } catch (e) {
+      log(`Repository dependency is updated to ${version}, but the global CLI was not: ${(e as Error).message}`);
+      log(`Run this to finish: npm ${globalInstall.join(" ")}`);
+      throw e;
+    }
+  };
   for (const args of commands) {
     log(`npm ${args.join(" ")}`);
     if (opts.dryRun) continue;
+    if (args === globalInstall && declared.length) { finishGlobal(); continue; }
     try {
       run(args);
-      if (args[0] === "install" && args.includes("--global")) verifyGlobalVersion(run, version);
+      if (args === globalInstall) verifyGlobalVersion(run, version);
     } catch (e) {
-      if (args !== globalInstall || !declared.length) throw e;
-      log(`Repository dependency and pins are updated to ${version}, but the global CLI was not: ${(e as Error).message}`);
-      log(`Run this to finish: npm ${globalInstall.join(" ")}`);
+      // A failed repair-pins (e.g. drift it never fixes) must not strand a pending global install.
+      if (args[0] === "exec" && global && declared.length) {
+        log(`npm ${globalInstall.join(" ")}`);
+        try { finishGlobal(); } catch (g) {
+          throw new Error(`repair-pins failed (${(e as Error).message}) and the global install failed (${(g as Error).message})`, { cause: e });
+        }
+      }
       throw e;
     }
   }
