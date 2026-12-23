@@ -1,9 +1,9 @@
 # Changelog
 
-## Unreleased
+## 2.0.2 — 2026-12-23
 
-- **`hunch update` notices pnpm, Yarn and Bun global installs.** It no longer runs npm for a copy npm does not own; it prints the upgrade command for the manager that does, and continues. This applies with `--global` too.
-- **`hunch update` upgrades a global Hunch and checks the result.** When the running CLI is a global install, update now also runs `npm install --global` for the target version, then verifies the global version matches and fails (non-zero) if not. npm failures already stop the update; they are now covered by tests.
+- **`hunch update` notices pnpm, Yarn and Bun global installs.** It no longer runs `npm install --global` for a copy npm does not own; it prints the upgrade command for the manager that does, and continues. This applies with `--global` too.
+- **`hunch update` upgrades a global Hunch and checks the result.** When the running CLI is an npm global install, update now also runs `npm install --global` for the target version, then verifies the global version matches and fails (non-zero) if not. npm failures already stop the update; they are now covered by tests.
 - **`hunch integrations repair-pins` also replaces an older Claude hook command in place.** It swaps only the older bootstrap command string in `.claude/settings.json` for the current one at the same pin, so the "older hook command" note clears. Events, matchers, timeouts, disabled hooks and comments are untouched; a disabled hook stays disabled. The legacy `.hunch/` launcher still needs `hunch init`.
 
 ## 2.0.1 — 2026-12-23
