@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "חתימה על כלל מעדכנת גם את העותק הציבורי",
       "זיכרון שסוכנים יכולים לסמוך עליו, ושמחזיק תחת לחץ",
       "הלכידות נכנסות לקומיט הבא שלך",
       "החלפת כללים בטוח לקריסות, וסיבוב לוג בטוח למרוצים",
@@ -125,6 +126,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "Подпись правила обновляет и публичную копию",
       "Память, которой агенты могут доверять и которая выдерживает нагрузку",
       "Захваты попадают в ваш следующий коммит",
       "Безопасная при сбоях замена правил и гонкобезопасная ротация лога",
@@ -242,6 +244,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "توقيع القاعدة يحدّث النسخة العامة أيضًا",
       "ذاكرة يمكن للوكلاء الوثوق بها وتصمد تحت الضغط",
       "تُدمج الالتقاطات في الإيداع التالي",
       "استبدال قواعد آمن عند الانهيار وتدوير سجل آمن من التسابق",
@@ -359,6 +362,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "Al firmar una regla también se actualiza su copia pública",
       "Memoria en la que los agentes pueden confiar y que resiste bajo presión",
       "Las capturas se integran en tu próximo commit",
       "Reemplazo de reglas a prueba de fallos y rotación de log sin carreras",

@@ -5819,6 +5819,7 @@ program
     const message = `hunch: retire constraint ${id}${opts.reason ? `\n\n${opts.reason}` : ""}`;
     const flush = pumpMemoryHome(store, root, home, message);
     console.log(`✓ ${retired.id} retired — window closed at ${retired.valid_to?.slice(0, 10)}.`);
+    publicCopyNote(store, id);
     if (opts.reason && !willCommit) {
       console.log("  ⚠ --reason is not recorded anywhere: auto-commit is off, so no commit message captured it.");
     } else if (opts.reason && flush === "held") {
@@ -5876,6 +5877,7 @@ async function runMemoryMove(
     }
     console.log(`✓ ${id} ${verb === "edit" ? "edited" : verb === "link" ? "relinked" : verb === "remove" ? "removed (retired, not deleted)" : "restored"}.`);
     if (wasSigned && !isHumanConfirmed(after.provenance.source)) console.log(`  ⚠ The person's signature came off, because the words changed. To sign the new text: hunch review --confirm ${id}${home === "private" ? " --private" : ""}`);
+    if (target.collection === "constraints") publicCopyNote(store, id);
     if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
     if (opts.reason && !willCommit) console.log("  ⚠ --reason is not recorded anywhere: auto-commit is off, so no commit message captured it.");
     else if (opts.reason && flush === "held") console.log(REASON_HELD_WARNING);
@@ -5939,6 +5941,13 @@ program
   });
 
 /** Run one rule-lifecycle mutation, then reindex and flush it like other memory moves. */
+/** A rule can also have a public copy, which CI reads. Terminal commands write the private one,
+ *  so say when the two now differ. */
+function publicCopyNote(store: HunchStore, id: string): void {
+  if (!store.getPrivateRec("constraints", id) || !store.json.get("constraints", id)) return;
+  console.log(`  ⚠ Only the private copy of ${id} changed. Its public copy, the one CI reads, is as it was.`);
+}
+
 function runRuleMove(verb: string, id: string, reason: string, mutate: (store: HunchStore) => unknown, logKind?: "challenge" | "challenge_clear"): void {
   const { store, root } = storeFor();
   try {
@@ -5954,6 +5963,7 @@ function runRuleMove(verb: string, id: string, reason: string, mutate: (store: H
 
 ${reason}`);
     console.log(`✓ ${verb} ${id}`);
+    publicCopyNote(store, id);
     void result;
   } catch (e) {
     fail(e instanceof Error ? e.message : String(e));

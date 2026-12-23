@@ -5,7 +5,7 @@
  * with an answer that came from a tool argument.
  */
 import type { HunchStore } from "../store/hunchStore.js";
-import type { Decision } from "../core/types.js";
+import type { Constraint, Decision } from "../core/types.js";
 import { isHumanConfirmed } from "../core/strictgate.js";
 import { readConfig } from "../core/config.js";
 import { captureConflicts, isLive } from "../core/topics.js";
@@ -13,7 +13,7 @@ import { hunchPaths } from "../core/paths.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import {
   answerInPrompt, askCode, askLine, endsWithAsk, endsWithPlan, idsIn, isNeeded, loadSignoff, manageReason, outcomeLine, parseAnswer, parsePlanAnswer, PLAN_MAX, planBrief, planHash,
-  questionHash, resolveVerdict, revised, saveSignoff, signoffBrief, signoffQueue, storedTerms, stripForUndo, UNDO_RE, VERDICTS,
+  questionHash, resolveVerdict, revised, saveSignoff, signoffBrief, signoffQueue, storedTerms, stripForUndo, twinFollows, UNDO_RE, VERDICTS,
   type Answer, type Outcome, type PlanAnswer, type PlanStep, type Revision, type SignoffItem, type SignoffRecord, type SignoffState,
 } from "../core/signoff.js";
 import { refreshExistingGrounding } from "./providers.js";
@@ -30,7 +30,11 @@ export function pendingSignoffs(store: HunchStore): { needed: SignoffItem[]; opt
 }
 
 function find(store: HunchStore, id: string): SignoffRecord | null {
-  if (id.startsWith("con_")) { const record = store.getRec("constraints", id); return record ? { kind: "constraint", record } : null; }
+  if (id.startsWith("con_")) {
+    const record = store.getRec("constraints", id);
+    const twin = record && store.getPrivateRec("constraints", id) ? store.json.get("constraints", id) : undefined;
+    return record ? { kind: "constraint", record, ...(twin ? { twin } : {}) } : null;
+  }
   if (id.startsWith("dec_")) { const record = store.getRec("decisions", id); return record ? { kind: "decision", record } : null; }
   return null;
 }
@@ -42,9 +46,13 @@ function itemFor(store: HunchStore, id: string): Outcome<SignoffItem> {
   return reason ? { ok: true, value: { ...rec, reason } } : { ok: false, reason: `${id} comes from an ADR file: change the file and import it again` };
 }
 
-/** Kept in an overlay beside a public store: its text has no place in a commit, PR or public file. */
-export const isPrivateRecord = (store: HunchStore, id: string): boolean =>
-  !store.unified && !!store.getPrivateRec(id.startsWith("con_") ? "constraints" : "decisions", id);
+/** Kept in an overlay beside a public store: its text has no place in a commit, PR or public
+ *  file. A rule whose public copy has the same terms is public already. */
+export function isPrivateRecord(store: HunchStore, id: string): boolean {
+  if (store.unified || !store.getPrivateRec(id.startsWith("con_") ? "constraints" : "decisions", id)) return false;
+  const rec = find(store, id);
+  return !rec || !twinFollows(rec);
+}
 
 export interface MemoryRow { id: string; state: string; text: string }
 
@@ -81,7 +89,11 @@ export function openSignoff(store: HunchStore, root: string, opts: { id?: string
     const found = itemFor(store, opts.id);
     if (!found.ok) return found;
     item = found.value;
-  } else item = [...needed, ...(opts.optional ? optional : [])].find((i) => !opts.skip?.includes(i.record.id));
+  } else {
+    const next = [...needed, ...(opts.optional ? optional : [])].find((i) => !opts.skip?.includes(i.record.id));
+    const found = next && itemFor(store, next.record.id); // with its public copy, if it has one
+    item = found?.ok ? found.value : next;
+  }
   if (!item) return { ok: true, value: null };
   const state = loadSignoff(root);
   const id = item.record.id;
@@ -104,15 +116,17 @@ const homeOf = (store: HunchStore, rec: SignoffRecord): MemoryHome =>
 
 /** Put one record where it lives, closing the decision it replaces and reopening one it had
  *  closed. Nothing is indexed or committed until `finish`. */
-function put(store: HunchStore, rec: SignoffRecord, also: { closes?: string; reopens?: Decision } = {}): MemoryHome {
+function put(store: HunchStore, rec: SignoffRecord, also: { closes?: string; reopens?: Decision; twin?: Constraint } = {}): MemoryHome[] {
   const home = homeOf(store, rec);
-  if (rec.kind === "constraint") store.putWhereItLives("constraints", rec.record);
-  else {
+  if (rec.kind === "constraint") {
+    store.putWhereItLives("constraints", rec.record);
+    if (also.twin) store.json.put("constraints", also.twin);
+  } else {
     store.putWhereItLives("decisions", rec.record);
     if (also.closes) { if (home === "private") store.supersedePrivate(also.closes, rec.record); else store.supersede(also.closes, rec.record); }
     if (also.reopens) store.putWhereItLives("decisions", also.reopens);
   }
-  return home;
+  return also.twin && home === "private" ? [home, "public"] : [home];
 }
 
 /** Index and commit where the repository's own setting says so, as one commit. Returns why
@@ -141,7 +155,7 @@ function topicClash(store: HunchStore, d: Decision, home: MemoryHome, leaving: R
 }
 
 interface Todo { item: SignoffItem; answer: Answer; revision?: Revision }
-interface Ready extends Todo { next: SignoffRecord; closes?: string }
+interface Ready extends Todo { next: SignoffRecord; closes?: string; twin?: Constraint }
 
 /** Work out every record an answer leaves behind, or the first reason it can't. Writes nothing. */
 function prepare(store: HunchStore, todo: readonly Todo[], now: string): Outcome<Ready[]> {
@@ -161,7 +175,15 @@ function prepare(store: HunchStore, todo: readonly Todo[], now: string): Outcome
       if (twin) return { ok: false, reason: `${twin} and ${t.item.record.id} both decide "${topic}": only one can stand` };
       if (topic) topics.set(topic, t.item.record.id);
     }
-    out.push({ ...t, next: next.value, ...(closes ? { closes } : {}) });
+    // The public copy gets the same answer on its own record, so its other fields stay.
+    let twin: Constraint | undefined;
+    if (t.item.kind === "constraint" && t.item.twin && twinFollows(t.item)) {
+      const same: SignoffRecord = { kind: "constraint", record: t.item.twin };
+      const both = resolveVerdict({ ...same, reason: manageReason(same) ?? t.item.reason }, t.answer, t.revision, now);
+      if (!both.ok) return both;
+      if (both.value.kind === "constraint") twin = both.value.record;
+    }
+    out.push({ ...t, next: next.value, ...(closes ? { closes } : {}), ...(twin ? { twin } : {}) });
   }
   return { ok: true, value: out };
 }
@@ -175,7 +197,7 @@ function carryOut(store: HunchStore, root: string, state: SignoffState, ready: r
   for (const r of ready) {
     const was = r.closes ? store.getRec("decisions", r.closes) : undefined;
     if (was) closed.set(r.item.record.id, was);
-    homes.add(put(store, r.next, { closes: r.closes }));
+    for (const home of put(store, r.next, { closes: r.closes, twin: r.twin })) homes.add(home);
     if (r.item.kind === "constraint" && r.item.record.challenge && r.answer.verdict === "apply") {
       const ctx = currentRunContext();
       try { appendRuleLog(root, { kind: "challenge_clear", at: new Date().toISOString(), rule_id: r.item.record.id, reason: "kept at sign-off", session_id: ctx.session_id, run_id: ctx.run_id }); } catch { /* the log is optional */ }
@@ -189,8 +211,8 @@ function carryOut(store: HunchStore, root: string, state: SignoffState, ready: r
     const stored = find(store, id)!;
     const replaced = closed.get(id);
     delete state.open[id];
-    state.last.push({ id, before: r.item.record, after_hash: questionHash(stored), ...(replaced ? { closed: replaced } : {}) });
-    lines.push(`${outcomeLine(stored, r.answer.verdict)}${replaced ? `. It replaces ${replaced.id}` : ""}`);
+    state.last.push({ id, before: r.item.record, after_hash: questionHash(stored), ...(replaced ? { closed: replaced } : {}), ...(r.twin && r.item.twin ? { twin: r.item.twin } : {}) });
+    lines.push(`${outcomeLine(stored, r.answer.verdict)}${replaced ? `. It replaces ${replaced.id}` : ""}${r.twin ? ". The public copy too" : r.item.twin ? ". The public copy was not changed, because it says something else" : ""}`);
   }
   saveSignoff(root, state);
   return { lines, pending };
@@ -288,7 +310,7 @@ export function undoSignoff(store: HunchStore, root: string): Outcome<Settled> {
   const last = state.last;
   if (!last?.length) return { ok: false, reason: "there is no sign-off to undo" };
   const ids = last.map((e) => e.id);
-  const back: Array<{ rec: SignoffRecord; reopens?: Decision }> = [];
+  const back: Array<{ rec: SignoffRecord; reopens?: Decision; twin?: Constraint }> = [];
   for (const entry of last) {
     const current = find(store, entry.id);
     if (!current || questionHash(current) !== entry.after_hash) return { ok: false, reason: `${entry.id} changed since, so ${ids.length > 1 ? "nothing was undone" : "it was left alone"}` };
@@ -297,9 +319,9 @@ export function undoSignoff(store: HunchStore, root: string): Outcome<Settled> {
       const clash = topicClash(store, before.record, homeOf(store, before), new Set(ids));
       if (!clash.ok) return clash;
     }
-    back.push({ rec: before, ...(entry.closed ? { reopens: entry.closed } : {}) });
+    back.push({ rec: before, ...(entry.closed ? { reopens: entry.closed } : {}), ...(entry.twin ? { twin: entry.twin } : {}) });
   }
-  const homes = new Set(back.map((b) => put(store, b.rec, { reopens: b.reopens })));
+  const homes = new Set(back.flatMap((b) => put(store, b.rec, { reopens: b.reopens, twin: b.twin })));
   finish(store, root, homes, ids.length === 1 ? `hunch: restore ${ids[0]}` : `hunch: undo sign-off of ${ids.length} record(s)`);
   delete state.last;
   saveSignoff(root, state);

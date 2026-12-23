@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1 — 2026-12-23
+
+- **Signing a rule updates its public copy too.** A rule can live in both the private overlay and the public repository, and CI reads the public copy. A sign-off changed only the private one and didn't say so, so CI kept checking the old rule. When both copies say the same thing, one answer now changes both, "undo sign-off" restores both, and the question says beforehand that the words become public. When they differ, the public copy is left alone, so private wording never reaches a public file, and Hunch says so.
+- **Terminal commands say when the public copy stays behind.** `hunch edit`, `hunch retire-constraint`, `hunch challenge` and the other rule commands write the private copy. They now name a public copy that was not changed.
+
 ## 2.0.0 — 2026-12-23
 
 Memory agents can trust and that holds up under pressure. Hunch is a friend that stays out of your git history, a guide that thinks decisions through with you, and an enforcer that blocks only what breaks a rule you signed.

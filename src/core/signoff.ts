@@ -53,8 +53,9 @@ export interface Revision {
 }
 
 export type SignoffRecord =
-  | { kind: "constraint"; record: Constraint }
-  | { kind: "decision"; record: Decision };
+  /** `twin` is the public copy of a rule that a private overlay holds as well. */
+  | { kind: "constraint"; record: Constraint; twin?: Constraint }
+  | { kind: "decision"; record: Decision; twin?: undefined };
 export type SignoffReason = "draft-rule" | "challenged-rule" | "unsigned-rule" | "imported-adr" | "draft-decision" | "unsigned-decision"
   /** Not waiting for anyone: only when a person brings the record up. */
   | "signed-rule" | "signed-decision" | "closed-rule" | "closed-decision";
@@ -160,9 +161,17 @@ const canonical = (v: unknown): string => {
   return JSON.stringify(v ?? null);
 };
 
+/** Whether a rule's public copy has the terms the person is shown, so that one answer may
+ *  sign both. With other terms it is left alone: private words must not reach a public file. */
+export function twinFollows(rec: SignoffRecord): boolean {
+  if (rec.kind !== "constraint" || !rec.twin) return false;
+  const terms = (c: Constraint): string => canonical([c.statement, c.rationale, [...c.scope].sort(), c.severity, c.status, c.valid_to ?? null, c.challenge ?? null, effectiveForbids(c)]);
+  return terms(rec.record) === terms(rec.twin);
+}
+
 /** Identity of exactly what is being asked: the stored record and the redraft on top. */
 export function questionHash(rec: SignoffRecord, rev?: Revision | null): string {
-  return createHash("sha256").update(canonical({ record: rec.record, revision: rev ?? null })).digest("hex");
+  return createHash("sha256").update(canonical({ record: rec.record, revision: rev ?? null, twin: rec.twin })).digest("hex");
 }
 
 // ---- brief -----------------------------------------------------------------
@@ -220,6 +229,7 @@ export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined
     line("Covers", c.scope.join(", ") || "the whole repository");
     line("Strength", `${c.severity}${c.severity !== was.severity ? ` (was ${was.severity})` : ""}`);
     line("If applied", ruleEffect(c, opts.stops));
+    if (item.twin) line("Public copy", twinFollows(item) ? "gets the same change, so these words are public" : "says something else, so it stays as it is");
     if (c.source_decision) line("Comes from", c.source_decision);
   } else {
     const d = now.record, was = item.record as Decision;
@@ -293,7 +303,7 @@ export interface PlanStep { id: string; verdict: Exclude<Verdict, "change">; not
 export const PLAN_MAX = 25;
 
 export const planHash = (steps: ReadonlyArray<{ item: SignoffItem; step: PlanStep }>): string =>
-  createHash("sha256").update(canonical(steps.map(({ item, step }) => ({ record: item.record, step })))).digest("hex");
+  createHash("sha256").update(canonical(steps.map(({ item, step }) => ({ record: item.record, step, twin: item.twin })))).digest("hex");
 export const planLine = (hash: string): string => `plan (${askCode(hash)}) - apply or change?`;
 export const endsWithPlan = (text: string, hash: string): boolean =>
   (text.trimEnd().split("\n").pop() ?? "").replace(/[*_`]{0,3}$/, "").toLowerCase().endsWith(planLine(hash));
@@ -314,6 +324,7 @@ export function planBrief(steps: ReadonlyArray<{ item: SignoffItem; step: PlanSt
     }
     if (step.verdict === "apply" && now.kind === "constraint") L.push(`   ${now.record.severity}, covers ${now.record.scope.join(", ") || "the whole repository"}. ${ruleEffect(now.record, stops)}`);
     if (step.verdict !== "apply" && item.kind === "constraint" && isHumanConfirmed(item.record.provenance.source)) L.push("   You signed this rule; it stops applying.");
+    if (item.twin) L.push(twinFollows(item) ? "   The public copy gets the same change." : "   The public copy says something else, so it stays as it is.");
     if (step.note) L.push(`   Why: ${flat(step.note)}`);
     return L.join("\n");
   }).join("\n");
@@ -360,7 +371,7 @@ export interface SignoffState {
   /** Several verdicts waiting for one answer. */
   plan?: { hash: string; at: string; steps: PlanStep[] };
   /** What the last answer changed, so the person can take it back. */
-  last?: Array<{ id: string; before: Constraint | Decision; after_hash: string; closed?: Decision }>;
+  last?: Array<{ id: string; before: Constraint | Decision; after_hash: string; closed?: Decision; twin?: Constraint }>;
 }
 
 /** A question nobody answered goes stale rather than waiting for a stray "apply". */
