@@ -162,8 +162,7 @@ const invalid = (text: string): ToolResult => err(`Invalid: ${text}`);
  *  moves by itself; this field is the client-agnostic fallback, resolved fresh on every
  *  call by the generic tool wrapper. */
 const cwdHintField = z.string().optional().describe(
-  "Your current directory, when it differs from where this session started (e.g. a worktree); " +
-  "writes then commit there, not to the original root.",
+  "Your directory, if not where the session started (e.g. a worktree); writes commit there.",
 );
 
 /** Shared by hunch_record_decision/correction/finding — identical text repeated 3x
@@ -827,17 +826,16 @@ const DELIVERY_OUTPUT_SCHEMA = z.object({
  *  schema-loading host would pay on every session; it is advertised by its identity
  *  fields only. The handler still parses the result with the full
  *  DELIVERY_OUTPUT_SCHEMA, so the delivered shape is exactly as strict as before. */
+const receiptRow = <T extends z.ZodRawShape>(shape: T) => z.array(z.object(shape).passthrough());
 const DELIVERY_ADVERTISED_OUTPUT_SCHEMA = DELIVERY_OUTPUT_SCHEMA.extend({
-  // The MCP result carries drill-down ids only (see compactEnvelope, #371): the
-  // per-record receipt facts stay in the served ledger and hunch_report. Optional,
-  // so a reader of the full CLI envelope and of the MCP result shares one shape.
-  delivered: z.array(DELIVERY_OUTPUT_SCHEMA.shape.delivered.element.partial({
-    rank: true, delivery_reason: true, provenance_status: true, token_cost: true,
-  })),
-  supplements: z.array(DELIVERY_OUTPUT_SCHEMA.shape.supplements.element.partial({
-    reason: true, rank: true, token_cost: true,
-  })),
-  omitted: z.array(DELIVERY_OUTPUT_SCHEMA.shape.omitted.element.partial({ detail: true })),
+  // Each list is advertised by the fields a caller keys on. The rest of a row (the handler still
+  // checks all of it) cost every session about 1,100 tokens and says nothing about making the call.
+  delivered: receiptRow({ kind: z.string(), record_id: z.string() }),
+  hypotheses: receiptRow({ record_id: z.string() }),
+  obligations: receiptRow({ id: z.string() }),
+  supplements: receiptRow({ id: z.string(), kind: z.string() }),
+  omitted: receiptRow({ record_id: z.string(), reason: z.string() }),
+  abstention: z.object({ active: z.boolean() }).passthrough(),
   landscape: z.object({
     schema: z.literal("hunch.landscape-fragment/1"),
     target: z.string(),
@@ -2199,7 +2197,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Recent activity + the roadmap (the hot view)",
       description:
-        "What just happened and what is next, straight from the graph: the last N decisions, the ROADMAP, and any inline human question such as an imported ADR awaiting explicit approve/decline. Call at session start to orient, or before planning. Same data as the wiki's now.md. Public store only — except that a queued commit-repair's liveness is checked against the full store, so a private-overlay decision's answerable repair does not go silently unanswerable; only its id and commit shas ever surface, never its title.",
+        "What just happened and what is next, straight from the graph: the last N decisions, the ROADMAP, and any inline human question such as an imported ADR awaiting explicit approve/decline. Call at session start to orient, or before planning. Same data as the wiki's now.md. Public store only.",
       inputSchema: {
         recent_limit: z.number().optional().describe("How many recent decisions to include (default 5)."),
         roadmap_limit: z.number().optional().describe("How many roadmap entries to include (default 2); the rest are counted."),
@@ -2302,7 +2300,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Decisions the human must make now (ask inline, not a queue)",
       description:
-        "Decisions only the human can make, so you ASK THE USER before acting: topic conflicts (>1 live decision per topic), premise-stale decisions (the recorded reason no longer holds; authority is unchanged until the human re-attests, supersedes, or retires), one imported ADR at a time awaiting approve/decline, a queued commit-provenance repair (`hunch repair-provenance --apply`, never applied unattended), and Constitution policies awaiting review or activation. Normally empty. Never decide an entry for the user — silence is never approval. Reads the public or shared-mode store, never private-mode records — except a queued repair, whose liveness is checked against the full store and which surfaces only its id and commit shas.",
+        "Decisions only the human can make, so you ASK THE USER before acting: topic conflicts (>1 live decision per topic), premise-stale decisions (the recorded reason no longer holds; authority is unchanged until the human re-attests, supersedes, or retires), one imported ADR at a time awaiting approve/decline, a queued commit-provenance repair (`hunch repair-provenance --apply`, never applied unattended), and Constitution policies awaiting review or activation. Normally empty. Never decide an entry for the user — silence is never approval.",
       inputSchema: {},
     },
     async (): Promise<ToolResult> => {
@@ -2577,7 +2575,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           alternatives_rejected: z.array(z.string()).optional(),
           related_files: z.array(z.string()).optional(),
           related_components: z.array(z.string()).optional(),
-          topic: z.string().optional().describe("decision-grounding anchor — one topic per decision; enables doc≠graph drift detection. Omit to leave un-anchored."),
+          topic: z.string().optional().describe("one topic per decision; lets Hunch catch docs that drift from it"),
           // FLAT, matching PremiseSchema exactly. A nested { check: {...} } shape is
           // silently STRIPPED by Zod, leaving a claim-only premise — and a claim-only
           // premise is "documented only (no check attached)", which ALWAYS HOLDS. An
@@ -2586,18 +2584,18 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           // PremiseSchema in src/core/types.ts.
           premises: z.array(z.object({
             claim: z.string().min(1).describe("human-readable reason"),
-            path_absent: z.string().optional().describe("holds while this repo-relative path does NOT exist; requires `under`. Prefer path_exists — negative probes fail OPEN, positive fail closed."),
-            under: z.string().optional().describe("required with path_absent: an EXISTING repo-relative ancestor ('src/gateway' -> under 'src'). If it disappears, reads unevaluable, not silently absent."),
+            path_absent: z.string().optional().describe("holds while this repo-relative path does NOT exist; requires `under`. Prefer path_exists."),
+            under: z.string().optional().describe("required with path_absent: an EXISTING repo-relative ancestor ('src/gateway' -> under 'src')."),
             path_exists: z.string().optional().describe("holds while this repo-relative path exists"),
             review_by: z.string().optional().describe("holds until this ISO date, then needs re-attesting"),
             attested: z.string().optional().describe("ISO date a human last attested (informational)"),
-          })).optional().describe("checkable reasons this decision rests on, at most one check per premise. A dead premise never changes authority, only raises a human escalation. Omit on re-record to keep the incumbent's."),
+          })).optional().describe("checkable reasons this decision rests on, one check each. A dead premise only raises a question for the human. Omit on re-record to keep the existing ones."),
           status: z.enum(["proposed", "accepted", "rejected", "superseded"]).optional(),
           commit: z.string().optional(),
           supersedes: z.string().optional().describe("id of a decision this replaces — closes its valid-time window (invalidate, don't delete)"),
-          private: z.boolean().optional().describe("write into the PRIVATE overlay store (HUNCH_PRIVATE_DIR), not the committed repo — for sensitive decisions. Errors if no private store is configured."),
+          private: z.boolean().optional().describe("store in the private overlay, not the repo"),
         }),
-        capture_token: z.string().optional().describe("token from hunch_capture_decision — proves this write tails a grilling interview (not a signature: the client may still ask the human to confirm). Omit only for a quick manual record (returns a deprecation nudge)."),
+        capture_token: z.string().optional().describe("token from hunch_capture_decision: this write follows an interview. Not a signature; the client may still ask the human to confirm."),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
       },
@@ -2863,15 +2861,15 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         "When a human corrects the agent ('never call X here'), persist it as a SCOPED Constraint with provenance, so the pre-edit hook and CI Constraint Guard hold every assistant to it. severity:'blocking' only when the human said never/must; applies_to_all:true only for a genuinely repo-wide rule (else scoped to scope_hint_file). supersedes:[con_*] challenges a rule this one reverses (a person replaces it with `hunch replace`). Returns the constraint id, scope, and other active rules on that scope. Not for a design choice (hunch_record_decision) or an observed gap with no rule yet (hunch_record_finding).",
       inputSchema: {
         rule: z.string().describe("The invariant in the human's words, e.g. \"never call the pay-per-token API here\"."),
-        scope_hint_file: z.string().optional().describe("File the correction was about; scopes the constraint to it (conservative default). Prefer a repo-relative path — an absolute one is relativized, and one outside the repo is discarded rather than scoped to a path that could never match."),
+        scope_hint_file: z.string().optional().describe("Repo-relative file the correction was about; the rule is scoped to it. A path outside the repo is ignored."),
         severity: z.enum(["advisory", "warning", "blocking"]).optional().describe("Default 'warning'. Use 'blocking' only for a hard never/must rule."),
         applies_to_all: z.boolean().optional().describe("True ONLY if the rule is genuinely repo-wide (scopes to **); required to make a repo-wide rule blocking."),
         type: z.enum(["security", "performance", "correctness", "architecture", "compliance"]).optional(),
         rationale: z.string().optional().describe("Why it must hold."),
         source_decision: z.string().optional().describe("id of a decision this correction derives from."),
-        private: z.boolean().optional().describe("write into the PRIVATE overlay store (HUNCH_PRIVATE_DIR), not the committed repo — enforced locally (pre-edit hook + check), never in a public PR comment. Errors if no private store is configured."),
-        capture_token: z.string().optional().describe("token from hunch_capture_decision. Recorded and enforced either way, as agent testimony capped at severity 'warning'. A token never lets it DENY: blocking authority needs a human running the printed `hunch review --confirm <id> --severity <s>`."),
-        supersedes: z.array(z.string()).max(16).optional().describe("con_* ids of earlier rules this correction REVERSES. Each gets a challenge (reason: superseded by <new id>) in the same memory home and stays enforced; an agent never retires a rule, a person replaces it with `hunch replace <old> <new>`. Only agent testimony can be targeted here; a human-confirmed rule is handled by the human: `hunch retire-constraint <id>`. Any bad target refuses the whole write."),
+        private: z.boolean().optional().describe("store in the private overlay, not the repo; enforced locally, never in a public PR comment"),
+        capture_token: z.string().optional().describe("token from hunch_capture_decision. Either way the rule is agent testimony, capped at 'warning' until a person confirms it."),
+        supersedes: z.array(z.string()).max(16).optional().describe("con_* ids of earlier rules this correction REVERSES. Each is challenged but stays enforced until a person runs `hunch replace <old> <new>`. Only agent-recorded rules; a person retires a confirmed one (`hunch retire-constraint <id>`). A bad id refuses the whole write."),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
       },
@@ -3097,18 +3095,17 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Think a pending rule or decision through with the user",
       description:
-        "Run a sign-off session: one pending rule or decision at a time, laid out from the record itself. Discuss it with the user, then they answer apply, discard, change or archive. You can open, show and redraft a question; you can NOT answer it, and no argument here does. " +
-        "Hunch reads the answer from the user's own chat message or menu choice. Use it when the user asks to sign off, review or approve memory. Never stop other work to ask for sign-off: what is waiting keeps waiting.",
+        "Use when the user asks to sign off, review or approve memory: lays out one pending rule or decision at a time to talk through. The user answers apply, discard, change or archive in their own message or menu choice; you can NOT answer for them. Never stop other work to ask.",
       inputSchema: {
-        action: z.enum(["next", "show", "revise", "ask", "list"]).default("next").describe("next: open the next question (or the one in id). show: the same record again. revise: put a redraft on the table; the stored record is untouched until the user applies it. ask: let the client show the user a form, for clients where the chat answer isn't picked up. list: what is waiting"),
-        id: z.string().optional().describe("con_* or dec_*; required for show, revise and ask"),
-        skip: z.array(z.string()).optional().describe("ids the user wants to leave for later in this session"),
-        optional: z.boolean().optional().describe("also go through agent-recorded decisions, which are advice whether or not they are signed"),
+        action: z.enum(["next", "show", "revise", "ask", "list"]).default("next").describe("next: open the next question (or id). revise: propose a redraft; nothing is stored until the user applies it. ask: a client form, where chat answers aren't picked up"),
+        id: z.string().optional().describe("con_* or dec_*; needed for show, revise, ask"),
+        skip: z.array(z.string()).optional().describe("ids to leave for later"),
+        optional: z.boolean().optional().describe("include unsigned advisory decisions"),
         revision: z.object({
-          title: z.string().optional(), text: z.string().optional().describe("the rule's statement or the decision"), context: z.string().optional().describe("decisions only"),
-          rationale: z.string().optional().describe("rules only"), scope: z.array(z.string()).optional().describe("rules only: paths or globs"),
-          severity: z.enum(["advisory", "warning", "blocking"]).optional().describe("rules only"),
-          forbids: z.object({ deps: z.array(z.string()).optional(), symbols: z.array(z.string()).optional(), patterns: z.array(z.string()).optional() }).optional().describe("rules only: what an edit has to contain to break it. Without this a blocking rule can't stop anything by itself"),
+          title: z.string().optional(), text: z.string().optional().describe("the statement or decision"), context: z.string().optional(),
+          rationale: z.string().optional(), scope: z.array(z.string()).optional().describe("paths or globs"),
+          severity: z.enum(["advisory", "warning", "blocking"]).optional(),
+          forbids: z.object({ deps: z.array(z.string()).optional(), symbols: z.array(z.string()).optional(), patterns: z.array(z.string()).optional() }).optional().describe("what an edit must contain to break the rule; without it a blocking rule only warns"),
         }).optional(),
         cwd: cwdHintField,
       },
@@ -3186,7 +3183,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           violates_constraint: z.string().optional().describe("con_* this finding is a known violation of"),
           spawned_decision: z.string().optional().describe("dec_* recorded in response"),
           resolved_commit: z.string().optional().describe("the commit that fixed it (with triage:'resolved')"),
-          private: z.boolean().optional().describe("write into the PRIVATE overlay store, not the committed repo. Errors if no private store is configured."),
+          private: z.boolean().optional().describe("store in the private overlay, not the repo"),
         }),
         task_id: saveTaskIdField,
         cwd: cwdHintField,

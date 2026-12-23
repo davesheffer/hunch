@@ -40,6 +40,7 @@ Measured with the built CLI on a repository with about 1,200 decisions; times va
 - **Quicker edit hook and lookups.** The strict pre-edit hook went from 2.7 s to 0.7 s, `hunch why` from 5.7 s to 0.6 s, `hunch context` from 2.3 s to 0.8 s. The search index is rebuilt only when a record file changed, including by hand.
 - **Two machines no longer rewrite each other's files.** Correction evidence stores a repository label derived from git remotes. When two machines derived different labels, every commit rewrote all of it. A label difference alone no longer writes anything.
 - **Agent docs stay put.** `CLAUDE.md` and the other generated docs are no longer rewritten just because a record count moved a little (up to a tenth). A changed rule is still written at once, and `hunch grounding --refresh` still writes exact counts.
+- **Smaller tool definitions.** The MCP tool list that hosts may load into every session is about 1,400 tokens shorter. `hunch_context` advertises its output by the fields a caller keys on; the full shape is still validated.
 - **Fewer turns and tokens per edit.** A signed rule reaches the agent once and in full; before, it came twice, once cut off, which cost a lookup. Per-line boilerplate, untitled task history and dependents inside the edited file are gone. The first-prompt reminder no longer tells agents to look up what the edit hook delivers anyway.
 
 ### Trust boundary
