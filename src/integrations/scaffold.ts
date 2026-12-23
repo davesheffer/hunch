@@ -131,6 +131,7 @@ Audit **$ARGUMENTS** and record what you find into Hunch's graph.
 `;
 
 const SIGNOFF_CMD = `---
+disable-model-invocation: true
 description: Manage Hunch's rules and decisions by talking - approve, reword, retire, mark stale or bring back
 ---
 Let's go through memory together: $ARGUMENTS

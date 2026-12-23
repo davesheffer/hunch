@@ -175,8 +175,8 @@ test("check rebuilds a missing local graph, with the supersedes edges its decisi
   } finally { store.close(); }
   git(root, "add", "-A");
   git(root, "commit", "-q", "-m", "quiet");
-  rmSync(join(root, ".hunch", "symbols"), { recursive: true });
-  rmSync(join(root, ".hunch", "edges"), { recursive: true });
+  rmSync(join(root, ".hunch", "symbols"), { recursive: true }); // rmSync-ok: a clone without the local graph is what is tested
+  rmSync(join(root, ".hunch", "edges"), { recursive: true }); // rmSync-ok: a clone without the local graph is what is tested
 
   const r = hunch(root, "check", "--base", "HEAD~1");
   assert.equal(r.status, 0, r.out);
