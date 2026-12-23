@@ -11,6 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { styleSetting, suggestCommitStyle, type CommitStyle } from "./commitStyle.js";
 import { indexIsLocal, readAutoCommitPolicy, writeConfig, type AutoCommitPolicy } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
 import { gitTrackedPaths, gitUntrackCached, isGitRepo, revExists } from "../extractors/git.js";
@@ -81,13 +82,18 @@ export interface QuietResult {
 }
 
 /** Turn both switches on in an existing repository. An explicit team choice for `auto_commit`
- *  (off, a branch list) is kept. Stages the untracking; never commits. */
-export function applyQuiet(store: HunchStore, root: string, invocation: string): QuietResult {
+ *  is kept unless a style is asked for by name. Stages the untracking; never commits. */
+export function applyQuiet(store: HunchStore, root: string, invocation: string, asked?: CommitStyle): QuietResult {
   const policy = readAutoCommitPolicy(hunchPaths(root).hunch);
   if (policy.kind === "invalid") throw new Error(policy.problem);
   let hook: HookInstall | null = null;
   let nextCommit: boolean | null = null;
-  if (policy.kind === "default" || policy.kind === "next-commit") {
+  // Asked for by name wins; an existing choice is kept; otherwise what the history suggests.
+  const advice = suggestCommitStyle(root);
+  const style = asked ?? (policy.kind === "default" ? advice.style : policy.kind);
+  if (style === "milestones") {
+    if (policy.kind !== "milestones") writeConfig(hunchPaths(root), { auto_commit: styleSetting("milestones", advice.exclude) });
+  } else if (style === "next-commit") {
     if (preCommitFoldMissing(root)) hook = installPreCommitHook(root, invocation, !!hookReport(root).preCommit.flags?.includes("--strict"));
     nextCommit = useNextCommit(root);
   }

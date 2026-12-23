@@ -59,8 +59,11 @@ export interface HunchPatchFile {
 export interface HunchToolInput {
   file_path?: string;
   new_string?: string;
+  /** The text `new_string` replaces, so the edit can be judged by the file it leaves. */
+  old_string?: string;
+  replace_all?: boolean;
   content?: string;
-  edits?: Array<{ new_string?: string }>;
+  edits?: Array<{ new_string?: string; old_string?: string; replace_all?: boolean }>;
   command?: string;
   skill?: string;
   /** hunch_why target: the record id or path an MCP consult named. */
@@ -89,7 +92,7 @@ export interface HunchHookInput {
   tool_outcome?: HunchToolOutcome;
   /** Claude Code's AskUserQuestion only. Before the call, `prefilled` says the agent put
    * answers into its own question; after it, `picks` holds what the person chose. */
-  menu?: { prefilled: boolean; picks: Array<{ question: string; answer: string }> };
+  menu?: { prefilled: boolean; picks: Array<{ question: string; answer: string; options: string[] }> };
   prompt?: string;
   /** SessionStart origin ("startup" | "resume" | "clear" | "compact") — compaction
    * summarizes away injected grounding, so "compact" resets injection dedup. */
@@ -134,12 +137,15 @@ function hunchToolName(name: string | undefined, input: HunchToolInput): string 
   return name;
 }
 
-function edits(value: unknown): Array<{ new_string?: string }> | undefined {
+function edits(value: unknown): HunchToolInput["edits"] {
   if (!Array.isArray(value)) return undefined;
   const normalized = value
     .map((item) => obj(item))
     .filter((item): item is JsonObject => !!item)
-    .map((item) => ({ new_string: stringAt(item, "new_string", "newString", "ReplacementContent", "replacementContent") }));
+    .map((item) => {
+      const old = item.old_string ?? item.oldString;
+      return { new_string: stringAt(item, "new_string", "newString", "ReplacementContent", "replacementContent"), ...(typeof old === "string" ? { old_string: old } : {}), ...((item.replace_all ?? item.replaceAll) === true ? { replace_all: true } : {}) };
+    });
   return normalized.length ? normalized : undefined;
 }
 
@@ -211,6 +217,8 @@ function normalizeToolInput(value: unknown, allowPatch = false): HunchToolInput 
   const out: HunchToolInput = {
     file_path: stringAt(raw, "file_path", "filePath", "path", "uri", "TargetFile", "targetFile", "AbsolutePath", "absolutePath"),
     new_string: stringAt(raw, "new_string", "newString", "ReplacementContent", "replacementContent", "TargetContent", "targetContent"),
+    ...(typeof (raw.old_string ?? raw.oldString) === "string" ? { old_string: (raw.old_string ?? raw.oldString) as string } : {}),
+    ...((raw.replace_all ?? raw.replaceAll) === true ? { replace_all: true } : {}),
     content: stringAt(raw, "content", "contents", "CodeContent", "codeContent"),
     edits: edits(raw.edits) ?? edits(raw.files) ?? chunkEdits,
     // Codex's shell tools carry argv arrays (["bash", "-lc", "…"]); policies read one string.
@@ -314,9 +322,14 @@ function normalizeToolOutcome(input: JsonObject, event: HunchHookEvent, provider
 function menuEvent(input: JsonObject, event: HunchHookEvent): HunchHookInput["menu"] {
   const given = obj(obj(input.tool_input)?.answers);
   const answers = event === "PostToolUse" ? obj(obj(input.tool_response)?.answers) : null;
+  const questions = obj(input.tool_input)?.questions;
+  const optionsOf = (question: string): string[] => {
+    const q = (Array.isArray(questions) ? questions : []).map(obj).find((x) => x?.question === question);
+    return (Array.isArray(q?.options) ? q.options : []).flatMap((o: unknown) => { const label = obj(o)?.label; return typeof label === "string" ? [label] : []; });
+  };
   return {
     prefilled: event === "PreToolUse" && !!given && Object.keys(given).length > 0,
-    picks: Object.entries(answers ?? {}).flatMap(([question, answer]) => typeof answer === "string" ? [{ question, answer }] : []),
+    picks: Object.entries(answers ?? {}).flatMap(([question, answer]) => typeof answer === "string" ? [{ question, answer, options: optionsOf(question) }] : []),
   };
 }
 

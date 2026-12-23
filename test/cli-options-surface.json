@@ -2489,6 +2489,14 @@
       }
     ]
   },
+  "quiet --style": {
+    "tests": [
+      {
+        "file": "test/milestone.test.ts",
+        "title": "many captures and feature commits make one memory commit, at the end, holding only memory"
+      }
+    ]
+  },
   "record-bug --message": {
     "tests": [
       {
@@ -3424,7 +3432,7 @@
     "tests": [
       {
         "file": "test/signoff.test.ts",
-        "title": "what doesn't come from the person, or isn't clearly about this record, signs nothing"
+        "title": "cli:signoff: lists what is waiting, and without a terminal never asks or answers"
       }
     ]
   },
@@ -3432,7 +3440,7 @@
     "tests": [
       {
         "file": "test/signoff.test.ts",
-        "title": "what doesn't come from the person, or isn't clearly about this record, signs nothing"
+        "title": "cli:signoff: lists what is waiting, and without a terminal never asks or answers"
       }
     ]
   },
@@ -3440,7 +3448,7 @@
     "tests": [
       {
         "file": "test/signoff.test.ts",
-        "title": "what doesn't come from the person, or isn't clearly about this record, signs nothing"
+        "title": "cli:signoff: lists what is waiting, and without a terminal never asks or answers"
       }
     ]
   },

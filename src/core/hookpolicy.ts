@@ -115,6 +115,55 @@ export function proposedEditLines(
   return parts.length ? parts.join("\n").split("\n") : [];
 }
 
+interface EditInput { old_string?: string; new_string?: string; replace_all?: boolean; content?: string; edits?: Array<{ old_string?: string; new_string?: string; replace_all?: boolean }> }
+
+/** The file this edit would leave behind, or null when that can't be told from the input
+ *  (a host that sends only the new text, or an `old_string` the file doesn't hold). */
+export function editedText(current: string | null, input: EditInput | undefined): string | null {
+  if (!input) return null;
+  if (typeof input.content === "string") return input.content;
+  const steps = input.edits?.length ? input.edits : [input];
+  let text = (current ?? "").replace(/\r\n/g, "\n");
+  for (const { old_string, new_string = "", replace_all } of steps) {
+    if (typeof old_string !== "string") return null;
+    const from = old_string.replace(/\r\n/g, "\n");
+    if (!from) { if (text) return null; text = new_string; continue; }
+    if (!text.includes(from)) return null;
+    text = replace_all ? text.split(from).join(new_string) : text.replace(from, () => new_string);
+  }
+  return text;
+}
+
+/** The lines an edit really adds: whole lines of the resulting file that weren't there
+ *  before. A fragment ("dayjs" → "moment") is judged by the line it lands in, and a line the
+ *  file already had is never blamed on this edit. */
+export function addedByEdit(current: string | null, input: EditInput | undefined): string[] {
+  const after = editedText(current, input);
+  if (after === null) return proposedEditLines(input);
+  const had = new Map<string, number>();
+  for (const l of (current ?? "").split(/\r?\n/)) had.set(l, (had.get(l) ?? 0) + 1);
+  return after.split(/\r?\n/).filter((l) => { const n = had.get(l) ?? 0; if (n) had.set(l, n - 1); return !n; });
+}
+
+const RECORD_FILE = /^\.hunch\/(?:constraints|decisions)\/[^/]+\.json$/;
+
+/** An edit tool may not write a person's signature, nor change what one covers: that is what
+ *  sign-off is for. A file that doesn't parse (a merge conflict being resolved) is let through. */
+export function signatureEditReason(target: string, current: string | null, input: EditInput | undefined, patchLines: readonly string[] = []): string | null {
+  if (target === ".hunch-cache/signoff.json") return "Hunch: this file holds the open sign-off questions and is written only by Hunch.";
+  if (!RECORD_FILE.test(target)) return null;
+  const deny = `Hunch: ${target} would carry the user's signature on text they didn't sign. Only the user signs a record: use hunch_signoff to go through it with them.`;
+  const signed = (r: unknown): boolean => String((r as { provenance?: { source?: unknown } } | null)?.provenance?.source ?? "").includes("human_confirmed");
+  const parse = (t: string): unknown => { try { return JSON.parse(t); } catch { return undefined; } };
+  const after = editedText(current, input);
+  if (after === null) return patchLines.some((l) => l.includes("human_confirmed")) ? deny : null;
+  const next = parse(after);
+  if (!next || !signed(next)) return null;
+  if (current === null) return deny;
+  const was = parse(current);
+  return was === undefined || JSON.stringify(was) === JSON.stringify(next) ? null : deny;
+}
+
 export function vetoInScope(store: HunchStore, file: string, proposedAddedLines: string[]): BlockingHit | null {
   const hit = store.vetoForFileEdit(file, proposedAddedLines).find((v) => v.blocks);
   if (!hit) return null;

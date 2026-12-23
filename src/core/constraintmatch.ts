@@ -80,7 +80,7 @@ export function importedDeps(lines: string[]): Set<string> {
   const out = new Set<string>();
   for (const raw of lines) {
     const l = matchableCode(raw);
-    const m = l.match(/(?:^\s*import\b[^'"]*|^\s*\}?\s*from\s+|\brequire\(\s*)['"]([^'"]+)['"]/);
+    const m = l.match(/(?:^\s*import\b[^'"]*|^\s*export\b[^'"]*\bfrom\s*|^\s*\}?\s*from\s+|\b(?:require|import)\(\s*)['"]([^'"]+)['"]/);
     if (m && m[1] && !m[1].startsWith(".")) out.add(m[1]);
   }
   return out;
@@ -161,7 +161,8 @@ function escapeRe(s: string): string {
 }
 
 /** Does a line actually IMPORT `dep` (not merely mention it)? Covers `import x from
- *  "dep"`, `import "dep"`, `} from "dep"`, `require("dep")`. */
+ *  "dep"`, `import "dep"`, `} from "dep"`, `export … from "dep"`, `import("dep")`,
+ *  `require("dep")`. */
 function importsDep(line: string, dep: string): boolean {
-  return new RegExp(`(?:from|import|require\\(?)\\s*['"]${escapeRe(dep)}['"]`).test(line);
+  return new RegExp(`(?:from|import\\(?|require\\(?)\\s*['"]${escapeRe(dep)}['"]`).test(line);
 }

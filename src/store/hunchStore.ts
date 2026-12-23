@@ -694,6 +694,14 @@ export class HunchStore {
     return this.reindex();
   }
 
+  /** Rebuild only when the records on disk are not the ones the index was built from. A hook
+   *  runs on every edit, and memory rarely changes between two edits. Returns whether it did. */
+  reindexIfMoved(): boolean {
+    if (this.readIndexedStamp() === this.sourceStamp() && this.db.prepare("SELECT 1 AS x FROM search LIMIT 1").get() !== undefined) return false;
+    this.reindexFresh();
+    return true;
+  }
+
   // ---- write path ---------------------------------------------------------
 
   /** Rebuild the entire SQLite index + FTS from the JSON source of truth. */
