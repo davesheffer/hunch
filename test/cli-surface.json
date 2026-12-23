@@ -419,6 +419,14 @@
       }
     ]
   },
+  "export-hld": {
+    "tests": [
+      {
+        "file": "test/hld.test.ts",
+        "title": "cli: import-hld, hld, hld-answer, hld-approve (terminal only) and export-hld --check"
+      }
+    ]
+  },
   "findings": {
     "tests": [
       {
@@ -483,6 +491,30 @@
       }
     ]
   },
+  "hld": {
+    "tests": [
+      {
+        "file": "test/hld.test.ts",
+        "title": "cli: import-hld, hld, hld-answer, hld-approve (terminal only) and export-hld --check"
+      }
+    ]
+  },
+  "hld-answer": {
+    "tests": [
+      {
+        "file": "test/hld.test.ts",
+        "title": "cli: import-hld, hld, hld-answer, hld-approve (terminal only) and export-hld --check"
+      }
+    ]
+  },
+  "hld-approve": {
+    "tests": [
+      {
+        "file": "test/hld.test.ts",
+        "title": "cli: import-hld, hld, hld-answer, hld-approve (terminal only) and export-hld --check"
+      }
+    ]
+  },
   "hook": {
     "tests": [
       {
@@ -516,62 +548,6 @@
       {
         "file": "test/hld.test.ts",
         "title": "cli: import-hld, hld, hld-answer, hld-approve (terminal only) and export-hld --check"
-      }
-    ]
-  },
-  "hld": {
-    "tests": [
-      {
-        "file": "test/hld.test.ts",
-        "title": "cli: import-hld, hld, hld-answer, hld-approve (terminal only) and export-hld --check"
-      }
-    ]
-  },
-  "hld-answer": {
-    "tests": [
-      {
-        "file": "test/hld.test.ts",
-        "title": "cli: import-hld, hld, hld-answer, hld-approve (terminal only) and export-hld --check"
-      }
-    ]
-  },
-  "hld-approve": {
-    "tests": [
-      {
-        "file": "test/hld.test.ts",
-        "title": "cli: import-hld, hld, hld-answer, hld-approve (terminal only) and export-hld --check"
-      }
-    ]
-  },
-  "export-hld": {
-    "tests": [
-      {
-        "file": "test/hld.test.ts",
-        "title": "cli: import-hld, hld, hld-answer, hld-approve (terminal only) and export-hld --check"
-      }
-    ]
-  },
-  "lock": {
-    "tests": [
-      {
-        "file": "test/locks.test.ts",
-        "title": "cli: lock refuses without an interactive terminal; locks --check fails on a changed file"
-      }
-    ]
-  },
-  "locks": {
-    "tests": [
-      {
-        "file": "test/locks.test.ts",
-        "title": "cli: lock refuses without an interactive terminal; locks --check fails on a changed file"
-      }
-    ]
-  },
-  "unlock": {
-    "tests": [
-      {
-        "file": "test/locks.test.ts",
-        "title": "cli: lock refuses without an interactive terminal; locks --check fails on a changed file"
       }
     ]
   },
@@ -671,6 +647,22 @@
       }
     ]
   },
+  "lock": {
+    "tests": [
+      {
+        "file": "test/locks.test.ts",
+        "title": "cli: lock refuses without an interactive terminal; locks --check fails on a changed file"
+      }
+    ]
+  },
+  "locks": {
+    "tests": [
+      {
+        "file": "test/locks.test.ts",
+        "title": "cli: lock refuses without an interactive terminal; locks --check fails on a changed file"
+      }
+    ]
+  },
   "log": {
     "tests": [
       {
@@ -692,6 +684,54 @@
       {
         "file": "test/check-nonmutating.test.ts",
         "title": "CLI and MCP conformance use the complete live working graph without publishing it"
+      }
+    ]
+  },
+  "memory-policy": {
+    "tests": [
+      {
+        "file": "test/memory-policy-cli.test.ts",
+        "title": "§9 memory-policy status prints the policy, the overlay dir and its source, and the profile entry"
+      }
+    ]
+  },
+  "memory-policy check": {
+    "tests": [
+      {
+        "file": "test/memory-policy-cli.test.ts",
+        "title": "§9 memory-policy check: an added or modified overlay-homed record fails; added constraints and deletions pass"
+      }
+    ]
+  },
+  "memory-policy forget": {
+    "tests": [
+      {
+        "file": "test/memory-policy-cli.test.ts",
+        "title": "§9 memory-policy forget drops this machine's profile entry for the origin"
+      }
+    ]
+  },
+  "memory-policy migrate": {
+    "tests": [
+      {
+        "file": "test/memory-policy-cli.test.ts",
+        "title": "§9 memory-policy migrate moves a public finding into the overlay, deletes the public file, keeps constraints, commits nothing"
+      }
+    ]
+  },
+  "memory-policy status": {
+    "tests": [
+      {
+        "file": "test/memory-policy-cli.test.ts",
+        "title": "§9 memory-policy status prints the policy, the overlay dir and its source, and the profile entry"
+      }
+    ]
+  },
+  "memory-policy strays": {
+    "tests": [
+      {
+        "file": "test/memory-policy-cli.test.ts",
+        "title": "§13 memory-policy strays lists a worktree's record the overlay lacks; --import rescues it and leaves the source"
       }
     ]
   },
@@ -723,6 +763,22 @@
       }
     ]
   },
+  "milestone": {
+    "tests": [
+      {
+        "file": "test/milestone.test.ts",
+        "title": "other modes are untouched, and cli:milestone says why nothing happened"
+      }
+    ]
+  },
+  "new": {
+    "tests": [
+      {
+        "file": "test/memory-new.test.ts",
+        "title": "cli:new decision writes one unsigned decision with its links, commits one capture, --json returns it"
+      }
+    ]
+  },
   "now": {
     "tests": [
       {
@@ -740,6 +796,22 @@
       {
         "file": "test/integration-cli-commands-c.test.ts",
         "title": "cli:path: finds an import path between two files and refuses an unindexed endpoint"
+      }
+    ]
+  },
+  "person-token": {
+    "tests": [
+      {
+        "file": "test/person-gate.test.ts",
+        "title": "person-token init refuses without a terminal (exit 4)"
+      }
+    ]
+  },
+  "person-token init": {
+    "tests": [
+      {
+        "file": "test/person-gate.test.ts",
+        "title": "person-token init refuses without a terminal (exit 4)"
       }
     ]
   },
@@ -971,6 +1043,14 @@
       }
     ]
   },
+  "quiet": {
+    "tests": [
+      {
+        "file": "test/quiet-git.test.ts",
+        "title": "cli:quiet: reports the footprint, then --apply stops separate commits and untracks the graph"
+      }
+    ]
+  },
   "reconcile-topics": {
     "tests": [
       {
@@ -1104,7 +1184,16 @@
     ]
   },
   "review-memory auto": {
-    "todo": "no test runs this command"
+    "tests": [
+      {
+        "file": "test/cli-flags-governance.test.ts",
+        "title": "review-memory auto validates --limit, --private/--public/--dry-run and the --initiator binding before reading --from"
+      },
+      {
+        "file": "test/uninstall.test.ts",
+        "title": "the opt-out gate judges the repository each location option acts on, and names its marker (#488)"
+      }
+    ]
   },
   "review-memory capture": {
     "tests": [
@@ -1235,6 +1324,22 @@
       {
         "file": "test/integration-cli-commands-c.test.ts",
         "title": "cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit"
+      }
+    ]
+  },
+  "sibling-warm": {
+    "tests": [
+      {
+        "file": "test/siblingfix.test.ts",
+        "title": "sibling-warm fills the cache the hook then serves, quietly and with exit 0"
+      }
+    ]
+  },
+  "signoff": {
+    "tests": [
+      {
+        "file": "test/signoff.test.ts",
+        "title": "cli:signoff: lists what is waiting, and without a terminal never asks or answers"
       }
     ]
   },
@@ -1383,14 +1488,6 @@
       {
         "file": "test/review-cli.test.ts",
         "title": "review accept, duplicate rejection, and verified batch update each pump the public home"
-      }
-    ]
-  },
-  "sibling-warm": {
-    "tests": [
-      {
-        "file": "test/siblingfix.test.ts",
-        "title": "sibling-warm fills the cache the hook then serves, quietly and with exit 0"
       }
     ]
   },
@@ -1558,11 +1655,27 @@
       }
     ]
   },
+  "unlock": {
+    "tests": [
+      {
+        "file": "test/locks.test.ts",
+        "title": "cli: lock refuses without an interactive terminal; locks --check fails on a changed file"
+      }
+    ]
+  },
   "update": {
     "tests": [
       {
         "file": "test/task-selection.test.ts",
         "title": "file names, versions and capitalized prose never become identifier terms"
+      }
+    ]
+  },
+  "verify": {
+    "tests": [
+      {
+        "file": "test/test-selection.test.ts",
+        "title": "hunch verify --list on a temp repo: src change, package.json, README"
       }
     ]
   },
@@ -1583,14 +1696,6 @@
       {
         "file": "test/review-cli.test.ts",
         "title": "review accept, duplicate rejection, and verified batch update each pump the public home"
-      }
-    ]
-  },
-  "verify": {
-    "tests": [
-      {
-        "file": "test/test-selection.test.ts",
-        "title": "hunch verify --list on a temp repo: src change, package.json, README"
       }
     ]
   },
@@ -1683,78 +1788,6 @@
       {
         "file": "test/hook-managers.test.ts",
         "title": "linked worktree of a temp repo: the shared hooks dir in the common git dir is still a plain install"
-      }
-    ]
-  },
-  "memory-policy": {
-    "tests": [
-      {
-        "file": "test/memory-policy-cli.test.ts",
-        "title": "§9 memory-policy status prints the policy, the overlay dir and its source, and the profile entry"
-      }
-    ]
-  },
-  "memory-policy check": {
-    "tests": [
-      {
-        "file": "test/memory-policy-cli.test.ts",
-        "title": "§9 memory-policy check: an added or modified overlay-homed record fails; added constraints and deletions pass"
-      }
-    ]
-  },
-  "memory-policy migrate": {
-    "tests": [
-      {
-        "file": "test/memory-policy-cli.test.ts",
-        "title": "§9 memory-policy migrate moves a public finding into the overlay, deletes the public file, keeps constraints, commits nothing"
-      }
-    ]
-  },
-  "memory-policy strays": {
-    "tests": [
-      {
-        "file": "test/memory-policy-cli.test.ts",
-        "title": "§13 memory-policy strays lists a worktree's record the overlay lacks; --import rescues it and leaves the source"
-      }
-    ]
-  },
-  "memory-policy status": {
-    "tests": [
-      {
-        "file": "test/memory-policy-cli.test.ts",
-        "title": "§9 memory-policy status prints the policy, the overlay dir and its source, and the profile entry"
-      }
-    ]
-  },
-  "memory-policy forget": {
-    "tests": [
-      {
-        "file": "test/memory-policy-cli.test.ts",
-        "title": "§9 memory-policy forget drops this machine's profile entry for the origin"
-      }
-    ]
-  },
-  "new": {
-    "tests": [
-      {
-        "file": "test/memory-new.test.ts",
-        "title": "cli:new decision writes one unsigned decision with its links, commits one capture, --json returns it"
-      }
-    ]
-  },
-  "person-token": {
-    "tests": [
-      {
-        "file": "test/person-gate.test.ts",
-        "title": "person-token init refuses without a terminal (exit 4)"
-      }
-    ]
-  },
-  "person-token init": {
-    "tests": [
-      {
-        "file": "test/person-gate.test.ts",
-        "title": "person-token init refuses without a terminal (exit 4)"
       }
     ]
   }

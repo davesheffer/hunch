@@ -111,8 +111,50 @@ export function mergeRecordsById(base: Rec[], ours: Rec[], theirs: Rec[]): Rec[]
 /** Both sides changed the same record: pick the one to keep, then make sure the
  *  pick did not undo a lifecycle move only the OTHER side made (see carryLifecycle). */
 export function pickWinner(ours: Rec, theirs: Rec, base?: Rec): Rec {
+  if (isSymbolRecord(ours) && isSymbolRecord(theirs)) return mergeSymbol(ours, theirs, base);
   const winner = pickWhole(ours, theirs);
   return carryLifecycle(winner, winner === ours ? theirs : ours, base);
+}
+
+function isSymbolRecord(r: Rec): boolean {
+  return typeof r.signature_hash === "string" && typeof r.file === "string" && Array.isArray(r.calls);
+}
+
+/** A symbol carries two independent facts: what the code IS (hash, calls, callers, size) and
+ *  how often its file moved (churn, last commit). Any commit to a file moves the second, so
+ *  picking one whole record dropped the other side's new calls whenever both branches touched
+ *  the file (#740). Each field is merged three-way; a field both sides changed goes to the
+ *  whole-record winner, except the call lists, where every addition and removal is kept. */
+function mergeSymbol(ours: Rec, theirs: Rec, base: Rec | undefined): Rec {
+  const winner = pickWhole(ours, theirs);
+  if (!base) return winner;
+  const pick = (o: unknown, t: unknown, b: unknown, w: unknown): unknown =>
+    canon(o ?? null) === canon(b ?? null) ? t : canon(t ?? null) === canon(b ?? null) ? o : w;
+  const out: Rec = { ...winner };
+  for (const key of new Set([...Object.keys(ours), ...Object.keys(theirs)])) {
+    const [o, t, b] = [ours[key], theirs[key], base[key]];
+    if (key === "metrics" && isRec(o) && isRec(t)) {
+      const bm = isRec(b) ? b : {};
+      const wm = winner.metrics as Rec;
+      const metrics: Rec = {};
+      for (const m of Object.keys(wm)) metrics[m] = pick(o[m], t[m], bm[m], wm[m]);
+      out[key] = metrics;
+    } else if ((key === "calls" || key === "called_by") && Array.isArray(o) && Array.isArray(t)) {
+      const was = new Set(Array.isArray(b) ? b : []);
+      const [os, ts] = [new Set(o), new Set(t)];
+      // In the base: kept only while both sides keep it. Not in the base: an addition.
+      out[key] = [...new Set([...(winner[key] as unknown[]), ...o, ...t])].filter((id) => (was.has(id) ? os.has(id) && ts.has(id) : true));
+    } else {
+      const value = pick(o, t, b, winner[key]);
+      if (value === undefined) delete out[key]; else out[key] = value;
+    }
+  }
+  // The indexer counts exactly these lists (indexer.ts, fan-in/fan-out).
+  if (isRec(out.metrics)) {
+    if (Array.isArray(out.called_by)) out.metrics = { ...out.metrics, fan_in: out.called_by.length };
+    if (Array.isArray(out.calls)) out.metrics = { ...(out.metrics as Rec), fan_out: out.calls.length };
+  }
+  return out;
 }
 
 /** Whole-record ranking: provenance first, lifecycle evidence, then a content tiebreak. */

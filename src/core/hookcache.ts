@@ -76,6 +76,38 @@ export function resetSessionInjections(sessionId: string | undefined): void {
   }
 }
 
+const MAX_SESSION_FILES = 200;
+const sessionFilesPath = (sessionId: string): string =>
+  join(hookCacheDir(), `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}.files.json`);
+
+/** Remember the repo-relative files this session's edit hook saw. Survives
+ *  resetSessionInjections on purpose: compaction forgets what was DELIVERED, not
+ *  what the session worked on — the post-compaction rule list ranks by it. Never throws. */
+export function noteSessionFiles(sessionId: string | undefined, files: string[]): void {
+  try {
+    if (!sessionId || !files.length) return;
+    const dir = hookCacheDir();
+    mkdirSync(dir, { recursive: true });
+    const have = sessionFiles(sessionId);
+    const next = [...have.filter((f) => !files.includes(f)), ...files].slice(-MAX_SESSION_FILES);
+    if (next.length === have.length && next.every((f, i) => f === have[i])) return;
+    writeFileAtomic(sessionFilesPath(sessionId), JSON.stringify(next));
+  } catch {
+    /* unwritable tmpdir — the rule list falls back to the repo's top rules */
+  }
+}
+
+/** Files noted for this session, oldest first; [] on any error. */
+export function sessionFiles(sessionId: string | undefined): string[] {
+  try {
+    if (!sessionId) return [];
+    const raw = JSON.parse(readFileSync(sessionFilesPath(sessionId), "utf8")) as unknown;
+    return Array.isArray(raw) ? raw.filter((f): f is string => typeof f === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The machine-local directory every hook cache lives in (OS tmpdir). */
 export function hookCacheDir(): string {
   return join(tmpdir(), "hunch-hookcache");

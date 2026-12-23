@@ -11,13 +11,14 @@ import {
   mkdirSync,
   openSync,
   opendirSync,
+  readdirSync,
   readSync,
   realpathSync,
   rmSync,
   rmdirSync,
   type Stats,
 } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { hostname } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { HunchPaths } from "../core/paths.js";
@@ -570,6 +571,23 @@ export class JsonStore {
         return `${kind}:${directory ? `${directory.stat.mtimeMs}:${directory.stat.ctimeMs}:${directory.stat.size}` : "missing"}`;
       }),
     ].join("|");
+  }
+
+  /** changeStamp plus every record file's own size and time, so a record edited in place (by
+   *  hand, or by another tool) is noticed too. Stats only, no reads. Task records are left
+   *  out: changeStamp covers their directory and each finished turn adds one. */
+  filesStamp(): string {
+    const hash = createHash("sha256");
+    for (const kind of ENTITY_KINDS) {
+      if (kind === "tasks") continue;
+      const directory = this.safeKindDirectory(kind, false);
+      if (!directory) continue;
+      for (const name of readdirSync(directory.canonical).filter((n) => n.endsWith(".json")).sort()) {
+        const stat = lstatSync(join(directory.canonical, name), { throwIfNoEntry: false });
+        hash.update(`${kind}/${name}:${stat?.mtimeMs}:${stat?.ctimeMs}:${stat?.size}\n`);
+      }
+    }
+    return hash.digest("hex");
   }
 
   private invalidate(kind: EntityKind): void {

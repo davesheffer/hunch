@@ -9,13 +9,13 @@
  * Gates evaluate OBSERVABLE FACTS recorded from PostToolUse events (which
  * files were edited, which verify-shaped commands ran afterwards) — never the
  * agent's claims. The Stop gate refuses to end a turn with unverified product
- * edits, at most twice per turn: a broken gate degrades to advisory, never a
+ * edits, at most once per turn: a broken gate degrades to advisory, never a
  * lockout.
  *
  * Firmness mapping (no new knob):
  *   off      → pipeline inert
  *   advisory → nag on unverified edits (+ the SessionStart loop when hooks.loop / HUNCH_LOOP is on); no blocks
- *   firm     → + Stop gate (max 2 blocks per turn)
+ *   firm     → + Stop gate (max 1 block per turn)
  *   strict   → same as firm (strict's extra bite lives in the pre-edit deny gate)
  *
  * State is per-session scratch in the OS tmpdir (NOT .hunch/ — it is derived,
@@ -234,6 +234,10 @@ export interface PipelineState {
   lessons: PendingLesson[];
   /** `<agent_id|main>:<bug id>` entries a failed check already recalled this session (see core/failureRecall.ts). */
   recalled: string[];
+  /** The current run of IDENTICAL pre-edit blocks (same rule, same file) this
+   *  session; escalates the deny text at REPEAT_BLOCK_THRESHOLD (core/hookpolicy.ts).
+   *  Session-scoped, not reset per prompt. Optional: older state. */
+  blockStreak?: { key: string; count: number };
 }
 
 /** A delivered lesson the agent has not visibly acted on yet. `hash` is the
@@ -928,7 +932,7 @@ export function beforeEditProbeVerdict(state: PipelineState, opts: { commandOutc
       reason: `Hunch evidence gate is advisory here: this host's hooks do not report command results, so ${pending.length} pre-edit evidence obligation(s) cannot be verified and do not block edits. Run them anyway and check their output yourself.`,
     };
   }
-  if (state.probeBlocks >= 2) return { block: false, state };
+  if (state.probeBlocks >= 1) return { block: false, state };
   const instructions = pending.slice(0, 3).map((item) => {
     const command = item.probe?.command ?? firstCommand(item);
     const markers = item.expected.output_includes?.length ? ` with output including ${item.expected.output_includes.join(" + ")}` : "";
@@ -1333,12 +1337,12 @@ export function lessonReminder(
 }
 
 /** Stop-gate verdict. Blocks only at firm/strict, only with unverified product
- *  edits, and at most twice per turn. */
+ *  edits, and once per turn: a reminder, not a wall. */
 export function stopVerdict(state: PipelineState, firmness: Firmness): { block: false } | { block: true; reason: string; state: PipelineState } {
   const gated = firmness === "firm" || firmness === "strict";
   const pending = pendingExecutionObligations(state);
   const genericPending = !state.verifyAfterEdit && state.editedFiles.length > 0;
-  if (!gated || (!genericPending && !pending.length) || state.blocks >= 2) return { block: false };
+  if (!gated || (!genericPending && !pending.length) || state.blocks >= 1) return { block: false };
   const domains = Object.keys(state.domains).join(", ") || "generic";
   const obligationReason = pending.length
     ? ` Specific obligations still pending: ${pending.slice(0, 6).map((item) => `[${item.category}/${item.phase}] ${item.description}`).join("; ")}. Run command evidence matching the supplied alternatives after the latest edit where required.`
@@ -1393,6 +1397,9 @@ export function loadPipelineState(sessionId: string): PipelineState {
     state.probeBlocks = Number.isSafeInteger(raw.probeBlocks) && raw.probeBlocks! >= 0 ? raw.probeBlocks! : 0;
     state.vetoBlocks = Number.isSafeInteger(raw.vetoBlocks) && raw.vetoBlocks! >= 0 ? raw.vetoBlocks! : 0;
     state.shellWritten = (Array.isArray(raw.shellWritten) ? raw.shellWritten : []).filter((f): f is string => typeof f === "string").slice(-MAX_SHELL_WRITTEN);
+    state.blockStreak = raw.blockStreak && typeof raw.blockStreak === "object" && typeof raw.blockStreak.key === "string"
+      && Number.isSafeInteger(raw.blockStreak.count) && raw.blockStreak.count > 0
+      ? { key: raw.blockStreak.key, count: raw.blockStreak.count } : undefined;
     state.vetoLogged = (Array.isArray(raw.vetoLogged) ? raw.vetoLogged : []).filter((k): k is string => typeof k === "string");
     state.lessons = (Array.isArray(raw.lessons) ? raw.lessons : []).filter((l): l is PendingLesson => !!l && typeof l === "object"
       && typeof l.id === "string" && typeof l.file === "string" && typeof l.symbol === "string" && typeof l.sibling === "string"

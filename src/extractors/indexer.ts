@@ -16,6 +16,9 @@ import { isParserLoadError } from "./nativeTreeSitter.js";
 import { extractHelmDirectives } from "./helm.js";
 import { extractK8sManifest, extractKustomization, isKustomizationFile, kustomizeNamespaces, namespacesCompatible, type K8sManifestDocument, type KustomizationInfo, type ManifestNameRef } from "./k8sManifest.js";
 import { symbolId, componentId, edgeId, sha1 } from "../core/ids.js";
+import { supersedesEdge } from "../core/edges.js";
+import { indexIsLocal } from "../core/config.js";
+import { hunchPaths } from "../core/paths.js";
 import { externalImportNodeId, externalPackage } from "../core/externalImports.js";
 import { resolveRelativeImport } from "../core/relativeImports.js";
 import { compareCodeUnits } from "../core/canonicalOrder.js";
@@ -81,6 +84,9 @@ export interface IndexRepoOptions {
   /** Authoritative replay/proof paths cannot represent a partial graph. Reject
    * every read, path, mode, or parse issue before writing derived JSON. */
   requireComplete?: boolean;
+  /** Refresh only the symbols and edges, never the tracked components: for the background
+   *  refresh of a local (gitignored) graph, which must not dirty the checkout. */
+  graphOnly?: boolean;
 }
 
 /** Read-only policy evaluators must never turn an omitted source file into a
@@ -828,6 +834,21 @@ export function mergeScannedEdges(stored: Edge[], scanned: Edge[]): Edge[] {
   return [...carried, ...scanned.filter((edge) => !carriedIds.has(edge.id))];
 }
 
+/** The stored edges plus any `supersedes` edge a decision implies but the index lacks. A
+ *  local (gitignored) graph starts empty on every clone, and only the machine that recorded a
+ *  supersession ever wrote its edge; the decision itself is committed and says the same. */
+function withSupersedesEdges(store: HunchStore): Edge[] {
+  const stored = store.json.loadAll("edges");
+  const ids = new Set(stored.map((edge) => edge.id));
+  const implied: Edge[] = [];
+  for (const old of store.json.loadAll("decisions")) {
+    if (!old.superseded_by) continue;
+    const edge = supersedesEdge(old.superseded_by, old.id);
+    if (!ids.has(edge.id)) implied.push(edge);
+  }
+  return [...stored, ...implied];
+}
+
 /** Persist one pure scan into the Git-native source of truth. */
 export function indexRepo(store: HunchStore, root: string, opts: IndexRepoOptions = {}): IndexResult {
   if (opts.requireClean) {
@@ -844,8 +865,8 @@ export function indexRepo(store: HunchStore, root: string, opts: IndexRepoOption
   assertNoTotalParseFailure(scan);
   if (opts.requireComplete) assertCompleteRepoScan(scan);
   store.json.replaceAll("symbols", scan.symbols);
-  store.json.replaceAll("edges", mergeScannedEdges(store.json.loadAll("edges"), scan.edges));
-  store.json.replaceAll("components", scan.components);
+  store.json.replaceAll("edges", mergeScannedEdges(indexIsLocal(hunchPaths(root)) ? withSupersedesEdges(store) : store.json.loadAll("edges"), scan.edges));
+  if (!opts.graphOnly) store.json.replaceAll("components", scan.components);
   return scan.result;
 }
 

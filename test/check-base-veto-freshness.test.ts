@@ -49,7 +49,7 @@ function decision(lastVerified: string): Decision {
 }
 
 /** main: FILE committed at `baseDate`; branch `pr`: the rejected approach committed later. */
-function repo(baseDate: string, lastVerified: string, record: "decision" | "constraint" = "decision"): { root: string; cleanup: () => void } {
+function repo(baseDate: string, lastVerified: string, record: "decision" | "constraint" | "scope-only" = "decision"): { root: string; cleanup: () => void } {
   const root = mkdtempSync(join(tmpdir(), "hunch-base-veto-"));
   git(root, baseDate, "init", "-q", "-b", "main");
   git(root, baseDate, "config", "user.email", "veto@test.invalid");
@@ -67,6 +67,7 @@ function repo(baseDate: string, lastVerified: string, record: "decision" | "cons
   else store.json.put("constraints", {
     id: "con_auth_limiter", statement: "Login rate limiting must stay keyed by account", scope: ["src/auth/**"],
     severity: "blocking", rationale: "shared NAT users lock each other out",
+    ...(record === "constraint" ? { forbids: { deps: [], symbols: [], patterns: ["req\\.ip"] } } : {}),
     provenance: { source: "human_confirmed", confidence: 1, evidence: [], last_verified: lastVerified },
   } as never);
   store.close();
@@ -125,7 +126,7 @@ test("#426: a decision already stale BEFORE the change stays disarmed in --base 
   } finally { cleanup(); }
 });
 
-test("#426: a blocking constraint in scope blocks --base/--commit --strict as it does --staged (the PR's own commit is not staleness)", () => {
+test("#426: a broken blocking constraint blocks --base/--commit --strict as it does --staged (the PR's own commit is not staleness)", () => {
   const { root, cleanup } = repo(BASE, VERIFIED, "constraint");
   try {
     addRejectedApproach(root);
@@ -142,4 +143,36 @@ ${run.out}`);
       assert.match(run.out, /con_auth_limiter/);
     }
   } finally { cleanup(); }
+});
+
+test("a scope touch exits 0 under --strict in every mode, listing the rule; a real break exits non-zero", () => {
+  const touch = repo(BASE, VERIFIED, "scope-only");
+  try {
+    addRejectedApproach(touch.root);
+    git(touch.root, PR, "add", FILE);
+    const staged = hunch(touch.root, "check", "--staged", "--strict");
+    git(touch.root, PR, "checkout", "-qb", "pr");
+    git(touch.root, PR, "commit", "-qm", "touch the limiter");
+    const base = hunch(touch.root, "check", "--base", "main", "--strict");
+    const commit = hunch(touch.root, "check", "--commit", "HEAD", "--strict");
+    for (const run of [staged, base, commit]) {
+      assert.equal(run.status, 0, run.out);
+      assert.match(run.out, /con_auth_limiter/, "the reader still sees the rule");
+      // #426: the PR's own commit must not make the rule stale either.
+      assert.match(run.out, /check it yourself: no content check/);
+    }
+  } finally { touch.cleanup(); }
+
+  const checked = repo(BASE, VERIFIED, "constraint");
+  try {
+    writeFileSync(join(checked.root, FILE), "export function limit(req) { return 2; }\n");
+    git(checked.root, PR, "add", FILE);
+    const harmless = hunch(checked.root, "check", "--staged", "--strict");
+    assert.equal(harmless.status, 0, harmless.out);
+    addRejectedApproach(checked.root);
+    git(checked.root, PR, "add", FILE);
+    const broken = hunch(checked.root, "check", "--staged", "--strict");
+    assert.equal(broken.status, 1, broken.out);
+    assert.match(broken.out, /1 high-confidence blocking invariant\(s\) broken/);
+  } finally { checked.cleanup(); }
 });

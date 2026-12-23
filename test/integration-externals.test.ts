@@ -362,7 +362,7 @@ function hookRepo(t: { after: (fn: () => void) => void }): string {
   writeFileSync(join(root, "src", "billing", "charge.ts"), "export const charge = 1;\n");
   const store = new HunchStore(hunchPaths(root));
   store.json.ensureDirs();
-  store.json.put("constraints", mkConstraint({ id: "con_billing_frozen", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking" }));
+  store.json.put("constraints", mkConstraint({ id: "con_billing_frozen", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking", match: "2" }));
   store.reindex();
   store.close();
   return root;

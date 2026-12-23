@@ -195,7 +195,7 @@ test("writeSlashCommands: every generated command is user-only (kept out of the 
   const { root, cleanup } = tempStore();
   try {
     const { written } = writeSlashCommands(root);
-    assert.equal(written.length, 7);
+    assert.equal(written.length, 8);
     for (const p of written) {
       const front = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(p, "utf8"))?.[1] ?? "";
       assert.match(front, /^disable-model-invocation: true$/m, `${p} frontmatter`);

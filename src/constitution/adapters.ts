@@ -370,7 +370,7 @@ function isPrivateRecord(store: HunchStore, kind: "constraints" | "bugs", id: st
 
 /** Canonical evidence projection for one captured correction. Materializers may
  * reuse this projection, but ingestion itself remains evidence-only. */
-export function correctionEvidenceEvent(root: string, constraint: Constraint, dataClass: DataClass): EvidenceEvent | null {
+export function correctionEvidenceEvent(root: string, constraint: Constraint, dataClass: DataClass, repositoryName?: string): EvidenceEvent | null {
   const occurredAt = constraint.valid_from ?? constraint.provenance.last_verified;
   if (!occurredAt || !Number.isFinite(Date.parse(occurredAt))) return null;
   const contentHash = canonicalHash({
@@ -385,7 +385,7 @@ export function correctionEvidenceEvent(root: string, constraint: Constraint, da
     id: `ev_${shortHash(`correction:${contentHash}`)}`,
     kind: "correction",
     occurred_at: occurredAt,
-    repository: stableRepositoryName(root),
+    repository: repositoryName ?? stableRepositoryName(root),
     files: constraint.scope.filter((scope) => scope !== "**"),
     symbols: constraint.forbids?.symbols ?? [],
     text_ref: constraint.id,

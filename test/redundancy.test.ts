@@ -126,3 +126,16 @@ test("redundancy guard: empty added list returns nothing (cheap exit)", () => {
     assert.deepEqual(store.redundantSymbols([], ["src/cart.ts"]), []);
   } finally { cleanup(); }
 });
+
+test("redundantSymbols: skips test files and names declared inside a function", () => {
+  const { store, cleanup } = tempStore();
+  try {
+    for (const [id, name, file] of [["sym_a", "makeOrder", "src/__tests__/orders.ts"], ["sym_b", "formatBody", "src/util/body.ts"], ["sym_c", "sendRound", "src/util/round.ts"]] as const) {
+      sym(store, id, file, name);
+    }
+    const added = ["makeOrder", "formatBody", "sendRound"].map((name) => ({ name, kind: "function" }));
+    const addedLines = new Map([["src/x.ts", ["export function makeOrder() {", "  const formatBody = (b) => b;", "export async function sendRound(a) {"]]]);
+    assert.deepEqual(store.redundantSymbols(added, ["src/x.ts"], { addedLines }).map((h) => h.name), ["sendRound"]);
+    assert.deepEqual(store.redundantSymbols([added[2]!], ["src/x.test.ts"], { addedLines: new Map([["src/x.test.ts", ["function sendRound() {"]]]) }), [], "a helper declared in a test");
+  } finally { cleanup(); }
+});

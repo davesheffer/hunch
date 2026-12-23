@@ -1941,6 +1941,14 @@
       }
     ]
   },
+  "person-token init --rotate": {
+    "tests": [
+      {
+        "file": "test/person-gate.test.ts",
+        "title": "person-token init refuses without a terminal (exit 4)"
+      }
+    ]
+  },
   "policy accept --actor": {
     "tests": [
       {
@@ -2473,6 +2481,22 @@
       }
     ]
   },
+  "quiet --apply": {
+    "tests": [
+      {
+        "file": "test/quiet-git.test.ts",
+        "title": "cli:quiet: reports the footprint, then --apply stops separate commits and untracks the graph"
+      }
+    ]
+  },
+  "quiet --style": {
+    "tests": [
+      {
+        "file": "test/milestone.test.ts",
+        "title": "many captures and feature commits make one memory commit, at the end, holding only memory"
+      }
+    ]
+  },
   "record-bug --message": {
     "tests": [
       {
@@ -2842,6 +2866,14 @@
       {
         "file": "test/capture-authority.test.ts",
         "title": "hunch review --confirm: a human countersigns a correction (granting severity) and a decision (keeping status)"
+      }
+    ]
+  },
+  "review --confirm-file": {
+    "tests": [
+      {
+        "file": "test/person-gate.test.ts",
+        "title": "review --confirm-file signs a whole list with one person check, skips signed ones, and an edit by the person keeps the signature"
       }
     ]
   },
@@ -3401,6 +3433,30 @@
       {
         "file": "test/integration-cli-commands-c.test.ts",
         "title": "cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit"
+      }
+    ]
+  },
+  "signoff --all": {
+    "tests": [
+      {
+        "file": "test/signoff.test.ts",
+        "title": "cli:signoff: lists what is waiting, and without a terminal never asks or answers"
+      }
+    ]
+  },
+  "signoff --json": {
+    "tests": [
+      {
+        "file": "test/signoff.test.ts",
+        "title": "cli:signoff: lists what is waiting, and without a terminal never asks or answers"
+      }
+    ]
+  },
+  "signoff --list": {
+    "tests": [
+      {
+        "file": "test/signoff.test.ts",
+        "title": "cli:signoff: lists what is waiting, and without a terminal never asks or answers"
       }
     ]
   },
@@ -4235,14 +4291,6 @@
       {
         "file": "test/cli-flags-risky.test.ts",
         "title": "worktree --no-share skips the shared overlay pointer that the default registers; --branch creates the named branch"
-      }
-    ]
-  },
-  "person-token init --rotate": {
-    "tests": [
-      {
-        "file": "test/person-gate.test.ts",
-        "title": "person-token init refuses without a terminal (exit 4)"
       }
     ]
   }

@@ -112,10 +112,24 @@ function lifecycleSubcommand(args: string[]): boolean {
   return false;
 }
 
+const AGENT_CLIS = new Set(["claude", "codex", "cursor-agent", "gemini", "copilot"]);
+const HOOK_ENTRY = new Set(["hookmain.js", "hookmain.ts", "hunch-hook-launch.cjs"]);
+const HOOK_REFUSED = "`hunch hook` is run by the host, not from a shell: it carries the user's own prompts and answers. Use `hunch integrations check` to test the setup.";
+
+/** A nested agent whose prompt answers a sign-off question: its hook would take the prompt
+ *  for the person's. Ordinary nested runs are left alone. */
+function nestedAnswer(command: string, segs: string[][]): boolean {
+  const agent = segs.find((s) => s.some((t, i) => AGENT_CLIS.has(baseName(t)) && !DATA_HEADS.has(baseName(s[i - 1]))) && !DATA_HEADS.has(baseName(s[0])));
+  if (!agent || !/\b(apply|discard|archive)\b/i.test(command)) return false;
+  return /\b(?:con|dec)_\w+/.test(command) || agent.some((t) => /^(-c|--continue|-r|--resume|resume)(=|$)/.test(t));
+}
+
 /** The reason to refuse `command`, or null when it is allowed. */
 export function refusedLifecycleCommand(command: string, depth = 0): string | null {
   const reason = (shown: string) => `Only a person can approve a draft, clear a challenge, replace, retire, edit or re-link a rule. Ask the user to run: ${shown} (use the Nuryel UI or a human terminal; the hunch CLI will refuse this too when it is not run by a person)`;
-  for (const tokens of segments(command)) {
+  const segs = segments(command);
+  if (nestedAnswer(command, segs)) return "Only the user can answer a sign-off question, in their own message. Don't send the answer through another agent.";
+  for (const tokens of segs) {
     let h = 0;
     while (h < tokens.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[h]!)) h++;
     if (DATA_HEADS.has(baseName(tokens[h]))) continue;
@@ -130,9 +144,13 @@ export function refusedLifecycleCommand(command: string, depth = 0): string | nu
         break;
       }
     }
+    if (tokens.some((t) => HOOK_ENTRY.has(baseName(t))) && /^(node|bun|tsx|npx)$/.test(baseName(tokens[h]))) return HOOK_REFUSED;
+    if (tokens.includes("run") && tokens.some((t) => t === "hunch" || t === "dev") && tokens[tokens.indexOf("--") + 1] === "hook") return HOOK_REFUSED;
     let i = tokens.findIndex(isInvocation);
     if (i < 0) continue;
     while (i + 1 < tokens.length && isInvocation(tokens[i + 1]!)) i++;
+    // `hunch hook` reports what the person did in the host; only the host may say that.
+    if (tokens.slice(i + 1).find((t) => !t.startsWith("-")) === "hook") return HOOK_REFUSED;
     if (lifecycleSubcommand(tokens.slice(i + 1))) return reason(tokens.slice(i).join(" "));
   }
   return null;

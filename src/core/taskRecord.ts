@@ -58,7 +58,7 @@ export function taskRecordFromReport(report: TaskReport, touched: readonly strin
   return taskRecordFromReports([report], touched);
 }
 
-const GENERIC_TASK_TITLES: ReadonlySet<string> = new Set(["Assistant task", "Claude task"]);
+export const GENERIC_TASK_TITLES: ReadonlySet<string> = new Set(["Assistant task", "Claude task"]);
 const COVERAGE_RANK = { "no-delivery-observed": 0, "no-relevant-memory": 1, delivered: 2 } as const;
 
 /** One record for an EPISODE: a prompt's report and the reports of the prompts

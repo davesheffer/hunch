@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { appendRuleLog, ruleLogLimits } from "../src/core/lifecycle.js";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { tsxLoaderUrl } from "./helpers.js";
@@ -12,7 +13,7 @@ import { HunchStore } from "../src/store/hunchStore.js";
 
 const cli = resolve("src/cli/index.ts");
 
-function setup(t: { after: (f: () => void) => void }, firmness: string) {
+function setup(t: { after: (f: () => void) => void }, firmness: string, blockMatch: string | null = "a = 2") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-rulelog-")));
   t.after(() => cleanupDir(root));
   mkdirSync(join(root, "src"), { recursive: true });
@@ -22,25 +23,27 @@ function setup(t: { after: (f: () => void) => void }, firmness: string) {
   const store = new HunchStore(hunchPaths(root));
   store.json.ensureDirs();
   const base = { rationale: "r", source_decision: null, valid_from: "2026-01-01T00:00:00Z", valid_to: null, provenance: { source: "human_confirmed", confidence: 1, evidence: [] } };
-  store.json.put("constraints", { id: "con_block", statement: "no touching src", severity: "blocking", scope: ["src/**"], status: "active", ...base } as never);
+  store.json.put("constraints", { id: "con_block", statement: "no touching src", severity: "blocking", scope: ["src/**"], status: "active", match: blockMatch, ...base } as never);
   store.json.put("constraints", { id: "con_warn", statement: "mind src", severity: "warning", scope: ["src/**"], status: "active", ...base } as never);
   store.json.put("constraints", { id: "con_out", statement: "other only", severity: "blocking", scope: ["other/**"], status: "active", ...base } as never);
   store.reindex();
   store.close();
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ firmness }));
+  // Unique: the hook keeps per-session state in the machine temp dir, across runs.
+  const session = `rule-log-${randomUUID()}`;
   const hook = () => {
     const env: NodeJS.ProcessEnv = { ...process.env, HUNCH_RUN_ID: "run-7" };
     delete env.HUNCH_PIPELINE;
     return execFileSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "hook", "--provider", "claude"], {
       cwd: root, env, encoding: "utf8",
-      input: JSON.stringify({ cwd: root, session_id: "sess-1", hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, "src", "a.ts"), old_string: "1", new_string: "2" } }),
+      input: JSON.stringify({ cwd: root, session_id: session, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, "src", "a.ts"), old_string: "a = 1", new_string: "a = 2" } }),
     }).trim();
   };
   const log = () => {
     const f = join(root, ".hunch", "local", "rule-checks.jsonl");
     return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>) : [];
   };
-  return { hook, log };
+  return { hook, log, session };
 }
 
 test("strict: a denied edit logs blocked and warned for in-scope rules only", (t) => {
@@ -54,8 +57,16 @@ test("strict: a denied edit logs blocked and warned for in-scope rules only", (t
   assert.equal(by.con_out, undefined);
   assert.equal(by.con_block?.file, "src/a.ts");
   assert.equal(by.con_block?.tool, "Edit");
-  assert.equal(by.con_block?.session_id, "sess-1");
+  assert.equal(by.con_block?.session_id, r.session);
   assert.equal(by.con_block?.run_id, "run-7");
+});
+
+test("strict: an edit in a scope-only rule's files goes through and is logged allowed, not blocked", (t) => {
+  const r = setup(t, "strict", null);
+  const out = r.hook();
+  assert.doesNotMatch(out, /"deny"/);
+  assert.match(out, /the user signed/);
+  assert.equal(r.log().find((l) => l.rule_id === "con_block")?.verdict, "allowed");
 });
 
 test("advisory: nothing blocks, in-scope rules are logged without changing the edit", (t) => {
@@ -109,7 +120,7 @@ test("appendRuleLog: rotates to .1 once the log reaches the cap", (t) => {
 
 test("strict: a denied edit is not logged allowed for any enforced rule in scope", (t) => {
   const r = setup(t, "strict");
-  r.hook();
+  assert.match(r.hook(), /"deny"/);
   assert.ok(r.log().every((l) => l.verdict !== "allowed"));
 });
 

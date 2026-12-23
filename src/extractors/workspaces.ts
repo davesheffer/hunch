@@ -93,10 +93,10 @@ function defaultBranch(root: string): DefaultBranch | null {
   return null;
 }
 
-interface RawWorktree { path: string; head: string; branch: string | null; locked: boolean; prunable: boolean; bare: boolean }
+export interface RawWorktree { path: string; head: string; branch: string | null; locked: boolean; prunable: boolean; bare: boolean }
 
-function listWorktrees(root: string): RawWorktree[] {
-  const out = run(root, ["worktree", "list", "--porcelain"]) ?? "";
+export function listWorktrees(root: string, timeout = 10_000): RawWorktree[] {
+  const out = run(root, ["worktree", "list", "--porcelain"], timeout) ?? "";
   const items: RawWorktree[] = [];
   let cur: Partial<RawWorktree> | null = null;
   const flush = () => {

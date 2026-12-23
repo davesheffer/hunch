@@ -20,6 +20,7 @@ import {
   type BranchRow, type PrunePlan, type PruneStep, type Workspace, type WorktreeRow,
 } from "../core/workspace.js";
 import { ignoredPaths, snapshotWorkspace } from "../extractors/workspaces.js";
+import { localWorktreeChanges, overlapWithCurrent, type LocalWorktreeChanges } from "../extractors/siblingWorktrees.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { flushCapture } from "./sync.js";
 
@@ -30,14 +31,42 @@ export interface LedgerView {
   /** live + every OTHER machine's stored record. */
   records: Workspace[];
   config: WorkspacesConfig;
+  /** This machine's worktrees with their uncommitted paths, live (never stored). Absent
+   *  when the caller did not ask for it. */
+  local?: LocalWorktreeChanges | null;
 }
 
-export function workspaceLedgerView(store: HunchStore, root: string, opts: { fetch?: boolean } = {}): LedgerView {
+/** Per-worktree uncommitted-change counts for THIS machine and the overlap with the
+ *  current worktree — the structured form the CLI `--json` and the MCP tool return. */
+export interface LocalChangeRow {
+  path: string;
+  branch: string | null;
+  current: boolean;
+  changed: number | null;
+  /** Paths changed both here and in the current worktree; null for the current one or
+   *  when either side is unknown. */
+  overlap: number | null;
+  overlapping: string[];
+}
+
+export function localChangeRows(local: LocalWorktreeChanges | null | undefined): LocalChangeRow[] {
+  if (!local) return [];
+  const overlap = overlapWithCurrent(local);
+  const mine = new Set(local.worktrees.find((w) => w.current)?.changed ?? []);
+  return local.worktrees.map((w) => ({
+    path: w.path, branch: w.branch, current: w.current, changed: w.count,
+    overlap: w.current ? null : overlap.get(w.path) ?? null,
+    overlapping: w.current || !w.changed ? [] : w.changed.filter((p) => mine.has(p)).slice(0, 20),
+  }));
+}
+
+export function workspaceLedgerView(store: HunchStore, root: string, opts: { fetch?: boolean; localChanges?: boolean } = {}): LedgerView {
   const machine = loadOrCreateMachine();
   const config = workspacesConfig(readConfig(hunchPaths(root)));
   const live = snapshotWorkspace(root, { machine, publish: "full", fetch: !!opts.fetch });
   const others = store.recs("workspaces").filter((r) => r.machine.id !== machine.id);
-  return { machine, live, records: [live, ...others], config };
+  const local = opts.localChanges ? localWorktreeChanges(root) : undefined;
+  return { machine, live, records: [live, ...others], config, ...(local !== undefined ? { local } : {}) };
 }
 
 export type SnapshotOutcome =
@@ -113,15 +142,32 @@ export function padTable(header: string[], rows: string[][]): string {
 }
 
 export function renderWorktreeTable(view: LedgerView, rows: WorktreeRow[], now = new Date()): string {
-  const table = padTable(["MACHINE", "WORKTREE", "BRANCH", "DIRTY", "LAST COMMIT", "SEEN"], rows.map((r) => [
+  // The CHANGED column only exists when the caller read this machine's changes live and
+  // this machine has more than one worktree (with one, there is nothing to overlap with).
+  const local = view.local && view.local.worktrees.length > 1 ? new Map(localChangeRows(view.local).map((c) => [c.path, c])) : null;
+  const changedCell = (r: WorktreeRow): string => {
+    const c = r.machine === view.machine.label && r.path ? local?.get(r.path) : undefined;
+    if (!c) return "-";
+    if (c.changed === null) return "?";
+    if (c.current) return `${c.changed} (here)`;
+    return c.overlap ? `${c.changed} (${c.overlap} overlap)` : String(c.changed);
+  };
+  const header = ["MACHINE", "WORKTREE", "BRANCH", "DIRTY", ...(local ? ["CHANGED"] : []), "LAST COMMIT", "SEEN"];
+  const table = padTable(header, rows.map((r) => [
     r.machine + (r.machine === view.machine.label ? " (this)" : ""),
     r.path ?? "yes",
     r.branch ?? `(detached ${r.head.slice(0, 10)})`,
     r.dirty === null ? "?" : r.dirty ? "yes" : "-",
+    ...(local ? [changedCell(r)] : []),
     r.last_commit_at ? ago(r.last_commit_at, now) : "-",
     (r.machine === view.machine.label ? "live" : ago(r.seen_at, now)) + (r.unverified ? " (unverified)" : "") + (r.prunable ? " (path missing)" : "") + (r.locked ? " (locked)" : ""),
   ]));
-  return `${table}\n\n${rows.length} worktree(s) · this machine is ${view.machine.label} · ${view.records.length - 1} other machine(s) in memory`;
+  const notes: string[] = [];
+  for (const c of local?.values() ?? []) {
+    if (c.overlap) notes.push(`⚠ ${c.path} (${c.branch ?? "detached"}) has uncommitted changes to ${c.overlap} file(s) also changed here: ${c.overlapping.slice(0, 5).join(", ")}${c.overlap > 5 ? ", …" : ""}`);
+  }
+  for (const s of view.local?.sameBranch ?? []) notes.push(`⚠ branch ${s.branch} is checked out in ${s.paths.length} worktrees (${s.paths.join(", ")}): a commit in one moves the other's HEAD`);
+  return `${table}\n\n${rows.length} worktree(s) · this machine is ${view.machine.label} · ${view.records.length - 1} other machine(s) in memory${notes.length ? `\n${notes.join("\n")}` : ""}`;
 }
 
 export function describeUpstream(r: BranchRow): string {

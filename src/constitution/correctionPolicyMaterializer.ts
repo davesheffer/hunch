@@ -37,6 +37,14 @@ export interface CorrectionUpgradeOptions {
   publicOnly?: boolean;
   privateOnly?: boolean;
   now?: string;
+  /** This repository's stable name, when the caller already worked it out for a whole sweep. */
+  repositoryName?: string;
+}
+
+/** Can a policy ever be compiled from this correction? Decided from the record alone, so a commit
+ *  hook can skip re-indexing the repository when no correction could use the result. */
+export function mayCompileCorrection(correction: Constraint): boolean {
+  return isUpgradableCorrection(correction) && concreteScope(correction).file !== null && exactForbiddenDependency(correction).dependency !== null;
 }
 
 export interface CorrectionReview {
@@ -217,7 +225,9 @@ function putEvidenceIfChanged(
 ): EvidenceEvent {
   const view = home === "public" ? { publicOnly: true } : { privateOnly: true };
   const existing = repository.getEvidence(event.id, view);
-  return existing && canonicalJson(existing) === canonicalJson(event)
+  // `repository` is derived from this machine's remotes, so two machines can disagree on it.
+  // Rewriting for that alone made them undo each other's evidence files on every commit.
+  return existing && canonicalJson(existing) === canonicalJson({ ...event, repository: existing.repository })
     ? existing
     : repository.putEvidence(event, { private: home === "private", public: home === "public" });
 }
@@ -408,7 +418,7 @@ export function materializeCorrectionPolicy(
   const homeView: HomeView = home === "public" ? { publicOnly: true } : { privateOnly: true };
   const sourceError = privateOnlySourceDecisionError(store, correction, home);
   if (sourceError) throw new Error(sourceError);
-  const base = correctionEvidenceEvent(root, correction, dataClass);
+  const base = correctionEvidenceEvent(root, correction, dataClass, opts.repositoryName);
   if (!base) throw new Error(`correction ${correction.id} has no valid occurrence time`);
   const prior = repository.getEvidence(base.id, homeView);
   const evidence = prior ?? repository.putEvidence(base, { private: home === "private", public: home === "public" });
@@ -421,6 +431,13 @@ export function materializeCorrectionPolicy(
     const classified = putEvidenceIfChanged(repository, classifiedEvidence(base, "uncompilable", `${scope.reason} The legacy Constraint remains active.`, null), home);
     return result("legacy_only", correction, scope.reason, classified);
   }
+  // Asked before anything that spawns git: most rules name no package, so their answer never
+  // depends on the working tree.
+  const forbidden = exactForbiddenDependency(correction);
+  if (forbidden.dependency === null) {
+    const classified = putEvidenceIfChanged(repository, classifiedEvidence(base, "uncompilable", `${forbidden.reason} The legacy Constraint remains active.`, null), home);
+    return result("legacy_only", correction, forbidden.reason, classified);
+  }
   const unsafeScope = unsafeSourceScopeReason(root, scope.file);
   if (unsafeScope) {
     const classified = putEvidenceIfChanged(repository, classifiedEvidence(base, "uncompilable", `${unsafeScope}. The legacy Constraint remains active.`, null), home);
@@ -431,12 +448,6 @@ export function materializeCorrectionPolicy(
     const classified = putEvidenceIfChanged(repository, classifiedEvidence(base, "eligible", `${reason}. The legacy Constraint remains active.`, null), home);
     return result("pending", correction, reason, classified);
   }
-  const forbidden = exactForbiddenDependency(correction);
-  if (forbidden.dependency === null) {
-    const classified = putEvidenceIfChanged(repository, classifiedEvidence(base, "uncompilable", `${forbidden.reason} The legacy Constraint remains active.`, null), home);
-    return result("legacy_only", correction, forbidden.reason, classified);
-  }
-
   const inspection = inspectExternalImportBoundary(store, scope.file, forbidden.dependency, { publicOnly: home === "public" });
   if (!inspection.candidate) {
     const pending = inspection.code === "baseline_violated";
@@ -629,6 +640,7 @@ export function materializeCorrectionPolicies(
       ? ["private"]
       : store.hasPrivate ? ["public", "private"] : ["public"];
   const now = opts.now ?? new Date().toISOString();
+  const repositoryName = opts.repositoryName ?? stableRepositoryName(root);
   const upgrades: CorrectionPolicyUpgrade[] = [];
   const failed: CorrectionPolicySweep["failed"] = [];
   for (const home of homes) {
@@ -643,6 +655,7 @@ export function materializeCorrectionPolicies(
           publicOnly: home === "public",
           privateOnly: home === "private",
           now,
+          repositoryName,
         }));
       } catch (error) {
         failed.push({ correction_id: correction.id, home, error: (error as Error).message });

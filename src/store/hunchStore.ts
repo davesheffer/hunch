@@ -36,8 +36,9 @@ import { withServedDatabase } from "../core/served.js";
 import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectTaskSlots, type RankingContext, type RankingQuery, type RankingWeights, type SlotOptions, type TaskSelection } from "../core/taskRanking.js";
 import { resolveTaskRankingMode } from "../core/taskRankingMode.js";
 import { currentForTopic, isInForce, isLive, liveForTopic } from "../core/topics.js";
-import { edgeId } from "../core/ids.js";
+import { supersedesEdge } from "../core/edges.js";
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
+import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
 import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffStatus } from "../extractors/diff.js";
@@ -134,6 +135,9 @@ export interface FragileNode {
   fan_in: number;
   evidence: string[];
 }
+
+/** Test sources by common layout and name, any language. */
+const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|spec|specs|e2e|fixtures?)\/|[._-](?:test|spec)s?\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
 
 export class HunchStore {
   readonly json: JsonStore;
@@ -694,6 +698,14 @@ export class HunchStore {
     return this.reindex();
   }
 
+  /** Rebuild only when the records on disk are not the ones the index was built from. A hook
+   *  runs on every edit, and memory rarely changes between two edits. Returns whether it did. */
+  reindexIfMoved(): boolean {
+    if (this.readIndexedStamp() === this.sourceStamp() && this.readState("files_stamp") === this.filesStamp() && this.db.prepare("SELECT 1 AS x FROM search LIMIT 1").get() !== undefined) return false;
+    this.reindexFresh();
+    return true;
+  }
+
   // ---- write path ---------------------------------------------------------
 
   /** Rebuild the entire SQLite index + FTS from the JSON source of truth. */
@@ -703,9 +715,11 @@ export class HunchStore {
     // Taken before the reads: a write landing mid-rebuild leaves the stored stamp
     // behind the sources, so the next incremental refresh rebuilds instead of trusting it.
     const stamp = this.sourceStamp();
+    const files = this.filesStamp();
     withTx(db, () => {
       db.exec(RESET_SQL);
       this.writeIndexedStamp(stamp);
+      this.writeState("files_stamp", files);
       const j = (s: string) => s; // readability marker for JSON-encoded columns
       // Prepare the FTS insert ONCE (after RESET created the table), not per row.
       const insFts = db.prepare(`INSERT INTO search (ref, kind, title, body) VALUES (?,?,?,?)`);
@@ -779,6 +793,7 @@ export class HunchStore {
       }
       counts.symbols = syms.length;
 
+      const compNames = new Map(comps.map((c) => [c.id, c.name]));
       const decs = this.recs("decisions");
       const insDec = db.prepare(
         `INSERT INTO decisions VALUES (@id,@title,@status,@context,@decision,@cons,@alts,@rc,@rf,@sup,@cbb,@commit,@ps,@pc,@pe,@date)`,
@@ -789,7 +804,7 @@ export class HunchStore {
           rc: JSON.stringify(d.related_components), rf: JSON.stringify(d.related_files),
           sup: d.supersedes, cbb: d.caused_by_bug, commit: d.commit,
           ps: d.provenance.source, pc: d.provenance.confidence, pe: JSON.stringify(d.provenance.evidence), date: d.date });
-        fts(d.id, "decisions", d.title, `${d.context} ${d.decision} ${d.consequences.join(" ")}`);
+        fts(d.id, "decisions", d.title, decisionSearchBody(d, compNames));
       }
       counts.decisions = decs.length;
 
@@ -801,7 +816,7 @@ export class HunchStore {
         insBug.run({ id: b.id, title: b.title, symptom: b.symptom, rc: b.root_cause, sev: b.severity, status: b.status,
           af: JSON.stringify(b.affected_files), as: JSON.stringify(b.affected_symbols), lin: JSON.stringify(b.lineage),
           ps: b.provenance.source, pc: b.provenance.confidence, pe: JSON.stringify(b.provenance.evidence) });
-        fts(b.id, "bugs", b.title, `${b.symptom} ${b.root_cause}`);
+        fts(b.id, "bugs", b.title, bugSearchBody(b));
       }
       counts.bugs = bugs.length;
 
@@ -909,13 +924,26 @@ export class HunchStore {
     });
   }
 
-  private readIndexedStamp(): string | undefined {
-    const row = this.db.prepare(`SELECT value FROM index_state WHERE key = 'source_stamp'`).get() as { value?: unknown } | undefined;
+  /** Another Hunch version may index the same records differently, so its rows are never reused. */
+  private filesStamp(): string {
+    return `${HUNCH_VERSION}:${this.json.filesStamp()}:${this.privateJson?.filesStamp() ?? "no-overlay"}`;
+  }
+
+  private readState(key: string): string | undefined {
+    const row = this.db.prepare(`SELECT value FROM index_state WHERE key = ?`).get(key) as { value?: unknown } | undefined;
     return typeof row?.value === "string" ? row.value : undefined;
   }
 
+  private writeState(key: string, value: string): void {
+    this.db.prepare(`INSERT OR REPLACE INTO index_state (key, value) VALUES (?, ?)`).run(key, value);
+  }
+
+  private readIndexedStamp(): string | undefined {
+    return this.readState("source_stamp");
+  }
+
   private writeIndexedStamp(stamp: string): void {
-    this.db.prepare(`INSERT OR REPLACE INTO index_state (key, value) VALUES ('source_stamp', ?)`).run(stamp);
+    this.writeState("source_stamp", stamp);
   }
 
   // ---- read path ----------------------------------------------------------
@@ -2182,13 +2210,20 @@ export class HunchStore {
     }
     const an = analyzeDiff(diff);
     const regHits = this.regressionHits({ symbols: an.addedSymbols.map((s) => s.name), deps: an.addedDeps }, files);
-    const staleRecords = opts.strict && opts.lastChange ? this.staleness(opts.lastChange) : [];
-    const staleIds = new Set(staleRecords.filter((s) => s.kind === "constraint").map((s) => s.id));
-    const staleDecisionIds = new Set(staleRecords.filter((s) => s.kind === "decision").map((s) => s.id));
-    const vetoes = this.vetoHits(an, files, staleDecisionIds);
+    // Staleness costs a git walk per file, so it is asked only about the records whose answer
+    // shows up in this report: rejected approaches this diff brings back, and touched blocking
+    // rules without a content check.
+    let vetoes = this.vetoHits(an, files);
+    let staleIds = new Set<string>();
+    if (opts.strict && opts.lastChange) {
+      const ask = new Set([...vetoes.map((v) => v.decision), ...[...direct.values()].filter(({ c }) => c.severity === "blocking" && !effectiveForbids(c)).map(({ c }) => c.id)]);
+      if (ask.size) staleIds = new Set(this.staleness(opts.lastChange, ask).map((s) => s.id));
+      if (vetoes.some((v) => staleIds.has(v.decision))) vetoes = this.vetoHits(an, files, staleIds);
+    }
     const redundant = this.redundantSymbols(an.addedSymbols, files, {
       movedFrom: [...an.filesRenamed.map((r) => r.from), ...an.filesDeleted],
       removedNames: new Set(an.removedSymbols.map((s) => s.name)),
+      addedLines: an.addedLinesByFile,
     });
     const directReport: CheckDirect[] = [];
     const addedDepSet = new Set(an.addedDeps);
@@ -2230,11 +2265,12 @@ export class HunchStore {
         continue;
       }
       const stale = staleIds.has(c.id);
-      const strictBlocks = isStrictBlocker(c, stale);
+      // Touching a file isn't breaking its rule, and without a content check nothing here can
+      // tell the two apart: the rule is listed for the reader and never fails the check.
       directReport.push({
         id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "",
-        files: fs, strictBlocks,
-        downgrade: c.severity === "blocking" && !strictBlocks ? (stale ? "stale" : "low-confidence") : undefined,
+        files: fs, strictBlocks: false,
+        downgrade: c.severity !== "blocking" ? undefined : stale ? "stale" : isStrictBlocker(c, false) ? "no-content-check" : "low-confidence",
         why: this.causalChain(c.id),
       });
     }
@@ -2263,7 +2299,7 @@ export class HunchStore {
   redundantSymbols(
     added: Array<{ name: string; kind: string }>,
     files: string[],
-    opts: { movedFrom?: string[]; removedNames?: Set<string> } = {},
+    opts: { movedFrom?: string[]; removedNames?: Set<string>; addedLines?: ReadonlyMap<string, readonly string[]> } = {},
   ): Array<{ name: string; kind: string; existingFile: string }> {
     if (!added.length) return [];
     const KINDS = new Set(["function", "class", "const"]);
@@ -2290,6 +2326,13 @@ export class HunchStore {
     // test fixture or a separate sub-project (test/, vscode-extension/, site/) is not
     // sprawl in the source under change — different roots, different ownership.
     const roots = new Set(files.map((f) => f.split("/")[0]));
+    // A test helper sharing a name with source is not sprawl, in either direction. Neither is a
+    // name declared inside a function: only a declaration at the start of a line can be one.
+    const topLevel = (name: string): boolean => {
+      if (!opts.addedLines) return true;
+      const word = new RegExp(`^(?=\\S)(?:[^\\s=(]+\\s+)+[*&]?${name.replace(/\$/g, "\\$")}(?![\\w$])`);
+      return [...opts.addedLines].some(([file, lines]) => !TEST_FILE.test(file) && lines.some((l) => word.test(l)));
+    };
     const symbols = this.recs("symbols");
     const out: Array<{ name: string; kind: string; existingFile: string }> = [];
     const seen = new Set<string>();
@@ -2297,7 +2340,8 @@ export class HunchStore {
       const name = sc.name;
       if (seen.has(name) || name.length < 4 || !KINDS.has(sc.kind) || STOP.has(name.toLowerCase())) continue;
       if (removedNames.has(name)) continue; // the same name was removed in this diff → moved, not duplicated
-      const hit = symbols.find((s) => s.name === name && !changed.has(s.file) && EXISTING_KINDS.has(s.kind) && roots.has(s.file.split("/")[0]));
+      if (!topLevel(name)) continue;
+      const hit = symbols.find((s) => s.name === name && !TEST_FILE.test(s.file) && !changed.has(s.file) && EXISTING_KINDS.has(s.kind) && roots.has(s.file.split("/")[0]));
       if (hit) {
         seen.add(name);
         out.push({ name, kind: sc.kind, existingFile: hit.file });
@@ -2365,19 +2409,7 @@ export class HunchStore {
       valid_to: old.valid_to ?? by.valid_from ?? null,
     };
     json.put("decisions", closed);
-    const edge: Edge = {
-      schema: "hunch.edge/1",
-      id: edgeId(by.id, oldId, "supersedes"),
-      from: by.id,
-      to: oldId,
-      type: "supersedes",
-      reason: `${by.id} supersedes ${oldId}`,
-      strength: 1,
-      provenance: { source: "derived", confidence: 1, evidence: [by.id, oldId] },
-      environment: null,
-      metadata: {},
-    };
-    json.put("edges", edge);
+    json.put("edges", supersedesEdge(by.id, oldId));
     return closed;
   }
 
@@ -2576,20 +2608,23 @@ export class HunchStore {
   }
 
   /** Every file `staleness()` would ask `lastChange` about (for concurrent prefetch). */
-  stalenessFiles(): string[] {
+  stalenessFiles(only?: ReadonlySet<string>): string[] {
+    const asked = (id: string): boolean => !only || only.has(id);
     const all = new Set<string>();
-    for (const d of this.recs("decisions")) if (d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
-    for (const c of this.recs("constraints")) if (c.provenance.last_verified) c.scope.forEach((f) => all.add(f));
-    for (const f of this.recs("findings")) if (f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
+    for (const d of this.recs("decisions")) if (asked(d.id) && d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
+    for (const c of this.recs("constraints")) if (asked(c.id) && c.provenance.last_verified) c.scope.forEach((f) => all.add(f));
+    for (const f of this.recs("findings")) if (asked(f.id) && f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
     return [...all];
   }
 
   /** Drift detection (DESIGN §9 "staleness kills trust"): a decision/constraint
    *  is STALE when a file in its scope changed AFTER it was last verified. The
-   *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). */
-  staleness(lastChange: (file: string) => string): StaleRecord[] {
+   *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). `only` limits the
+   *  question to those ids. */
+  staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>): StaleRecord[] {
     const out: StaleRecord[] = [];
     const check = (kind: string, id: string, files: string[], verified: string | undefined) => {
+      if (only && !only.has(id)) return;
       if (!verified) return; // never verified → not flagged as drift (it's just new)
       const vt = Date.parse(verified);
       if (Number.isNaN(vt)) return;
@@ -2723,6 +2758,41 @@ export interface AssembledContext {
  *  Shared by reindex() and reindexTask() so the two can never index differently. */
 function taskSearchBody(t: TaskRecord): string {
   return `${t.lessons.map((l) => `${l.record_id} ${l.title}`).join(" ")} ${t.applied.map((a) => a.record_id).join(" ")} ${t.saved.map((s) => s.record_id).join(" ")} ${t.files.join(" ")} ${t.state} ${t.coverage}`;
+}
+
+/** Most file paths a record contributes to its search text: enough to situate it,
+ *  bounded so a decision touching hundreds of files can't drown its own prose in bm25
+ *  length normalization or the embedding window. */
+const SEARCH_CONTEXT_FILE_CAP = 12;
+
+/** Deterministic "contextual retrieval" text for a decision (no LLM): its prose, then
+ *  a short context block naming what situates it — the topic anchor, the related
+ *  components by NAME (ids resolved through `compNames`; an unknown id is kept as-is),
+ *  related file paths (capped; the porter/unicode61 tokenizer splits a path into its
+ *  dir and basename terms), and the alternatives it rejected — so a decision is found
+ *  by "why not Redis?", its topic key, or a file it governs, even when none of those
+ *  words appear in its prose. Appended rather than prepended so the cosine-path
+ *  snippet (body head) stays the decision's own prose.
+ *
+ *  This is the ONE text the decision's `search` row carries; searchDocs() reads that
+ *  row back for embeddings and embedHash(), so FTS, vectors and the reconcile hash
+ *  can never disagree — changing this text re-embeds on the next reindex. */
+export function decisionSearchBody(d: Decision, compNames: ReadonlyMap<string, string> = new Map()): string {
+  const prose = `${d.context} ${d.decision} ${d.consequences.join(" ")}`;
+  const ctx: string[] = [];
+  if (d.topic) ctx.push(`Topic: ${d.topic}.`);
+  const comps = [...new Set(d.related_components.map((id) => compNames.get(id) ?? id))];
+  if (comps.length) ctx.push(`Components: ${comps.join(", ")}.`);
+  if (d.related_files.length) ctx.push(`Files: ${d.related_files.slice(0, SEARCH_CONTEXT_FILE_CAP).join(" ")}.`);
+  if (d.alternatives_rejected.length) ctx.push(`Rejected: ${d.alternatives_rejected.join("; ")}.`);
+  return ctx.length ? `${prose}\n${ctx.join(" ")}` : prose;
+}
+
+/** Bug search text: symptom + root cause, plus the affected file paths (capped) so a
+ *  bug is findable by the file it lives in — same contextual rule as decisions. */
+export function bugSearchBody(b: Bug): string {
+  const prose = `${b.symptom} ${b.root_cause}`;
+  return b.affected_files.length ? `${prose}\nFiles: ${b.affected_files.slice(0, SEARCH_CONTEXT_FILE_CAP).join(" ")}.` : prose;
 }
 
 /** True when two sourceStamp() values differ at most in their `tasks:` segments

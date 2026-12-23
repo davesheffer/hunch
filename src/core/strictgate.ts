@@ -3,7 +3,7 @@
  *  in one audited, unit-tested place (mirrors hookpolicy.ts).
  *
  *  A commit is only ever blocked by a DIRECTLY-scoped, high-confidence, NON-STALE
- *  blocking invariant — never by a blast-radius ("near") guess, nor by a record the
+ *  blocking invariant whose content check the diff BREAKS (a scope touch alone warns) — never by a blast-radius ("near") guess, nor by a record the
  *  graph may have gone stale on, nor by a low-confidence auto-derived guess. Those
  *  weaker signals still print, as advisory. This makes strict mode safe to enable
  *  on a shared repo: a false positive downgrades to a warning instead of wrongly

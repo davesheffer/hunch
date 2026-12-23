@@ -15,6 +15,7 @@ import type { ExecutionObligation } from "./pipeline.js";
 import { pathMatchesGlob, pathsRelated } from "./glob.js";
 import { toPosixTarget } from "./paths.js";
 import { renderGrounding } from "./topics.js";
+import { quoteRecord, MEMORY_DATA_FRAMING } from "./injectionScan.js";
 import {
   LANDSCAPE_FRAGMENT_SCHEMA_VERSION,
   assertLandscapeDeliveryFragment,
@@ -179,6 +180,8 @@ interface Candidate {
   landscapeRelationship?: SelectedLandscapeRelationship;
   /** Conservative charge for text plus the structured graph record. */
   accountedChars?: number;
+  /** One-line statement repeated by the closing reminder when this is the top delivered record. */
+  statement?: string;
 }
 
 export const SEVERITY = { advisory: 1, warning: 2, blocking: 3, low: 1, medium: 2, high: 3, critical: 4 } as const;
@@ -189,6 +192,20 @@ const MAX_PROFILE_HEADLINES = 8;
 /** How far a supplement's text is clipped in the rendered line. Shared so
  *  `deliveryDedupeInput` can reconstruct that exact line to project over it. */
 const SUPPLEMENT_HEADLINE_CHARS = 700;
+/** A clip inside a «quoted» record must not leave the quote open: everything after it would
+ *  read as part of that record. */
+function clipSupplement(text: string): string {
+  const content = clipHeadline(text, SUPPLEMENT_HEADLINE_CHARS);
+  return content.lastIndexOf("«") > content.lastIndexOf("»") ? `${content}»` : content;
+}
+/** "Lost in the middle": readers use the start and end of a context far more
+ *  than its middle. A payload with at least this many items ends by repeating
+ *  the top-ranked record's id and one-line statement (never its full body). */
+export const CLOSING_REMINDER_MIN_ITEMS = 3;
+/** Every closing-reminder line starts with this; the dedupe projection drops it
+ *  because it is derived from line ORDER (which record ranked first). */
+export const CLOSING_REMINDER_PREFIX = "↩ Top priority (repeated from first item): ";
+const CLOSING_REMINDER_STATEMENT_CHARS = 160;
 export const PROFILE_BASE_SCORE: Record<DeliveryProfile, Record<DeliveryKind, number>> = {
   builder: {
     constraints: 900,
@@ -328,7 +345,7 @@ function decisionHypothesis(decision: Decision, matches: string[], target: strin
     ? `Matches task evidence (${matches.join(", ")}) and is anchored to ${location}.`
     : `No symptom-term overlap was found; it is included because its authority/confidence passed delivery and its recorded scope is ${location}. Treat it as a hypothesis, not proof.`;
   const consequences = decision.consequences.slice(0, 2).join("; ");
-  const pattern = clipHeadline(
+  const pattern = quoteRecord(
     `${decision.decision || decision.title}${consequences ? ` Expected outcomes: ${consequences}` : ""}`,
     420,
   );
@@ -814,7 +831,7 @@ export function deliveryDedupeInput(envelope: DeliveryEnvelope, supplements: rea
       // Key on the line exactly as the assembler rendered it, so the swap is a
       // substitution and never a guess about the text's shape.
       identity.set(
-        `- supplemental/${s.kind} | ${clipHeadline(s.text, SUPPLEMENT_HEADLINE_CHARS)}`,
+        `- supplemental/${s.kind} | ${clipSupplement(s.text)}`,
         `- supplemental/${s.kind} | identity\u0000${s.hash_text}`,
       );
     }
@@ -822,6 +839,8 @@ export function deliveryDedupeInput(envelope: DeliveryEnvelope, supplements: rea
     let run: string[] = [];
     const flush = () => { if (run.length) { projected.push(...run.sort()); run = []; } };
     for (const line of envelope.text.split("\n")) {
+      // Order-derived (it names whichever record ranked first): never identity.
+      if (line.startsWith(CLOSING_REMINDER_PREFIX)) continue;
       if (!line.startsWith("- ")) { flush(); projected.push(line); continue; }
       run.push(identity.get(line) ?? line);
     }
@@ -843,6 +862,9 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   const reachability = options.commitReachability ?? local ?? (() => "unknown" as const);
   const canValidateAnchors = options.root !== undefined || options.symbols !== undefined || options.components !== undefined;
   const candidates: Candidate[] = [];
+  // A scope that names the file being asked about says nothing the header doesn't.
+  const scopeNote = (scope: readonly string[]): string =>
+    scope.includes(ctx.target) ? "" : ` | scope ${clipHeadline(scope.join(", ") || "repo", 100)}`;
   const query = queryProfile(ctx.target, options);
 
   for (const constraint of ctx.constraints) {
@@ -865,7 +887,8 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? "constraint is retired at HEAD" : undefined,
-      line: `${constraint.id} | constraint/${constraint.severity} | ${clipHeadline(constraint.statement, 180)} | scope ${clipHeadline(constraint.scope.join(", ") || "repo", 100)} | ${sourceTier(constraint.provenance.source)}/${validation.state} | hunch_why("${constraint.id}")`,
+      statement: constraint.statement,
+      line: `${constraint.id} | constraint/${constraint.severity} | ${quoteRecord(constraint.statement, constraint.severity === "blocking" ? Number.MAX_SAFE_INTEGER : 360)}${scopeNote(constraint.scope)} | ${sourceTier(constraint.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -893,13 +916,14 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? `decision is ${decision.status} at HEAD` : undefined,
+      statement: decision.title,
       abstainReason: abstention?.reason,
       abstainDetail: abstention?.detail,
       hypothesis,
       relevanceTerms,
       line: hypothesis
         ? renderHypothesis(hypothesis, validation.state, decision.provenance.source)
-        : `${decision.id} | decision/${decision.status} | ${clipHeadline(`${decision.title}: ${decision.decision}`, 220)} | scope ${clipHeadline(decision.related_files.join(", ") || decision.related_components.join(", ") || "unanchored", 100)} | ${sourceTier(decision.provenance.source)}/${validation.state} | hunch_why("${decision.id}")`,
+        : `${decision.id} | decision/${decision.status} | ${quoteRecord(`${decision.title}: ${decision.decision}`, 220)}${scopeNote(decision.related_files.length ? decision.related_files : decision.related_components.length ? decision.related_components : ["unanchored"])} | ${sourceTier(decision.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -919,9 +943,10 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       ref: { kind: "bugs", record_id: bug.id },
       mandatory: false,
       score: PROFILE_BASE_SCORE[profile].bugs + SEVERITY[bug.severity] * 10 + (bug.status === "open" || bug.status === "regressed" ? 10 : 0),
+      statement: bug.title,
       provenance: validation.state,
       staleDetail: validation.detail,
-      line: `${bug.id} | bug/${bug.status}/${bug.severity} | ${clipHeadline(`${bug.title} — root cause: ${bug.root_cause}`, 220)} | ${sourceTier(bug.provenance.source)}/${validation.state} | hunch_why("${bug.id}")`,
+      line: `${bug.id} | bug/${bug.status}/${bug.severity} | ${quoteRecord(`${bug.title} — root cause: ${bug.root_cause}`, 220)} | ${sourceTier(bug.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -942,9 +967,10 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       ref: { kind: "findings", record_id: finding.id },
       mandatory: false,
       score: PROFILE_BASE_SCORE[profile].findings + SEVERITY[finding.severity] * 10,
+      statement: finding.title,
       provenance: validation.state,
       staleDetail: validation.detail,
-      line: `${finding.id} | finding/${finding.triage}/${finding.severity} | ${clipHeadline(`${finding.title} — ${finding.observation}${evidence}`, 240)} | ${sourceTier(finding.provenance.source)}/${validation.state} | hunch_why("${finding.id}")`,
+      line: `${finding.id} | finding/${finding.triage}/${finding.severity} | ${quoteRecord(`${finding.title} — ${finding.observation}`, Math.max(80, 240 - evidence.length))}${clipHeadline(evidence, 120)} | ${sourceTier(finding.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -983,6 +1009,8 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   }
 
   for (const dependent of ctx.blast_radius) {
+    // `via` is "symbol @ file": a dependent inside the target file is already in front of the reader.
+    if (dependent.via.endsWith(` @ ${ctx.target}`)) continue;
     candidates.push({ mandatory: false, score: 400 - dependent.depth, provenance: "current", line: `graph | blast/d${dependent.depth} | ${clipHeadline(dependent.via, 220)}` });
   }
   if (ctx.components.length) {
@@ -1112,6 +1140,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     query.taskPhrase
       ? `## 🧠 ${profile === "builder" ? "Bounded" : `${profile[0]!.toUpperCase()}${profile.slice(1)}-bounded`} memory (Invariants · max ${MAX_ACTIONABLE_HYPOTHESES} decision hypotheses · Bugs · Known findings)`
       : `## 🧠 ${profile === "builder" ? "Ranked" : `${profile[0]!.toUpperCase()}${profile.slice(1)}-ranked`} memory (Invariants · Decisions · Bugs · Known findings)`,
+    `${MEMORY_DATA_FRAMING} hunch_why("<id>") gives the full record.`,
   ];
   if (candidates.some((candidate) => candidate.abstainReason)) {
     lines.push("Evidence rule: explicit task, repro, and test evidence outranks advisory memory; weak unverified matches are withheld.");
@@ -1130,6 +1159,8 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   const supplements: DeliveredSupplement[] = [];
   let blockingOverflow = false;
   const deliveredLandscapeResourceIds = new Set<string>();
+  let topDelivered: Candidate | undefined;
+  let itemCount = 0;
   for (const [index, candidate] of recordCandidates.entries()) {
     const next = `- ${candidate.line}\n`;
     if (candidate.landscapeRelationship) {
@@ -1154,6 +1185,8 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
         provenance_status: candidate.provenance,
         token_cost: Math.max(1, Math.ceil(chargedChars / 4)),
       });
+      topDelivered ??= candidate;
+      itemCount++;
       if (candidate.landscapeResource) deliveredLandscapeResourceIds.add(candidate.landscapeResource.record.id);
       if (candidate.hypothesis) {
         hypotheses.push({ ...candidate.hypothesis, rank: index + 1 });
@@ -1178,7 +1211,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   ].sort((left, right) => (right.priority ?? 0) - (left.priority ?? 0) || left.id.localeCompare(right.id));
 
   for (const [index, supplement] of supplementalCandidates.entries()) {
-    const content = clipHeadline(supplement.text, SUPPLEMENT_HEADLINE_CHARS);
+    const content = clipSupplement(supplement.text);
     if (!content) {
       supplements.push({ id: supplement.id, kind: supplement.kind, delivered: false, reason: "empty", rank: index + 1, token_cost: 0 });
       continue;
@@ -1191,6 +1224,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     } else if (accountedChars + charCount(next) <= cap) {
       text += next;
       accountedChars += charCount(next);
+      itemCount++;
       supplements.push({ id: supplement.id, kind: supplement.kind, delivered: true, reason: "supplemental", rank: index + 1, token_cost: tokenCost });
     } else {
       supplements.push({ id: supplement.id, kind: supplement.kind, delivered: false, reason: "budget", rank: index + 1, token_cost: tokenCost });
@@ -1202,6 +1236,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     if (accountedChars + charCount(next) <= cap) {
       text += next;
       accountedChars += charCount(next);
+      itemCount++;
     }
   }
 
@@ -1232,6 +1267,17 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     if (accountedChars + charCount(footer) <= cap) {
       text += footer;
       accountedChars += charCount(footer);
+    }
+  }
+  // Close a multi-item payload by re-stating its top record, so the highest-
+  // priority item sits at both ends of the context. It only spends budget that
+  // is left; the first item is never displaced to make room for it.
+  if (topDelivered?.ref && itemCount >= CLOSING_REMINDER_MIN_ITEMS && text.endsWith("\n")) {
+    const statement = topDelivered.statement !== undefined ? quoteRecord(topDelivered.statement, CLOSING_REMINDER_STATEMENT_CHARS) : clipHeadline(topDelivered.line, CLOSING_REMINDER_STATEMENT_CHARS);
+    const reminder = `${CLOSING_REMINDER_PREFIX}${topDelivered.ref.record_id} — ${statement}\n`;
+    if (accountedChars + charCount(reminder) <= cap) {
+      text += reminder;
+      accountedChars += charCount(reminder);
     }
   }
   if (!text.endsWith("\n") && accountedChars < cap) {

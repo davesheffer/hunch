@@ -58,7 +58,8 @@ import { languageFor, isSubstantive } from "./languages.js";
 
 const IMPORT_RE = /^\s*import\s+(?:[^'"]*from\s+)?['"]([^'"]+)['"]/;
 const CONT_IMPORT_RE = /^\s*\}?\s*from\s+['"]([^'"]+)['"]/; // multi-line: "} from 'x'"
-const REQUIRE_RE = /\brequire\(\s*['"]([^'"]+)['"]\s*\)/;
+const EXPORT_FROM_RE = /^\s*export\s+[^'"]*\bfrom\s*['"]([^'"]+)['"]/;
+const REQUIRE_RE = /\b(?:require|import)\(\s*['"]([^'"]+)['"]\s*\)/;
 const PHP_REQUIRE_RE = /\b(?:require|require_once|include|include_once)\s*(?:\(\s*)?['"]([^'"]+)['"]/;
 // A COMPLETE Python import statement: comma-separated dotted modules, each with an
 // optional alias, an optional trailing comment, and nothing else. The anchoring is
@@ -79,6 +80,7 @@ function importOf(line: string): string | null {
   const m =
     IMPORT_RE.exec(line) ??
     CONT_IMPORT_RE.exec(line) ??
+    EXPORT_FROM_RE.exec(line) ??
     REQUIRE_RE.exec(line) ??
     PHP_REQUIRE_RE.exec(line) ??
     PY_FROM_RE.exec(line) ??

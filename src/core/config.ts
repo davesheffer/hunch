@@ -63,6 +63,10 @@ export interface HunchConfig {
    *  user's next commit. Read as written;
    *  autoCommitPolicyOf decides. */
   auto_commit?: unknown;
+  /** Where the derived code graph (.hunch/symbols, .hunch/edges) lives: "local" keeps it
+   *  gitignored and rebuilt per clone, so branches never conflict on it (#740). Absent = it
+   *  is committed with the rest of .hunch/. */
+  index?: "local";
 }
 
 /** The team's public auto-commit policy, from `auto_commit` in `.hunch/config.json`. */
@@ -70,25 +74,45 @@ export type AutoCommitPolicy =
   | { kind: "default" }
   | { kind: "off" }
   | { kind: "next-commit" }
+  /** `allow`: branches it may commit on although they are the default or a deployment branch
+   *  (a repository worked on directly in main). `deny`: extra branches it never commits on. */
+  | { kind: "milestones"; allow: string[]; deny: string[] }
   | { kind: "branches"; branches: string[] }
   | { kind: "invalid"; problem: string };
 
-/** Interpret a raw `auto_commit` value. Anything not exactly one of the three forms is
+/** Whether this repository keeps the derived code graph out of git (`index: "local"`). */
+export function indexIsLocal(paths: HunchPaths): boolean {
+  return readConfig(paths).index === "local";
+}
+
+/** Modes in which no write, hook or state write commits by itself: everything is held, for the
+ *  user's next commit ("next-commit") or for one commit of its own ("milestones"). */
+export const holdsEveryWrite = (policy: AutoCommitPolicy): boolean => policy.kind === "next-commit" || policy.kind === "milestones";
+
+/** Interpret a raw `auto_commit` value. Anything not exactly one of these forms is
  *  invalid (a misspelled key must not silently widen where memory commits). */
 export function autoCommitPolicyOf(raw: unknown): AutoCommitPolicy {
   if (raw === undefined || raw === true) return { kind: "default" };
   if (raw === false) return { kind: "off" };
   if (raw === "next-commit") return { kind: "next-commit" };
-  const expected = 'expected true, false, "next-commit" or { "branches": ["<branch>", ...] }';
+  if (raw === "milestones") return { kind: "milestones", allow: [], deny: [] };
+  const expected = 'expected true, false, "next-commit", "milestones", { "milestones": ["<branch>", "!<branch>", ...] } or { "branches": ["<branch>", ...] }';
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { kind: "invalid", problem: `.hunch/config.json has an auto_commit value ${JSON.stringify(raw)}; ${expected}` };
   }
   const keys = Object.keys(raw);
+  const isBranch = (b: unknown): b is string => typeof b === "string" && b.length > 0 && !/\s/.test(b);
+  if (keys.length === 1 && keys[0] === "milestones") {
+    const list = (raw as { milestones: unknown }).milestones;
+    if (!Array.isArray(list) || !list.every((b) => isBranch(b) && b !== "!")) return { kind: "invalid", problem: ".hunch/config.json auto_commit.milestones must be an array of branch names; \"!name\" excludes one" };
+    const names = list as string[];
+    return { kind: "milestones", allow: names.filter((b) => !b.startsWith("!")), deny: names.filter((b) => b.startsWith("!")).map((b) => b.slice(1)) };
+  }
   if (keys.length !== 1 || keys[0] !== "branches") {
     return { kind: "invalid", problem: `.hunch/config.json auto_commit has key(s) ${keys.length ? keys.join(", ") : "(none)"}; ${expected}` };
   }
   const branches = (raw as { branches: unknown }).branches;
-  if (!Array.isArray(branches) || !branches.every((b) => typeof b === "string" && b.length > 0 && !/\s/.test(b))) {
+  if (!Array.isArray(branches) || !branches.every(isBranch)) {
     return { kind: "invalid", problem: ".hunch/config.json auto_commit.branches must be an array of branch names (non-empty, no whitespace)" };
   }
   return { kind: "branches", branches: [...branches] as string[] };
@@ -239,6 +263,7 @@ export function readConfig(paths: HunchPaths): HunchConfig {
       ...(raw.memory && typeof raw.memory === "object" && !Array.isArray(raw.memory) ? { memory: raw.memory } : {}),
       ...(raw.repo_id !== undefined ? { repo_id: raw.repo_id } : {}),
       ...(raw.auto_commit !== undefined ? { auto_commit: raw.auto_commit } : {}),
+      ...(raw.index === "local" ? { index: "local" as const } : {}),
       ...(raw.hooks && typeof raw.hooks === "object" && !Array.isArray(raw.hooks) ? { hooks: raw.hooks } : {}),
     };
   } catch {

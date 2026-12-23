@@ -130,6 +130,22 @@ Audit **$ARGUMENTS** and record what you find into Hunch's graph.
 6. Report: findings recorded (ids), what was checked and came back clean, and what stays unverified.
 `;
 
+const SIGNOFF_CMD = `---
+disable-model-invocation: true
+description: Manage Hunch's rules and decisions by talking - approve, reword, retire, mark stale or bring back
+---
+Let's go through memory together: $ARGUMENTS
+
+It is a conversation, not a checklist. I say what I want in my own words; you turn it into something I can say yes to.
+
+1. If I named a topic, files or records, find them with \`hunch_signoff\` (action "list" with "about", or "show" with an id). Any record can be discussed, signed and closed ones too. If I named nothing, use action "next" for what is waiting; if nothing is, say so and stop.
+2. For one record: tell me in plain words what it says, why it exists and what it affects. Check it against the code first. Give me your honest view and the best argument against it, then ask the one question that matters most. Talk it through for as long as I want.
+3. When I want several things done ("retire the old payment ones, keep the retry rule but make it a warning"), redraft what needs new words with action "revise", then put all of it in one action "plan" and show me every step.
+4. Something new I decide goes through \`hunch_capture_decision\` and \`hunch_record_decision\`; then add it to the plan so I can sign it.
+5. End the message with the exact question line Hunch gives you. I answer in chat and Hunch reads it itself. Never answer for me, and never say it is recorded until Hunch says so.
+6. Suggest freely: duplicates to merge, rules the code no longer follows, a blocking rule that needs a content check ("forbids"). Suggesting is yours, deciding is mine. Stop whenever I say so; the rest waits.
+`;
+
 const HEAL_CMD = `---
 disable-model-invocation: true
 description: Reconcile docs/code with Hunch's decision graph (doc≠graph drift), never rewriting prose silently
@@ -218,7 +234,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   // Shell tools too: their PreToolUse takes the baseline a shell write is measured from.
   json.hooks.PreToolUse = [
     ...keep(json.hooks.PreToolUse),
-    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell", hooks: [{ type: "command", command: hookCmd }] },
+    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|AskUserQuestion", hooks: [{ type: "command", command: hookCmd }] },
   ];
   json.hooks.UserPromptSubmit = [
     ...keep(json.hooks.UserPromptSubmit),
@@ -247,7 +263,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   // product edits at firm/strict firmness. Delivery is enforced, not hoped for.
   json.hooks.PostToolUse = [
     ...keep(json.hooks.PostToolUse),
-    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Skill|mcp__hunch__hunch_why|mcp__hunch__hunch_check_constraints", hooks: [{ type: "command", command: hookCmd }] },
+    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Skill|AskUserQuestion|mcp__hunch__hunch_why|mcp__hunch__hunch_check_constraints", hooks: [{ type: "command", command: hookCmd }] },
   ];
   // Modern Claude Code separates failed tools from PostToolUse. Observe that
   // event too so a failed test cannot be mistaken for a completed proof.
@@ -279,6 +295,7 @@ function slashCommandFiles(): Array<[string, string]> {
     ["hunch-fragile.md", FRAGILE_CMD],
     ["capture.md", CAPTURE_CMD],
     ["heal.md", HEAL_CMD],
+    ["signoff.md", SIGNOFF_CMD],
     ["audit.md", AUDIT_CMD],
     ["worktrees.md", WORKTREES_CMD],
   ];

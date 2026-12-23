@@ -19,10 +19,11 @@ export interface CheckDirect {
   statement: string;
   rationale: string;
   files: string[];
-  /** Would this invariant FAIL the commit under --strict (direct + high-confidence + non-stale)? */
+  /** Does this invariant FAIL the commit under --strict? Only one with a content check the
+   *  diff breaks (or that could not be evaluated), at high confidence. */
   strictBlocks: boolean;
   /** If a blocking invariant is downgraded to advisory under strict, why. */
-  downgrade?: "stale" | "low-confidence";
+  downgrade?: "stale" | "low-confidence" | "no-content-check";
   /** Set when a content-matched blocking invariant could NOT be evaluated because the
    *  added lines of some scoped files are missing from the diff (truncated diff, git
    *  failure, unreadable file). Reported as a hit, never as compliance: it fails closed. */
@@ -108,7 +109,7 @@ function strictBlockerReasons(r: CheckReport): string[] {
   const unevaluable = r.direct.filter((d) => d.strictBlocks && d.unevaluable).length;
   const proven = r.strictBlockers - unevaluable;
   return [
-    proven > 0 ? `${proven} high-confidence blocking invariant(s) directly in scope` : "",
+    proven > 0 ? `${proven} high-confidence blocking invariant(s) broken` : "",
     unevaluable > 0 ? `${unevaluable} blocking invariant(s) that could not be evaluated against the complete diff` : "",
   ];
 }
@@ -159,7 +160,7 @@ export function renderText(r: CheckReport): string {
     out.push(`Directly touches ${r.direct.length} invariant(s):\n`);
     for (const c of r.direct) {
       const note = r.strict && c.severity === "blocking" && !c.strictBlocks
-        ? c.downgrade === "stale" ? "  (advisory: stale)" : "  (advisory: low confidence)"
+        ? c.downgrade === "stale" ? "  (advisory: stale)" : c.downgrade === "no-content-check" ? "  (check it yourself: no content check)" : "  (advisory: low confidence)"
         : "";
       const unevaluable = c.unevaluable
         ? `\n      ‼ NOT EVALUATED — ${c.unevaluable.reason}; added lines unavailable for: ${c.unevaluable.files.join(", ")} (fails closed)`
@@ -219,7 +220,7 @@ export function renderMarkdown(r: CheckReport): string {
     out.push(`### ⛔ Invariants directly in scope`);
     for (const c of r.direct) {
       const note = r.strict && c.severity === "blocking" && !c.strictBlocks
-        ? c.downgrade === "stale" ? " _(advisory: record is stale)_" : " _(advisory: low confidence)_"
+        ? c.downgrade === "stale" ? " _(advisory: record is stale)_" : c.downgrade === "no-content-check" ? " _(please check: Hunch can't tell from the diff whether this holds)_" : " _(advisory: low confidence)_"
         : "";
       out.push(`- **[${c.severity}] ${c.statement}** — \`${c.id}\`${note}`);
       out.push(`  - in: ${c.files.map((f) => `\`${f}\``).join(", ")}`);

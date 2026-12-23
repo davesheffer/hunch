@@ -718,6 +718,20 @@
       }
     ]
   },
+  "HUNCH_WORKTREE_OVERLAP": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to turn off the pre-edit hook's advisory warning when a sibling worktree has uncommitted changes to the same file",
+    "tests": [
+      {
+        "file": "test/worktree-overlap.test.ts",
+        "title": "worktreeOverlapWarning: names the sibling worktree and branch on a hit, null on a miss, and reuses its scan within the TTL"
+      },
+      {
+        "file": "test/worktree-overlap.test.ts",
+        "title": "pre-edit hook: one advisory line for a file a sibling worktree is changing, empty on a miss, said once per session"
+      }
+    ]
+  },
   "LOCALAPPDATA": {
     "class": "platform",
     "purpose": "Windows cache root for the update-check cache",

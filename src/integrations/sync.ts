@@ -6,8 +6,9 @@
  * the user's CODE repo would merge the remote into their working branch and publish unpushed
  * commits (bug_overlay_clobber); the memory commit rides their next push instead.
  * Which branches a public commit may land on is the team's `auto_commit` setting in the
- * committed .hunch/config.json (publicCommitHold): absent or true holds only on the default
- * branch (per-machine opt-in there), false never commits, `{ "branches": [...] }` commits
+ * committed .hunch/config.json (publicCommitHold): absent or true holds on the default
+ * branch (per-machine opt-in there), on deployment branches (staging, production, release/*)
+ * and on a detached HEAD, false never commits, `{ "branches": [...] }` commits
  * only on those exact branches, and an unreadable setting holds (fail closed). Overlay
  * commits and state-contract writes are outside this policy: a state write commits on any
  * branch. It still must not sweep a capture the policy held, so a hold records what it left
@@ -40,8 +41,8 @@ import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statS
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import type { EntityKind } from "../core/types.js";
-import { readAutoCommitPolicy } from "../core/config.js";
-import { checkedOutBranch, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
+import { holdsEveryWrite, readAutoCommitPolicy } from "../core/config.js";
+import { checkedOutBranch, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
 import { createdAfterLock, ownerInstance, selfStartToken } from "../core/procstart.js";
 import { takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
@@ -153,7 +154,7 @@ export function flushStateWrite(
   if (store.captureHome(isPrivate, null) !== "public" || !store.autoCommit) return base();
   // next-commit never commits from a write: hold it (recording every dirty .hunch file) and
   // let the user's next commit carry it.
-  if (readAutoCommitPolicy(publicHunchDir).kind === "next-commit") { recordHeldCaptures(publicHunchDir); return null; }
+  if (holdsEveryWrite(readAutoCommitPolicy(publicHunchDir))) { recordHeldCaptures(publicHunchDir); return null; }
   const held = readHeldCaptures(publicHunchDir);
   if (Object.keys(held).length === 0) return base();
   if (publicCommitHold(publicHunchDir) === null) return base();
@@ -224,7 +225,7 @@ export function recordHeldCaptures(publicHunchDir: string): Set<string> | null {
   try {
     const writes = takeCaptureWrites(publicHunchDir).filter((path) => path !== "manifest.json");
     // next-commit holds every committable change, so it needs no capture-write log.
-    const nextCommit = readAutoCommitPolicy(publicHunchDir).kind === "next-commit";
+    const nextCommit = holdsEveryWrite(readAutoCommitPolicy(publicHunchDir));
     if (!nextCommit && writes.length === 0) return null;
     withHeldLock(publicHunchDir, () => {
       // Snapshot inside the lock: a concurrent writer's entry is never replaced by a stale list.
@@ -452,7 +453,7 @@ function ignoredHeld(dir: string, env: NodeJS.ProcessEnv, paths: string[]): Set<
  *  Never throws. */
 export function reconcileHeldCaptures(publicHunchDir: string): void {
   try {
-    if (readAutoCommitPolicy(publicHunchDir).kind !== "next-commit") return;
+    if (!holdsEveryWrite(readAutoCommitPolicy(publicHunchDir))) return;
     withHeldLock(publicHunchDir, () => {
       const held = readHeldCaptures(publicHunchDir);
       if (Object.keys(held).length === 0) return;
@@ -463,10 +464,10 @@ export function reconcileHeldCaptures(publicHunchDir: string): void {
   } catch { /* best effort */ }
 }
 
-/** Whether `auto_commit` is "next-commit": no hook, MCP call or state write of this process
+/** Whether `auto_commit` is "next-commit" or "milestones": no hook, MCP call or state write of this process
  *  may then commit, or refresh a grounding doc on its own. */
 export function inNextCommitMode(publicHunchDir: string): boolean {
-  try { return readAutoCommitPolicy(publicHunchDir).kind === "next-commit"; } catch { return false; }
+  try { return holdsEveryWrite(readAutoCommitPolicy(publicHunchDir)); } catch { return false; }
 }
 
 export interface FoldResult {
@@ -659,7 +660,9 @@ export function holdsOnDefaultBranch(publicHunchDir: string): boolean {
  *  false holds everywhere; `{ "branches": [...] }` commits only on a listed branch (exact
  *  name; the per-machine default-branch opt-ins do not override the team list); an
  *  unreadable or malformed value holds (fail closed); absent or true keeps the default —
- *  hold on the default branch unless this machine opted back in. */
+ *  hold on the default branch unless this machine opted back in, on a deployment branch
+ *  (isDeployBranch; only an explicit branch list commits there), and on a detached HEAD,
+ *  where a commit belongs to no branch and is what a deploy script checks out. */
 export function publicCommitHold(publicHunchDir: string): string | null {
   const policy = readAutoCommitPolicy(publicHunchDir);
   const stays = "the record stays in .hunch/ for you to commit";
@@ -670,6 +673,8 @@ export function publicCommitHold(publicHunchDir: string): string | null {
       return `not auto-committed: ${policy.problem} — ${stays}`;
     case "next-commit":
       return 'not auto-committed: .hunch/config.json sets "auto_commit": "next-commit" — your next commit carries it (pre-commit hook)';
+    case "milestones":
+      return "not committed yet: Hunch commits memory once, when this operation is finished (or run hunch milestone)";
     case "branches": {
       const branch = checkedOutBranch(dirname(publicHunchDir));
       if (branch && policy.branches.includes(branch)) return null;
@@ -678,8 +683,19 @@ export function publicCommitHold(publicHunchDir: string): string | null {
       return `not auto-committed: ${where} auto_commit.branches in .hunch/config.json (${listed}) — ${stays}`;
     }
     case "default":
-      return !defaultBranchCommitsAllowed(publicHunchDir) && onDefaultBranch(dirname(publicHunchDir)) ? HELD_ON_DEFAULT_BRANCH : null;
+      return publicBranchHold(publicHunchDir);
   }
+}
+
+/** Why the checked-out branch takes no commit of Hunch's own, whatever the mode; null when it may. */
+export function publicBranchHold(publicHunchDir: string): string | null {
+  const root = dirname(publicHunchDir);
+  const stays = "the record stays in .hunch/ for you to commit";
+  if (onDefaultBranch(root)) return defaultBranchCommitsAllowed(publicHunchDir) ? null : HELD_ON_DEFAULT_BRANCH;
+  const branch = checkedOutBranch(root);
+  if (!branch) return `not auto-committed: HEAD is detached, so a commit would belong to no branch — ${stays}`;
+  if (isDeployBranch(branch)) return `not auto-committed: "${branch}" is a deployment branch — ${stays} (to allow it, list the branch in auto_commit.branches in .hunch/config.json)`;
+  return null;
 }
 
 /** The notice a caller prints for a "held" public flush: the policy's actual reason. */

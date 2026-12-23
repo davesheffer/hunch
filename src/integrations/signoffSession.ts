@@ -1,0 +1,398 @@
+/**
+ * The writing half of sign-off (src/core/signoff.ts): open a question, then settle it with an
+ * answer whose origin the CALLER has established. Callers are the hook (the person's own
+ * prompt or menu choice), the MCP form and the terminal command. Nothing here may be called
+ * with an answer that came from a tool argument.
+ */
+import type { HunchStore } from "../store/hunchStore.js";
+import type { Decision } from "../core/types.js";
+import { isHumanConfirmed } from "../core/strictgate.js";
+import { readConfig } from "../core/config.js";
+import { captureConflicts, isLive } from "../core/topics.js";
+import { hunchPaths } from "../core/paths.js";
+import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
+import {
+  answerInPrompt, askCode, askLine, endsWithAsk, endsWithPlan, idsIn, isNeeded, loadSignoff, manageReason, outcomeLine, parseAnswer, parsePlanAnswer, PLAN_MAX, planBrief, planHash,
+  questionHash, resolveVerdict, revised, saveSignoff, signoffBrief, signoffQueue, storedTerms, stripForUndo, UNDO_RE, VERDICTS,
+  type Answer, type Outcome, type PlanAnswer, type PlanStep, type Revision, type SignoffItem, type SignoffRecord, type SignoffState,
+} from "../core/signoff.js";
+import { refreshExistingGrounding } from "./providers.js";
+import { flushMemoryHome, heldNotice, inNextCommitMode, type MemoryHome } from "./sync.js";
+
+/** `hash` is the version asked about: hand it back to settleSignoff. */
+export interface Asked { item: SignoffItem; brief: string; hash: string }
+
+/** Everything waiting, a private overlay's records included: this is only read when a person
+ *  asks for sign-off, never put in a chat unasked. */
+export function pendingSignoffs(store: HunchStore): { needed: SignoffItem[]; optional: SignoffItem[] } {
+  const queue = signoffQueue({ constraints: store.recs("constraints"), decisions: store.recs("decisions") });
+  return { needed: queue.filter(isNeeded), optional: queue.filter((i) => !isNeeded(i)) };
+}
+
+function find(store: HunchStore, id: string): SignoffRecord | null {
+  if (id.startsWith("con_")) { const record = store.getRec("constraints", id); return record ? { kind: "constraint", record } : null; }
+  if (id.startsWith("dec_")) { const record = store.getRec("decisions", id); return record ? { kind: "decision", record } : null; }
+  return null;
+}
+
+function itemFor(store: HunchStore, id: string): Outcome<SignoffItem> {
+  const rec = find(store, id);
+  if (!rec) return { ok: false, reason: `${id} was not found` };
+  const reason = manageReason(rec);
+  return reason ? { ok: true, value: { ...rec, reason } } : { ok: false, reason: `${id} comes from an ADR file: change the file and import it again` };
+}
+
+/** Kept in an overlay beside a public store: its text has no place in a commit, PR or public file. */
+export const isPrivateRecord = (store: HunchStore, id: string): boolean =>
+  !store.unified && !!store.getPrivateRec(id.startsWith("con_") ? "constraints" : "decisions", id);
+
+export interface MemoryRow { id: string; state: string; text: string }
+
+/** Records about a topic, in force or closed, best match first: what a person can bring up. */
+export function findMemory(store: HunchStore, about: string): MemoryRow[] {
+  const words = [...new Set(about.toLowerCase().split(/[^\p{L}\p{N}_./-]+/u).filter((w) => w.length > 1))];
+  const rows: Array<MemoryRow & { score: number; closed: boolean }> = [];
+  const add = (rec: SignoffRecord): void => {
+    const reason = manageReason(rec);
+    const text = rec.kind === "constraint" ? rec.record.statement : rec.record.title;
+    const main = `${rec.record.id} ${text} ${rec.kind === "decision" ? rec.record.topic ?? "" : ""}`.toLowerCase();
+    const rest = (rec.kind === "constraint" ? `${rec.record.rationale} ${rec.record.scope.join(" ")}` : `${rec.record.decision} ${rec.record.context} ${rec.record.related_files.join(" ")}`).toLowerCase();
+    const score = words.reduce((n, w) => n + (main.includes(w) ? 3 : rest.includes(w) ? 1 : 0), 0);
+    if (!score) return;
+    const closed = reason === "closed-rule" || reason === "closed-decision";
+    rows.push({ id: rec.record.id, state: closed ? "closed" : `${rec.kind === "constraint" ? `${rec.record.severity} rule` : rec.record.status}, ${isHumanConfirmed(rec.record.provenance.source) ? "signed" : "not signed"}${isPrivateRecord(store, rec.record.id) ? ", private" : ""}`, text, score, closed });
+  };
+  for (const record of store.recs("constraints")) add({ kind: "constraint", record });
+  for (const record of store.recs("decisions")) add({ kind: "decision", record });
+  return rows.sort((a, b) => b.score - a.score || Number(a.closed) - Number(b.closed) || a.id.localeCompare(b.id)).map(({ id, state, text }) => ({ id, state, text }));
+}
+
+function dependents(store: HunchStore, item: SignoffItem): number {
+  const files = (item.kind === "constraint" ? item.record.scope : item.record.related_files).filter((f) => !/[*?[\]{}]/.test(f)).slice(0, 5);
+  try { return new Set(files.flatMap((f) => store.blastRadiusFiles(f).map((b) => b.file))).size; } catch { return 0; }
+}
+
+/** Open the question about `id`, or about the next record that needs one. A `revision` is
+ *  kept beside the question; the stored record doesn't change until a person applies it. */
+export function openSignoff(store: HunchStore, root: string, opts: { id?: string; skip?: readonly string[]; optional?: boolean; revision?: Revision } = {}): Outcome<Asked | null> {
+  const { needed, optional } = pendingSignoffs(store);
+  let item: SignoffItem | undefined;
+  if (opts.id) {
+    const found = itemFor(store, opts.id);
+    if (!found.ok) return found;
+    item = found.value;
+  } else item = [...needed, ...(opts.optional ? optional : [])].find((i) => !opts.skip?.includes(i.record.id));
+  if (!item) return { ok: true, value: null };
+  const state = loadSignoff(root);
+  const id = item.record.id;
+  if (opts.revision) {
+    const check = revised(item, opts.revision);
+    if (!check.ok) return check;
+  }
+  // Asking again about an unchanged record keeps the redraft already on the table.
+  const kept = state.open[id];
+  const revision = opts.revision ? { ...kept?.revision, ...opts.revision } : kept && kept.hash === questionHash(item, kept.revision) ? kept.revision : undefined;
+  const hash = questionHash(item, revision);
+  state.open[id] = { hash, at: new Date().toISOString(), ...(revision ? { revision } : {}) };
+  saveSignoff(root, state);
+  const remaining = needed.filter((i) => i.record.id !== id && !opts.skip?.includes(i.record.id)).length;
+  return { ok: true, value: { item, hash, brief: signoffBrief(item, revision, { dependents: dependents(store, item), remaining, stops: readConfig(hunchPaths(root)).firmness === "strict" }) } };
+}
+
+const homeOf = (store: HunchStore, rec: SignoffRecord): MemoryHome =>
+  store.getPrivateRec(rec.kind === "constraint" ? "constraints" : "decisions", rec.record.id) ? "private" : "public";
+
+/** Put one record where it lives, closing the decision it replaces and reopening one it had
+ *  closed. Nothing is indexed or committed until `finish`. */
+function put(store: HunchStore, rec: SignoffRecord, also: { closes?: string; reopens?: Decision } = {}): MemoryHome {
+  const home = homeOf(store, rec);
+  if (rec.kind === "constraint") store.putWhereItLives("constraints", rec.record);
+  else {
+    store.putWhereItLives("decisions", rec.record);
+    if (also.closes) { if (home === "private") store.supersedePrivate(also.closes, rec.record); else store.supersede(also.closes, rec.record); }
+    if (also.reopens) store.putWhereItLives("decisions", also.reopens);
+  }
+  return home;
+}
+
+/** Index and commit where the repository's own setting says so, as one commit. Returns why
+ *  something is not committed, or "". */
+function finish(store: HunchStore, root: string, homes: ReadonlySet<MemoryHome>, message: string): string {
+  store.reindex();
+  const hunchDir = hunchPaths(root).hunch;
+  if (homes.has("public") && !store.autoCommit && !inNextCommitMode(hunchDir)) refreshExistingGrounding(root, store);
+  let pending = "";
+  for (const home of homes) {
+    const flushed = flushMemoryHome(store, hunchDir, home, message);
+    if (home === "public" && flushed !== "committed" && flushed !== "pushed") pending = flushed === "held" ? heldNotice(hunchDir) : "it is saved in .hunch/ but not committed yet";
+  }
+  return pending;
+}
+
+/** Accepting `d` must leave its topic with one live decision: what it replaces is closed, and
+ *  any other live one, or one that replaced it, has to be settled first. `leaving` are ids the
+ *  same answer closes. */
+function topicClash(store: HunchStore, d: Decision, home: MemoryHome, leaving: ReadonlySet<string>, successor?: string | null): Outcome<string | undefined> {
+  const newer = successor && !leaving.has(successor) ? store.getRec("decisions", successor) : undefined;
+  if (newer && isLive(newer)) return { ok: false, reason: `${newer.id} replaced ${d.id} and still stands: archive that one first` };
+  const closes = d.supersedes && !leaving.has(d.supersedes) && store.decisionInStore(d.supersedes, home === "private") ? d.supersedes : undefined;
+  const others = d.topic ? captureConflicts(store.recsInHome("decisions", home), d.topic, d.id, closes ?? null).filter((o) => !leaving.has(o.id)) : [];
+  return others.length ? { ok: false, reason: `${others.map((o) => o.id).join(", ")} already decides "${d.topic}": archive it first, or discard this one` } : { ok: true, value: closes };
+}
+
+interface Todo { item: SignoffItem; answer: Answer; revision?: Revision }
+interface Ready extends Todo { next: SignoffRecord; closes?: string }
+
+/** Work out every record an answer leaves behind, or the first reason it can't. Writes nothing. */
+function prepare(store: HunchStore, todo: readonly Todo[], now: string): Outcome<Ready[]> {
+  const leaving = new Set(todo.filter((t) => t.answer.verdict !== "apply").map((t) => t.item.record.id));
+  const topics = new Map<string, string>();
+  const out: Ready[] = [];
+  for (const t of todo) {
+    const next = resolveVerdict(t.item, t.answer, t.revision, now);
+    if (!next.ok) return next;
+    let closes: string | undefined;
+    if (next.value.kind === "decision" && t.item.kind === "decision" && isLive(next.value.record) && !isLive(t.item.record)) {
+      const clash = topicClash(store, next.value.record, homeOf(store, next.value), leaving, t.item.record.superseded_by);
+      if (!clash.ok) return clash;
+      closes = clash.value;
+      const topic = next.value.record.topic;
+      const twin = topic ? topics.get(topic) : undefined;
+      if (twin) return { ok: false, reason: `${twin} and ${t.item.record.id} both decide "${topic}": only one can stand` };
+      if (topic) topics.set(topic, t.item.record.id);
+    }
+    out.push({ ...t, next: next.value, ...(closes ? { closes } : {}) });
+  }
+  return { ok: true, value: out };
+}
+
+export interface Settled { id: string; changed: boolean; line: string; note?: string; detail?: string }
+
+/** Write what `prepare` worked out as one commit, and remember how to take it back. */
+function carryOut(store: HunchStore, root: string, state: SignoffState, ready: readonly Ready[], message: string): { lines: string[]; pending: string } {
+  const homes = new Set<MemoryHome>();
+  const closed = new Map<string, Decision>();
+  for (const r of ready) {
+    const was = r.closes ? store.getRec("decisions", r.closes) : undefined;
+    if (was) closed.set(r.item.record.id, was);
+    homes.add(put(store, r.next, { closes: r.closes }));
+    if (r.item.kind === "constraint" && r.item.record.challenge && r.answer.verdict === "apply") {
+      const ctx = currentRunContext();
+      try { appendRuleLog(root, { kind: "challenge_clear", at: new Date().toISOString(), rule_id: r.item.record.id, reason: "kept at sign-off", session_id: ctx.session_id, run_id: ctx.run_id }); } catch { /* the log is optional */ }
+    }
+  }
+  const pending = finish(store, root, homes, message);
+  const lines: string[] = [];
+  state.last = [];
+  for (const r of ready) {
+    const id = r.item.record.id;
+    const stored = find(store, id)!;
+    const replaced = closed.get(id);
+    delete state.open[id];
+    state.last.push({ id, before: r.item.record, after_hash: questionHash(stored), ...(replaced ? { closed: replaced } : {}) });
+    lines.push(`${outcomeLine(stored, r.answer.verdict)}${replaced ? `. It replaces ${replaced.id}` : ""}`);
+  }
+  saveSignoff(root, state);
+  return { lines, pending };
+}
+
+/** Record a person's answer to an open question. Refuses when the record is no longer the
+ *  one that was asked about, so nobody signs text they didn't see. */
+export function settleSignoff(store: HunchStore, root: string, id: string, answer: Answer, askedHash?: string): Outcome<Settled> {
+  const state = loadSignoff(root);
+  const question = state.open[id];
+  if (!question) return { ok: false, reason: `no open question about ${id}` };
+  if (askedHash && askedHash !== question.hash) return { ok: false, reason: `${id} was redrafted while you were answering, so it has to be asked again` };
+  const found = itemFor(store, id);
+  if (!found.ok) return found;
+  const item = found.value;
+  if (questionHash(item, question.revision) !== question.hash) {
+    delete state.open[id];
+    saveSignoff(root, state);
+    return { ok: false, reason: `${id} changed after the question was asked, so it has to be asked again` };
+  }
+  if (answer.verdict === "change") {
+    // The question on the table is withdrawn: a later "apply" has to be about the redraft.
+    // What was already redrafted stays, so the next redraft builds on it.
+    if (question.revision) state.open[id] = { ...question, hash: "withdrawn" };
+    else delete state.open[id];
+    saveSignoff(root, state);
+    return { ok: true, value: { id, changed: false, line: `${id} not applied: you want it changed`, ...(answer.note ? { note: answer.note } : {}) } };
+  }
+  const ready = prepare(store, [{ item, answer, revision: question.revision }], new Date().toISOString());
+  if (!ready.ok) return ready;
+  const done = carryOut(store, root, state, ready.value, `hunch: ${answer.verdict === "apply" ? "confirm" : "remove"} ${id}`);
+  return { ok: true, value: { id, changed: true, line: done.lines[0]!, detail: `${answer.verdict === "apply" && question.revision ? storedTerms(find(store, id)!) : ""}${done.pending ? ` Note: ${done.pending}.` : ""}` } };
+}
+
+function planTodo(store: HunchStore, steps: readonly PlanStep[]): Outcome<Array<{ item: SignoffItem; step: PlanStep }>> {
+  const out: Array<{ item: SignoffItem; step: PlanStep }> = [];
+  for (const step of steps) {
+    const found = itemFor(store, step.id);
+    if (!found.ok) return found;
+    if (out.some((o) => o.item.record.id === step.id)) return { ok: false, reason: `${step.id} is in the plan twice` };
+    out.push({ item: found.value, step });
+  }
+  return { ok: true, value: out };
+}
+const planned = ({ item, step }: { item: SignoffItem; step: PlanStep }): Todo => ({ item, answer: { verdict: step.verdict, ...(step.note ? { note: step.note } : {}) }, revision: step.revision });
+
+/** Lay out several verdicts for one answer. A record's own open redraft is what gets applied.
+ *  Anything that couldn't be carried out is refused here, before a person is asked. */
+export function openPlan(store: HunchStore, root: string, steps: ReadonlyArray<Omit<PlanStep, "revision">>): Outcome<{ brief: string; hash: string }> {
+  if (!steps.length) return { ok: false, reason: "a plan needs at least one step" };
+  if (steps.length > PLAN_MAX) return { ok: false, reason: `a plan holds at most ${PLAN_MAX} steps, so that it can be read before it is answered` };
+  const state = loadSignoff(root);
+  const drafted: PlanStep[] = steps.map((s) => {
+    const revision = s.verdict === "apply" ? state.open[s.id]?.revision : undefined;
+    return { ...s, ...(revision ? { revision } : {}) };
+  });
+  const todo = planTodo(store, drafted);
+  if (!todo.ok) return todo;
+  const check = prepare(store, todo.value.map(planned), new Date().toISOString());
+  if (!check.ok) return check;
+  const hash = planHash(todo.value);
+  state.plan = { hash, at: new Date().toISOString(), steps: drafted };
+  saveSignoff(root, state);
+  return { ok: true, value: { hash, brief: planBrief(todo.value, readConfig(hunchPaths(root)).firmness === "strict") } };
+}
+
+export interface PlanSettled { lines: string[]; changed: boolean; note?: string; detail: string }
+
+/** Record a person's answer to the open plan: all of it, all but what they name, or none. */
+export function settlePlan(store: HunchStore, root: string, answer: PlanAnswer, askedHash: string): Outcome<PlanSettled> {
+  const state = loadSignoff(root);
+  const plan = state.plan;
+  if (!plan || plan.hash !== askedHash) return { ok: false, reason: "the plan was rewritten since, so it has to be shown again" };
+  delete state.plan;
+  if (answer.verdict !== "apply") {
+    saveSignoff(root, state);
+    return { ok: true, value: { changed: false, lines: [answer.verdict === "change" ? "the plan was not applied: you want it changed" : "the plan was dropped"], detail: "", ...(answer.note ? { note: answer.note } : {}) } };
+  }
+  const todo = planTodo(store, plan.steps);
+  if (!todo.ok) return todo;
+  if (planHash(todo.value) !== plan.hash) { saveSignoff(root, state); return { ok: false, reason: "a record in the plan changed after it was shown, so it has to be shown again" }; }
+  const stray = answer.except.filter((id) => !plan.steps.some((s) => s.id === id));
+  if (stray.length) return { ok: false, reason: `${stray.join(", ")} is not in the plan` };
+  const rest = todo.value.filter((t) => !answer.except.includes(t.item.record.id));
+  if (!rest.length) return { ok: false, reason: "that leaves nothing in the plan" };
+  const ready = prepare(store, rest.map(planned), new Date().toISOString());
+  if (!ready.ok) return ready;
+  const done = carryOut(store, root, state, ready.value, `hunch: sign-off of ${rest.length} record(s)\n\n${rest.map((t) => `${t.step.verdict} ${t.item.record.id}`).join("\n")}`);
+  return { ok: true, value: { changed: true, lines: done.lines, detail: done.pending ? ` Note: ${done.pending}.` : "" } };
+}
+
+/** Put back everything the last answer changed, unless something changed since. */
+export function undoSignoff(store: HunchStore, root: string): Outcome<Settled> {
+  const state = loadSignoff(root);
+  const last = state.last;
+  if (!last?.length) return { ok: false, reason: "there is no sign-off to undo" };
+  const ids = last.map((e) => e.id);
+  const back: Array<{ rec: SignoffRecord; reopens?: Decision }> = [];
+  for (const entry of last) {
+    const current = find(store, entry.id);
+    if (!current || questionHash(current) !== entry.after_hash) return { ok: false, reason: `${entry.id} changed since, so ${ids.length > 1 ? "nothing was undone" : "it was left alone"}` };
+    const before = (current.kind === "constraint" ? { kind: "constraint", record: entry.before } : { kind: "decision", record: entry.before }) as SignoffRecord;
+    if (before.kind === "decision" && isLive(before.record) && current.kind === "decision" && !isLive(current.record)) {
+      const clash = topicClash(store, before.record, homeOf(store, before), new Set(ids));
+      if (!clash.ok) return clash;
+    }
+    back.push({ rec: before, ...(entry.closed ? { reopens: entry.closed } : {}) });
+  }
+  const homes = new Set(back.map((b) => put(store, b.rec, { reopens: b.reopens })));
+  finish(store, root, homes, ids.length === 1 ? `hunch: restore ${ids[0]}` : `hunch: undo sign-off of ${ids.length} record(s)`);
+  delete state.last;
+  saveSignoff(root, state);
+  return { ok: true, value: { id: ids[0]!, changed: true, line: `${ids.join(", ")} ${ids.length === 1 ? "is back as it was" : "are back as they were"} before you answered` } };
+}
+
+export interface HumanReply { context: string; notice: string }
+
+const report = (r: Outcome<Settled>, undone = false): HumanReply => {
+  if (!r.ok) return { context: `Hunch sign-off: NOT recorded. ${r.reason}. Tell the user, and ask again if they want to.`, notice: `Hunch: not recorded. ${r.reason}.` };
+  if (!r.value.changed) {
+    return {
+      context: `Hunch sign-off: ${r.value.line}.${r.value.note ? ` Their words: "${r.value.note}".` : " Ask what should change."} Redraft it with hunch_signoff(action:"revise", id:"${r.value.id}", revision:{…}), show them the new version and ask again. Nothing is written until they say apply.`,
+      notice: `Hunch: ${r.value.line}. Nothing was written.`,
+    };
+  }
+  return {
+    context: `Hunch sign-off: recorded, ${r.value.line}.${r.value.detail ?? ""} Say so in one line, then go on with hunch_signoff(action:"next") if the user is in a sign-off session, or back to their work if not.`,
+    notice: `Hunch: ${r.value.line}.${r.value.detail ?? ""}${undone ? "" : " Say \"undo sign-off\" to take it back."}`,
+  };
+};
+
+const reportPlan = (r: Outcome<PlanSettled>): HumanReply => {
+  if (!r.ok) return { context: `Hunch plan: NOT recorded. ${r.reason}. Nothing was changed. Tell the user, and lay out a new plan if they want one.`, notice: `Hunch: not recorded. ${r.reason}.` };
+  const { lines, changed, note, detail } = r.value;
+  if (!changed) return { context: `Hunch plan: ${lines[0]}.${note ? ` Their words: "${note}". Write a new plan with that and show it.` : " Ask what should be different."} Nothing was written.`, notice: `Hunch: ${lines[0]}. Nothing was written.` };
+  return {
+    context: `Hunch plan: recorded.\n${lines.map((l) => `- ${l}`).join("\n")}\n${detail.trim()}${detail ? " " : ""}Say so in a line or two, then go back to what the user was doing.`,
+    notice: `Hunch recorded:\n${lines.map((l) => `- ${l}`).join("\n")}${detail ? `\n${detail.trim()}` : ""}\nSay "undo sign-off" to take all of it back.`,
+  };
+};
+
+const VERDICT_FIRST = /^\W*(?:yes[, ]+)?(apply|approve|discard|reject|archive|retire)\b/i;
+
+/** The person's chat message, if it answers an open question. It counts only right after the
+ *  assistant's message ended with that question, in its latest version: "apply" about
+ *  something else, in another session or after an unseen redraft never signs anything. A host
+ *  that hands over no transcript can't show that, so there the person names the record.
+ *  Null = not an answer. */
+export function answerFromPrompt(openStore: () => HunchStore, root: string, prompt: string | undefined, lastAssistantText: () => string, hasTranscript = true): HumanReply | null {
+  const state = loadSignoff(root);
+  const said = prompt ? stripForUndo(prompt) : "";
+  if (UNDO_RE.test(said)) return state.last ? report(undoSignoff(openStore(), root), true) : null;
+  const open = Object.keys(state.open);
+  if (state.plan && said) {
+    const plan = state.plan;
+    const reply = parsePlanAnswer(said);
+    // Without a transcript the person has to name the plan's own code.
+    const shown = hasTranscript ? endsWithPlan(lastAssistantText(), plan.hash) : !!reply?.code;
+    if (shown && reply && (!reply.code || reply.code === askCode(plan.hash))) return reportPlan(settlePlan(openStore(), root, reply, plan.hash));
+    if (shown && hasTranscript && VERDICT_FIRST.test(said)) return { context: "Hunch plan: nothing was recorded, because the reply says more than apply. Ask what they mean, or write a new plan with their changes.", notice: "Hunch: nothing was recorded. To answer, say apply, apply except <id>, or change: what should be different." };
+  }
+  if (!open.length || !said) return null;
+  const answer = answerInPrompt(prompt);
+  const nothing = (context: string, notice: string): HumanReply => ({ context: `Hunch sign-off: nothing was recorded. ${context}`, notice: `Hunch: nothing was recorded. ${notice}` });
+  if (!hasTranscript) {
+    if (answer?.id) return open.includes(answer.id) ? report(settleSignoff(openStore(), root, answer.id, answer)) : null;
+    return answer && answer.verdict !== "change" && !answer.note
+      ? { context: `Hunch sign-off: the user said "${answer.verdict}" and nothing was recorded, because this client doesn't show Hunch what it answers. If they meant a sign-off, ask them to name the record: "${answer.verdict} ${open[0]}". Otherwise ignore this.`, notice: "" }
+      : null;
+  }
+  const last = lastAssistantText();
+  const asked = open.find((id) => endsWithAsk(last, id, state.open[id]!.hash));
+  if (asked && answer && (!answer.id || answer.id === asked)) return report(settleSignoff(openStore(), root, asked, answer));
+  if (asked && !answer && VERDICT_FIRST.test(said)) return nothing(`The user's reply about ${asked} starts with a verdict but says more, so it isn't a clear answer. Ask what they mean.`, `To answer, send just one word: apply, discard, change or archive.`);
+  if (answer?.id && open.includes(answer.id)) return nothing(`The user answered about ${answer.id}, but your last message didn't end with its current question. Show it with hunch_signoff(action:"show", id:"${answer.id}") and ask again.`, `${answer.id} has to be shown first.`);
+  // Anything else, "apply" about a migration included, is ordinary work.
+  const named = idsIn(last).filter((id) => open.includes(id));
+  if (!named.length || !answer || answer.verdict === "change" || answer.note) return null;
+  return {
+    context: `Hunch sign-off: the user said "${answer.verdict}" and nothing was recorded. If they meant ${named.join(" or ")}, end your message with the exact question line for one record, for example "${askLine(named[0]!, state.open[named[0]!]!.hash)}". Otherwise ignore this.`,
+    notice: "",
+  };
+}
+
+/** Menu answers (Claude Code's AskUserQuestion): the question has to name the record and its
+ *  current code, and the options have to be the four verdicts, so no other menu counts. */
+export function answersFromMenu(openStore: () => HunchStore, root: string, picks: ReadonlyArray<{ question: string; answer: string; options: readonly string[] }>): HumanReply | null {
+  const replies: HumanReply[] = [];
+  for (const pick of picks) {
+    const state = loadSignoff(root);
+    if (state.plan && pick.question.includes(`plan (${askCode(state.plan.hash)})`) && pick.options.map((o) => o.trim().toLowerCase()).sort().join() === "apply,change") {
+      const reply = parsePlanAnswer(pick.answer);
+      if (reply) { replies.push(reportPlan(settlePlan(openStore(), root, reply, state.plan.hash))); continue; }
+    }
+    const named = idsIn(pick.question);
+    const id = named.length === 1 ? named[0]! : "";
+    const question = state.open[id];
+    const answer = parseAnswer(pick.answer);
+    const options = pick.options.map((o) => o.trim().toLowerCase()).sort().join();
+    if (!question || options !== [...VERDICTS].sort().join() || !answer || (answer.id && answer.id !== id)) continue;
+    if (!pick.question.includes(`(${askCode(question.hash)})`)) { replies.push(report({ ok: false, reason: `${id} was redrafted since this menu was written` })); continue; }
+    replies.push(report(settleSignoff(openStore(), root, id, answer)));
+  }
+  return replies.length ? { context: replies.map((r) => r.context).join("\n"), notice: replies.map((r) => r.notice).filter(Boolean).join("\n") } : null;
+}

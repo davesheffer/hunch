@@ -245,8 +245,9 @@ test("every tool and CLI command Hunch's agent-facing text names exists, and the
 
   // ---- 3. The advertised call shapes answer with real fixture ids. ----
   const allText = sources.map((s) => s.text).join("\n");
-  assert.match(allText, /hunch_why\("dec_/, "a delivered brief line advertises hunch_why(\"<decision id>\")");
-  assert.match(allText, /hunch_why\("con_/, "a delivered brief line advertises hunch_why(\"<constraint id>\")");
+  assert.match(allText, /hunch_why\("<id>"\)/, "a brief says once how to get a record in full");
+  assert.match(allText, /^- dec_/m, "a delivered brief line names a decision id");
+  assert.match(allText, /^- con_/m, "a delivered brief line names a constraint id");
   assert.match(allText, /hunch_current_decision\(topic\)/, "the text advertises hunch_current_decision(topic)");
 
   const answers = (label: string, result: { isError?: unknown; content?: unknown }, mustMention: string) => {
@@ -265,7 +266,7 @@ test("every tool and CLI command Hunch's agent-facing text names exists, and the
   answers(`hunch_check_constraints("${FILE}")`, await call("hunch_check_constraints", { scope: FILE }), CONSTRAINT_ID);
 
   // Every record id a brief line tells the agent to drill into must resolve through that call.
-  const advertisedIds = [...new Set([...allText.matchAll(/hunch_why\("((?:dec|con|bug|fnd)_[A-Za-z0-9_]+)"\)/g)].map((m) => m[1]!))];
+  const advertisedIds = [...new Set([...allText.matchAll(/^- ((?:dec|con|bug|fnd)_[A-Za-z0-9_]+) \|/gm)].map((m) => m[1]!))];
   for (const id of advertisedIds) answers(`hunch_why("${id}") as advertised`, await call("hunch_why", { target: id }), id);
 });
 
@@ -283,7 +284,8 @@ test("hunch_why resolves every id a brief line advertises, including a non-hex s
     cleanupDir(root);
   });
   const brief = textOf(await client.callTool({ name: "hunch_context", arguments: { target: FILE } }));
-  assert.match(brief, /hunch_why\("dec_session_transport"\)/, "the brief advertises the drill-down call");
+  assert.match(brief, /hunch_why\("<id>"\)/, "the brief advertises the drill-down call");
+  assert.match(brief, /^- dec_session_transport \|/m, "and names the id to use with it");
   const why = await client.callTool({ name: "hunch_why", arguments: { target: "dec_session_transport" } });
   const text = textOf(why);
   assert.ok(!why.isError, text);

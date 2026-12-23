@@ -88,6 +88,12 @@ const MEM_ENTRIES = [
   ".hunch/changes/",
 ];
 
+// `index: "local"` in .hunch/config.json (#740): the derived code graph stays out of git and
+// every clone rebuilds its own. A separate block, so a repository opts in to exactly this.
+const IDX_MARK = "# >>> hunch local index (derived code graph; every clone rebuilds it) >>>";
+const IDX_END = "# <<< hunch local index <<<";
+const IDX_ENTRIES = [".hunch/symbols/", ".hunch/edges/"];
+
 export interface GitignoreResult {
   path: string;
   /** `updated` = an existing managed block was brought up to the current entry list. */
@@ -207,6 +213,14 @@ export function ensureGitignore(root: string, opts: { upgradeExisting?: boolean 
 export function ignoreHunchMemory(root: string): GitignoreResult {
   return appendBlock(root, MEM_MARK, MEM_ENTRIES, MEM_END);
 }
+
+/** Ignore the derived code graph (`index: "local"`). */
+export function ignoreLocalIndex(root: string): GitignoreResult {
+  return appendBlock(root, IDX_MARK, IDX_ENTRIES, IDX_END);
+}
+
+/** The derived-graph directories a local index keeps out of git (git pathspecs). */
+export const LOCAL_INDEX_DIRS = IDX_ENTRIES.map((e) => e.replace(/\/$/, ""));
 
 /** The .hunch memory subdirs un-published by a private migration (git pathspecs). */
 export const HUNCH_MEMORY_DIRS = MEM_ENTRIES.map((e) => e.replace(/\/$/, ""));
@@ -375,13 +389,13 @@ export function describePolicyNotCommitted(p: PolicyNotCommitted): string {
   return `memory policy: ⚠ .hunch/config.json is gitignored (${p.rule.source} line ${p.rule.line}: \`${p.rule.pattern}\`) — ${routes} Commit it: ${fix}.`;
 }
 
-/** `.gitignore` text with both managed Hunch blocks removed (markers inclusive),
+/** `.gitignore` text with every managed Hunch block removed (markers inclusive),
  *  every other byte kept, for `hunch uninstall --purge` (#449). `damaged` when a
  *  marker line has no matching end line: the block is never guessed at. */
 export function stripManagedGitignore(text: string): { next: string; damaged: boolean } {
   let lines = text.split("\n");
   let damaged = false;
-  for (const [mark, end] of [[MARK, END], [MEM_MARK, MEM_END]] as const) {
+  for (const [mark, end] of [[MARK, END], [MEM_MARK, MEM_END], [IDX_MARK, IDX_END]] as const) {
     if (!lines.some((l) => cleanLine(l) === mark)) continue;
     const span = findBlock(lines, mark, end);
     if (!span) { damaged = true; continue; }
