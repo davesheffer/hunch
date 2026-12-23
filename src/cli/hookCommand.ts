@@ -50,6 +50,7 @@ import type { Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import { refusedLifecycleCommand } from "../core/lifecycleShellGuard.js";
+import { worktreeOverlapWarning } from "../extractors/siblingWorktrees.js";
 
 // Only a result line `• <id> [` of hunch_check_constraints names a returned record; ids quoted in statement/rationale text do not.
 const CHECK_RESULT_LINE_ID = /^\s*•\s+((?:dec|con|bug|fnd)_[0-9a-f]{10})\s+\[/gm;
@@ -775,9 +776,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const signed = firmness === "strict"
         ? targets.map((t) => ({ t, note: signedRuleNote(store!, t.target) })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, note) === "full").map(({ note }) => note)
         : [];
-      if (!grounded && !signed.length) return; // no noise on files Hunch hasn't learned yet
-      if (!grounded) { emitContext(provider, "PreToolUse", signed.join("\n\n")); return; }
-      emitContext(provider, "PreToolUse", [...signed, grounded.text].join("\n\n"), grounded.mode === "full" ? grounded.recalled ?? undefined : undefined);
+      // A sibling worktree with uncommitted changes to the same file: one advisory line,
+      // once per session per file set (never a deny; empty on a miss).
+      const overlap = await worktreeOverlapNote(root, evt, targets.map((t) => t.target));
+      const text = [...signed, overlap, grounded?.text].filter(Boolean).join("\n\n");
+      if (!text) return; // no noise on files Hunch hasn't learned yet
+      emitContext(provider, "PreToolUse", text, grounded?.mode === "full" ? grounded.recalled ?? undefined : undefined);
     } catch (e) {
       // Never block an edit on a hook failure — and never go silent either: an
       // ungrounded edit that looks grounded gets diagnosed as model flakiness.
@@ -790,6 +794,18 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
     } finally {
       store?.close();
     }
+}
+
+/** The sibling-worktree overlap line for this edit, deduplicated per session so the same
+ *  overlap is said once, not on every edit of the file. Fails silent. */
+async function worktreeOverlapNote(root: string, evt: HunchHookInput, targets: string[]): Promise<string | null> {
+  try {
+    const line = await worktreeOverlapWarning(root, targets);
+    if (!line) return null;
+    return injectionMode(evt.session_id, `worktree-overlap:${[...targets].sort().join("\0")}`, line) === "full" ? line : null;
+  } catch {
+    return null;
+  }
 }
 
 /** One rule-check line per rule in scope of the edit targets, written in a single

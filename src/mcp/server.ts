@@ -35,7 +35,8 @@ import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
 import { refreshExistingGrounding, takeGroundingSkipNotice } from "../integrations/providers.js";
 import { leanGroundingEnabled } from "../integrations/claudemd.js";
-import { workspaceLedgerView, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
+import { localWorktreeChanges } from "../extractors/siblingWorktrees.js";
+import { workspaceLedgerView, localChangeRows, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
 import { workspacesConfig } from "../core/config.js";
 import { revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, rangeFiles, rangeGateDiff, commitFiles, commitGateDiff, stagedFiles, stagedGateDiff, workingFiles, workingGateDiff, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
@@ -2248,7 +2249,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Worktrees and branches across machines",
       description:
-        "Worktrees per machine and every local branch with a deterministic verdict — merged (ancestry / squash / rebase), never pushed, upstream gone, dirty — plus a recommended action. Use INSTEAD of git branch / git worktree list to see what is open, stale, or deletable. This machine is read live; others from memory (stale ones marked unverified). Read-only. Not for design rationale (hunch_why) or code structure (hunch_structure).",
+        "Worktrees per machine and every local branch with a deterministic verdict — merged (ancestry / squash / rebase), never pushed, upstream gone, dirty — plus a recommended action; inventory flags files dirty in two worktrees. Use INSTEAD of git branch / git worktree list to see what is open, stale, or deletable. This machine is read live; others from memory. Read-only. Not for design rationale (hunch_why) or code structure (hunch_structure).",
       inputSchema: {
         view: z.enum(["inventory", "branches"]).optional().describe("inventory = one row per worktree (default); branches = one row per branch with its verdict and action."),
         machine: z.string().optional().describe("Only this machine label."),
@@ -2277,11 +2278,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const text = rows.length ? renderBranchTable(ledger, rows) : `No branches match${workspaceFilterNote({ machine, branch, merged_only })}.\n\n${renderBranchTable(ledger, rows)}`;
         return { content: [{ type: "text", text }], structuredContent: { machine: ledger.machine.label, branches: rows } };
       }
+      // Inventory only: this machine's per-worktree uncommitted paths, read live, so two
+      // agents in sibling worktrees can see they are editing the same files.
+      const inventory = { ...ledger, local: localWorktreeChanges(root) };
       let rows = worktreeRows(ledger.records, opts);
       if (machine) rows = rows.filter((r) => r.machine === machine);
       if (branch) rows = rows.filter((r) => r.branch === branch);
-      const text = rows.length ? renderWorktreeTable(ledger, rows) : `No worktrees match${workspaceFilterNote({ machine, branch })}.\n\n${renderWorktreeTable(ledger, rows)}`;
-      return { content: [{ type: "text", text }], structuredContent: { machine: ledger.machine.label, worktrees: rows } };
+      const text = rows.length ? renderWorktreeTable(inventory, rows) : `No worktrees match${workspaceFilterNote({ machine, branch })}.\n\n${renderWorktreeTable(inventory, rows)}`;
+      return { content: [{ type: "text", text }], structuredContent: { machine: ledger.machine.label, worktrees: rows, local_changes: localChangeRows(inventory.local), same_branch: inventory.local?.sameBranch ?? [] } };
     },
   );
 
