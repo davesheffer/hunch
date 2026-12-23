@@ -262,6 +262,24 @@ test("a link under the global root that resolves outside it is still global (pnp
   } finally { f.cleanup(); }
 });
 
+test("an npm-linked checkout under npm's global root is not a global install", t => {
+  const f = fixture();
+  try {
+    const checkout = join(f.root, "checkout");
+    const globalRoot = join(f.root, "npm-global");
+    mkdirSync(checkout, { recursive: true });
+    mkdirSync(globalRoot);
+    writeFileSync(join(checkout, "index.js"), "");
+    try { symlinkSync(checkout, join(globalRoot, "hunch"), process.platform === "win32" ? "junction" : "dir"); }
+    catch { return t.skip("cannot create a directory link"); }
+    const probe = (manager: Manager) => {
+      if (manager !== "npm") throw new Error("not installed");
+      return globalRoot;
+    };
+    assert.equal(runningFromGlobalInstall(f.root, probe, join(globalRoot, "hunch", "index.js")), null);
+  } finally { f.cleanup(); }
+});
+
 test("a pnpm global CLI gets the pnpm command and no npm global install", () => {
   for (const manifest of [undefined, { devDependencies: { [pkg]: "1.0.0" } }]) {
     const f = fixture(manifest);

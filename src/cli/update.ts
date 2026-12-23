@@ -47,16 +47,21 @@ function probeGlobalRoot(manager: Manager, root: string): string {
 
 /** Which manager's global tree holds the running CLI? Then a local-only install
  * would leave this binary on the old version. Unknown means not global (null).
- * Both the invoked and the real path count: pnpm 11+ runs global packages through
+ * npm compares real paths only, so an `npm link`ed checkout stays not-global.
+ * For the others the invoked path counts too: pnpm 11+ runs global packages through
  * a link under its root whose target is in the shared store, outside that root. */
 export function runningFromGlobalInstall(root: string, probe: Probe = probeGlobalRoot, entry: string | undefined = process.argv[1]): Manager | null {
   if (!entry) return null;
   const real = (path: string): string => { try { return realpathSync(path); } catch { return path; } };
-  const paths = [resolve(entry), real(resolve(entry))];
+  const realEntry = real(resolve(entry));
+  const under = (path: string, dir: string): boolean => path === dir || path.startsWith(dir + sep);
   for (const manager of ["npm", "pnpm", "yarn", "bun"] as const) {
     try {
       const raw = resolve(probe(manager, root));
-      if ([raw, real(raw)].some(dir => paths.some(path => path === dir || path.startsWith(dir + sep)))) return manager;
+      const matched = manager === "npm"
+        ? under(realEntry, real(raw))
+        : [raw, real(raw)].some(dir => under(resolve(entry), dir) || under(realEntry, dir));
+      if (matched) return manager;
     } catch { /* missing tool: try the next manager */ }
   }
   return null;
