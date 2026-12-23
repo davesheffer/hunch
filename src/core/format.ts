@@ -45,6 +45,10 @@ export function formatStructure(v: StructureView): string {
       out.push(`${NL}## Components`);
       for (const c of v.components) out.push(`- ${c.name}: ${c.responsibility} (${c.paths.join(", ")})`);
     }
+    if (!v.components.length && !v.dirs.length) {
+      out.push(`${NL}Nothing indexed yet — no components and no symbols in the graph. Run hunch index to build it.`);
+      return out.join(NL);
+    }
     out.push(`${NL}## Directories (by symbol count)`);
     for (const d of v.dirs.slice(0, 20)) out.push(`- ${d.dir} — ${d.files} file(s), ${d.symbols} symbol(s)`);
     if (v.dirs.length > 20) out.push(`  …(+${v.dirs.length - 20} more)`);

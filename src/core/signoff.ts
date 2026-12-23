@@ -26,6 +26,7 @@ import { effectiveForbids } from "./constraintmatch.js";
 import { stripHostBlocks, stripQuotedText } from "./correction.js";
 import { retireRecord } from "./lifecycle.js";
 import { applyImportedAdrReview, importedAdrReviewHash, importedAdrSourceHash, isImportedAdrDecision, isPendingImportedAdrReview } from "./importReview.js";
+import { injectionReason, scanDecision, scanInstructionLike } from "./injectionScan.js";
 import { writeFileAtomic } from "./io.js";
 import { safeRepoScope, toPosixTarget } from "./paths.js";
 import { isReviewDraft } from "./reviewqueue.js";
@@ -186,7 +187,8 @@ export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined
   const applied = revised(item, rev);
   const now = applied.ok ? applied.value : item;
   const L: string[] = [];
-  const line = (label: string, value: string | undefined | null): void => { if (value?.trim()) L.push(`${label}: ${value.trim()}`); };
+  // One line per field: record text must not be able to add a field of its own.
+  const line = (label: string, value: string | undefined | null): void => { if (value?.trim()) L.push(`${label}: ${value.replace(/\s+/g, " ").trim()}`); };
   L.push(`Sign-off ${item.record.id}${rev ? " (redrafted)" : ""} - ${REASON_TEXT[item.reason]}`);
   if (now.kind === "constraint") {
     const c = now.record, was = item.record as Constraint;
@@ -208,6 +210,9 @@ export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined
     line("Covers", d.related_files.join(", "));
     line("If applied", d.status === "proposed" && item.reason === "unsigned-decision" ? "it is signed as planned work; it stays planned until it ships." : "it is signed as how this project works. Signing a decision never blocks an edit by itself.");
   }
+  // Memory is drafted from commits and PR text: say so when it talks to an agent.
+  const hits = now.kind === "constraint" ? [...scanInstructionLike(now.record.statement, "statement"), ...scanInstructionLike(now.record.rationale, "rationale")] : scanDecision(now.record);
+  if (hits.length) line("Careful", injectionReason(hits));
   if (opts.dependents) line("Reach", `${opts.dependents} other file(s) depend on what it covers`);
   line("Worth asking", pointedQuestion(item, now));
   if (opts.remaining !== undefined) line("After this", opts.remaining ? `${opts.remaining} more need you` : "nothing else needs you");

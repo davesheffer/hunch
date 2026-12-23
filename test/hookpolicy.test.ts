@@ -196,3 +196,38 @@ test("lifecycle: a draft constraint round-trips through the store", () => {
     assert.equal(got.source_session ?? null, null);
   } finally { cleanup(); }
 });
+
+test("repeated identical blocks: the streak counts same rule+file and resets on a different one", async () => {
+  const { blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD } = await import("../src/core/hookpolicy.js");
+  const hit = (id: string) => ({ reason: `plain ${id}`, event: { kind: "constraint" as const, constraint: id }, detail: { statement: "billing rounds half-up", matched: "the proposed lines (+Math.round)" } });
+  const a = blockKey("src/a.ts", hit("con_a"));
+  let s = nextBlockStreak(undefined, a);
+  assert.equal(s.count, 1);
+  s = nextBlockStreak(s, a);
+  assert.equal(s.count, 2);
+  s = nextBlockStreak(s, a);
+  assert.equal(s.count, REPEAT_BLOCK_THRESHOLD);
+  assert.equal(nextBlockStreak(s, blockKey("src/b.ts", hit("con_a"))).count, 1, "a different file resets");
+  assert.equal(nextBlockStreak(s, blockKey("src/a.ts", hit("con_b"))).count, 1, "a different rule resets");
+  const text = repeatedBlockReason("src/a.ts", hit("con_a"), 3);
+  assert.match(text, /3rd identical block of an edit to src\/a\.ts by con_a/);
+  assert.match(text, /Rule: "billing rounds half-up"/);
+  assert.match(text, /What matched: the proposed lines \(\+Math\.round\)/);
+  assert.match(text, /change approach/);
+  assert.match(text, /ask the user/);
+  assert.doesNotMatch(text, /firmness|HUNCH_|--no-verify|disable|turn off/i, "never coaches the agent around the gate");
+  assert.match(repeatedBlockReason("src/a.ts", hit("con_a"), 12), /12th identical/);
+});
+
+test("blocking hits carry the rule's statement and what matched it", () => {
+  const { store, fileOf, cleanup } = indexed();
+  try {
+    const charge = fileOf("charge"), jwt = fileOf("jwtDecode");
+    seedBlocking(store, charge);
+    const direct = blockingInScope(store, charge)!;
+    assert.equal(direct.detail?.statement, "billing rounds half-up");
+    assert.match(direct.detail!.matched, /scope .* covers/);
+    const near = blockingInScope(store, jwt)!;
+    assert.match(near.detail!.matched, /dependency of/);
+  } finally { cleanup(); }
+});

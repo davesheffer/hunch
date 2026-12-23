@@ -120,6 +120,32 @@ type ToolResult = {
 };
 const ok = (text: string): ToolResult => ({ content: [{ type: "text", text }] });
 const err = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
+
+/** Never hand the agent a blank answer. An empty observation reads as a signal in
+ *  itself (an agent that sees nothing after a call guesses at what it means), so a
+ *  tool result whose text is empty or whitespace-only is replaced by one sentence
+ *  naming the tool and what it was asked. Each tool already says its own "nothing
+ *  matched" where it can; this is the backstop for any path that forgets.
+ *  structuredContent and isError are left untouched. Exported for tests. */
+export function explicitEmpty<T>(tool: string, input: unknown, result: T): T {
+  const r = result as { content?: Array<{ type?: string; text?: string }> } | undefined;
+  if (!r || typeof r !== "object" || !Array.isArray(r.content)) return result;
+  const blank = r.content.every((c) => c?.type === "text" && !(c.text ?? "").trim());
+  if (!blank) return result;
+  const args = input && typeof input === "object"
+    ? Object.entries(input as Record<string, unknown>)
+      .filter(([k, v]) => k !== "cwd" && v !== undefined && v !== null && v !== "")
+      .map(([k, v]) => `${k}=${(JSON.stringify(v) ?? String(v)).slice(0, 80)}`)
+    : [];
+  const text = `${tool} found nothing${args.length ? ` for ${args.join(", ")}` : ""} — no results.`;
+  return { ...(result as object), content: [{ type: "text", text }] } as T;
+}
+
+/** The active filters of a hunch_workspaces call, for its "no rows" sentence. */
+function workspaceFilterNote(f: { machine?: string; branch?: string; merged_only?: boolean }): string {
+  const parts = [f.machine ? `machine "${f.machine}"` : "", f.branch ? `branch "${f.branch}"` : "", f.merged_only ? "merged only" : ""].filter(Boolean);
+  return parts.length ? ` (${parts.join(", ")})` : " on record";
+}
 /** Error classes as text prefixes — client-agnostic, no schema change, so any MCP client
  *  can pick its next move from the first word:
  *    Refused: …    a gate held. Do not retry the same call; resolve the named conflict or ask a human.
@@ -1612,7 +1638,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (teamAdvertised && !matchesStartupTeamRoute()) {
           return refused("The team-memory route changed while the tool was running. Its startup destination was not published; reconnect Hunch before retrying.");
         }
-        return result;
+        return explicitEmpty(name, args[0], result);
       } finally {
         activeRequests--;
         schedulePendingRoot();
@@ -2184,6 +2210,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const { recent, roadmap, pendingReview } = nowData(decisions, recent_limit ?? 5);
       const shownRoadmap = roadmap.slice(0, Math.max(0, roadmap_limit ?? 2));
       const L: string[] = [`🔥 Recent (${recent.length}):`];
+      if (!recent.length) L.push("  (no decisions recorded yet)");
       for (const r of recent) L.push(`  ${r.date} [${r.status}] ${r.title} (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
       if (decisions.length > recent.length) L.push(`  +${decisions.length - recent.length} more — hunch_now(recent_limit) or hunch now`);
       L.push("", `🗺 Roadmap — live proposed decisions (${roadmap.length}):`);
@@ -2247,12 +2274,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (machine) rows = rows.filter((r) => r.machines.includes(machine));
         if (branch) rows = rows.filter((r) => r.name === branch);
         if (merged_only) rows = rows.filter((r) => r.merged.status === "merged");
-        return { content: [{ type: "text", text: renderBranchTable(ledger, rows) }], structuredContent: { machine: ledger.machine.label, branches: rows } };
+        const text = rows.length ? renderBranchTable(ledger, rows) : `No branches match${workspaceFilterNote({ machine, branch, merged_only })}.\n\n${renderBranchTable(ledger, rows)}`;
+        return { content: [{ type: "text", text }], structuredContent: { machine: ledger.machine.label, branches: rows } };
       }
       let rows = worktreeRows(ledger.records, opts);
       if (machine) rows = rows.filter((r) => r.machine === machine);
       if (branch) rows = rows.filter((r) => r.branch === branch);
-      return { content: [{ type: "text", text: renderWorktreeTable(ledger, rows) }], structuredContent: { machine: ledger.machine.label, worktrees: rows } };
+      const text = rows.length ? renderWorktreeTable(ledger, rows) : `No worktrees match${workspaceFilterNote({ machine, branch })}.\n\n${renderWorktreeTable(ledger, rows)}`;
+      return { content: [{ type: "text", text }], structuredContent: { machine: ledger.machine.label, worktrees: rows } };
     },
   );
 

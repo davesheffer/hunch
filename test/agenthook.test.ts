@@ -354,6 +354,34 @@ test("strict gate denies a multi-file patch when a later file hits a blocking in
   assert.equal(denialOf(preEdit(root, patchOf("*** Update File: src/other.ts", "@@", "-export const other = 1;", "+export const other = 2;"))), null);
 });
 
+test("strict gate escalates the 3rd identical block in a session; a different file or rule resets", { timeout: 180_000 }, t => {
+  const root = patchRepo(t, [
+    mkConstraint({ id: "con_billing_guard", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking" }),
+    mkConstraint({ id: "con_other_guard", statement: "Other is frozen", scope: ["src/other.ts"], severity: "blocking" }),
+  ]);
+  const session = `repeat-block-${process.pid}-${Date.now()}`;
+  const editOf = (file: string, n: number) => patchOf(`*** Update File: ${file}`, "@@", `-export const x = ${n};`, `+export const x = ${n + 1};`);
+  const deny = (file: string, n: number) => denialOf(codexHook(root, {
+    hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { input: editOf(file, n) }, session_id: session,
+  }, {}));
+  const escalated = /identical block/;
+  const first = deny("src/billing/charge.ts", 1), second = deny("src/billing/charge.ts", 2);
+  assert.ok(first && second);
+  assert.doesNotMatch(first, escalated, "1st block keeps the normal text");
+  assert.doesNotMatch(second, escalated, "2nd block keeps the normal text");
+  const third = deny("src/billing/charge.ts", 3);
+  assert.ok(third, "the 3rd identical edit is STILL denied, never auto-allowed");
+  assert.match(third, /3rd identical block of an edit to src\/billing\/charge\.ts by con_billing_guard/);
+  assert.match(third, /Rule: "Billing is frozen"/);
+  assert.match(third, /What matched: the rule's scope \(src\/billing\/\*\*\) covers src\/billing\/charge\.ts/);
+  assert.match(third, /ask the user/);
+  assert.match(deny("src/billing/charge.ts", 4) ?? "", /4th identical block/);
+  const otherRule = deny("src/other.ts", 5);
+  assert.ok(otherRule);
+  assert.doesNotMatch(otherRule, escalated, "a different file/rule starts a new streak");
+  assert.doesNotMatch(deny("src/billing/charge.ts", 6) ?? "", escalated, "returning to the first rule starts over");
+});
+
 test("strict gate evaluates a Move-to destination inside a guarded scope", { timeout: 120_000 }, t => {
   const root = patchRepo(t, [mkConstraint({ id: "con_billing_guard", statement: "Billing is frozen", scope: ["src/billing/**"], severity: "blocking" })]);
   const reason = denialOf(preEdit(root, patchOf("*** Update File: src/other.ts", "*** Move to: src/billing/other.ts", "@@", "-export const other = 1;", "+export const other = 3;")));

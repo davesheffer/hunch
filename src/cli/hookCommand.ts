@@ -18,7 +18,7 @@ import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
 import { buildDeliveryEnvelope, deliveryDedupeInput } from "../core/delivery.js";
 import { readConfig } from "../core/config.js";
-import { blockingInScope, vetoInScope, proposedEditLines, type BlockingHit } from "../core/hookpolicy.js";
+import { blockingInScope, vetoInScope, proposedEditLines, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled } from "../core/hookcache.js";
 import { postCompactRules } from "../core/compactRules.js";
@@ -745,9 +745,22 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           for (const d of denials) appendEvent(paths, { at: new Date().toISOString(), file: d.target, ...d.hit.event });
           // One denied file keeps the single-file reason verbatim; several are
           // listed so the agent knows every file it must reconsider.
+          // The same rule blocking the same file again and again is a retry loop:
+          // from the Nth identical block on, the (still-denying) text says so and
+          // names the ways out. Session state is scratch — losing it only means
+          // the plain text.
+          let repeats = 1;
+          if (evt.session_id && pipelineEnabled()) {
+            const st = loadPipelineState(evt.session_id);
+            const streak = nextBlockStreak(st.blockStreak, denials.map((d) => blockKey(d.target, d.hit)).join("|"));
+            savePipelineState(evt.session_id, { ...st, blockStreak: streak });
+            repeats = streak.count;
+          }
+          const say = (d: { target: string; hit: BlockingHit }): string =>
+            repeats >= REPEAT_BLOCK_THRESHOLD ? repeatedBlockReason(d.target, d.hit, repeats) : d.hit.reason;
           const reason = denials.length === 1
-            ? denials[0]!.hit.reason
-            : `Hunch: this patch is denied for ${denials.length} files (${denials.map((d) => d.target).join(", ")}).\n${denials.map((d) => d.hit.reason).join("\n")}`;
+            ? say(denials[0]!)
+            : `Hunch: this patch is denied for ${denials.length} files (${denials.map((d) => d.target).join(", ")}).\n${denials.map(say).join("\n")}`;
           logRuleChecks(root, store, targets, new Set(denials.map((d) => d.hit.event.constraint as string | undefined).filter((x): x is string => !!x)), evt, true);
           emitDeny(provider, reason);
           for (const d of denials) observeHookDenial(processRoot, provider, evt, d.target, d.hit);
