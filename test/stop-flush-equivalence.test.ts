@@ -111,10 +111,12 @@ test("probe layout and branch answers match git on branch, detached, unborn, amb
   } finally { cleanup(); }
 });
 
-/** Whether the policy holds, asked the pre-change way: the same git commands, nothing read from files. */
+/** Whether the policy holds, asked with plain git commands, nothing read from files. The default
+ *  policy also holds off a branch (detached or unreadable HEAD) and on a deployment branch; of the
+ *  branches this file checks out, only main is one. */
 function baseHolds(root: string, policy: unknown): boolean {
   if (policy === false) return false;
-  if (policy === undefined || policy === true) return baseOnDefaultBranch(root);
+  if (policy === undefined || policy === true) return baseOnDefaultBranch(root) || ["", "main"].includes(baseCheckedOut(root));
   if (typeof policy === "object" && policy) {
     const branch = baseCheckedOut(root);
     return !(branch && (policy as { branches: string[] }).branches.includes(branch));

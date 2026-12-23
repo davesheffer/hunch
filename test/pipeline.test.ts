@@ -166,9 +166,8 @@ test("check-shape patterns stay linear on long flag runs (#679)", () => {
 test("failing check blocks; a passing flagged node check naming no edited file clears the next Stop (#679)", () => {
   let st = onEdit(emptyState(), "src/core/a.ts");
   st = onCommand(st, "hunch task verify htask_abc123 -- npx --no-install tsc", { status: "failure", output: "" });
-  const first = stopVerdict(st, "firm");
-  assert.ok(first.block);
-  if (first.block) st = first.state;
+  // Not adopting the blocked state: its spent budget would let the next Stop pass by itself.
+  assert.ok(stopVerdict(st, "firm").block);
   st = onCommand(st, `node --experimental-strip-types -e "import('./x.mjs')"`, { status: "success", output: "" });
   assert.equal(stopVerdict(st, "firm").block, false);
 });
@@ -268,10 +267,7 @@ test("the pre-edit probe gate is bounded and releases immediately after a real b
   assert.equal(verdict.block, true);
   assert.match(verdict.reason ?? "", /run exactly/i);
   st = verdict.state;
-  verdict = beforeEditProbeVerdict(st);
-  assert.equal(verdict.block, true);
-  st = verdict.state;
-  assert.equal(beforeEditProbeVerdict(st).block, false, "the third denial in one prompt must fail open");
+  assert.equal(beforeEditProbeVerdict(st).block, false, "the second denial in one prompt must fail open");
 
   st = onPrompt(st);
   assert.equal(beforeEditProbeVerdict(st).block, true, "a new prompt gets a fresh bounded correction budget");
@@ -321,14 +317,16 @@ test("the pre-edit evidence gate requires both a probe baseline and a hypothesis
   assert.equal(verdict.block, true);
   assert.match(verdict.reason ?? "", /pre-change result/i);
   assert.match(verdict.reason ?? "", /two distinct hypotheses/i);
-  st = onCommand(verdict.state, executableProbePlan[0]!.command, {
+  // Continue from the state BEFORE each denial, so its one-per-prompt budget is unspent and
+  // only the receipts decide the verdict.
+  st = onCommand(st, executableProbePlan[0]!.command, {
     status: "failure",
     output: "HUNCH_PROBE optional-preprocess state=red outer=true inner=false",
   });
   verdict = beforeEditProbeVerdict(st);
   assert.equal(verdict.block, true, "the tournament remains a separate prerequisite");
   assert.doesNotMatch(verdict.reason ?? "", /pre-change result/i);
-  st = onCommand(verdict.state, "node .hunch-probes/tournament.mjs", {
+  st = onCommand(st, "node .hunch-probes/tournament.mjs", {
     status: "success",
     output: "HUNCH_TOURNAMENT state=ready",
   });
@@ -736,7 +734,7 @@ test("implementation-owner retrieval records path disclosure and abstains on an 
   assert.equal(inferIssueImplementationOwner("resolveThing fails", sources), null);
 });
 
-test("stopVerdict: blocks only at firm/strict, max twice, resets on prompt", () => {
+test("stopVerdict: blocks only at firm/strict, once per turn, resets on prompt", () => {
   let st = onEdit(emptyState(), "src/core/topics.ts");
   assert.equal(stopVerdict(st, "advisory").block, false);
   assert.equal(stopVerdict(st, "off").block, false);
@@ -746,17 +744,15 @@ test("stopVerdict: blocks only at firm/strict, max twice, resets on prompt", () 
   assert.match(v1.block ? v1.reason : "", /VERIFY unsatisfied/);
   st = v1.block ? v1.state : st;
 
-  const v2 = stopVerdict(st, "strict");
-  assert.ok(v2.block);
-  st = v2.block ? v2.state : st;
-
-  // third block refused — never a lockout
+  // second block refused — a reminder, never a lockout
   assert.equal(stopVerdict(st, "firm").block, false);
+  assert.equal(stopVerdict(st, "strict").block, false);
 
   // new user prompt refills the budget
   st = onPrompt(st);
   assert.equal(st.blocks, 0);
   assert.ok(stopVerdict(st, "firm").block);
+  assert.ok(stopVerdict(st, "strict").block);
 });
 
 test("stopVerdict: verified state never blocks", () => {

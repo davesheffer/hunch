@@ -21,11 +21,21 @@ test("strict + a direct high-confidence blocking invariant → FAILS, both rende
     strictBlockers: 1,
   });
   assert.equal(reportFailsStrict(r), true);
-  assert.match(renderText(r), /✗ 1 high-confidence blocking invariant/);
+  assert.match(renderText(r), /✗ 1 high-confidence blocking invariant\(s\) broken/);
   const md = renderMarkdown(r);
-  assert.match(md, /❌ \*\*Merge requires review: 1 high-confidence blocking invariant/);
+  assert.match(md, /❌ \*\*Merge requires review: 1 high-confidence blocking invariant\(s\) broken/);
   assert.doesNotMatch(md, /This PR breaks|Resolve or supersede/);
   assert.match(md, /con_004/);
+});
+
+test("strict + blocking without a content check → both renderers ask the reader to check it, NOT failing", () => {
+  const r = base({
+    strict: true,
+    direct: [{ id: "con_y", severity: "blocking", statement: "Y", rationale: "", files: ["a.ts"], strictBlocks: false, downgrade: "no-content-check" }],
+  });
+  assert.equal(reportFailsStrict(r), false);
+  assert.match(renderText(r), /Y.*\(check it yourself: no content check\)/s);
+  assert.match(renderMarkdown(r), /please check: Hunch can't tell from the diff whether this holds/);
 });
 
 test("strict + blocking but STALE → downgraded to advisory, NOT failing", () => {

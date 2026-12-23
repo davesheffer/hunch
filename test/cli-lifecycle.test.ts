@@ -125,7 +125,7 @@ test("remove then restore never promotes a draft; a human active rule returns ac
 test("a blocking draft does not fail check --strict; the same rule active does", () => {
   const f = makeRepo();
   try {
-    const blocking = { severity: "blocking", scope: ["src/**"], provenance: { source: "human_confirmed", confidence: 1, evidence: [] } };
+    const blocking = { severity: "blocking", scope: ["src/**"], match: "const a = 1", provenance: { source: "human_confirmed", confidence: 1, evidence: [] } };
     const store = new HunchStore(hunchPaths(f.root));
     try {
       store.json.put("constraints", con("con_bd", { ...blocking, status: "draft" }));
