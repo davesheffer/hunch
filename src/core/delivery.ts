@@ -856,6 +856,9 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   const reachability = options.commitReachability ?? local ?? (() => "unknown" as const);
   const canValidateAnchors = options.root !== undefined || options.symbols !== undefined || options.components !== undefined;
   const candidates: Candidate[] = [];
+  // A scope that names the file being asked about says nothing the header doesn't.
+  const scopeNote = (scope: readonly string[]): string =>
+    scope.includes(ctx.target) ? "" : ` | scope ${clipHeadline(scope.join(", ") || "repo", 100)}`;
   const query = queryProfile(ctx.target, options);
 
   for (const constraint of ctx.constraints) {
@@ -879,7 +882,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       staleDetail: validation.detail,
       retiredDetail: retired ? "constraint is retired at HEAD" : undefined,
       statement: constraint.statement,
-      line: `${constraint.id} | constraint/${constraint.severity} | ${quoteRecord(constraint.statement, 180)} | scope ${clipHeadline(constraint.scope.join(", ") || "repo", 100)} | ${sourceTier(constraint.provenance.source)}/${validation.state} | hunch_why("${constraint.id}")`,
+      line: `${constraint.id} | constraint/${constraint.severity} | ${quoteRecord(constraint.statement, constraint.severity === "blocking" ? Number.MAX_SAFE_INTEGER : 360)}${scopeNote(constraint.scope)} | ${sourceTier(constraint.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -914,7 +917,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       relevanceTerms,
       line: hypothesis
         ? renderHypothesis(hypothesis, validation.state, decision.provenance.source)
-        : `${decision.id} | decision/${decision.status} | ${quoteRecord(`${decision.title}: ${decision.decision}`, 220)} | scope ${clipHeadline(decision.related_files.join(", ") || decision.related_components.join(", ") || "unanchored", 100)} | ${sourceTier(decision.provenance.source)}/${validation.state} | hunch_why("${decision.id}")`,
+        : `${decision.id} | decision/${decision.status} | ${quoteRecord(`${decision.title}: ${decision.decision}`, 220)}${scopeNote(decision.related_files.length ? decision.related_files : decision.related_components.length ? decision.related_components : ["unanchored"])} | ${sourceTier(decision.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -937,7 +940,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       statement: bug.title,
       provenance: validation.state,
       staleDetail: validation.detail,
-      line: `${bug.id} | bug/${bug.status}/${bug.severity} | ${quoteRecord(`${bug.title} — root cause: ${bug.root_cause}`, 220)} | ${sourceTier(bug.provenance.source)}/${validation.state} | hunch_why("${bug.id}")`,
+      line: `${bug.id} | bug/${bug.status}/${bug.severity} | ${quoteRecord(`${bug.title} — root cause: ${bug.root_cause}`, 220)} | ${sourceTier(bug.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -961,7 +964,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       statement: finding.title,
       provenance: validation.state,
       staleDetail: validation.detail,
-      line: `${finding.id} | finding/${finding.triage}/${finding.severity} | ${quoteRecord(`${finding.title} — ${finding.observation}`, Math.max(80, 240 - evidence.length))}${clipHeadline(evidence, 120)} | ${sourceTier(finding.provenance.source)}/${validation.state} | hunch_why("${finding.id}")`,
+      line: `${finding.id} | finding/${finding.triage}/${finding.severity} | ${quoteRecord(`${finding.title} — ${finding.observation}`, Math.max(80, 240 - evidence.length))}${clipHeadline(evidence, 120)} | ${sourceTier(finding.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -1000,6 +1003,8 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   }
 
   for (const dependent of ctx.blast_radius) {
+    // `via` is "symbol @ file": a dependent inside the target file is already in front of the reader.
+    if (dependent.via.endsWith(` @ ${ctx.target}`)) continue;
     candidates.push({ mandatory: false, score: 400 - dependent.depth, provenance: "current", line: `graph | blast/d${dependent.depth} | ${clipHeadline(dependent.via, 220)}` });
   }
   if (ctx.components.length) {
@@ -1129,7 +1134,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     query.taskPhrase
       ? `## 🧠 ${profile === "builder" ? "Bounded" : `${profile[0]!.toUpperCase()}${profile.slice(1)}-bounded`} memory (Invariants · max ${MAX_ACTIONABLE_HYPOTHESES} decision hypotheses · Bugs · Known findings)`
       : `## 🧠 ${profile === "builder" ? "Ranked" : `${profile[0]!.toUpperCase()}${profile.slice(1)}-ranked`} memory (Invariants · Decisions · Bugs · Known findings)`,
-    MEMORY_DATA_FRAMING,
+    `${MEMORY_DATA_FRAMING} hunch_why("<id>") gives the full record.`,
   ];
   if (candidates.some((candidate) => candidate.abstainReason)) {
     lines.push("Evidence rule: explicit task, repro, and test evidence outranks advisory memory; weak unverified matches are withheld.");

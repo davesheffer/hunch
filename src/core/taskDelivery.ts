@@ -9,6 +9,7 @@
 import type { DeliverySupplement } from "./delivery.js";
 import type { SlotName, TaskSelection } from "./taskRanking.js";
 import type { TaskRecord } from "./types.js";
+import { GENERIC_TASK_TITLES } from "./taskRecord.js";
 
 export const TASK_SUPPLEMENT_LIMIT = 3;
 
@@ -37,7 +38,7 @@ export function describeTaskRecord(t: TaskRecord): string {
 function summarizeRecord(t: TaskRecord): string {
   const lessons = t.lessons.length ? `${t.lessons.length} lesson(s)` : "no memory delivered";
   const applied = t.applied.length ? `applied ${t.applied.length}` : null;
-  const saved = t.saved.length ? `saved ${t.saved.length}` : null;
+  const saved = t.saved.length ? `saved ${t.saved.slice(0, 3).map((s) => s.record_id).join(", ")}` : null;
   const last = t.checks.at(-1);
   const check = last ? `check ${last.state}` : null;
   return [lessons, applied, saved, check].filter(Boolean).join(", ");
@@ -45,9 +46,15 @@ function summarizeRecord(t: TaskRecord): string {
 
 const SLOT_LABEL: Record<SlotName, string> = { latest: "latest  ", violation: "problem ", relevant: "relevant" };
 
+/** An untitled task that saved nothing and broke no rule gives the next agent nothing to act on. */
+function tellsSomething(t: TaskRecord): boolean {
+  return !GENERIC_TASK_TITLES.has(t.title) || t.saved.length > 0 || t.applied.length > 0 || t.conformance.some((c) => c.outcome === "violated");
+}
+
 /** Render a ranked, slotted selection (dec_66925aa0ee): one line per pick with
  * its slot and the two strongest factual reasons. Empty selection → nothing. */
-export function taskSelectionSupplements(selection: TaskSelection, target: string): DeliverySupplement[] {
+export function taskSelectionSupplements(all: TaskSelection, target: string): DeliverySupplement[] {
+  const selection = { ...all, picks: all.picks.filter((p) => tellsSomething(p.ranked.record)) };
   if (!selection.picks.length) return [];
   const counts: Record<SlotName, number> = { latest: 0, violation: 0, relevant: 0 };
   for (const p of selection.picks) counts[p.slot]++;

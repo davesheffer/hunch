@@ -32,6 +32,16 @@ Memory agents can trust and that holds up under pressure. Hunch is a friend that
 - **No commits on deployment branches or a detached HEAD.** Under the default policy, a capture commit no longer lands on these. The branch names are listed under "Breaking / behavior changes". State-contract writes and a hand-typed `hunch sync --commit` are outside this policy, as before. The record stays in `.hunch/` for you to commit, and the notice says why.
 - **Better graph merges.** For repositories that still commit the graph, the merge driver now merges a symbol field by field. Before, it kept one whole record, so a new call on one branch was lost when both branches touched the file. Added and removed calls from both sides are now kept (#740).
 
+### Faster and lighter
+
+Measured with the built CLI on a repository with about 1,200 decisions; times vary by machine.
+
+- **Commits no longer wait on Hunch.** `hunch check --staged --strict` took 36 s and now takes 0.6 s: it asks git only about the rules and rejected approaches it reports on, not about every file any record names. The post-commit sync took 24 s and now takes 0.5 s: it re-indexes only when a rule could compile into a policy.
+- **Quicker edit hook and lookups.** The strict pre-edit hook went from 2.7 s to 0.7 s, `hunch why` from 5.7 s to 0.6 s, `hunch context` from 2.3 s to 0.8 s. The search index is rebuilt only when a record file changed, including by hand.
+- **Two machines no longer rewrite each other's files.** Correction evidence stores a repository label derived from git remotes. When two machines derived different labels, every commit rewrote all of it. A label difference alone no longer writes anything.
+- **Agent docs stay put.** `CLAUDE.md` and the other generated docs are no longer rewritten just because a record count moved a little (up to a tenth). A changed rule is still written at once, and `hunch grounding --refresh` still writes exact counts.
+- **Fewer turns and tokens per edit.** A signed rule reaches the agent once and in full; before, it came twice, once cut off, which cost a lookup. Per-line boilerplate, untitled task history and dependents inside the edited file are gone. The first-prompt reminder no longer tells agents to look up what the edit hook delivers anyway.
+
 ### Trust boundary
 
 - **Security: `hunch auto-review --apply` is person-only.** Applying a plan accepts drafts as `human_confirmed` and arms their rejected-alternative tripwires as blocking, so it now needs a person (an interactive terminal or a person token), exactly like `hunch review --accept-verified` and `--reject-duplicates`. Without one it exits 4 before any change. A dry run (no `--apply`) and an `--apply` whose plan changes nothing still run anywhere. Before this, an agent with shell access, or drafts synthesized from untrusted commit/PR text, could turn model drafts into blocking rules with no person involved.

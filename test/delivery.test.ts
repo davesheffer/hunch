@@ -556,7 +556,7 @@ test("closing reminder: blocking constraint leads and is re-stated once as the l
   const lines = envelope.text.trimEnd().split("\n");
   const firstItem = lines.find((line) => line.startsWith("- "));
   assert.ok(firstItem?.startsWith("- con_top |"), "the blocking constraint is the first item");
-  assert.equal(lines.at(-1), `${CLOSING_REMINDER_PREFIX}con_top — The top invariant must sit at both ends of the payload.`);
+  assert.equal(lines.at(-1), `${CLOSING_REMINDER_PREFIX}con_top — «The top invariant must sit at both ends of the payload.»`);
   assert.equal(lines.filter((line) => line.startsWith(CLOSING_REMINDER_PREFIX)).length, 1);
 });
 
@@ -567,7 +567,7 @@ test("closing reminder: names the highest-ranked record's one-line statement, no
   }));
   assert.equal(envelope.delivered[0]?.record_id, "bug_crit");
   const last = envelope.text.trimEnd().split("\n").at(-1) ?? "";
-  assert.equal(last, `${CLOSING_REMINDER_PREFIX}bug_crit — Bug title bug_crit`);
+  assert.equal(last, `${CLOSING_REMINDER_PREFIX}bug_crit — «Bug title bug_crit»`);
   assert.ok(!last.includes("root cause body"), "the reminder is not a duplicate of the record body");
 });
 

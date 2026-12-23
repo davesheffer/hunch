@@ -2900,7 +2900,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // capture token (callable and consumable by any agent) proves only that the
         // interview tool was called, and an in-client confirmation is not used here either.
         // The stakes are higher than for a decision — a blocking constraint DENIES edits
-        // (the edit hook keys on severity alone) and fails strict checks — so blocking
+        // that match its content check and fails strict checks — so blocking
         // authority comes only from a human running `hunch review --confirm <id> --severity <s>`
         // outside the agent channel. The write is capped below blocking rather than refused:
         // Never Twice still lands immediately and is surfaced at edit time and in CI.

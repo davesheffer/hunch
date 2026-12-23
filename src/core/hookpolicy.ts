@@ -59,14 +59,16 @@ export function blockingInScope(store: HunchStore, file: string, proposedAddedLi
 }
 
 /** Signed blocking rules on `file` that have no content check, as one note for the agent.
- *  Empty when there are none. */
-export function signedRuleNote(store: HunchStore, file: string): string {
+ *  Empty when there are none. A rule whose full text is already in `shown` is named only. */
+export function signedRuleNote(store: HunchStore, file: string, shown = ""): string {
   const rules = store.checkConstraints(file).filter((c) => enforceable(c) && !effectiveForbids(c));
   if (!rules.length) return "";
+  const isShown = (c: Constraint): boolean => shown.includes(c.statement.replace(/\s+/g, " ").trim().replace(/[«»]/g, '"'));
+  const below = rules.filter(isShown), here = rules.filter((c) => !isShown(c));
   return [
-    `Hunch: ${file} is covered by ${rules.length === 1 ? "a rule" : `${rules.length} rules`} the user signed. Your edit goes through; keep ${rules.length === 1 ? "it" : "them"} true:`,
-    ...rules.map((c) => `- "${c.statement}" (${c.id})`),
-    "If the task needs one of these broken, say so to the user before you do it.",
+    `Hunch: ${file} is covered by ${rules.length === 1 ? "a rule" : `${rules.length} rules`} the user signed${below.length ? ` (${below.map((c) => c.id).join(", ")}, in full below)` : ""}. Your edit goes through; keep ${rules.length === 1 ? "it" : "them"} true${here.length ? ":" : "."}`,
+    ...here.map((c) => `- "${c.statement}" (${c.id})`),
+    `If the task needs ${rules.length === 1 ? "it" : "one of these"} broken, say so to the user before you do it.`,
   ].join("\n");
 }
 

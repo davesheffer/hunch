@@ -9,13 +9,13 @@
  * Gates evaluate OBSERVABLE FACTS recorded from PostToolUse events (which
  * files were edited, which verify-shaped commands ran afterwards) — never the
  * agent's claims. The Stop gate refuses to end a turn with unverified product
- * edits, at most twice per turn: a broken gate degrades to advisory, never a
+ * edits, at most once per turn: a broken gate degrades to advisory, never a
  * lockout.
  *
  * Firmness mapping (no new knob):
  *   off      → pipeline inert
  *   advisory → nag on unverified edits (+ the SessionStart loop when hooks.loop / HUNCH_LOOP is on); no blocks
- *   firm     → + Stop gate (max 2 blocks per turn)
+ *   firm     → + Stop gate (max 1 block per turn)
  *   strict   → same as firm (strict's extra bite lives in the pre-edit deny gate)
  *
  * State is per-session scratch in the OS tmpdir (NOT .hunch/ — it is derived,

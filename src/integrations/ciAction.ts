@@ -1,7 +1,7 @@
 /** The CI Constraint Guard — Hunch's enforcement edge. A GitHub Actions workflow
  *  that runs `hunch check` over a pull request's diff, posts the result as a
- *  sticky PR comment (citing the con_/dec_ ids), and FAILS the check on a direct,
- *  high-confidence, non-stale blocking invariant (the hardened strict gate). This
+ *  sticky PR comment (citing the con_/dec_ ids), and FAILS the check when the diff
+ *  breaks a high-confidence, non-stale blocking invariant (the hardened strict gate). This
  *  turns the engineering memory from advisory into a merge gate — and it's
  *  structurally uncopyable: it reasons over the diff PLUS the constraints
  *  committed in the same git history. Idempotent: never clobbers a user's edits.

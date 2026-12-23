@@ -2596,11 +2596,12 @@ export class HunchStore {
   }
 
   /** Every file `staleness()` would ask `lastChange` about (for concurrent prefetch). */
-  stalenessFiles(): string[] {
+  stalenessFiles(only?: ReadonlySet<string>): string[] {
+    const asked = (id: string): boolean => !only || only.has(id);
     const all = new Set<string>();
-    for (const d of this.recs("decisions")) if (d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
-    for (const c of this.recs("constraints")) if (c.provenance.last_verified) c.scope.forEach((f) => all.add(f));
-    for (const f of this.recs("findings")) if (f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
+    for (const d of this.recs("decisions")) if (asked(d.id) && d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
+    for (const c of this.recs("constraints")) if (asked(c.id) && c.provenance.last_verified) c.scope.forEach((f) => all.add(f));
+    for (const f of this.recs("findings")) if (asked(f.id) && f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
     return [...all];
   }
 

@@ -27,7 +27,8 @@ import type { HookProvider } from "../core/agenthook.js";
 import { isHunchHookCommand } from "./hookmatch.js";
 import { renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile, renderedRules, type GroundingCarry, type SectionWriteOptions } from "./claudemd.js";
 import { execFileSync } from "node:child_process";
-import { parseGroundingCounts, ACCRUING_COUNT_KINDS } from "../core/groundingLag.js";
+import { normalizeEol } from "../core/eol.js";
+import { parseGroundingCounts, stripCountsMatch, ACCRUING_COUNT_KINDS } from "../core/groundingLag.js";
 import { lineEolAt, withEol } from "../core/eol.js";
 import { gitCleanPaths, headFileContent, foreignRepoEnv } from "../extractors/git.js";
 import { parseJsonc } from "../core/jsonc.js";
@@ -302,6 +303,8 @@ export interface GroundingWriteOptions extends SectionWriteOptions {
   failed?: Array<{ doc: string; error: string }>;
   /** refreshExistingGrounding only: refresh just these docs (repo-relative). */
   only?: ReadonlySet<string>;
+  /** refreshExistingGrounding only: write exact record counts even when nothing else changed. */
+  exact?: boolean;
 }
 
 /** The block for a wholly-owned rule file, never downgrading newer prose (unless forced). */
@@ -675,6 +678,17 @@ function lowersUntrackedCounts(root: string, current: string, next: string): boo
   return lowered.some((kind) => untracked.has(kind));
 }
 
+/** The counts say roughly how big the graph is. A capture that only nudges them is not worth
+ *  rewriting five tracked docs: that dirtied every checkout and made branches conflict. True when
+ *  nothing but the counts differs, none is ahead of the store, and none grew by more than a tenth. */
+function onlyCountsNudged(current: string, next: string): boolean {
+  const c = parseGroundingCounts(current);
+  const g = parseGroundingCounts(next);
+  if (!c || !g || normalizeEol(stripCountsMatch(current, c.match)) !== normalizeEol(stripCountsMatch(next, g.match))) return false;
+  return COUNTED_KINDS.every((kind) => g.counts[kind] >= c.counts[kind] && (g.counts[kind] - c.counts[kind]) * 10 <= c.counts[kind])
+    && Math.abs(g.counts.findings - c.counts.findings) * 10 <= Math.max(c.counts.findings, g.counts.decisions);
+}
+
 /** Docs left alone by the #674 guard since the last takeGroundingSkipNotice, per root. Every
  *  refresh path records here, so the CLI and the MCP server each report a skip in one place. */
 const groundingSkips = new Map<string, { docs: Set<string>; counts: Set<string>; unreadable: Set<string> }>();
@@ -776,6 +790,7 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
         opts?.skipped?.push(rel);
         continue;
       }
+      if (!opts?.force && !opts?.exact && onlyCountsNudged(before, plans.get(rel)!())) continue;
       write();
       if (readFileSync(file, "utf8") !== before) changed.push(rel);
     } catch (error) {
@@ -834,6 +849,7 @@ export function refreshCommittableGrounding(root: string, store: HunchStore): st
       if (!clean && !generatedDirtOnly(root, rel, before)) continue;
       const next = plan();
       if (lowersUntrackedCounts(root, before, next)) { noteGroundingSkip(root, store, rel); continue; }
+      if (clean && onlyCountsNudged(before, next)) continue;
       const bytes = Buffer.from(next, "utf8");
       // The writer's own write, skipped when it would put back the same bytes.
       if (!bytes.equals(raw) || !sameBytesRewriteIsNoop(file)) {

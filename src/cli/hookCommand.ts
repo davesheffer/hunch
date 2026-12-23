@@ -701,7 +701,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const { abs, target } = targets[0]!;
 
       // A compiled red→green probe is only meaningful if its red receipt exists
-      // before implementation. Firm/strict may deny two edits per prompt, then
+      // before implementation. Firm/strict may deny one edit per prompt, then
       // fail open so a malformed or unavailable probe can never deadlock work.
       if ((firmness === "firm" || firmness === "strict") && evt.session_id && pipelineEnabled() && targets.some((t) => isProductPath(t.target))) {
         const baseline = beforeEditProbeVerdict(loadPipelineState(evt.session_id), { commandOutcomes: deliversCommandOutcome(provider) });
@@ -779,7 +779,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const grounded = fileGrounding(root, store, provider, evt, target, abs, processRoot);
       // strict: signed rules Hunch can't check by content are said out loud, once per file.
       const signed = firmness === "strict"
-        ? targets.map((t) => ({ t, note: signedRuleNote(store!, t.target) })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, note) === "full").map(({ note }) => note)
+        ? targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, grounded?.mode === "full" ? grounded.text : "") })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note)
         : [];
       // A sibling worktree with uncommitted changes to the same file: one advisory line,
       // once per session per file set (never a deny; empty on a miss).
@@ -1250,7 +1250,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     receipts("refreshed");
     return {
       mode: "delta",
-      text: `Hunch grounding for ${target}: unchanged this session (${envelope.delivered.filter((item) => item.kind === "decisions").length} decision(s), ${envelope.delivered.filter((item) => item.kind === "constraints").length} invariant(s)${siblings.identity ? ", sibling-fix lesson" : ""} shown earlier — still current; hunch_why("${target}") to re-expand).`,
+      text: `Hunch grounding for ${target}: unchanged this session (${envelope.delivered.filter((item) => item.kind === "decisions").length} decision(s), ${envelope.delivered.filter((item) => item.kind === "constraints").length} invariant(s)${siblings.identity ? ", sibling-fix lesson" : ""} shown earlier, still current).`,
     };
   }
   receipts("served");

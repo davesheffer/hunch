@@ -87,6 +87,7 @@ import { gitFootprint, makeIndexLocal, refreshLocalIndex, useNextCommit } from "
 import { registerMilestoneCommand } from "./milestoneCommand.js";
 import { footprintAdvice, registerQuietCommand } from "./quietCommand.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
+import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
@@ -434,10 +435,11 @@ program.hook("postAction", (_thisCommand, actionCommand) => {
   if (notice && actionCommand.name() !== "hook" && !quiet && !fromHook) console.error(`  ⚠ ${notice}`);
 });
 
-async function staleBatched(store: HunchStore, root: string) {
+/** `only`: the record ids whose staleness will be shown; every file asked about is a git spawn. */
+async function staleBatched(store: HunchStore, root: string, only?: ReadonlySet<string>) {
   const b = parallelLastChange(root);
-  await b.prefetch(store.stalenessFiles());
-  return store.staleness(b.lastChange);
+  await b.prefetch(store.stalenessFiles(only));
+  return store.staleness(b.lastChange, only);
 }
 
 function storeFor(opts: TeamStoreOptions = {}): { store: HunchStore; root: string; teamPullStatus: HunchPullStatus | null; teamPullDetail?: HunchPullFailureDetail } {
@@ -1091,10 +1093,8 @@ program
     let privateCorrectionQueued = false;
     let g2Recorded = 0;
     try {
-      publicCorrectionQueued = store.recsInHome("constraints", "public").some((constraint) =>
-        constraint.status === "active" && !constraint.valid_to && isHumanConfirmed(constraint.provenance.source));
-      privateCorrectionQueued = store.recsInHome("constraints", "private").some((constraint) =>
-        constraint.status === "active" && !constraint.valid_to && isHumanConfirmed(constraint.provenance.source));
+      publicCorrectionQueued = store.recsInHome("constraints", "public").some(mayCompileCorrection);
+      privateCorrectionQueued = store.recsInHome("constraints", "private").some(mayCompileCorrection);
       if (publicCorrectionQueued || privateCorrectionQueued) {
         // A captured Constraint is the durable correction-review queue. Refresh
         // and retry even when synthesis skipped, so fixing the code is enough.
@@ -2471,7 +2471,7 @@ program
   .option("--semantic", "blend in local semantic search (requires `hunch embed`)")
   .action(async (parts: string[], opts: { semantic?: boolean }) => {
     const { store } = storeFor();
-    store.reindex(); // reflect any out-of-band JSON edits before searching
+    store.reindexIfMoved(); // reflect any out-of-band JSON edits before searching
     const q = parts.join(" ");
     let hits;
     let how = "";
@@ -2512,7 +2512,7 @@ program
   .option("--kind <kind>", "restrict scoring to one record kind (e.g. runbooks) — scoped retrieval")
   .action(async (opts: { file?: string; guards?: boolean; grounding?: boolean; generate?: boolean; k: string; semantic?: boolean; kind?: string }) => {
     const { store, root } = storeFor();
-    store.reindex(); // reflect any out-of-band JSON edits before scoring
+    store.reindexIfMoved(); // reflect any out-of-band JSON edits before scoring
 
     // ── Grounding eval: replay each prompt through the SAME selectForTask call the
     //    prompt hook makes, over the live records, and score what it qualifies. ──
@@ -2632,7 +2632,7 @@ program
     const { store, root } = storeFor();
     // Lookup mode: scoped runbook retrieval (search within runbooks, not the whole graph).
     if (opts.find) {
-      store.reindex(); // reflect out-of-band JSON edits before searching (mirrors `hunch query`)
+      store.reindexIfMoved(); // reflect out-of-band JSON edits before searching (mirrors `hunch query`)
       const emb = opts.semantic ? await selectEmbedder() : undefined;
       const hits = await store.searchRunbooks(opts.find, 5, { embedder: emb });
       if (!hits.length) console.log(`No runbook matches "${opts.find}".`);
@@ -2962,7 +2962,7 @@ program
       console.log(`✓ ${created} new, ${applied} updated, ${plan.moved.length} moved, ${plan.unchanged.length} unchanged${opts.private ? " [private overlay]" : ""}`);
       if (drafted) console.log(`  ↳ ${drafted} new rule(s) recorded as DRAFTS (agent_recorded): a person must approve each with "hunch review --confirm <id>" before it is enforced.`);
       if (plan.changed.length > applied || (!opts.acceptChanges && plan.held.length) || plan.orphaned.length || plan.malformed.length || plan.conflicts.length) console.log(dim("  pending items above need a human call; nothing was applied for them."));
-      if (writes.some((c) => c.severity === "blocking" && c.scope.includes("**"))) console.log("  ⚠ repo-wide blocking rule: it can deny any edit at strict firmness and fail hunch check --strict.");
+      if (writes.some((c) => c.severity === "blocking" && c.scope.includes("**") && effectiveForbids(c))) console.log("  ⚠ repo-wide blocking rule: at strict firmness it denies any edit that breaks it, and hunch check --strict fails.");
       if (flush === "held") console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
     } finally {
       store.close();
@@ -4488,8 +4488,9 @@ program
     const asOf = opts.asOf ? asOfDate(opts.asOf, root) : undefined;
     if (opts.asOf && !asOf) return fail(`could not resolve --as-of "${opts.asOf}" to a commit (need a git repo and a valid ref)`);
     const w = store.why(target, { asOf });
+    const shown = new Set([...w.decisions, ...w.constraints].map((r) => r.id));
     if (opts.json) {
-      const stale = new Set((await staleBatched(store, root)).map((x) => x.id));
+      const stale = new Set((await staleBatched(store, root, shown)).map((x) => x.id));
       console.log(JSON.stringify(whyJson(target, w, stale), null, 2));
       store.close();
       return;
@@ -4500,7 +4501,7 @@ program
       store.close();
       return;
     }
-    const staleIds = new Set((await staleBatched(store, root)).map((s) => s.id));
+    const staleIds = new Set((await staleBatched(store, root, shown)).map((s) => s.id));
     const drift = (id: string) => (staleIds.has(id) ? " ⚠STALE" : "");
     console.log(asOf ? `Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n` : `Why "${target}":\n`);
     if (w.decisions.length) {
@@ -5643,7 +5644,7 @@ program
     const { store, root } = storeFor();
     const asOf = opts.asOf ? asOfDate(opts.asOf, root) : undefined;
     if (opts.asOf && !asOf) return fail(`could not resolve --as-of "${opts.asOf}" to a commit`);
-    store.reindex(); // reflect any out-of-band JSON edits before assembling
+    store.reindexIfMoved(); // reflect any out-of-band JSON edits before assembling
     let ctx = store.assembleContext(target, Number(opts.budget), { asOf });
     // A task PHRASE ("improve retrieval ranking") resolves no file/symbol target and
     // used to come back empty while the graph held the answer one FTS query away —
@@ -6537,7 +6538,7 @@ program
         }
       } else {
         home = opts.private && store.getPrivateRec("constraints", id) ? "private" : "public";
-        // The edit hook denies on severity alone, so an unconfirmed rule never stays blocking.
+        // Blocking is a person's call, so an unconfirmed rule never stays blocking.
         const signed = signing ? countersignConstraint(c!, now, severity)
           : { ...unsign(c!, false), severity: severity ?? (c!.severity === "blocking" ? "warning" : c!.severity) };
         const next = signing && (signed.status as string) === "draft" ? { ...signed, status: "active" as const } : signed;
@@ -6547,7 +6548,7 @@ program
         const repoWide = next.scope.length === 1 && next.scope[0] === "**";
         if (!opts.json && signing) {
           console.log(`✓ confirmed ${next.severity} constraint ${id} as human_confirmed (scope: ${next.scope.join(", ")})`);
-          if (next.severity === "blocking" && repoWide) console.log("  ⚠ repo-wide blocking rule: it can deny any edit at strict firmness and fail hunch check --strict.");
+          if (next.severity === "blocking" && repoWide && effectiveForbids(next)) console.log("  ⚠ repo-wide blocking rule: at strict firmness it denies any edit that breaks it, and hunch check --strict fails.");
         } else if (!opts.json) {
           console.log(`✓ unconfirmed ${next.severity} constraint ${id}: agent testimony again (scope: ${next.scope.join(", ")})`);
         }
@@ -7454,7 +7455,7 @@ program
         return { doc: rel, verdict: classifyGroundingBlock(committed, generated) };
       });
       const skippedAhead: string[] = [];
-      const refreshed = opts.refresh ? refreshExistingGrounding(root, store, { force: opts.force, skipped: skippedAhead }) : [];
+      const refreshed = opts.refresh ? refreshExistingGrounding(root, store, { force: opts.force, exact: true, skipped: skippedAhead }) : [];
       const skipNotice = takeGroundingSkipNotice();
       if (skipNotice && !opts.quiet) console.error(`hunch ${skipNotice}`);
       if (opts.refresh && groundingRefreshSuppressed(root)) {
@@ -7529,7 +7530,7 @@ program
   .action((from: string, to: string, opts: { maxDepth: string }) => {
     const { store, root } = storeFor();
     try {
-      store.reindex(); // reflect out-of-band JSON edits before walking the graph
+      store.reindexIfMoved(); // reflect out-of-band JSON edits before walking the graph
       const A = store.resolveNodeIds(from);
       const B = store.resolveNodeIds(to);
       if (!A.length) return fail(`"${from}" resolves to no indexed symbol/component (run \`hunch index\`?).`);
@@ -7562,7 +7563,7 @@ program
   .action((target: string | undefined) => {
     const { store } = storeFor();
     try {
-      store.reindex(); // reflect out-of-band JSON edits before reading the graph
+      store.reindexIfMoved(); // reflect out-of-band JSON edits before reading the graph
       console.log(formatStructure(store.structure(target)));
     } finally {
       store.close();
@@ -7582,7 +7583,7 @@ program
       if ((base && opts.commit) || (opts.working && (base || opts.commit))) return fail("Pass exactly one of [base] / --commit / --working (or omit all for staged changes).");
       if (base && !revExists(base, root)) return fail(`base ref "${base}" does not resolve.`);
       if (opts.commit && !revExists(opts.commit, root)) return fail(`commit "${opts.commit}" does not resolve.`);
-      store.reindex(); // reflect out-of-band JSON edits before reading the graph
+      store.reindexIfMoved(); // reflect out-of-band JSON edits before reading the graph
       const files = opts.commit ? commitFiles(opts.commit, root) : base ? rangeFiles(base, root) : opts.working ? workingFiles(root) : stagedFiles(root);
       const scope = opts.commit ? `commit ${opts.commit}` : base ? `${base}..HEAD` : opts.working ? "working changes" : "staged changes";
       if (!files.length) {
@@ -7610,7 +7611,7 @@ program
   .action(async (opts: { dir?: string; heal?: boolean; check?: boolean; llm?: boolean; proseHeal?: boolean; private?: boolean; privateProse?: boolean }) => {
     const { store, root } = storeFor();
     try {
-      store.reindex(); // reflect out-of-band JSON edits before reading the graph
+      store.reindexIfMoved(); // reflect out-of-band JSON edits before reading the graph
       // The home pairs source with destination: overlay-inclusive reads may only
       // ever land in the overlay repo (a committed public page is a leak surface).
       const home = opts.private ? privateHome(store, opts.dir) : publicHome(root, opts.dir);
