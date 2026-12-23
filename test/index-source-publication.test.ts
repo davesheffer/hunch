@@ -1,7 +1,7 @@
 import { cleanupDir } from "./fixtures.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
@@ -134,6 +134,10 @@ for (const start of ["unborn-git", "non-git-then-git"] as const) {
         git(root, "init", "-q", "-b", "main");
         configureGit(root);
       }
+      // A new repository makes no commits of its own; allow them on main to exercise the pump.
+      const configFile = join(root, ".hunch", "config.json");
+      const config = existsSync(configFile) ? JSON.parse(readFileSync(configFile, "utf8")) as Record<string, unknown> : {};
+      writeFileSync(configFile, JSON.stringify({ ...config, auto_commit: { branches: ["main"] } }));
       const recorded = cli(root, "record-constraint", "memory remains public-safe", "--scope", "src/**");
       assert.equal(recorded.status, 0, `${recorded.stdout}${recorded.stderr}`);
       assert.match(git(root, "rev-parse", "HEAD"), /^[0-9a-f]{40,64}$/);
