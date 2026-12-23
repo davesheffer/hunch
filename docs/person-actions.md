@@ -42,14 +42,16 @@ Start a session by asking your assistant for one, with `/signoff` in Claude Code
 | `change` | Writes nothing and withdraws the question. The agent redrafts and asks again. |
 | `archive` | It was right once. A rule is retired. A decision becomes superseded. An imported ADR can't be archived here: change the ADR file and import it again. |
 
+Applying a decision that replaces another one closes the old one. If a different live decision already covers the same topic, `apply` is refused until you archive that one.
+
 Signing a decision does not arm blocking tripwires for the alternatives it rejected. `hunch review --accept` does that for a draft.
 
 ### Exact wording
 
-Upper or lower case doesn't matter. One final `.` or `!` is fine. The whole message has to match one of these forms. Parts in brackets are optional:
+Upper or lower case doesn't matter. One final `.` or `!` is fine, and so is bold typed with `*`. The id may also come first: `con_x apply`. The whole message has to match one of these forms. Parts in brackets are optional:
 
-- `[yes] apply [it] [<id>] [as advisory|warning|blocking]`. The strength is for rules only.
-- `discard [it] [<id>]` or `archive [it] [<id>]`, then optionally `: <why>`, `, <why>`, `- <why>` or `because <why>`
+- `[yes] apply [it|this] [<id>] [as advisory|warning|blocking]`. The strength is for rules only.
+- `discard [it|this] [<id>]` or `archive [it|this] [<id>]`, then optionally `: <why>`, `, <why>`, `- <why>` or `because <why>`
 - `change [it] [<id>] [<what to change>]`
 
 So `apply`, `yes, apply it`, `apply con_x as warning` and `discard: we dropped that service` are answers. `yes`, `ok`, `apply?`, `please apply`, `apply but only for src` and `discard the draft` are not.
@@ -58,12 +60,13 @@ So `apply`, `yes, apply it`, `apply con_x as warning` and `discard: we dropped t
 
 ### What counts
 
-- **Your chat message**, as the assistant's prompt hook reports it. The question must be open. A bare answer counts only if the assistant's last message named exactly one open record. Otherwise name the record: `apply con_x`. Hunch can read the assistant's last message only in Claude Code, so in other assistants always include the id. Antigravity has no prompt hook, and firmness `off` turns the hook off. In both cases use a form or a terminal.
-- **Your menu choice** in Claude Code. The question must name exactly one open record, and the option you pick must be one of the forms above.
+- **Your chat message in Claude Code**, as its prompt hook reports it. It must come right after an assistant message whose last line is the exact question, for example `con_x (3f2a) - apply, discard, change or archive?`. The code in brackets comes from the record and its current redraft. If either changes, the old line no longer works. Naming the record doesn't replace this: `apply con_x` in another session, or after a message that ends differently, records nothing.
+- **Your chat message in other assistants.** They give Hunch no transcript, so it can't check what you were asked. There you have to name the record, as in `apply con_x`, and its question must be open. Antigravity has no prompt hook, so use a form or a terminal.
+- **Your menu choice** in Claude Code. The question must contain the id and current code of one record, `con_x (3f2a)`, and the options must be exactly Apply, Discard, Change and Archive.
 - **A form your MCP client shows**, through the tool's `ask` action. It needs a client that supports forms.
 - **`hunch signoff` in an interactive terminal.** Without one it only lists what is waiting. Records in a private overlay can be signed only here.
 
-A question stays open for 12 hours. The answer is refused if the stored record changed after the question was asked. When your answer is recorded, Hunch returns a line quoting the stored text for the host to show you.
+Chat and menu answers need the hook, so they don't work at firmness `off`. A question stays open for 12 hours. The answer is refused if the record or its redraft changed after the question was asked. When your answer is recorded, Hunch returns a line quoting the stored text for the host to show you. For a redrafted rule it also gives the stored scope and content check.
 
 ### What doesn't count
 
@@ -71,6 +74,7 @@ A question stays open for 12 hours. The answer is refused if the stored record c
 - Text inside quotes, code, `>` lines or pasted blocks. An `apply` typed next to a pasted block doesn't count either. Send it as its own message.
 - Host notifications, messages marked as coming from another agent or session, and any prompt or menu answer in a subagent.
 - An answer about a record with no open question.
+- A signature written by hand. In every firmness but `off`, the hook denies an agent's edit tools when they would put a person's signature in `.hunch/constraints/` or `.hunch/decisions/`, change a signed record there, or touch `.hunch-cache/signoff.json`. This covers edit tools, not files written from a shell.
 
 ## Creating the token
 
@@ -94,13 +98,13 @@ The gate is a guard against an agent acting by mistake with normal tools. It is 
 Sign-off has the same limit, and three more:
 
 - **It trusts the host.** Hunch believes the host when it says "this is the user's message" or "this is the form answer". If the host submits a plain-text prompt by itself, such as a scheduled message, Hunch can't tell it from your typing. Don't schedule a message that is only an answer word.
-- **It can't see what you were shown.** The question text is built from the record, but in chat the agent relays it. An agent can describe a record wrongly, or redraft it without showing you the new version. Your `apply` signs the current redraft. Read the line that says what was stored, and use `undo sign-off` if it isn't what you agreed to.
-- **Open questions are a local file.** They live in `.hunch-cache/signoff.json`, which a process running as you can edit.
+- **It can't read the conversation for you.** Hunch checks the question line, not the rest of the message. The question text is built from the record, but in chat the agent relays it, and it can describe a record wrongly or print the new code after a redraft without showing the new text. Read the line that says what was stored, and use `undo sign-off` if it isn't what you agreed to.
+- **Open questions are a local file.** They live in `.hunch-cache/signoff.json`, which a process running as you can edit. The hook only keeps an agent's edit tools out of it.
 
 ## The shell guard is advisory
 
 The PreToolUse shell guard (`src/core/lifecycleShellGuard.ts`) still refuses these commands typed from an agent's shell, so the agent gets a clear message early. It matches command text and can be bypassed by scripts or indirection. The CLI gate above is the enforcement for those commands.
 
-The guard also refuses `hunch hook` typed from an agent's shell, because that command carries your prompts and answers. There is no second check behind this one, so a script that hides the command can get past it.
+The guard also refuses `hunch hook` from an agent's shell, because that command carries your prompts and answers. It refuses a nested agent run that carries a sign-off answer too. There is no second check behind these two, so a script that hides the command can get past them.
 
 The UI (`hunch ui`) never holds the token: its spawned CLI runs without `HUNCH_PERSON_TOKEN`, so a person-only action from the page is refused (exit 4) and the page shows the exact command to run in your own terminal.

@@ -68,7 +68,8 @@ For example, a team fixes a logout bug by keeping sessions on the server. Months
 | `hunch check --working` | Check current changes against recorded rules |
 | `hunch conform` | Check supported architectural relationships |
 | `hunch signoff` | Think through the rules and decisions waiting for you, then apply, discard, change or archive each one |
-| `hunch quiet` | See what Hunch adds to your Git history; `--apply` takes it out |
+| `hunch quiet` | See what Hunch adds to your Git history and which way of committing memory fits how you work |
+| `hunch milestone [label]` | Commit held memory now, if your repository commits it per milestone |
 | `hunch now` | Read recent decisions and the recorded roadmap |
 | `hunch doctor` | Diagnose setup and storage problems |
 
@@ -80,6 +81,8 @@ hunch check --staged --strict
 ```
 
 `firmness strict` makes the pre-edit hook deny an edit that breaks the content check of a blocking rule you signed, or brings back an approach you rejected. A rule without a content check is listed, and the change goes through. `hunch check --strict` applies the same idea to a commit or CI run: it fails when the change breaks a content check, not when it only touches a file the rule covers.
+
+Memory can reach Git in the way that suits you. With `next-commit`, the default in a new repository, it rides your own commits. With `milestones`, Hunch makes one commit when an operation is finished, off the default and deployment branches unless you allow them, and never pushes. `hunch quiet` suggests one from your history, and `hunch quiet --apply` sets it.
 
 Generated notes, observed habits, and imported documents do not silently gain blocking authority. To sign one, ask your assistant for a sign-off session or run `hunch signoff`. Only your own answer counts ([how that is checked](docs/person-actions.md)).
 
