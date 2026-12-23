@@ -22,7 +22,9 @@ A challenge cannot lift a block. Only a person can end it.
 - **The pre-edit hook at strict firmness** denies an edit only when all of this is true: the rule is blocking, it is not a Draft, a person signed it, it has a content check (`forbids`, or the older `match`), and the lines the edit adds match that check.
 - **A signed blocking rule without a content check** is shown to the agent once per session for each file. The edit goes through, because Hunch can't tell a good edit from a bad one.
 - **Blast radius** never denies an edit.
-- **`hunch check --strict`** (the strict pre-commit guard and CI) has its own gate. It can fail on a direct scope touch when the rule has no content check. It accepts a signed rule or one with confidence of at least 0.8, and skips stale rules.
+- **`hunch check --strict`** (the strict pre-commit guard and CI) fails on a blocking rule only when the change breaks its content check. It also fails when the diff is incomplete and the check can't be evaluated. It accepts a signed rule or one with confidence of at least 0.8. A rule without a content check is listed as "check it yourself" and passes.
+
+To give a rule a content check, say what breaking it looks like in a sign-off session, or use `--forbid-dep`, `--forbid-symbol` or `--match` with `hunch record-constraint`. Sign-off only takes rules that wait for you, so a signed rule has to be challenged first or recorded again with the same statement.
 
 ## Commands
 

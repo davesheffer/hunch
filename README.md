@@ -79,7 +79,7 @@ hunch firmness strict
 hunch check --staged --strict
 ```
 
-`firmness strict` makes the pre-edit hook deny an edit that breaks the content check of a blocking rule you signed, or brings back an approach you rejected. A signed rule without a content check is shown to the agent, and the edit goes through. `hunch check --strict` is broader: it can also fail a commit or CI run that only touches a file such a rule covers.
+`firmness strict` makes the pre-edit hook deny an edit that breaks the content check of a blocking rule you signed, or brings back an approach you rejected. A rule without a content check is listed, and the change goes through. `hunch check --strict` applies the same idea to a commit or CI run: it fails when the change breaks a content check, not when it only touches a file the rule covers.
 
 Generated notes, observed habits, and imported documents do not silently gain blocking authority. To sign one, ask your assistant for a sign-off session or run `hunch signoff`. Only your own answer counts ([how that is checked](docs/person-actions.md)).
 
