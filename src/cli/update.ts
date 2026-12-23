@@ -30,7 +30,7 @@ type Probe = (manager: Manager, root: string) => string;
 /** The directory that holds a manager's global packages. Commands are fixed strings.
  * pnpm/yarn run from the home directory so the repository can neither shadow them
  * (Windows searches cwd first) nor make corepack refuse them. */
-function probeGlobalRoot(manager: Manager, root: string): string {
+export function probeGlobalRoot(manager: Manager, root: string): string {
   if (manager === "bun") return join(process.env.BUN_INSTALL || join(homedir(), ".bun"), "install", "global", "node_modules");
   const args = manager === "yarn" ? ["global", "dir"] : ["root", "-g"];
   const windows = process.platform === "win32";

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { updateHunch, runNpm, runningFromGlobalInstall, type Manager } from "../src/cli/update.js";
+import { updateHunch, runNpm, runningFromGlobalInstall, probeGlobalRoot, type Manager } from "../src/cli/update.js";
 import { Command } from "commander";
 import { registerIntegrationCommands } from "../src/cli/integrations.js";
 import { writeCodexConfig, writeCodexHooks } from "../src/integrations/providers.js";
@@ -291,5 +291,18 @@ test("a pnpm global CLI gets the pnpm command and no npm global install", () => 
       assert.ok(f.calls.some(c => c[0] === "exec"));
       assert.match(f.logs.at(-1)!, /Restart or reconnect/);
     } finally { f.cleanup(); }
+  }
+});
+
+test("a Bun global install under BUN_INSTALL is detected", () => {
+  const f = fixture();
+  const saved = process.env.BUN_INSTALL;
+  try {
+    const bunHome = join(f.root, "bun-home");
+    process.env.BUN_INSTALL = bunHome;
+    assert.equal(probeGlobalRoot("bun", f.root), join(bunHome, "install", "global", "node_modules"));
+  } finally {
+    if (saved === undefined) delete process.env.BUN_INSTALL; else process.env.BUN_INSTALL = saved;
+    f.cleanup();
   }
 });

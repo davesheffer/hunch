@@ -69,7 +69,7 @@ export const hookDaemonEnabled = (env: NodeJS.ProcessEnv = process.env, root?: s
 const ENV_PREFIXES = ["HUNCH_", "CLAUDE_", "GIT_", "LC_", "XDG_", "SSH_", "CODEX_", "VSCODE_"];
 const ENV_NAMES = new Set([
   "TEMP", "TMP", "TMPDIR", "PATH", "PATHEXT", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
-  "APPDATA", "LOCALAPPDATA", "LANG", "LANGUAGE", "CI", "NO_UPDATE_NOTIFIER", "NODE_OPTIONS", "NODE_TEST_CONTEXT",
+  "APPDATA", "LOCALAPPDATA", "BUN_INSTALL", "LANG", "LANGUAGE", "CI", "NO_UPDATE_NOTIFIER", "NODE_OPTIONS", "NODE_TEST_CONTEXT",
   "TERM", "NO_COLOR", "FORCE_COLOR", "COLUMNS", "TERM_PROGRAM", "COLORTERM", "CLAUDECODE", "COMSPEC",
 ]);
 const envKey = (name: string): string => process.platform === "win32" ? name.toUpperCase() : name;
