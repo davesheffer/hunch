@@ -2231,11 +2231,12 @@ export class HunchStore {
         continue;
       }
       const stale = staleIds.has(c.id);
-      const strictBlocks = isStrictBlocker(c, stale);
+      // Touching a file isn't breaking its rule, and without a content check nothing here can
+      // tell the two apart: the rule is listed for the reader and never fails the check.
       directReport.push({
         id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "",
-        files: fs, strictBlocks,
-        downgrade: c.severity === "blocking" && !strictBlocks ? (stale ? "stale" : "low-confidence") : undefined,
+        files: fs, strictBlocks: false,
+        downgrade: c.severity !== "blocking" ? undefined : stale ? "stale" : isStrictBlocker(c, false) ? "no-content-check" : "low-confidence",
         why: this.causalChain(c.id),
       });
     }
