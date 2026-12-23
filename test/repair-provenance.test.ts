@@ -977,11 +977,11 @@ test("a provider without prompt events still asks at orientation, even on an emp
   try {
     const ag = overlayHook(f, "antigravity", { conversationId: randomUUID(), invocationNum: 0 });
     assert.equal(ag.status, 0, ag.stderr);
-    assert.match(ag.stdout, /need YOUR call/);
+    assert.match(ag.stdout, /1 open question\(s\) only the user can answer/);
     assert.ok(ag.stdout.includes(f.decisionId), ag.stdout);
     const claude = overlayHook(f, "claude", { hook_event_name: "SessionStart", session_id: randomUUID() });
     assert.equal(claude.status, 0, claude.stderr);
-    assert.doesNotMatch(claude.stdout, /need YOUR call/);
+    assert.doesNotMatch(claude.stdout, /only the user can answer/);
   } finally { f.cleanup(); }
 });
 

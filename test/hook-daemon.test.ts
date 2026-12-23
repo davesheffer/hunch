@@ -183,7 +183,7 @@ test("a strict denial served by the daemon is the in-process denial", { skip: !b
   writeFileSync(join(f.root, ".hunch", "config.json"), JSON.stringify({ firmness: "strict" }));
   const store = new HunchStore(hunchPaths(f.root));
   store.json.ensureDirs();
-  store.json.put("constraints", mkConstraint({ id: "con_daemon_deny", statement: "DAEMON_DENY_SENTINEL", scope: ["src/config.ts"], severity: "blocking" }));
+  store.json.put("constraints", mkConstraint({ id: "con_daemon_deny", statement: "DAEMON_DENY_SENTINEL", scope: ["src/config.ts"], severity: "blocking", match: "replace settings" }));
   store.reindex(); store.close();
   hook(f.root, f.env, payload(f.root, "s4"));
   await until(() => daemons(f.log).length === 1);
