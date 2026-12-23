@@ -166,7 +166,7 @@ test("normalizes every installed Windsurf hook from its documented payload", () 
     assert.equal(write?.hook_event_name, event, action);
     assert.equal(write?.tool_name, "Edit", action);
     assert.equal(write?.tool_input?.file_path, "/repo/src/a.ts", action);
-    assert.deepEqual(write?.tool_input?.edits, [{ new_string: "b" }, { new_string: "d" }], action);
+    assert.deepEqual(write?.tool_input?.edits, [{ old_string: "a", new_string: "b" }, { old_string: "c", new_string: "d" }], action);
   }
 
   for (const [action, event] of [["pre_run_command", "PreToolUse"], ["post_run_command", "PostToolUse"]] as const) {
@@ -364,7 +364,7 @@ test("strict gate: touching a signed scope-only rule's file goes through and say
     hook_event_name: "PreToolUse", tool_name: "apply_patch", session_id,
     tool_input: { input: patchOf(`*** Update File: ${file}`, "@@", "-export const x = 1;", "+export const x = 2;") },
   });
-  const signed = /covered by a rule the user signed[\s\S]*"Billing is frozen" \(con_billing_guard\)/;
+  const signed = /covered by a rule the user signed \(con_billing_guard, in full below\)[\s\S]*«Billing is frozen»/;
   const first = edit(session);
   assert.equal(denialOf(first), null, "a scope touch no longer denies");
   assert.match(first?.hookSpecificOutput?.additionalContext ?? "", signed);
