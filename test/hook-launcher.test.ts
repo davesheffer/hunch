@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { commitAndPushHunch } from "../src/extractors/git.js";
 import { isIndexedCodePath } from "../src/extractors/repoSource.js";
 import { isHunchHookCommand } from "../src/integrations/hookmatch.js";
-import { installClaudeHooks, upgradeLegacyClaudeHook, writeMcpJson } from "../src/integrations/scaffold.js";
+import { installClaudeHooks, writeMcpJson } from "../src/integrations/scaffold.js";
 import { inspectIntegrations, machineLocalIntegrationFiles, repairIntegrationPins } from "../src/integrations/health.js";
 import { applyUninstall, planUninstall } from "../src/integrations/uninstall.js";
 import { HUNCH_VERSION } from "../src/core/version.js";
@@ -689,14 +689,44 @@ test("#680: the launcher says so on stdout and exits 0 when the CLI fails to loa
   assert.match(String(r.stdout), /"systemMessage":".*late boom/);
 });
 
-test("repair-pins rewrites an older hook command so doctor reports no old-hook NOTE (#753)", (t) => {
-  const root = tmp(t);
+// #753: repair-pins swaps only the older bootstrap string, in place, so doctor's note clears.
+function legacySettings(root: string, text: (cmd: string) => string) {
   const old = `node -e "${hookBootstrap("1.0.0")}" hook`;
-  assert.ok(isLegacyLauncherHookCommand(old));
-  installClaudeHooks(root, old);
-  assert.match(inspectIntegrations(root, "claude").notes.join("\n"), /older hook command/);
+  mkdirSync(join(root, ".claude"), { recursive: true });
+  writeFileSync(join(root, ".claude", "settings.json"), text(JSON.stringify(old).slice(1, -1)));
+  return old;
+}
+const oldNote = (root: string) => /older hook command/.test(inspectIntegrations(root, "claude").notes.join("\n"));
+
+test("repair-pins replaces an older hook command in place: removed events, matcher, timeout and comments are untouched (#753)", (t) => {
+  const root = tmp(t);
+  const old = legacySettings(root, (c) => `{\n  // mine\n  "hooks": {\n    "PreToolUse": [{ "matcher": "Edit", "hooks": [{ "type": "command", "command": "${c}", "timeout": 7 }] }]\n  }\n}\n`);
+  assert.ok(oldNote(root));
+  const repaired = repairIntegrationPins(root);
+  assert.ok(repaired.includes(".claude/settings.json"));
+  const text = readFileSync(join(root, ".claude", "settings.json"), "utf8");
+  assert.ok(text.includes("// mine") && text.includes('"matcher": "Edit"') && text.includes('"timeout": 7'));
+  const j = JSON.parse(text.replace(/\/\/[^\n]*/g, "")) as { hooks: Record<string, { hooks: { command: string }[] }[]> };
+  assert.deepEqual(Object.keys(j.hooks), ["PreToolUse"], "removed events stay removed");
+  assert.equal(j.hooks.PreToolUse![0]!.hooks[0]!.command, claudeHookLauncherCommand("1.0.0").replace(/1\.0\.0/g, HUNCH_VERSION) , `rewrote ${old.slice(0, 20)}`);
+  assert.equal(oldNote(root), false);
+  assert.deepEqual(repairIntegrationPins(root), [], "idempotent");
+});
+
+test("repair-pins leaves a disabled older hook command disabled and unchanged, and still reports base drift (#753)", (t) => {
+  const root = tmp(t);
+  legacySettings(root, (c) => `{ "hooks": { "PreToolUse": [{ "hooks": [{ "type": "command", "command": "${c}", "enabled": false }] }] } }`);
+  const before = readFileSync(join(root, ".claude", "settings.json"), "utf8");
   repairIntegrationPins(root);
-  assert.equal(upgradeLegacyClaudeHook(root), true);
-  assert.doesNotMatch(inspectIntegrations(root, "claude").notes.join("\n"), /older hook command|legacy launcher/);
-  assert.equal(upgradeLegacyClaudeHook(root), false, "idempotent once current");
+  assert.equal(readFileSync(join(root, ".claude", "settings.json"), "utf8"), before.replace(/@davesheffer\/hunch@1\.0\.0/g, `@davesheffer/hunch@${HUNCH_VERSION}`));
+  assert.ok(readFileSync(join(root, ".claude", "settings.json"), "utf8").includes('"enabled": false'));
+});
+
+test("repair-pins does not install missing events when it upgrades an older hook command (#753)", (t) => {
+  const root = tmp(t);
+  legacySettings(root, (c) => `{ "hooks": { "PreToolUse": [{ "hooks": [{ "type": "command", "command": "${c}" }] }] } }`);
+  repairIntegrationPins(root);
+  const report = inspectIntegrations(root, "claude");
+  assert.ok(report.harnesses.find((h) => h.harness === "claude")!.capabilities["failure-capture"].status !== "verified");
+  assert.ok(!JSON.parse(readFileSync(join(root, ".claude", "settings.json"), "utf8")).hooks.PostToolUseFailure);
 });

@@ -39,7 +39,7 @@ test("global-only installations need no package.json; --global also updates a lo
     const f = fixture(manifest);
     try {
       updateHunch(f.root, { global: true }, f.run, f.log);
-      assert.deepEqual(f.calls.at(-3), ["install", "--global", `${pkg}@9.8.7`]);
+      assert.ok(f.calls.some(c => c.join(" ") === `install --global ${pkg}@9.8.7`));
     } finally { f.cleanup(); }
   }
 });
@@ -152,9 +152,9 @@ test("a globally running CLI with a local dependency is upgraded globally too (#
     assert.deepEqual(f.calls.map(c => c.join(" ")), [
       `view ${pkg}@latest version --json`,
       `install --save-dev --save-exact ${pkg}@9.8.7`,
+      `exec --yes --package=hunch-exact@npm:${pkg}@9.8.7 -- hunch integrations repair-pins`,
       `install --global ${pkg}@9.8.7`,
       `ls --global --depth=0 --json ${pkg}`,
-      `exec --yes --package=hunch-exact@npm:${pkg}@9.8.7 -- hunch integrations repair-pins`,
     ]);
   } finally { f.cleanup(); }
 });
@@ -179,5 +179,19 @@ test("the global version is verified after install and a mismatch fails (#752)",
     const run = (args: string[]) => args[0] === "ls" ? JSON.stringify({ dependencies: { [pkg]: { version: "1.0.0" } } }) : JSON.stringify("9.8.7");
     assert.throws(() => updateHunch(f.root, {}, run, f.log), /global Hunch is 1\.0\.0 after install, expected 9\.8\.7/);
     assert.ok(!f.logs.some(l => /Hunch updated/.test(l)));
+  } finally { f.cleanup(); }
+});
+
+test("a failing global step after a local update leaves pins repaired and prints the exact command to finish (#752)", () => {
+  const f = fixture({ devDependencies: { [pkg]: "1.0.0" } });
+  try {
+    const run = (args: string[]) => {
+      f.calls.push(args);
+      if (args.includes("--global") && args[0] === "install") throw new Error("EACCES");
+      return JSON.stringify("9.8.7");
+    };
+    assert.throws(() => updateHunch(f.root, {}, run, f.log, () => true), /EACCES/);
+    assert.ok(f.calls.some(c => c[0] === "exec"), "repair-pins ran before the global step");
+    assert.ok(f.logs.some(l => l.includes(`Run this to finish: npm install --global ${pkg}@9.8.7`)));
   } finally { f.cleanup(); }
 });

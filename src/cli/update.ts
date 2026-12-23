@@ -73,15 +73,26 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   }
   // A global CLI must be upgraded too, or it keeps running the old version after "success".
   const global = !declared.length || !!opts.global || isGlobal();
-  if (global) commands.push(["install", "--global", spec]);
+  const globalInstall = ["install", "--global", spec];
+  // With a local dependency the global step goes last: a failure there (EACCES) must not
+  // leave package.json bumped while the pins are still stale. Global-only has nothing local to strand.
+  if (global && !declared.length) commands.push(globalInstall);
   // The alias prevents npm exec from substituting a stale local hunch binary.
   commands.push(["exec", "--yes", `--package=hunch-exact@npm:${spec}`, "--", "hunch", "integrations", "repair-pins"]);
+  if (global && declared.length) commands.push(globalInstall);
   log(`${opts.dryRun ? "Preview" : "Updating"}: Hunch ${version} for ${root}`);
   for (const args of commands) {
     log(`npm ${args.join(" ")}`);
     if (opts.dryRun) continue;
-    run(args);
-    if (args[0] === "install" && args.includes("--global")) verifyGlobalVersion(run, version);
+    try {
+      run(args);
+      if (args[0] === "install" && args.includes("--global")) verifyGlobalVersion(run, version);
+    } catch (e) {
+      if (args !== globalInstall || !declared.length) throw e;
+      log(`Repository dependency and pins are updated to ${version}, but the global CLI was not: ${(e as Error).message}`);
+      log(`Run this to finish: npm ${globalInstall.join(" ")}`);
+      throw e;
+    }
   }
   if (!opts.dryRun) {
     log("Hunch updated; repository configuration check passed. Restart or reconnect active harnesses to load the new MCP version. Runtime hook delivery is not verified by this check.");
@@ -94,7 +105,7 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
 export function registerUpdateCommand(program: Command): void {
   program.command("update")
     .description("Update Hunch to latest and repair all configured harness pins in this repository")
-    .option("--global", "also update the global CLI when a repository dependency exists")
+    .option("--global", "also update the global CLI when a repository dependency exists (done automatically when the running CLI is the global one)")
     .option("--dry-run", "resolve latest and print commands without changing files")
     .action((opts: UpdateOptions) => updateHunch(findRoot(), opts));
 }
