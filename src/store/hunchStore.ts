@@ -38,6 +38,7 @@ import { resolveTaskRankingMode } from "../core/taskRankingMode.js";
 import { currentForTopic, isInForce, isLive, liveForTopic } from "../core/topics.js";
 import { supersedesEdge } from "../core/edges.js";
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
+import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
 import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffStatus } from "../extractors/diff.js";
@@ -697,7 +698,7 @@ export class HunchStore {
   /** Rebuild only when the records on disk are not the ones the index was built from. A hook
    *  runs on every edit, and memory rarely changes between two edits. Returns whether it did. */
   reindexIfMoved(): boolean {
-    if (this.readIndexedStamp() === this.sourceStamp() && this.db.prepare("SELECT 1 AS x FROM search LIMIT 1").get() !== undefined) return false;
+    if (this.readIndexedStamp() === this.sourceStamp() && this.readState("files_stamp") === this.filesStamp() && this.db.prepare("SELECT 1 AS x FROM search LIMIT 1").get() !== undefined) return false;
     this.reindexFresh();
     return true;
   }
@@ -711,9 +712,11 @@ export class HunchStore {
     // Taken before the reads: a write landing mid-rebuild leaves the stored stamp
     // behind the sources, so the next incremental refresh rebuilds instead of trusting it.
     const stamp = this.sourceStamp();
+    const files = this.filesStamp();
     withTx(db, () => {
       db.exec(RESET_SQL);
       this.writeIndexedStamp(stamp);
+      this.writeState("files_stamp", files);
       const j = (s: string) => s; // readability marker for JSON-encoded columns
       // Prepare the FTS insert ONCE (after RESET created the table), not per row.
       const insFts = db.prepare(`INSERT INTO search (ref, kind, title, body) VALUES (?,?,?,?)`);
@@ -918,13 +921,26 @@ export class HunchStore {
     });
   }
 
-  private readIndexedStamp(): string | undefined {
-    const row = this.db.prepare(`SELECT value FROM index_state WHERE key = 'source_stamp'`).get() as { value?: unknown } | undefined;
+  /** Another Hunch version may index the same records differently, so its rows are never reused. */
+  private filesStamp(): string {
+    return `${HUNCH_VERSION}:${this.json.filesStamp()}:${this.privateJson?.filesStamp() ?? "no-overlay"}`;
+  }
+
+  private readState(key: string): string | undefined {
+    const row = this.db.prepare(`SELECT value FROM index_state WHERE key = ?`).get(key) as { value?: unknown } | undefined;
     return typeof row?.value === "string" ? row.value : undefined;
   }
 
+  private writeState(key: string, value: string): void {
+    this.db.prepare(`INSERT OR REPLACE INTO index_state (key, value) VALUES (?, ?)`).run(key, value);
+  }
+
+  private readIndexedStamp(): string | undefined {
+    return this.readState("source_stamp");
+  }
+
   private writeIndexedStamp(stamp: string): void {
-    this.db.prepare(`INSERT OR REPLACE INTO index_state (key, value) VALUES ('source_stamp', ?)`).run(stamp);
+    this.writeState("source_stamp", stamp);
   }
 
   // ---- read path ----------------------------------------------------------
@@ -2191,10 +2207,16 @@ export class HunchStore {
     }
     const an = analyzeDiff(diff);
     const regHits = this.regressionHits({ symbols: an.addedSymbols.map((s) => s.name), deps: an.addedDeps }, files);
-    const staleRecords = opts.strict && opts.lastChange ? this.staleness(opts.lastChange) : [];
-    const staleIds = new Set(staleRecords.filter((s) => s.kind === "constraint").map((s) => s.id));
-    const staleDecisionIds = new Set(staleRecords.filter((s) => s.kind === "decision").map((s) => s.id));
-    const vetoes = this.vetoHits(an, files, staleDecisionIds);
+    // Staleness costs a git walk per file, so it is asked only about the records whose answer
+    // shows up in this report: rejected approaches this diff brings back, and touched blocking
+    // rules without a content check.
+    let vetoes = this.vetoHits(an, files);
+    let staleIds = new Set<string>();
+    if (opts.strict && opts.lastChange) {
+      const ask = new Set([...vetoes.map((v) => v.decision), ...[...direct.values()].filter(({ c }) => c.severity === "blocking" && !effectiveForbids(c)).map(({ c }) => c.id)]);
+      if (ask.size) staleIds = new Set(this.staleness(opts.lastChange, ask).map((s) => s.id));
+      if (vetoes.some((v) => staleIds.has(v.decision))) vetoes = this.vetoHits(an, files, staleIds);
+    }
     const redundant = this.redundantSymbols(an.addedSymbols, files, {
       movedFrom: [...an.filesRenamed.map((r) => r.from), ...an.filesDeleted],
       removedNames: new Set(an.removedSymbols.map((s) => s.name)),
@@ -2584,10 +2606,12 @@ export class HunchStore {
 
   /** Drift detection (DESIGN §9 "staleness kills trust"): a decision/constraint
    *  is STALE when a file in its scope changed AFTER it was last verified. The
-   *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). */
-  staleness(lastChange: (file: string) => string): StaleRecord[] {
+   *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). `only` limits the
+   *  question to those ids. */
+  staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>): StaleRecord[] {
     const out: StaleRecord[] = [];
     const check = (kind: string, id: string, files: string[], verified: string | undefined) => {
+      if (only && !only.has(id)) return;
       if (!verified) return; // never verified → not flagged as drift (it's just new)
       const vt = Date.parse(verified);
       if (Number.isNaN(vt)) return;

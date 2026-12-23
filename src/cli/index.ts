@@ -5246,7 +5246,7 @@ program
     // A checkout with a local graph (CI, a fresh clone) has none yet: without it the blast-radius
     // section would be silently empty.
     try { refreshLocalIndex(store, root); } catch (error) { console.error(`⚠ code graph not built, so blast radius is missing from this check: ${(error as Error).message}`); }
-    store.reindex(); // blast radius walks the edge graph — make the index current
+    store.reindexIfMoved(); // blast radius walks the edge graph — make the index current
     const files = exactCommit ? commitFiles(exactCommit, root)
       : opts.base ? rangeFiles(opts.base, root)
       : opts.working ? workingFiles(root)
@@ -5434,7 +5434,7 @@ const vetoCmd = program
       store.close();
       return fail(`--commit sha "${opts.commit}" does not resolve. In CI, ensure the commit is fetched (git fetch --depth=... or fetch-depth: 0).`);
     }
-    store.reindex();
+    store.reindexIfMoved();
     const files = opts.commit ? commitFiles(opts.commit, root)
       : opts.base ? rangeFiles(opts.base, root)
       : stagedFiles(root);

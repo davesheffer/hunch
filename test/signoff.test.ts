@@ -8,7 +8,7 @@ Object.assign(process.env, sharedPersonEnv());
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -246,6 +246,10 @@ test("the index is rebuilt when memory changed, not on every edit", (t) => {
     assert.equal(a.reindexIfMoved(), true);
     assert.equal(a.reindexIfMoved(), false);
     assert.ok(a.checkConstraints("src/x.ts").some((c) => c.id === "con_b2"));
+    const file = join(hunchPaths(a.publicRoot).hunch, "constraints", "con_b2.json");
+    writeFileSync(file, readFileSync(file, "utf8").replace("never import moment", "never import luxon")); // edited by hand, in place
+    assert.equal(a.reindexIfMoved(), true);
+    assert.ok(a.checkConstraints("src/x.ts").some((c) => c.statement === "never import luxon"));
   } finally { a.close(); b.close(); }
 });
 
