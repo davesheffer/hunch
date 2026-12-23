@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { indexRepo } from "../src/extractors/indexer.js";
-import { blockingInScope, constraintInLines, forbidsCover, vetoInScope, proposedEditLines } from "../src/core/hookpolicy.js";
+import { blockingInScope, constraintInLines, forbidsCover, signedRuleNote, vetoInScope, proposedEditLines } from "../src/core/hookpolicy.js";
 import { prov } from "./helpers.js";
 
 // jwt.ts ← session.ts ← charge.ts : a 2-hop dependency chain (mirrors check.test).
@@ -27,36 +27,79 @@ function indexed() {
   return { store, root, fileOf, cleanup: () => { store.close(); cleanupDir(root); } };
 }
 
-function seedBlocking(store: HunchStore, scopeFile: string) {
+const signedBy = { source: "human_confirmed", confidence: 1, evidence: [] };
+/** Lines that break seedBlocking's rule. */
+const BREAKING = ["const total = Math.floor(amount);"];
+
+function seedBlocking(store: HunchStore, scopeFile: string, over: Record<string, unknown> = {}) {
   store.json.put("constraints", {
     id: "con_billing", statement: "billing rounds half-up", scope: [scopeFile],
-    severity: "blocking", rationale: "money", provenance: prov(),
+    severity: "blocking", rationale: "money", match: "Math\\.floor", provenance: signedBy, ...over,
   } as never);
   store.reindex();
 }
 
-test("blockingInScope flags a DIRECT hit on the invariant's scope", () => {
+test("blockingInScope flags an edit that breaks an invariant covering the file", () => {
   const { store, fileOf, cleanup } = indexed();
   try {
     const charge = fileOf("charge");
     seedBlocking(store, charge);
-    const hit = blockingInScope(store, charge);
-    assert.ok(hit, "direct edit of a blocking-invariant file is flagged");
+    const hit = blockingInScope(store, charge, BREAKING);
+    assert.ok(hit, "an edit that breaks the blocking invariant is flagged");
     assert.match(hit!.reason, /billing rounds half-up/);
     assert.match(hit!.reason, /con_billing/);
   } finally { cleanup(); }
 });
 
-test("blockingInScope flags a NEAR hit reached via blast radius", () => {
+test("blockingInScope allows a harmless edit of a file the invariant covers", () => {
+  const { store, fileOf, cleanup } = indexed();
+  try {
+    const charge = fileOf("charge");
+    seedBlocking(store, charge);
+    assert.equal(blockingInScope(store, charge, ["const ok = 1;"]), null);
+    assert.equal(blockingInScope(store, charge), null, "no proposed lines, nothing broken");
+  } finally { cleanup(); }
+});
+
+test("a scope-only signed rule never denies: signedRuleNote says it instead", () => {
+  const { store, fileOf, cleanup } = indexed();
+  try {
+    const charge = fileOf("charge");
+    seedBlocking(store, charge, { match: null });
+    assert.equal(blockingInScope(store, charge, BREAKING), null);
+    const note = signedRuleNote(store, charge);
+    assert.match(note, /a rule the user signed/);
+    assert.match(note, /"billing rounds half-up" \(con_billing\)/);
+    assert.equal(signedRuleNote(store, fileOf("jwtDecode")), "", "silent outside the scope");
+    seedBlocking(store, charge);
+    assert.equal(signedRuleNote(store, charge), "", "a rule with a content check is gated, not announced");
+  } finally { cleanup(); }
+});
+
+test("an unsigned blocking rule neither denies nor is announced as signed, at any confidence", () => {
+  const { store, fileOf, cleanup } = indexed();
+  try {
+    const charge = fileOf("charge");
+    seedBlocking(store, charge, { provenance: prov(1) });
+    assert.equal(blockingInScope(store, charge, BREAKING), null);
+    assert.equal(constraintInLines(store, charge, BREAKING), null, "nor for shell writes");
+    assert.equal(forbidsCover(store, charge), false);
+    seedBlocking(store, charge, { match: null, provenance: prov(1) });
+    assert.equal(signedRuleNote(store, charge), "");
+  } finally { cleanup(); }
+});
+
+test("blockingInScope never denies through blast radius: only the guarded file itself is gated", () => {
   const { store, fileOf, cleanup } = indexed();
   try {
     const charge = fileOf("charge"), jwt = fileOf("jwtDecode");
-    seedBlocking(store, charge);
     // Editing jwt.ts only INDIRECTLY reaches the billing invariant (jwt ← session ← charge).
-    assert.equal(store.checkConstraints(jwt).length, 0, "no direct hit on jwt");
-    const hit = blockingInScope(store, jwt);
-    assert.ok(hit, "blast-radius hit is flagged");
-    assert.match(hit!.reason, /blast radius/);
+    for (const over of [{}, { match: null }]) {
+      seedBlocking(store, charge, over);
+      assert.equal(store.checkConstraints(jwt).length, 0, "no direct hit on jwt");
+      assert.ok(store.blastRadiusFiles(jwt).some((b) => b.file === charge), "charge really is in jwt's blast radius");
+      assert.equal(blockingInScope(store, jwt, BREAKING), null);
+    }
   } finally { cleanup(); }
 });
 
@@ -66,7 +109,7 @@ test("blockingInScope returns null when the invariant is neither in scope nor do
     // Constraint on the leaf jwt.ts. Editing charge.ts (the top of the chain) can't
     // affect jwt.ts — blast radius is DEPENDENTS, and nothing imports charge.ts.
     seedBlocking(store, fileOf("jwtDecode"));
-    assert.equal(blockingInScope(store, fileOf("charge")), null);
+    assert.equal(blockingInScope(store, fileOf("charge"), BREAKING), null);
   } finally { cleanup(); }
 });
 
@@ -75,9 +118,11 @@ test("deny reason never coaches lowering enforcement (no bypass instructions)", 
   try {
     const charge = fileOf("charge");
     seedBlocking(store, charge);
-    const direct = blockingInScope(store, charge)!.reason;
-    const near = blockingInScope(store, fileOf("jwtDecode"))!.reason;
-    for (const reason of [direct, near]) {
+    const deny = blockingInScope(store, charge, BREAKING)!.reason;
+    seedBlocking(store, charge, { match: null });
+    const note = signedRuleNote(store, charge);
+    assert.ok(note);
+    for (const reason of [deny, note]) {
       assert.doesNotMatch(reason, /firmness/i, "must not mention the firmness command");
       assert.doesNotMatch(reason, /lower|disable|bypass|--no-/i, "must not tell the agent how to get around the guard");
     }
@@ -164,7 +209,7 @@ test("vetoInScope denies a MultiEdit whose edits[] re-introduce a rejected depen
 
 const forbidding = (status: "draft" | "active", challenge: unknown, scopeFile: string) => ({
   id: "con_lc", statement: "no moment", scope: [scopeFile], severity: "blocking", status, challenge,
-  forbids: { deps: ["moment"], symbols: [], patterns: [] }, rationale: "", provenance: prov(),
+  forbids: { deps: ["moment"], symbols: [], patterns: [] }, rationale: "", provenance: signedBy,
 }) as never;
 
 test("lifecycle: a DRAFT blocking rule with a matching forbids never blocks; a challenged ACTIVE one does", () => {
@@ -215,19 +260,18 @@ test("repeated identical blocks: the streak counts same rule+file and resets on 
   assert.match(text, /What matched: the proposed lines \(\+Math\.round\)/);
   assert.match(text, /change approach/);
   assert.match(text, /ask the user/);
-  assert.doesNotMatch(text, /firmness|HUNCH_|--no-verify|disable|turn off/i, "never coaches the agent around the gate");
+  assert.doesNotMatch(text, /firmness|--no-verify|disable|turn off/i, "never coaches the agent around the gate");
+  assert.doesNotMatch(text, /HUNCH_/, "names no environment switch (the hunch_* tools it names only raise the question with a person)");
   assert.match(repeatedBlockReason("src/a.ts", hit("con_a"), 12), /12th identical/);
 });
 
 test("blocking hits carry the rule's statement and what matched it", () => {
   const { store, fileOf, cleanup } = indexed();
   try {
-    const charge = fileOf("charge"), jwt = fileOf("jwtDecode");
+    const charge = fileOf("charge");
     seedBlocking(store, charge);
-    const direct = blockingInScope(store, charge)!;
+    const direct = blockingInScope(store, charge, BREAKING)!;
     assert.equal(direct.detail?.statement, "billing rounds half-up");
-    assert.match(direct.detail!.matched, /scope .* covers/);
-    const near = blockingInScope(store, jwt)!;
-    assert.match(near.detail!.matched, /dependency of/);
+    assert.match(direct.detail!.matched, /the proposed lines \(.*matched: const total = Math\.floor\(amount\);\)/);
   } finally { cleanup(); }
 });

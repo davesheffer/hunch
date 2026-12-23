@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { looksLikeCorrection, buildCorrectionConstraint, CORRECTION_NUDGE } from "../src/core/correction.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { blockingInScope } from "../src/core/hookpolicy.js";
+import { blockingInScope, signedRuleNote } from "../src/core/hookpolicy.js";
 
 const NOW = "2026-06-20T00:00:00.000Z";
 
@@ -174,7 +174,7 @@ test("buildCorrectionConstraint ignores a blank/'.' scope hint (falls back to **
 });
 
 // End-to-end: a correction constraint actually BLOCKS an edit via the hook gate.
-test("a recorded correction enforces: blockingInScope flags a direct edit to its scope", () => {
+test("a recorded correction enforces: blockingInScope flags an edit that breaks it, and a scope-only one is said, not denied", () => {
   const root = mkdtempSync(join(tmpdir(), "hunch-correction-"));
   const store = new HunchStore(hunchPaths(root));
   try {
@@ -183,15 +183,25 @@ test("a recorded correction enforces: blockingInScope flags a direct edit to its
     store.json.ensureDirs();
     // Mint a human-confirmed correction (what `hunch review --confirm` yields), then persist + index.
     const rec = buildCorrectionConstraint(
+      { rule: "never import openai in this file", scope_hint_file: "src/danger.ts", severity: "blocking", vouched: true },
+      NOW,
+    );
+    // No content check can be derived from this wording, so it stays scope-only.
+    const scopeOnly = buildCorrectionConstraint(
       { rule: "never call the pay-per-token API in this file", scope_hint_file: "src/danger.ts", severity: "blocking", vouched: true },
       NOW,
     );
     store.json.put("constraints", rec);
+    store.json.put("constraints", scopeOnly);
     store.reindex();
-    const hit = blockingInScope(store, "src/danger.ts");
-    assert.ok(hit, "a blocking correction must flag a direct edit to its scope");
-    assert.match(hit!.reason, /never call the pay-per-token API/);
+    const hit = blockingInScope(store, "src/danger.ts", ['import OpenAI from "openai";']);
+    assert.ok(hit, "a blocking correction must flag an edit that breaks it");
+    assert.match(hit!.reason, /never import openai/);
     assert.match(hit!.reason, new RegExp(rec.id));
+    assert.equal(blockingInScope(store, "src/danger.ts", ["export const x = 2;"]), null, "a harmless edit in scope goes through");
+    const note = signedRuleNote(store, "src/danger.ts");
+    assert.match(note, /never call the pay-per-token API/);
+    assert.match(note, new RegExp(scopeOnly.id));
   } finally {
     store.close();
     cleanupDir(root);
