@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import type { Command } from "commander";
 import { findRoot } from "../core/paths.js";
 import { HUNCH_PACKAGE_NAME } from "../core/version.js";
@@ -22,9 +22,33 @@ export function runNpm(root: string, args: string[], capture = false): string {
   return result.stdout ?? "";
 }
 
+/** Is the running CLI the one under npm's global prefix? Then a local-only install
+ * would leave this binary on the old version. Unknown means not global. */
+export function runningFromGlobalInstall(root: string): boolean {
+  try {
+    const entry = process.argv[1];
+    if (!entry) return false;
+    const globalRoot = realpathSync(runNpm(root, ["root", "-g"], true).trim());
+    const here = realpathSync(resolve(entry));
+    return here === globalRoot || here.startsWith(globalRoot + sep);
+  } catch { return false; }
+}
+
+/** Fail unless npm's global tree now holds exactly the target version. */
+function verifyGlobalVersion(run: Run, version: string): void {
+  let installed: unknown;
+  try {
+    const tree = JSON.parse(run(["ls", "--global", "--depth=0", "--json", HUNCH_PACKAGE_NAME], true));
+    installed = tree?.dependencies?.[HUNCH_PACKAGE_NAME]?.version;
+  } catch (e) {
+    throw new Error(`could not verify the global Hunch version after install: ${(e as Error).message}`);
+  }
+  if (installed !== version) throw new Error(`global Hunch is ${String(installed)} after install, expected ${version}; update did not take effect`);
+}
+
 /** Fresh child execution is essential: the currently running CLI still has the
  * old modules loaded after npm replaces its installation. */
-export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (args, capture) => runNpm(root, args, capture), log: (line: string) => void = console.log): void {
+export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (args, capture) => runNpm(root, args, capture), log: (line: string) => void = console.log, isGlobal: () => boolean = () => runningFromGlobalInstall(root)): void {
   const file = join(root, "package.json");
   const manifest = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) throw new Error("package.json must contain an object");
@@ -47,13 +71,17 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
     const flag = { dependencies: "--save-prod", devDependencies: "--save-dev", optionalDependencies: "--save-optional" }[declared[0]!];
     commands.push(["install", flag, "--save-exact", spec]);
   }
-  if (!declared.length || opts.global) commands.push(["install", "--global", spec]);
+  // A global CLI must be upgraded too, or it keeps running the old version after "success".
+  const global = !declared.length || !!opts.global || isGlobal();
+  if (global) commands.push(["install", "--global", spec]);
   // The alias prevents npm exec from substituting a stale local hunch binary.
   commands.push(["exec", "--yes", `--package=hunch-exact@npm:${spec}`, "--", "hunch", "integrations", "repair-pins"]);
   log(`${opts.dryRun ? "Preview" : "Updating"}: Hunch ${version} for ${root}`);
   for (const args of commands) {
     log(`npm ${args.join(" ")}`);
-    if (!opts.dryRun) run(args);
+    if (opts.dryRun) continue;
+    run(args);
+    if (args[0] === "install" && args.includes("--global")) verifyGlobalVersion(run, version);
   }
   if (!opts.dryRun) {
     log("Hunch updated; repository configuration check passed. Restart or reconnect active harnesses to load the new MCP version. Runtime hook delivery is not verified by this check.");

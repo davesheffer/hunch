@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { commitAndPushHunch } from "../src/extractors/git.js";
 import { isIndexedCodePath } from "../src/extractors/repoSource.js";
 import { isHunchHookCommand } from "../src/integrations/hookmatch.js";
-import { installClaudeHooks, writeMcpJson } from "../src/integrations/scaffold.js";
+import { installClaudeHooks, upgradeLegacyClaudeHook, writeMcpJson } from "../src/integrations/scaffold.js";
 import { inspectIntegrations, machineLocalIntegrationFiles, repairIntegrationPins } from "../src/integrations/health.js";
 import { applyUninstall, planUninstall } from "../src/integrations/uninstall.js";
 import { HUNCH_VERSION } from "../src/core/version.js";
@@ -687,4 +687,16 @@ test("#680: the launcher says so on stdout and exits 0 when the CLI fails to loa
   assert.equal(r.status, 0, String(r.stderr));
   assert.match(String(r.stderr), /ran without Hunch checks/);
   assert.match(String(r.stdout), /"systemMessage":".*late boom/);
+});
+
+test("repair-pins rewrites an older hook command so doctor reports no old-hook NOTE (#753)", (t) => {
+  const root = tmp(t);
+  const old = `node -e "${hookBootstrap("1.0.0")}" hook`;
+  assert.ok(isLegacyLauncherHookCommand(old));
+  installClaudeHooks(root, old);
+  assert.match(inspectIntegrations(root, "claude").notes.join("\n"), /older hook command/);
+  repairIntegrationPins(root);
+  assert.equal(upgradeLegacyClaudeHook(root), true);
+  assert.doesNotMatch(inspectIntegrations(root, "claude").notes.join("\n"), /older hook command|legacy launcher/);
+  assert.equal(upgradeLegacyClaudeHook(root), false, "idempotent once current");
 });

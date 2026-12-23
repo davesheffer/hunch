@@ -15,7 +15,7 @@ function fixture(manifest?: unknown) {
   if (manifest !== undefined) writeFileSync(join(root, "package.json"), JSON.stringify(manifest));
   const calls: string[][] = [];
   const logs: string[] = [];
-  const run = (args: string[]) => { calls.push(args); return JSON.stringify("9.8.7"); };
+  const run = (args: string[]) => { calls.push(args); return args[0] === "ls" ? JSON.stringify({ dependencies: { [pkg]: { version: "9.8.7" } } }) : JSON.stringify("9.8.7"); };
   return { root, calls, logs, run, log: (line: string) => { logs.push(line); }, cleanup: () => cleanupDir(root) };
 }
 
@@ -23,7 +23,7 @@ for (const [section, flag] of [["dependencies", "--save-prod"], ["devDependencie
   test(`update preserves ${section}, uses exact latest and a fresh aliased repair process`, () => {
     const f = fixture({ [section!]: { [pkg]: "1.0.0" } });
     try {
-      updateHunch(f.root, {}, f.run, f.log);
+      updateHunch(f.root, {}, f.run, f.log, () => false);
       assert.deepEqual(f.calls, [
         ["view", `${pkg}@latest`, "version", "--json"],
         ["install", flag, "--save-exact", `${pkg}@9.8.7`],
@@ -39,7 +39,7 @@ test("global-only installations need no package.json; --global also updates a lo
     const f = fixture(manifest);
     try {
       updateHunch(f.root, { global: true }, f.run, f.log);
-      assert.deepEqual(f.calls.at(-2), ["install", "--global", `${pkg}@9.8.7`]);
+      assert.deepEqual(f.calls.at(-3), ["install", "--global", `${pkg}@9.8.7`]);
     } finally { f.cleanup(); }
   }
 });
@@ -106,7 +106,7 @@ test("failed install never launches repair; failed repair never reports success"
       assert.throws(() => updateHunch(f.root, {}, args => {
         f.calls.push(args);
         if (args[0] === failure) throw new Error("simulated failure");
-        return '"9.8.7"';
+        return args[0] === "ls" ? JSON.stringify({ dependencies: { [pkg]: { version: "9.8.7" } } }) : '"9.8.7"';
       }, f.log), /simulated failure/);
       assert.equal(f.calls.at(-1)![0], failure);
       assert.ok(!f.logs.some(line => line.includes("check passed")));
@@ -142,5 +142,42 @@ test("npm runner resolves the platform launcher and propagates subprocess failur
   try {
     assert.match(runNpm(f.root, ["--version"], true).trim(), /^\d+\.\d+\.\d+$/);
     assert.throws(() => runNpm(f.root, ["hunch-nonexistent-command"], true), /failed/);
+  } finally { f.cleanup(); }
+});
+
+test("a globally running CLI with a local dependency is upgraded globally too (#752)", () => {
+  const f = fixture({ devDependencies: { [pkg]: "1.0.0" } });
+  try {
+    updateHunch(f.root, {}, f.run, f.log, () => true);
+    assert.deepEqual(f.calls.map(c => c.join(" ")), [
+      `view ${pkg}@latest version --json`,
+      `install --save-dev --save-exact ${pkg}@9.8.7`,
+      `install --global ${pkg}@9.8.7`,
+      `ls --global --depth=0 --json ${pkg}`,
+      `exec --yes --package=hunch-exact@npm:${pkg}@9.8.7 -- hunch integrations repair-pins`,
+    ]);
+  } finally { f.cleanup(); }
+});
+
+test("a failing npm install propagates and stops before repair-pins (#752)", () => {
+  const f = fixture();
+  try {
+    const run = (args: string[]) => {
+      f.calls.push(args);
+      if (args[0] === "install") throw new Error("npm install --global failed (1): EACCES");
+      return JSON.stringify("9.8.7");
+    };
+    assert.throws(() => updateHunch(f.root, {}, run, f.log), /EACCES/);
+    assert.ok(!f.calls.some(c => c[0] === "exec"));
+    assert.ok(!f.logs.some(l => /Hunch updated/.test(l)));
+  } finally { f.cleanup(); }
+});
+
+test("the global version is verified after install and a mismatch fails (#752)", () => {
+  const f = fixture();
+  try {
+    const run = (args: string[]) => args[0] === "ls" ? JSON.stringify({ dependencies: { [pkg]: { version: "1.0.0" } } }) : JSON.stringify("9.8.7");
+    assert.throws(() => updateHunch(f.root, {}, run, f.log), /global Hunch is 1\.0\.0 after install, expected 9\.8\.7/);
+    assert.ok(!f.logs.some(l => /Hunch updated/.test(l)));
   } finally { f.cleanup(); }
 });

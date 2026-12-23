@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { findRoot } from "../core/paths.js";
 import { CAPABILITIES, HARNESSES, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
+import { upgradeLegacyClaudeHook } from "../integrations/scaffold.js";
 import { describeGitignoreUpgrade, upgradeManagedGitignore } from "../integrations/gitignore.js";
 
 export function registerIntegrationCommands(program: Command, refreshGrounding: () => string[]): void {
@@ -31,6 +32,8 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
     .action(() => {
       const root = findRoot();
       const files = repairIntegrationPins(root);
+      // Same rewrite `hunch init` does, so the older-hook NOTE clears once the pins are repaired.
+      if (upgradeLegacyClaudeHook(root)) files.push(".claude/settings.json (older hook command)");
       console.log(files.length ? `Updated ${files.length} integration file(s): ${files.join(", ")}. Reconnect active MCP sessions.` : "Integration pins already aligned.");
       if (files.includes(".codex/hooks.json")) {
         console.log("Codex: open /hooks to review and trust the changed commands, then start a new session. Command changes require renewed trust; Hunch does not grant it automatically.");

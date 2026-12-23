@@ -3,11 +3,12 @@
  *   - .mcp.json          → registers the `hunch` MCP server with Claude Code
  *   - .claude/commands/* → user-triggered slash commands for the §5 workflows
  */
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, mkdirSync, lstatSync } from "node:fs";
 import { writeFileAtomic } from "../core/io.js";
 import { lineEolAt, withEol } from "../core/eol.js";
 import { join, dirname } from "node:path";
 import { isHunchHookCommand } from "./hookmatch.js";
+import { claudeHookLauncherCommand, isLegacyLauncherHookCommand, isShape1LauncherHookCommand } from "./hookLauncher.js";
 
 export interface Invocation {
   command: string;
@@ -327,4 +328,24 @@ export function writeSlashCommands(root: string): { written: string[]; skipped: 
     written.push(p);
   }
   return { written, skipped };
+}
+
+/** Rewrite an older Hunch-owned bootstrap hook command in .claude/settings.json to the
+ * current shape, keeping its pin (`hunch init` does the same through installClaudeHooks).
+ * The shape-1 launcher under .hunch/ needs the full migration, so it is left to `hunch init`.
+ * Returns true when settings.json was rewritten. */
+export function upgradeLegacyClaudeHook(root: string): boolean {
+  const file = join(root, ".claude", "settings.json");
+  if (!existsSync(file) || lstatSync(file).isSymbolicLink() || lstatSync(dirname(file)).isSymbolicLink()) return false;
+  let json: { hooks?: Record<string, unknown> };
+  try { json = JSON.parse(readFileSync(file, "utf8")); } catch { return false; }
+  const commands: string[] = [];
+  for (const entries of Object.values(json?.hooks ?? {})) {
+    if (!Array.isArray(entries)) continue;
+    for (const entry of entries) for (const h of Array.isArray(entry?.hooks) ? entry.hooks : []) if (typeof h?.command === "string") commands.push(h.command);
+  }
+  const legacy = commands.find((c) => isLegacyLauncherHookCommand(c) && !isShape1LauncherHookCommand(c));
+  const version = legacy?.match(/@davesheffer\/hunch@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)/)?.[1];
+  if (!version) return false;
+  return installClaudeHooks(root, claudeHookLauncherCommand(version)).action !== "unchanged";
 }
