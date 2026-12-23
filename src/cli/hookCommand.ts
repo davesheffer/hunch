@@ -21,9 +21,11 @@ import { readConfig } from "../core/config.js";
 import { blockingInScope, vetoInScope, proposedEditLines, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, resetSessionInjections, saveTaskSelection, taskSelectionEnabled } from "../core/hookcache.js";
+import { answerFromPrompt, answersFromMenu, type HumanReply } from "../integrations/signoffSession.js";
+import { signedRuleNote } from "../core/hookpolicy.js";
 import { isBareFollowUp, isFilterableSelectionId, nonTaskPromptReason, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
-import { inferApplications, isRepoWideScope } from "../core/inferredApplications.js";
+import { inferApplications, isRepoWideScope, readTranscriptFacts } from "../core/inferredApplications.js";
 import { WHY_RECORD_ID } from "../core/whyRecord.js";
 import { groundingDeliveries, readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
 import { snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
@@ -98,6 +100,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       let lockBlock: string | null = null;
       let recall: FailureRecall = { text: "", bugs: [] };
       const recallScope = `${evt.agent_id ?? "main"}:`;
+      if (postTool && evt.menu) {
+        if (postTool !== "PostToolUse" || evt.agent_id) return;
+        const reply = answersFromMenu(() => (store ??= openTeamStore(root).store), root, evt.menu.picks);
+        if (reply) emitContext(provider, "PostToolUse", reply.context, reply.notice || undefined);
+        return;
+      }
       if (postTool === "PostToolUse" && evt.tool_name?.endsWith("hunch_why")) {
         // An explicit hunch_why(record_id) joins the prompt's task, so a host-closed
         // task can credit the consult. Best effort; never breaks the hook.
@@ -355,6 +363,18 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // escalating one) must still become an enforced rule. Neither is the unverified
         // nag below, the one nag that must repeat.
         const parts: string[] = [];
+        // The person's own reply to an open sign-off question (core/signoff.ts). Only a
+        // main-session prompt that the host didn't generate can be one.
+        let reply: HumanReply | null = null;
+        if (!evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
+          try {
+            reply = answerFromPrompt(() => (store ??= openTeamStore(root).store), root, evt.prompt, () => readTranscriptFacts(root, evt.transcript_path).finalText);
+          } catch (e) {
+            const why = e instanceof Error ? e.message.split("\n")[0] : "unknown error";
+            reply = { context: `Hunch sign-off: NOT recorded (${why}). Tell the user.`, notice: `Hunch: not recorded (${why}).` };
+          }
+          if (reply) parts.push(reply.context);
+        }
         // Scored at most once per prompt; the report below reuses it.
         const promptProvider = provider;
         let scored: { selection: TaskSelection | null } | undefined;
@@ -413,7 +433,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           }
         }
         if (!parts.length) return;
-        emitContext(provider, "UserPromptSubmit", parts.join("\n\n"));
+        emitContext(provider, "UserPromptSubmit", parts.join("\n\n"), reply?.notice || undefined);
         return;
       }
       if (evt.hook_event_name === "PreCompact") {
@@ -599,7 +619,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           L.push(`🧠 Hunch orientation — ${decisions.length} decision(s) in the graph.`);
           if (pendingReview > 0) L.push(`${pendingReview} legacy un-vouched draft(s) — adopt as advisory memory with \`hunch adopt-drafts\` (new captures auto-trust).`);
           if (actionableEsc.length) {
-            L.push(`⚖ ${actionableEsc.length} decision(s) need YOUR call — ASK the user inline (don't queue): ${actionableEsc.map((e) => e.question).join(" · ")}`);
+            L.push(`⚖ ${actionableEsc.length} open question(s) only the user can answer. Raise one when the work depends on it; none of them holds up other work: ${actionableEsc.map((e) => e.question).join(" · ")}`);
           }
           L.push("Orient further: hunch_context(task) · hunch_structure() · `hunch now`.");
           // When opted in, the operating loop rides session start, once
@@ -627,6 +647,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         const refused = typeof shellCommand === "string" ? refusedLifecycleCommand(shellCommand) : null;
         if (refused) { emitDeny(provider, refused); return; }
         refreshShellBaseline(root, evt.session_id, evt.agent_id);
+        return;
+      }
+
+      // The answers to a question belong to the person. A call that already carries them
+      // would let the agent sign its own work.
+      if (evt.menu) {
+        if (evt.menu.prefilled) emitDeny(provider, "Hunch: this question already contains its own answers. Ask it without the answers field, so the user chooses.");
         return;
       }
 
@@ -681,10 +708,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         return;
       }
 
-      // strict: refuse an edit that hits a BLOCKING invariant (direct OR via blast
-      // radius), feeding the invariant statement back as the refusal reason. Reindex
-      // first so the blast radius reflects uncommitted edges — strict opts into the
-      // cost for correctness. Advisory/firm skip it: the hook fires on every edit,
+      // strict: refuse an edit that BREAKS a signed blocking rule (or brings back a rejected
+      // approach), feeding the rule back as the refusal reason. Reindex first so symbol and
+      // veto checks reflect uncommitted changes — strict opts into the cost for correctness. Advisory/firm skip it: the hook fires on every edit,
       // and decisions/constraints don't change between commits, so the committed
       // index is good enough for grounding.
       if (firmness === "strict") {
@@ -718,8 +744,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       logRuleChecks(root, store, targets, new Set(), evt, false);
       // advisory / firm / strict(non-blocking): inject the relevant Hunch slice.
       const grounded = fileGrounding(root, store, provider, evt, target, abs, processRoot);
-      if (!grounded) return; // no noise on files Hunch hasn't learned yet
-      emitContext(provider, "PreToolUse", grounded.text, grounded.mode === "full" ? grounded.recalled ?? undefined : undefined);
+      // strict: signed rules Hunch can't check by content are said out loud, once per file.
+      const signed = firmness === "strict"
+        ? targets.map((t) => ({ t, note: signedRuleNote(store!, t.target) })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, note) === "full").map(({ note }) => note)
+        : [];
+      if (!grounded && !signed.length) return; // no noise on files Hunch hasn't learned yet
+      if (!grounded) { emitContext(provider, "PreToolUse", signed.join("\n\n")); return; }
+      emitContext(provider, "PreToolUse", [...signed, grounded.text].join("\n\n"), grounded.mode === "full" ? grounded.recalled ?? undefined : undefined);
     } catch (e) {
       // Never block an edit on a hook failure — and never go silent either: an
       // ungrounded edit that looks grounded gets diagnosed as model flakiness.
@@ -890,7 +921,7 @@ async function promptEscalations(root: string, store: HunchStore, provider: Hook
   // Each question is asked once per session, however the touched set changes.
   const unasked = relevant.filter((e) => injectionMode(evt.session_id, `prompt-escalation:${e.kind}:${e.topic}:${e.decisionIds.join(",")}`, e.question) === "full");
   if (!unasked.length) return "";
-  return `⚖ ${unasked.length} decision(s) this task touches need the human's call — ASK the user inline, never decide for them: ${unasked.map((e) => e.question).join(" · ")}`;
+  return `⚖ ${unasked.length} open question(s) touch this task. Only the user can answer them. Raise one if your work depends on the answer; otherwise keep working and mention it at the end: ${unasked.map((e) => e.question).join(" · ")}`;
 }
 
 type TaskSelection = ReturnType<typeof selectForTask>;

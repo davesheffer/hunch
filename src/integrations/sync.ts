@@ -6,8 +6,9 @@
  * the user's CODE repo would merge the remote into their working branch and publish unpushed
  * commits (bug_overlay_clobber); the memory commit rides their next push instead.
  * Which branches a public commit may land on is the team's `auto_commit` setting in the
- * committed .hunch/config.json (publicCommitHold): absent or true holds only on the default
- * branch (per-machine opt-in there), false never commits, `{ "branches": [...] }` commits
+ * committed .hunch/config.json (publicCommitHold): absent or true holds on the default
+ * branch (per-machine opt-in there), on deployment branches (staging, production, release/*)
+ * and on a detached HEAD, false never commits, `{ "branches": [...] }` commits
  * only on those exact branches, and an unreadable setting holds (fail closed). Overlay
  * commits and state-contract writes are outside this policy: a state write commits on any
  * branch. It still must not sweep a capture the policy held, so a hold records what it left
@@ -41,7 +42,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import type { EntityKind } from "../core/types.js";
 import { readAutoCommitPolicy } from "../core/config.js";
-import { checkedOutBranch, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
+import { checkedOutBranch, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
 import { createdAfterLock, ownerInstance, selfStartToken } from "../core/procstart.js";
 import { takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
@@ -659,7 +660,9 @@ export function holdsOnDefaultBranch(publicHunchDir: string): boolean {
  *  false holds everywhere; `{ "branches": [...] }` commits only on a listed branch (exact
  *  name; the per-machine default-branch opt-ins do not override the team list); an
  *  unreadable or malformed value holds (fail closed); absent or true keeps the default —
- *  hold on the default branch unless this machine opted back in. */
+ *  hold on the default branch unless this machine opted back in, on a deployment branch
+ *  (isDeployBranch; only an explicit branch list commits there), and on a detached HEAD,
+ *  where a commit belongs to no branch and is what a deploy script checks out. */
 export function publicCommitHold(publicHunchDir: string): string | null {
   const policy = readAutoCommitPolicy(publicHunchDir);
   const stays = "the record stays in .hunch/ for you to commit";
@@ -677,8 +680,14 @@ export function publicCommitHold(publicHunchDir: string): string | null {
       const where = branch ? `branch "${branch}" is not listed in` : "HEAD is detached, and commits follow only";
       return `not auto-committed: ${where} auto_commit.branches in .hunch/config.json (${listed}) — ${stays}`;
     }
-    case "default":
-      return !defaultBranchCommitsAllowed(publicHunchDir) && onDefaultBranch(dirname(publicHunchDir)) ? HELD_ON_DEFAULT_BRANCH : null;
+    case "default": {
+      const root = dirname(publicHunchDir);
+      if (onDefaultBranch(root)) return defaultBranchCommitsAllowed(publicHunchDir) ? null : HELD_ON_DEFAULT_BRANCH;
+      const branch = checkedOutBranch(root);
+      if (!branch) return `not auto-committed: HEAD is detached, so a commit would belong to no branch — ${stays}`;
+      if (isDeployBranch(branch)) return `not auto-committed: "${branch}" is a deployment branch — ${stays} (to allow it, list the branch in auto_commit.branches in .hunch/config.json)`;
+      return null;
+    }
   }
 }
 

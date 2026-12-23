@@ -83,6 +83,9 @@ import { renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStric
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
+import { gitFootprint, makeIndexLocal, refreshLocalIndex, useNextCommit } from "../integrations/gitFootprint.js";
+import { footprintAdvice, registerQuietCommand } from "./quietCommand.js";
+import { registerSignoffCommand } from "./signoffCommand.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
@@ -112,7 +115,7 @@ import { discoverProjectDna, evaluateProjectDnaMatch, type ProjectDnaArtifact } 
 import { diffProjectDna } from "../core/projectDnaDelta.js";
 import { projectDnaDeliverySupplement } from "../core/projectDnaDelivery.js";
 import { HOOK_SWITCH_ENV, HOOK_SWITCH_NAMES, hookSwitch, ignoredHookSwitchValues, hookConfigProblems, parseHookSwitch, type HookSwitchName } from "../core/hookSwitches.js";
-import { readConfig, readAutoCommitPolicy, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
+import { readConfig, indexIsLocal, readAutoCommitPolicy, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
 import { readRepoProfile, resolveRepoProfile, removeRepoProfile, repoIdForgetConflict, repoProfileKey, repoIdOf, ensureRepoId, writeRepoProfileOrWarn, repoProfileFile } from "../core/repoProfile.js";
 import { sameCanonical } from "../core/stateCanonical.js";
 import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
@@ -254,6 +257,8 @@ registerServeCommands(program);
 registerUiCommands(program);
 registerStateCommands(program);
 registerUpdateCommand(program);
+registerQuietCommand(program);
+registerSignoffCommand(program);
 registerVerifyCommand(program);
 registerSpecSyncCommand(program);
 registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
@@ -507,6 +512,9 @@ program
     }
     const root = findRoot();
     const paths = hunchPaths(root);
+    // A repository Hunch has never touched starts out of the way: no commits of its own, no
+    // derived graph in git. An existing one keeps its behavior (`hunch quiet --apply`).
+    const firstInit = !existsSync(paths.manifest) && !existsSync(paths.config) && isGitRepo(root);
     // Team auto-discovery FIRST: a committed .hunch/team.json advertises the shared
     // store — a fresh clone wires itself to it before anything reads memory, so every
     // teammate/agent resolves the same single source of truth with zero manual setup.
@@ -534,6 +542,10 @@ program
     // switches). The .hunch/*.json graph stays tracked.
     const gi = ensureGitignore(root);
     if (gi.action !== "unchanged") say(`  ✓ .gitignore ${gi.action} (Hunch runtime index excluded)`);
+    if (firstInit) {
+      makeIndexLocal(root);
+      say("  ✓ derived code graph kept out of git (every clone rebuilds it)");
+    }
     // A repo migrated to a private overlay by an older release: bring its private-only
     // block up to date (and stop publishing newly ignored memory dirs).
     for (const line of describeGitignoreUpgrade(upgradeManagedGitignore(root))) say(`  ✓ ${line}`);
@@ -661,6 +673,7 @@ program
         installs.push(p);
         sayHook(formatHookInstall(root, "pre-commit constraint guard", p, ` (${strict ? "strict — fails only on direct, high-confidence, non-stale blocking invariants" : "advisory — flags invariants in scope or blast radius"})`), `pre-commit guard (${strict ? "strict" : "advisory"})`);
       }
+      if (firstInit && useNextCommit(root)) say("  ✓ Hunch makes no commits of its own: memory rides your next commit");
     } else {
       say("  ⚠ not a git repo — skipped hooks (run `git init` to enable the learning loop)");
     }
@@ -1111,6 +1124,10 @@ program
       }
     } catch (e) {
       if (!opts.quiet) console.log(`  ↳ G2 shadow skipped safely: ${(e as Error).message}`);
+    }
+    // A local graph follows HEAD here; it is gitignored, so it never needs a commit.
+    if (opts.fromHook && !graphRefreshed) {
+      try { refreshLocalIndex(store, root, { force: true }); } catch { /* the next commit retries */ }
     }
     // Refresh grounding once, after every capture/review/shadow write, then fold
     // each home's artifacts into at most one memory commit.
@@ -2292,6 +2309,9 @@ workspacesCmd
     const { store, root } = storeFor();
     try {
       if (!isGitRepo(root)) return fail("`hunch workspaces snapshot` needs a git repo");
+      // The post-checkout hook runs this: a new worktree, or a switch from a branch that still
+      // tracked the graph, leaves none on disk.
+      if (!opts.dryRun) { try { refreshLocalIndex(store, root); } catch { /* the ledger does not depend on it */ } }
       const out = recordWorkspaceSnapshot(store, root, { fetch: opts.fetch, dryRun: opts.dryRun });
       if (out.status !== "off" && (opts.dryRun || opts.json)) console.log(JSON.stringify(out.record, null, 2));
       if (opts.quiet || out.status === "dry-run") return;
@@ -4364,6 +4384,11 @@ landscapeCmd
         refreshReviewed: opts.refreshReviewed,
         previousDiscoveries,
       });
+      // Reviewed relationships are stored in the edges index and nowhere else, so a gitignored
+      // index would lose them on the next clone.
+      if (plan.relationshipsToWrite.length && store.captureHome(false, "edges") === "public" && indexIsLocal(hunchPaths(root))) {
+        return fail("this repository keeps .hunch/edges out of git (\"index\": \"local\" in .hunch/config.json), so reviewed relationships would be lost on the next clone. Remove that setting and the hunch local index block in .gitignore first.");
+      }
       for (const resource of plan.resourcesToWrite) store.putCapture("resources", resource);
       for (const relationship of plan.relationshipsToWrite) store.putCapture("edges", relationship);
       store.reindex();
@@ -5215,6 +5240,9 @@ program
       return fail(`--commit ref "${opts.commit}" does not resolve.`);
     }
     const exactCommit = opts.commit ? revParse(`${opts.commit}^{commit}`, root) : undefined;
+    // A checkout with a local graph (CI, a fresh clone) has none yet: without it the blast-radius
+    // section would be silently empty.
+    try { refreshLocalIndex(store, root); } catch (error) { console.error(`⚠ code graph not built, so blast radius is missing from this check: ${(error as Error).message}`); }
     store.reindex(); // blast radius walks the edge graph — make the index current
     const files = exactCommit ? commitFiles(exactCommit, root)
       : opts.base ? rangeFiles(opts.base, root)
@@ -7040,6 +7068,8 @@ program
         if (!opts.fromHook) fail("repair-provenance needs a git repo.");
         return;
       }
+      // Post-merge: HEAD moved, so a local graph is behind (or was removed by the merge).
+      if (opts.fromHook) { try { refreshLocalIndex(store, root, { force: true }); } catch { /* best effort */ } }
       let oldRef = "ORIG_HEAD";
       let newRef = "HEAD";
       if (opts.range) {
@@ -8102,6 +8132,10 @@ program
       if (isGitRepo(root) && preCommitFoldMissing(root)) console.log("auto-commit: ⚠ the installed pre-commit hook has no fold-held line (or there is no pre-commit hook), so held .hunch/ records never reach your commits — run `hunch init` to install it");
     }
     else if (autoCommitPolicy.kind === "branches") console.log(`auto-commit: public memory commits only on ${autoCommitPolicy.branches.length ? autoCommitPolicy.branches.join(", ") : "(no branch)"} (.hunch/config.json auto_commit.branches)`);
+    if (isGitRepo(root)) {
+      const advice = footprintAdvice(gitFootprint(root));
+      if (advice) console.log(advice);
+    }
     if (typeof rawPolicy?.min_version === "string" && isNewerVersion(rawPolicy.min_version, HUNCH_VERSION)) {
       console.log(`memory policy: ⛔ requires Hunch ${rawPolicy.min_version} or newer (this is ${HUNCH_VERSION}) — upgrade Hunch`);
       process.exitCode = 1;

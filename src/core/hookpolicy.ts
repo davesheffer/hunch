@@ -1,10 +1,10 @@
-/** Decision logic for the strict agent hook (`hunch hook`): does editing a file
- *  hit a BLOCKING invariant — directly (its scope matches) or via blast radius
- *  (a guarded dependency)? Extracted from the CLI so it is unit-testable against a
+/** Decision logic for the strict agent hook (`hunch hook`): does this edit break a
+ *  blocking rule a person signed? Extracted from the CLI so it is unit-testable against a
  *  real HunchStore, and so the model-facing refusal text lives in one audited
- *  place. Mirrors the `hunch check` direct/near logic, blocking-severity only. */
+ *  place. */
 import type { HunchStore } from "../store/hunchStore.js";
 import type { Constraint } from "./types.js";
+import { isHumanConfirmed } from "./strictgate.js";
 import { effectiveForbids, matchForbids, importedDeps } from "./constraintmatch.js";
 
 export interface BlockingHit {
@@ -22,38 +22,44 @@ export interface BlockingHit {
   event: { kind: "constraint" | "veto"; constraint?: string; decision?: string };
 }
 
-/** Return a BlockingHit if editing `file` (repo-relative) hits a blocking
- *  invariant directly or through its blast radius, else null. `proposedAddedLines`
- *  are the lines the edit would ADD: a CONTENT-MATCHED invariant (one carrying a
- *  `match` regex) denies ONLY when those lines actually trip it — so it stays quiet
- *  on edits that don't break the rule, instead of blocking every edit in scope
- *  (dec_e0a36efbf5). Scope-only invariants keep the blunt scope-touch behavior. */
+/** May this rule stop an edit at all? Only a blocking rule a person signed. */
+function enforceable(c: Constraint): boolean {
+  return c.severity === "blocking" && c.status !== "draft" && isHumanConfirmed(c.provenance.source);
+}
+
+/** Return a BlockingHit if the proposed edit of `file` BREAKS a signed blocking rule, else
+ *  null. `proposedAddedLines` are the lines the edit would add; only a rule with a content
+ *  check (`forbids`, or a legacy `match`) can be broken by them (dec_e0a36efbf5). Touching a
+ *  file a rule covers is not breaking it: a rule without a content check used to refuse
+ *  every edit of its file, and of every file near it, harmless ones included. Those rules
+ *  now reach the agent as signedRuleNote, before the edit. */
 export function blockingInScope(store: HunchStore, file: string, proposedAddedLines: string[] = []): BlockingHit | null {
   const addedDeps = importedDeps(proposedAddedLines); // parse imports out of the proposed edit
   for (const c of store.checkConstraints(file)) {
-    if (c.severity !== "blocking" || c.status === "draft") continue;
+    if (!enforceable(c)) continue;
     const forbids = effectiveForbids(c);
-    // content-matched & not tripped by the proposed edit → allow (don't block every edit in scope)
-    if (forbids && !matchForbids(forbids, addedDeps, proposedAddedLines)) continue;
+    // No content check: Hunch can't tell a breaking edit from a harmless one (signedRuleNote).
+    if (!forbids) continue;
+    const m = matchForbids(forbids, addedDeps, proposedAddedLines);
+    if (!m) continue;
     return {
-      reason: `Hunch: editing ${file} would touch a BLOCKING invariant — "${c.statement}" (${c.id}). Do not proceed unless this change is meant to modify that invariant; otherwise preserve it.`,
+      reason: `Hunch: this edit of ${file} breaks a BLOCKING invariant — "${c.statement}" (${c.id}; ${m.evidence.join(", ")}). Do not proceed unless this change is meant to modify that invariant; otherwise preserve it.`,
       event: { kind: "constraint", constraint: c.id },
     };
   }
-  for (const b of store.blastRadiusFiles(file)) {
-    for (const c of store.checkConstraints(b.file)) {
-      if (c.severity !== "blocking" || c.status === "draft") continue;
-      // A content matcher tests the EDITED file's own added lines; it has nothing to
-      // assert about a transitive dependency, so content-matched invariants don't fire
-      // via blast radius — only scope-only invariants keep the blast-radius warning.
-      if (effectiveForbids(c)) continue;
-      return {
-        reason: `Hunch: ${file} is in the blast radius of a BLOCKING invariant — "${c.statement}" (${c.id}; via ${b.file}, ${b.via} depth ${b.depth}). Verify the invariant still holds before editing.`,
-        event: { kind: "constraint", constraint: c.id },
-      };
-    }
-  }
   return null;
+}
+
+/** Signed blocking rules on `file` that have no content check, as one note for the agent.
+ *  Empty when there are none. */
+export function signedRuleNote(store: HunchStore, file: string): string {
+  const rules = store.checkConstraints(file).filter((c) => enforceable(c) && !effectiveForbids(c));
+  if (!rules.length) return "";
+  return [
+    `Hunch: ${file} is covered by ${rules.length === 1 ? "a rule" : `${rules.length} rules`} the user signed. Your edit goes through; keep ${rules.length === 1 ? "it" : "them"} true:`,
+    ...rules.map((c) => `- "${c.statement}" (${c.id})`),
+    "If the task needs one of these broken, say so to the user before you do it.",
+  ].join("\n");
 }
 
 /** Do `lines`, already written to `file` outside the edit tools, break a
@@ -67,7 +73,7 @@ export function constraintInLines(store: HunchStore, file: string, lines: string
   if (!lines.length) return null;
   let deps: Set<string> | undefined;
   for (const c of store.checkConstraints(file)) {
-    if (c.severity !== "blocking" || c.status === "draft" || !only(c)) continue;
+    if (!enforceable(c) || !only(c)) continue;
     const forbids = effectiveForbids(c);
     if (!forbids) continue;
     const m = matchForbids(forbids, (deps ??= importedDeps(lines)), lines);
@@ -82,7 +88,7 @@ export function constraintInLines(store: HunchStore, file: string, lines: string
 
 /** Whether a content-matched blocking invariant covers `file` at all (no file read). */
 export function forbidsCover(store: HunchStore, file: string): boolean {
-  return store.checkConstraints(file).some((c) => c.severity === "blocking" && c.status !== "draft" && !!effectiveForbids(c));
+  return store.checkConstraints(file).some((c) => enforceable(c) && !!effectiveForbids(c));
 }
 
 /** Return a BlockingHit if the proposed added lines for `file` re-introduce an

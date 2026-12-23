@@ -87,6 +87,9 @@ export interface HunchHookInput {
   tool_name?: string;
   tool_input?: HunchToolInput;
   tool_outcome?: HunchToolOutcome;
+  /** Claude Code's AskUserQuestion only. Before the call, `prefilled` says the agent put
+   * answers into its own question; after it, `picks` holds what the person chose. */
+  menu?: { prefilled: boolean; picks: Array<{ question: string; answer: string }> };
   prompt?: string;
   /** SessionStart origin ("startup" | "resume" | "clear" | "compact") — compaction
    * summarizes away injected grounding, so "compact" resets injection dedup. */
@@ -308,6 +311,15 @@ function normalizeToolOutcome(input: JsonObject, event: HunchHookEvent, provider
   };
 }
 
+function menuEvent(input: JsonObject, event: HunchHookEvent): HunchHookInput["menu"] {
+  const given = obj(obj(input.tool_input)?.answers);
+  const answers = event === "PostToolUse" ? obj(obj(input.tool_response)?.answers) : null;
+  return {
+    prefilled: event === "PreToolUse" && !!given && Object.keys(given).length > 0,
+    picks: Object.entries(answers ?? {}).flatMap(([question, answer]) => typeof answer === "string" ? [{ question, answer }] : []),
+  };
+}
+
 function eventName(value: unknown, provider: HookProvider): HunchHookEvent | undefined {
   if (typeof value !== "string") return undefined;
   const name = value.toLowerCase();
@@ -427,6 +439,7 @@ export function normalizeHookEvent(raw: unknown, provider: HookProvider): HunchH
     tool_name: hunchToolName(rawToolName, toolInput ?? {}),
     tool_input: toolInput,
     ...(toolOutcome ? { tool_outcome: toolOutcome } : {}),
+    ...(provider === "claude" && rawToolName === "AskUserQuestion" ? { menu: menuEvent(input, event) } : {}),
     prompt: stringAt(input, "prompt", "user_prompt", "userPrompt"),
     source: stringAt(input, "source"),
     agent_type: stringAt(input, "agent_type", "agentType", "subagent_type", "subagentType"),

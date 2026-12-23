@@ -1941,6 +1941,14 @@
       }
     ]
   },
+  "person-token init --rotate": {
+    "tests": [
+      {
+        "file": "test/person-gate.test.ts",
+        "title": "person-token init refuses without a terminal (exit 4)"
+      }
+    ]
+  },
   "policy accept --actor": {
     "tests": [
       {
@@ -2470,6 +2478,14 @@
       {
         "file": "test/cli-flags-misc.test.ts",
         "title": "embed --batch embeds with the stub model"
+      }
+    ]
+  },
+  "quiet --apply": {
+    "tests": [
+      {
+        "file": "test/quiet-git.test.ts",
+        "title": "cli:quiet: reports the footprint, then --apply stops separate commits and untracks the graph"
       }
     ]
   },
@@ -3404,6 +3420,30 @@
       }
     ]
   },
+  "signoff --all": {
+    "tests": [
+      {
+        "file": "test/signoff.test.ts",
+        "title": "what doesn't come from the person, or isn't clearly about this record, signs nothing"
+      }
+    ]
+  },
+  "signoff --json": {
+    "tests": [
+      {
+        "file": "test/signoff.test.ts",
+        "title": "what doesn't come from the person, or isn't clearly about this record, signs nothing"
+      }
+    ]
+  },
+  "signoff --list": {
+    "tests": [
+      {
+        "file": "test/signoff.test.ts",
+        "title": "what doesn't come from the person, or isn't clearly about this record, signs nothing"
+      }
+    ]
+  },
   "spec-sync check --base": {
     "tests": [
       {
@@ -4235,14 +4275,6 @@
       {
         "file": "test/cli-flags-risky.test.ts",
         "title": "worktree --no-share skips the shared overlay pointer that the default registers; --branch creates the named branch"
-      }
-    ]
-  },
-  "person-token init --rotate": {
-    "tests": [
-      {
-        "file": "test/person-gate.test.ts",
-        "title": "person-token init refuses without a terminal (exit 4)"
       }
     ]
   }

@@ -63,6 +63,10 @@ export interface HunchConfig {
    *  user's next commit. Read as written;
    *  autoCommitPolicyOf decides. */
   auto_commit?: unknown;
+  /** Where the derived code graph (.hunch/symbols, .hunch/edges) lives: "local" keeps it
+   *  gitignored and rebuilt per clone, so branches never conflict on it (#740). Absent = it
+   *  is committed with the rest of .hunch/. */
+  index?: "local";
 }
 
 /** The team's public auto-commit policy, from `auto_commit` in `.hunch/config.json`. */
@@ -72,6 +76,11 @@ export type AutoCommitPolicy =
   | { kind: "next-commit" }
   | { kind: "branches"; branches: string[] }
   | { kind: "invalid"; problem: string };
+
+/** Whether this repository keeps the derived code graph out of git (`index: "local"`). */
+export function indexIsLocal(paths: HunchPaths): boolean {
+  return readConfig(paths).index === "local";
+}
 
 /** Interpret a raw `auto_commit` value. Anything not exactly one of the three forms is
  *  invalid (a misspelled key must not silently widen where memory commits). */
@@ -239,6 +248,7 @@ export function readConfig(paths: HunchPaths): HunchConfig {
       ...(raw.memory && typeof raw.memory === "object" && !Array.isArray(raw.memory) ? { memory: raw.memory } : {}),
       ...(raw.repo_id !== undefined ? { repo_id: raw.repo_id } : {}),
       ...(raw.auto_commit !== undefined ? { auto_commit: raw.auto_commit } : {}),
+      ...(raw.index === "local" ? { index: "local" as const } : {}),
       ...(raw.hooks && typeof raw.hooks === "object" && !Array.isArray(raw.hooks) ? { hooks: raw.hooks } : {}),
     };
   } catch {

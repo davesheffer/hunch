@@ -130,6 +130,19 @@ Audit **$ARGUMENTS** and record what you find into Hunch's graph.
 6. Report: findings recorded (ids), what was checked and came back clean, and what stays unverified.
 `;
 
+const SIGNOFF_CMD = `---
+description: Think through the rules and decisions waiting for your sign-off, one at a time
+---
+Run a sign-off session with me. It is a conversation, not a checklist.
+
+1. Call \`hunch_signoff\` with action "next" (add id "$ARGUMENTS" if I named a record). If nothing needs me, say so and stop.
+2. Lay out that ONE record in your own plain words: what it says, why it exists, what it affects and what happens if I apply it. Check it against the code first, and tell me if it no longer matches.
+3. Give me your honest view, including the best argument against it, then ask the one question that matters most. Talk it through for as long as I want.
+4. End every message about it with the record's id and the choice: **apply**, **discard**, **change** or **archive**. I answer in chat; Hunch reads my answer itself. Never answer for me, and never say it is recorded until Hunch says so.
+5. If I want a change, redraft it with action "revise", show me the new version and ask again. If a blocking rule has no content check, help me say what breaking it looks like and put that in "forbids".
+6. When Hunch confirms my answer, go to the next one. Stop whenever I say so; the rest waits.
+`;
+
 const HEAL_CMD = `---
 disable-model-invocation: true
 description: Reconcile docs/code with Hunch's decision graph (doc≠graph drift), never rewriting prose silently
@@ -218,7 +231,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   // Shell tools too: their PreToolUse takes the baseline a shell write is measured from.
   json.hooks.PreToolUse = [
     ...keep(json.hooks.PreToolUse),
-    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell", hooks: [{ type: "command", command: hookCmd }] },
+    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|AskUserQuestion", hooks: [{ type: "command", command: hookCmd }] },
   ];
   json.hooks.UserPromptSubmit = [
     ...keep(json.hooks.UserPromptSubmit),
@@ -247,7 +260,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   // product edits at firm/strict firmness. Delivery is enforced, not hoped for.
   json.hooks.PostToolUse = [
     ...keep(json.hooks.PostToolUse),
-    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Skill|mcp__hunch__hunch_why|mcp__hunch__hunch_check_constraints", hooks: [{ type: "command", command: hookCmd }] },
+    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Skill|AskUserQuestion|mcp__hunch__hunch_why|mcp__hunch__hunch_check_constraints", hooks: [{ type: "command", command: hookCmd }] },
   ];
   // Modern Claude Code separates failed tools from PostToolUse. Observe that
   // event too so a failed test cannot be mistaken for a completed proof.
@@ -279,6 +292,7 @@ function slashCommandFiles(): Array<[string, string]> {
     ["hunch-fragile.md", FRAGILE_CMD],
     ["capture.md", CAPTURE_CMD],
     ["heal.md", HEAL_CMD],
+    ["signoff.md", SIGNOFF_CMD],
     ["audit.md", AUDIT_CMD],
     ["worktrees.md", WORKTREES_CMD],
   ];

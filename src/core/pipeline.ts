@@ -928,7 +928,7 @@ export function beforeEditProbeVerdict(state: PipelineState, opts: { commandOutc
       reason: `Hunch evidence gate is advisory here: this host's hooks do not report command results, so ${pending.length} pre-edit evidence obligation(s) cannot be verified and do not block edits. Run them anyway and check their output yourself.`,
     };
   }
-  if (state.probeBlocks >= 2) return { block: false, state };
+  if (state.probeBlocks >= 1) return { block: false, state };
   const instructions = pending.slice(0, 3).map((item) => {
     const command = item.probe?.command ?? firstCommand(item);
     const markers = item.expected.output_includes?.length ? ` with output including ${item.expected.output_includes.join(" + ")}` : "";
@@ -1333,12 +1333,12 @@ export function lessonReminder(
 }
 
 /** Stop-gate verdict. Blocks only at firm/strict, only with unverified product
- *  edits, and at most twice per turn. */
+ *  edits, and once per turn: a reminder, not a wall. */
 export function stopVerdict(state: PipelineState, firmness: Firmness): { block: false } | { block: true; reason: string; state: PipelineState } {
   const gated = firmness === "firm" || firmness === "strict";
   const pending = pendingExecutionObligations(state);
   const genericPending = !state.verifyAfterEdit && state.editedFiles.length > 0;
-  if (!gated || (!genericPending && !pending.length) || state.blocks >= 2) return { block: false };
+  if (!gated || (!genericPending && !pending.length) || state.blocks >= 1) return { block: false };
   const domains = Object.keys(state.domains).join(", ") || "generic";
   const obligationReason = pending.length
     ? ` Specific obligations still pending: ${pending.slice(0, 6).map((item) => `[${item.category}/${item.phase}] ${item.description}`).join("; ")}. Run command evidence matching the supplied alternatives after the latest edit where required.`

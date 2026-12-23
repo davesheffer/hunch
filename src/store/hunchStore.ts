@@ -36,7 +36,7 @@ import { withServedDatabase } from "../core/served.js";
 import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectTaskSlots, type RankingContext, type RankingQuery, type RankingWeights, type SlotOptions, type TaskSelection } from "../core/taskRanking.js";
 import { resolveTaskRankingMode } from "../core/taskRankingMode.js";
 import { currentForTopic, isInForce, isLive, liveForTopic } from "../core/topics.js";
-import { edgeId } from "../core/ids.js";
+import { supersedesEdge } from "../core/edges.js";
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
 import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
@@ -2365,19 +2365,7 @@ export class HunchStore {
       valid_to: old.valid_to ?? by.valid_from ?? null,
     };
     json.put("decisions", closed);
-    const edge: Edge = {
-      schema: "hunch.edge/1",
-      id: edgeId(by.id, oldId, "supersedes"),
-      from: by.id,
-      to: oldId,
-      type: "supersedes",
-      reason: `${by.id} supersedes ${oldId}`,
-      strength: 1,
-      provenance: { source: "derived", confidence: 1, evidence: [by.id, oldId] },
-      environment: null,
-      metadata: {},
-    };
-    json.put("edges", edge);
+    json.put("edges", supersedesEdge(by.id, oldId));
     return closed;
   }
 

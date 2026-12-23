@@ -133,6 +133,8 @@ export function refusedLifecycleCommand(command: string, depth = 0): string | nu
     let i = tokens.findIndex(isInvocation);
     if (i < 0) continue;
     while (i + 1 < tokens.length && isInvocation(tokens[i + 1]!)) i++;
+    // `hunch hook` reports what the person did in the host; only the host may say that.
+    if (tokens[i + 1] === "hook") return "`hunch hook` is run by the host, not from a shell: it carries the user's own prompts and answers. Use `hunch integrations check` to test the setup.";
     if (lifecycleSubcommand(tokens.slice(i + 1))) return reason(tokens.slice(i).join(" "));
   }
   return null;

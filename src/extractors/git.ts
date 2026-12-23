@@ -2906,6 +2906,16 @@ export function onDefaultBranch(cwd: string): boolean {
   return branch === "main" || branch === "master";
 }
 
+/** Branch names that conventionally ARE an environment: what is on them gets deployed. The
+ *  remote names only one default branch, so with origin/HEAD on `develop` or `master` the
+ *  other release branches (`main`, `staging`, `production`) used to take capture commits. */
+const DEPLOY_BRANCH = /^(?:main|master|prod|production|live|stage|staging|preprod|pre-production|uat|(?:release|releases|deploy|hotfix)\/.+)$/i;
+
+/** Whether `branch` is a conventional deployment or release branch. */
+export function isDeployBranch(branch: string): boolean {
+  return DEPLOY_BRANCH.test(branch);
+}
+
 /** Whether a memory commit of `hunchDir` would have anything to stage: a tracked file git
  *  sees as changed (after its own line-ending normalization) or an untracked, non-ignored
  *  file, skipping the derived artifacts and the per-machine local.json the commit never

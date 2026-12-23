@@ -34,7 +34,7 @@ const EXPECTED_TOOLS = [
   "hunch_policy_card", "hunch_policy_evaluate", "hunch_policy_plan", "hunch_policy_proof", "hunch_policy_shadow",
   "hunch_policy_upgrade_correction", "hunch_pr_impact", "hunch_project_dna", "hunch_project_dna_delta",
   "hunch_project_match", "hunch_query", "hunch_record_correction", "hunch_record_decision", "hunch_record_finding",
-  "hunch_report", "hunch_review_imported_adr", "hunch_runbook", "hunch_shortlist", "hunch_structure", "hunch_task",
+  "hunch_report", "hunch_review_imported_adr", "hunch_runbook", "hunch_shortlist", "hunch_signoff", "hunch_structure", "hunch_task",
   "hunch_timeline", "hunch_why", "hunch_wiki_status", "hunch_workspaces",
   "nuryel_capabilities", "nuryel_capture", "nuryel_capture_batch", "nuryel_read", "nuryel_records", "nuryel_subscribe", "nuryel_write",
 ];
@@ -82,6 +82,7 @@ const VALID: Record<string, Case> = {
   hunch_runbook: { args: () => ({ task: "add an orders endpoint" }) },
   hunch_why: { args: () => ({ target: "src/orders.ts" }) },
   hunch_bug_lineage: { args: () => ({ symptom_or_symbol: "orders" }) },
+  hunch_signoff: { args: () => ({ action: "list" }) },
   hunch_challenge: { args: (ctx) => ({ rule_id: ctx.constraintId, reason: "surface probe" }) },
   hunch_check_constraints: { args: () => ({ scope: "src/orders.ts" }) },
   hunch_get_dependents: { args: () => ({ symbol: "listOrders" }) },
