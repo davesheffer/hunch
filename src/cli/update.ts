@@ -36,25 +36,28 @@ function probeGlobalRoot(manager: Manager, root: string): string {
   const windows = process.platform === "win32";
   const result = spawnSync(windows ? `${manager} ${args.join(" ")}` : manager, windows ? [] : args, {
     cwd: manager === "npm" ? root : homedir(), shell: windows, windowsHide: true,
-    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000,
+    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: manager === "npm" ? 60_000 : 10_000,
   });
   const dir = result.status === 0 ? result.stdout.trim() : "";
   if (!dir) throw new Error(`${manager} global root unavailable`);
-  // pnpm links global packages into a .pnpm store beside its node_modules.
+  // Take the parent: pnpm's global packages can sit beside the reported node_modules.
   if (manager === "pnpm") return dirname(dir);
   return manager === "yarn" ? join(dir, "node_modules") : dir;
 }
 
 /** Which manager's global tree holds the running CLI? Then a local-only install
- * would leave this binary on the old version. Unknown means not global (null). */
+ * would leave this binary on the old version. Unknown means not global (null).
+ * Both the invoked and the real path count: pnpm 11+ runs global packages through
+ * a link under its root whose target is in the shared store, outside that root. */
 export function runningFromGlobalInstall(root: string, probe: Probe = probeGlobalRoot, entry: string | undefined = process.argv[1]): Manager | null {
   if (!entry) return null;
+  const real = (path: string): string => { try { return realpathSync(path); } catch { return path; } };
+  const paths = [resolve(entry), real(resolve(entry))];
   for (const manager of ["npm", "pnpm", "yarn", "bun"] as const) {
     try {
-      const globalRoot = realpathSync(probe(manager, root));
-      const here = realpathSync(resolve(entry));
-      if (here === globalRoot || here.startsWith(globalRoot + sep)) return manager;
-    } catch { /* missing tool or directory: try the next manager */ }
+      const raw = resolve(probe(manager, root));
+      if ([raw, real(raw)].some(dir => paths.some(path => path === dir || path.startsWith(dir + sep)))) return manager;
+    } catch { /* missing tool: try the next manager */ }
   }
   return null;
 }
@@ -109,7 +112,8 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   commands.push(["exec", "--yes", `--package=hunch-exact@npm:${spec}`, "--", "hunch", "integrations", "repair-pins"]);
   if (global && declared.length) commands.push(globalInstall);
   log(`${opts.dryRun ? "Preview" : "Updating"}: Hunch ${version} for ${root}`);
-  if (foreign) log(`The running Hunch is a ${foreign} global install, which update does not upgrade. Run: ${GLOBAL_UPGRADE[foreign]} ${HUNCH_PACKAGE_NAME}@latest`);
+  const foreignHint = foreign ? `The running Hunch is a ${foreign} global install, which update does not upgrade. Run: ${GLOBAL_UPGRADE[foreign]} ${HUNCH_PACKAGE_NAME}@latest` : null;
+  if (foreignHint) log(foreignHint);
   const finishGlobal = (): void => {
     try {
       run(globalInstall);
@@ -138,6 +142,7 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
       throw e;
     }
   }
+  if (foreignHint) log(foreignHint); // again, so it is not lost above npm output
   if (!opts.dryRun) {
     log("Hunch updated; repository configuration check passed. Restart or reconnect active harnesses to load the new MCP version. Runtime hook delivery is not verified by this check.");
     if (existsSync(join(root, ".codex", "hooks.json"))) {
@@ -149,7 +154,7 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
 export function registerUpdateCommand(program: Command): void {
   program.command("update")
     .description("Update Hunch to latest and repair all configured harness pins in this repository")
-    .option("--global", "also update the global CLI when a repository dependency exists (done automatically when the running CLI is the global one)")
+    .option("--global", "also update the global CLI when a repository dependency exists (done automatically when the running CLI is the global one); for a pnpm, Yarn or Bun global CLI, update prints that manager's command instead")
     .option("--dry-run", "resolve latest and print commands without changing files")
     .action((opts: UpdateOptions) => updateHunch(findRoot(), opts));
 }
