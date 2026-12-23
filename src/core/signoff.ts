@@ -1,11 +1,14 @@
 /**
- * Sign-off by conversation: one record at a time is laid out (what it says, why, what it
- * affects), talked through, and answered with one of four verdicts:
+ * Sign-off by conversation. Any rule or decision, waiting or long settled, can be laid out
+ * (what it says, why, what it affects), talked through, and answered with one of four verdicts:
  *
  *   apply    it stands, and the person signs it
  *   discard  it was wrong or isn't wanted
  *   change   not like this; the agent redrafts and asks again
  *   archive  it was right once; keep it as history only
+ *
+ * What a person says in their own words about several records becomes a PLAN: a list of these
+ * verdicts the agent writes down, Hunch reads back from the records, and one "apply" settles.
  *
  * WHO ANSWERED is the whole point. An agent can open a question and redraft one, but the
  * answer is only ever read from a channel the agent doesn't write: the person's own chat
@@ -52,7 +55,9 @@ export interface Revision {
 export type SignoffRecord =
   | { kind: "constraint"; record: Constraint }
   | { kind: "decision"; record: Decision };
-export type SignoffReason = "draft-rule" | "challenged-rule" | "unsigned-rule" | "imported-adr" | "draft-decision" | "unsigned-decision";
+export type SignoffReason = "draft-rule" | "challenged-rule" | "unsigned-rule" | "imported-adr" | "draft-decision" | "unsigned-decision"
+  /** Not waiting for anyone: only when a person brings the record up. */
+  | "signed-rule" | "signed-decision" | "closed-rule" | "closed-decision";
 export type SignoffItem = SignoffRecord & { reason: SignoffReason };
 
 // ---- queue -----------------------------------------------------------------
@@ -78,6 +83,16 @@ export function signoffReason(rec: SignoffRecord): SignoffReason | null {
   if (isImportedAdrDecision(d)) return null;
   if (isReviewDraft(d)) return "draft-decision";
   return isAgentTestimony(d.provenance.source) && (d.status === "proposed" || isInForce(d)) ? "unsigned-decision" : null;
+}
+
+/** Why a record can be talked about at all, once a person asks for it by name. Null: an ADR
+ *  file owns it, so the file is what has to change. */
+export function manageReason(rec: SignoffRecord): SignoffReason | null {
+  const waiting = signoffReason(rec);
+  if (waiting) return waiting;
+  if (rec.kind === "constraint") return rec.record.status === "retired" || rec.record.valid_to ? "closed-rule" : "signed-rule";
+  if (isImportedAdrDecision(rec.record)) return null;
+  return isInForce(rec.record) ? "signed-decision" : "closed-decision";
 }
 
 /** Everything a person could sign, most consequential first; stable for equal weight. */
@@ -159,6 +174,10 @@ const REASON_TEXT: Record<SignoffReason, string> = {
   "imported-adr": "a decision read from an ADR file: it is advice until you apply it",
   "draft-decision": "a decision Hunch drafted by itself",
   "unsigned-decision": "a decision an agent recorded: it is advice either way",
+  "signed-rule": "a rule already in force",
+  "signed-decision": "a decision already in force",
+  "closed-rule": "a retired rule, kept as history: applying it brings it back",
+  "closed-decision": "a closed decision, kept as history: applying it brings it back",
 };
 
 /** What a rule does to an edit once signed, in words a person can weigh. */
@@ -172,6 +191,7 @@ export function ruleEffect(c: Constraint, stops = true): string {
 }
 
 function pointedQuestion(item: SignoffItem, now: SignoffRecord): string {
+  if (item.reason === "closed-rule" || item.reason === "closed-decision") return "What changed since it was closed?";
   if (now.kind === "decision") {
     if (now.record.alternatives_rejected.length) return "Is what was rejected still the wrong choice today?";
     return now.record.status === "proposed" ? "Do you still intend to do this?" : "Is this still how it should work?";
@@ -209,6 +229,7 @@ export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined
     if (d.alternatives_rejected.length) line("Rejected", d.alternatives_rejected.join(" | "));
     if (d.consequences.length) line("Follows from it", d.consequences.join(" | "));
     line("Replaces", d.supersedes);
+    line("Replaced by", d.superseded_by);
     line("Covers", d.related_files.join(", "));
     line("If applied", d.status === "proposed" && item.reason === "unsigned-decision" ? "it is signed as planned work; it stays planned until it ships." : "it is signed as how this project works. Signing a decision never blocks an edit by itself.");
   }
@@ -232,9 +253,11 @@ export interface Answer {
   note?: string;
 }
 
-const APPLY = /^(?:yes[, ]+)?apply(?: (?:it|this))?(?: (con_\w+|dec_\w+))?(?: as (advisory|warning|blocking))?[.!]?$/i;
-const CLOSE = /^(discard|archive)(?: (?:it|this))?(?: (con_\w+|dec_\w+))?(?:\s*[:,-]\s*(\S[\s\S]*)|\s+(because\s\S[\s\S]*))?[.!]?$/i;
-const CHANGE = /^change(?![\w])(?: it)?(?: (con_\w+|dec_\w+))?(?:\s*[:,-]?\s*(\S[\s\S]*))?$/i;
+const APPLY = /^(?:yes[, ]+)?(?:apply|approve|sign|restore|bring back)(?: (?:it|this))?(?: (con_\w+|dec_\w+))?(?: as (advisory|warning|blocking))?[.!]?$/i;
+const CLOSE = /^(discard|reject|archive|retire|stale|mark(?: (?:it|this))?(?: as)? stale)(?: (?:it|this))?(?: (con_\w+|dec_\w+))?(?:\s*[:,-]\s*(\S[\s\S]*)|\s+(because\s\S[\s\S]*))?[.!]?$/i;
+const CHANGE = /^(?:change|reword)(?![\w])(?: it)?(?: (con_\w+|dec_\w+))?(?:\s*[:,-]?\s*(\S[\s\S]*))?$/i;
+/** "apply, but only for src" asks for another version. Nothing is written for it. */
+const APPLY_BUT = /^(?:yes[, ]+)?(?:apply|approve)(?: (?:it|this))?(?: (con_\w+|dec_\w+))?,? but (\S[\s\S]*)$/i;
 
 /** Short proof that a message was written after the latest version of a question was opened. */
 export const askCode = (hash: string): string => hash.slice(0, 4);
@@ -248,24 +271,75 @@ export function endsWithAsk(text: string, id: string, hash: string): boolean {
 }
 
 /** Read a person's reply. "apply" must stand alone: "apply but make it a warning" is not a
- *  yes, so it reads as no answer. `text` is already free of host blocks and quotes. */
+ *  yes, so it reads as a change to draft. `text` is already free of host blocks and quotes. */
 export function parseAnswer(text: string): Answer | null {
   // Emphasis and the id in front ("**apply**", "con_a1 apply") don't change what was said.
-  const t = text.trim().replace(/^[*`]+|[*`]+$/g, "").replace(/^(con_\w+|dec_\w+)[:,]?\s+(apply|discard|archive|change)\b/i, "$2 $1");
+  const t = text.trim().replace(/^[*`]+|[*`]+$/g, "").replace(/^(con_\w+|dec_\w+)[:,]?\s+(apply|approve|sign|restore|discard|reject|archive|retire|stale|change|reword)\b/i, "$2 $1")
+    .replace(/^mark (con_\w+|dec_\w+)(?: as)? stale\b/i, "stale $1");
   let m = APPLY.exec(t);
   if (m) return { verdict: "apply", ...(m[1] ? { id: m[1] } : {}), ...(m[2] ? { severity: m[2].toLowerCase() as Severity } : {}) };
   m = CLOSE.exec(t);
   if (m) {
     const note = (m[3] ?? m[4])?.trim();
-    return { verdict: m[1]!.toLowerCase() as Verdict, ...(m[2] ? { id: m[2] } : {}), ...(note ? { note } : {}) };
+    return { verdict: /^(?:discard|reject)$/i.test(m[1]!) ? "discard" : "archive", ...(m[2] ? { id: m[2] } : {}), ...(note ? { note } : {}) };
   }
-  m = CHANGE.exec(t);
+  m = APPLY_BUT.exec(t) ?? CHANGE.exec(t);
   if (m) return { verdict: "change", ...(m[1] ? { id: m[1] } : {}), ...(m[2]?.trim() ? { note: m[2].trim() } : {}) };
   return null;
 }
 
-/** A chat prompt as the person's own answer. A message holding any host or pasted block next
- *  to the answer is still theirs; one that is wrapped or quoted leaves nothing to read. */
+/** One step of a plan. A redraft of the record waits beside its own open question. */
+export interface PlanStep { id: string; verdict: Exclude<Verdict, "change">; note?: string; revision?: Revision }
+export const PLAN_MAX = 25;
+
+export const planHash = (steps: ReadonlyArray<{ item: SignoffItem; step: PlanStep }>): string =>
+  createHash("sha256").update(canonical(steps.map(({ item, step }) => ({ record: item.record, step })))).digest("hex");
+export const planLine = (hash: string): string => `plan (${askCode(hash)}) - apply or change?`;
+export const endsWithPlan = (text: string, hash: string): boolean =>
+  (text.trimEnd().split("\n").pop() ?? "").replace(/[*_`]{0,3}$/, "").toLowerCase().endsWith(planLine(hash));
+
+/** The plan in plain text, from the records themselves. What changes force comes with its effect. */
+export function planBrief(steps: ReadonlyArray<{ item: SignoffItem; step: PlanStep }>, stops: boolean): string {
+  const flat = (v: string): string => v.replace(/\s+/g, " ").trim();
+  return steps.map(({ item, step }, n) => {
+    const drafted = revised(item, step.revision);
+    const now = drafted.ok ? drafted.value : item;
+    const says = now.kind === "constraint" ? now.record.statement : now.record.title;
+    const back = item.reason === "closed-rule" || item.reason === "closed-decision";
+    const verb = step.verdict === "apply" ? (back ? "bring back" : step.revision ? "reword and apply" : "apply") : step.verdict;
+    const L = [`${n + 1}. ${verb} ${item.record.id}: ${flat(says)}`];
+    if (step.revision) {
+      if (item.kind === "constraint" && step.revision.text !== undefined) L.push(`   Before: ${flat(item.record.statement)}`);
+      if (now.kind === "decision") L.push(`   Decided: ${flat(now.record.decision)}`);
+    }
+    if (step.verdict === "apply" && now.kind === "constraint") L.push(`   ${now.record.severity}, covers ${now.record.scope.join(", ") || "the whole repository"}. ${ruleEffect(now.record, stops)}`);
+    if (step.verdict !== "apply" && item.kind === "constraint" && isHumanConfirmed(item.record.provenance.source)) L.push("   You signed this rule; it stops applying.");
+    if (step.note) L.push(`   Why: ${flat(step.note)}`);
+    return L.join("\n");
+  }).join("\n");
+}
+
+export type PlanAnswer = { verdict: "apply"; code?: string; except: string[] } | { verdict: "change" | "discard"; code?: string; note?: string };
+const PLAN_APPLY = /^(?:yes[, ]+)?(?:apply|approve)(?: (?:it|this|all|everything|(?:the )?plan))?(?: \(?([0-9a-f]{4})\)?)?(?:,? (?:except|without|but not|but skip)((?:[\s,]+(?:and\s+)?(?:con|dec)_\w+)+))?[.!]?$/i;
+const PLAN_OTHER = /^(change|discard|cancel)(?: (?:it|this|(?:the )?plan))?(?: \(?([0-9a-f]{4})\)?)?(?:\s*[:,-]?\s*(\S[\s\S]*))?$/i;
+
+/** Read a person's reply to a plan: all of it, all but some, or not like this. */
+export function parsePlanAnswer(text: string): PlanAnswer | null {
+  const t = text.trim().replace(/^[*`]+|[*`]+$/g, "");
+  let m = PLAN_APPLY.exec(t);
+  if (m) return { verdict: "apply", ...(m[1] ? { code: m[1].toLowerCase() } : {}), except: idsIn(m[2] ?? "") };
+  m = APPLY_BUT.exec(t);
+  if (m) return { verdict: "change", note: m[2]!.trim() };
+  m = PLAN_OTHER.exec(t);
+  if (!m) return null;
+  const verdict = m[1]!.toLowerCase() === "change" ? "change" : "discard";
+  // "discard the old one" is about a record, not the plan.
+  if (verdict === "discard" && m[3]) return null;
+  return { verdict, ...(m[2] ? { code: m[2].toLowerCase() } : {}), ...(m[3]?.trim() ? { note: m[3].trim() } : {}) };
+}
+
+/** A chat prompt as the person's own answer. Text typed next to a pasted or host block is not
+ *  an answer; one that is wrapped or quoted leaves nothing to read. */
 export function answerInPrompt(prompt: string | undefined): Answer | null {
   return prompt ? parseAnswer(stripQuotedText(stripHostBlocks(prompt))) : null;
 }
@@ -283,8 +357,10 @@ export function idsIn(text: string): string[] {
 export interface OpenQuestion { hash: string; at: string; revision?: Revision }
 export interface SignoffState {
   open: Record<string, OpenQuestion>;
-  /** The last answer, so the person can take it back. */
-  last?: { id: string; verdict: Verdict; before: Constraint | Decision; after_hash: string; closed?: Decision };
+  /** Several verdicts waiting for one answer. */
+  plan?: { hash: string; at: string; steps: PlanStep[] };
+  /** What the last answer changed, so the person can take it back. */
+  last?: Array<{ id: string; before: Constraint | Decision; after_hash: string; closed?: Decision }>;
 }
 
 /** A question nobody answered goes stale rather than waiting for a stray "apply". */
@@ -298,7 +374,8 @@ export function loadSignoff(root: string, now = Date.now()): SignoffState {
     for (const [id, q] of Object.entries(raw.open ?? {})) {
       if (typeof q?.hash === "string" && typeof q.at === "string" && now - Date.parse(q.at) <= QUESTION_TTL_MS) open[id] = q;
     }
-    return { open, ...(raw.last ? { last: raw.last } : {}) };
+    const plan = raw.plan && typeof raw.plan.hash === "string" && Array.isArray(raw.plan.steps) && now - Date.parse(raw.plan.at) <= QUESTION_TTL_MS ? raw.plan : undefined;
+    return { open, ...(plan ? { plan } : {}), ...(Array.isArray(raw.last) ? { last: raw.last } : {}) };
   } catch { return { open: {} }; }
 }
 
@@ -325,13 +402,16 @@ export function resolveVerdict(item: SignoffItem, answer: Answer, rev: Revision 
       const challenge = rec.record.challenge;
       return { ok: true, value: { kind: "constraint", record: {
         ...signed, status: "active",
+        ...(item.reason === "closed-rule" ? { valid_to: null, retired_from: undefined } : {}),
         ...(challenge ? { challenge: null, rationale: noted(signed.rationale, `Challenge cleared ${now}: ${challenge.reason}`) } : {}),
       } } };
     }
     if (item.reason === "imported-adr") return adr(rec.record, "approve", now);
     const signed = countersignDecision(rec.record, now);
+    if (item.reason === "closed-decision") return { ok: true, value: { kind: "decision", record: { ...signed, status: "accepted", valid_to: null, superseded_by: null } } };
     return { ok: true, value: { kind: "decision", record: item.reason === "draft-decision" ? { ...signed, status: "accepted" } : signed } };
   }
+  if (item.reason === "closed-rule" || item.reason === "closed-decision") return refuse(`${item.record.id} is already closed`);
   const why = `${verdict === "discard" ? "Discarded" : "Archived"} at sign-off ${now}${answer.note ? `: ${answer.note}` : ""}`;
   if (item.kind === "constraint") return { ok: true, value: { kind: "constraint", record: retireRecord(item.record, now, { rationale: noted(item.record.rationale, why), provenance: { ...item.record.provenance, last_verified: now } }) } };
   if (item.reason === "imported-adr") {

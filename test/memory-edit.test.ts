@@ -591,8 +591,10 @@ test("cli: the four verbs' commit subjects classify as plain edit moves in hunch
   } finally { cleanupDir(root); }
 });
 
-test("cli:edit of a human-confirmed decision drops the signature; cli:link keeps it", () => {
+test("cli:edit of a human-confirmed decision drops the signature unless a person edits it; cli:link keeps it", () => {
   const root = fixtureRepo();
+  const agent: NodeJS.ProcessEnv = { ...cliEnv() };
+  delete agent.HUNCH_PERSON_TOKEN;
   try {
     const signed = { source: "human_confirmed", confidence: 0.95, evidence: [] as string[] };
     new JsonStore(hunchPaths(root)).put("decisions", decision("dec_signed", { title: "Signed", provenance: signed }));
@@ -600,13 +602,20 @@ test("cli:edit of a human-confirmed decision drops the signature; cli:link keeps
     const link = spawnSync(process.execPath, hunchCliArgs("link", "dec_signed", "--add-file", "src/b.ts", "--json"), { cwd: root, encoding: "utf8", env: cliEnv() });
     assert.equal(link.status, 0, `${link.stdout}${link.stderr}`);
     assert.equal(parseJson(link.stdout).after.provenance.source, "human_confirmed");
-    const edit = spawnSync(process.execPath, hunchCliArgs("edit", "dec_signed", "--text", "reworded", "--json"), { cwd: root, encoding: "utf8", env: cliEnv() });
+    const edit = spawnSync(process.execPath, hunchCliArgs("edit", "dec_signed", "--text", "reworded", "--json"), { cwd: root, encoding: "utf8", env: agent });
     assert.equal(edit.status, 0, `${edit.stdout}${edit.stderr}`);
     const out = parseJson(edit.stdout);
     assert.equal(out.before.provenance.source, "human_confirmed");
     assert.equal(out.after.provenance.source, "agent_recorded");
     const onDisk = read<Decision>(root, "decisions", "dec_signed");
     assert.deepEqual([onDisk.provenance.source, onDisk.provenance.confidence], ["agent_recorded", 0.75]);
+    new JsonStore(hunchPaths(root)).put("decisions", decision("dec_signed", { title: "Signed", provenance: signed }));
+    const told = spawnSync(process.execPath, hunchCliArgs("edit", "dec_signed", "--text", "again"), { cwd: root, encoding: "utf8", env: agent });
+    assert.match(told.stdout, /signature came off[\s\S]*hunch review --confirm dec_signed/);
+    // With the person's token the new words are the person's own, so the signature stays.
+    new JsonStore(hunchPaths(root)).put("decisions", decision("dec_signed", { title: "Signed", provenance: signed }));
+    const own = spawnSync(process.execPath, hunchCliArgs("edit", "dec_signed", "--text", "my words", "--json"), { cwd: root, encoding: "utf8", env: cliEnv() });
+    assert.equal(parseJson(own.stdout).after.provenance.source, "human_confirmed");
   } finally { cleanupDir(root); }
 });
 

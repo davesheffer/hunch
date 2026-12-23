@@ -879,6 +879,29 @@ export function __setAfterStateCommitForTests(fn: (() => void) | null): void {
   afterStateCommitForTests = fn;
 }
 
+/** When `dir` lies in a worktree folder that was copied (`cp -r`), the worktree it was copied
+ *  from; else "". The copy's `.git` file still names the original's git dir, whose back-link
+ *  names the original. A moved worktree (the original is gone) is not a copy. */
+export function copiedWorktreeOwner(dir: string): string {
+  try {
+    for (let at = resolve(dir); ; at = dirname(at)) {
+      const dotGit = join(at, ".git");
+      if (existsSync(dotGit)) {
+        if (!lstatSync(dotGit).isFile()) return "";
+        const named = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf8"))?.[1];
+        if (!named) return "";
+        const gitdir = resolve(at, named);
+        if (basename(dirname(gitdir)) !== "worktrees") return "";
+        const owner = resolve(gitdir, readFileSync(join(gitdir, "gitdir"), "utf8").trim());
+        return existsSync(owner) && !sameFilesystemEntry(owner, dotGit) ? dirname(owner) : "";
+      }
+      if (dirname(at) === at) return "";
+    }
+  } catch {
+    return "";
+  }
+}
+
 export function commitAndPushHunch(hunchDir: string, message: string, opts: HunchCommitOptions): "pushed" | "committed" | null {
   const holdBack = opts && opts.push === false && opts.holdBack && Object.keys(opts.holdBack.entries).length ? opts.holdBack : null;
   if (!holdBack) return commitHunchMemory(hunchDir, message, opts, null);
@@ -914,6 +937,11 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
       console.error(`hunch: refusing to auto-commit private memory at "${hunchDir}" — it is not a standalone Git repository distinct from the protected code repository. Nothing was staged, committed, or pushed. (Run \`hunch private\` or \`hunch shared --repo <url>\` to create a dedicated overlay repository.)`);
       return null;
     }
+  }
+  const owner = copiedWorktreeOwner(hunchDir);
+  if (owner) {
+    console.error(`hunch: this folder is a copy of the worktree at ${owner}, and both share one HEAD, so a commit here would land there. Nothing was committed. Make a real worktree instead: hunch worktree`);
+    return null;
   }
   // Serialize across worktrees: several worktrees auto-committing the SAME overlay repo
   // at once would race git's index.lock. A contender whose record is already

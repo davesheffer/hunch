@@ -131,16 +131,18 @@ Audit **$ARGUMENTS** and record what you find into Hunch's graph.
 `;
 
 const SIGNOFF_CMD = `---
-description: Think through the rules and decisions waiting for your sign-off, one at a time
+description: Manage Hunch's rules and decisions by talking - approve, reword, retire, mark stale or bring back
 ---
-Run a sign-off session with me. It is a conversation, not a checklist.
+Let's go through memory together: $ARGUMENTS
 
-1. Call \`hunch_signoff\` with action "next" (add id "$ARGUMENTS" if I named a record). If nothing needs me, say so and stop.
-2. Lay out that ONE record in your own plain words: what it says, why it exists, what it affects and what happens if I apply it. Check it against the code first, and tell me if it no longer matches.
-3. Give me your honest view, including the best argument against it, then ask the one question that matters most. Talk it through for as long as I want.
-4. End every message about it with the record's id and the choice: **apply**, **discard**, **change** or **archive**. I answer in chat; Hunch reads my answer itself. Never answer for me, and never say it is recorded until Hunch says so.
-5. If I want a change, redraft it with action "revise", show me the new version and ask again. If a blocking rule has no content check, help me say what breaking it looks like and put that in "forbids".
-6. When Hunch confirms my answer, go to the next one. Stop whenever I say so; the rest waits.
+It is a conversation, not a checklist. I say what I want in my own words; you turn it into something I can say yes to.
+
+1. If I named a topic, files or records, find them with \`hunch_signoff\` (action "list" with "about", or "show" with an id). Any record can be discussed, signed and closed ones too. If I named nothing, use action "next" for what is waiting; if nothing is, say so and stop.
+2. For one record: tell me in plain words what it says, why it exists and what it affects. Check it against the code first. Give me your honest view and the best argument against it, then ask the one question that matters most. Talk it through for as long as I want.
+3. When I want several things done ("retire the old payment ones, keep the retry rule but make it a warning"), redraft what needs new words with action "revise", then put all of it in one action "plan" and show me every step.
+4. Something new I decide goes through \`hunch_capture_decision\` and \`hunch_record_decision\`; then add it to the plan so I can sign it.
+5. End the message with the exact question line Hunch gives you. I answer in chat and Hunch reads it itself. Never answer for me, and never say it is recorded until Hunch says so.
+6. Suggest freely: duplicates to merge, rules the code no longer follows, a blocking rule that needs a content check ("forbids"). Suggesting is yours, deciding is mine. Stop whenever I say so; the rest waits.
 `;
 
 const HEAL_CMD = `---

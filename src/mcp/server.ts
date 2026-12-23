@@ -108,8 +108,8 @@ import { applyImportedAdrReview, pendingImportedAdrReviews } from "../core/impor
 import { issueCaptureToken as issueToken, consumeCaptureToken as consumeToken, HUMAN_CONFIRMATION_SCHEMA, isHumanConfirmationAnswer } from "../core/capturetoken.js";
 import { GRILL_ONE_AT_A_TIME } from "../core/grillrule.js";
 import { challengeRule, currentRunContext, appendRuleLog } from "../core/lifecycle.js";
-import { askCode, askLine, parseAnswer, VERDICTS } from "../core/signoff.js";
-import { openSignoff, pendingSignoffs, settleSignoff } from "../integrations/signoffSession.js";
+import { askCode, askLine, parseAnswer, planLine, VERDICTS } from "../core/signoff.js";
+import { findMemory, isPrivateRecord, openPlan, openSignoff, pendingSignoffs, settleSignoff } from "../integrations/signoffSession.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync, lstatSync } from "node:fs";
 import { join, isAbsolute, resolve, relative, sep, parse, dirname } from "node:path";
@@ -3090,44 +3090,67 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   );
 
   // -- hunch_signoff (the person thinks one record through and answers) ------
+  const PRIVATE_NOTE = "- This is the user's private memory: keep its text out of commits, PRs and public files.";
   server.registerTool(
     "hunch_signoff",
     {
-      title: "Think a pending rule or decision through with the user",
+      title: "Manage memory with the user",
       description:
-        "Use when the user asks to sign off, review or approve memory: lays out one pending rule or decision at a time to talk through. The user answers apply, discard, change or archive in their own message or menu choice; you can NOT answer for them. Never stop other work to ask.",
+        "Use when the user wants to approve, reword, retire, mark stale or bring back memory. The user answers in their own message or menu; NEVER answer for them. Never stop other work to ask.",
       inputSchema: {
-        action: z.enum(["next", "show", "revise", "ask", "list"]).default("next").describe("next: open the next question (or id). revise: propose a redraft; nothing is stored until the user applies it. ask: a client form, where chat answers aren't picked up"),
-        id: z.string().optional().describe("con_* or dec_*; needed for show, revise, ask"),
-        skip: z.array(z.string()).optional().describe("ids to leave for later"),
-        optional: z.boolean().optional().describe("include unsigned advisory decisions"),
+        action: z.enum(["next", "show", "revise", "ask", "list", "plan"]).default("next").describe("next waiting; show any id; list waiting or about; revise: propose a redraft; plan several; ask: client form if chat answers aren't read"),
+        id: z.string().optional().describe("con_* or dec_*"),
+        about: z.string().optional().describe("words to list by"),
+        plan: z.array(z.object({ id: z.string(), answer: z.enum(["apply", "discard", "archive"]), note: z.string().optional() })).optional().describe("apply takes the latest redraft, reopens a closed one"),
+        skip: z.array(z.string()).optional(),
+        optional: z.boolean().optional().describe("advisory ones too"),
         revision: z.object({
-          title: z.string().optional(), text: z.string().optional().describe("the statement or decision"), context: z.string().optional(),
-          rationale: z.string().optional(), scope: z.array(z.string()).optional().describe("paths or globs"),
+          title: z.string().optional(), text: z.string().optional(), context: z.string().optional(),
+          rationale: z.string().optional(), scope: z.array(z.string()).optional(),
           severity: z.enum(["advisory", "warning", "blocking"]).optional(),
-          forbids: z.object({ deps: z.array(z.string()).optional(), symbols: z.array(z.string()).optional(), patterns: z.array(z.string()).optional() }).optional().describe("what an edit must contain to break the rule; without it a blocking rule only warns"),
+          forbids: z.object({ deps: z.array(z.string()).optional(), symbols: z.array(z.string()).optional(), patterns: z.array(z.string()).optional() }).optional().describe("what breaks the rule; else it only warns"),
         }).optional(),
         cwd: cwdHintField,
       },
     },
-    async ({ action, id, skip, optional, revision }): Promise<ToolResult> => {
+    async ({ action, id, skip, optional, revision, about, plan }): Promise<ToolResult> => {
       try {
+        if (about !== undefined && action !== "list") return invalid("about goes with action \"list\"");
+        if (plan && action !== "plan") return invalid("a plan goes with action \"plan\"");
+        if (action === "plan") {
+          if (!plan) return invalid("plan needs its steps");
+          const laid = openPlan(store, root, plan.map(({ id: step, answer, note }) => ({ id: step, verdict: answer, ...(note ? { note } : {}) })));
+          if (!laid.ok) return refused(laid.reason);
+          return ok([
+            laid.value.brief, "",
+            "How to run this:",
+            ...(plan.some((step) => isPrivateRecord(store, step.id)) ? [PRIVATE_NOTE] : []),
+            "- Show the user every step above in plain words, with your honest view on any you doubt. Nothing is written yet.",
+            `- End your message with exactly this line, or their answer won't count: ${planLine(laid.value.hash)}`,
+            `- They can say apply, "apply except <id>", or change and what they want. A menu works too if the question contains "plan (${askCode(laid.value.hash)})" and the options are exactly Apply, Change. Hunch tells you what it recorded.`,
+          ].join("\n"));
+        }
+        if (action === "list" && about !== undefined) {
+          const rows = findMemory(store, about);
+          return ok(rows.length ? [
+            `${rows.length} record(s) about "${clipForPrompt(about, 80)}"${rows.length > 30 ? ", best 30" : ""}:`,
+            ...rows.slice(0, 30).map((r) => `- ${r.id} (${r.state}): ${clipForPrompt(r.text, 160)}`),
+          ].join("\n") : `No rule or decision mentions "${clipForPrompt(about, 80)}".`);
+        }
         if (action === "list") {
-          const waiting = pendingSignoffs(store, true);
-          const hidden = pendingSignoffs(store).needed.length - waiting.needed.length;
-          const row = (i: (typeof waiting.needed)[number]) => `- ${i.record.id} (${i.reason}): ${clipForPrompt(i.kind === "constraint" ? i.record.statement : i.record.title, 160)}`;
+          const waiting = pendingSignoffs(store);
+          const row = (i: (typeof waiting.needed)[number]) => `- ${i.record.id} (${i.reason}${isPrivateRecord(store, i.record.id) ? ", private" : ""}): ${clipForPrompt(i.kind === "constraint" ? i.record.statement : i.record.title, 160)}`;
           return ok([
             waiting.needed.length ? `${waiting.needed.length} waiting for the user:` : "Nothing needs the user's sign-off.",
             ...waiting.needed.slice(0, 40).map(row),
             ...(waiting.optional.length ? [`${waiting.optional.length} agent-recorded decision(s) are unsigned advice; signing them is optional (optional: true).`] : []),
             ...(optional ? waiting.optional.slice(0, 40).map(row) : []),
-            ...(hidden > 0 ? [`${hidden} more in the user's private memory, which stays out of chat: they can answer those in their own terminal with hunch signoff.`] : []),
           ].join("\n"));
         }
         if (action !== "next" && !id) return invalid(`${action} needs an id`);
         if (action === "revise" && !revision) return invalid("revise needs a revision");
         if (action !== "revise" && revision) return invalid("a revision goes with action \"revise\"");
-        const asked = openSignoff(store, root, { id, skip, optional, revision, advisory: true });
+        const asked = openSignoff(store, root, { id, skip, optional, revision });
         if (!asked.ok) return refused(asked.reason);
         if (!asked.value) return ok("Nothing needs the user's sign-off.");
         const { item, brief, hash } = asked.value;
@@ -3155,6 +3178,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           "- Ask one question at a time and discuss it as long as they want. Never answer for them; silence is not an answer.",
           `- End each message about it with exactly this line, or their answer won't count: ${askLine(rid, hash)} They reply with that word in chat${item.kind === "constraint" ? " (\"apply as warning\" sets the strength)" : ""}. A menu works too if the question contains "${rid} (${askCode(hash)})" and the options are exactly Apply, Discard, Change, Archive.`,
           "- Hunch reads their reply and tells you what it recorded. If a clear reply brings no such line, use action \"ask\".",
+          ...(isPrivateRecord(store, rid) ? [PRIVATE_NOTE] : []),
           "- To change it, use action \"revise\", show the whole new version and ask again with its new line.",
         ].join("\n"));
       } catch (e) {

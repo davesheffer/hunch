@@ -136,6 +136,9 @@ export interface FragileNode {
   evidence: string[];
 }
 
+/** Test sources by common layout and name, any language. */
+const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|spec|specs|e2e|fixtures?)\/|[._-](?:test|spec)s?\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
+
 export class HunchStore {
   readonly json: JsonStore;
   /** Optional PRIVATE overlay (HUNCH_PRIVATE_DIR) — a second store in a repo the
@@ -2220,6 +2223,7 @@ export class HunchStore {
     const redundant = this.redundantSymbols(an.addedSymbols, files, {
       movedFrom: [...an.filesRenamed.map((r) => r.from), ...an.filesDeleted],
       removedNames: new Set(an.removedSymbols.map((s) => s.name)),
+      addedLines: an.addedLinesByFile,
     });
     const directReport: CheckDirect[] = [];
     const addedDepSet = new Set(an.addedDeps);
@@ -2295,7 +2299,7 @@ export class HunchStore {
   redundantSymbols(
     added: Array<{ name: string; kind: string }>,
     files: string[],
-    opts: { movedFrom?: string[]; removedNames?: Set<string> } = {},
+    opts: { movedFrom?: string[]; removedNames?: Set<string>; addedLines?: ReadonlyMap<string, readonly string[]> } = {},
   ): Array<{ name: string; kind: string; existingFile: string }> {
     if (!added.length) return [];
     const KINDS = new Set(["function", "class", "const"]);
@@ -2322,6 +2326,13 @@ export class HunchStore {
     // test fixture or a separate sub-project (test/, vscode-extension/, site/) is not
     // sprawl in the source under change — different roots, different ownership.
     const roots = new Set(files.map((f) => f.split("/")[0]));
+    // A test helper sharing a name with source is not sprawl, in either direction. Neither is a
+    // name declared inside a function: only a declaration at the start of a line can be one.
+    const topLevel = (name: string): boolean => {
+      if (!opts.addedLines) return true;
+      const word = new RegExp(`^(?=\\S)(?:[^\\s=(]+\\s+)+[*&]?${name.replace(/\$/g, "\\$")}(?![\\w$])`);
+      return [...opts.addedLines].some(([file, lines]) => !TEST_FILE.test(file) && lines.some((l) => word.test(l)));
+    };
     const symbols = this.recs("symbols");
     const out: Array<{ name: string; kind: string; existingFile: string }> = [];
     const seen = new Set<string>();
@@ -2329,7 +2340,8 @@ export class HunchStore {
       const name = sc.name;
       if (seen.has(name) || name.length < 4 || !KINDS.has(sc.kind) || STOP.has(name.toLowerCase())) continue;
       if (removedNames.has(name)) continue; // the same name was removed in this diff → moved, not duplicated
-      const hit = symbols.find((s) => s.name === name && !changed.has(s.file) && EXISTING_KINDS.has(s.kind) && roots.has(s.file.split("/")[0]));
+      if (!topLevel(name)) continue;
+      const hit = symbols.find((s) => s.name === name && !TEST_FILE.test(s.file) && !changed.has(s.file) && EXISTING_KINDS.has(s.kind) && roots.has(s.file.split("/")[0]));
       if (hit) {
         seen.add(name);
         out.push({ name, kind: sc.kind, existingFile: hit.file });

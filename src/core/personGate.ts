@@ -89,9 +89,9 @@ export async function requirePerson(action: string, ruleId: string, io: PersonIO
       try { answer = await rl.question(prompt); } finally { rl.close(); }
     }
     if (answer.trim() === ruleId) return { ok: true, via: "tty" };
-    return { ok: false, message: `Not confirmed: typed text did not match ${ruleId}; nothing was changed.` };
+    return { ok: false, message: `Not confirmed: typed text did not match ${ruleId}; nothing was changed. (To skip typing ids: hunch person-token init.)` };
   }
-  return { ok: false, message: `Only a person can ${action}. Run this in your own terminal, or from the Nuryel control plane (it sends a person token). Agents: ask the user to run it.` };
+  return { ok: false, message: `Only a person can ${action}. Run this in your own terminal, or from the Nuryel control plane (it sends a person token). To skip typing ids, a person can set up a token once: hunch person-token init. Agents: ask the user to run it.` };
 }
 
 /** Create (or rotate) the stored person-token hash. Returns the token, shown once; only its hash is written. */

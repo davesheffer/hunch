@@ -150,6 +150,31 @@ test("review --accept-verified accepts the well-grounded drafts and skips one th
   } finally { cleanupDir(f.sandbox); }
 });
 
+test("review --confirm-file signs a whole list with one person check, skips signed ones, and an edit by the person keeps the signature", () => {
+  const f = makeRepo();
+  try {
+    const list = join(f.sandbox, "ids.txt");
+    writeFileSync(list, "con_act\ncon_dra, con_new  # reviewed\ncon_missing\n");
+    const before = snapshot(f);
+    const refused = hunch(f, {}, "review", "--confirm-file", list);
+    assert.equal(refused.status, 4, refused.out);
+    assert.match(refused.stderr, /hunch person-token init/);
+    assert.equal(snapshot(f), before);
+    const person = personTokenEnv(join(f.sandbox, "person-home"), "tok-list");
+    const done = hunch(f, person, "review", "--confirm-file", list);
+    assert.equal(done.status, 0, done.out);
+    assert.match(done.out, /con_missing skipped/);
+    assert.match(done.out, /signed 3 record/);
+    const rule = (id: string) => JSON.parse(readFileSync(join(f.root, ".hunch", "constraints", `${id}.json`), "utf8"));
+    for (const id of ["con_act", "con_dra", "con_new"]) assert.deepEqual([rule(id).status, rule(id).provenance.source], ["active", "human_confirmed"], id);
+    assert.match(hunch(f, person, "review", "--confirm-file", list).out, /3 already signed, skipped[\s\S]*Nothing left to sign/);
+    const edited = hunch(f, person, "edit", "con_act", "--text", "my new words");
+    assert.equal(edited.status, 0, edited.out);
+    assert.doesNotMatch(edited.out, /signature came off/);
+    assert.deepEqual([rule("con_act").statement, rule("con_act").provenance.source], ["my new words", "human_confirmed"]);
+  } finally { cleanupDir(f.sandbox); }
+});
+
 test("a wrong token exits 4 and there is no terminal fallback", () => {
   const f = makeRepo();
   try {

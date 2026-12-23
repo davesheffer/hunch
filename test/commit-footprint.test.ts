@@ -6,7 +6,7 @@ Object.assign(process.env, sharedPersonEnv());
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkConstraint } from "./helpers.js";
@@ -17,6 +17,7 @@ import { refreshExistingGrounding } from "../src/integrations/providers.js";
 import { updateClaudeMd } from "../src/integrations/claudemd.js";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
 import { signedRuleNote } from "../src/core/hookpolicy.js";
+import { commitAndPushHunch, copiedWorktreeOwner } from "../src/extractors/git.js";
 import type { Constraint } from "../src/core/types.js";
 
 const env: NodeJS.ProcessEnv = { ...isolatedCliEnv(), GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", HUNCH_PRIVATE_DIR: "", HUNCH_SYNTH_PROVIDER: "deterministic" };
@@ -97,4 +98,29 @@ test("the agent reads each signed rule once, in full", (t) => {
   assert.match(note, /con_a1, in full below/);
   assert.ok(!note.includes("Never do this"), "and not said twice");
   assert.ok(signedRuleNote(store, "src/a.ts").includes(long), "said by the note when nothing else shows it");
+});
+
+test("a copied worktree folder never commits onto the original's branch; a real worktree still commits", (t) => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "hunch-copied-wt-")));
+  t.after(() => cleanupDir(base));
+  const main = join(base, "main");
+  mkdirSync(main);
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf8" }).trim();
+  git(main, "init", "-q", "-b", "main");
+  git(main, "commit", "-q", "--allow-empty", "-m", "init");
+  const real = join(base, "real");
+  git(main, "worktree", "add", "-q", "-b", "feature", real);
+  const copy = join(base, "copy");
+  cpSync(real, copy, { recursive: true });
+  const write = (root: string) => {
+    mkdirSync(join(root, ".hunch", "decisions"), { recursive: true });
+    writeFileSync(join(root, ".hunch", "decisions", "dec_x.json"), "{}\n");
+    return commitAndPushHunch(join(root, ".hunch"), "hunch: test", { push: false } as never);
+  };
+  const head = git(real, "rev-parse", "HEAD");
+  assert.equal(copiedWorktreeOwner(copy), real);
+  assert.equal(write(copy), null);
+  assert.equal(git(real, "rev-parse", "HEAD"), head, "the original's branch did not move");
+  assert.equal(copiedWorktreeOwner(real), "");
+  assert.equal(write(real), "committed");
 });

@@ -2869,6 +2869,14 @@
       }
     ]
   },
+  "review --confirm-file": {
+    "tests": [
+      {
+        "file": "test/person-gate.test.ts",
+        "title": "review --confirm-file signs a whole list with one person check, skips signed ones, and an edit by the person keeps the signature"
+      }
+    ]
+  },
   "review --decline-import": {
     "tests": [
       {

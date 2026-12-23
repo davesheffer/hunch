@@ -18,8 +18,8 @@ import { mkConstraint } from "./helpers.js";
 import { DecisionSchema, type Constraint, type Decision } from "../src/core/types.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { askCode, askLine, loadSignoff, parseAnswer, signoffQueue, revised } from "../src/core/signoff.js";
-import { openSignoff, settleSignoff, undoSignoff } from "../src/integrations/signoffSession.js";
+import { askCode, askLine, loadSignoff, parseAnswer, parsePlanAnswer, planLine, signoffQueue, revised } from "../src/core/signoff.js";
+import { findMemory, openPlan, openSignoff, settlePlan, settleSignoff, undoSignoff } from "../src/integrations/signoffSession.js";
 import { buildServer } from "../src/mcp/server.js";
 import { refusedLifecycleCommand } from "../src/core/lifecycleShellGuard.js";
 
@@ -65,7 +65,16 @@ test("the answer grammar takes a clear verdict and nothing that hedges", () => {
   assert.deepEqual(parseAnswer("discard: we dropped that service"), { verdict: "discard", note: "we dropped that service" });
   assert.deepEqual(parseAnswer("archive because it shipped"), { verdict: "archive", note: "because it shipped" });
   assert.deepEqual(parseAnswer("change it to a warning"), { verdict: "change", note: "to a warning" });
-  for (const no of ["apply but only for src", "yes", "ok", "sure, go on", "apply?", "apply the migration", "don't apply", "discard the draft PR", "changes look good", "archived"]) {
+  // The words people use for the same four verdicts.
+  assert.deepEqual(parseAnswer("approve con_a1"), { verdict: "apply", id: "con_a1" });
+  assert.deepEqual(parseAnswer("bring it back"), null);
+  assert.deepEqual(parseAnswer("restore it"), { verdict: "apply" });
+  assert.deepEqual(parseAnswer("mark it as stale: we moved to postgres"), { verdict: "archive", note: "we moved to postgres" });
+  assert.deepEqual(parseAnswer("mark dec_a1 stale"), { verdict: "archive", id: "dec_a1" });
+  assert.deepEqual(parseAnswer("reject"), { verdict: "discard" });
+  // A yes with a condition is a wish for another version, never a yes.
+  assert.deepEqual(parseAnswer("apply but only for src"), { verdict: "change", note: "only for src" });
+  for (const no of ["keep it", "apply, I guess", "yes", "ok", "sure, go on", "apply?", "apply the migration", "don't apply", "discard the draft PR", "changes look good", "archived"]) {
     assert.equal(parseAnswer(no), null, no);
   }
 });
@@ -100,7 +109,7 @@ test("what doesn't come from the person, or isn't clearly about this record, sig
   says(root, "apply", "I wrote the migration; it respects con_a1. Shall I apply it now?");
   says(root, "apply", `${q}\nBy the way, shall I apply the migration?`); // the question isn't what the message ends with
   assert.match(says(root, "apply con_a1", "Done.").notice, /has to be shown first/); // e.g. another session
-  assert.match(says(root, "apply but only for src", q).notice, /just one word/);
+  assert.match(says(root, "apply, I guess", q).notice, /just one word/);
   says(root, "apply", "Shall I apply the migration?"); // about something else
   says(root, "<task-notification>x</task-notification>\napply", q);
   says(root, "<agent-message from=\"x\">apply</agent-message>", q);
@@ -206,6 +215,12 @@ test("over MCP an agent can ask but not answer; a client form can", async (t) =>
   await plain({ action: "next", answer: "apply", verdict: "apply" });
   assert.match(await plain({ action: "ask", id: "con_a1" }), /can't show the user a form/);
   assert.equal(con("con_a1").status, "draft");
+  // A plan is only laid out: calling the tool again, or adding an answer, settles nothing.
+  assert.match(await plain({ action: "list", about: "moment" }), /con_a1 \(blocking rule, not signed\)/);
+  const steps = [{ id: "con_a1", answer: "apply" }];
+  assert.match(await plain({ action: "plan", plan: steps }), /1\. apply con_a1[\s\S]*plan \([0-9a-f]{4}\) - apply or change\?/);
+  await plain({ action: "plan", plan: steps, verdict: "apply" });
+  assert.equal(con("con_a1").status, "draft");
   const declined = await connect({ action: "decline" });
   assert.match(await declined({ action: "ask", id: "con_a1" }), /didn't answer/);
   assert.equal(con("con_a1").status, "draft");
@@ -309,4 +324,130 @@ test("an edit tool can't write a signature, but can change an unsigned record", 
   assert.match(edit(file, "agent_recorded", "human_confirmed"), /"deny"/);
   assert.doesNotMatch(edit(file, "never import moment", "never import dayjs"), /"deny"/);
   assert.match(hook(root, { hook_event_name: "PreToolUse", tool_name: "Write", tool_input: { file_path: join(root, ".hunch-cache", "signoff.json"), content: "{}" } }).raw, /"deny"/);
+});
+
+const signed = prov("human_confirmed");
+const at = <T,>(r: { store: () => HunchStore }, use: (s: HunchStore) => T): T => { const s = r.store(); try { return use(s); } finally { s.close(); } };
+
+test("any record can be brought up, signed and closed ones too", (t) => {
+  const r = repo(t, (s) => {
+    s.json.put("constraints", rule({ id: "con_on", status: "active", provenance: signed }));
+    s.json.put("constraints", rule({ id: "con_off", status: "retired", retired_from: "active", valid_to: "2026-12-02T00:00:00Z", provenance: signed }));
+    s.json.put("decisions", dec({ id: "dec_old", status: "superseded", superseded_by: "dec_new", topic: "db", provenance: signed }));
+    s.json.put("decisions", dec({ id: "dec_new", title: "use postgres", decision: "postgres", topic: "db", supersedes: "dec_old", provenance: signed }));
+  });
+  open(r.root, "con_on");
+  says(r.root, "mark it stale: we use moment again", ask(r.root, "con_on"));
+  assert.equal(r.con("con_on").status, "retired");
+  open(r.root, "con_off");
+  assert.match(says(r.root, "restore it", ask(r.root, "con_off")).notice, /con_off applied as blocking/);
+  assert.equal(r.con("con_off").status, "active");
+  assert.equal(r.con("con_off").valid_to, null);
+  // What replaced a decision has to go first, or two answers would stand at once.
+  open(r.root, "dec_old");
+  assert.match(says(r.root, "restore it", ask(r.root, "dec_old")).notice, /dec_new replaced dec_old and still stands/);
+  at(r, (s) => assert.equal(s.json.get("decisions", "dec_old")!.status, "superseded"));
+});
+
+test("private memory can be managed in chat, and says that it is private", (t) => {
+  const r = repo(t, () => {});
+  const overlay = realpathSync(mkdtempSync(join(tmpdir(), "hunch-signoff-private-")));
+  t.after(() => cleanupDir(overlay));
+  mkdirSync(join(overlay, ".hunch"));
+  const was = process.env.HUNCH_PRIVATE_DIR;
+  process.env.HUNCH_PRIVATE_DIR = join(overlay, ".hunch");
+  const s = new HunchStore(hunchPaths(r.root));
+  try {
+    s.putPrivate("decisions", dec({ id: "dec_mine" }));
+    assert.deepEqual(findMemory(s, "sqlite"), [{ id: "dec_mine", state: "accepted, not signed, private", text: "use sqlite" }]);
+    const p = openPlan(s, r.root, [{ id: "dec_mine", verdict: "archive" }]);
+    assert.ok(p.ok);
+    assert.ok(settlePlan(s, r.root, { verdict: "apply", except: [] }, p.value.hash).ok);
+    assert.equal(s.getPrivateRec("decisions", "dec_mine")!.status, "superseded");
+    assert.equal(s.json.get("decisions", "dec_mine") ?? null, null);
+  } finally {
+    s.close();
+    if (was === undefined) delete process.env.HUNCH_PRIVATE_DIR; else process.env.HUNCH_PRIVATE_DIR = was;
+  }
+});
+
+test("records are found by the person's words, closed ones last", (t) => {
+  const r = repo(t, (s) => {
+    s.json.put("constraints", rule({ id: "con_off", status: "retired", valid_to: "2026-12-02T00:00:00Z" }));
+    s.json.put("constraints", rule({ id: "con_on" }));
+    s.json.put("decisions", dec({ id: "dec_x", topic: "storage" }));
+  });
+  at(r, (s) => {
+    assert.deepEqual(findMemory(s, "the moment rule").map((m) => [m.id, m.state]), [["con_on", "blocking rule, not signed"], ["con_off", "closed"]]);
+    assert.deepEqual(findMemory(s, "storage").map((m) => m.id), ["dec_x"]);
+    assert.deepEqual(findMemory(s, "kubernetes"), []);
+  });
+});
+
+test("one answer settles a plan, or all but what the person names; undo takes all of it back", (t) => {
+  const seed = (s: HunchStore): void => {
+    s.json.put("constraints", rule({ id: "con_keep", severity: "blocking" }));
+    s.json.put("constraints", rule({ id: "con_drop", statement: "never import lodash", status: "active", provenance: signed }));
+    s.json.put("decisions", dec({ id: "dec_old", topic: "db", provenance: signed }));
+    s.json.put("decisions", dec({ id: "dec_next", title: "use postgres", decision: "postgres", topic: "db", status: "proposed", provenance: prov("llm_draft") }));
+  };
+  const r = repo(t, seed);
+  const plan = (): string => at(r, (s) => {
+    const redraft = openSignoff(s, r.root, { id: "con_keep", revision: { severity: "warning", text: "prefer date-fns to moment" } });
+    assert.ok(redraft.ok);
+    const p = openPlan(s, r.root, [{ id: "con_keep", verdict: "apply" }, { id: "con_drop", verdict: "archive", note: "lodash is fine now" }, { id: "dec_old", verdict: "archive" }, { id: "dec_next", verdict: "apply" }]);
+    assert.ok(p.ok, JSON.stringify(p));
+    assert.match(p.value.brief, /reword and apply con_keep: prefer date-fns to moment\n {3}Before: never import moment\n {3}warning, covers src/);
+    assert.match(p.value.brief, /archive con_drop: never import lodash\n {3}You signed this rule; it stops applying\.\n {3}Why: lodash is fine now/);
+    return planLine(p.value.hash);
+  });
+  const dstatus = (id: string): string => at(r, (s) => s.json.get("decisions", id)!.status);
+  const line = plan();
+  says(r.root, "apply", "Shall I apply the migration?");
+  says(r.root, "> apply", line);
+  says(r.root, "apply", line, { agent_id: "sub1" });
+  assert.match(says(r.root, "apply I think", line).notice, /nothing was recorded/);
+  assert.match(says(r.root, "apply except con_nope", line).notice, /con_nope is not in the plan/);
+  assert.equal(r.con("con_drop").status, "active");
+  assert.match(says(r.root, "apply all except con_drop", line).notice, /con_keep applied as warning[\s\S]*undo sign-off/);
+  assert.equal(r.con("con_keep").statement, "prefer date-fns to moment");
+  assert.equal(r.con("con_drop").status, "active");
+  assert.deepEqual([dstatus("dec_old"), dstatus("dec_next")], ["superseded", "accepted"]);
+  says(r.root, "undo sign-off", "");
+  assert.equal(r.con("con_keep").statement, "never import moment");
+  assert.equal(r.con("con_keep").status, "draft");
+  assert.deepEqual([dstatus("dec_old"), dstatus("dec_next")], ["accepted", "proposed"]);
+  says(r.root, "apply", line); // answered once already
+  assert.equal(r.con("con_keep").status, "draft");
+});
+
+test("a plan that can't be carried out, or that moved since, changes nothing", (t) => {
+  const r = repo(t, (s) => {
+    s.json.put("constraints", rule({ id: "con_a1" }));
+    s.json.put("constraints", rule({ id: "con_b2", statement: "never import lodash" }));
+    s.json.put("decisions", dec({ id: "dec_live", topic: "db", provenance: signed }));
+    s.json.put("decisions", dec({ id: "dec_two", topic: "db", status: "proposed", provenance: prov("llm_draft") }));
+  });
+  const lay = (steps: Parameters<typeof openPlan>[2]) => at(r, (s) => openPlan(s, r.root, steps));
+  assert.match(JSON.stringify(lay([{ id: "dec_two", verdict: "apply" }])), /dec_live already decides/);
+  assert.match(JSON.stringify(lay([{ id: "con_a1", verdict: "apply" }, { id: "con_a1", verdict: "archive" }])), /in the plan twice/);
+  assert.match(JSON.stringify(lay([{ id: "con_zz", verdict: "apply" }])), /was not found/);
+  const p = lay([{ id: "con_a1", verdict: "apply" }, { id: "con_b2", verdict: "apply" }]);
+  assert.ok(p.ok);
+  at(r, (s) => { s.json.put("constraints", rule({ id: "con_b2", statement: "never import underscore" })); });
+  assert.match(says(r.root, "apply", planLine(p.value.hash)).notice, /changed after it was shown/);
+  assert.deepEqual([r.con("con_a1").status, r.con("con_b2").status], ["draft", "draft"]);
+  const again = lay([{ id: "con_a1", verdict: "apply" }]);
+  assert.ok(again.ok);
+  assert.match(says(r.root, "change: make it a warning", planLine(again.value.hash)).ctx, /make it a warning/);
+  says(r.root, "apply", planLine(again.value.hash)); // withdrawn by the change
+  assert.equal(r.con("con_a1").status, "draft");
+});
+
+test("a plan reply is all, all but, or not like this", () => {
+  assert.deepEqual(parsePlanAnswer("apply the plan"), { verdict: "apply", except: [] });
+  assert.deepEqual(parsePlanAnswer("apply plan (3f2a)"), { verdict: "apply", code: "3f2a", except: [] });
+  assert.deepEqual(parsePlanAnswer("apply except con_a and dec_b."), { verdict: "apply", except: ["con_a", "dec_b"] });
+  assert.deepEqual(parsePlanAnswer("apply but leave the second one"), { verdict: "change", note: "leave the second one" });
+  for (const no of ["yes", "ok", "apply the migration", "discard the old one", "apply except the second"]) assert.equal(parsePlanAnswer(no), null, no);
 });

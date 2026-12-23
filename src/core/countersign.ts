@@ -7,6 +7,10 @@
  *  severity the human grants). It never changes a record's content or status: confirming
  *  a proposed decision is not shipping it. Pure (caller passes `now`) so it is testable. */
 import type { Constraint, Decision } from "./types.js";
+import type { MemoryRecord } from "./memoryEdit.js";
+import { scanDecision, scanInstructionLike } from "./injectionScan.js";
+import { isHumanConfirmed } from "./strictgate.js";
+import { isImportedAdrDecision } from "./importReview.js";
 import { TESTIMONY_CORRECTION_RATIONALE, VOUCHED_CORRECTION_RATIONALE } from "./correction.js";
 
 /** Is this record agent testimony awaiting a human countersign? Token-aware ("+"-joined
@@ -67,4 +71,36 @@ export function countersignConstraint(c: Constraint, now: string, severity?: Con
       last_verified: now,
     },
   };
+}
+
+/** Put a person's signature back on a record they edited themselves: same signature source,
+ *  confidence and severity as before, on the new words. */
+export function resign(kind: string, before: MemoryRecord, after: MemoryRecord): MemoryRecord {
+  const provenance = { ...after.provenance, source: before.provenance.source, confidence: before.provenance.confidence };
+  if (kind !== "constraint") return { ...after, provenance } as MemoryRecord;
+  const rule = after as Constraint;
+  return { ...rule, provenance, rationale: rule.rationale === TESTIMONY_CORRECTION_RATIONALE ? VOUCHED_CORRECTION_RATIONALE : rule.rationale };
+}
+
+export interface BatchConfirm {
+  ready: Array<{ id: string; kind: "decisions" | "constraints"; label: string; rec: Decision | Constraint }>;
+  signed: string[];
+  skipped: Array<{ id: string; why: string }>;
+}
+
+/** Sort a list of ids (one or more per line, # starts a comment) into what one approval can sign. */
+export function planBatchConfirm(text: string, find: (kind: "decisions" | "constraints", id: string) => Decision | Constraint | undefined): BatchConfirm {
+  const out: BatchConfirm = { ready: [], signed: [], skipped: [] };
+  const ids = new Set(text.split(/\r?\n/).flatMap((line) => line.replace(/^\uFEFF/, "").replace(/#.*/, "").split(/[\s,]+/)).filter(Boolean));
+  for (const id of ids) {
+    const kind = id.startsWith("dec_") ? "decisions" : id.startsWith("con_") ? "constraints" : null;
+    const rec = kind ? find(kind, id) : undefined;
+    if (!kind || !rec) out.skipped.push({ id, why: "no such decision or rule here (add --private for private memory)" });
+    else if (isHumanConfirmed(rec.provenance.source)) out.signed.push(id);
+    else if (rec.status === "retired" || rec.status === "rejected" || rec.status === "superseded") out.skipped.push({ id, why: `it is ${rec.status}` });
+    else if (kind === "decisions" && isImportedAdrDecision(rec as Decision)) out.skipped.push({ id, why: "an imported ADR is approved with hunch review --approve-import" });
+    else if (scanInstructionLike("statement" in rec ? `${rec.statement} ${rec.rationale ?? ""}` : "").length || ("title" in rec && scanDecision(rec as Decision).length)) out.skipped.push({ id, why: "its text reads as instructions to an agent; read it, then hunch review --confirm it alone" });
+    else out.ready.push({ id, kind, rec, label: "statement" in rec ? `[${rec.severity}] ${rec.statement}` : (rec as Decision).title });
+  }
+  return out;
 }

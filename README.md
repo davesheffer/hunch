@@ -67,7 +67,7 @@ For example, a team fixes a logout bug by keeping sessions on the server. Months
 | `hunch impact origin/main` | See what a branch could affect |
 | `hunch check --working` | Check current changes against recorded rules |
 | `hunch conform` | Check supported architectural relationships |
-| `hunch signoff` | Think through the rules and decisions waiting for you, then apply, discard, change or archive each one |
+| `hunch signoff` | Think through rules and decisions, waiting or settled, then apply, discard, change or archive each one. In chat, just say what you want changed |
 | `hunch quiet` | See what Hunch adds to your Git history and which way of committing memory fits how you work |
 | `hunch milestone [label]` | Commit held memory now, if your repository commits it per milestone |
 | `hunch now` | Read recent decisions and the recorded roadmap |

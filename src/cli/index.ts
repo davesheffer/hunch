@@ -177,7 +177,7 @@ import { topicCollisions, isInForce, liveForTopic } from "../core/topics.js";
 import { kindOfId, editRecord, linkRecord, removeRecord, restoreRecord, unsign, type EditResult, type MemoryKind, type MemoryRecord } from "../core/memoryEdit.js";
 import { NEW_KINDS, isNewKind, newRecord } from "../core/memoryNew.js";
 import { ADR_DIR_CANDIDATES, ADR_FILE_RE, mapAdrCorpus } from "../extractors/adrImport.js";
-import { confirmCommand, countersignConstraint, countersignDecision } from "../core/countersign.js";
+import { confirmCommand, countersignConstraint, countersignDecision, planBatchConfirm, resign } from "../core/countersign.js";
 import { LOCK_KINDS, LOCKS_FILE, fileSha, lockFor, lockablePath, readLocks, removeLock, setLock, verifyLocks, type LockKind } from "../core/locks.js";
 import { createInterface } from "node:readline/promises";
 import { DEFAULT_HLD_EXPORT, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, approveDraft as approveHldDraft, canonicalSource as hldCanonicalSource, draftPath as hldDraftPath, exportState as hldExportState, exportTitle as hldExportTitle, importHld, isHunchPath, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, nextQuestion as nextHldQuestion, openCount as hldOpenCount, readDraft as readHldDraft, renderHld, sourceSha as hldSourceSha, writeDraft as writeHldDraft, type HldDraft, type HldQuestion } from "../core/hld.js";
@@ -5847,7 +5847,9 @@ async function runMemoryMove(
     const existing = store.getRec(target.collection, id) as MemoryRecord | undefined;
     if (!existing) return fail(`${target.kind} "${id}" not found`);
     // Rules (constraints) are person-only: decided by the resolved record, not the id's spelling. Gate before any write.
-    if (target.collection === "constraints" && !await gatePerson(`${verb} a rule`, id)) return;
+    // A verified person's edit is their own wording, so their signature stays on it.
+    const byPerson = target.collection === "constraints" ? true : verb === "edit" && personTokenVerified();
+    if (target.collection === "constraints" && !await gatePerson(verb === "edit" ? "edit a rule (a signature on it stays, now on your new text)" : `${verb} a rule`, id)) return;
     const home: MemoryHome = (target.collection === "decisions" ? decisionMemoryHome(store, id) : store.getPrivateRec(target.collection, id) ? "private" : "public");
     const result = transform(target.kind, existing, store, new Date().toISOString(), home);
     if (!result.ok) return fail(result.reason);
@@ -5855,6 +5857,10 @@ async function runMemoryMove(
       if (opts.json) console.log(JSON.stringify({ changed: false, id, kind: target.kind, home, before: existing, after: existing, flush: null }));
       else console.log(`${id} unchanged — nothing to write.`);
       return;
+    }
+    const wasSigned = isHumanConfirmed(existing.provenance.source);
+    if (verb === "edit" && byPerson && wasSigned && !isHumanConfirmed(result.record.provenance.source)) {
+      result.record = resign(target.kind, existing, result.record);
     }
     const after = store.putWhereItLives(target.collection, result.record as never) as MemoryRecord;
     store.reindex();
@@ -5869,6 +5875,7 @@ async function runMemoryMove(
       return;
     }
     console.log(`✓ ${id} ${verb === "edit" ? "edited" : verb === "link" ? "relinked" : verb === "remove" ? "removed (retired, not deleted)" : "restored"}.`);
+    if (wasSigned && !isHumanConfirmed(after.provenance.source)) console.log(`  ⚠ The person's signature came off, because the words changed. To sign the new text: hunch review --confirm ${id}${home === "private" ? " --private" : ""}`);
     if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
     if (opts.reason && !willCommit) console.log("  ⚠ --reason is not recorded anywhere: auto-commit is off, so no commit message captured it.");
     else if (opts.reason && flush === "held") console.log(REASON_HELD_WARNING);
@@ -6444,6 +6451,7 @@ program
   .option("--accept <id>", "promote a decision to accepted/human-confirmed (confirms its tripwires)")
   .option("--reject <id>", "reject a draft decision with a durable lifecycle tombstone")
   .option("--confirm <id>", "countersign an agent-recorded decision (dec_…) or correction (con_…) as human-confirmed WITHOUT changing its status or content — the human act a capture token alone cannot stand in for")
+  .option("--confirm-file <file>", "countersign every dec_/con_ id listed in a file (- reads stdin) with one confirmation; records already signed are skipped, severities are kept")
   .option("--unconfirm <id>", "take your countersign back: the decision (dec_…) or correction (con_…) is agent testimony again; status and content are untouched")
   .option("--severity <s>", "with --confirm on a correction: the severity you grant (advisory | warning | blocking); with --unconfirm: the severity it goes back to (advisory | warning); default keeps its current severity, except blocking becomes warning")
   .option("--json", "with --confirm or --unconfirm: print { changed, id, kind, home, before, after, flush } as one JSON object; with no action: print the review groups and draft rules as JSON")
@@ -6456,13 +6464,13 @@ program
   .option("--reject-duplicates", "batch-reject drafts that near-duplicate an accepted record (deterministic term+file similarity — hygiene, not judgment)")
   .option("--min-grounded <n>", "grounded-ness threshold for the ready group / --accept-verified", String(READY_MIN_GROUNDED))
   .option("--private", "include local private/shared-overlay drafts; terminal output may contain private memory")
-  .action(async (opts: { accept?: string; reject?: string; confirm?: string; unconfirm?: string; severity?: string; json?: boolean; approveImport?: string; declineImport?: string; expectedSourceHash?: string; expectedReviewHash?: string; reviewedBy?: string; acceptVerified?: boolean; rejectDuplicates?: boolean; minGrounded?: string; private?: boolean }) => {
+  .action(async (opts: { accept?: string; reject?: string; confirm?: string; confirmFile?: string; unconfirm?: string; severity?: string; json?: boolean; approveImport?: string; declineImport?: string; expectedSourceHash?: string; expectedReviewHash?: string; reviewedBy?: string; acceptVerified?: boolean; rejectDuplicates?: boolean; minGrounded?: string; private?: boolean }) => {
     if (opts.confirm && !opts.unconfirm && !await gatePerson("approve a draft or countersign a record", opts.confirm)) return;
     if (opts.unconfirm && !opts.confirm && !await gatePerson("take back a countersign", opts.unconfirm)) return;
     const { store, root } = storeFor();
     const minGrounded = Number.isFinite(Number(opts.minGrounded)) ? Number(opts.minGrounded) : READY_MIN_GROUNDED;
     if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
-    const actionCount = [opts.accept, opts.reject, opts.confirm, opts.unconfirm, opts.approveImport, opts.declineImport, opts.acceptVerified, opts.rejectDuplicates].filter(Boolean).length;
+    const actionCount = [opts.accept, opts.reject, opts.confirm, opts.confirmFile, opts.unconfirm, opts.approveImport, opts.declineImport, opts.acceptVerified, opts.rejectDuplicates].filter(Boolean).length;
     if (actionCount > 1) { store.close(); return fail("choose exactly one review action at a time"); }
     if (opts.severity && !opts.confirm && !opts.unconfirm) { store.close(); return fail("--severity applies only with --confirm or --unconfirm on a correction"); }
     if (opts.json && actionCount && !opts.confirm && !opts.unconfirm) { store.close(); return fail("--json applies only with --confirm or --unconfirm, or with no action"); }
@@ -6500,6 +6508,34 @@ program
         store.close();
         return fail(error instanceof Error ? error.message : String(error));
       }
+    } else if (opts.confirmFile) {
+      let listed: string;
+      try { listed = readFileSync(opts.confirmFile === "-" ? 0 : opts.confirmFile, "utf8"); }
+      catch (error) { store.close(); return fail(`could not read ${opts.confirmFile}: ${error instanceof Error ? error.message : String(error)}`); }
+      const batch = planBatchConfirm(listed, (kind, id) => (opts.private ? store.getRec(kind, id) : store.json.get(kind, id)) as Decision | Constraint | undefined);
+      if (batch.signed.length) console.log(`· ${batch.signed.length} already signed, skipped`);
+      for (const x of batch.skipped) console.log(`· ${x.id} skipped: ${x.why}`);
+      if (!batch.ready.length) { store.close(); console.log("Nothing left to sign."); return; }
+      console.log(`\n${batch.ready.length} to sign:`);
+      for (const x of batch.ready) console.log(`  ${x.id}  ${x.label}`);
+      if (!await gatePerson(`sign these ${batch.ready.length} record(s)`, `sign-${batch.ready.length}`)) { store.close(); return; }
+      const now = new Date().toISOString();
+      const homes = new Map<MemoryHome, number>();
+      for (const x of batch.ready) {
+        const home: MemoryHome = !opts.private ? "public" : x.kind === "decisions" ? decisionMemoryHome(store, x.id) : store.getPrivateRec("constraints", x.id) ? "private" : "public";
+        if (x.kind === "decisions") putDecisionInHome(store, countersignDecision(x.rec as Decision, now), home);
+        else {
+          const signed = countersignConstraint(x.rec as Constraint, now);
+          const next = (signed.status as string) === "draft" ? { ...signed, status: "active" as const } : signed;
+          if (home === "private") store.putPrivate("constraints", next);
+          else store.json.put("constraints", next);
+        }
+        homes.set(home, (homes.get(home) ?? 0) + 1);
+      }
+      store.reindex();
+      if (homes.has("public") && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
+      for (const [home, n] of homes) pumpMemoryHome(store, root, home, `hunch: confirm ${n} record(s)`);
+      console.log(`✓ signed ${batch.ready.length} record(s)`);
     } else if (opts.confirm || opts.unconfirm) {
       // Human countersign of agent testimony. A capture token proves only that the
       // interview tool was called (inside the agent's channel), so agent-written records
@@ -8310,7 +8346,7 @@ async function gatePerson(action: string, ruleId: string): Promise<boolean> {
   process.exitCode = EXIT_PERSON_REQUIRED;
   return false;
 }
-const personTokenCmd = program.command("person-token").description("Manage the person token that lets a trusted tool (the Nuryel control plane) act as a person for rule-lifecycle commands.");
+const personTokenCmd = program.command("person-token").description("Manage the person token that lets a trusted tool (the Nuryel control plane), or your own shell, act as a person for person-only commands without typing each id.");
 personTokenCmd
   .command("init")
   .description("Create the person token (interactive terminal only). The token is printed once; only its sha256 is stored in ~/.hunch/person-token.json.")
@@ -8324,7 +8360,7 @@ personTokenCmd
     const r = initPersonToken(personTokenHome(), !!opts.rotate);
     if (!r.ok) return fail(r.message);
     console.log(`Person token created (hash stored in ${r.file}).`);
-    console.log("Store it in Nuryel's HUNCH_PERSON_TOKEN; it is shown only once and cannot be recovered:");
+    console.log("Set it as HUNCH_PERSON_TOKEN in your own shell or in Nuryel, never where an agent can read it. It is shown only once and cannot be recovered:");
     console.log(r.token);
   });
 
