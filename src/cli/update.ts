@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join, resolve, sep } from "node:path";
 import type { Command } from "commander";
 import { findRoot } from "../core/paths.js";
 import { HUNCH_PACKAGE_NAME } from "../core/version.js";
@@ -22,16 +23,40 @@ export function runNpm(root: string, args: string[], capture = false): string {
   return result.stdout ?? "";
 }
 
-/** Is the running CLI the one under npm's global prefix? Then a local-only install
- * would leave this binary on the old version. Unknown means not global. */
-export function runningFromGlobalInstall(root: string): boolean {
-  try {
-    const entry = process.argv[1];
-    if (!entry) return false;
-    const globalRoot = realpathSync(runNpm(root, ["root", "-g"], true).trim());
-    const here = realpathSync(resolve(entry));
-    return here === globalRoot || here.startsWith(globalRoot + sep);
-  } catch { return false; }
+export type Manager = "npm" | "pnpm" | "yarn" | "bun";
+const GLOBAL_UPGRADE = { pnpm: "pnpm add -g", yarn: "yarn global add", bun: "bun add -g" } as const;
+type Probe = (manager: Manager, root: string) => string;
+
+/** The directory that holds a manager's global packages. Commands are fixed strings.
+ * pnpm/yarn run from the home directory so the repository can neither shadow them
+ * (Windows searches cwd first) nor make corepack refuse them. */
+function probeGlobalRoot(manager: Manager, root: string): string {
+  if (manager === "bun") return join(process.env.BUN_INSTALL || join(homedir(), ".bun"), "install", "global", "node_modules");
+  const args = manager === "yarn" ? ["global", "dir"] : ["root", "-g"];
+  const windows = process.platform === "win32";
+  const result = spawnSync(windows ? `${manager} ${args.join(" ")}` : manager, windows ? [] : args, {
+    cwd: manager === "npm" ? root : homedir(), shell: windows, windowsHide: true,
+    encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000,
+  });
+  const dir = result.status === 0 ? result.stdout.trim() : "";
+  if (!dir) throw new Error(`${manager} global root unavailable`);
+  // pnpm links global packages into a .pnpm store beside its node_modules.
+  if (manager === "pnpm") return dirname(dir);
+  return manager === "yarn" ? join(dir, "node_modules") : dir;
+}
+
+/** Which manager's global tree holds the running CLI? Then a local-only install
+ * would leave this binary on the old version. Unknown means not global (null). */
+export function runningFromGlobalInstall(root: string, probe: Probe = probeGlobalRoot, entry: string | undefined = process.argv[1]): Manager | null {
+  if (!entry) return null;
+  for (const manager of ["npm", "pnpm", "yarn", "bun"] as const) {
+    try {
+      const globalRoot = realpathSync(probe(manager, root));
+      const here = realpathSync(resolve(entry));
+      if (here === globalRoot || here.startsWith(globalRoot + sep)) return manager;
+    } catch { /* missing tool or directory: try the next manager */ }
+  }
+  return null;
 }
 
 /** Fail unless npm's global tree now holds exactly the target version. */
@@ -48,7 +73,7 @@ function verifyGlobalVersion(run: Run, version: string): void {
 
 /** Fresh child execution is essential: the currently running CLI still has the
  * old modules loaded after npm replaces its installation. */
-export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (args, capture) => runNpm(root, args, capture), log: (line: string) => void = console.log, isGlobal: () => boolean = () => runningFromGlobalInstall(root)): void {
+export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (args, capture) => runNpm(root, args, capture), log: (line: string) => void = console.log, globalOwner: () => Manager | null = () => runningFromGlobalInstall(root)): void {
   const file = join(root, "package.json");
   const manifest = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) throw new Error("package.json must contain an object");
@@ -72,7 +97,10 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
     commands.push(["install", flag, "--save-exact", spec]);
   }
   // A global CLI must be upgraded too, or it keeps running the old version after "success".
-  const global = !declared.length || !!opts.global || isGlobal();
+  const owner = globalOwner();
+  // Another manager owns the running CLI: npm would upgrade a different copy, so only print its command.
+  const foreign = owner && owner !== "npm" ? owner : null;
+  const global = !foreign && (!declared.length || !!opts.global || owner === "npm");
   const globalInstall = ["install", "--global", spec];
   // With a local dependency the global step goes last: a failure there (EACCES) must not
   // leave package.json bumped while the pins are still stale. Global-only has nothing local to strand.
@@ -81,6 +109,7 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   commands.push(["exec", "--yes", `--package=hunch-exact@npm:${spec}`, "--", "hunch", "integrations", "repair-pins"]);
   if (global && declared.length) commands.push(globalInstall);
   log(`${opts.dryRun ? "Preview" : "Updating"}: Hunch ${version} for ${root}`);
+  if (foreign) log(`The running Hunch is a ${foreign} global install, which update does not upgrade. Run: ${GLOBAL_UPGRADE[foreign]} ${HUNCH_PACKAGE_NAME}@latest`);
   const finishGlobal = (): void => {
     try {
       run(globalInstall);

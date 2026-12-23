@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { updateHunch, runNpm } from "../src/cli/update.js";
+import { updateHunch, runNpm, runningFromGlobalInstall, type Manager } from "../src/cli/update.js";
 import { Command } from "commander";
 import { registerIntegrationCommands } from "../src/cli/integrations.js";
 import { writeCodexConfig, writeCodexHooks } from "../src/integrations/providers.js";
@@ -23,7 +23,7 @@ for (const [section, flag] of [["dependencies", "--save-prod"], ["devDependencie
   test(`update preserves ${section}, uses exact latest and a fresh aliased repair process`, () => {
     const f = fixture({ [section!]: { [pkg]: "1.0.0" } });
     try {
-      updateHunch(f.root, {}, f.run, f.log, () => false);
+      updateHunch(f.root, {}, f.run, f.log, () => null);
       assert.deepEqual(f.calls, [
         ["view", `${pkg}@latest`, "version", "--json"],
         ["install", flag, "--save-exact", `${pkg}@9.8.7`],
@@ -148,7 +148,7 @@ test("npm runner resolves the platform launcher and propagates subprocess failur
 test("a globally running CLI with a local dependency is upgraded globally too (#752)", () => {
   const f = fixture({ devDependencies: { [pkg]: "1.0.0" } });
   try {
-    updateHunch(f.root, {}, f.run, f.log, () => true);
+    updateHunch(f.root, {}, f.run, f.log, () => "npm");
     assert.deepEqual(f.calls.map(c => c.join(" ")), [
       `view ${pkg}@latest version --json`,
       `install --save-dev --save-exact ${pkg}@9.8.7`,
@@ -190,13 +190,13 @@ test("a failing global step after a local update leaves pins repaired and prints
       if (args.includes("--global") && args[0] === "install") throw new Error("EACCES");
       return JSON.stringify("9.8.7");
     };
-    assert.throws(() => updateHunch(f.root, {}, run, f.log, () => true), /EACCES/);
+    assert.throws(() => updateHunch(f.root, {}, run, f.log, () => "npm"), /EACCES/);
     assert.ok(f.calls.some(c => c[0] === "exec"), "repair-pins ran before the global step");
     assert.ok(f.logs.some(l => l.includes(`Run this to finish: npm install --global ${pkg}@9.8.7`)));
   } finally { f.cleanup(); }
 });
 
-for (const [label, opts, isGlobal] of [["explicit --global", { global: true }, () => false], ["auto-detected global", {}, () => true]] as const) {
+for (const [label, opts, isGlobal] of [["explicit --global", { global: true }, () => null], ["auto-detected global", {}, () => "npm"]] as const) {
   test(`a failing repair-pins still installs and verifies globally, then rethrows (${label}) (#752)`, () => {
     const f = fixture({ devDependencies: { [pkg]: "1.0.0" } });
     try {
@@ -223,4 +223,36 @@ test("repair-pins and global install both failing are both reported (#752)", () 
     assert.throws(() => updateHunch(f.root, { global: true }, run, f.log), /drift.*EACCES/);
     assert.ok(f.logs.some(l => l.includes(`Run this to finish: npm install --global ${pkg}@9.8.7`)));
   } finally { f.cleanup(); }
+});
+
+test("the manager that owns the running binary is detected; failing probes mean not global", () => {
+  const f = fixture();
+  try {
+    for (const owner of ["npm", "pnpm"] as const) {
+      const dir = join(f.root, owner);
+      mkdirSync(join(dir, "pkg"), { recursive: true });
+      const entry = join(dir, "pkg", "index.js");
+      writeFileSync(entry, "");
+      const probe = (manager: Manager) => {
+        if (manager !== owner) throw new Error("not installed");
+        return dir;
+      };
+      assert.equal(runningFromGlobalInstall(f.root, probe, entry), owner);
+    }
+    const entry = join(f.root, "npm", "pkg", "index.js");
+    assert.equal(runningFromGlobalInstall(f.root, () => { throw new Error("missing"); }, entry), null);
+  } finally { f.cleanup(); }
+});
+
+test("a pnpm global CLI gets the pnpm command and no npm global install", () => {
+  for (const manifest of [undefined, { devDependencies: { [pkg]: "1.0.0" } }]) {
+    const f = fixture(manifest);
+    try {
+      updateHunch(f.root, { global: true }, f.run, f.log, () => "pnpm");
+      assert.ok(f.logs.some(l => l.includes(`Run: pnpm add -g ${pkg}@latest`)));
+      assert.ok(!f.calls.some(c => c.includes("--global")));
+      assert.ok(f.calls.some(c => c[0] === "exec"));
+      assert.match(f.logs.at(-1)!, /Restart or reconnect/);
+    } finally { f.cleanup(); }
+  }
 });
