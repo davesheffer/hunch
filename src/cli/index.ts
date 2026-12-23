@@ -5097,10 +5097,10 @@ program
     console.log(`✓ recorded ${c.severity} constraint ${c.id}: "${c.statement}" (scope: ${scope.join(", ") || "repo"})${opts.private ? " [private overlay]" : ""}`);
     if (derived && c.forbids?.deps.length) console.log(`  ↳ matcher: forbids import of ${c.forbids.deps.join(", ")} (precise, immune to staleness)`);
     if (c.severity === "blocking" && !effectiveForbids(c)) {
-      // The default path's sharp edge: a scope-only blocking rule fails OPEN once any
-      // file in scope is committed after today (staleness). Point the user at the fix.
-      console.log(`  ⚠ scope-only — this will downgrade to advisory once a file in scope is changed after today.`);
-      console.log(`    To block the actual violation across the file's life, add  --forbid-dep <pkg>  (or --forbid-symbol / --match).`);
+      // Without a content check nothing can tell a breaking edit from a harmless one, so the
+      // rule is shown and never blocks. Point the user at the fix.
+      console.log(`  ⚠ scope-only — agents and reviewers see this rule, but it can't stop a change by itself.`);
+      console.log(`    To block the actual violation, add  --forbid-dep <pkg>  (or --forbid-symbol / --match).`);
     }
     if (flush === "pushed") console.log("  ↳ private memory committed + pushed");
     if (flush === "held") console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
@@ -6215,7 +6215,7 @@ program
     console.log(`  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant`);
     if (blocking.length) {
       console.log(`       ${precise.length} precise (block the actual violation, immune to staleness)`);
-      console.log(`       ${scopeOnly.length} scope-only (relax to advisory once the file changes)${scopeOnly.length ? "  → harden with --forbid-dep" : ""}`);
+      console.log(`       ${scopeOnly.length} scope-only (shown, never blocks)${scopeOnly.length ? "  → harden with --forbid-dep" : ""}`);
     }
     if (ready.length || scrutiny.length) {
       console.log(`\n  ⏳ TO CONFIRM   ${ready.length} ready · ${scrutiny.length} need scrutiny   → hunch review${ready.length ? " --accept-verified" : ""}`);

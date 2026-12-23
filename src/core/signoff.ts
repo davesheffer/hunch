@@ -165,7 +165,7 @@ const REASON_TEXT: Record<SignoffReason, string> = {
 export function ruleEffect(c: Constraint): string {
   const f = effectiveForbids(c);
   if (c.severity !== "blocking") return c.severity === "warning" ? "Hunch warns when these files are edited. It never stops the edit." : "Hunch mentions it when these files are edited.";
-  if (!f) return "Hunch shows it before these files are edited. It has no content check, so Hunch can't tell a good edit from a bad one and won't stop the edit itself; `hunch check --strict` can still fail a commit that touches them.";
+  if (!f) return "Hunch shows it before these files are edited. It has no content check, so Hunch can't tell a good edit from a bad one and won't stop one. Say what breaking it looks like and it can.";
   const what = [f.deps.length ? `importing ${f.deps.join(", ")}` : "", f.symbols.length ? `adding ${f.symbols.join(", ")}` : "", f.patterns.length ? `a line matching ${f.patterns.map((p) => `/${p}/`).join(", ")}` : ""].filter(Boolean).join(", or ");
   return `Hunch stops an edit that breaks it: ${what}. Other edits go through.`;
 }
