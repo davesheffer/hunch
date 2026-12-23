@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { verificationLauncherFor } from "../core/verifyLauncher.js";
+import { milestoneAfterTask } from "../integrations/milestone.js";
 import { TaskIdSchema, ReportClaimSchema, LessonReferenceSchema, finishReportTask, inferConsultedClaims, listReportTasks, readTaskReport, readLessonHistory, recordReportClaim, resolveBareClaim, reportPresentationEnabled, startReportTask } from "../core/taskReport.js";
 import { persistTaskRecord } from "../core/taskRecord.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, currentSource, runReportConformance } from "../core/taskReportEvidence.js";
@@ -125,6 +126,8 @@ export function registerTaskReportTools(server: McpServer, getRoot: () => string
           graphNote = "\nGraph     nothing to keep (no observation, or task records disabled)";
         }
       } catch (error) { graphNote = `\nGraph     not saved: ${(error as Error).message}`; }
+      const milestone = milestoneAfterTask(getStore(), root, task_id, "agent");
+      if (milestone) graphNote += `\nGit       ${milestone.line}`;
       const report = readTaskReport(root, task_id, currentSource(root));
       const show = reportPresentationEnabled(root);
       // The HTML evidence view is rendered on demand (hunch_report(html: true),

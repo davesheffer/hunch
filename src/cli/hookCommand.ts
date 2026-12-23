@@ -18,7 +18,7 @@ import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
 import { buildDeliveryEnvelope, deliveryDedupeInput } from "../core/delivery.js";
 import { readConfig } from "../core/config.js";
-import { blockingInScope, vetoInScope, proposedEditLines, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
+import { addedByEdit, blockingInScope, signatureEditReason, vetoInScope, proposedEditLines, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled } from "../core/hookcache.js";
 import { postCompactRules } from "../core/compactRules.js";
@@ -31,6 +31,7 @@ import { WHY_RECORD_ID } from "../core/whyRecord.js";
 import { groundingDeliveries, readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
 import { snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
 import { renderRecalledLine } from "../core/taskReportRender.js";
+import { milestoneAfterTask } from "../integrations/milestone.js";
 import { closeHookTask, hookReportTaskId, isNotificationPrompt, nativeHookCwd, settleHookSession, startHookReport, stopHookReport, observeHookDenial } from "../core/taskReportHook.js";
 import { persistTaskRecord } from "../core/taskRecord.js";
 import { recordHookObservation } from "../core/hookObservations.js";
@@ -343,6 +344,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           if (closed.length) {
             store ??= new HunchStore(paths);
             for (const id of closed) { try { persistTaskRecord(root, store, id, { source }); } finally { source.refresh(); } }
+            for (const id of closed) if (milestoneAfterTask(store, root, id, "host")?.committed) break;
           }
         } catch { /* the ledger and the card remain authoritative; the next finish retries */ }
         const report = stopHookReport(root, provider, evt, source);
@@ -370,7 +372,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         let reply: HumanReply | null = null;
         if (!evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
           try {
-            reply = answerFromPrompt(() => (store ??= openTeamStore(root).store), root, evt.prompt, () => readTranscriptFacts(root, evt.transcript_path).finalText);
+            reply = answerFromPrompt(() => (store ??= openTeamStore(root).store), root, evt.prompt, () => readTranscriptFacts(root, evt.transcript_path).finalText, provider === "claude" && !!evt.transcript_path);
           } catch (e) {
             const why = e instanceof Error ? e.message.split("\n")[0] : "unknown error";
             reply = { context: `Hunch sign-off: NOT recorded (${why}). Tell the user.`, notice: `Hunch: not recorded (${why}).` };
@@ -679,6 +681,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         if (routed.ungrounded) emitContext(provider, "PreToolUse", routed.ungrounded);
         return;
       }
+      {
+        const forged = targets.map((t) => signatureEditReason(t.target, currentText(t.abs), evt.tool_input?.patch_files?.length ? undefined : evt.tool_input, t.lines)).find(Boolean);
+        if (forged) { emitDeny(provider, forged); return; }
+      }
       // Locked design files (core/locks.ts): a human-approved HLD/diagram/ADR, or the lock
       // registry itself, is never edited by an agent — in every firmness but off.
       {
@@ -724,12 +730,11 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       }
 
       // strict: refuse an edit that BREAKS a signed blocking rule (or brings back a rejected
-      // approach), feeding the rule back as the refusal reason. Reindex first so symbol and
-      // veto checks reflect uncommitted changes — strict opts into the cost for correctness. Advisory/firm skip it: the hook fires on every edit,
-      // and decisions/constraints don't change between commits, so the committed
-      // index is good enough for grounding.
+      // approach), feeding the rule back as the refusal reason. Both checks read the records
+      // themselves; the index only serves the grounding below, so it is rebuilt when memory
+      // changed since it was built and not on every edit.
       if (firmness === "strict") {
-        store.reindex();
+        store.reindexIfMoved();
         // The lines this edit would ADD — so a content-matched invariant denies only
         // when the edit actually trips it (not on every edit in scope), and the Veto
         // Guard can test the proposed text. Covers Edit/Write/MultiEdit, and each
@@ -1272,10 +1277,14 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
 /** Host tools that write exactly the files named in their input. */
 const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 
+function currentText(abs: string): string | null {
+  try { return readFileSync(abs, "utf8"); } catch { return null; }
+}
+
 function editTargets(root: string, input: HunchToolInput | undefined): Array<{ abs: string; target: string; lines: string[] }> {
   const raw = input?.patch_files?.length
     ? input.patch_files.flatMap((f) => (f.moved_to ? [f.path, f.moved_to] : [f.path]).map((abs) => ({ abs, lines: f.added_lines })))
-    : input?.file_path ? [{ abs: input.file_path, lines: proposedEditLines(input) }] : [];
+    : input?.file_path ? [{ abs: input.file_path, lines: addedByEdit(currentText(resolve(root, input.file_path)), input) }] : [];
   const byTarget = new Map<string, { abs: string; target: string; lines: string[] }>();
   for (const { abs, lines } of raw) {
     const target = toRepoRel(root, abs);

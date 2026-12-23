@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { findRoot, isDir } from "../core/paths.js";
 import { sameFilesystemEntry, worktreePaths } from "../extractors/git.js";
 import { writeFileAtomic } from "../core/io.js";
+import { milestoneAfterTask } from "../integrations/milestone.js";
 import { finishReportTask, forgetReportTask, reportTaskExists, listReportTasks, listTaskSummaries, pruneReportHistory, readTaskReport, readLessonHistory, renderTaskStatusLine, startReportTask, summarizeTaskReport, taskReportStats, type TaskSummary } from "../core/taskReport.js";
 import { promptTaskId } from "../core/taskReportHook.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, MAX_CHECK_TIMEOUT_MS, currentSource, runReportCheck, runReportConformance } from "../core/taskReportEvidence.js";
@@ -37,6 +38,7 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
       // The finished task becomes graph memory (.hunch/tasks/) through the normal
       // capture path. A failed write is disclosed, never a reason to lose the card.
       let graph = "";
+      let milestone = "";
       try {
         const opened = openStore();
         try {
@@ -44,9 +46,11 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
           graph = saved
             ? `\nGraph     ${saved.changed ? "saved" : "already saved"} as ${saved.record.id} (${saved.home}${saved.flushed ? `, ${saved.flushed}` : ""})`
             : "\nGraph     nothing to keep (no observation, or task records disabled)";
+          const m = milestoneAfterTask(opened.store, opened.root, id, "agent");
+          if (m) milestone = `\nGit       ${m.line}`;
         } finally { opened.store.close(); }
       } catch (error) { graph = `\nGraph     not saved: ${(error as Error).message}`; }
-      console.log(renderTaskReport(readTaskReport(root, id, currentSource(root))) + graph);
+      console.log(renderTaskReport(readTaskReport(root, id, currentSource(root))) + graph + milestone);
     });
   task.command("list").description("Recent tasks observed in this repository with what Hunch delivered, saved, guarded, and checked")
     .option("--limit <n>", "how many recent tasks (max 30)", "30")

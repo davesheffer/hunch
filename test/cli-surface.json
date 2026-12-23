@@ -763,6 +763,14 @@
       }
     ]
   },
+  "milestone": {
+    "tests": [
+      {
+        "file": "test/milestone.test.ts",
+        "title": "other modes are untouched, and cli:milestone says why nothing happened"
+      }
+    ]
+  },
   "new": {
     "tests": [
       {

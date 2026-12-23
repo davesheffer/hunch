@@ -107,7 +107,7 @@ import { applyImportedAdrReview, pendingImportedAdrReviews } from "../core/impor
 import { issueCaptureToken as issueToken, consumeCaptureToken as consumeToken, HUMAN_CONFIRMATION_SCHEMA, isHumanConfirmationAnswer } from "../core/capturetoken.js";
 import { GRILL_ONE_AT_A_TIME } from "../core/grillrule.js";
 import { challengeRule, currentRunContext, appendRuleLog } from "../core/lifecycle.js";
-import { parseAnswer, VERDICTS } from "../core/signoff.js";
+import { askCode, askLine, parseAnswer, VERDICTS } from "../core/signoff.js";
 import { openSignoff, pendingSignoffs, settleSignoff } from "../integrations/signoffSession.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync, lstatSync } from "node:fs";
@@ -3114,12 +3114,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       try {
         if (action === "list") {
           const waiting = pendingSignoffs(store, true);
+          const hidden = pendingSignoffs(store).needed.length - waiting.needed.length;
           const row = (i: (typeof waiting.needed)[number]) => `- ${i.record.id} (${i.reason}): ${clipForPrompt(i.kind === "constraint" ? i.record.statement : i.record.title, 160)}`;
           return ok([
             waiting.needed.length ? `${waiting.needed.length} waiting for the user:` : "Nothing needs the user's sign-off.",
             ...waiting.needed.slice(0, 40).map(row),
             ...(waiting.optional.length ? [`${waiting.optional.length} agent-recorded decision(s) are unsigned advice; signing them is optional (optional: true).`] : []),
             ...(optional ? waiting.optional.slice(0, 40).map(row) : []),
+            ...(hidden > 0 ? [`${hidden} more in the user's private memory, which stays out of chat: they can answer those in their own terminal with hunch signoff.`] : []),
           ].join("\n"));
         }
         if (action !== "next" && !id) return invalid(`${action} needs an id`);
@@ -3128,7 +3130,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const asked = openSignoff(store, root, { id, skip, optional, revision, advisory: true });
         if (!asked.ok) return refused(asked.reason);
         if (!asked.value) return ok("Nothing needs the user's sign-off.");
-        const { item, brief } = asked.value;
+        const { item, brief, hash } = asked.value;
         const rid = item.record.id;
         if (action === "ask") {
           if (!server.server.getClientCapabilities()?.elicitation?.form) return refused(`This client can't show the user a form. They can answer in their own terminal: hunch signoff ${rid}`);
@@ -3143,17 +3145,17 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           const answer = reply.action === "accept" && typeof reply.content?.answer === "string" ? parseAnswer(reply.content.answer) : null;
           if (!answer) return ok(`The user didn't answer. ${rid} keeps waiting; go on with other work.`);
           const note = typeof reply.content?.note === "string" ? reply.content.note.trim() : "";
-          const done = settleSignoff(store, root, rid, { ...answer, ...(note ? { note } : {}) });
-          return done.ok ? ok(`${done.value.changed ? "Recorded: " : ""}${done.value.line}.${done.value.note ? ` Their words: "${done.value.note}". Redraft it with action "revise".` : ""}${groundingSkipNote(root)}`) : refused(done.reason);
+          const done = settleSignoff(store, root, rid, { ...answer, ...(note ? { note } : {}) }, hash);
+          return done.ok ? ok(`${done.value.changed ? "Recorded: " : ""}${done.value.line}.${done.value.detail ?? ""}${done.value.note ? ` Their words: "${done.value.note}". Redraft it with action "revise".` : ""}${groundingSkipNote(root)}`) : refused(done.reason);
         }
         return ok([
           brief, "",
           "How to run this:",
           "- Check it against the code first. Then tell the user in plain words what it says, why it exists, what it affects and what applying it does. Give your honest view and the best argument against it.",
           "- Ask one question at a time and discuss it as long as they want. Never answer for them; silence is not an answer.",
-          `- End each message about it with: ${rid} - apply, discard, change or archive? They reply with that word in chat${item.kind === "constraint" ? " (\"apply as warning\" sets the strength)" : ""}. A menu works too if the question names ${rid} and the options are exactly Apply, Discard, Change, Archive.`,
+          `- End each message about it with exactly this line, or their answer won't count: ${askLine(rid, hash)} They reply with that word in chat${item.kind === "constraint" ? " (\"apply as warning\" sets the strength)" : ""}. A menu works too if the question contains "${rid} (${askCode(hash)})" and the options are exactly Apply, Discard, Change, Archive.`,
           "- Hunch reads their reply and tells you what it recorded. If a clear reply brings no such line, use action \"ask\".",
-          "- To change it, use action \"revise\", show the new version and ask again.",
+          "- To change it, use action \"revise\", show the whole new version and ask again with its new line.",
         ].join("\n"));
       } catch (e) {
         return err(`Sign-off failed: ${e instanceof Error ? e.message : String(e)}`);

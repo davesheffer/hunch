@@ -42,6 +42,7 @@ export function registerSignoffCommand(program: Command): void {
             if (!asked.ok) { console.error(`error: ${asked.reason}`); process.exitCode = 1; return; }
             if (!asked.value) { console.log(skip.length ? "That's all of them." : "Nothing needs your sign-off."); return; }
             const { item, brief } = asked.value;
+            let { hash } = asked.value; // what is on this screen, and nothing newer, gets signed
             console.log(`\n${brief}\n`);
             for (;;) {
               const said = (await rl.question("apply, discard, change or archive? (skip, undo, quit) ")).trim();
@@ -54,11 +55,12 @@ export function registerSignoffCommand(program: Command): void {
                 const text = answer.note ?? (await rl.question("How should it read? ")).trim();
                 if (!text) continue;
                 const redraft = openSignoff(store, root, { id: item.record.id, revision: { text } });
+                if (redraft.ok && redraft.value) hash = redraft.value.hash;
                 console.log(redraft.ok && redraft.value ? `\n${redraft.value.brief}\n` : `error: ${redraft.ok ? "nothing to change" : redraft.reason}`);
                 continue;
               }
-              const done = settleSignoff(store, root, item.record.id, answer);
-              console.log(done.ok ? done.value.line : `not recorded: ${done.reason}`);
+              const done = settleSignoff(store, root, item.record.id, answer, hash);
+              console.log(done.ok ? `${done.value.line}.${done.value.detail ?? ""}` : `not recorded: ${done.reason}`);
               break;
             }
             if (id) return;

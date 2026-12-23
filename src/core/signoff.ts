@@ -162,12 +162,13 @@ const REASON_TEXT: Record<SignoffReason, string> = {
 };
 
 /** What a rule does to an edit once signed, in words a person can weigh. */
-export function ruleEffect(c: Constraint): string {
+export function ruleEffect(c: Constraint, stops = true): string {
   const f = effectiveForbids(c);
   if (c.severity !== "blocking") return c.severity === "warning" ? "Hunch warns when these files are edited. It never stops the edit." : "Hunch mentions it when these files are edited.";
   if (!f) return "Hunch shows it before these files are edited. It has no content check, so Hunch can't tell a good edit from a bad one and won't stop one. Say what breaking it looks like and it can.";
   const what = [f.deps.length ? `importing ${f.deps.join(", ")}` : "", f.symbols.length ? `adding ${f.symbols.join(", ")}` : "", f.patterns.length ? `a line matching ${f.patterns.map((p) => `/${p}/`).join(", ")}` : ""].filter(Boolean).join(", or ");
-  return `Hunch stops an edit that breaks it: ${what}. Other edits go through.`;
+  return stops ? `Hunch stops an edit that breaks it: ${what}. Other edits go through.`
+    : `Hunch warns about an edit that breaks it: ${what}. The strict commit and CI check fails on it; the edit itself is stopped only with enforcement set to strict.`;
 }
 
 function pointedQuestion(item: SignoffItem, now: SignoffRecord): string {
@@ -183,7 +184,7 @@ function pointedQuestion(item: SignoffItem, now: SignoffRecord): string {
 }
 
 /** The whole question in plain text: generated from the record, never from an agent's words. */
-export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined, opts: { dependents?: number; remaining?: number } = {}): string {
+export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined, opts: { dependents?: number; remaining?: number; stops?: boolean } = {}): string {
   const applied = revised(item, rev);
   const now = applied.ok ? applied.value : item;
   const L: string[] = [];
@@ -198,7 +199,7 @@ export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined
     if (c.challenge) line("Objection", c.challenge.reason);
     line("Covers", c.scope.join(", ") || "the whole repository");
     line("Strength", `${c.severity}${c.severity !== was.severity ? ` (was ${was.severity})` : ""}`);
-    line("If applied", ruleEffect(c));
+    line("If applied", ruleEffect(c, opts.stops));
     if (c.source_decision) line("Comes from", c.source_decision);
   } else {
     const d = now.record, was = item.record as Decision;
@@ -207,6 +208,7 @@ export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined
     line("Why", d.context || "no context was recorded");
     if (d.alternatives_rejected.length) line("Rejected", d.alternatives_rejected.join(" | "));
     if (d.consequences.length) line("Follows from it", d.consequences.join(" | "));
+    line("Replaces", d.supersedes);
     line("Covers", d.related_files.join(", "));
     line("If applied", d.status === "proposed" && item.reason === "unsigned-decision" ? "it is signed as planned work; it stays planned until it ships." : "it is signed as how this project works. Signing a decision never blocks an edit by itself.");
   }
@@ -230,14 +232,26 @@ export interface Answer {
   note?: string;
 }
 
-const APPLY = /^(?:yes[, ]+)?apply(?: it)?(?: (con_\w+|dec_\w+))?(?: as (advisory|warning|blocking))?[.!]?$/i;
-const CLOSE = /^(discard|archive)(?: it)?(?: (con_\w+|dec_\w+))?(?:\s*[:,-]\s*(\S[\s\S]*)|\s+(because\s\S[\s\S]*))?[.!]?$/i;
+const APPLY = /^(?:yes[, ]+)?apply(?: (?:it|this))?(?: (con_\w+|dec_\w+))?(?: as (advisory|warning|blocking))?[.!]?$/i;
+const CLOSE = /^(discard|archive)(?: (?:it|this))?(?: (con_\w+|dec_\w+))?(?:\s*[:,-]\s*(\S[\s\S]*)|\s+(because\s\S[\s\S]*))?[.!]?$/i;
 const CHANGE = /^change(?![\w])(?: it)?(?: (con_\w+|dec_\w+))?(?:\s*[:,-]?\s*(\S[\s\S]*))?$/i;
+
+/** Short proof that a message was written after the latest version of a question was opened. */
+export const askCode = (hash: string): string => hash.slice(0, 4);
+/** The line that ends a message asking about one record; a bare "apply" answers only that. */
+export const askLine = (id: string, hash: string): string => `${id} (${askCode(hash)}) - apply, discard, change or archive?`;
+
+/** Does this text end by asking about exactly this version of this record? */
+export function endsWithAsk(text: string, id: string, hash: string): boolean {
+  const last = (text.trimEnd().split("\n").pop() ?? "").replace(/[*_`]{0,3}$/, "");
+  return idsIn(last).length === 1 && idsIn(last)[0] === id && last.includes(`(${askCode(hash)})`) && /\bapply, discard, change or archive\?/i.test(last);
+}
 
 /** Read a person's reply. "apply" must stand alone: "apply but make it a warning" is not a
  *  yes, so it reads as no answer. `text` is already free of host blocks and quotes. */
 export function parseAnswer(text: string): Answer | null {
-  const t = text.trim();
+  // Emphasis and the id in front ("**apply**", "con_a1 apply") don't change what was said.
+  const t = text.trim().replace(/^[*`]+|[*`]+$/g, "").replace(/^(con_\w+|dec_\w+)[:,]?\s+(apply|discard|archive|change)\b/i, "$2 $1");
   let m = APPLY.exec(t);
   if (m) return { verdict: "apply", ...(m[1] ? { id: m[1] } : {}), ...(m[2] ? { severity: m[2].toLowerCase() as Severity } : {}) };
   m = CLOSE.exec(t);
@@ -257,7 +271,7 @@ export function answerInPrompt(prompt: string | undefined): Answer | null {
 }
 
 export const stripForUndo = (prompt: string): string => stripQuotedText(stripHostBlocks(prompt)).trim();
-export const UNDO_RE = /^undo (?:the |my )?(?:last )?sign-?off[.!]?$/i;
+export const UNDO_RE = /^undo (?:the |my )?(?:last )?sign[- ]?off[.!]?$/i;
 
 /** Record ids named in a text, as whole tokens. */
 export function idsIn(text: string): string[] {
@@ -270,7 +284,7 @@ export interface OpenQuestion { hash: string; at: string; revision?: Revision }
 export interface SignoffState {
   open: Record<string, OpenQuestion>;
   /** The last answer, so the person can take it back. */
-  last?: { id: string; verdict: Verdict; before: Constraint | Decision; after_hash: string };
+  last?: { id: string; verdict: Verdict; before: Constraint | Decision; after_hash: string; closed?: Decision };
 }
 
 /** A question nobody answered goes stale rather than waiting for a stray "apply". */
@@ -337,6 +351,14 @@ function adr(d: Decision, disposition: "approve" | "decline", now: string): Outc
   try {
     return { ok: true, value: { kind: "decision", record: applyImportedAdrReview(d, { disposition, expectedSourceHash: importedAdrSourceHash(d) ?? "", expectedReviewHash: importedAdrReviewHash(d), reviewer: "sign-off", reviewedAt: now }) } };
   } catch (e) { return refuse(e instanceof Error ? e.message : String(e)); }
+}
+
+/** Exactly what a redrafted rule now holds, for the person who applied it. */
+export function storedTerms(rec: SignoffRecord): string {
+  if (rec.kind !== "constraint") return "";
+  const f = effectiveForbids(rec.record);
+  const check = f ? [...f.deps, ...f.symbols, ...f.patterns.map((p) => `/${p}/`)].join(", ") : "none";
+  return ` Covers: ${rec.record.scope.join(", ") || "the whole repository"}. Content check: ${check}.`;
 }
 
 /** One plain line saying what was just recorded, quoting the stored text. */

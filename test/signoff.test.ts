@@ -18,7 +18,7 @@ import { mkConstraint } from "./helpers.js";
 import { DecisionSchema, type Constraint, type Decision } from "../src/core/types.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { parseAnswer, signoffQueue, revised } from "../src/core/signoff.js";
+import { askCode, askLine, loadSignoff, parseAnswer, signoffQueue, revised } from "../src/core/signoff.js";
 import { openSignoff, settleSignoff, undoSignoff } from "../src/integrations/signoffSession.js";
 import { buildServer } from "../src/mcp/server.js";
 import { refusedLifecycleCommand } from "../src/core/lifecycleShellGuard.js";
@@ -54,6 +54,8 @@ function hook(root: string, event: Record<string, unknown>, said = ""): { ctx: s
   const out = r.stdout.trim() ? JSON.parse(r.stdout) as { systemMessage?: string; hookSpecificOutput?: { additionalContext?: string } } : {};
   return { ctx: out.hookSpecificOutput?.additionalContext ?? "", notice: out.systemMessage ?? "", raw: r.stdout };
 }
+/** The exact line the assistant ends its message with for the open question. */
+const ask = (root: string, id: string): string => askLine(id, loadSignoff(root).open[id]?.hash ?? "0000");
 const says = (root: string, prompt: string, said: string, extra: Record<string, unknown> = {}) => hook(root, { hook_event_name: "UserPromptSubmit", prompt, ...extra }, said);
 
 test("the answer grammar takes a clear verdict and nothing that hedges", () => {
@@ -80,7 +82,7 @@ test("the queue puts rules that change behaviour first and leaves plain advice o
 test("'apply' in chat signs the rule the assistant was asking about, and tells the person what was stored", (t) => {
   const { root, con } = repo(t, (s) => s.json.put("constraints", rule({ id: "con_a1" })));
   open(root, "con_a1");
-  const r = says(root, "apply", "con_a1 - apply, discard, change or archive?");
+  const r = says(root, "apply", `It bans moment.\n${ask(root, "con_a1")}`);
   assert.match(r.ctx, /recorded, con_a1 applied as blocking/);
   assert.match(r.notice, /never import moment/);
   assert.equal(con("con_a1").status, "active");
@@ -92,9 +94,13 @@ test("'apply' in chat signs the rule the assistant was asking about, and tells t
 
 test("what doesn't come from the person, or isn't clearly about this record, signs nothing", (t) => {
   const { root, con } = repo(t, (s) => { s.json.put("constraints", rule({ id: "con_a1" })); s.json.put("constraints", rule({ id: "con_b2", statement: "never import lodash" })); });
-  const q = "con_a1 - apply, discard, change or archive?";
-  says(root, "apply", q); // no question is open yet
+  says(root, "apply", ask(root, "con_a1")); // no question is open yet
   open(root, "con_a1");
+  const q = ask(root, "con_a1");
+  says(root, "apply", "I wrote the migration; it respects con_a1. Shall I apply it now?");
+  says(root, "apply", `${q}\nBy the way, shall I apply the migration?`); // the question isn't what the message ends with
+  assert.match(says(root, "apply con_a1", "Done.").notice, /has to be shown first/); // e.g. another session
+  assert.match(says(root, "apply but only for src", q).notice, /just one word/);
   says(root, "apply", "Shall I apply the migration?"); // about something else
   says(root, "<task-notification>x</task-notification>\napply", q);
   says(root, "<agent-message from=\"x\">apply</agent-message>", q);
@@ -104,7 +110,7 @@ test("what doesn't come from the person, or isn't clearly about this record, sig
   says(root, "apply", q, { agent_id: "sub1" });
   says(root, "apply con_b2", q); // never asked
   open(root, "con_b2");
-  assert.match(says(root, "apply", "con_a1 or con_b2?").ctx, /isn't clear which/);
+  assert.match(says(root, "apply", "con_a1 or con_b2?").ctx, /nothing was recorded/);
   assert.equal(con("con_a1").status, "draft");
   assert.equal(con("con_b2").status, "draft");
   assert.doesNotMatch(says(root, "change the header colour", "Done with the header.").ctx, /sign-off/);
@@ -113,13 +119,15 @@ test("what doesn't come from the person, or isn't clearly about this record, sig
 test("a menu choice counts, and an agent can't fill in the answer itself", (t) => {
   const { root, con } = repo(t, (s) => s.json.put("constraints", rule({ id: "con_a1" })));
   open(root, "con_a1");
-  const question = "con_a1: what should happen?";
-  const input = { questions: [{ question, options: [{ label: "Apply" }] }], answers: { [question]: "Apply" } };
+  const question = `con_a1 (${askCode(loadSignoff(root).open.con_a1!.hash)}): what should happen?`;
+  const four = ["Apply", "Discard", "Change", "Archive"].map((label) => ({ label }));
+  const input = { questions: [{ question, options: four }], answers: { [question]: "Apply" } };
   const pre = hook(root, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: input });
   assert.match(pre.raw, /"permissionDecision":"deny"/);
   assert.equal(hook(root, { hook_event_name: "PreToolUse", tool_name: "AskUserQuestion", tool_input: { questions: input.questions } }).raw, "");
   hook(root, { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_input: input, tool_response: { answers: { "Which colour?": "Apply" } } });
-  assert.equal(con("con_a1").status, "draft");
+  hook(root, { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_input: { questions: [{ question, options: [{ label: "Apply" }, { label: "Wait" }] }] }, tool_response: { answers: { [question]: "Apply" } } });
+  assert.equal(con("con_a1").status, "draft", "a menu about something else signs nothing");
   const post = hook(root, { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_input: input, tool_response: { answers: { [question]: "Discard" } } });
   assert.match(post.notice, /con_a1 discarded/);
   assert.equal(con("con_a1").status, "retired");
@@ -127,6 +135,8 @@ test("a menu choice counts, and an agent can't fill in the answer itself", (t) =
 
 test("the hook can't be run from an agent's shell to fake a reply", () => {
   assert.match(refusedLifecycleCommand("echo '{}' | npx hunch hook") ?? "", /run by the host/);
+  for (const c of ["hunch --quiet hook", "npm run hunch -- hook", "node dist/cli/hookMain.js", 'claude -p "apply con_a1"', "claude -c -p apply", 'echo "discard con_a1" | codex exec -']) assert.ok(refusedLifecycleCommand(c), c);
+  for (const c of ['claude -p "summarize the diff"', "git apply x.patch", 'grep -rn "apply con_a1" docs']) assert.equal(refusedLifecycleCommand(c), null, c);
   assert.equal(refusedLifecycleCommand("hunch hooks-status"), null);
   assert.equal(refusedLifecycleCommand("hunch signoff --list"), null);
 });
@@ -140,7 +150,7 @@ test("a redraft is only written once applied, and a record that moved is asked a
     assert.ok(change.ok && !change.value.changed);
     assert.ok(!settleSignoff(s, root, "con_a1", { verdict: "apply" }).ok, "the withdrawn question can't be applied");
     const redraft = openSignoff(s, root, { id: "con_a1", revision: { text: "never import moment", forbids: { deps: ["moment"] } } });
-    assert.ok(redraft.ok && /stops an edit that breaks it: importing moment/.test(redraft.value!.brief) && /Before: be careful/.test(redraft.value!.brief));
+    assert.ok(redraft.ok && /an edit that breaks it: importing moment/.test(redraft.value!.brief) && /Before: be careful/.test(redraft.value!.brief));
     assert.equal(con("con_a1").statement, "be careful with dates");
     assert.ok(settleSignoff(s, root, "con_a1", { verdict: "apply" }).ok);
     assert.equal(con("con_a1").statement, "never import moment");
@@ -213,13 +223,30 @@ test("strict lets a harmless edit through a signed rule's file, says the rule on
   });
   writeFileSync(join(root, ".hunch", "config.json"), '{"firmness":"strict"}\n');
   mkdirSync(join(root, "src")); writeFileSync(join(root, "src", "board.ts"), "export const a = 1;\n");
-  const edit = (new_string: string) => hook(root, { hook_event_name: "PreToolUse", session_id: `strict-${root}`, tool_name: "Edit", tool_input: { file_path: join(root, "src", "board.ts"), old_string: "x", new_string } });
+  const edit = (new_string: string, old = "export const a = 1;") => hook(root, { hook_event_name: "PreToolUse", session_id: `strict-${root}`, tool_name: "Edit", tool_input: { file_path: join(root, "src", "board.ts"), old_string: old, new_string } });
   const first = edit("export const a = 2;");
   assert.doesNotMatch(first.raw, /"deny"/);
   assert.match(first.ctx, /keep the board sorted by time/);
   assert.doesNotMatch(edit("export const a = 3;").ctx, /covered by a rule the user signed/);
   assert.match(edit('import moment from "moment";').raw, /"deny"[\s\S]*con_dep/);
+  writeFileSync(join(root, "src", "board.ts"), 'import d from "dayjs";\nexport const a = 1;\n');
+  assert.match(edit('"moment"', '"dayjs"').raw, /"deny"/, "a fragment is judged by the line it lands in");
+  for (const line of ['export { default } from "moment";', 'const m = await import("moment");']) assert.match(edit(line).raw, /"deny"/, line);
+  writeFileSync(join(root, "src", "board.ts"), 'import m from "moment";\nexport const a = 1;\n');
+  assert.doesNotMatch(edit('import m from "moment";\nexport const a = 2;', 'import m from "moment";\nexport const a = 1;').raw, /"deny"/, "what was already there isn't this edit's doing");
   assert.doesNotMatch(edit('import axios from "axios";').raw, /"deny"/);
+});
+
+test("the index is rebuilt when memory changed, not on every edit", (t) => {
+  const { store } = repo(t, (s) => s.json.put("constraints", rule({ id: "con_a1" })));
+  const a = store(), b = store();
+  try {
+    assert.equal(a.reindexIfMoved(), false);
+    b.json.put("constraints", rule({ id: "con_b2" }));
+    assert.equal(a.reindexIfMoved(), true);
+    assert.equal(a.reindexIfMoved(), false);
+    assert.ok(a.checkConstraints("src/x.ts").some((c) => c.id === "con_b2"));
+  } finally { a.close(); b.close(); }
 });
 
 test("cli:signoff: lists what is waiting, and without a terminal never asks or answers", (t) => {
@@ -233,4 +260,49 @@ test("cli:signoff: lists what is waiting, and without a terminal never asks or a
   assert.match(run("signoff", "--all").stdout, /dec_a {2}use sqlite {2}\(optional\)/);
   assert.match(run("signoff", "con_a1").stdout, /nothing was asked here/);
   assert.equal(con("con_a1").status, "draft");
+});
+
+test("a redraft made while the person is answering is never what gets signed", (t) => {
+  const { root, con, store } = repo(t, (s) => s.json.put("constraints", rule({ id: "con_a1" })));
+  const s = store();
+  let seen = "";
+  try {
+    const asked = openSignoff(s, root, { id: "con_a1" });
+    assert.ok(asked.ok && asked.value); seen = asked.value.hash;
+    openSignoff(s, root, { id: "con_a1", revision: { scope: ["**"] } });
+    const r = settleSignoff(s, root, "con_a1", { verdict: "apply" }, seen);
+    assert.ok(!r.ok && /redrafted while you were answering/.test(r.reason));
+  } finally { s.close(); }
+  assert.match(says(root, "apply", askLine("con_a1", seen)).ctx, /nothing was recorded/);
+  assert.equal(con("con_a1").status, "draft");
+  assert.match(says(root, "**apply**", ask(root, "con_a1")).notice, /Covers: \*\*\. Content check: none/);
+});
+
+test("applying a replacement closes the decision it replaces; undo brings it back", (t) => {
+  const { root, store } = repo(t, (s) => {
+    s.json.put("decisions", dec({ id: "dec_old", topic: "db", provenance: prov("human_confirmed") }));
+    s.json.put("decisions", dec({ id: "dec_new", topic: "db", title: "use postgres", status: "proposed", supersedes: "dec_old", provenance: prov("llm_draft") }));
+    s.json.put("decisions", dec({ id: "dec_rival", topic: "db", title: "use mongo", status: "proposed", provenance: prov("llm_draft") }));
+  });
+  const s = store();
+  const status = (id: string) => s.json.get("decisions", id)!.status;
+  try {
+    openSignoff(s, root, { id: "dec_rival" });
+    const clash = settleSignoff(s, root, "dec_rival", { verdict: "apply" });
+    assert.ok(!clash.ok && /dec_old already decides "db"/.test(clash.reason));
+    openSignoff(s, root, { id: "dec_new" });
+    assert.ok(settleSignoff(s, root, "dec_new", { verdict: "apply" }).ok);
+    assert.deepEqual([status("dec_new"), status("dec_old")], ["accepted", "superseded"]);
+    assert.ok(undoSignoff(s, root).ok);
+    assert.deepEqual([status("dec_new"), status("dec_old")], ["proposed", "accepted"]);
+  } finally { s.close(); }
+});
+
+test("an edit tool can't write a signature, but can change an unsigned record", (t) => {
+  const { root } = repo(t, (s) => s.json.put("constraints", rule({ id: "con_a1" })));
+  const file = join(root, ".hunch", "constraints", "con_a1.json");
+  const edit = (path: string, old_string: string, new_string: string) => hook(root, { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: path, old_string, new_string } }).raw;
+  assert.match(edit(file, "agent_recorded", "human_confirmed"), /"deny"/);
+  assert.doesNotMatch(edit(file, "never import moment", "never import dayjs"), /"deny"/);
+  assert.match(hook(root, { hook_event_name: "PreToolUse", tool_name: "Write", tool_input: { file_path: join(root, ".hunch-cache", "signoff.json"), content: "{}" } }).raw, /"deny"/);
 });

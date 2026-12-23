@@ -84,6 +84,7 @@ import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } f
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
 import { gitFootprint, makeIndexLocal, refreshLocalIndex, useNextCommit } from "../integrations/gitFootprint.js";
+import { registerMilestoneCommand } from "./milestoneCommand.js";
 import { footprintAdvice, registerQuietCommand } from "./quietCommand.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
@@ -259,6 +260,7 @@ registerUiCommands(program);
 registerStateCommands(program);
 registerUpdateCommand(program);
 registerQuietCommand(program);
+registerMilestoneCommand(program);
 registerSignoffCommand(program);
 registerVerifyCommand(program);
 registerSpecSyncCommand(program);
@@ -7430,7 +7432,7 @@ program
     const root = findRoot();
     // next-commit (#729): a hook never rewrites grounding docs (the post-merge hook runs this
     // with HUNCH_SYNC=1); a hand-typed `hunch grounding --refresh` still does.
-    if (opts.refresh && process.env.HUNCH_SYNC && readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit") return;
+    if (opts.refresh && process.env.HUNCH_SYNC && inNextCommitMode(hunchPaths(root).hunch)) return;
     if (opts.force && !opts.refresh) console.error("hunch grounding: --force only applies with --refresh; checking without re-rendering.");
     // PUBLIC-ONLY by construction, exactly as the release gate and the freshness test
     // read it: HUNCH_PRIVATE_DIR at an empty overlay beats .hunch/local.json and the
@@ -8145,6 +8147,7 @@ program
       console.log("auto-commit: public memory is never committed by Hunch; the pre-commit hook stages it into your next commit (.hunch/config.json \"auto_commit\": \"next-commit\")");
       if (isGitRepo(root) && preCommitFoldMissing(root)) console.log("auto-commit: ⚠ the installed pre-commit hook has no fold-held line (or there is no pre-commit hook), so held .hunch/ records never reach your commits — run `hunch init` to install it");
     }
+    else if (autoCommitPolicy.kind === "milestones") console.log("auto-commit: public memory is committed once, when an operation is finished (.hunch/config.json \"auto_commit\": \"milestones\")");
     else if (autoCommitPolicy.kind === "branches") console.log(`auto-commit: public memory commits only on ${autoCommitPolicy.branches.length ? autoCommitPolicy.branches.join(", ") : "(no branch)"} (.hunch/config.json auto_commit.branches)`);
     if (isGitRepo(root)) {
       const advice = footprintAdvice(gitFootprint(root));
