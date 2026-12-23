@@ -1,4 +1,4 @@
-import { cleanupDir } from "./fixtures.js";
+import { cleanupDir, personHomeSeam } from "./fixtures.js";
 import { isolatedCliEnv } from "./helpers.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -267,6 +267,79 @@ printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"
     assert.ok(rejected.valid_to, "auto rejection is retained as a closed lifecycle record");
     assert.match(git(root, "log", "-1", "--format=%s"), /auto-review decision lifecycle/);
     assert.equal(git(root, "status", "--porcelain", "--", ".hunch"), "", "the pump leaves no pending memory mutation");
+  } finally {
+    cleanupDir(root);
+  }
+});
+
+test("auto-review --apply is person-only: without a person it refuses before any mutation", { skip: process.platform === "win32" ? "fixture fakes the provider with a #!/bin/sh stub" : false }, () => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-autoreview-person-"));
+  const bin = join(root, "bin");
+  const personHome = join(root, "person-home");
+  mkdirSync(bin);
+  mkdirSync(personHome);
+  const fakeCodex = join(bin, "codex");
+  writeFileSync(fakeCodex, `#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo "codex-cli fixture"
+  exit 0
+fi
+printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\\"relevant\\":true,\\"confidence\\":0.99,\\"duplicate_of\\":null,\\"reason\\":\\"fixture says this memory matters\\"}"}}'
+`);
+  chmodSync(fakeCodex, 0o755);
+
+  const ready: Decision = {
+    ...draft("dec_ready", "Lifecycle pumps publish every successful review update"),
+    decision: "Every successful review update is committed through its exact memory home.",
+    related_files: ["src/review.ts"],
+    provenance: {
+      source: "llm_draft+verified",
+      confidence: 0.8,
+      evidence: ["synth: provider=fixture grounded=0.95 samples=3 agreement=1 pruned=0"],
+    },
+  };
+  const store = new HunchStore(hunchPaths(root));
+  store.json.ensureDirs();
+  store.json.put("decisions", ready);
+  store.close();
+  const readyPath = join(root, ".hunch/decisions/dec_ready.json");
+  const before = readFileSync(readyPath, "utf8");
+  const env = (overrides: NodeJS.ProcessEnv) => isolatedCliEnv({
+    PATH: `${bin}${delimiter}${process.env.PATH ?? ""}`,
+    HUNCH_PRIVATE_DIR: "",
+    HUNCH_SYNTH_PROVIDER: "codex-cli",
+    ...overrides,
+  });
+
+  try {
+    // Dry run stays open to agents: it plans the accept but changes nothing.
+    const dry = spawnSync(process.execPath, [tsx, cli, "auto-review"], { cwd: root, encoding: "utf8", env: env({}) });
+    assert.equal(dry.status, 0, `${dry.stdout}${dry.stderr}`);
+    assert.equal(readFileSync(readyPath, "utf8"), before);
+
+    // No token and no terminal (an agent's bash): refused with the person-gate exit code.
+    const refused = spawnSync(process.execPath, [tsx, cli, "auto-review", "--apply"], {
+      cwd: root,
+      encoding: "utf8",
+      env: env({ ...personHomeSeam(personHome), HUNCH_PERSON_TOKEN: "" }),
+    });
+    const output = `${refused.stdout}${refused.stderr}`;
+    assert.equal(refused.status, 4, output);
+    assert.match(output, /Only a person can apply an auto-review plan/);
+    assert.doesNotMatch(output, /auto-review applied/);
+    const after = JSON.parse(readFileSync(readyPath, "utf8")) as Decision;
+    assert.equal(after.status, "proposed", "a refused apply must not confirm the draft");
+    assert.doesNotMatch(after.provenance.source, /human_confirmed/);
+    assert.equal(readFileSync(readyPath, "utf8"), before, "the draft stays byte-identical");
+
+    // A wrong token is refused too.
+    const wrong = spawnSync(process.execPath, [tsx, cli, "auto-review", "--apply"], {
+      cwd: root,
+      encoding: "utf8",
+      env: env({ ...personHomeSeam(personHome), HUNCH_PERSON_TOKEN: "not-the-token" }),
+    });
+    assert.equal(wrong.status, 4, `${wrong.stdout}${wrong.stderr}`);
+    assert.equal(readFileSync(readyPath, "utf8"), before);
   } finally {
     cleanupDir(root);
   }
