@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 2.0.0 — 2026-12-23
 
 Memory agents can trust and that holds up under pressure. Hunch is a friend that stays out of your git history, a guide that thinks decisions through with you, and an enforcer that blocks only what breaks a rule you signed.
+
+Several of these changes apply ideas from Stanford CS329Z, "Engineering AI Agents" (Autumn 2026): untrusted record text, compaction, long-context recall, contextual retrieval and multi-agent awareness.
 
 ### Breaking / behavior changes
 
@@ -37,8 +39,8 @@ Memory agents can trust and that holds up under pressure. Hunch is a friend that
 
 Measured with the built CLI on a repository with about 1,200 decisions; times vary by machine.
 
-- **Commits no longer wait on Hunch.** `hunch check --staged --strict` took 36 s and now takes 0.6 s: it asks git only about the rules and rejected approaches it reports on, not about every file any record names. The post-commit sync took 24 s and now takes 0.5 s: it re-indexes only when a rule could compile into a policy.
-- **Quicker edit hook and lookups.** The strict pre-edit hook went from 2.7 s to 0.7 s, `hunch why` from 5.7 s to 0.6 s, `hunch context` from 2.3 s to 0.8 s. The search index is rebuilt only when a record file changed, including by hand.
+- **Commits no longer wait on Hunch.** `hunch check --staged --strict` took 36 s and now takes 0.4 s: it asks git only about the rules and rejected approaches it reports on, not about every file any record names. The post-commit sync took 24 s and now takes 0.3 s: it re-indexes only when a rule could compile into a policy.
+- **Quicker edit hook and lookups.** The strict pre-edit hook went from 2.7 s to 0.6 s, `hunch why` from 5.7 s to 0.8 s, `hunch context` from 2.3 s to 0.8 s. The search index is rebuilt only when a record file changed, including by hand.
 - **Two machines no longer rewrite each other's files.** Correction evidence stores a repository label derived from git remotes. When two machines derived different labels, every commit rewrote all of it. A label difference alone no longer writes anything.
 - **Agent docs stay put.** `CLAUDE.md` and the other generated docs are no longer rewritten just because a record count moved a little (up to a tenth). A changed rule is still written at once, and `hunch grounding --refresh` still writes exact counts.
 - **Smaller tool definitions.** The MCP tool list that hosts may load into every session is about 1,400 tokens shorter. `hunch_context` advertises its output by the fields a caller keys on; the full shape is still validated.
