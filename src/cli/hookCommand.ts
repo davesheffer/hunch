@@ -599,7 +599,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             try {
               const scoped = new Set<string>();
               for (const f of sessionFiles(evt.session_id)) for (const c of s.checkConstraints(f)) scoped.add(c.id);
-              compactRules = postCompactRules(s.advisoryRecs("constraints"), scoped);
+              const shownRules = s.advisoryRecs("constraints");
+              const shownIds = new Set(shownRules.map((c) => c.id));
+              compactRules = postCompactRules(shownRules, scoped, undefined, s.recsInHome("constraints", "private").filter((c) => !shownIds.has(c.id)));
             } catch { /* orientation still goes out; edit grounding re-delivers in full */ }
           }
           // Quiet mode (default on; hookSwitches.ts quiet_empty): no live constraint, bug or finding and nothing to

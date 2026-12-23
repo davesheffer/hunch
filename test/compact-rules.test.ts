@@ -40,6 +40,16 @@ test("postCompactRules: session-scoped rules rank first and the cap holds", () =
   assert.equal([...postCompactRules(rules, new Set(), 3).matchAll(/^- /gm)].length, 3);
 });
 
+test("postCompactRules: private rules are counted, never quoted or named", () => {
+  const priv = (id: string, over = {}) => mkConstraint({ id, statement: `secret ${id}`, severity: "blocking", scope: ["src/hidden/**"], ...over });
+  const pub = [mkConstraint({ id: "con_pub", statement: "public rule", severity: "blocking" })];
+  const out = postCompactRules(pub, new Set(["con_p1"]), undefined, [priv("con_p1"), priv("con_p2"), priv("con_p3", { severity: "warning" })]);
+  assert.match(out, /con_pub/);
+  assert.match(out, /2 blocking rules in the user's private memory, not quoted here/);
+  assert.doesNotMatch(out, /secret|con_p\d|hidden/);
+  assert.match(postCompactRules([], new Set(), undefined, [priv("con_p1")]), /1 blocking rule in the user's private memory/, "said even when no public rule can block");
+});
+
 function repo(t: { after: (f: () => void) => void }): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-compact-")));
   t.after(() => cleanupDir(root));
@@ -64,10 +74,10 @@ function seed(root: string, fill: (store: HunchStore) => void): void {
   store.close();
 }
 
-function ctx(root: string, payload: Record<string, unknown>, session = "compact-s"): string {
+function ctx(root: string, payload: Record<string, unknown>, session = "compact-s", extra: NodeJS.ProcessEnv = {}): string {
   const tmp = join(root, ".tmp");
   mkdirSync(tmp, { recursive: true });
-  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp };
+  const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp, ...extra };
   delete env.HUNCH_PIPELINE;
   delete env.HUNCH_LOOP;
   delete env.HUNCH_QUIET_EMPTY;
@@ -132,4 +142,18 @@ test("SessionStart compact with decisions in the graph carries the rules inside 
   assert.match(out, HEADER);
   assert.ok(out.includes("con_cmporient"));
   assert.doesNotMatch(ctx(root, { hook_event_name: "SessionStart", source: "resume" }), HEADER, "resume keeps its context: no re-statement");
+});
+
+test("SessionStart compact counts a private overlay's rules without quoting them; the edit still delivers the text", (t) => {
+  const root = repo(t);
+  seed(root, (s) => s.json.put("constraints", mkConstraint({ id: "con_pubrule", statement: "public rule", scope: ["src/b.ts"], severity: "blocking" })));
+  const overlay = realpathSync(mkdtempSync(join(tmpdir(), "hunch-compact-priv-")));
+  t.after(() => cleanupDir(overlay));
+  seed(overlay, (s) => s.json.put("constraints", mkConstraint({ id: "con_privrule", statement: "never name the acquirer", scope: ["src/a.ts"], severity: "blocking" })));
+  const env = { HUNCH_PRIVATE_DIR: join(overlay, ".hunch") };
+  const out = ctx(root, { hook_event_name: "SessionStart", source: "compact" }, "compact-s", env);
+  assert.match(out, /con_pubrule/);
+  assert.match(out, /1 blocking rule in the user's private memory/);
+  assert.doesNotMatch(out, /acquirer|con_privrule/);
+  assert.match(ctx(root, { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, "src", "a.ts") } }, "compact-s", env), /never name the acquirer/);
 });
