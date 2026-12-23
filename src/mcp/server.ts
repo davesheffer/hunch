@@ -108,6 +108,7 @@ import { applyImportedAdrReview, pendingImportedAdrReviews } from "../core/impor
 import { issueCaptureToken as issueToken, consumeCaptureToken as consumeToken, HUMAN_CONFIRMATION_SCHEMA, isHumanConfirmationAnswer } from "../core/capturetoken.js";
 import { GRILL_ONE_AT_A_TIME } from "../core/grillrule.js";
 import { challengeRule, currentRunContext, appendRuleLog } from "../core/lifecycle.js";
+import { LOOKUP_DATA_FRAMING } from "../core/injectionScan.js";
 import { askCode, askLine, parseAnswer, planLine, VERDICTS } from "../core/signoff.js";
 import { findMemory, isPrivateRecord, openPlan, openSignoff, pendingSignoffs, settleSignoff } from "../integrations/signoffSession.js";
 import { randomUUID } from "node:crypto";
@@ -1661,7 +1662,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const r = store.resolve(h.ref);
         return `${formatSearchHit(h, r?.record)}${provLine(r?.record)}`;
       });
-      return ok(`Top matches for "${query}":\n\n${lines.join("\n")}`);
+      return ok(`Top matches for "${query}": ${LOOKUP_DATA_FRAMING}\n\n${lines.join("\n")}`);
     },
   );
 
@@ -1721,7 +1722,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       }
       // A hand-written id held now but not in force at as_of: say so, like a generated id.
       if (asOf && !w.byId && idMiss(w) && heldNow()) w = { ...w, byId: { id: target, record: null, asOf } };
-      if (w.byId?.record) return ok(formatWhyRecord(w.byId).join("\n"));
+      if (w.byId?.record) return ok([...formatWhyRecord(w.byId), "", LOOKUP_DATA_FRAMING].join("\n"));
       // Highest-signal first, then cap: invariants by severity, decisions by
       // confidence, bugs by severity — so a hot file's trim drops the tail, not
       // the records that matter most.
@@ -1743,6 +1744,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         parts.push(`\nRECENT TASKS (agent work that touched this):\n${recentTasks.map((t) => `  • ${t.id} ${t.finished_at.slice(0, 10)} ${t.title} — ${t.lessons.length} lesson(s), ${t.applied.length} applied, ${t.saved.length} saved${t.conformance.some((c) => c.outcome === "violated") ? ", rule VIOLATED" : ""}`).join("\n")}`);
       }
       if (parts.length === 1) parts.push("\n(No recorded decisions/bugs/constraints yet for this target.)");
+      else parts[0] += ` ${LOOKUP_DATA_FRAMING}`;
       return ok(parts.join("\n"));
     },
   );
