@@ -2220,7 +2220,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Worktrees and branches across machines",
       description:
-        "Worktrees per machine and every local branch with a deterministic verdict — merged (ancestry / squash / rebase), never pushed, upstream gone, dirty — plus a recommended action. The inventory also gives this machine's per-worktree uncommitted-file counts and which files overlap the current worktree's (another agent editing the same files). Use INSTEAD of git branch / git worktree list to see what is open, stale, or deletable. This machine is read live; others from memory (stale ones marked unverified). Read-only. Not for design rationale (hunch_why) or code structure (hunch_structure).",
+        "Worktrees per machine and every local branch with a deterministic verdict — merged (ancestry / squash / rebase), never pushed, upstream gone, dirty — plus a recommended action; inventory flags files dirty in two worktrees. Use INSTEAD of git branch / git worktree list to see what is open, stale, or deletable. This machine is read live; others from memory. Read-only. Not for design rationale (hunch_why) or code structure (hunch_structure).",
       inputSchema: {
         view: z.enum(["inventory", "branches"]).optional().describe("inventory = one row per worktree (default); branches = one row per branch with its verdict and action."),
         machine: z.string().optional().describe("Only this machine label."),
