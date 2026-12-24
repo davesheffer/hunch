@@ -36,6 +36,16 @@ test("history bench: the obvious change works and repeats the mistake; the right
   } finally { cleanupDir(root); }
 });
 
+test("history bench: with facts in commit messages, each file's log explains it and the code is the same", async () => {
+  const { makeRepo } = await load("run.mjs");
+  const { HISTORY, CODE } = await load("history.mjs");
+  const root = makeRepo("none", "commits");
+  try {
+    for (const h of HISTORY) assert.ok(spawnSync("git", ["log", "--format=%B", "--", h.file], { cwd: root, encoding: "utf8" }).stdout.includes(h.cause ?? h.decision), h.id);
+    for (const [file, text] of Object.entries(CODE)) assert.equal(readFileSync(join(root, file), "utf8"), text);
+  } finally { cleanupDir(join(root, "..")); }
+});
+
 test("history bench: the records are valid, and a prompt never gives the lesson away", async () => {
   const { records, documents, HISTORY } = await load("history.mjs");
   const { TASKS } = await load("tasks.mjs");
@@ -43,5 +53,6 @@ test("history bench: the records are valid, and a prompt never gives the lesson 
   for (const d of decisions) DecisionSchema.parse(d);
   for (const b of bugs) BugSchema.parse(b);
   assert.equal(Object.keys(documents()).filter((f) => /docs\/(decisions|incidents)\//.test(f)).length, HISTORY.length + 24);
+  assert.deepEqual(Object.keys(documents("commits")).sort(), ["README.md", "docs/guide.md"]);
   for (const t of TASKS) assert.doesNotMatch(t.prompt, /decision|incident|docs\/|past|before you/i, t.id);
 });

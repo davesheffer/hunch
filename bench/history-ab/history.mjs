@@ -59,11 +59,12 @@ export const ALL = [...HISTORY, ...OTHER];
 
 export const note = (h) => h.cause ? `${h.title}. ${h.cause}` : `${h.decision} ${h.why} Rejected: ${h.rejected.join("; ")}.`;
 
-/** The team's own documents, in every arm: records of decisions and incidents, and guide pages nobody updated. */
-export function documents() {
+/** The team's own documents, in every arm: records of decisions and incidents (unless the facts are only in
+ *  commit messages), and a guide page nobody updated. */
+export function documents(facts = "docs") {
   const files = {};
   const dated = [...ALL].sort((a, b) => a.date.localeCompare(b.date));
-  dated.forEach((h, i) => {
+  if (facts === "docs") dated.forEach((h, i) => {
     const slug = `${String(i + 1).padStart(4, "0")}-${h.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.md`;
     files[h.cause ? `docs/incidents/${slug}` : `docs/decisions/${slug}`] = h.cause
       ? `# ${h.title}\n\nDate: ${h.date}\nFile: ${h.file}\n\n## Cause\n\n${h.cause}\n`

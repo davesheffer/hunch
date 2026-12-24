@@ -59,6 +59,6 @@ test("promptTaskSelection: a glob-scoped constraint and a moved-file decision st
     ],
   };
   const out = promptTaskSelection(root, "claude", evt, selection);
-  assert.match(out, /dec_moved — «Invoice rounding uses banker rounding»/);
+  assert.match(out, /dec_moved — «Invoice rounding uses banker rounding\. x»/);
   assert.match(out, /con_docs — «Docs invoice pages keep rounding examples»/);
 });

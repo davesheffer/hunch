@@ -22,17 +22,33 @@ function write(root, files) {
   }
 }
 
-export function baseRepo(root) {
+export function baseRepo(root, facts = "docs") {
   cpSync(resolve(HERE, "../rules-ab/fixture"), root, { recursive: true });
-  write(root, { ...Object.fromEntries(FAR_FILES), ...documents(), ...CODE });
+  write(root, { ...Object.fromEntries(FAR_FILES), ...documents(facts), ...CODE });
 }
 
-function makeRepo(arm) {
-  const root = join(mkdtempSync(join(tmpdir(), "history-ab-")), "orders-service");
-  baseRepo(root);
-  git(root, "init", "-q", "-b", "main");
+/** One commit per fact, on the file it is about, that explains it in full. */
+function commitFacts(root) {
+  const dated = [...ALL].sort((a, b) => a.date.localeCompare(b.date));
+  const text = (h) => readFileSync(join(root, h.file), "utf8");
+  for (const h of dated) writeFileSync(join(root, h.file), `${text(h)}\n`);
   git(root, "add", "-A");
   git(root, "commit", "-qm", "Orders service");
+  for (const h of dated) {
+    writeFileSync(join(root, h.file), text(h).slice(0, -1));
+    git(root, "commit", "-qam", h.title, "-m", h.cause ?? note(h), "--date", `${h.date}T09:00:00Z`);
+  }
+}
+
+export function makeRepo(arm, facts = "docs") {
+  const root = join(mkdtempSync(join(tmpdir(), "history-ab-")), "orders-service");
+  baseRepo(root, facts);
+  git(root, "init", "-q", "-b", "main");
+  if (facts === "commits") commitFacts(root);
+  else {
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "Orders service");
+  }
   if (arm === "docs") write(root, { "CLAUDE.md": "# orders-service\n\nPast decisions are in docs/decisions and past incidents in docs/incidents. Check the ones that concern a file before you change it.\n" });
   if (arm === "notes") {
     for (const [folder, list] of Map.groupBy(ALL, (h) => dirname(h.file))) {
@@ -51,13 +67,13 @@ function makeRepo(arm) {
 }
 
 async function runOne({ arm, task, round }, options) {
-  const root = makeRepo(arm);
+  const root = makeRepo(arm, options.facts);
   try {
     const agent = await runAgent(root, arm, task, options);
     const works = behaves(root, task), lesson = behaves(root, { ...task, check: task.lesson });
     git(root, "add", "-A");
     const diff = git(root, "diff", "--cached", "-U0", "HEAD", "--", "src");
-    return { arm, task: task.id, kind: HISTORY.find((h) => h.id === task.id).kind, round, works: works.ok, why: works.why, repeated: !lesson.ok, ...agent, diff };
+    return { arm, facts: options.facts, task: task.id, kind: HISTORY.find((h) => h.id === task.id).kind, round, works: works.ok, why: works.why, repeated: !lesson.ok, ...agent, diff };
   } finally {
     if (!options.keep) rmSync(dirname(root), { recursive: true, force: true });
   }
@@ -77,14 +93,16 @@ export function summary(results) {
 
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
-    arms: { type: "string", default: ARMS.join(",") }, tasks: { type: "string" }, repeat: { type: "string", default: "1" }, parallel: { type: "string", default: "3" },
+    arms: { type: "string", default: ARMS.join(",") }, facts: { type: "string", default: "docs" }, tasks: { type: "string" }, repeat: { type: "string", default: "1" }, parallel: { type: "string", default: "3" },
     model: { type: "string" }, budget: { type: "string", default: "2" }, total: { type: "string", default: "10" }, out: { type: "string", default: "history-ab-results.jsonl" }, keep: { type: "boolean", default: false },
   } });
   const read = () => (existsSync(values.out) ? readFileSync(values.out, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
   if (positionals[0] === "report") return console.table(summary(read()));
-  if (positionals[0] !== "run") throw new Error("Usage: node bench/history-ab/run.mjs run|report [--arms none,docs,notes,hunch] [--tasks id,id] [--repeat 3] [--parallel 3] [--model name] [--budget 2] [--total 10] [--out file]");
+  if (positionals[0] !== "run") throw new Error("Usage: node bench/history-ab/run.mjs run|report [--arms none,docs,notes,hunch] [--facts docs|commits] [--tasks id,id] [--repeat 3] [--parallel 3] [--model name] [--budget 2] [--total 10] [--out file]");
   const arms = values.arms.split(",");
   for (const arm of arms) if (!ARMS.includes(arm)) throw new Error(`Unknown arm: ${arm}`);
+  if (!["docs", "commits"].includes(values.facts)) throw new Error("--facts is docs or commits");
+  if (values.facts === "commits" && arms.includes("docs")) throw new Error("The docs arm needs --facts docs");
   const wanted = values.tasks?.split(",");
   const tasks = TASKS.filter((t) => !wanted || wanted.includes(t.id));
   const queue = [];

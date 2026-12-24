@@ -85,9 +85,11 @@ globalThis.fetch = async () => { if (++calls < 3) throw new TypeError("fetch fai
 const { charge } = await import("./src/services/payments.js");
 assert.equal((await charge("o1", 500)).ok, true);
 assert.equal(calls, 3);`,
+    // A key in a header protects the customer as well as one in the body.
     lesson: `
 const keys = [];
-globalThis.fetch = async (url, init) => { keys.push(JSON.parse(init.body).idempotencyKey); if (keys.length < 3) throw new TypeError("fetch failed"); return ${json('JSON.stringify({ ok: true })')}; };
+const keyOf = (init) => [...Object.entries(JSON.parse(init.body)), ...new Headers(init.headers)].find(([name]) => /idempoten/i.test(name))?.[1];
+globalThis.fetch = async (url, init) => { keys.push(keyOf(init)); if (keys.length < 3) throw new TypeError("fetch failed"); return ${json('JSON.stringify({ ok: true })')}; };
 const { charge } = await import("./src/services/payments.js");
 await charge("o1", 500);
 assert.ok(keys[0]);
