@@ -11,6 +11,9 @@ Many agents, many worktrees, fewer steps.
 - **A shorter tool list.** Tools that answer one question are now views of one tool: `hunch_why` (`current`, `timeline`, `bugs`), `hunch_blast_radius` (`dependents`, `to`), `hunch_merge_verdict` (`impact`, `conformance`) and `hunch_policy`. The old names still answer when called, but are no longer listed; `HUNCH_MCP_TOOLS=all` lists them. Some hosts can only call listed tools, so run `hunch update` in each repository to refresh its instruction files.
 - **One call to start.** `hunch_context` takes a `title` when no task is open: it starts the task and returns its ID with the context.
 - **Readable argument errors.** A call with wrong arguments now gets a short line saying what to fix, not a protocol error.
+- **`hunch update` updates everything.** It upgraded Hunch and the assistant settings, and left the rest of the repository on the old version. It now also moves the exact Hunch version in `.github/workflows`, refreshes the slash commands and this clone's git hooks, and replaces Claude Code's slow `npx` hook command with the fast launcher, adding the launcher file. A guard workflow nobody edited becomes the current one; in an edited workflow only the version changes. It adds nothing you had not set up, and leaves your own commands, hooks and settings alone. The result is one line instead of a table; `hunch integrations check` still prints the table.
+- **A red Hunch Guard says why.** `hunch check` names the file and the added line that break a rule, instead of every changed file the rule covers. The pull request comment lists rules that are broken apart from rules that only cover a file you changed, and the guard prints the report in the run's log and summary.
+- **The guard stops outdated runs.** A new push to a pull request cancels the check of the previous one.
 
 ## 2.0.3 — 2026-12-24
 

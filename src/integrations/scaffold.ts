@@ -3,7 +3,7 @@
  *   - .mcp.json          → registers the `hunch` MCP server with Claude Code
  *   - .claude/commands/* → user-triggered slash commands for the §5 workflows
  */
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, lstatSync, mkdirSync } from "node:fs";
 import { writeFileAtomic } from "../core/io.js";
 import { lineEolAt, withEol } from "../core/eol.js";
 import { join, dirname } from "node:path";
@@ -327,4 +327,17 @@ export function writeSlashCommands(root: string): { written: string[]; skipped: 
     written.push(p);
   }
   return { written, skipped };
+}
+
+/** Refresh the slash commands of a repository that already has some of Hunch's; new ones a
+ *  later release added come along. Returns the files whose text changed. */
+export function refreshSlashCommands(root: string): string[] {
+  const dir = join(root, ".claude", "commands");
+  const text = (name: string): string | null => existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : null;
+  const before = new Map(SLASH_COMMAND_FILES.map((name) => [name, text(name)]));
+  if (![...before.values()].some((t) => t?.includes("hunch:generated"))) return [];
+  // Never write through a link into another project.
+  if ([join(root, ".claude"), dir].some((d) => lstatSync(d).isSymbolicLink())) return [];
+  writeSlashCommands(root);
+  return SLASH_COMMAND_FILES.filter((name) => text(name) !== before.get(name)).map((name) => `.claude/commands/${name}`);
 }

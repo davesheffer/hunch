@@ -1,6 +1,10 @@
 import type { Command } from "commander";
 import { findRoot } from "../core/paths.js";
-import { CAPABILITIES, HARNESSES, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
+import { CAPABILITIES, HARNESSES, expectedVersion, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
+import { refreshCiWorkflows } from "../integrations/ciAction.js";
+import { refreshGitHooks } from "../integrations/hooks.js";
+import { refreshSlashCommands } from "../integrations/scaffold.js";
+import { resolveInvocation } from "./invocation.js";
 import { describeGitignoreUpgrade, upgradeManagedGitignore } from "../integrations/gitignore.js";
 
 export function registerIntegrationCommands(program: Command, refreshGrounding: () => string[]): void {
@@ -27,13 +31,28 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
       if (integrationHealthFails(report, required as Capability[])) process.exitCode = 1;
     });
   integrations.command("repair-pins")
-    .description("Align pins, repair known Hunch launch commands and refresh instructions; preserves other settings and does not enable hooks")
+    .description("Bring everything Hunch wrote in this repository to one version: assistant settings, hooks, CI workflow, slash commands and instructions; preserves other settings and adds nothing that was not set up")
     .action(() => {
       const root = findRoot();
-      const files = repairIntegrationPins(root);
+      const files = repairIntegrationPins(root, { fastHooks: true });
       // Nothing to repair is not a failure: `hunch update` ends here in every repository.
       const setUp = files.length > 0 || inspectIntegrations(root).harnesses.length > 0;
       console.log(files.length ? `Updated ${files.length} integration file(s): ${files.join(", ")}. Reconnect active MCP sessions.` : setUp ? "Integration pins already aligned." : "Hunch is not set up in this repository. To set it up, run hunch init.");
+      // Each part on its own: one file that can't be written must not leave the rest behind.
+      const refresh = (what: string, run: () => string[]): void => {
+        try {
+          const changed = run();
+          if (changed.length) console.log(`Updated ${what}: ${changed.join(", ")}`);
+        } catch (error) {
+          console.log(`${what} not updated: ${(error as Error).message}`);
+          process.exitCode = 1;
+        }
+      };
+      refresh("CI workflow", () => refreshCiWorkflows(root, expectedVersion(root)));
+      if (setUp) {
+        refresh("slash commands", () => refreshSlashCommands(root));
+        refresh("git hooks (this clone only)", () => refreshGitHooks(root, resolveInvocation().shell));
+      }
       if (files.includes(".codex/hooks.json")) {
         console.log("Codex: open /hooks to review and trust the changed commands, then start a new session. Command changes require renewed trust; Hunch does not grant it automatically.");
       }
@@ -48,7 +67,10 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
       if (grounding.length) console.log(`Updated Hunch instructions: ${grounding.join(", ")}. Reconnect the agent to load task reporting instructions.`);
       if (!setUp) return;
       const report = inspectIntegrations(root);
-      console.log(formatIntegrationHealth(report));
-      if (integrationHealthFails(report)) process.exitCode = 1;
+      // An update that worked needs one line; `integrations check` has the full table.
+      if (integrationHealthFails(report)) {
+        console.log(formatIntegrationHealth(report));
+        process.exitCode = 1;
+      } else console.log([`Everything here is on Hunch ${report.expectedVersion}: ${report.harnesses.map((h) => h.harness).join(", ")}.`, ...report.notes.map((n) => `NOTE ${n}`)].join("\n"));
     });
 }

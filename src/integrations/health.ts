@@ -1,6 +1,6 @@
 /** Repository integration checks. Configuration is evidence of wiring, never
  * evidence that a host delivered context or enforced a decision. */
-import { existsSync, readFileSync, lstatSync } from "node:fs";
+import { existsSync, readFileSync, lstatSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
@@ -142,7 +142,7 @@ export function readLauncher(root: string, harness: Harness): { command: string;
   if (typeof config.command !== "string" || !config.command.trim() || !Array.isArray(config.args) || !config.args.every(a => typeof a === "string")) throw new Error("expected a local stdio command and string arguments");
   return { command: config.command, args: config.args as string[], customEnvironment: ["env", "env_vars", "cwd"].some(key => config[key] !== undefined) };
 }
-function expectedVersion(root: string): string {
+export function expectedVersion(root: string): string {
   const file = join(root, "package.json");
   if (!existsSync(file)) return HUNCH_VERSION;
   const manifest = object(JSON.parse(readFileSync(file, "utf8")));
@@ -179,7 +179,7 @@ export function inspectIntegrations(root: string, selected?: Harness): Integrati
     launcherChecked = true;
     const path = join(root, HOOK_LAUNCHER_FILE);
     if (!existsSync(path)) {
-      report.notes.push(`${HOOK_LAUNCHER_FILE} is missing, so every hook runs the slower pinned npx fallback; run hunch init and commit it`);
+      report.notes.push(`${HOOK_LAUNCHER_FILE} is missing, so every hook runs the slower pinned npx fallback; run hunch update and commit it`);
       return;
     }
     let text = "";
@@ -340,9 +340,27 @@ export function machineLocalIntegrationFiles(root: string): string[] {
  * Preflight every affected file before writing any; reject malformed JSON/TOML.
  * `skip` leaves a file untouched (used to keep machine-local pins on a version
  * npm can actually serve while a release is still publishing). */
-export function repairIntegrationPins(root: string, opts: { skip?: (file: string) => boolean } = {}): string[] {
+/** Whether Hunch may write its hook launcher here: nothing is there yet, or the file is Hunch's. */
+function launcherIsOurs(root: string): boolean {
+  const file = join(root, HOOK_LAUNCHER_FILE);
+  try {
+    if (lstatSync(dirname(file)).isSymbolicLink()) return false;
+    const entry = lstatSync(file, { throwIfNoEntry: false });
+    return !entry || (entry.isFile() && ownsLauncherText(readFileSync(file, "utf8")));
+  } catch { return false; }
+}
+
+export function repairIntegrationPins(root: string, opts: {
+  skip?: (file: string) => boolean;
+  /** Also turn Claude Code's npx hook commands into the fast launcher and add its missing file. */
+  fastHooks?: boolean;
+} = {}): string[] {
   const version = expectedVersion(root);
-  const pending: Array<{ file: string; before: string; after: string }> = [];
+  // `before: null`: a file this repair creates.
+  const pending: Array<{ file: string; before: string | null; after: string }> = [];
+  const read = (file: string): string | null => existsSync(join(root, file)) ? readFileSync(join(root, file), "utf8") : null;
+  const mayLaunch = !!opts.fastHooks && !opts.skip?.(HOOK_LAUNCHER_FILE) && launcherIsOurs(root);
+  let runsLauncher = false;
   for (const [name, spec] of Object.entries(HARNESSES)) {
     for (const file of [spec.mcp, spec.hooks, ...(name === "windsurf" ? [DEVIN_HOOKS] : [])].filter(Boolean)) {
       const path = join(root, file);
@@ -385,6 +403,12 @@ export function repairIntegrationPins(root: string, opts: { skip?: (file: string
             const pin = v.match(/@davesheffer\/hunch@([0-9A-Za-z.+-]+)/)?.[1];
             if (pin && exactVersion.test(pin)) repaired = claudeHookLauncherCommand(pin);
           }
+          // An npx start-up on every prompt, edit and command, or the launcher that skips it.
+          if (mayLaunch && name === "claude" && file === spec.hooks && enabledHooks.has(v) && published?.endsWith(" hook")) {
+            const pin = v.match(/@davesheffer\/hunch@([0-9A-Za-z.+-]+)/)?.[1];
+            if (pin && exactVersion.test(pin)) repaired = claudeHookLauncherCommand(pin);
+          }
+          if (name === "claude" && file === spec.hooks && enabledHooks.has(v) && isLauncherHookCommand(repaired) && !isShape1LauncherHookCommand(repaired)) runsLauncher = true;
           return [v, replace(repaired)];
         }).filter(([a, b]) => a !== b) as Array<[string, string]>);
         const counts = new Map<string, number>();
@@ -424,7 +448,12 @@ export function repairIntegrationPins(root: string, opts: { skip?: (file: string
       pending.push({ file: HOOK_LAUNCHER_FILE, before, after: renderHookLauncher(version) });
     }
   }
-  for (const { file, before } of pending) if (readFileSync(join(root, file), "utf8") !== before) throw new Error(`${file} changed during repair; retry`);
+  if (mayLaunch && runsLauncher && !existsSync(launcher)) {
+    if (!exactVersion.test(version)) throw new Error(`refusing non-exact Hunch pin for ${HOOK_LAUNCHER_FILE}`);
+    // First: settings must never point at a launcher that could not be written.
+    pending.unshift({ file: HOOK_LAUNCHER_FILE, before: null, after: renderHookLauncher(version) });
+  }
+  for (const { file, before } of pending) if (read(file) !== before) throw new Error(`${file} changed during repair; retry`);
   // All-or-nothing: a later write that fails (a read-only launcher, EPERM) must not
   // leave settings already pointing at a pin the launcher never received.
   let done = 0;
@@ -438,7 +467,7 @@ export function repairIntegrationPins(root: string, opts: { skip?: (file: string
       // Restore only our own bytes: a file someone edited since our write is theirs now.
       try {
         if (readFileSync(join(root, file), "utf8") !== after) { edited.push(file); continue; }
-        writeFileAtomic(join(root, file), before);
+        if (before === null) rmSync(join(root, file)); else writeFileAtomic(join(root, file), before);
       } catch { unrestored.push(file); }
     }
     const notes = [

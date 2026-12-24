@@ -1240,3 +1240,28 @@ export function sharedHooksNote(root: string, installs: HookInstall[]): string[]
   }
   return [`  ✓ linked worktree — sharing the repo's hooks + memory (hooks dir is shared by ${count} worktrees: ${dir})`];
 }
+
+/** Bring the git hooks this clone already has to this release: rewrite each managed block, keep
+ *  its options, and re-point one that is pinned to an old copy (npx's cache, or an exact
+ *  version). A hook that runs an installed Hunch keeps that command: updating the install
+ *  updated it. Never adds a hook that is not there, and leaves a hand-softened strict guard, a
+ *  hook manager's file and a linked worktree's shared hooks alone. Returns what changed. */
+export function refreshGitHooks(root: string, invocation: string): string[] {
+  if (isLinkedWorktree(root)) return [];
+  const report = hookReport(root);
+  const run = (entry: HookReportEntry): string | null => {
+    if (entry.state !== "installed" || entry.manager !== "none") return null;
+    if (!entry.invocation || entry.invocation.includes(" · ")) return invocation;
+    return /[\\/]_npx[\\/]|@davesheffer\/hunch@\d/.test(entry.invocation) ? invocation : entry.invocation;
+  };
+  const has = (entry: HookReportEntry, flag: string): boolean => entry.flags?.includes(flag) ?? false;
+  const text = (entry: HookReportEntry): string => readText(entry.path) ?? "";
+  const changed: string[] = [];
+  const done = (name: string, h: HookInstall): void => { if (h.action === "updated") changed.push(name); };
+  const pc = run(report.postCommit), pre = run(report.preCommit), pm = run(report.postMerge), co = run(report.postCheckout);
+  if (pc) done("post-commit", installPostCommitHook(root, pc, { private: has(report.postCommit, "--private"), commit: has(report.postCommit, "--commit"), localOnly: LOCAL_ONLY_RE.test(text(report.postCommit)) }));
+  if (pre && !/--strict\s*\|\|\s*true\b/.test(text(report.preCommit))) done("pre-commit", installPreCommitHook(root, pre, has(report.preCommit, "--strict")));
+  if (pm) done("post-merge", installPostMergeHook(root, pm));
+  if (co) done("post-checkout", installPostCheckoutHook(root, co));
+  return changed;
+}

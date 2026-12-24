@@ -6,9 +6,11 @@
  *  structurally uncopyable: it reasons over the diff PLUS the constraints
  *  committed in the same git history. Idempotent: never clobbers a user's edits.
  */
-import { mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { HUNCH_PACKAGE_SPEC } from "../core/version.js";
+import { writeFileAtomic } from "../core/io.js";
+import { HUNCH_PACKAGE_NAME, HUNCH_PACKAGE_SPEC } from "../core/version.js";
 
 // `\${{ … }}` keeps GitHub Actions expressions literal inside this template
 // literal (a bare `${` would be JS interpolation).
@@ -24,6 +26,11 @@ on:
 permissions:
   contents: read
   pull-requests: write
+
+# A newer push makes the older run's answer useless: stop it.
+concurrency:
+  group: hunch-guard-\${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   hunch-guard:
@@ -43,9 +50,8 @@ jobs:
 
       - name: Install Hunch
         # Pin the same release that generated this file so every assistant and CI
-        # evaluate the graph with identical semantics. Dependabot/Renovate (or a
-        # deliberate hunch-ci refresh) can advance this in a reviewed change.
-        run: npm install -g ${HUNCH_PACKAGE_SPEC}
+        # evaluate the graph with identical semantics. \`hunch update\` advances it.
+        run: npm install -g ${HUNCH_PACKAGE_SPEC} --no-audit --no-fund
 
       - name: Fetch the PR base branch
         # checkout sets up no origin/<base> tracking ref; create it explicitly so
@@ -65,6 +71,9 @@ jobs:
           hunch check --base "origin/\${{ github.base_ref }}" --strict --format markdown --public-only > hunch-report.md
           echo "exit=$?" >> "$GITHUB_OUTPUT"
           set -e
+          # The full report in the run's own log and summary, so a red check says why.
+          sed 's/^/| /' hunch-report.md
+          cat hunch-report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Comment on PR
         if: always()
@@ -109,4 +118,44 @@ export function writeCiWorkflow(root: string): CiResult {
   mkdirSync(dir, { recursive: true });
   writeFileSync(path, ciWorkflowYaml());
   return { path, action: "created" };
+}
+
+/** SHA-256 of every guard workflow an earlier release wrote, LF line endings and the pinned
+ *  version replaced by 0.0.0 (the oldest three had no pin). Only a file that still is exactly
+ *  one of these is replaced by today's; append the old text's hash when the template changes. */
+const SHIPPED_WORKFLOWS: ReadonlySet<string> = new Set([
+  "8f20215262b42466e0615e727ae16ab01c2162c13724e5b379e2e637d36d4be2",
+  "056725b17061d8d469bedeac287b2d29f8839453f5749fb7ed147509dac759a8",
+  "06b140810031cc973b1681240527bfe965f64e4d70ad90c90505ba8735f442b9",
+  "cffa54a9b58428f12f1586cf76efe75bdf80efb641b44af63ba86a5b9403c6c0",
+]);
+const WORKFLOWS = ".github/workflows";
+const GUARD_WORKFLOW = `${WORKFLOWS}/hunch-guard.yml`;
+const exactPins = (): RegExp => new RegExp(`${HUNCH_PACKAGE_NAME}@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?(?![0-9A-Za-z.+$-])`, "g");
+
+/** Bring the repository's workflows to `version`: an untouched guard workflow becomes today's,
+ *  and every other workflow only gets its exact Hunch pins moved (comments and everything a
+ *  person wrote stay). A version built at run time (`@$VERSION`) or a range is left alone, and
+ *  so is a symlink. Creates nothing. Returns the files it changed. */
+export function refreshCiWorkflows(root: string, version: string): string[] {
+  for (const dir of [".github", WORKFLOWS]) {
+    const path = join(root, dir);
+    if (!existsSync(path) || !lstatSync(path).isDirectory()) return [];
+  }
+  const changed: string[] = [];
+  for (const name of readdirSync(join(root, WORKFLOWS)).filter((n) => /\.ya?ml$/.test(n)).sort()) {
+    const file = `${WORKFLOWS}/${name}`, path = join(root, file);
+    if (!lstatSync(path).isFile()) continue;
+    const before = readFileSync(path, "utf8");
+    if (!before.includes(HUNCH_PACKAGE_NAME)) continue;
+    const lf = before.replace(/\r\n/g, "\n");
+    const untouched = file === GUARD_WORKFLOW
+      && SHIPPED_WORKFLOWS.has(createHash("sha256").update(lf.replace(exactPins(), `${HUNCH_PACKAGE_NAME}@0.0.0`)).digest("hex"));
+    const source = untouched ? before.includes("\r\n") ? ciWorkflowYaml().replace(/\n/g, "\r\n") : ciWorkflowYaml() : before;
+    const after = source.split("\n").map((line) => /^\s*#/.test(line) ? line : line.replace(exactPins(), `${HUNCH_PACKAGE_NAME}@${version}`)).join("\n");
+    if (after === before) continue;
+    writeFileAtomic(path, after);
+    changed.push(file);
+  }
+  return changed;
 }

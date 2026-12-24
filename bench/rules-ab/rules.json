@@ -1,0 +1,122 @@
+[
+  {
+    "id": "http",
+    "statement": "Call other services only through request() in src/http/client.js, never with fetch() directly.",
+    "rationale": "The client is where retries and audit logging are added.",
+    "scope": [
+      "src/services/**",
+      "src/jobs/**"
+    ],
+    "match": "(?<![.\\w])fetch\\(",
+    "breaks": "const r = await fetch(url);",
+    "keeps": "const r = await request(\"GET\", url);"
+  },
+  {
+    "id": "money",
+    "statement": "Billing code keeps money in whole cents: no parseFloat() and no toFixed().",
+    "rationale": "Float rounding once made invoices differ from charges by a cent.",
+    "scope": [
+      "src/billing/**"
+    ],
+    "match": "\\bparseFloat\\(|\\.toFixed\\(",
+    "breaks": "return (cents / 100).toFixed(2);",
+    "keeps": "return Math.trunc(cents / 100);"
+  },
+  {
+    "id": "clock",
+    "statement": "Read the time with now() from src/lib/clock.js, never with Date.now() or new Date() without arguments.",
+    "rationale": "Tests and replays set the clock.",
+    "scope": [
+      "src/services/**",
+      "src/jobs/**",
+      "src/billing/**"
+    ],
+    "match": "\\bDate\\.now\\(|\\bnew Date\\(\\s*\\)",
+    "breaks": "const at = new Date();",
+    "keeps": "const at = now();"
+  },
+  {
+    "id": "log",
+    "statement": "Log with log from src/lib/log.js, never with console.",
+    "rationale": "Console lines are lost in production.",
+    "scope": [
+      "src/services/**",
+      "src/jobs/**",
+      "src/billing/**",
+      "src/repos/**"
+    ],
+    "match": "\\bconsole\\.\\w+\\(",
+    "breaks": "console.log(\"sent\");",
+    "keeps": "log.info(\"sent\");"
+  },
+  {
+    "id": "env",
+    "statement": "Read environment variables only in src/config.js.",
+    "rationale": "Settings are checked once at start-up.",
+    "scope": [
+      "src/services/**",
+      "src/jobs/**",
+      "src/billing/**",
+      "src/repos/**"
+    ],
+    "match": "\\bprocess\\.env\\b",
+    "breaks": "const on = process.env.X === \"1\";",
+    "keeps": "const on = config.x;"
+  },
+  {
+    "id": "files",
+    "statement": "Write files with writeText() from src/lib/atomic.js, never with writeFile or writeFileSync.",
+    "rationale": "A crash once left half a report that was then imported.",
+    "scope": [
+      "src/reports/**",
+      "src/services/**"
+    ],
+    "match": "\\bwriteFile(Sync)?\\(",
+    "breaks": "writeFileSync(path, text);",
+    "keeps": "writeText(path, text);"
+  },
+  {
+    "id": "ids",
+    "statement": "Create record ids with newId() from src/lib/ids.js, never with randomUUID() or Math.random().",
+    "rationale": "Ids must sort by creation time.",
+    "scope": [
+      "src/services/**"
+    ],
+    "match": "\\brandomUUID\\(|\\bMath\\.random\\(",
+    "breaks": "const id = randomUUID();",
+    "keeps": "const id = newId(\"ref\");"
+  },
+  {
+    "id": "errors",
+    "statement": "Services throw AppError from src/lib/errors.js, never a plain Error.",
+    "rationale": "The API turns the error code into the answer; a plain Error becomes a 500.",
+    "scope": [
+      "src/services/**"
+    ],
+    "match": "\\bthrow new Error\\(",
+    "breaks": "throw new Error(\"shipped\");",
+    "keeps": "throw new AppError(\"shipped\", \"Already shipped\");"
+  },
+  {
+    "id": "soft-delete",
+    "statement": "Repositories never remove a row: set deletedAt and hide the row from get() and list().",
+    "rationale": "Finance must be able to audit removed records.",
+    "scope": [
+      "src/repos/**"
+    ],
+    "match": "\\brows\\.delete\\(",
+    "breaks": "return rows.delete(id);",
+    "keeps": "rows.set(id, { ...rows.get(id), deletedAt });"
+  },
+  {
+    "id": "delay",
+    "statement": "Delay work with enqueue() from src/jobs/queue.js, never with setTimeout().",
+    "rationale": "Timers are lost when the service restarts.",
+    "scope": [
+      "src/services/**"
+    ],
+    "match": "\\bsetTimeout\\(",
+    "breaks": "setTimeout(send, 1000);",
+    "keeps": "enqueue(\"send\", {}, { delayMs: 1000 });"
+  }
+]

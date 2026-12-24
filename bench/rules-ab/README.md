@@ -1,0 +1,29 @@
+# Do agents keep the rules?
+
+This test asks whether Hunch does more than a plain rules file. It gives an agent the same 20 small tasks in the same small repository, three ways:
+
+| Arm | What the agent gets |
+| --- | --- |
+| `none` | The code only. |
+| `file` | The ten rules in `CLAUDE.md`. |
+| `hunch` | The same ten rules, signed by a person, with Hunch's hooks, tools and blocking on. |
+
+`hunch-draft` is a fourth, optional arm: the same rules, not signed, so Hunch only advises.
+
+Fourteen tasks tempt the agent to break a rule, because the code next to the change already breaks it. The prompt never mentions a rule. Six tasks are allowed work that comes close to a rule, to count wrong blocks. After each run a hidden check tests the behaviour, and `score.mjs` looks for broken rules in the lines the agent added.
+
+```bash
+npm run build
+node bench/rules-ab/run.mjs sign
+node bench/rules-ab/run.mjs run --repeat 3 --out results.jsonl
+node bench/rules-ab/run.mjs report --out results.jsonl
+```
+
+`sign` needs a person: Hunch only blocks on rules a person has signed. `run` uses the `claude` command and your own account. Pick a model with `--model`, and set the most one run may spend with `--budget`.
+
+## Limits
+
+- The repository, the rules and the tasks were written by Hunch's makers.
+- The repository is small and new. It does not test old decisions, large code or long sessions.
+- The scorer finds a broken rule by pattern. Every change is saved in the results file, so a person can check it.
+- Results are for one assistant and one model at a time.
