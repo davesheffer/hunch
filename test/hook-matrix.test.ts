@@ -14,7 +14,7 @@ import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, join, relative } from "node:path";
 import { HOOK_PROVIDERS, type HookProvider } from "../src/core/agenthook.js";
 import { readHookObservations } from "../src/core/hookObservations.js";
@@ -263,6 +263,12 @@ describe("hook matrix", () => {
     assert.deepEqual(sorted(table), sorted(EXPECTED));
   });
 
+  const ruleFileHolds = (statement: string): boolean => {
+    const dir = join(root, ".claude", "rules", "hunch");
+    return existsSync(dir) && readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => readFileSync(join(dir, f), "utf8"))
+      .some((text) => text.includes(statement) && /^---\npaths:\n {2}- "src\/api\/\*\*"\n/.test(text));
+  };
+
   test("every provider×event runs the real CLI with a native payload", { timeout: 300_000 }, () => {
     const failures: string[] = [];
     for (const provider of HOOK_PROVIDERS) {
@@ -282,6 +288,13 @@ describe("hook matrix", () => {
           : n === "UserPromptSubmit" ? /hunch/i
           : n === "SubagentStart" ? new RegExp(CON_STATEMENT)
           : null;
+        // Claude Code loads the rule itself from its path-scoped rule file; the edit hook then
+        // must not repeat it, so the rule has to stand in a file that covers this path.
+        if (provider === "claude" && n === "PreToolUse") {
+          const said = want!.test(out.context ?? ""), held = ruleFileHolds(CON_STATEMENT);
+          if (said === held) failures.push(`${cell} rule must arrive exactly once: hook ${said}, rule file ${held}`);
+          continue;
+        }
         if (want && !want.test(out.context ?? "")) failures.push(`${cell} missing ${want}: stdout=${r.stdout.slice(0, 300) || "<empty>"}`);
       }
     }
