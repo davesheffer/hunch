@@ -248,7 +248,7 @@ test("every tool and CLI command Hunch's agent-facing text names exists, and the
   assert.match(allText, /hunch_why\("<id>"\)/, "a brief says once how to get a record in full");
   assert.match(allText, /^- dec_/m, "a delivered brief line names a decision id");
   assert.match(allText, /^- con_/m, "a delivered brief line names a constraint id");
-  assert.match(allText, /hunch_current_decision\(topic\)/, "the text advertises hunch_current_decision(topic)");
+  assert.match(allText, /hunch_why\(topic, view: "current"\)/, "the text advertises the current view");
 
   const answers = (label: string, result: { isError?: unknown; content?: unknown }, mustMention: string) => {
     const text = textOf(result);
@@ -262,7 +262,7 @@ test("every tool and CLI command Hunch's agent-facing text names exists, and the
   answers(`hunch_why("${FILE}")`, await call("hunch_why", { target: FILE }), DECISION_ID);
   answers(`hunch_context("${FILE}")`, contextResult, CONSTRAINT_ID);
   answers(`hunch_context(task phrase)`, await call("hunch_context", { target: "session transport cookies" }), DECISION_ID);
-  answers(`hunch_current_decision("${TOPIC}")`, await call("hunch_current_decision", { topic: TOPIC }), DECISION_ID);
+  answers(`hunch_why("${TOPIC}", view: "current")`, await call("hunch_why", { target: TOPIC, view: "current" }), DECISION_ID);
   answers(`hunch_check_constraints("${FILE}")`, await call("hunch_check_constraints", { scope: FILE }), CONSTRAINT_ID);
 
   // Every record id a brief line tells the agent to drill into must resolve through that call.

@@ -32,6 +32,9 @@ export interface SnapshotOptions {
   fetch?: boolean;
   now?: Date;
   squashSearchCommits?: number;
+  /** Uncommitted-path counts already read for these worktrees ({@link scanWorktreesAsync});
+   *  a worktree it has no answer for is still asked. */
+  scans?: ReadonlyMap<string, { count: number | null }>;
   /** Record bound override (tests). Never above the schema's MAX_BRANCHES. */
   maxBranches?: number;
 }
@@ -126,6 +129,10 @@ function isDirty(path: string): boolean | null {
   if (!existsSync(path)) return null;
   const out = run(path, ["status", "--porcelain", "--untracked-files=all"]);
   return out === null ? null : out.trim().length > 0;
+}
+
+function dirtyFrom(count: number | null | undefined): boolean | null {
+  return typeof count === "number" ? count > 0 : null;
 }
 
 /** Bound on the ignored paths NAMED in a prune plan; the total is always reported. */
@@ -224,7 +231,50 @@ function patchIdsOf(root: string, range: string[], limit: number | null, timeout
   return { map, ok: true };
 }
 
-type DefaultPatchIds = () => { map: Map<string, string>; ok: boolean };
+/** Past this many paths a pathspec stops being cheaper than reading the range. */
+const MAX_LANDING_PATHS = 400;
+
+/** The default-branch commits that could have landed `base..head`: after the merge base, and
+ *  touching a path the branch touched. A squash or a rebased copy carries the branch's own
+ *  diff, so no other commit can match, and reading the diffs of the rest is what made one
+ *  unmerged branch cost most of a minute in a repository with large commits. Newest first;
+ *  null when git cannot list them. */
+function landingCandidates(root: string, base: string, head: string, def: DefaultBranch, searched: number): string[] | null {
+  const touched = run(root, ["log", "--format=", "--name-only", "--no-renames", "-z", `${base}..${head}`, "--"], 30_000);
+  if (touched === null) return null;
+  const paths = [...new Set(touched.split("\0").map((p) => p.replace(/^\n+/, "")).filter(Boolean))];
+  if (!paths.length) return [];
+  const out = run(root, ["--literal-pathspecs", "rev-list", "--no-merges", "--full-history", `-n${searched}`, `${base}..${def.head}`, "--",
+    ...(paths.length <= MAX_LANDING_PATHS ? paths : [])], 60_000);
+  return out === null ? null : out.split("\n").filter((l) => SHA.test(l));
+}
+
+/** Patch-ids of default-branch commits, each computed once however many branches ask. */
+type DefaultPatchIds = (base: string, head: string) => { map: Map<string, string>; ok: boolean };
+
+function defaultPatchIds(root: string, def: DefaultBranch | null, searched: number): DefaultPatchIds {
+  const patchOf = new Map<string, string | null>();
+  return (base, head) => {
+    const map = new Map<string, string>();
+    if (!def) return { map, ok: true };
+    const commits = landingCandidates(root, base, head, def, searched);
+    if (!commits) return { map, ok: false };
+    const missing = commits.filter((c) => !patchOf.has(c));
+    // Bounded slices: one call holds one slice's diffs in memory, and its argument list stays short.
+    for (let i = 0; i < missing.length; i += 200) {
+      const slice = missing.slice(i, i + 200);
+      const read = patchIdsOf(root, ["--no-walk=unsorted", ...slice], null, 60_000);
+      if (!read.ok) return { map, ok: false };
+      for (const c of slice) patchOf.set(c, null);
+      for (const [patch, commit] of read.map) patchOf.set(commit, patch);
+    }
+    for (const commit of commits) {
+      const patch = patchOf.get(commit);
+      if (patch && !map.has(patch)) map.set(patch, commit);
+    }
+    return { map, ok: true };
+  };
+}
 
 /** The pull request a MERGE COMMIT names for this branch, from the local commit subject
  *  GitHub/GitLab write ("Merge pull request #N from owner/branch"). Bounded scan, JS-side
@@ -281,9 +331,9 @@ function mergedVerdict(root: string, name: string, head: string, def: DefaultBra
   }
   const base = sha(run(root, ["merge-base", head, def.head]));
   if (!base) return { status: "unknown", method: null, evidence: [`no merge base with ${def.ref}`] };
-  const known = patchIds();
+  const known = patchIds(base, head);
   if (!known.ok) {
-    return { status: "unmerged", method: null, evidence: [`not an ancestor of ${def.ref}@${def.head.slice(0, 12)}; squash/rebase search unavailable (default-branch history too large or git failed)`] };
+    return { status: "unmerged", method: null, evidence: [`not an ancestor of ${def.ref}@${def.head.slice(0, 12)}; squash/rebase search unavailable (its diffs are too large, or git failed)`] };
   }
   // Only default-branch commits AFTER the merge base can have landed this branch — the set
   // `git cherry` compares against. A matching commit already behind the base is the branch's
@@ -346,7 +396,7 @@ export function branchLanding(root: string, name: string, head: string, searched
   let firstParents: Set<string> | null | undefined;
   const verdict = mergedVerdict(
     main, name, head, def,
-    () => (def ? patchIdsOf(main, [def.head], searched, 60_000) : { map: new Map(), ok: true }),
+    defaultPatchIds(main, def, searched),
     () => (firstParents === undefined ? (firstParents = def ? firstParentsOf(main, def.head) : null) : firstParents),
     searched, landing,
   );
@@ -378,8 +428,7 @@ export function snapshotWorkspace(root: string, opts: SnapshotOptions): Workspac
   if (opts.fetch) boundedSpawnSync("git", ["fetch", "--prune", "--quiet"], { cwd: main, env: env(), stdout: "ignore", timeout: 120_000 });
   const def = defaultBranch(main);
   const searched = opts.squashSearchCommits ?? DEFAULT_SQUASH_SEARCH_COMMITS;
-  let patchIds: ReturnType<typeof patchIdsOf> | null = null;
-  const lazyPatchIds: DefaultPatchIds = () => (patchIds ??= def ? patchIdsOf(main, [def.head], searched, 60_000) : { map: new Map(), ok: true });
+  const patchIds = defaultPatchIds(main, def, searched);
   let firstParents: Set<string> | null | undefined;
   const lazyFirstParents: DefaultFirstParents = () => (firstParents === undefined ? (firstParents = def ? firstParentsOf(main, def.head) : null) : firstParents);
   const notes: string[] = [];
@@ -396,7 +445,7 @@ export function snapshotWorkspace(root: string, opts: SnapshotOptions): Workspac
     branch: w.branch,
     head: w.head,
     is_main: realpath(w.path) === mainReal,
-    dirty: w.prunable ? null : isDirty(w.path),
+    dirty: w.prunable ? null : dirtyFrom(opts.scans?.get(w.path)?.count) ?? isDirty(w.path),
     locked: w.locked,
     prunable: w.prunable,
     last_commit_at: w.date,
@@ -422,7 +471,7 @@ export function snapshotWorkspace(root: string, opts: SnapshotOptions): Workspac
       worktree: (b.worktreePath && worktreeByPath.get(b.worktreePath)) || null,
       merged: def?.name === b.name
         ? { status: "unmerged", method: null, evidence: ["default branch"] }
-        : mergedVerdict(main, b.name, b.head, def, lazyPatchIds, lazyFirstParents, searched),
+        : mergedVerdict(main, b.name, b.head, def, patchIds, lazyFirstParents, searched),
     };
   });
 

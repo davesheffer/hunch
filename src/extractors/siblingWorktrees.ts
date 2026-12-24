@@ -24,6 +24,8 @@ import { writeFileAtomic } from "../core/io.js";
 /** Per-worktree `git status` timeout. A worktree that does not answer in time is
  *  reported as unknown (changed: null), never as clean. */
 export const STATUS_TIMEOUT_MS = 1500;
+/** The same question asked by the ledger view, which is not on an edit's hot path. */
+const LEDGER_STATUS_TIMEOUT_MS = 10_000;
 /** Changed paths kept per worktree; the count past it is still reported. */
 export const MAX_CHANGED_PATHS = 2000;
 /** Worktrees scanned at most (the ledger itself holds up to 512). */
@@ -106,7 +108,7 @@ export function parsePorcelainZ(out: string): string[] {
 
 const STATUS_ARGS = ["status", "--porcelain", "-z", "--untracked-files=all"];
 const STATUS_MAX_BUFFER = 16 * 1024 * 1024;
-type Scan = { changed: string[] | null; count: number | null };
+export type Scan = { changed: string[] | null; count: number | null };
 const UNKNOWN: Scan = { changed: null, count: null };
 
 function toScan(out: string, cap: number): Scan {
@@ -149,6 +151,26 @@ export interface ScanOptions {
   /** Also scan the current worktree (the CLI view needs it for overlap counts; the hook
    *  does not). Default true. */
   includeCurrent?: boolean;
+  /** Results of {@link scanWorktreesAsync}, used instead of asking git again. */
+  scans?: ReadonlyMap<string, Scan>;
+}
+
+/** One `git status` per worktree of the repository at `root`, run side by side, keyed by path.
+ *  The ledger needs each worktree's dirty flag AND its changed paths; one after another, twice,
+ *  that is most of what the view costs once several agents have a worktree each. */
+export async function scanWorktreesAsync(root: string): Promise<Map<string, Scan>> {
+  const top = worktreeLayout(root)?.top;
+  const found = new Map<string, Scan>();
+  if (!top) return found;
+  const paths = listWorktrees(top, LEDGER_STATUS_TIMEOUT_MS).filter((w) => !w.prunable).map((w) => w.path);
+  const next = async (): Promise<void> => {
+    for (let path = paths.shift(); path !== undefined; path = paths.shift()) {
+      const scan = await changedPathsAsync(path, LEDGER_STATUS_TIMEOUT_MS, MAX_CHANGED_PATHS);
+      if (scan.count !== null) found.set(path, scan);
+    }
+  };
+  await Promise.all(Array.from({ length: SCAN_CONCURRENCY }, next));
+  return found;
 }
 
 /** This machine's worktrees of the repository at `root`, live, each with its changed
@@ -168,7 +190,8 @@ export function localWorktreeChanges(root: string, opts: ScanOptions = {}): Loca
   const worktrees: WorktreeChanges[] = [];
   for (const w of raw.slice(0, opts.maxWorktrees ?? MAX_SCANNED_WORKTREES)) {
     const current = real(w.path) === topReal;
-    const scan = (current && !includeCurrent) || w.prunable || Date.now() > deadline
+    const known = opts.scans?.get(w.path);
+    const scan = known ? known : (current && !includeCurrent) || w.prunable || Date.now() > deadline
       ? { changed: null, count: null }
       : changedPaths(w.path, Math.max(1, Math.min(timeout, deadline - Date.now())), cap);
     worktrees.push({ path: w.path, branch: w.branch, head: w.head, current, ...scan });
@@ -194,7 +217,7 @@ export function overlapWithCurrent(changes: LocalWorktreeChanges): Map<string, n
   return out;
 }
 
-/** Concurrent `git status` calls at most in one hook scan. */
+/** Concurrent `git status` calls at most in one scan. */
 const SCAN_CONCURRENCY = 8;
 
 /** Every OTHER worktree of the checkout at `top`, scanned concurrently (bounded). */

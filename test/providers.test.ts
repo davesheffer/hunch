@@ -35,7 +35,7 @@ test("scaffoldProviders writes MCP config + grounding for every assistant", () =
     const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
     assert.match(agents, /Hunch/);
     assert.match(agents, /hunch_check_constraints/);
-    assert.match(agents, /hunch_task\(action: "start", title/);
+    assert.match(agents, /hunch_context\(target, title\)` starts the task/);
     assert.match(agents, /hunch_context\(target, task_id\)/);
     assert.match(agents, /hunch_task\(action: "finish", task_id\)` and show its card verbatim/);
 

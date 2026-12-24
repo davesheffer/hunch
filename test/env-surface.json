@@ -678,6 +678,16 @@
       }
     ]
   },
+  "HUNCH_PARSE_CACHE": {
+    "class": "hunch-config",
+    "purpose": "Kept parser answers: 0 turns them off, 1 turns them on when Hunch runs from source",
+    "tests": [
+      {
+        "file": "test/many-agents.test.ts",
+        "title": "a kept parse answer gives the same graph, and a change proof can refuse it"
+      }
+    ]
+  },
   "HUNCH_TASK_SELECTION": {
     "class": "hunch-config",
     "purpose": "Task selection mode for hook task binding",

@@ -124,6 +124,7 @@ import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
 import { findStrays, importStrays } from "../store/strays.js";
 import { loadOrCreateMachine, setMachineLabel, machineFile, labelLeaksIdentity } from "../core/machine.js";
 import { worktreeRows, branchRows, publicWorkspaceRemovalRecipe } from "../core/workspace.js";
+import { scanWorktreesAsync } from "../extractors/siblingWorktrees.js";
 import { workspaceLedgerView, localChangeRows, recordWorkspaceSnapshot, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, prunePlanFor, renderPrunePlan, applyPrune, confirmPrune, pruneConfirmQuestion } from "../integrations/workspaceLedger.js";
 import { blockingInScope, vetoInScope, proposedEditLines, type BlockingHit } from "../core/hookpolicy.js";
 import { isHumanConfirmed } from "../core/strictgate.js";
@@ -2286,11 +2287,11 @@ workspacesCmd
   .option("--branch <name>", "only worktrees on this branch")
   .option("--fetch", "run `git fetch --prune` first (network; off by default)")
   .option("--json", "emit the rows as JSON")
-  .action((opts: { machine?: string; branch?: string; fetch?: boolean; json?: boolean }) => {
+  .action(async (opts: { machine?: string; branch?: string; fetch?: boolean; json?: boolean }) => {
     const { store, root } = storeFor();
     try {
       if (!isGitRepo(root)) return fail("`hunch workspaces` needs a git repo");
-      const view = workspaceLedgerView(store, root, { fetch: opts.fetch, localChanges: true });
+      const view = workspaceLedgerView(store, root, { fetch: opts.fetch, localChanges: true, scans: await scanWorktreesAsync(root) });
       let rows = worktreeRows(view.records, { staleAfterDays: view.config.stale_after_days });
       if (opts.machine) rows = rows.filter((r) => r.machine === opts.machine);
       if (opts.branch) rows = rows.filter((r) => r.branch === opts.branch);
@@ -2355,7 +2356,7 @@ workspacesCmd
     const { store, root } = storeFor();
     try {
       if (!isGitRepo(root)) return fail("`hunch workspaces prune` needs a git repo");
-      const view = workspaceLedgerView(store, root, { fetch: opts.fetch });
+      const view = workspaceLedgerView(store, root, { fetch: opts.fetch, scans: await scanWorktreesAsync(root) });
       const plan = prunePlanFor(view, root);
       if (!opts.apply) {
         if (opts.json) return console.log(JSON.stringify({ machine: view.machine.label, plan }, null, 2));
@@ -2441,11 +2442,11 @@ program
   .option("--machine <label>", "only branches present on this machine")
   .option("--fetch", "run `git fetch --prune` first (network; off by default)")
   .option("--json", "emit the rows as JSON")
-  .action((opts: { merged?: boolean; unpushed?: boolean; stale?: string; machine?: string; fetch?: boolean; json?: boolean }) => {
+  .action(async (opts: { merged?: boolean; unpushed?: boolean; stale?: string; machine?: string; fetch?: boolean; json?: boolean }) => {
     const { store, root } = storeFor();
     try {
       if (!isGitRepo(root)) return fail("`hunch branches` needs a git repo");
-      const view = workspaceLedgerView(store, root, { fetch: opts.fetch });
+      const view = workspaceLedgerView(store, root, { fetch: opts.fetch, scans: await scanWorktreesAsync(root) });
       const now = new Date();
       let rows = branchRows(view.records, { staleAfterDays: view.config.stale_after_days, now });
       if (opts.merged) rows = rows.filter((r) => r.merged.status === "merged");

@@ -63,9 +63,11 @@ function initializeSchema(db: DB, forcePlainSearch = false): void {
   db.exec(wanted === "fts5" ? FTS_SEARCH_SCHEMA_SQL : PLAIN_SEARCH_SCHEMA_SQL);
 }
 
+const BUSY_TIMEOUT_MS = 5000;
+
 function createDb(sqlitePath: string): DB {
   const db = new sqlite.DatabaseSync(sqlitePath);
-  db.exec("PRAGMA busy_timeout = 5000");
+  db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
   return db;
 }
 
@@ -123,6 +125,21 @@ export function openDb(sqlitePath: string): DB {
   }
 }
 
+/** A disposable single-table cache file. An unreadable one is replaced, like the index. */
+export function openCacheDb(path: string, schema: string): DB {
+  const open = (): DB => {
+    const db = createDb(path);
+    try { db.exec(schema); return db; } catch (error) { db.close(); throw error; }
+  };
+  try {
+    return open();
+  } catch (error) {
+    if (!isCorruptIndexFile(error)) throw error;
+    discardDerivedIndex(path);
+    return open();
+  }
+}
+
 /** In-memory db (tests / ephemeral queries). */
 export function openMemoryDb(options: { forcePlainSearch?: boolean } = {}): DB {
   const db = new sqlite.DatabaseSync(":memory:");
@@ -130,10 +147,25 @@ export function openMemoryDb(options: { forcePlainSearch?: boolean } = {}): DB {
   return db;
 }
 
+/** How long a rebuild waits for another process's rebuild of the same index. */
+const INDEX_LOCK_WAIT_MS = 30_000;
+
+/** Rebuild work: one transaction that takes the write lock up front. Several agents can share a
+ *  checkout, and its index; the lock makes them queue instead of failing with "database is
+ *  locked", and lets `fn` see what the previous holder already did. */
+export function withIndexLock<T>(db: DB, fn: () => T): T {
+  db.exec(`PRAGMA busy_timeout = ${INDEX_LOCK_WAIT_MS}`);
+  try {
+    return withTx(db, fn, "BEGIN IMMEDIATE");
+  } finally {
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+  }
+}
+
 /** Run `fn` inside one transaction: BEGIN → fn → COMMIT, ROLLBACK on throw.
  *  (node:sqlite has no better-sqlite3-style transaction() helper.) */
-export function withTx<T>(db: DB, fn: () => T): T {
-  db.exec("BEGIN");
+export function withTx<T>(db: DB, fn: () => T, begin: "BEGIN" | "BEGIN IMMEDIATE" = "BEGIN"): T {
+  db.exec(begin);
   try {
     const out = fn();
     db.exec("COMMIT");

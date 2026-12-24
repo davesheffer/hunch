@@ -22,7 +22,7 @@ test("initialize delivers the grounding contract to every client, hooks or not",
   // skip must read as ONE conjunction gated on the prompt hook's own statement,
   // never as an independent "skippable where the host closes the task" clause.
   assert.match(instructions ?? "", /its instruction said that host closes the task AND the task used no Hunch/);
-  assert.match(instructions ?? "", /A task you started with hunch_task is always finished by you/);
+  assert.match(instructions ?? "", /A task you started is always finished by you/);
   assert.doesNotMatch(instructions ?? "", /skippable/i);
   // Recording is human-triggered (dec_12ba37db1c): routine choices come from commits.
   assert.match(instructions ?? "", /hunch_record_correction when a human corrects you/);

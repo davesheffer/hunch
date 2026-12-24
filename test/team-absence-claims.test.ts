@@ -38,6 +38,7 @@ const CLASSIFICATION: Record<string, string> = {
   hunch_signoff: "checked",
   hunch_findings: "checked",
   hunch_policy_upgrade_correction: "checked",
+  hunch_policy: "checked",
   hunch_policy_plan: "checked",
   hunch_policy_card: "checked",
   hunch_policy_shadow: "checked",
@@ -290,7 +291,7 @@ test("team absence claims: id-taking MCP tools never present local absence as te
 
     // Policies are compiled artifacts, not MCP captures: the teammate pushes them from
     // a plain memory clone, exactly as a CLI compile + memory push would.
-    const policies = compiledPolicies(sandbox, 6);
+    const policies = compiledPolicies(sandbox, 7);
     const staging = join(sandbox, "teammate-memory");
     git(sandbox, "clone", "-q", memoryRemote, staging);
     configureRepo(staging, "PolicyTeammate", sandbox);
@@ -370,6 +371,7 @@ test("team absence claims: id-taking MCP tools never present local absence as te
         found: () => /Absence probe finding/,
         absence: (id) => new RegExp(`No finding "${esc(id)}"|not found`, "i"),
       },
+      { ...policyCase("hunch_policy"), args: (id: string) => ({ view: "evaluate", policy_id: id }) },
       policyCase("hunch_policy_plan"),
       policyCase("hunch_policy_card"),
       policyCase("hunch_policy_shadow"),
@@ -470,6 +472,8 @@ test("team absence claims: id-taking MCP tools never present local absence as te
       { tool: "hunch_policy_upgrade_correction", args: { constraint_id: "con_absence_never" }, absence: /not found/i },
       ...["hunch_policy_plan", "hunch_policy_card", "hunch_policy_shadow", "hunch_policy_proof", "hunch_policy_evaluate"]
         .map((tool, i) => ({ tool, args: { policy_id: `pol_absence_never_${i}` }, absence: /not found/i })),
+      { tool: "hunch_policy", args: { view: "evaluate", policy_id: "pol_absence_never_view" }, absence: /not found/i },
+      { tool: "hunch_why", args: { target: "absence.never-recorded", view: "current" }, absence: /No current decision/ },
       {
         tool: "hunch_review_imported_adr",
         args: {
@@ -481,7 +485,7 @@ test("team absence claims: id-taking MCP tools never present local absence as te
         absence: /not present|not found/i,
       },
     ];
-    assert.deepEqual(absent.map((x) => x.tool).sort(),
+    assert.deepEqual([...new Set(absent.map((x) => x.tool))].sort(),
       Object.entries(CLASSIFICATION).filter(([, kind]) => kind === "checked" || kind.startsWith("absence-only")).map(([tool]) => tool).sort(),
       "every checked/absence-only tool has a dead-remote case");
     takeRemoteDown();
