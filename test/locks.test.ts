@@ -134,7 +134,7 @@ test("hook: a shell command that changed a locked file is blocked right after it
 test("hook: a clean shell command is not blocked", t => {
   const { root, git } = repo(t);
   lockAndCommit(root, git);
-  const out = runHook(root, { hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "ls" }, tool_response: { stdout: "" } });
+  const out = runHook(root, { hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "node gen.mjs" }, tool_response: { stdout: "" } });
   assert.notEqual(out?.decision, "block");
 });
 

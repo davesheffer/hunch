@@ -33,7 +33,7 @@ const SETUP = /^(?:cd|export|set|source|\.|unset|pushd)(?:\s|$)/;
 interface Segment { text: string; before: string; after: string }
 
 /** Split at the shell's own operators, outside quotes. Null for anything this cannot follow. */
-function segments(command: string): Segment[] | null {
+export function shellSegments(command: string): Segment[] | null {
   const out: Segment[] = [];
   let text = "", before = "", quote = "";
   const cut = (op: string): void => { out.push({ text: text.trim(), before, after: op }); text = ""; before = op; };
@@ -92,7 +92,7 @@ export function summaryResult(output: string): boolean | null {
 
 export function observedCheck(command: string, outcome: { status: "success" | "failure" | "unknown"; output: string }): ObservedCheck | null {
   if (command.length > 20_000) return null;
-  const parts = segments(command);
+  const parts = shellSegments(command);
   if (!parts || parts.some((s) => s.after === "&")) return null;
   const at = parts.map((s, i) => (RUNNERS.some((r) => r.test(program(s.text))) && !NOT_A_RUN.test(s.text) ? i : -1)).filter((i) => i >= 0);
   if (!at.length) return null;

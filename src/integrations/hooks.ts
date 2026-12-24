@@ -883,9 +883,9 @@ export function installPreCommitHook(root: string, invocation: string, strict = 
     const on = strict || keep?.flags.includes("--strict");
     const cmd = `${inv} check --staged${on ? " --strict" : ""}`;
     // auto_commit "next-commit": stage the held .hunch/ files into this commit. The shell checks
-    // the mode itself (hooks run at the worktree root), so no process is spawned in any other
-    // mode, and it can never fail the commit.
-    const fold = `if [ -z "$HUNCH_SYNC" ] && grep -q '"next-commit"' .hunch/config.json 2>/dev/null; then ${inv} fold-held --quiet || true; fi`;
+    // the mode and the held list itself (hooks run at the worktree root), so no process is spawned
+    // in any other mode or with nothing held, and it can never fail the commit.
+    const fold = `if [ -z "$HUNCH_SYNC" ] && [ -f .hunch-cache/held-captures.json ] && grep -q '"next-commit"' .hunch/config.json 2>/dev/null; then ${inv} fold-held --quiet || true; fi`;
     return [PRE_MARK, on ? `${cmd} || exit $?` : `${cmd} || true`, fold, PRE_END].join("\n");
   };
   return installManagedBlock(root, "pre-commit", PRE_MARK, PRE_END, build, invocation);

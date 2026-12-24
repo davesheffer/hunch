@@ -667,9 +667,10 @@ test("the staged-oid record keeps the held list readable as version 1 by older r
   assert.ok(raw.entries["constraints/con_v.json"] && /^[0-9a-f]{40}$/.test(raw.staged["constraints/con_v.json"] ?? ""));
 });
 
-test("the pre-commit fold line spawns nothing outside next-commit mode (shell guard)", t => {
-  const traceFor = (config: unknown): string => {
+test("the pre-commit fold line spawns nothing outside next-commit mode or with nothing held (shell guard)", t => {
+  const traceFor = (config: unknown, held = true): string => {
     const f = fixture(t, config);
+    if (held) { mkdirSync(join(f.root, ".hunch-cache"), { recursive: true }); writeFileSync(join(f.root, ".hunch-cache", "held-captures.json"), "{}\n"); }
     const hook = readFileSync(join(f.root, ".git", "hooks", "pre-commit"), "utf8");
     const line = hook.split("\n").find((l) => l.includes("fold-held"));
     assert.ok(line, "hook carries the fold line");
@@ -682,6 +683,7 @@ test("the pre-commit fold line spawns nothing outside next-commit mode (shell gu
   };
   assert.equal(traceFor({ auto_commit: true }), "");
   assert.equal(traceFor({ auto_commit: "next-commit" }), "ran");
+  assert.equal(traceFor({ auto_commit: "next-commit" }, false), "");
 });
 
 test("doctor and status warn when next-commit is on and the pre-commit hook lacks the fold line", t => {

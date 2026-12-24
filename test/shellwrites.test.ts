@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { refreshShellBaseline, shellWrittenFiles } from "../src/core/shellwrites.js";
+import { refreshShellBaseline, shellWrittenFiles, unchangedSinceHead } from "../src/core/shellwrites.js";
 import { constraintForWrittenFiles } from "../src/core/shellveto.js";
 
 function repo(t: { after: (f: () => void) => void }): string {
@@ -139,7 +139,7 @@ test("the SubagentStart hook takes the new agent's baseline, and never the sessi
 function hook(root: string, payload: Record<string, unknown>): string {
   return execFileSync(process.execPath, ["--import", tsxLoaderUrl(), hookCli, "hook", "--provider", "claude"], {
     cwd: root, env: { ...process.env, HUNCH_PIPELINE: "0" },
-    input: JSON.stringify({ cwd: root, tool_name: "Bash", tool_input: { command: "ls" }, ...payload }), encoding: "utf8",
+    input: JSON.stringify({ cwd: root, tool_name: "Bash", tool_input: { command: "node gen.mjs" }, ...payload }), encoding: "utf8",
   });
 }
 
@@ -154,6 +154,28 @@ test("a file written before the shell command started is not blamed on it", t =>
   hook(root, { hook_event_name: "PreToolUse", session_id: s, agent_id: "agent-x" });
   write(join(root, "src", "b.ts"), "export const b = 2;\n", 2);
   assert.deepEqual(shellWrittenFiles(root, s, "agent-x"), ["src/b.ts"], "a subagent's command is measured from its own start");
+});
+
+test("a command that only looks is not measured, and the next one that writes still is", t => {
+  const root = lodashRepo(t, "strict");
+  const s = session();
+  const bad = join(root, "src", "x.ts");
+  const look = { session_id: s, tool_input: { command: "ls src && git status --short" } };
+  hook(root, { hook_event_name: "PreToolUse", ...look });
+  write(bad, 'import _ from "lodash";\n', 1); // someone else, while it ran
+  assert.equal(hook(root, { hook_event_name: "PostToolUse", ...look }), "", "not blamed on ls");
+  const next = shellRun(root, s, join(root, "src", "a.ts"), "export const a = 2;\n", 2);
+  assert.match(next, /this shell command wrote src\/a\.ts\./, "the next command answers for its own file only");
+  assert.doesNotMatch(next, /"decision":"block"/);
+  assert.equal(JSON.parse(shellRun(root, s, bad, 'import _ from "lodash";\nexport const x = 1;\n', 3)).decision, "block");
+});
+
+test("unchangedSinceHead: a changed, removed or renamed file is seen; no git means unknown", t => {
+  const root = repo(t);
+  assert.equal(unchangedSinceHead(root, "src/a.ts"), true);
+  execFileSync("git", ["-C", root, "mv", "src/a.ts", "src/z.ts"]);
+  assert.equal(unchangedSinceHead(root, "src/a.ts"), false, "a rename names its source");
+  assert.equal(unchangedSinceHead(join(root, "none"), "src/a.ts"), false);
 });
 
 test("a shell write grounds once: the same file written again by another command stays silent", t => {
@@ -446,7 +468,7 @@ test("strict: the Stop gate holds the turn while a shell-written forbidden impor
   const root = lodashRepo(t, "strict");
   const tmp = stateDir(t);
   const s = session();
-  const run = (payload: Record<string, unknown>) => pipelineHook(root, tmp, "claude", { session_id: s, prompt_id: "p1", tool_name: "Bash", tool_input: { command: "ls" }, ...payload });
+  const run = (payload: Record<string, unknown>) => pipelineHook(root, tmp, "claude", { session_id: s, prompt_id: "p1", tool_name: "Bash", tool_input: { command: "node gen.mjs" }, ...payload });
   run({ hook_event_name: "PreToolUse" });
   write(join(root, "src", "a.ts"), 'import _ from "lodash";\nexport const a = 2;\n', 1);
   assert.equal(run({ hook_event_name: "PostToolUse" })?.decision, "block");
