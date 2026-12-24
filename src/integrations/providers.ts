@@ -17,6 +17,7 @@
  * Every writer MERGES into existing files (preserving other servers / user prose)
  * and is idempotent, so re-running `hunch init` is safe.
  */
+import { syncRuleFiles } from "./ruleFiles.js";
 import { readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { writeFileAtomic, sameBytesRewriteIsNoop } from "../core/io.js";
 import { homedir } from "node:os";
@@ -797,6 +798,11 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
       if (!opts?.failed) throw error;
       opts.failed.push({ doc: rel, error: (error as Error).message });
     }
+  }
+  // Local, self-ignored copies: never in the returned list, which callers may commit.
+  if (!opts?.only) {
+    try { syncRuleFiles(root, store.advisoryRecs("constraints")); }
+    catch { /* the edit hook still shows the rules */ }
   }
   return changed;
   });

@@ -40,6 +40,20 @@ One run per task, 20 tasks per arm.
 
 With ten clear rules in a small repository, a rules file kept every rule for less money than Hunch. Hunch never had to block an edit, so this does not measure its enforcement. The last column was run after the others.
 
+## Results with 300 rules, December 2026
+
+One run per task, 20 tasks per arm. Hunch ran with unsigned rules, so it could warn but not refuse an edit, and without its own path-scoped rule files, which were added because of this result.
+
+| | `file` | `scoped` | `hunch-draft` |
+| --- | --- | --- | --- |
+| Broke a rule | 0 of 14 | 0 of 14 | 0 of 14 |
+| Task works | 20 of 20 | 20 of 20 | 20 of 20 |
+| Turns | 4.1 | 5.0 | 7.1 |
+| Seconds | 10 | 11 | 14 |
+| Cost | $0.191 | $0.104 | $0.140 |
+
+Path-scoped files kept every rule for the least money. In 4 of the 14 tempting tasks the agent first wrote a line that broke a rule; Hunch named the rule and the agent fixed the line.
+
 ## Limits
 
 - The repository, the rules and the tasks were written by Hunch's makers.

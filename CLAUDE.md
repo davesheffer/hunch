@@ -61,7 +61,5 @@ This repo has **Hunch**, a graph of *why* the code is the way it is. It holds **
 - **[warning]** Replace the blue-violet palette in the homepage particle helicoid with the prior green Hunch palette; convey gene mapping through structured loci, paired bands, quiet gaps, and moving mapped regions… _(scope: site/dna-hero.js; con_009f720549)_
 - **[warning]** Memory hygiene is the agent's job, done without waiting for the human: accept shipped roadmap proposals, settle provenance-repair escalations (apply the true commit or drop), re-anchor or stale… _(scope: .hunch/**, ROADMAP.md, docs/autonomous-development.md; con_039cee7367)_
 
-_More rules cover parts of the code. Hooks show a file's rules at its first edit; `hunch_check_constraints(scope)` lists them._
-
 _Records carry provenance and confidence; treat low-confidence items as advisory._
 <!-- HUNCH:END -->

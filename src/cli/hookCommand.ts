@@ -3,6 +3,7 @@
  * the hook-only bundle (hookMain.ts) can run it without loading the whole CLI.
  * MUST NOT import ./index.js (directly or transitively).
  */
+import { syncRuleFiles } from "../integrations/ruleFiles.js";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { join, relative, dirname, resolve, isAbsolute } from "node:path";
@@ -579,6 +580,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         }
         const s = new HunchStore(paths);
         try {
+          if (provider === "claude") {
+            try { syncRuleFiles(root, s.advisoryRecs("constraints")); }
+            catch { /* the edit hook still shows the rules */ }
+          }
           // Mode-aware: in unified ("shared") mode the public `.hunch/` is only a routing
           // shell, so loading it alone makes session-start orientation — recent work,
           // roadmap, escalations — report an empty graph for a repo whose memory is all

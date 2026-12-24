@@ -55,16 +55,6 @@ test("lean-grounding: the block keeps counts and invariants, drops the per-momen
   assert.match(lean, /<!-- HUNCH:END -->$/);
 });
 
-test("lean-grounding: the block says when it lists only some of the rules", (t) => {
-  const { store, root, cleanup } = tempStore();
-  t.after(cleanup);
-  const add = (i: number) => store.json.put("constraints", mkConstraint({ id: `con_more0000${i}`, statement: `Rule ${i}`, scope: ["src/a.ts"], severity: "blocking" }));
-  for (let i = 0; i < 8; i++) add(i);
-  assert.doesNotMatch(renderHunchSectionAs(store, root, "lean"), /More rules cover/);
-  add(8);
-  for (const variant of ["lean", "full"] as const) assert.match(renderHunchSectionAs(store, root, variant), /More rules cover parts of the code/);
-});
-
 test("lean-grounding: the compact MCP instructions keep the task contract", async (t) => {
   const lean = MCP_INSTRUCTIONS_LEAN;
   assert.ok(lean.length < MCP_INSTRUCTIONS.length * 0.75, `lean ${lean.length} vs full ${MCP_INSTRUCTIONS.length}`);

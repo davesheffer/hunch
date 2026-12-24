@@ -1,7 +1,9 @@
 /**
- * Hook-overhead switches: lean grounding, quiet-empty hooks, the hook daemon and the operating loop.
+ * Hook-overhead switches: lean grounding, quiet-empty hooks, the hook daemon, the operating loop
+ * and the path-scoped rule files.
  * Each resolves, highest first:
- *   1. the env var (HUNCH_LEAN_GROUNDING / HUNCH_QUIET_EMPTY / HUNCH_HOOK_DAEMON / HUNCH_LOOP):
+ *   1. the env var (HUNCH_LEAN_GROUNDING / HUNCH_QUIET_EMPTY / HUNCH_HOOK_DAEMON / HUNCH_LOOP /
+ *      HUNCH_RULE_FILES):
  *      1/true/on or 0/false/off; lean grounding also takes "preserve";
  *   2. `.hunch/config.json` → `hooks.<name>` (committed, so a whole team shares it):
  *      true/false; `lean_grounding` also takes "preserve";
@@ -16,19 +18,20 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-export type HookSwitchName = "lean_grounding" | "quiet_empty" | "daemon" | "loop";
+export type HookSwitchName = "lean_grounding" | "quiet_empty" | "daemon" | "loop" | "rule_files";
 export type HookSwitchValue = boolean | "preserve";
 export interface HookSwitchSetting {
   value: HookSwitchValue;
   source: "env" | "config" | "default";
 }
 
-export const HOOK_SWITCH_NAMES: readonly HookSwitchName[] = ["lean_grounding", "quiet_empty", "daemon", "loop"];
+export const HOOK_SWITCH_NAMES: readonly HookSwitchName[] = ["lean_grounding", "quiet_empty", "daemon", "loop", "rule_files"];
 export const HOOK_SWITCH_ENV: Readonly<Record<HookSwitchName, string>> = {
   lean_grounding: "HUNCH_LEAN_GROUNDING",
   quiet_empty: "HUNCH_QUIET_EMPTY",
   daemon: "HUNCH_HOOK_DAEMON",
   loop: "HUNCH_LOOP",
+  rule_files: "HUNCH_RULE_FILES",
 };
 
 interface ConfigHooksRead { hooks: Record<string, unknown> | null; problems: string[] }
@@ -113,7 +116,8 @@ export function hookSwitch(name: HookSwitchName, root?: string, env: NodeJS.Proc
   const raw = name === "lean_grounding" ? env.HUNCH_LEAN_GROUNDING
     : name === "quiet_empty" ? env.HUNCH_QUIET_EMPTY
     : name === "daemon" ? env.HUNCH_HOOK_DAEMON
-    : env.HUNCH_LOOP;
+    : name === "loop" ? env.HUNCH_LOOP
+    : env.HUNCH_RULE_FILES;
   const fromEnv = parseHookSwitch(name, raw);
   if (fromEnv !== undefined) return { value: fromEnv, source: "env" };
   if (root) {
@@ -131,7 +135,8 @@ export function ignoredHookSwitchValues(name: HookSwitchName, root?: string, env
   const raw = name === "lean_grounding" ? env.HUNCH_LEAN_GROUNDING
     : name === "quiet_empty" ? env.HUNCH_QUIET_EMPTY
     : name === "daemon" ? env.HUNCH_HOOK_DAEMON
-    : env.HUNCH_LOOP;
+    : name === "loop" ? env.HUNCH_LOOP
+    : env.HUNCH_RULE_FILES;
   if (raw !== undefined && raw.trim() !== "" && parseHookSwitch(name, raw) === undefined) out.push(`${HOOK_SWITCH_ENV[name]}=${JSON.stringify(raw)}`);
   const hooks = root ? configHooks(root) : null;
   if (hooks && hooks[name] !== undefined && parseHookSwitch(name, hooks[name]) === undefined) out.push(`.hunch/config.json hooks.${name}=${JSON.stringify(hooks[name])}`);
