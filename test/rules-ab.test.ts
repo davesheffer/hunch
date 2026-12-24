@@ -1,6 +1,7 @@
+import { cleanupDir } from "./fixtures.js";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, writeFileSync } from "node:fs";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,5 +47,5 @@ test("rules bench: every hidden check fails before the work is done, and tasks n
       assert.notEqual(run.status, 0, `${task.id} passes on the untouched repository`);
       assert.doesNotMatch(run.stderr, /SyntaxError: (?!.*does not provide an export)/, task.id);
     }
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally { cleanupDir(root); }
 });
