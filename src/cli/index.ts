@@ -703,7 +703,7 @@ program
     }
     const cmd = writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o));
     say(`  ✓ updated ${rel(root, cmd)} with ambient Hunch context`);
-    syncRuleFiles(root, store.advisoryRecs("constraints"));
+    syncRuleFiles(root, store.advisoryRecs("constraints"), { decisions: store.advisoryRecs("decisions"), bugs: store.advisoryRecs("bugs") });
 
     // Firmness: stamp .hunch/config.json (default advisory) so `hunch hook` reads a
     // level even before the user runs `hunch firmness` (--firmness validated above).

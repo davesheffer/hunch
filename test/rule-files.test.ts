@@ -4,7 +4,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isolatedCliEnv, mkConstraint, tempStore, tsxLoaderUrl } from "./helpers.js";
-import { planRuleFiles, rulePaths, RULE_FILES_DIR, syncRuleFiles } from "../src/integrations/ruleFiles.js";
+import { historyInFiles, planHistoryFiles, planRuleFiles, rulePaths, RULE_FILES_DIR, syncRuleFiles } from "../src/integrations/ruleFiles.js";
+import { BugSchema, DecisionSchema } from "../src/core/types.js";
 import { applyUninstall, planUninstall } from "../src/integrations/uninstall.js";
 
 const dirOf = (root: string) => join(root, RULE_FILES_DIR);
@@ -107,5 +108,38 @@ test("rule files: a Claude Code session start writes them, and uninstall removes
   assert.equal(run.status, 0, run.stderr);
   assert.match(readFileSync(join(dirOf(root), rules(root)[0]!), "utf8"), /con_start00001/);
   applyUninstall(planUninstall(root));
+  assert.equal(existsSync(dirOf(root)), false);
+});
+
+const provenance = { source: "agent", confidence: 0.7, evidence: [] };
+const decision = (id: string, over: Record<string, unknown> = {}) => DecisionSchema.parse({ id, title: `Title ${id}`, status: "accepted", decision: `Do ${id}`, context: "It was slow.",
+  alternatives_rejected: ["a cache: stale reads"], related_files: ["src/a.ts"], date: "2026-01-01T00:00:00.000Z", provenance, ...over });
+const bug = (id: string, over: Record<string, unknown> = {}) => BugSchema.parse({ id, title: "Totals drift", root_cause: "Rounded twice", affected_files: ["src/a.ts"], provenance, ...over });
+
+test("history files: one per file, only what is in force and can stop a mistake, and capped", () => {
+  const files = planHistoryFiles({
+    decisions: [decision("dec_old"), decision("dec_new", { date: "2026-05-01T00:00:00.000Z", context: "Two\nlines" }), decision("dec_gone", { status: "superseded" }), decision("dec_closed", { valid_to: "2026-02-01T00:00:00.000Z" }),
+      decision("dec_plain", { alternatives_rejected: [] }), decision("dec_topic", { alternatives_rejected: [], topic: "x", related_files: ["src/b.ts"] }), decision("dec_wide", { related_files: Array.from({ length: 13 }, (_, i) => `src/w${i}.ts`) }),
+      decision("dec_odd", { related_files: ["app/[id]/page.ts"] })],
+    bugs: [bug("bug_1"), bug("bug_unknown", { root_cause: "" })],
+  });
+  assert.equal(files.size, 2);
+  const a = [...files.values()].find((t) => t.includes('"src/a.ts"'))!;
+  assert.match(a, /^---\npaths:\n {2}- "src\/a\.ts"\n---\n/);
+  assert.match(a, /- Decided: Do dec_new\. Why: Two lines\. Rejected: a cache: stale reads\. \(dec_new\)\n- Decided: Do dec_old\..*\n- Past bug: Totals drift\. Cause: Rounded twice\. \(bug_1\)\n$/);
+  const many = [...planHistoryFiles({ decisions: Array.from({ length: 30 }, (_, i) => decision(`dec_${i}`)), bugs: [] }).values()][0]!;
+  assert.equal(many.match(/^- Decided/gm)!.length, 6);
+});
+
+test("history files: the edit hook leaves out only a record the file holds as it stands now", (t) => {
+  const { root, cleanup } = tempStore();
+  t.after(cleanup);
+  mkdirSync(join(root, ".claude"));
+  const history = { decisions: [decision("dec_1"), decision("dec_plain", { alternatives_rejected: [] })], bugs: [bug("bug_1")] };
+  syncRuleFiles(root, [], history);
+  assert.deepEqual([...historyInFiles(root, "src/a.ts", history)], ["dec_1", "bug_1"]);
+  assert.deepEqual([...historyInFiles(root, "src/b.ts", history)], []);
+  assert.deepEqual([...historyInFiles(root, "src/a.ts", { decisions: [decision("dec_1", { decision: "Do it differently" })], bugs: [] })], []);
+  assert.equal(syncRuleFiles(root, [], { decisions: [], bugs: [] }), true);
   assert.equal(existsSync(dirOf(root)), false);
 });

@@ -3,7 +3,7 @@
  * the hook-only bundle (hookMain.ts) can run it without loading the whole CLI.
  * MUST NOT import ./index.js (directly or transitively).
  */
-import { rulesInFiles, syncRuleFiles } from "../integrations/ruleFiles.js";
+import { historyInFiles, rulesInFiles, syncRuleFiles } from "../integrations/ruleFiles.js";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { join, relative, dirname, resolve, isAbsolute } from "node:path";
@@ -591,7 +591,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         const s = new HunchStore(paths);
         try {
           if (provider === "claude") {
-            try { syncRuleFiles(root, s.advisoryRecs("constraints")); }
+            try { syncRuleFiles(root, s.advisoryRecs("constraints"), { decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs") }); }
             catch { /* the edit hook still shows the rules */ }
           }
           // Mode-aware: in unified ("shared") mode the public `.hunch/` is only a routing
@@ -1240,10 +1240,15 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   // Claude Code loads the rule files itself when it opens or edits a matching file: say only
   // what they do not hold. The receipts and the task's evidence still cover every record. A
   // file a shell command wrote never loads them, so that path uses `all`.
-  const inFiles = provider === "claude" ? rulesInFiles(root, ctx.constraints) : new Set<string>();
+  const inFiles = provider === "claude" ? new Set([...rulesInFiles(root, ctx.constraints), ...historyInFiles(root, target, ctx)]) : new Set<string>();
   let shown = text;
   if (inFiles.size) {
-    const rest = buildDeliveryEnvelope({ ...ctx, constraints: ctx.constraints.filter((c) => !inFiles.has(c.id)) }, envelopeOptions);
+    const rest = buildDeliveryEnvelope({
+      ...ctx,
+      constraints: ctx.constraints.filter((c) => !inFiles.has(c.id)),
+      decisions: ctx.decisions.filter((d) => !inFiles.has(d.id)),
+      bugs: ctx.bugs.filter((b) => !inFiles.has(b.id)),
+    }, envelopeOptions);
     shown = [siblings.text, saysSomething(rest) ? rest.text.trim() : ""].filter(Boolean).join("\n\n");
   }
   // Identical grounding already shown this session → one-line delta instead of

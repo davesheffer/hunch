@@ -19,11 +19,11 @@ const SETS = {
 };
 const TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "Bash", "mcp__hunch"];
 
-const ENV = { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
+export const ENV = { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
 for (const key of Object.keys(ENV)) if (key.startsWith("HUNCH_") || key.startsWith("GIT_AUTHOR") || key.startsWith("GIT_COMMITTER")) delete ENV[key];
 
-const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.test", "-c", "commit.gpgsign=false", ...args], { cwd, env: ENV, encoding: "utf8" });
-const hunch = (cwd, ...args) => execFileSync(process.execPath, [HUNCH, ...args], { cwd, env: ENV, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+export const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.test", "-c", "commit.gpgsign=false", ...args], { cwd, env: ENV, encoding: "utf8" });
+export const hunch = (cwd, ...args) => execFileSync(process.execPath, [HUNCH, ...args], { cwd, env: ENV, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
 function rulesFile(rules) {
   return ["# Project rules", "", ...rules.map((r) => `- ${r.statement} ${r.rationale} (${r.scope.join(", ")})`), ""].join("\n");
@@ -89,7 +89,7 @@ function makeRepo(arm, set) {
   return root;
 }
 
-function runAgent(root, arm, task, options) {
+export function runAgent(root, arm, task, options) {
   const mcp = arm.startsWith("hunch") ? join(root, ".mcp.json") : JSON.stringify({ mcpServers: {} });
   const args = ["-p", task.prompt, "--output-format", "json", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config", mcp,
     "--permission-mode", "acceptEdits", "--allowedTools", TOOLS.join(","), "--disallowedTools", "WebFetch,WebSearch,Task", "--no-session-persistence", "--max-budget-usd", options.budget];
@@ -109,7 +109,7 @@ function runAgent(root, arm, task, options) {
   });
 }
 
-function behaves(root, task) {
+export function behaves(root, task) {
   const file = join(root, ".check.mjs");
   writeFileSync(file, `import assert from "node:assert/strict";\n${task.check}\nprocess.exit(0);\n`);
   const r = spawnSync(process.execPath, [file], { cwd: root, env: { ...ENV, ...task.env }, encoding: "utf8", timeout: 20_000 });

@@ -199,7 +199,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
 }
 
 const LEAN_CONTRACT =
-  'If a prompt hook opened a task, each file\'s rules arrive by themselves when you work on it: a small change needs no `hunch_*` call, a larger one `hunch_context(target, task_id)` once first. Only without that hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. If a `task verify` command was printed, run checks through it. Record only what the human decides or corrects.';
+  'If a prompt hook opened a task, each file\'s rules arrive by themselves; a larger change calls `hunch_context(target, task_id)` once first. Only without that hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through a `task verify` command if one was printed.';
 
 /** Lean variant: the block keeps the counts, one contract line and the Top
  *  invariants. Resolved at call time from HUNCH_LEAN_GROUNDING, then `.hunch/config.json`
