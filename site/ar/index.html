@@ -106,6 +106,11 @@ html[lang="ar"]{--sans:"IBM Plex Sans Arabic","IBM Plex Sans",system-ui,sans-ser
 html[lang="ru"]{--head:"IBM Plex Sans",system-ui,sans-serif}
 html[dir="rtl"] :is(h1,h2,h3,.brand,q){letter-spacing:0}html[lang="ar"] :is(h1,h2){line-height:1.22}html[lang="he"] :is(h1,h2){line-height:1.1}
 html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)}html[lang="ru"] h2{font-size:clamp(32px,4.3vw,60px)}
+/* The phone opening is as big as the desktop one: the DNA runs behind a full-width headline, and the veil thickens under the small text. */
+@media(max-width:520px){h1{font-size:15.2vw!important;line-height:.98}html[lang="he"] h1{font-size:14.2vw!important;line-height:1.06}html[lang="ar"] h1{font-size:14.2vw!important;line-height:1.2}html[lang="ru"] h1{font-size:13.3vw!important}
+.hero{padding-bottom:5svh}.hero p{position:relative;font-size:17px;line-height:1.5;margin-top:22px}
+.copy::before{background:rgba(4,11,8,.3);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+.hero p::before{content:"";position:absolute;z-index:-1;inset:-30px calc(-1*max(6vw,20px)) -110px;background:rgba(4,11,8,.6);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-mask:linear-gradient(transparent,#000 40px calc(100% - 40px),transparent);mask:linear-gradient(transparent,#000 40px calc(100% - 40px),transparent)}}
 </style>
 </head>
 <body>

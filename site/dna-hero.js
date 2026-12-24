@@ -21,7 +21,7 @@
 
   // Per section: x, y, scale, tilt, how much of the mark, strength.
   const POSES = small
-    ? { hero: [.2, .6, .64, -1.05, 0, 1], moment: [0, 0, 1.2, -1, 0, .28], shared: [-.4, 0, 1, -.3, 0, .32], friend: [.5, 0, 1, .3, 0, .36], guide: [-.4, 0, 1, -.3, 0, .32], enforcer: [.5, 0, 1, .5, 0, .32], signoff: [-.4, 0, 1, .1, 0, .28], speed: [.2, 0, 1.2, 1.2, 0, .28], end: [0, .46, .42, 0, 1, 1] }
+    ? { hero: [.3, .3, .9, -.6, 0, 1], moment: [0, 0, 1.2, -1, 0, .28], shared: [-.4, 0, 1, -.3, 0, .32], friend: [.5, 0, 1, .3, 0, .36], guide: [-.4, 0, 1, -.3, 0, .32], enforcer: [.5, 0, 1, .5, 0, .32], signoff: [-.4, 0, 1, .1, 0, .28], speed: [.2, 0, 1.2, 1.2, 0, .28], end: [0, .46, .42, 0, 1, 1] }
     : { hero: [.54, 0, 1.3, -.5, 0, 1], moment: [.1, .1, 1.7, -1.25, 0, .42], shared: [-.58, 0, 1.25, -.42, 0, .95], friend: [.56, 0, 1.3, .32, 0, .95], guide: [-.58, 0, 1.35, -.28, 0, .95], enforcer: [.56, 0, 1.6, .6, 0, .95], signoff: [-.6, 0, 1.1, .05, 0, 1], speed: [0, -.05, 2.1, 1.5, 0, .3], end: [0, .42, .62, 0, 1, 1] };
   const stops = [...document.querySelectorAll("[data-pose]")];
 
@@ -96,7 +96,7 @@ void main(){float d=length(gl_PointCoord-.5)*2.,a=smoothstep(1.,.25,d)*vColor.a;
 
   // a = place on the strand (or in space) and kind: 0 and 1 strands, 2 base pairs, 3 dust,
   // 4 smoke. b = randomness.
-  const SMOKE = small ? 16000 : 60000, COUNT = SMOKE + (small ? 26000 : 64000), LENGTH = 7, data = new Float32Array(COUNT * 8), rnd = Math.random;
+  const SMOKE = small ? 16000 : 60000, COUNT = SMOKE + (small ? 38000 : 64000), LENGTH = 7, data = new Float32Array(COUNT * 8), rnd = Math.random;
   for (let i = 0; i < COUNT; i++) {
     const at = i * 8;
     if (i < SMOKE) { // first, so it is drawn behind the strands
