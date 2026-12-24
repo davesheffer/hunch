@@ -59,9 +59,10 @@ function fixture(t: { after: (f: () => void) => void }) {
 const lines = (log: string) => existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
 const daemons = (log: string) => lines(log).filter((l) => l.endsWith(" listening")).map((l) => Number(l.split(" ")[1]));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until(fn: () => boolean, ms = 15_000): Promise<void> {
+/** `seen` says what the test saw when the wait ran out: a timeout alone explains nothing. */
+async function until(fn: () => boolean, ms = 15_000, seen?: () => string): Promise<void> {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (fn()) return;
-  assert.fail("condition not reached");
+  assert.fail(`condition not reached${seen ? `: ${seen()}` : ""}`);
 }
 const payload = (root: string, session: string) => JSON.stringify({ session_id: session, cwd: root, hook_event_name: "SessionStart", source: "startup" });
 function hook(root: string, env: NodeJS.ProcessEnv, input: string) {
@@ -314,7 +315,8 @@ test("a hook arriving while the daemon runs one goes in-process without a handsh
   writeFileSync(busy, String(process.pid));
   const old = new Date(Date.now() - 6000);
   utimesSync(busy, old, old);
-  await until(() => !existsSync(busy), 8000);
+  await until(() => !existsSync(busy), 8000, () =>
+    `daemon ${d.pid} ${alive(d.pid) ? "alive" : "gone"}, marker ${readFileSync(busy, "utf8")} aged ${Date.now() - statSync(busy).mtimeMs}ms\n${lines(d.log).join("\n")}`);
   hook(d.root, d.env, d.input);
   assert.equal(servedCount(d.log), 3, lines(d.log).join("\n"));
 });
