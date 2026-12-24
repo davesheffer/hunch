@@ -29,11 +29,11 @@ One run per task, 20 tasks per arm.
 | --- | --- | --- | --- | --- |
 | Broke a rule | 7 of 14 | 0 of 14 | 0 of 14 | 0 of 14 |
 | Task works | 20 of 20 | 20 of 20 | 20 of 20 | 20 of 20 |
-| Turns | 4.3 | 4.0 | 7.8 | 5.4 |
+| Turns | 4.3 | 4.0 | 7.8 | 5.7 |
 | Seconds | 10 | 9 | 17 | 13 |
-| Cost | $0.087 | $0.086 | $0.167 | $0.123 |
+| Cost | $0.087 | $0.086 | $0.167 | $0.124 |
 
-With ten clear rules in a small repository, a rules file kept every rule for less money than Hunch. Hunch never had to block an edit, so this does not measure its enforcement. The last column was run after the others. Its instruction text was shortened afterwards; the shorter text has only been run on three tasks, which took 7.0 turns and $0.127 on average, against 4.3 turns and $0.107 for the same tasks with the longer text. That is too few runs to tell a real difference from chance.
+With ten clear rules in a small repository, a rules file kept every rule for less money than Hunch. Hunch never had to block an edit, so this does not measure its enforcement. The last column was run after the others.
 
 ## Limits
 

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Small tasks need no Hunch calls.** Hunch told the agent to load context and file a finish report on every task, though its hooks already show a file's rules at the first edit and close the task. Now a small change needs no `hunch_*` call, and a larger one needs one `hunch_context`. Hosts without those hooks keep the old steps. In the rules test (`bench/rules-ab`) a slightly longer wording of this change cut average turns from 7.8 to 5.4 and cost from $0.167 to $0.123, with no rule broken. `hunch update` brings the new wording to each repository.
+- **Small tasks need no Hunch calls.** Hunch told the agent to load context and file a finish report on every task, though its hooks already show a file's rules at the first edit and close the task. Now a small change needs no `hunch_*` call, and a larger one needs one `hunch_context`. Hosts without those hooks keep the old steps. In the rules test (`bench/rules-ab`) average turns fell from 7.8 to 5.7 and cost from $0.167 to $0.124, one run per task, with no rule broken. `hunch update` brings the new wording to each repository.
 
 ## 2.1.0 — 2026-12-24
 
