@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.3 — 2026-12-24
+
+- **`hunch update` no longer fails in a repository without Hunch.** It upgraded the global Hunch, then ended with "No repository integrations found" and a non-zero exit. Now it succeeds, and says that the repository is not set up and that `hunch init` adds it. `hunch integrations repair-pins` does the same. `hunch integrations check` still fails there, because CI relies on it.
+
 ## 2.0.2 — 2026-12-23
 
 - **`hunch update` notices pnpm, Yarn and Bun global installs.** It no longer runs `npm install --global` for a copy npm does not own; it prints the upgrade command for the manager that does, and continues. This applies with `--global` too.

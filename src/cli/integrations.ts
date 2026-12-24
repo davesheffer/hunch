@@ -31,7 +31,9 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
     .action(() => {
       const root = findRoot();
       const files = repairIntegrationPins(root);
-      console.log(files.length ? `Updated ${files.length} integration file(s): ${files.join(", ")}. Reconnect active MCP sessions.` : "Integration pins already aligned.");
+      // Nothing to repair is not a failure: `hunch update` ends here in every repository.
+      const setUp = files.length > 0 || inspectIntegrations(root).harnesses.length > 0;
+      console.log(files.length ? `Updated ${files.length} integration file(s): ${files.join(", ")}. Reconnect active MCP sessions.` : setUp ? "Integration pins already aligned." : "Hunch is not set up in this repository. To set it up, run hunch init.");
       if (files.includes(".codex/hooks.json")) {
         console.log("Codex: open /hooks to review and trust the changed commands, then start a new session. Command changes require renewed trust; Hunch does not grant it automatically.");
       }
@@ -44,6 +46,7 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
       }
       const grounding = refreshGrounding();
       if (grounding.length) console.log(`Updated Hunch instructions: ${grounding.join(", ")}. Reconnect the agent to load task reporting instructions.`);
+      if (!setUp) return;
       const report = inspectIntegrations(root);
       console.log(formatIntegrationHealth(report));
       if (integrationHealthFails(report)) process.exitCode = 1;

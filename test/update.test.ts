@@ -44,6 +44,38 @@ test("global-only installations need no package.json; --global also updates a lo
   }
 });
 
+test("a repository that was never set up is told to run hunch init, not failed", () => {
+  const f = fixture({ name: "consumer" });
+  const previousCwd = process.cwd(), previousExitCode = process.exitCode, previousLog = console.log;
+  const run = (command: string): { out: string; code: typeof process.exitCode } => {
+    const lines: string[] = [];
+    console.log = (line: string) => { lines.push(line); };
+    process.exitCode = undefined;
+    const program = new Command();
+    registerIntegrationCommands(program, () => []);
+    program.parse(["node", "hunch", "integrations", command]);
+    return { out: lines.join("\n"), code: process.exitCode };
+  };
+  try {
+    mkdirSync(join(f.root, ".git"));
+    process.chdir(f.root);
+    const repaired = run("repair-pins");
+    assert.equal(repaired.code, undefined);
+    assert.match(repaired.out, /not set up in this repository.*hunch init/);
+    assert.doesNotMatch(repaired.out, /ERROR|already aligned/);
+    // The CI check still fails: there it means a missing setup.
+    assert.equal(run("check").code, 1);
+    updateHunch(f.root, {}, f.run, f.log, () => null);
+    assert.match(f.logs.at(-1)!, /hunch init/);
+    assert.doesNotMatch(f.logs.at(-1)!, /check passed/);
+  } finally {
+    console.log = previousLog;
+    process.exitCode = previousExitCode;
+    process.chdir(previousCwd);
+    f.cleanup();
+  }
+});
+
 test("preview only reads the registry", () => {
   const f = fixture();
   try {

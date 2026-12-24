@@ -5,6 +5,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import type { Command } from "commander";
 import { findRoot } from "../core/paths.js";
 import { HUNCH_PACKAGE_NAME } from "../core/version.js";
+import { inspectIntegrations } from "../integrations/health.js";
 
 type Run = (args: string[], capture?: boolean) => string;
 export interface UpdateOptions { global?: boolean; dryRun?: boolean }
@@ -149,7 +150,8 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   }
   if (foreignHint) log(foreignHint); // again, so it is not lost above npm output
   if (!opts.dryRun) {
-    log("Hunch updated; repository configuration check passed. Restart or reconnect active harnesses to load the new MCP version. Runtime hook delivery is not verified by this check.");
+    const checked = inspectIntegrations(root).harnesses.length ? "repository configuration check passed." : "this repository is not set up for it (run hunch init to add it).";
+    log(`Hunch updated; ${checked} Restart or reconnect active harnesses to load the new MCP version. Runtime hook delivery is not verified by this check.`);
     if (existsSync(join(root, ".codex", "hooks.json"))) {
       log("Codex: open /hooks to review and trust any changed commands, then start a new session. Command changes require renewed trust; Hunch does not grant it automatically.");
     }
