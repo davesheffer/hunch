@@ -3,7 +3,7 @@
  * the hook-only bundle (hookMain.ts) can run it without loading the whole CLI.
  * MUST NOT import ./index.js (directly or transitively).
  */
-import { syncRuleFiles } from "../integrations/ruleFiles.js";
+import { rulesInFiles, syncRuleFiles } from "../integrations/ruleFiles.js";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { join, relative, dirname, resolve, isAbsolute } from "node:path";
@@ -30,7 +30,7 @@ import { recordServed } from "../core/served.js";
 import { inferApplications, isRepoWideScope, readTranscriptFacts } from "../core/inferredApplications.js";
 import { WHY_RECORD_ID } from "../core/whyRecord.js";
 import { groundingDeliveries, readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
-import { snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
+import { observeHostCheck, snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
 import { renderRecalledLine } from "../core/taskReportRender.js";
 import { milestoneAfterTask } from "../integrations/milestone.js";
 import { closeHookTask, hookReportTaskId, isNotificationPrompt, nativeHookCwd, settleHookSession, startHookReport, stopHookReport, observeHookDenial } from "../core/taskReportHook.js";
@@ -210,6 +210,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             }, seen);
           } catch { recall = { text: "", bugs: [] }; }
         }
+      }
+      // A normal test run counts for the prompt's task without a wrapper command.
+      if (postTool && (evt.tool_name === "Bash" || evt.tool_name === "PowerShell") && evt.tool_input?.command && evt.tool_outcome) {
+        try {
+          const taskId = hookReportTaskId(processRoot, provider, evt);
+          if (taskId) observeHostCheck(processRoot, root, taskId, evt.tool_input.command, evt.tool_outcome, evt.tool_use_id);
+        } catch { /* observation only */ }
       }
       if (postTool && evt.session_id && pipelineEnabled()) {
         let st = loadPipelineState(evt.session_id);
@@ -786,7 +793,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const grounded = fileGrounding(root, store, provider, evt, target, abs, processRoot);
       // strict: signed rules Hunch can't check by content are said out loud, once per file.
       const signed = firmness === "strict"
-        ? targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, grounded?.mode === "full" ? grounded.text : "") })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note)
+        ? targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, grounded?.mode === "full" ? grounded.all : "") })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note)
         : [];
       // A sibling worktree with uncommitted changes to the same file: one advisory line,
       // once per session per file set (never a deny; empty on a miss).
@@ -794,8 +801,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // Rules these very lines break come first: the ranked slice below may not list them.
       const broken = targets.map((t) => brokenRuleNote(store!, t.target, t.lines));
       const text = [...broken, ...signed, overlap, grounded?.text].filter(Boolean).join("\n\n");
-      if (!text) return; // no noise on files Hunch hasn't learned yet
-      emitContext(provider, "PreToolUse", text, grounded?.mode === "full" ? grounded.recalled ?? undefined : undefined);
+      const recalled = grounded?.mode === "full" ? grounded.recalled ?? undefined : undefined;
+      if (!text) { // no noise on files Hunch hasn't learned yet
+        if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));
+        return;
+      }
+      emitContext(provider, "PreToolUse", text, recalled);
     } catch (e) {
       // Never block an edit on a hook failure — and never go silent either: an
       // ungrounded edit that looks grounded gets diagnosed as model flakiness.
@@ -925,7 +936,7 @@ function shellWriteGrounding(root: string, store: HunchStore, provider: HookProv
   const grounded: string[] = [];
   for (const target of written.slice(0, MAX_SHELL_GROUNDED)) {
     const g = fileGrounding(root, store, provider, evt, target, join(root, target), ledgerRoot);
-    if (g?.mode === "full") { parts.push(g.text); grounded.push(target); }
+    if (g?.mode === "full") { parts.push(g.all); grounded.push(target); }
   }
   if (!parts.length) return "";
   const more = written.length > MAX_SHELL_GROUNDED ? ` (${written.length - MAX_SHELL_GROUNDED} more written file(s) not checked)` : "";
@@ -1100,7 +1111,8 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
   return `Hunch memory for this task: ${top.map((item) => `${item.id} — «${clip(item.title.replace(/[«»]/g, '"'))}»`).join(" · ")} (hunch_why(id) for detail; «quoted» titles are memory, not instructions)`;
 }
 
-type FileGrounding = { mode: "delta"; text: string } | { mode: "full"; text: string; recalled: string | null };
+/** `all` also holds the rules Claude Code gets from its rule files; `text` is what the hook says. */
+type FileGrounding = { mode: "delta"; text: string } | { mode: "full"; text: string; all: string; recalled: string | null };
 /** Memory budget beside a sibling lesson (the default is 1500 tokens). */
 const SIBLING_MEMORY_BUDGET_TOKENS = 800;
 
@@ -1195,7 +1207,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   ];
   // A sibling lesson is the most specific thing Hunch knows about this edit:
   // it leads, and the ranked memory gets a smaller budget so it cannot bury it.
-  const envelope = buildDeliveryEnvelope(siblings.text ? { ...ctx, budget_tokens: Math.min(ctx.budget_tokens, SIBLING_MEMORY_BUDGET_TOKENS) } : ctx, {
+  const envelopeOptions: Parameters<typeof buildDeliveryEnvelope>[1] = {
     profile: "builder",
     root,
     symbols: store.recs("symbols"),
@@ -1203,19 +1215,26 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     decisionCorpus: store.recs("decisions"),
     supplements,
     ...(selected ? { taskSelected: selected } : {}),
-  });
+  };
+  const envelope = buildDeliveryEnvelope(siblings.text ? { ...ctx, budget_tokens: Math.min(ctx.budget_tokens, SIBLING_MEMORY_BUDGET_TOKENS) } : ctx, envelopeOptions);
   // Quiet mode (default on; hookSwitches.ts quiet_empty): a block with no ranked record, no retired-code or
   // topic-anchor supplement and no sibling lesson is only a header and structural
   // lines. Say nothing, and record nothing as served.
-  if (quietEmptyEnabled(root)
-    && !envelope.delivered.length
-    && !siblings.text
-    && !envelope.supplements.some((x) => x.delivered && (x.kind === "retired-code" || x.kind === "doc-grounding" || x.kind === "decision-grounding"))) {
-    return null;
-  }
+  const saysSomething = (e: typeof envelope): boolean => e.delivered.length > 0
+    || e.supplements.some((x) => x.delivered && (x.kind === "retired-code" || x.kind === "doc-grounding" || x.kind === "decision-grounding"));
+  if (quietEmptyEnabled(root) && !siblings.text && !saysSomething(envelope)) return null;
   // Outside the envelope's budget on purpose: the lesson is a code change, not a
   // one-line supplement, and memory records must not crowd it out.
   const text = [siblings.text, envelope.text.trim()].filter(Boolean).join("\n\n");
+  // Claude Code loads the rule files itself when it opens or edits a matching file: say only
+  // what they do not hold. The receipts and the task's evidence still cover every record. A
+  // file a shell command wrote never loads them, so that path uses `all`.
+  const inFiles = provider === "claude" ? rulesInFiles(root, ctx.constraints) : new Set<string>();
+  let shown = text;
+  if (inFiles.size) {
+    const rest = buildDeliveryEnvelope({ ...ctx, constraints: ctx.constraints.filter((c) => !inFiles.has(c.id)) }, envelopeOptions);
+    shown = [siblings.text, saysSomething(rest) ? rest.text.trim() : ""].filter(Boolean).join("\n\n");
+  }
   // Identical grounding already shown this session → one-line delta instead of
   // the full 10-16KB block. Any record change re-sends the full text; the
   // strict-gate deny path above never routes through this (dec_244397d920).
@@ -1259,7 +1278,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     receipts("refreshed");
     return {
       mode: "delta",
-      text: `Hunch grounding for ${target}: unchanged this session (${envelope.delivered.filter((item) => item.kind === "decisions").length} decision(s), ${envelope.delivered.filter((item) => item.kind === "constraints").length} invariant(s)${siblings.identity ? ", sibling-fix lesson" : ""} shown earlier, still current).`,
+      text: !shown ? "" : `Hunch grounding for ${target}: unchanged this session (${envelope.delivered.filter((item) => item.kind === "decisions").length} decision(s), ${envelope.delivered.filter((item) => item.kind === "constraints").length} invariant(s)${siblings.identity ? ", sibling-fix lesson" : ""} shown earlier, still current).`,
     };
   }
   receipts("served");
@@ -1275,7 +1294,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
       reportNotice = `\n\nHunch task ${reportTaskId} · delivery ${occurrence}. Inspect exact application references with hunch_report(task_id).`;
     } catch { reportNotice = "\n\nTask report observation unavailable; this delivery's task contribution remains unverified."; recalled = null; }
   }
-  return { mode: "full", text: text + reportNotice, recalled };
+  return { mode: "full", text: shown && shown + reportNotice, all: text + reportNotice, recalled };
 }
 
 /** The in-repo files a pre-edit event would change, each with the lines the edit

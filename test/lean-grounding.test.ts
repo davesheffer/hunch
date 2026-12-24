@@ -101,7 +101,7 @@ test("lean-grounding: the lean block carries the variant stamp after the templat
   assert.equal(groundingVariant(full), "full");
   assert.match(lean, /hunch_context\(target, task_id\)/);
   assert.match(lean, /hunch_check_constraints/);
-  assert.equal(lean.split("\n").filter((l) => l.startsWith("Per task:")).length, 1);
+  assert.equal(lean.split("\n").filter((l) => l.startsWith("If a prompt hook opened a task,")).length, 1);
   assert.doesNotMatch(lean, /claude|cursor|codex|windsurf|copilot/i);
 });
 

@@ -57,7 +57,8 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
     .option("--json", "machine-readable summaries (consumed by the VS Code Contribution view)")
     .action((opts: { limit: string; json?: boolean }) => {
       const root = findRoot();
-      const limit = Number(opts.limit) || 30;
+      const limit = Number(opts.limit);
+      if (!Number.isInteger(limit) || limit < 1) throw new Error("--limit must be a whole number from 1 to 30");
       let summaries = listTaskSummaries(root, limit, currentSource(root));
       // Graph records (this machine's or a teammate's) join the local ledger view.
       try {
@@ -167,7 +168,9 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
           onStdout: opts.json ? undefined : chunk => { process.stdout.write(chunk); },
           onStderr: opts.json ? undefined : chunk => { process.stderr.write(chunk); },
         });
-        console.log(JSON.stringify(result, null, 2));
+        // The command's own output is already shown; an agent needs only the verdict after it.
+        console.log(opts.json ? JSON.stringify(result, null, 2)
+          : `Hunch recorded this check: ${result.cancelled ? "cancelled" : result.timed_out ? `timed out after ${seconds} s` : result.exit_code === 0 ? "passed" : result.exit_code === null ? "could not start" : `failed (exit ${result.exit_code})`}.`);
         if (signalExit || result.exit_code !== 0 || result.timed_out || result.cancelled) process.exitCode = signalExit || 1;
       } finally {
         process.removeListener("SIGINT", interrupt); process.removeListener("SIGTERM", terminate);

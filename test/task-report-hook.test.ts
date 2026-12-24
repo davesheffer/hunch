@@ -356,13 +356,23 @@ test("prompt-derived titles are opt-in: the default retains no prompt text, the 
   assert.match(again.hookSpecificOutput.additionalContext, new RegExp(task!.task_id));
 });
 
-test("the prompt hook prints the verify command inline and never asks for a start call (dec_0bf3bda2c1)", t => {
+test("where the host reports check results, the prompt hook asks for no start, finish or verify command", t => {
   const root = fixture(t);
   const prompt = hook(root, "UserPromptSubmit");
   const [task] = listReportTasks(root);
   const text = prompt.hookSpecificOutput.additionalContext as string;
+  assert.ok(text.includes(`Hunch task for this prompt: ${task!.task_id}`), text);
+  assert.doesNotMatch(text, /task verify|hunch_task|verification_argv/);
+  assert.match(text, /records your test runs and closes by itself/);
+  assert.match(text, /tests that cover your change/, "the hint steers to targeted tests");
+  assert.match(text, /CI's job/, "the hint leaves the full suite to CI");
+});
+
+test("where the host reports no check result, the verify command is printed inline and no start call is asked for (dec_0bf3bda2c1)", () => {
+  const id = "htask_0123456789abcdef01234567";
+  const text = taskInstruction({ task_id: id, title: "t" }, "\"/repo\"", "codex");
   // The one thing hunch_task start used to supply is now in the instruction.
-  assert.ok(text.includes(` task verify ${task!.task_id} -- `), `no inline verify command in: ${text}`);
+  assert.ok(text.includes(` task verify ${id} -- `), `no inline verify command in: ${text}`);
   assert.ok(text.includes(verificationLauncher().argv.at(-1)!), "the inline command names this installation's CLI entry");
   assert.doesNotMatch(text, /action: "start"/, "the hook must not ask for a start call");
   assert.doesNotMatch(text, /verification_argv/);
@@ -380,36 +390,33 @@ test("the prompt hook prints the reminder and full task rules once per session, 
     hook(root, "UserPromptSubmit", { prompt_id, ...extra }).hookSpecificOutput.additionalContext as string;
   const first = ctx("p1");
   assert.match(first, /Hunch \(engineering memory\) is available/, "the first prompt carries the availability reminder");
-  assert.match(first, /The stop hook closes this task/, "the first prompt carries the full rules");
+  assert.match(first, /tests that cover your change/, "the first prompt carries the full rules");
   const second = ctx("p2");
   const id2 = /htask_[a-f0-9]{24}/.exec(second)?.[0];
   assert.ok(id2 && !first.includes(id2), "each prompt still gets its own ID");
   assert.doesNotMatch(second, /engineering memory\) is available/, "the reminder is not repeated alongside the task report");
-  assert.doesNotMatch(second, /The stop hook closes this task/, "the generic rules are not repeated");
-  assert.ok(second.includes(` task verify ${id2} -- `), `the compact line keeps this prompt's verify command: ${second}`);
-  assert.match(second, /Never call hunch_task start/);
-  assert.match(second, /the stop hook closes it, no finish call needed/);
+  assert.doesNotMatch(second, /tests that cover your change/, "the generic rules are not repeated");
+  assert.match(second, /closes by itself/);
   // A correction is never deduped, even mid-session.
   assert.match(ctx("p3", { prompt: "no, that's wrong — never do that again" }), /engineering memory\) is available/);
   // Context cleared under the same session id: full rules again.
   hook(root, "SessionStart", { source: "clear" });
-  assert.match(ctx("p3b"), /The stop hook closes this task/);
+  assert.match(ctx("p3b"), /tests that cover your change/);
   // Compaction summarizes the rules away; the next prompt gets them in full again.
   hook(root, "PreCompact");
-  assert.match(ctx("p4"), /The stop hook closes this task/);
+  assert.match(ctx("p4"), /tests that cover your change/);
 });
 
 test("the task instruction is identical in substance for every hook provider, and keeps finish mandatory where no host stop hook closes the task", () => {
   const task = { task_id: "htask_0123456789abcdef01234567", title: "Assistant task" };
   const cwd = JSON.stringify("/repo");
-  // claude and codex are the providers that reach this today (NATIVE_PROMPT_HOSTS);
-  // both wire Stop, so both get the conditional finish, with identical substance.
+  // claude and codex are the providers that reach this today (NATIVE_PROMPT_HOSTS); both wire
+  // Stop, so neither is asked to finish. Only codex still needs the verify command.
   const claude = taskInstruction(task, cwd, "claude");
   const codex = taskInstruction(task, cwd, "codex");
-  assert.equal(claude, codex, "no provider is left on different wording");
   for (const text of [claude, codex]) {
     assert.doesNotMatch(text, /Claude Code|Codex/, "host-neutral prose (con_e04226bd05)");
-    assert.match(text, /The stop hook closes this task/);
+    assert.match(text, /The stop hook closes this task|closes by itself/);
   }
   // Every other provider — including one whose stop payload carries no native
   // prompt identity, so closeHookTask resolves nothing — keeps finish mandatory,
@@ -429,7 +436,7 @@ test("the task instruction fails open: a launcher that throws falls back to the 
   const cwd = JSON.stringify("/repo");
   const broken = () => { throw new Error("tsx is not installed"); };
   let text = "";
-  assert.doesNotThrow(() => { text = taskInstruction(task, cwd, "claude", broken); });
+  assert.doesNotThrow(() => { text = taskInstruction(task, cwd, "codex", broken); });
   assert.match(text, /action: "start"/, "the fallback asks for the start call, as before this change");
   assert.match(text, /verification_argv/);
   assert.doesNotMatch(text, / task verify /, "no half-built command when the launcher is unavailable");
@@ -448,7 +455,7 @@ test("the default verify budget stays under the 10-minute agent shell cap, and t
   const BASH_CAP_MS = 10 * 60_000;
   assert.ok(DEFAULT_CHECK_TIMEOUT_MS < BASH_CAP_MS, `default ${DEFAULT_CHECK_TIMEOUT_MS} ms is not under the ${BASH_CAP_MS} ms cap`);
   const minutes = DEFAULT_CHECK_TIMEOUT_MS / 60_000;
-  const text = taskInstruction({ task_id: "htask_0123456789abcdef01234567", title: "t" }, "\"/repo\"", "claude", () => ({ shell: "hunch" }));
+  const text = taskInstruction({ task_id: "htask_0123456789abcdef01234567", title: "t" }, "\"/repo\"", "codex", () => ({ shell: "hunch" }));
   assert.ok(text.includes(`default budget is ${minutes} min`), `hook hint does not state the ${minutes}-minute default: ${text}`);
   const tools = readFileSync(resolve("src/mcp/taskReportTools.ts"), "utf8");
   assert.doesNotMatch(tools, /default budget is \d+ minutes/, "the MCP hint must derive its number from DEFAULT_CHECK_TIMEOUT_MS, not hard-code it");

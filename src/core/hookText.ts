@@ -2,7 +2,7 @@
  *  every correction). Lives in
  *  core so `hunch footprint` measures the exact text the hook sends. */
 export const HOOK_REMINDER =
-  "Hunch (engineering memory) is available for this repo. It shows a file's rules and past " +
-  "decisions by itself when you first edit the file, so a small change needs no hunch_* call. Before you " +
-  "plan a larger change, or one whose history matters, call hunch_context(file) once. Use hunch_why with view \"bugs\" " +
-  "for a bug that may have come back. Record only what the human decides or corrects.";
+  "Hunch (engineering memory) is available for this repo. A file's rules and past decisions arrive by " +
+  "themselves when you work on it: never look them up, and a small change needs no hunch_* call. Before a larger " +
+  "change, or one whose history matters, call hunch_context(file) once; for a bug that may have come back, " +
+  "hunch_why(symptom, view \"bugs\"). Record only what the human decides or corrects.";

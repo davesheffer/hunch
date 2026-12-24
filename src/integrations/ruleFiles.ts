@@ -43,6 +43,12 @@ export function rulePaths(scope: readonly string[]): string[] | null {
   return [...new Set(out)].sort();
 }
 
+const ruleText = (c: Constraint): string => `${c.severity === "blocking" ? "" : `(${c.severity}) `}${oneLine(c.statement)}`;
+const fileName = (paths: readonly string[]): string => {
+  const slug = paths[0]!.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "all";
+  return `${slug}-${createHash("sha256").update(JSON.stringify(paths)).digest("hex").slice(0, 8)}.md`;
+};
+
 /** File name -> content, for every scope that has a live rule. */
 export function planRuleFiles(constraints: readonly Constraint[]): Map<string, string> {
   const byPaths = new Map<string, { paths: string[]; rules: Constraint[] }>();
@@ -56,20 +62,19 @@ export function planRuleFiles(constraints: readonly Constraint[]): Map<string, s
     byPaths.set(key, group);
   }
   const files = new Map<string, string>();
-  for (const [key, { paths, rules }] of byPaths) {
+  for (const { paths, rules } of byPaths.values()) {
     rules.sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0) || (a.id < b.id ? -1 : 1));
     let text = `---\npaths:\n${paths.map((p) => `  - ${JSON.stringify(p)}`).join("\n")}\n---\n${MARKER}\n# Rules for these files\n\n`;
     let left = rules.length;
     for (const c of rules) {
       const why = oneLine(c.rationale ?? "");
-      const line = `- ${c.status === "draft" ? "(draft) " : ""}${c.severity === "blocking" ? "" : `(${c.severity}) `}${oneLine(c.statement)}${why ? ` Why: ${why}` : ""} (${c.id})\n`;
+      const line = `- ${c.status === "draft" ? "(draft) " : ""}${ruleText(c)}${why ? ` Why: ${why}` : ""} (${c.id})\n`;
       if (text.length + line.length > MAX_CHARS) break;
       text += line;
       left--;
     }
     if (left) text += `- and ${left} more, shown when you edit a file.\n`;
-    const slug = paths[0]!.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "all";
-    files.set(`${slug}-${createHash("sha256").update(key).digest("hex").slice(0, 8)}.md`, text);
+    files.set(fileName(paths), text);
   }
   return files;
 }
@@ -82,6 +87,23 @@ export function ownRuleFiles(root: string): string[] {
   const dir = join(root, RULE_FILES_DIR);
   if (isLink(dir) || !existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => f.endsWith(".md") && (readText(join(dir, f)) ?? "").includes(MARKER));
+}
+
+/** Ids of the given rules that stand, as worded now, in a rule file on disk. */
+export function rulesInFiles(root: string, constraints: readonly Constraint[]): Set<string> {
+  const found = new Set<string>();
+  const dir = join(root, RULE_FILES_DIR);
+  if (hookSwitch("rule_files", root).value !== true || isLink(dir) || !existsSync(dir)) return found;
+  const texts = new Map<string, string>();
+  for (const c of constraints) {
+    const paths = rulePaths(c.scope);
+    if (!paths) continue;
+    const name = fileName(paths);
+    if (!texts.has(name)) texts.set(name, readText(join(dir, name)) ?? "");
+    const line = texts.get(name)!.split("\n").find((l) => l.endsWith(`(${c.id})`));
+    if (line?.includes(ruleText(c)) && texts.get(name)!.includes(MARKER)) found.add(c.id);
+  }
+  return found;
 }
 
 /** Bring the rule files up to date. Only where `.claude/` exists, and only files that differ

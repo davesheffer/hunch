@@ -174,7 +174,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
       `${renderCountsMatch(counts)}. Use the \`hunch_*\` MCP tools by moment:`,
   );
   lines.push("");
-  lines.push("- **Start:** reuse the task ID and `task verify` command the prompt hook printed. Hooks then show each file's rules at its first edit, so a small change needs no lookup; for a larger change call `hunch_context(target, task_id)` once first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.");
+  lines.push("- **Start:** reuse the task ID the prompt hook printed. Each file's rules then arrive by themselves when you work on it, so a small change needs no lookup; for a larger change call `hunch_context(target, task_id)` once first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.");
   lines.push("- **Design:** `hunch_why(target)` (includes what was rejected), `hunch_why(topic, view: \"current\")`, `hunch_why(symptom, view: \"bugs\")`, `hunch_compare(candidates)`, `hunch_query(query)`.");
   lines.push("- **Edit:** `hunch_check_constraints(scope)`, `hunch_blast_radius(target)`, `hunch_findings(scope?)`.");
   lines.push(
@@ -182,7 +182,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
       (policyTools ? " Policy review: `hunch_policy(view, policy_id?)`, `hunch_policy_plan(policy_id)`; only a human activates a policy." : ""),
   );
   lines.push("- **Record:** `hunch_capture_decision` → `hunch_record_decision`; `hunch_record_correction` turns a human correction into an enforced rule; `hunch_record_finding` keeps an observation with evidence. Pass the task_id.");
-  lines.push("- **Finish:** run checks through the `task verify` launcher. When the prompt hook said the stop hook closes the task, you are done; otherwise, or for a task you started, call `hunch_task(action: \"finish\", task_id)` and show its card verbatim. Its `applications` schema carries the claim rules.");
+  lines.push("- **Finish:** when a `task verify` command was printed, run checks through it; otherwise run them as usual. When the prompt hook said the stop hook closes the task, you are done; otherwise, or for a task you started, call `hunch_task(action: \"finish\", task_id)` and show its card verbatim. Its `applications` schema carries the claim rules.");
   lines.push("- To update Hunch, run `hunch update` from the repo root.");
   const wiki = root ? wikiSummary(root) : null;
   if (wiki) {
@@ -199,7 +199,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
 }
 
 const LEAN_CONTRACT =
-  'Per task: if a prompt hook opened one, hooks show each file\'s rules at its first edit and close the task; a small change needs no `hunch_*` call, a larger one `hunch_context(target, task_id)` once first. Else `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through the printed `task verify` launcher; record only what the human decides or corrects.';
+  'If a prompt hook opened a task, each file\'s rules arrive by themselves when you work on it: a small change needs no `hunch_*` call, a larger one `hunch_context(target, task_id)` once first. Only without that hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. If a `task verify` command was printed, run checks through it. Record only what the human decides or corrects.';
 
 /** Lean variant: the block keeps the counts, one contract line and the Top
  *  invariants. Resolved at call time from HUNCH_LEAN_GROUNDING, then `.hunch/config.json`

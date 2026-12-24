@@ -11,7 +11,8 @@ import { assertCompleteRepoScan, scanRepo } from "../extractors/indexer.js";
 import { checkConformance, type ConformanceGraph } from "./conformance.js";
 import { effectiveForbids, matchForbids } from "./constraintmatch.js";
 import type { DeliveryEnvelope } from "./delivery.js";
-import { ReportCheckSchema, groundingDeliveries, ReportRecordSchema, beginReportCheck, readTaskReport, recordReportCheck, recordReportConformance, reportHash, type ReportCheck, type ReportConformance, type ReportRecord } from "./taskReport.js";
+import { observedCheck } from "./observedCheck.js";
+import { ReportCheckSchema, recordObservedCheck, groundingDeliveries, ReportRecordSchema, beginReportCheck, readTaskReport, recordReportCheck, recordReportConformance, reportHash, type ReportCheck, type ReportConformance, type ReportRecord } from "./taskReport.js";
 
 export function snapshotDeliveredRecords(store: HunchStore, envelope: DeliveryEnvelope): ReportRecord[] {
   const records: ReportRecord[] = [];
@@ -223,6 +224,25 @@ export function runReportConformance(root: string, store: HunchStore, taskId: st
     recordReportConformance(root, taskId, value);
     return value;
   });
+}
+
+/** Keep the result of a check the agent ran the normal way. The source is read once, after
+ * the command: the host reports no start. Returns whether anything was recorded. */
+export function observeHostCheck(root: string, workRoot: string, taskId: string, command: string, outcome: { status: "success" | "failure" | "unknown"; output: string }, callId?: string): boolean {
+  const seen = observedCheck(command, outcome);
+  if (!seen) return false;
+  const source = reportSourceSnapshot(workRoot);
+  const exit = /\bexit code (\d{1,3})\b/i.exec(outcome.output.slice(0, 200))?.[1];
+  recordObservedCheck(root, taskId, {
+    label: seen.command, command: [seen.command],
+    exit_code: seen.passed ? 0 : seen.basis === "exit-status" && exit ? Number(exit) : null,
+    output_hash: reportHash(outcome.output), before_snapshot: source.hash, after_snapshot: source.hash,
+    snapshot_limitations: [...source.limitations, seen.basis === "summary"
+      ? "Run by the agent; the result comes from the test summary, because the shell hid the exit status."
+      : "Run by the agent; the host reported the result and the source was read after the command."],
+    timed_out: false, ...(workRoot !== root ? { work_root: workRoot } : {}), source: "host-observed",
+  }, callId);
+  return true;
 }
 
 /** Two minutes turned passing suites into recorded timeouts (#268), but the

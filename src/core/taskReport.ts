@@ -10,7 +10,7 @@ import { withServedDatabase } from "./served.js";
 import { assertReportPath, canonicalReportRoot } from "./taskReportPaths.js";
 
 export const TASK_REPORT_SCHEMA = "hunch.task-report/1" as const;
-export const TaskIdSchema = z.string().regex(/^htask_[a-f0-9]{24}$/);
+export const TaskIdSchema = z.string().regex(/^htask_[a-f0-9]{24}$/, "a task id looks like htask_ and 24 hex digits; `hunch task list` shows them");
 const hashSchema = z.string().regex(/^sha256:[a-f0-9]{64}$/);
 const safeText = (max: number) => z.string().min(1).max(max).refine(isCredentialFreeText, "credential material is not report evidence");
 const MAX_EVENTS = 10_000;
@@ -48,7 +48,8 @@ export const ReportCheckSchema = z.object({
   /** Where the command ran, recorded only when that is not this ledger's root (a
    *  sibling worktree): its currentness is judged against that tree's source. */
   work_root: z.string().min(1).max(4_096).optional(),
-  source: z.literal("local-command-runner"),
+  /** "host-observed": the agent ran the command itself and the host's hook reported the result. */
+  source: z.enum(["local-command-runner", "host-observed"]),
 }).strict();
 export type ReportCheck = z.infer<typeof ReportCheckSchema>;
 
@@ -659,6 +660,12 @@ export function recordReportCheck(root: string, taskId: string, check: ReportChe
     catch (error) { if (attempt >= 3 || !isBusyError(error)) throw error; }
   }
 }
+/** A check the host's hook saw. Its own event kind: builds that predate it skip the row
+ * instead of refusing the whole report. */
+export function recordObservedCheck(root: string, taskId: string, check: ReportCheck, callId?: string): string {
+  const value = ReportCheckSchema.parse({ ...check, source: "host-observed" });
+  return appendEvent(root, taskId, "observed-check", value, callId ? `hev_${reportHash({ taskId, call: callId }).slice(7, 31)}` : undefined);
+}
 /** A start without a result blocks completion only while the runner could still
  * deliver one: its own timeout plus a minute of grace. After that the runner is
  * gone (a killed process, a closed laptop) and the report's unknowns already say
@@ -920,7 +927,7 @@ export function readTaskReport(root: string, taskId: string, currentSnapshot: Cu
         if (save.durability !== "pushed") save.durability = proof.durability;
       }
       else if (event.kind === "refusal") refusals.push({ ...ReportRefusalSchema.parse(value), event_id: event.event_id, at: event.at });
-      else if (event.kind === "check") {
+      else if (event.kind === "check" || event.kind === "observed-check") {
         const check = ReportCheckSchema.parse(value);
         const now = snapshotAt(check.work_root);
         checks.push({ ...check, at: event.at, current: now !== null && check.before_snapshot === now && check.after_snapshot === now });

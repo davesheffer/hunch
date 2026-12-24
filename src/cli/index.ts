@@ -13,6 +13,7 @@
  *   mcp       start the MCP server (Claude Code connects here)
  *   doctor    environment diagnostics
  */
+import { z } from "zod";
 import "./preflight.js"; // MUST stay the first import — Node-version gate before node:sqlite loads
 import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -8389,6 +8390,8 @@ program.parseAsync().catch((e) => {
   } catch {
     /* ignore */
   }
-  console.error(`hunch: ${e instanceof Error ? e.message : String(e)}`);
+  // A refused value (a mistyped id, say) reads as its own sentence, not as a JSON dump.
+  const issues = e instanceof z.ZodError ? e.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(": ")).join("; ") : "";
+  console.error(`hunch: ${issues || (e instanceof Error ? e.message : String(e))}`);
   process.exit(1);
 });
