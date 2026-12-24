@@ -22,7 +22,7 @@ export function promptTaskId(root: string, sessionId: string, promptId: string, 
 const NATIVE_PROMPT_HOSTS: ReadonlySet<HookProvider> = new Set<HookProvider>(["claude", "codex"]);
 
 /** Hosts PROVEN to close a task they opened, so its evidence is shown without
- * the agent's cooperation and the finish call may be made conditional. A host
+ * the agent's cooperation and no finish call is asked for. A host
  * belongs here only when BOTH hold: (1) `hunch init` wires its stop event, and
  * (2) its stop payload carries the same native prompt identity the task was
  * opened under, so `closeHookTask` actually resolves that task and closes it.
@@ -168,9 +168,8 @@ function sessionTaskInstruction(task: { task_id: string; title: string }, cwdLit
  * function; the one variation is capability-driven, never host-named — where the
  * host is not PROVEN to close the task it opened (HOST_CLOSES_TASK) nobody but the
  * next prompt's settle would close it, so finish stays mandatory there. Elsewhere
- * finish is CONDITIONAL: ~87 start/finish round trips a day mostly returned "No
- * task-linked delivery observed", and the host's Stop hook closes the task and
- * shows the evidence either way. FAILS OPEN (con_03a0b94b2e): if the launcher
+ * no finish call is asked for: the host's Stop hook closes the task and shows the
+ * same card, and the call only cost the model turns (bench/rules-ab). FAILS OPEN (con_03a0b94b2e): if the launcher
  * cannot be computed, fall back to asking for the start call — that path is then
  * the only source of both the launcher and the finish instruction, so it carries
  * its own finish sentence. */
@@ -180,7 +179,7 @@ export function taskInstruction(task: { task_id: string; title: string }, cwdLit
   try {
     const l = launcher();
     if (form === "compact" || form === "minimal") {
-      const finishRule = HOST_CLOSES_TASK.has(provider) ? "finish only if this task used Hunch" : `finish it yourself with hunch_task(action: "finish", task_id, cwd)`;
+      const finishRule = HOST_CLOSES_TASK.has(provider) ? "the stop hook closes it, no finish call needed" : `finish it yourself with hunch_task(action: "finish", task_id, cwd)`;
       const rules = form === "compact" ? "Same rules as this session's first report; " : "";
       const finish = form === "compact" ? finishRule : finishRule.charAt(0).toUpperCase() + finishRule.slice(1);
       return `Hunch report for this prompt: ${task.task_id} (cwd: ${cwdLiteral}); use it, not an earlier ID. Never call hunch_task start. Checks: ${l.shell} task verify ${task.task_id} -- <command> [arguments]${l.note ?? ""}. ${rules}${finish}.`;
@@ -189,7 +188,7 @@ export function taskInstruction(task: { task_id: string; title: string }, cwdLit
   }
   catch { return `${head} Call hunch_task(action: "start", task_id: "${task.task_id}", title: ${JSON.stringify(task.title)}, cwd: ${cwdLiteral}) to obtain verification_argv, and finish with hunch_task(action: "finish", task_id, cwd) before responding and show its card.`; }
   const finish = HOST_CLOSES_TASK.has(provider)
-    ? ` ONLY if this task used Hunch (a hunch_* call on this ID, a task verify check, hook context you acted on, or an application to claim), call hunch_task(action: "finish", task_id, cwd) and show its card; else the stop hook closes it.`
+    ? ` The stop hook closes this task and shows its card, so no hunch_task(action: "finish") call is needed.`
     : ` No stop hook closes this task, so finish it yourself whether or not it used Hunch: call hunch_task(action: "finish", task_id, cwd) before responding and show its card.`;
   return `${head}${verify}${finish}`;
 }

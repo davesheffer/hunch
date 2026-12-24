@@ -1286,7 +1286,7 @@ export interface RootControlOptions {
  * per-host prose (CLAUDE.md, AGENTS.md) and hooks add to it, never replace it. */
 export const MCP_INSTRUCTIONS = [
   "Hunch is this repository's engineering memory: decisions, bug history, invariants, components, with provenance.",
-  "Per user task: (1) hunch_context(target, title) FIRST, before reading or editing, for the file, symbol, or task phrase: it starts the task and returns its task_id; (2) when the host's prompt hook already opened the task and printed its verify command, pass that task_id instead of a title; (3) hunch_check_constraints(scope) before editing shared code; (4) hunch_task(action:\"finish\", task_id) before the final response, showing its contribution card — required, with one exception: the host's prompt hook opened the task AND its instruction said that host closes the task AND the task used no Hunch (no hunch_* call on this task_id, no task verify check, no hook context you acted on, nothing to claim). A task you started is always finished by you.",
+  "When the host's prompt hook opened the task, hooks show each file's rules at its first edit: a small change needs no hunch_* call, and a larger one, or one whose history matters, needs one hunch_context(target, task_id) with the printed task_id. Otherwise, per user task: (1) hunch_context(target, title) FIRST, before reading or editing, for the file, symbol, or task phrase: it starts the task and returns its task_id; (2) hunch_check_constraints(scope) before editing shared code; (3) hunch_task(action:\"finish\", task_id) before the final response, showing its contribution card. Finish is not needed only when the prompt hook opened the task AND its instruction said the stop hook closes it. A task you started is always finished by you.",
   "Then by moment: hunch_why(target) for rationale and rejected alternatives, its view \"bugs\" before fixing a failure, hunch_record_correction when a human corrects you, hunch_record_decision for a decision the human makes; record only what the human decides or corrects.",
   "Hosts without lifecycle hooks (Windsurf, Cursor, or Codex before its hooks are trusted) receive no automatic grounding: call these tools yourself.",
 ].join("\n");
@@ -1295,8 +1295,9 @@ export const MCP_INSTRUCTIONS = [
  *  the default (lean_grounding switch, src/core/hookSwitches.ts). */
 export const MCP_INSTRUCTIONS_LEAN = [
   "Hunch: this repository's engineering memory (decisions, bugs, invariants, components).",
-  "Per task, before reading or editing: hunch_context(target, task_id) with the task_id the host's prompt hook printed, else hunch_context(target, title), which starts the task; hunch_check_constraints(scope) before editing shared code; hunch_why(target) for rationale, its view \"bugs\" before fixing a failure; hunch_record_correction when a human corrects you, hunch_record_decision for a human's decision. Record only what the human decides or corrects.",
-  "Finish with hunch_task(action:\"finish\", task_id) unless the prompt hook opened the task AND its instruction said that host closes the task AND the task used no Hunch. A task you started is always finished by you.",
+  "If the host's prompt hook opened the task, hooks show each file's rules at its first edit: a small change needs no hunch_* call, a larger one hunch_context(target, task_id) once first. Else, before reading or editing: hunch_context(target, title), which starts the task; hunch_check_constraints(scope) before editing shared code.",
+  "hunch_why(target) for rationale, its view \"bugs\" before fixing a failure; hunch_record_correction when a human corrects you, hunch_record_decision for a human's decision. Record only what the human decides or corrects.",
+  "Finish with hunch_task(action:\"finish\", task_id) unless the prompt hook opened the task AND its instruction said the stop hook closes it. A task you started is always finished by you.",
   "Hosts without lifecycle hooks get no automatic grounding: call these tools yourself.",
 ].join("\n");
 

@@ -59,7 +59,7 @@ test("lean-grounding: the compact MCP instructions keep the task contract", asyn
   const lean = MCP_INSTRUCTIONS_LEAN;
   assert.ok(lean.length < MCP_INSTRUCTIONS.length * 0.75, `lean ${lean.length} vs full ${MCP_INSTRUCTIONS.length}`);
   for (const tool of ["hunch_task", "hunch_context", "hunch_check_constraints", "hunch_why", 'view "bugs"', "hunch_record_correction", "hunch_record_decision"]) assert.ok(lean.includes(tool), tool);
-  assert.match(lean, /its instruction said that host closes the task AND the task used no Hunch/);
+  assert.match(lean, /its instruction said the stop hook closes it/);
   assert.match(lean, /A task you started is always finished by you/);
   assert.match(lean, /hunch_record_correction when a human corrects you/);
   assert.match(lean, /Record only what the human decides or corrects/);

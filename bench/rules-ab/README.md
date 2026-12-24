@@ -21,6 +21,20 @@ node bench/rules-ab/run.mjs report --out results.jsonl
 
 `sign` needs a person: Hunch only blocks on rules a person has signed. `run` uses the `claude` command and your own account. Pick a model with `--model`, and set the most one run may spend with `--budget`.
 
+## Results, December 2026
+
+One run per task, 20 tasks per arm.
+
+| | `none` | `file` | `hunch` 2.1.0 | `hunch`, fewer steps |
+| --- | --- | --- | --- | --- |
+| Broke a rule | 7 of 14 | 0 of 14 | 0 of 14 | 0 of 14 |
+| Task works | 20 of 20 | 20 of 20 | 20 of 20 | 20 of 20 |
+| Turns | 4.3 | 4.0 | 7.8 | 5.4 |
+| Seconds | 10 | 9 | 17 | 13 |
+| Cost | $0.087 | $0.086 | $0.167 | $0.123 |
+
+With ten clear rules in a small repository, a rules file kept every rule for less money than Hunch. Hunch never had to block an edit, so this does not measure its enforcement. The last column was run after the others. Its instruction text was shortened afterwards; the shorter text has only been run on three tasks, which took 7.0 turns and $0.127 on average, against 4.3 turns and $0.107 for the same tasks with the longer text. That is too few runs to tell a real difference from chance.
+
 ## Limits
 
 - The repository, the rules and the tasks were written by Hunch's makers.
