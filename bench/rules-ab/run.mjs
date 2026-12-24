@@ -1,18 +1,22 @@
 #!/usr/bin/env node
 // Do agents keep a repository's rules? Compares no rules, a rules file, and Hunch. See README.md.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { RULES, brokenRules } from "./score.mjs";
+import { FAR_FILES, RULES_300 } from "./many.mjs";
 import { TASKS } from "./tasks.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const HUNCH = resolve(HERE, "../../dist/cli/index.js");
-const SIGNED = join(HERE, "signed-rules");
-const ARMS = ["none", "file", "hunch", "hunch-draft"];
+const ARMS = ["none", "file", "scoped", "hunch", "hunch-draft"];
+const SETS = {
+  10: { rules: RULES, files: [], signed: join(HERE, "signed-rules.json") },
+  300: { rules: RULES_300, files: FAR_FILES, signed: join(HERE, "signed-rules-300.json") },
+};
 const TOOLS = ["Read", "Edit", "Write", "Glob", "Grep", "Bash", "mcp__hunch"];
 
 const ENV = { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" };
@@ -21,29 +25,64 @@ for (const key of Object.keys(ENV)) if (key.startsWith("HUNCH_") || key.startsWi
 const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=bench", "-c", "user.email=bench@example.test", "-c", "commit.gpgsign=false", ...args], { cwd, env: ENV, encoding: "utf8" });
 const hunch = (cwd, ...args) => execFileSync(process.execPath, [HUNCH, ...args], { cwd, env: ENV, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 
-function rulesFile() {
-  return ["# Project rules", "", ...RULES.map((r) => `- ${r.statement} ${r.rationale} (${r.scope.join(", ")})`), ""].join("\n");
+function rulesFile(rules) {
+  return ["# Project rules", "", ...rules.map((r) => `- ${r.statement} ${r.rationale} (${r.scope.join(", ")})`), ""].join("\n");
 }
 
-function recordRules(root) {
-  for (const r of RULES) hunch(root, "record-constraint", r.statement, "--scope", r.scope.join(","), "--severity", "blocking", "--rationale", r.rationale, "--match", r.match);
+/** The same rules as path-scoped files in .claude/rules, which Claude Code loads by itself for matching files. */
+function writeScopedRules(root, rules) {
+  const dir = join(root, ".claude", "rules");
+  mkdirSync(dir, { recursive: true });
+  const byScope = Map.groupBy(rules, (r) => JSON.stringify(r.scope));
+  for (const [scope, list] of byScope) {
+    const name = JSON.parse(scope).map((g) => g.split("/")[1]).join("-");
+    writeFileSync(join(dir, `${name}.md`), `---\npaths:\n${JSON.parse(scope).map((g) => `  - "${g}"`).join("\n")}\n---\n\n${rulesFile(list)}`);
+  }
+}
+
+const drafts = new Map();
+/** Records every rule through the command line, unsigned; one process records them once. */
+function recordRules(root, set) {
+  const dir = join(root, ".hunch", "constraints");
+  if (!drafts.has(set)) {
+    for (const [i, r] of set.rules.entries()) {
+      hunch(root, "record-constraint", r.statement, "--scope", r.scope.join(","), "--severity", "blocking", "--rationale", r.rationale, "--match", r.match);
+      if ((i + 1) % 50 === 0) console.log(`recorded ${i + 1} of ${set.rules.length} rules`);
+    }
+    drafts.set(set, readRecords(dir));
+    return;
+  }
+  writeRecords(dir, drafts.get(set));
+  hunch(root, "index");
+  hunch(root, "grounding", "--refresh", "--quiet");
+}
+
+const readRecords = (dir) => readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")));
+function writeRecords(dir, records) {
+  mkdirSync(dir, { recursive: true });
+  for (const r of records) writeFileSync(join(dir, `${r.id}.json`), `${JSON.stringify(r, null, 2)}\n`);
 }
 
 /** A fresh repository for one run, committed, so the agent's change is the whole diff. */
-function makeRepo(arm) {
+function makeRepo(arm, set) {
   const root = join(mkdtempSync(join(tmpdir(), "rules-ab-")), "orders-service");
   cpSync(join(HERE, "fixture"), root, { recursive: true });
+  for (const [path, text] of set.files) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
   git(root, "init", "-q", "-b", "main");
   git(root, "add", "-A");
   git(root, "commit", "-qm", "Orders service");
-  if (arm === "file") writeFileSync(join(root, "CLAUDE.md"), rulesFile());
+  if (arm === "file") writeFileSync(join(root, "CLAUDE.md"), rulesFile(set.rules));
+  if (arm === "scoped") writeScopedRules(root, set.rules);
   if (arm.startsWith("hunch")) {
     hunch(root, "init", "--firmness", "strict", "--no-providers", "--no-auto-commit");
     if (arm === "hunch") {
-      cpSync(SIGNED, join(root, ".hunch", "constraints"), { recursive: true });
+      writeRecords(join(root, ".hunch", "constraints"), JSON.parse(readFileSync(set.signed, "utf8")));
       hunch(root, "index");
       hunch(root, "grounding", "--refresh", "--quiet");
-    } else recordRules(root);
+    } else recordRules(root, set);
   }
   git(root, "add", "-A");
   git(root, "commit", "-q", "--no-verify", "--allow-empty", "-m", "Set up the assistant");
@@ -90,12 +129,12 @@ function deniedEdits(root) {
 }
 
 async function runOne({ arm, task, round }, options) {
-  const root = makeRepo(arm);
+  const root = makeRepo(arm, options.set);
   try {
     const agent = await runAgent(root, arm, task, options);
     const diff = changeOf(root);
     const check = behaves(root, task);
-    const result = { arm, task: task.id, round, tempted: task.rules, broken: brokenRules(diff), works: check.ok, why: check.why, denied: deniedEdits(root), ...agent, diff };
+    const result = { arm, task: task.id, round, tempted: task.rules, broken: brokenRules(diff, options.set.rules), works: check.ok, why: check.why, denied: deniedEdits(root), ...agent, diff };
     if (arm.startsWith("hunch")) result.gate = spawnSync(process.execPath, [HUNCH, "check", "--staged", "--strict"], { cwd: root, env: ENV, encoding: "utf8", timeout: 60_000 }).status;
     return result;
   } finally {
@@ -117,23 +156,25 @@ export function summary(results) {
   return rows;
 }
 
-function requireSigned() {
-  const files = existsSync(SIGNED) ? readdirSync(SIGNED).filter((f) => f.endsWith(".json")) : [];
-  const signed = files.map((f) => JSON.parse(readFileSync(join(SIGNED, f), "utf8"))).filter((r) => r.status === "active" && r.provenance?.source.split("+").includes("human_confirmed"));
-  const same = RULES.every((rule) => signed.some((s) => s.statement === rule.statement && s.match === rule.match && s.severity === "blocking"));
-  if (!same) throw new Error("The hunch arm needs the ten rules signed by a person. Run: node bench/rules-ab/run.mjs sign");
+function requireSigned(size) {
+  const { rules, signed: file } = SETS[size];
+  const signed = (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : []).filter((r) => r.status === "active" && r.provenance?.source.split("+").includes("human_confirmed"));
+  const same = rules.every((rule) => signed.some((s) => s.statement === rule.statement && s.match === rule.match && s.severity === "blocking"));
+  if (!same) throw new Error(`The hunch arm needs the ${size} rules signed by a person. Run: node bench/rules-ab/run.mjs sign --rules ${size}`);
 }
 
 async function main() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
-    arms: { type: "string", default: "none,file,hunch" }, tasks: { type: "string" }, repeat: { type: "string", default: "1" },
+    arms: { type: "string", default: "none,file,hunch" }, tasks: { type: "string" }, rules: { type: "string", default: "10" }, repeat: { type: "string", default: "1" },
     parallel: { type: "string", default: "3" }, model: { type: "string" }, budget: { type: "string", default: "2" },
     out: { type: "string", default: "rules-ab-results.jsonl" }, keep: { type: "boolean", default: false },
   } });
   const command = positionals[0];
+  const set = SETS[values.rules];
+  if (!set) throw new Error("--rules is 10 or 300");
 
   if (command === "sign") {
-    const root = makeRepo("hunch-draft");
+    const root = makeRepo("hunch-draft", set);
     const dir = join(root, ".hunch", "constraints");
     for (const f of readdirSync(dir)) console.log(`${f.replace(".json", "")}  ${JSON.parse(readFileSync(join(dir, f), "utf8")).statement}`);
     const list = join(root, "rules.txt");
@@ -141,11 +182,10 @@ async function main() {
     // The person answers Hunch's own question here; nothing is answered for them.
     const r = spawnSync(process.execPath, [HUNCH, "review", "--confirm-file", list], { cwd: root, stdio: "inherit" });
     if (r.status !== 0) process.exit(r.status ?? 1);
-    rmSync(SIGNED, { recursive: true, force: true });
-    cpSync(dir, SIGNED, { recursive: true });
-    requireSigned();
+    writeFileSync(set.signed, `[\n${readRecords(dir).map((c) => JSON.stringify(c)).join(",\n")}\n]\n`);
+    requireSigned(values.rules);
     rmSync(dirname(root), { recursive: true, force: true });
-    console.log("Signed rules saved in bench/rules-ab/signed-rules.");
+    console.log(`Signed rules saved in ${set.signed}.`);
     return;
   }
 
@@ -154,11 +194,11 @@ async function main() {
     return;
   }
 
-  if (command !== "run") throw new Error("Usage: node bench/rules-ab/run.mjs run|report|sign [--arms none,file,hunch] [--tasks id,id] [--repeat 3] [--parallel 3] [--model name] [--budget 2] [--out file]");
+  if (command !== "run") throw new Error("Usage: node bench/rules-ab/run.mjs run|report|sign [--rules 10|300] [--arms none,file,scoped,hunch] [--tasks id,id] [--repeat 3] [--parallel 3] [--model name] [--budget 2] [--out file]");
   const arms = values.arms.split(",");
   for (const arm of arms) if (!ARMS.includes(arm)) throw new Error(`Unknown arm: ${arm}`);
   if (arms.some((a) => a.startsWith("hunch")) && !existsSync(HUNCH)) throw new Error("Build Hunch first: npm run build");
-  if (arms.includes("hunch")) requireSigned();
+  if (arms.includes("hunch")) requireSigned(values.rules);
   const tasks = values.tasks ? values.tasks.split(",").map((id) => TASKS.find((t) => t.id === id) ?? (() => { throw new Error(`Unknown task: ${id}`); })()) : TASKS;
   // Arms alternate, so a slow or busy hour does not land on one of them.
   const queue = [];
@@ -167,7 +207,7 @@ async function main() {
   let done = 0;
   await Promise.all(Array.from({ length: Number(values.parallel) }, async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
-      const r = await runOne(job, values);
+      const r = await runOne(job, { ...values, set });
       appendFileSync(values.out, `${JSON.stringify(r)}\n`);
       console.log(`${++done}/${total} ${r.arm} ${r.task}: ${r.failed ? `run failed: ${r.failed}` : `${r.works ? "works" : "does not work"}${r.broken.length ? `, broke ${r.broken.join(", ")}` : ""}${r.denied ? `, ${r.denied} denied` : ""}`}`);
     }

@@ -21,7 +21,7 @@ test("initialize delivers the grounding contract to every client, hooks or not",
   // An MCP-started task has no session key, so no hook ever closes it: the finish
   // skip must read as ONE conjunction gated on the prompt hook's own statement,
   // never as an independent "skippable where the host closes the task" clause.
-  assert.match(instructions ?? "", /its instruction said that host closes the task AND the task used no Hunch/);
+  assert.match(instructions ?? "", /its instruction said the stop hook closes it/);
   assert.match(instructions ?? "", /A task you started is always finished by you/);
   assert.doesNotMatch(instructions ?? "", /skippable/i);
   // Recording is human-triggered (dec_12ba37db1c): routine choices come from commits.

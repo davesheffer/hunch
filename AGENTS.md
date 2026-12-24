@@ -1,17 +1,17 @@
 # AGENTS.md
 
 <!-- HUNCH:START — auto-generated, do not edit by hand -->
-<!-- hunch:template 9 -->
+<!-- hunch:template 10 -->
 ## 🧠 Hunch (Engineering Memory)
 
 This repo has **Hunch**, a graph of *why* the code is the way it is. It holds **0 decisions, 0 bugs, 32 constraints, 21 components, 3 policies**. Use the `hunch_*` MCP tools by moment:
 
-- **Start:** reuse the task ID and `task verify` command the prompt hook printed; then `hunch_context(target, task_id)` first. With none, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.
+- **Start:** reuse the task ID and `task verify` command the prompt hook printed. Hooks then show each file's rules at its first edit, so a small change needs no lookup; for a larger change call `hunch_context(target, task_id)` once first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.
 - **Design:** `hunch_why(target)` (includes what was rejected), `hunch_why(topic, view: "current")`, `hunch_why(symptom, view: "bugs")`, `hunch_compare(candidates)`, `hunch_query(query)`.
 - **Edit:** `hunch_check_constraints(scope)`, `hunch_blast_radius(target)`, `hunch_findings(scope?)`.
 - **Merge:** `hunch_merge_verdict(base?)`, with views `impact` and `conformance`. Policy review: `hunch_policy(view, policy_id?)`, `hunch_policy_plan(policy_id)`; only a human activates a policy.
 - **Record:** `hunch_capture_decision` → `hunch_record_decision`; `hunch_record_correction` turns a human correction into an enforced rule; `hunch_record_finding` keeps an observation with evidence. Pass the task_id.
-- **Finish:** run checks through the `task verify` launcher. If the task used Hunch, you started it, or no host stop hook closes it, call `hunch_task(action: "finish", task_id)` and show its card verbatim. Its `applications` schema carries the claim rules.
+- **Finish:** run checks through the `task verify` launcher. When the prompt hook said the stop hook closes the task, you are done; otherwise, or for a task you started, call `hunch_task(action: "finish", task_id)` and show its card verbatim. Its `applications` schema carries the claim rules.
 - To update Hunch, run `hunch update` from the repo root.
 
 ### ⛔ Top invariants (do not break)
@@ -23,6 +23,8 @@ This repo has **Hunch**, a graph of *why* the code is the way it is. It holds **
 - **[blocking]** Semantic vectors are a derived layer in SQLite, never the source of truth; reconcile by content hash on reindex _(scope: src/store/**; con_a87360128b)_
 - **[warning]** Replace the blue-violet palette in the homepage particle helicoid with the prior green Hunch palette; convey gene mapping through structured loci, paired bands, quiet gaps, and moving mapped regions… _(scope: site/dna-hero.js; con_009f720549)_
 - **[warning]** Memory hygiene is the agent's job, done without waiting for the human: accept shipped roadmap proposals, settle provenance-repair escalations (apply the true commit or drop), re-anchor or stale… _(scope: .hunch/**, ROADMAP.md, docs/autonomous-development.md; con_039cee7367)_
+
+_More rules cover parts of the code. Hooks show a file's rules at its first edit; `hunch_check_constraints(scope)` lists them._
 
 _Records carry provenance and confidence; treat low-confidence items as advisory._
 <!-- HUNCH:END -->

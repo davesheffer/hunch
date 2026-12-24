@@ -370,10 +370,8 @@ test("the prompt hook prints the verify command inline and never asks for a star
   assert.match(text, /--timeout <seconds>/, "the timeout budget survives the inline form");
   assert.match(text, /tests that cover your change/, "the hint steers to targeted tests");
   assert.match(text, /CI's job/, "the hint leaves the full suite to CI");
-  // Finish is conditional, and the host close is what makes that safe.
-  assert.match(text, /ONLY if this task used Hunch/);
-  assert.match(text, /hook context you acted on/, "hook-injected grounding counts as using Hunch");
-  assert.match(text, /action: "finish"/);
+  // No finish call is asked for, and the host close is what makes that safe.
+  assert.match(text, /The stop hook closes this task and shows its card, so no hunch_task\(action: "finish"\) call is needed/);
 });
 
 test("the prompt hook prints the reminder and full task rules once per session, then a compact line; compaction restores the full form (#370)", t => {
@@ -382,23 +380,23 @@ test("the prompt hook prints the reminder and full task rules once per session, 
     hook(root, "UserPromptSubmit", { prompt_id, ...extra }).hookSpecificOutput.additionalContext as string;
   const first = ctx("p1");
   assert.match(first, /Hunch \(engineering memory\) is available/, "the first prompt carries the availability reminder");
-  assert.match(first, /ONLY if this task used Hunch/, "the first prompt carries the full rules");
+  assert.match(first, /The stop hook closes this task/, "the first prompt carries the full rules");
   const second = ctx("p2");
   const id2 = /htask_[a-f0-9]{24}/.exec(second)?.[0];
   assert.ok(id2 && !first.includes(id2), "each prompt still gets its own ID");
   assert.doesNotMatch(second, /engineering memory\) is available/, "the reminder is not repeated alongside the task report");
-  assert.doesNotMatch(second, /ONLY if this task used Hunch/, "the generic rules are not repeated");
+  assert.doesNotMatch(second, /The stop hook closes this task/, "the generic rules are not repeated");
   assert.ok(second.includes(` task verify ${id2} -- `), `the compact line keeps this prompt's verify command: ${second}`);
   assert.match(second, /Never call hunch_task start/);
-  assert.match(second, /finish only if this task used Hunch/);
+  assert.match(second, /the stop hook closes it, no finish call needed/);
   // A correction is never deduped, even mid-session.
   assert.match(ctx("p3", { prompt: "no, that's wrong — never do that again" }), /engineering memory\) is available/);
   // Context cleared under the same session id: full rules again.
   hook(root, "SessionStart", { source: "clear" });
-  assert.match(ctx("p3b"), /ONLY if this task used Hunch/);
+  assert.match(ctx("p3b"), /The stop hook closes this task/);
   // Compaction summarizes the rules away; the next prompt gets them in full again.
   hook(root, "PreCompact");
-  assert.match(ctx("p4"), /ONLY if this task used Hunch/);
+  assert.match(ctx("p4"), /The stop hook closes this task/);
 });
 
 test("the task instruction is identical in substance for every hook provider, and keeps finish mandatory where no host stop hook closes the task", () => {
@@ -411,7 +409,7 @@ test("the task instruction is identical in substance for every hook provider, an
   assert.equal(claude, codex, "no provider is left on different wording");
   for (const text of [claude, codex]) {
     assert.doesNotMatch(text, /Claude Code|Codex/, "host-neutral prose (con_e04226bd05)");
-    assert.match(text, /ONLY if this task used Hunch/);
+    assert.match(text, /The stop hook closes this task/);
   }
   // Every other provider — including one whose stop payload carries no native
   // prompt identity, so closeHookTask resolves nothing — keeps finish mandatory,
@@ -419,7 +417,7 @@ test("the task instruction is identical in substance for every hook provider, an
   for (const provider of ["vscode", "cursor", "antigravity", "windsurf", "nosuchhost" as HookProvider, undefined as unknown as HookProvider] as HookProvider[]) {
     let text = "";
     assert.doesNotThrow(() => { text = taskInstruction(task, cwd, provider); }, `${provider} must not throw`);
-    assert.doesNotMatch(text, /ONLY if/, `${provider}: finish is not optional where nothing is proven to close the task`);
+    assert.doesNotMatch(text, /no hunch_task/, `${provider}: finish is not optional where nothing is proven to close the task`);
     assert.match(text, /No stop hook closes this task, so finish it yourself/);
     assert.match(text, new RegExp(` task verify ${task.task_id} -- `), "the inline verify command is provider-independent");
     assert.doesNotMatch(text, /action: "start"/);

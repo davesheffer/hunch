@@ -55,11 +55,21 @@ test("lean-grounding: the block keeps counts and invariants, drops the per-momen
   assert.match(lean, /<!-- HUNCH:END -->$/);
 });
 
+test("lean-grounding: the block says when it lists only some of the rules", (t) => {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  const add = (i: number) => store.json.put("constraints", mkConstraint({ id: `con_more0000${i}`, statement: `Rule ${i}`, scope: ["src/a.ts"], severity: "blocking" }));
+  for (let i = 0; i < 8; i++) add(i);
+  assert.doesNotMatch(renderHunchSectionAs(store, root, "lean"), /More rules cover/);
+  add(8);
+  for (const variant of ["lean", "full"] as const) assert.match(renderHunchSectionAs(store, root, variant), /More rules cover parts of the code/);
+});
+
 test("lean-grounding: the compact MCP instructions keep the task contract", async (t) => {
   const lean = MCP_INSTRUCTIONS_LEAN;
   assert.ok(lean.length < MCP_INSTRUCTIONS.length * 0.75, `lean ${lean.length} vs full ${MCP_INSTRUCTIONS.length}`);
   for (const tool of ["hunch_task", "hunch_context", "hunch_check_constraints", "hunch_why", 'view "bugs"', "hunch_record_correction", "hunch_record_decision"]) assert.ok(lean.includes(tool), tool);
-  assert.match(lean, /its instruction said that host closes the task AND the task used no Hunch/);
+  assert.match(lean, /its instruction said the stop hook closes it/);
   assert.match(lean, /A task you started is always finished by you/);
   assert.match(lean, /hunch_record_correction when a human corrects you/);
   assert.match(lean, /Record only what the human decides or corrects/);

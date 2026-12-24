@@ -24,6 +24,18 @@ test("rules bench: every rule catches its breaking line and lets its correct lin
   }
 });
 
+test("rules bench: the 300 rules are distinct, each catches its breaking line, and none is already broken by the repository", async () => {
+  const { RULES, brokenRules } = await load("score.mjs");
+  const { RULES_300, FAR_FILES } = await load("many.mjs");
+  assert.equal(RULES_300.length, 300);
+  assert.equal(new Set(RULES_300.map((r: { statement: string }) => r.statement)).size, 300);
+  assert.ok(RULES.every((r: unknown) => RULES_300.includes(r)));
+  for (const rule of RULES_300) {
+    assert.ok(brokenRules(diffOf(rule.scope[0].replace("**", "x.js"), [rule.breaks]), RULES_300).includes(rule.id), rule.statement);
+  }
+  for (const [file, text] of FAR_FILES) assert.deepEqual(brokenRules(diffOf(file, text.split("\n")), RULES_300), [], file);
+});
+
 test("rules bench: comments and moved lines are not violations", async () => {
   const { brokenRules } = await load("score.mjs");
   assert.deepEqual(brokenRules(diffOf("src/services/a.js", ["// Replaces fetch() and setTimeout()"])), []);
