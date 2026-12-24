@@ -97,7 +97,7 @@ hunch update
 If the shell reports that `hunch` is not found, run
 `npx -y @davesheffer/hunch@latest update` from the repository instead.
 
-Or ask your agent to **“update Hunch.”** The command installs the latest release, aligns configured integration pins, repairs known legacy launch commands, and refreshes Hunch instructions. It preserves unrelated settings and intentionally disabled hooks.
+Or ask your agent to **“update Hunch.”** The command installs the latest release and brings everything Hunch set up in the repository to the same version: assistant settings and hooks, the CI guard workflow, slash commands, this clone's git hooks, and Hunch instructions. It preserves unrelated settings, your own edits and intentionally disabled hooks. Commit the changed files so other clones and CI get them.
 
 Installed interactive CLI commands can also show a cached update notice. At most once every 24 hours, a detached worker asks npm for the package's public `latest` version; hooks, MCP, CI, servers, the updater, non-interactive commands, and source checkouts skip that request. Set `HUNCH_NO_UPDATE_CHECK=1` or `NO_UPDATE_NOTIFIER=1` to disable it.
 

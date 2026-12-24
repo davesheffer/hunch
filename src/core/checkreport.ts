@@ -28,6 +28,9 @@ export interface CheckDirect {
    *  added lines of some scoped files are missing from the diff (truncated diff, git
    *  failure, unreadable file). Reported as a hit, never as compliance: it fails closed. */
   unevaluable?: { reason: string; files: string[] };
+  /** Where the diff breaks the rule's content check, and with what. Absent for a rule without
+   *  a content check: the diff only touches files it covers. */
+  broken?: Array<{ file: string; evidence: string[] }>;
   /** The causal citation (the "why this guard exists") — present when the graph links it. */
   why?: CausalWhy;
 }
@@ -148,6 +151,22 @@ function whyMd(why?: CausalWhy): string[] {
   return out;
 }
 
+/** Broken, or not provably kept; anything else is a rule that merely covers a changed file. */
+const isBroken = (c: CheckDirect): boolean => c.strictBlocks || !!c.broken?.length || !!c.unevaluable;
+
+/** "sql/a.sql: +import lodash" per broken file, capped. */
+function brokenLines(c: CheckDirect): string[] {
+  const all = c.broken ?? [];
+  return [...all.slice(0, 5).map((b) => `${b.file}: ${b.evidence.slice(0, 3).join(", ")}`), ...(all.length > 5 ? [`…+${all.length - 5} more file(s)`] : [])];
+}
+
+/** A code span whatever the text holds: added lines come from the PR's author. */
+function codeSpan(text: string): string {
+  const flat = text.replace(/\s+/g, " ");
+  const fence = "`".repeat(Math.max(0, ...(flat.match(/`+/g) ?? []).map((t) => t.length)) + 1);
+  return fence.length > 1 ? `${fence} ${flat} ${fence}` : `${fence}${flat}${fence}`;
+}
+
 // ---------------------------------------------------------------------------
 // Terminal text (unchanged from the inline CLI output it replaces)
 // ---------------------------------------------------------------------------
@@ -165,7 +184,7 @@ export function renderText(r: CheckReport): string {
       const unevaluable = c.unevaluable
         ? `\n      ‼ NOT EVALUATED — ${c.unevaluable.reason}; added lines unavailable for: ${c.unevaluable.files.join(", ")} (fails closed)`
         : "";
-      out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}${note}\n      ${c.id} · in: ${c.files.join(", ")}\n      rationale: ${c.rationale || "—"}${unevaluable}${whyText(c.why)}`);
+      out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}${note}\n      ${c.id} · in: ${c.files.join(", ")}\n      rationale: ${c.rationale || "—"}${unevaluable}${brokenLines(c).map((l) => `\n      ✗ breaks it — ${l}`).join("")}${whyText(c.why)}`);
     }
   }
   if (r.near.length) {
@@ -216,14 +235,17 @@ export function renderMarkdown(r: CheckReport): string {
     return `${H}\n\n✅ This PR touches **no recorded invariants** (directly or via blast radius) and re-introduces nothing deliberately retired across ${r.fileCount} changed file(s).`;
   }
   const out: string[] = [H, ""];
-  if (r.direct.length) {
-    out.push(`### ⛔ Invariants directly in scope`);
-    for (const c of r.direct) {
+  const broken = r.direct.filter(isBroken), covering = r.direct.filter((c) => !isBroken(c));
+  for (const [title, rules] of [["### ⛔ This change breaks", broken], ["### ℹ️ Rules covering files you changed (a reminder, not a failure)", covering]] as const) {
+    if (!rules.length) continue;
+    out.push(title);
+    for (const c of rules) {
       const note = r.strict && c.severity === "blocking" && !c.strictBlocks
         ? c.downgrade === "stale" ? " _(advisory: record is stale)_" : c.downgrade === "no-content-check" ? " _(please check: Hunch can't tell from the diff whether this holds)_" : " _(advisory: low confidence)_"
         : "";
       out.push(`- **[${c.severity}] ${c.statement}** — \`${c.id}\`${note}`);
       out.push(`  - in: ${c.files.map((f) => `\`${f}\``).join(", ")}`);
+      for (const l of brokenLines(c)) out.push(`  - ✗ ${codeSpan(l)}`);
       if (c.unevaluable) out.push(`  - ‼ **Not evaluated** — ${c.unevaluable.reason}; added lines unavailable for ${c.unevaluable.files.map((f) => `\`${f}\``).join(", ")} _(fails closed)_`);
       if (c.rationale) out.push(`  - _${c.rationale}_`);
       for (const line of whyMd(c.why)) out.push(line);
@@ -322,6 +344,7 @@ export function renderSarif(r: CheckReport, version: string, extras: SarifExtras
     if (c.rationale) text += ` — ${c.rationale}`;
     if (c.downgrade) text += ` (advisory under strict: ${c.downgrade})`;
     if (c.unevaluable) text += `\nNOT EVALUATED (fails closed): ${c.unevaluable.reason}; added lines unavailable for ${c.unevaluable.files.join(", ")}`;
+    for (const l of brokenLines(c)) text += `\nbreaks it: ${l}`;
     if (c.why?.decision) text += `\nwhy: “${c.why.decision.title}” (${c.why.decision.id})`;
     if (c.why?.bug) text += `\nguards against: ${c.why.bug.title} (${c.why.bug.id})`;
     add(c.id, level, text, c.statement, c.files[0]);

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **`hunch update` updates everything.** It upgraded Hunch and the assistant settings, and left the rest of the repository on the old version. It now also moves the exact Hunch version in `.github/workflows`, refreshes the slash commands and this clone's git hooks, and replaces Claude Code's slow `npx` hook command with the fast launcher, adding the launcher file. A guard workflow nobody edited becomes the current one; in an edited workflow only the version changes. It adds nothing you had not set up, and leaves your own commands, hooks and settings alone. The result is one line instead of a table; `hunch integrations check` still prints the table.
+- **A red Hunch Guard says why.** `hunch check` names the file and the added line that break a rule, instead of every changed file the rule covers. The pull request comment lists rules that are broken apart from rules that only cover a file you changed, and the guard prints the report in the run's log and summary.
+- **The guard stops outdated runs.** A new push to a pull request cancels the check of the previous one.
+
 ## 2.1.0 — 2026-12-24
 
 Many agents, many worktrees, fewer steps.

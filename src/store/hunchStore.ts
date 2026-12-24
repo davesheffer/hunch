@@ -2336,9 +2336,14 @@ export class HunchStore {
           continue;
         }
         const strictBlocks = isStrictBlocker(c, false);
+        // Which file, and what in it: "in: a, b, c" alone left people pushing until it went green.
+        const broken = fs.flatMap((file) => {
+          const m = matchForbids(forbids, addedDepSet, an.addedLinesByFile.get(file) ?? []);
+          return m ? [{ file, evidence: m.evidence }] : [];
+        });
         directReport.push({
           id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "",
-          files: fs, strictBlocks,
+          files: broken.length ? broken.map((b) => b.file) : fs, strictBlocks, broken,
           downgrade: c.severity === "blocking" && !strictBlocks ? "low-confidence" : undefined,
           why: this.causalChain(c.id),
         });

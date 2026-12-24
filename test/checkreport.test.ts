@@ -96,3 +96,20 @@ test("non-strict never fails regardless of severity", () => {
   assert.equal(reportFailsStrict(r), false);
   assert.match(renderText(r), /Advisory/);
 });
+
+test("a broken rule names the file and the line that breaks it, apart from rules that only cover a file", () => {
+  const r = base({
+    strict: true,
+    direct: [
+      { id: "con_b", severity: "blocking", statement: "Broken", rationale: "", files: ["a.sql"], strictBlocks: true, broken: [{ file: "a.sql", evidence: ["/x/ matched: a `x` b"] }] },
+      { id: "con_c", severity: "blocking", statement: "Covers", rationale: "", files: ["b.sql"], strictBlocks: false, downgrade: "no-content-check" },
+    ],
+    strictBlockers: 1,
+  });
+  assert.match(renderText(r), /✗ breaks it — a\.sql: \/x\/ matched: a `x` b/);
+  const md = renderMarkdown(r);
+  const [breaks, covers] = [md.indexOf("This change breaks"), md.indexOf("a reminder, not a failure")];
+  assert.ok(breaks < md.indexOf("con_b") && md.indexOf("con_b") < covers && covers < md.indexOf("con_c"));
+  assert.ok(md.includes("✗ `` a.sql: /x/ matched: a `x` b ``"), "a line with backticks stays inside its code span");
+  assert.doesNotMatch(renderMarkdown({ ...r, direct: r.direct.slice(1), strictBlockers: 0 }), /⛔/);
+});

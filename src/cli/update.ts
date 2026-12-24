@@ -151,7 +151,7 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   if (foreignHint) log(foreignHint); // again, so it is not lost above npm output
   if (!opts.dryRun) {
     const checked = inspectIntegrations(root).harnesses.length ? "repository configuration check passed." : "this repository is not set up for it (run hunch init to add it).";
-    log(`Hunch updated; ${checked} Restart or reconnect active harnesses to load the new MCP version. Runtime hook delivery is not verified by this check.`);
+    log(`Hunch updated; ${checked} Review and commit the changed files so other clones and CI get them. Restart or reconnect active harnesses to load the new MCP version. Runtime hook delivery is not verified by this check.`);
     if (existsSync(join(root, ".codex", "hooks.json"))) {
       log("Codex: open /hooks to review and trust any changed commands, then start a new session. Command changes require renewed trust; Hunch does not grant it automatically.");
     }
@@ -160,7 +160,7 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
 
 export function registerUpdateCommand(program: Command): void {
   program.command("update")
-    .description("Update Hunch to latest and repair all configured harness pins in this repository")
+    .description("Update everything in one go: Hunch itself, and in this repository its assistant settings, hooks, CI workflow, slash commands and instructions")
     .option("--global", "also update the global CLI when a repository dependency exists (done automatically when the running CLI is the global one); for a pnpm, Yarn or Bun global CLI, update prints that manager's command instead")
     .option("--dry-run", "resolve latest and print commands without changing files")
     .action((opts: UpdateOptions) => updateHunch(findRoot(), opts));
