@@ -5,9 +5,9 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Hunch — общая память для ИИ-агентов</title>
-  <meta name="description" content="Hunch хранит в Git причины, стоящие за вашим кодом: решения, прошлые ошибки и правила, которые нельзя нарушать. Каждый ИИ-помощник для программирования получает их до правки, а детерминированные проверки ловят изменение, которое нарушает правило." />
+  <meta name="description" content="Память вашего проекта в Git: что вы решили, что отвергли, как связан код и по каким правилам он живёт. Общая для всех ИИ-помощников и всей команды." />
   <meta property="og:title" content="Hunch — общая память для ИИ-агентов" />
-  <meta property="og:description" content="Ваши агенты забывают. Hunch помнит: что вы решили, что ломалось раньше и какие правила должны соблюдаться. В вашем Git-репозитории, с проверкой кодом." />
+  <meta property="og:description" content="Ваши агенты забывают. Hunch помнит: что вы решили, что отвергли и как связан код. В вашем Git-репозитории, для всех, кто создаёт продукт." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
 <meta property="og:url" content="https://www.hunchmemory.com/ru" />
 <meta property="og:locale" content="ru_RU" />
@@ -21,419 +21,102 @@
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="/brand.css" />
-<link rel="stylesheet" href="/upgrade.css?v=refresh-152" />
-<style>
-  /* ──────────────────────────── tokens ──────────────────────────── */
-  :root{
-    --bg:#f7f8f7;          /* fog */
-    --bg-2:#eff1ef;        /* mist panel */
-    --surface:#fcfdfc;     /* raised, barely */
-    --ink:#1c201e;         /* spruce black */
-    --ink-2:#3c4440;
-    --mut:#66706b;         /* lichen */
-    --mut-2:#8b948f;
-    --line:rgba(28,32,30,.10);
-    --line-2:rgba(28,32,30,.055);
-    --moss:#3a6b58;        /* the one accent */
-    --moss-ink:#2c523f;
-    --moss-wash:rgba(58,107,88,.07);
-    --ember:#b4543e;       /* ONLY for blocked / drift semantics */
-    --r:12px;
-    --maxw:1060px;
-    --measure:660px;
-    --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,monospace;
-    --sans:"IBM Plex Sans",system-ui,sans-serif;
-    --ease:cubic-bezier(.25,.6,.3,1);
-    color-scheme:light;
-  }
-
-  *{box-sizing:border-box}
-  html{scroll-behavior:smooth}
-  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-  body{
-    margin:0;background:var(--bg);color:var(--ink);
-    font-family:var(--sans);font-size:16.5px;line-height:1.65;
-    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
-    overflow-x:clip;
-  }
-  a{color:inherit;text-decoration:none}
-  p a,li a,td a{color:var(--moss);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;text-decoration-color:rgba(58,107,88,.4)}
-  p a:hover,li a:hover,td a:hover{text-decoration-color:var(--moss)}
-  ::selection{background:var(--moss);color:#fff}
-  :focus-visible{outline:2px solid var(--moss);outline-offset:3px;border-radius:4px}
-  code,kbd{font-family:var(--mono);font-size:.86em;background:var(--bg-2);border:1px solid var(--line-2);border-radius:5px;padding:.1em .38em}
-  .mono{font-family:var(--mono)}
-  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-
-  .wrap{max-width:var(--maxw);margin:0 auto;padding:0 24px}
-
-  /* ──────────────────────────── nav ──────────────────────────── */
-  .nav{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line-2)}
-  .nav-in{display:flex;align-items:center;gap:26px;height:60px}
-  .brand{font-family:var(--mono);font-weight:500;font-size:15px;letter-spacing:-.01em;display:flex;align-items:center;gap:9px}
-  .thesis-band{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;padding:9px 16px;font-size:13.5px;color:var(--ink);background:var(--moss-wash);border-bottom:1px solid rgba(58,107,88,.22);text-decoration:none;transition:background .15s var(--ease)}
-  .thesis-band:hover{background:rgba(58,107,88,.11)}
-  .thesis-tag{font-family:var(--mono);font-size:12px;letter-spacing:.02em;color:var(--moss-ink)}
-  .thesis-text{color:var(--mut)}
-  .thesis-cta{font-weight:500;color:var(--ink)}
-  @media (max-width:520px){.thesis-text{display:none}}
-  .nav-links{display:flex;gap:22px;margin-inline-start:auto;align-items:center}
-  .nav-links a{font-size:14px;color:var(--mut);transition:color .15s var(--ease)}
-  .nav-links a:hover{color:var(--ink)}
-  .lang-picker{position:relative;display:inline-flex;align-items:center;color:var(--mut)}
-  .lang-picker::after{content:"⌄";position:absolute;inset-inline-end:9px;top:50%;font:12px/1 var(--mono);transform:translateY(-58%);pointer-events:none;color:var(--mut-2)}
-  .lang-select{appearance:none;-webkit-appearance:none;min-width:54px;padding-block:7px;padding-inline:10px 25px;border:1px solid var(--line);border-radius:8px;background:color-mix(in srgb,var(--bg) 82%,transparent);color:var(--ink-2);font:500 11.5px/1 var(--mono);letter-spacing:.04em;cursor:pointer;transition:border-color .25s ease,background-color .25s ease,color .25s ease}
-  .lang-select:hover{border-color:rgba(58,107,88,.35);background:var(--surface);color:var(--ink)}
-  .btn{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:13.5px;font-weight:500;
-    padding:9px 16px;border-radius:9px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);
-    transform:translateY(0);box-shadow:0 0 0 rgba(28,32,30,0);
-    transition:transform .42s cubic-bezier(.16,1,.3,1),background-color .3s ease,border-color .3s ease,color .3s ease,box-shadow .42s cubic-bezier(.16,1,.3,1)}
-  .btn:hover{background:var(--moss-ink);border-color:var(--moss-ink);color:#fff}
-  .btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
-  .btn.ghost:hover{background:var(--bg-2);color:var(--ink)}
-  @media (hover:hover){.btn:hover{transform:translateY(-1px);box-shadow:0 10px 24px -16px rgba(28,32,30,.42)}}
-  .btn:active{transform:translateY(0);box-shadow:0 4px 12px -10px rgba(28,32,30,.3);transition-duration:.12s}
-  @media (prefers-reduced-motion:reduce){.btn{transition:none}.btn:hover,.btn:active{transform:none}}
-  @media (max-width:720px){
-    .nav-links a.hide-s{display:none}
-    .nav-in{gap:14px}
-    .nav-links{gap:14px}
-    .btn{padding:9px 14px;font-size:13.5px}
-    .hero-cta .btn{min-height:46px;padding:11px 18px;font-size:14.5px;line-height:1.25}
-  }
-  @media (max-width:520px){.nav-links a.hide-xs{display:none}}
-
-  /* ──────────────────────────── hero ──────────────────────────── */
-  .hero.wrap{max-width:none;min-height:140vh;min-height:140svh;padding:0;display:block;text-align:start}
-  .hero-copy{
-    position:sticky;top:60px;z-index:1;min-height:calc(100vh - 60px);min-height:calc(100svh - 60px);
-    width:100%;max-width:var(--maxw);min-width:0;margin:0 auto;padding:0 24px;display:flex;flex-direction:column;justify-content:center;isolation:isolate;
-  }
-  .hero-copy::before{
-    content:"";position:absolute;z-index:-1;pointer-events:none;
-    inset-block:8%;inset-inline-start:-8%;width:min(68rem,86vw);
-    background:radial-gradient(ellipse 72% 61% at 38% 51%,color-mix(in srgb,var(--bg) 72%,transparent) 0 36%,color-mix(in srgb,var(--bg) 42%,transparent) 58%,transparent 82%);
-    -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
-    -webkit-mask-image:radial-gradient(ellipse 76% 64% at 40% 51%,#000 0 42%,rgba(0,0,0,.72) 61%,transparent 88%);
-    mask-image:radial-gradient(ellipse 76% 64% at 40% 51%,#000 0 42%,rgba(0,0,0,.72) 61%,transparent 88%);
-  }
-  .eyebrow{font-family:var(--mono);font-size:12.5px;letter-spacing:.06em;color:var(--mut);text-transform:lowercase}
-  h1{
-    font-family:var(--mono);font-weight:300;letter-spacing:-.035em;
-    font-size:clamp(38px,6.2vw,64px);line-height:1.12;margin:22px 0 0;max-width:15ch;
-  }
-  h1 b{font-weight:500;color:var(--moss-ink)}
-  .hero h1{margin:0}
-  .hero p.lede{max-width:var(--measure);color:var(--ink-2);font-size:18px;margin:28px 0 0}
-  .hero p.lede{width:min(100%,var(--measure));overflow-wrap:anywhere}
-  .hero-cta{display:flex;gap:12px;margin-top:36px;flex-wrap:wrap;align-items:center}
-  .release-section{padding:0 0 72px}
-  .release-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:28px;box-shadow:0 22px 54px -44px rgba(20,31,25,.42)}
-  .release-head{display:grid;grid-template-columns:1fr auto;gap:28px;align-items:start}
-  .release-head h2{font-size:clamp(23px,3vw,31px);margin-top:10px}
-  .release-copy{max-width:68ch;color:var(--ink-2);margin:14px 0 0}
-  .release-install{align-self:center;white-space:nowrap;font-size:12.5px;padding:11px 13px;background:var(--bg-2)}
-  .release-metrics{display:grid;grid-template-columns:repeat(3,1fr);margin-top:26px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-  .release-metric{padding:20px 22px 20px 0}
-  .release-metric+.release-metric{border-inline-start:1px solid var(--line);padding-inline-start:22px}
-  .release-metric strong{display:inline-block;direction:ltr;unicode-bidi:isolate;font:500 22px/1.2 var(--mono);color:var(--moss-ink)}
-  .release-metric span{display:block;margin-top:7px;color:var(--mut);font-size:13.5px}
-  .release-caveat{margin:18px 0 0;color:var(--mut);font-size:13.5px;max-width:82ch}
-  @media (max-width:760px){
-    .release-head{grid-template-columns:1fr}
-    .release-install{justify-self:start}
-    .release-metrics{grid-template-columns:1fr}
-    .release-metric{padding:16px 0}
-    .release-metric+.release-metric{border-inline-start:0;border-top:1px solid var(--line);padding-inline-start:0}
-  }
-  /* ───────── hero art: the reference's dense particle DNA element ─────────
-     The canvas stays with the viewport while the sculpture drifts on scroll. */
-  header.hero{position:relative;overflow:clip;isolation:isolate}
-  .hero-art{ /* true full-bleed: break out of the centered wrap */
-    position:absolute;top:-60px;bottom:0;left:50%;width:100vw;
-    transform:translateX(-50%);z-index:-1;
-    pointer-events:none;user-select:none;
-  }
-  .hero-art canvas{position:sticky;top:0;width:100%;height:100vh;height:100svh;display:block}
-  .hero-signals{position:absolute;inset:-60px 0 0;z-index:2;pointer-events:none;user-select:none}
-  .hero-signals canvas{position:sticky;top:0;width:100%;height:100vh;height:100svh;display:block}
-  .hero-art::after{ /* readability wash over the text column */
-    content:"";position:absolute;inset:0;opacity:.55;
-    background:
-      radial-gradient(680px 520px at 24% 50%,var(--bg) 38%,color-mix(in srgb,var(--bg) 55%,transparent) 68%,transparent 88%),
-      linear-gradient(to bottom,color-mix(in srgb,var(--bg) 65%,transparent),transparent 22%,transparent 78%,var(--bg));
-  }
-  @media (max-width:760px){
-    .hero.wrap{min-height:150vh;min-height:150svh}
-    .hero-art{opacity:.94}
-    .hero-copy::before{inset-inline-start:-18%;width:122%;-webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px)}
-  }
-
-  /* load-in: one quiet moment */
-  .rise{opacity:0;transform:translateY(10px);animation:rise .7s var(--ease) forwards}
-  .rise.d1{animation-delay:.08s}.rise.d2{animation-delay:.16s}.rise.d3{animation-delay:.26s}.rise.d4{animation-delay:.4s}
-  @keyframes rise{to{opacity:1;transform:none}}
-  @media (prefers-reduced-motion:reduce){
-    .rise{animation:none;opacity:1;transform:none}
-    .hero.wrap{min-height:calc(100vh - 60px);min-height:calc(100svh - 60px)}
-    .hero-copy{position:relative;top:auto}
-  }
-
-  /* ──────────────────────── terminal (the calm demo) ─────────────────── */
-  .term{
-    margin-top:72px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);
-    overflow:hidden;max-width:820px;
-  }
-  .term-bar{display:flex;align-items:center;gap:8px;padding:11px 16px;border-bottom:1px solid var(--line-2);
-    font-family:var(--mono);font-size:12px;color:var(--mut-2)}
-  .term-bar i{width:9px;height:9px;border-radius:50%;background:var(--bg-2);border:1px solid var(--line);display:inline-block}
-  .term pre{
-    margin:0;padding:22px 24px 26px;font-family:var(--mono);font-size:13.5px;line-height:1.75;
-    color:var(--ink-2);white-space:pre-wrap;word-break:break-word;min-height:230px;
-  }
-  .term .c-cmd{color:var(--ink);font-weight:500}
-  .term .c-id{color:var(--moss-ink);font-weight:500}
-  .term .c-key{color:var(--mut);unicode-bidi:plaintext}
-  .term .c-warn{color:var(--ember)}
-  .term,.copyline{direction:ltr;text-align:left}
-  .caret{display:inline-block;width:7px;height:15px;background:var(--moss);vertical-align:-2px;animation:blink 1.1s steps(1) infinite}
-  @keyframes blink{50%{opacity:0}}
-  @media (prefers-reduced-motion:reduce){.caret{animation:none}}
-
-  /* ──────────────────────────── sections ──────────────────────────── */
-  section{padding:96px 0}
-  .sec-head{max-width:var(--measure)}
-  h2{font-family:var(--mono);font-weight:400;letter-spacing:-.025em;font-size:clamp(26px,3.4vw,36px);line-height:1.25;margin:14px 0 0}
-  .sec-head p{color:var(--ink-2);margin:18px 0 0}
-  .panel{background:var(--bg-2)}
-
-  /* how it works — a real sequence */
-  .steps{margin-top:56px;border-top:1px solid var(--line);max-width:820px}
-  .step{display:grid;grid-template-columns:92px 1fr auto;gap:22px;align-items:baseline;padding:30px 0;border-bottom:1px solid var(--line)}
-  @media (max-width:720px){.step{grid-template-columns:60px 1fr}.step .step-cmd{grid-column:2}}
-  .step-n{font-family:var(--mono);font-size:12.5px;color:var(--mut);letter-spacing:.05em}
-  .step h3{margin:0 0 8px;font-size:17.5px;font-weight:600;letter-spacing:-.01em}
-  .step p{margin:0;color:var(--mut);font-size:15px;max-width:52ch}
-  .step-cmd{font-family:var(--mono);font-size:12.5px;color:var(--moss-ink);white-space:nowrap}
-
-  /* quickstart */
-  .qs{display:grid;grid-template-columns:1.05fr .95fr;gap:44px;margin-top:56px;align-items:start}
-  @media (max-width:900px){.qs{grid-template-columns:1fr}}
-  .qs-steps .step{grid-template-columns:1fr;padding:22px 0}
-  .qs-term{position:sticky;top:84px}
-  .copyline{display:flex;align-items:center;gap:10px;margin-top:14px}
-  .copyline code{flex:1;padding:12px 14px;font-size:13.5px;background:var(--surface);border:1px solid var(--line);border-radius:9px}
-  .copybtn{font-family:var(--mono);font-size:12.5px;padding:10px 14px;border-radius:9px;border:1px solid var(--line);background:var(--surface);cursor:pointer;color:var(--mut);transition:color .15s,border-color .15s}
-  .copybtn:hover{color:var(--ink);border-color:var(--ink)}
-
-  /* providers */
-  .prov{display:flex;flex-wrap:wrap;gap:10px;margin-top:30px}
-  .prov span{font-family:var(--mono);font-size:12.5px;color:var(--mut);border:1px solid var(--line-2);border-radius:999px;padding:7px 14px;background:var(--surface)}
-
-  /* the page's story: one decision, forgotten and found again */
-  .story-grid{display:grid;grid-template-columns:minmax(0,.92fr) minmax(380px,1.08fr);gap:72px;margin-top:58px;align-items:start}
-  .story-beats{border-top:1px solid var(--line)}
-  .story-beat{display:grid;grid-template-columns:74px 1fr;gap:18px;padding:27px 0;border-bottom:1px solid var(--line)}
-  .story-when{font-family:var(--mono);font-size:11.5px;letter-spacing:.05em;color:var(--mut);text-transform:uppercase}
-  .story-beat h3{margin:0 0 7px;font-size:18px;line-height:1.35}
-  .story-beat p{margin:0;color:var(--mut);font-size:15px}
-  .receipt{position:sticky;top:88px;background:var(--ink);color:var(--bg);border-radius:var(--r);overflow:hidden;box-shadow:0 24px 60px rgba(20,31,25,.13)}
-  .receipt-head{display:flex;justify-content:space-between;gap:18px;padding:14px 18px;border-bottom:1px solid rgba(255,255,255,.1);font:12px var(--mono);color:#aeb8b3}
-  .receipt-head b{color:#b9d2c5;font-weight:500}
-  .receipt-body{padding:26px 26px 28px}
-  .receipt-kicker{font:11.5px var(--mono);letter-spacing:.05em;color:#93b6a4;text-transform:uppercase}
-  .receipt-body h3{margin:12px 0 20px;font:500 21px/1.35 var(--mono);letter-spacing:-.02em;color:#fff}
-  .receipt-row{display:grid;grid-template-columns:88px 1fr;gap:16px;padding:13px 0;border-top:1px solid rgba(255,255,255,.09);font-size:14px}
-  .receipt-row span{font-family:var(--mono);font-size:11.5px;color:#93a099}
-  .receipt-row p{margin:0;color:#d9dedb;line-height:1.55}
-  .receipt-foot{margin:20px 0 0;font:12px var(--mono);color:#aacabb}
-
-  .outcome-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-top:54px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-  .outcome{padding:28px 0 30px;padding-inline-end:28px}
-  .outcome+.outcome{border-inline-start:1px solid var(--line);padding-inline-start:28px}
-  .outcome .step-n{display:block;margin-bottom:12px}
-  .outcome h3{margin:0 0 8px;font-size:18px}
-  .outcome p{margin:0;color:var(--mut);font-size:14.5px}
-
-  .tech-intro{display:grid;grid-template-columns:1fr .8fr;gap:54px;align-items:end}
-  .tech-intro>p{margin:0;color:var(--mut);max-width:48ch}
-  .tech-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;margin-top:54px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
-  .tech-item{background:var(--surface);padding:25px 26px}
-  .tech-item code{display:inline-block;margin-bottom:12px;color:var(--moss-ink)}
-  .tech-item h3{margin:0 0 7px;font-size:16px}
-  .tech-item p{margin:0;color:var(--mut);font-size:14px}
-  .tech-link{margin:26px 0 0;color:var(--mut);font-size:14px;max-width:88ch}
-
-  @media (max-width:860px){
-    .story-grid,.tech-intro{grid-template-columns:1fr;gap:40px}
-    .receipt{position:relative;top:auto}
-    .outcome-grid{grid-template-columns:1fr}
-    .outcome{padding:24px 0}.outcome+.outcome{border-inline-start:0;border-top:1px solid var(--line);padding-inline-start:0}
-  }
-  @media (max-width:620px){
-    .story-beat{grid-template-columns:1fr;gap:7px}
-    .tech-grid{grid-template-columns:1fr}
-    .receipt-row{grid-template-columns:1fr;gap:5px}
-  }
-
-  /* CTA */
-  .cta{position:relative;padding:120px 0 128px;text-align:start;overflow:clip;isolation:isolate}
-  .cta .wrap{position:relative;z-index:2}
-  .cta-art{position:absolute;inset:0;z-index:0;pointer-events:none;user-select:none}
-  .cta-art canvas{width:100%;height:100%;display:block}
-  .cta::after{
-    content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
-    background:radial-gradient(ellipse 58% 82% at 25% 52%,var(--bg) 0 38%,color-mix(in srgb,var(--bg) 76%,transparent) 58%,transparent 84%);
-  }
-  html[dir="rtl"] .cta::after{background:radial-gradient(ellipse 58% 82% at 75% 52%,var(--bg) 0 38%,color-mix(in srgb,var(--bg) 76%,transparent) 58%,transparent 84%)}
-  .cta h2{font-size:clamp(30px,4.4vw,46px);max-width:18ch}
-  .cta p{color:var(--mut);max-width:52ch;margin:20px 0 0}
-  .cta .hero-cta{margin-top:34px}
-  @media (max-width:760px){
-    .cta-art{inset-inline-start:14%;opacity:.86}
-    .cta::after{background:radial-gradient(ellipse 92% 72% at 35% 52%,var(--bg) 0 42%,color-mix(in srgb,var(--bg) 72%,transparent) 67%,transparent 94%)}
-    html[dir="rtl"] .cta::after{background:radial-gradient(ellipse 92% 72% at 65% 52%,var(--bg) 0 42%,color-mix(in srgb,var(--bg) 72%,transparent) 67%,transparent 94%)}
-  }
-
-  /* footer */
-  footer{border-top:1px solid var(--line-2);padding:56px 0 72px;background:var(--bg-2)}
-  .foot{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:32px}
-  @media (max-width:820px){.foot{grid-template-columns:1fr 1fr}}
-  .foot h4{font-family:var(--mono);font-size:12px;letter-spacing:.06em;color:var(--mut);font-weight:500;margin:0 0 14px}
-  .foot a{display:block;font-size:14px;color:var(--ink-2);padding:4px 0}
-  .foot a:hover{color:var(--moss-ink)}
-  .foot .about{font-size:14px;color:var(--mut);max-width:34ch;margin-top:12px}
-
-  /* ───────────────────── 1.52 refresh: page-level additions ─────────────────────
-     Behaviour states (copy confirmation, typed terminal, reveal) live in
-     /upgrade.css; this block is layout for the sections that are new here. */
-  .skip{position:absolute;inset-inline-start:16px;top:-64px;z-index:100;padding:10px 14px;border-radius:9px;background:var(--ink);color:var(--bg);font-size:14px;font-weight:500;transition:top .2s var(--ease)}
-  .skip:focus{top:10px}
-  main:focus{outline:none}
-  section[id]{scroll-margin-top:60px}
-
-  /* sections melt into each other instead of meeting at a hard edge */
-  .panel{background:linear-gradient(to bottom,var(--bg) 0,var(--bg-2) 96px,var(--bg-2) calc(100% - 96px),var(--bg) 100%)}
-
-  /* the turn in the story */
-  .story-beat.is-fix .story-when,.story-beat.is-fix h3{color:var(--moss-ink)}
-  .receipt-head b::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#8fd0b1;margin-inline-end:7px;vertical-align:1px;animation:found 2.8s ease-in-out infinite}
-  @keyframes found{0%,100%{opacity:.45}50%{opacity:1}}
-
-  /* quiet hover: a moss rule draws down the card's leading edge */
-  .tech-item{position:relative;transition:background-color .3s ease}
-  .tech-item::before{content:"";position:absolute;inset-block:24px;inset-inline-start:0;width:2px;background:var(--moss);transform:scaleY(0);transform-origin:top;transition:transform .5s cubic-bezier(.16,1,.3,1)}
-  @media (hover:hover){.tech-item:hover{background:#fff}.tech-item:hover::before{transform:scaleY(1)}}
-  .tech-intro>p a{white-space:nowrap}
-
-  /* how: the check, played back */
-  .demo{display:grid;grid-template-columns:minmax(0,.78fr) minmax(0,1.22fr);gap:54px;margin-top:68px;align-items:center}
-  .demo-copy h3{margin:0 0 10px;font-size:23px;line-height:1.25;letter-spacing:-.02em}
-  .demo-copy>p{margin:0;color:var(--mut);font-size:15.5px;max-width:40ch}
-  .facts{list-style:none;margin:22px 0 0;padding:0;display:grid;gap:11px}
-  .facts li{position:relative;padding-inline-start:27px;font-size:15px;color:var(--ink-2)}
-  .facts li::before{content:"";position:absolute;inset-inline-start:3px;top:.52em;width:11px;height:6px;border-left:1.8px solid var(--moss);border-bottom:1.8px solid var(--moss);transform:rotate(-45deg)}
-  .demo .term{margin-top:0;max-width:none;box-shadow:0 26px 60px -46px rgba(20,31,25,.5)}
-  .demo .term pre{min-height:0;font-size:13px}
-  .term-bar .replay{margin-left:auto;font:500 11.5px/1 var(--mono);color:var(--mut);background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:6px 10px;cursor:pointer;transition:color .2s ease,border-color .2s ease}
-  .term-bar .replay:hover{color:var(--ink);border-color:var(--ink)}
-  .demo-note{margin:12px 2px 0;font-size:13px;color:var(--mut)}
-  .how-receipt{margin-top:76px}
-  @media (max-width:900px){.demo{grid-template-columns:1fr;gap:30px;margin-top:52px}}
-
-  /* what's new: a compact band, the long tail behind one click */
-  .new-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:50px}
-  .new-item{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:20px 22px 24px;transition:border-color .3s ease,box-shadow .5s cubic-bezier(.16,1,.3,1)}
-  .new-item.wide{grid-column:span 2}
-  @media (hover:hover){.new-item:hover{border-color:rgba(58,107,88,.34);box-shadow:0 20px 44px -38px rgba(20,31,25,.5)}}
-  .new-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
-  .new-tag{font:500 12px/1 var(--mono);color:var(--moss-ink);background:var(--moss-wash);border:1px solid rgba(58,107,88,.18);border-radius:999px;padding:6px 10px;direction:ltr;unicode-bidi:isolate}
-  .new-ver{font:12px/1 var(--mono);color:var(--mut-2);direction:ltr;unicode-bidi:isolate}
-  .new-item h3{margin:15px 0 6px;font-size:17.5px;line-height:1.3;letter-spacing:-.01em}
-  .new-item p{margin:0;color:var(--mut);font-size:14.5px}
-  .hook-table{width:100%;max-width:440px;margin:12px 0 0;border-collapse:collapse;font-size:13.5px}
-  .hook-table th,.hook-table td{padding:7px 0;border-top:1px solid var(--line-2);text-align:start;font-weight:400}
-  .hook-table th{color:var(--ink-2)}
-  .hook-table td{font-family:var(--mono);font-size:12.5px;color:var(--mut);text-align:end;direction:ltr;white-space:nowrap}
-  .hook-table td b{font-weight:500;color:var(--moss-ink)}
-  .new-item p.new-cap{margin-top:10px;font-size:12.5px;color:var(--mut-2)}
-  .more-new{margin-top:22px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-  .more-new summary{display:flex;align-items:center;gap:10px;padding:16px 2px;cursor:pointer;font-size:15px;font-weight:500;color:var(--ink);list-style:none;border-radius:6px}
-  .more-new summary::-webkit-details-marker{display:none}
-  .more-new summary::before{content:"";flex:none;width:7px;height:7px;border-right:1.6px solid var(--moss);border-bottom:1.6px solid var(--moss);transform:translateY(-2px) rotate(45deg);transition:transform .3s cubic-bezier(.16,1,.3,1)}
-  .more-new[open] summary::before{transform:translateY(2px) rotate(225deg)}
-  .more-new summary:hover{color:var(--moss-ink)}
-  .more-new ul{list-style:none;margin:0;padding:2px 0 18px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 34px}
-  .more-new li{display:grid;grid-template-columns:42px 1fr;gap:10px;padding:8px 0;font-size:14.5px;color:var(--ink-2);line-height:1.5}
-  .more-new li span{font:12px/1.9 var(--mono);color:var(--mut-2);direction:ltr}
-  @media (max-width:900px){.new-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.new-item.wide{grid-column:span 2}}
-  @media (max-width:620px){.new-grid{grid-template-columns:1fr}.new-item.wide{grid-column:auto}.more-new ul{grid-template-columns:1fr}}
-
-  /* quickstart: numbered, with the fine print as a short list */
-  .qs-steps .step{grid-template-columns:40px 1fr}
-  .qs-notes{list-style:none;margin:16px 2px 0;padding:0;display:grid;gap:8px;font-size:13.5px;color:var(--mut);line-height:1.6}
-  .qs-notes code{font-size:.9em}
-  .foot .about+.about{margin-top:10px;font-size:13px;color:var(--mut-2)}
-
-  @media (prefers-reduced-motion:reduce){
-    .skip,.tech-item,.tech-item::before,.new-item,.more-new summary::before,.term-bar .replay{transition:none}
-    .receipt-head b::before{animation:none;opacity:1}
-  }
-
-  /* Localized pages retain the same quiet identity while respecting script. */
-  html[lang="he"]{--sans-local:"IBM Plex Sans Hebrew",var(--sans)}
-  html[lang="ar"]{--sans-local:"IBM Plex Sans Arabic",var(--sans)}
-  html[lang="he"] body,html[lang="ar"] body{font-family:var(--sans-local)}
-  html[lang="he"] .btn,html[lang="ar"] .btn{font-family:var(--sans-local);font-weight:500;letter-spacing:0}
-  html[lang="ru"] .btn,html[lang="es"] .btn{font-family:var(--sans);font-weight:500;letter-spacing:0}
-  html[lang="he"] h1,html[lang="he"] h2,html[lang="ar"] h1,html[lang="ar"] h2{font-family:var(--sans-local);letter-spacing:-.025em}
-  html[lang="ar"] h1,html[lang="ar"] h2{letter-spacing:0}
-  html[lang="he"] .eyebrow,html[lang="he"] .step-n,html[lang="he"] .copybtn,html[lang="he"] .story-when,html[lang="he"] .receipt-head,html[lang="he"] .receipt-kicker,html[lang="he"] .receipt-body h3,html[lang="he"] .receipt-row span,html[lang="he"] .receipt-foot,html[lang="he"] .install-note,html[lang="he"] .term .c-key,html[lang="he"] .foot h4,
-  html[lang="ar"] .eyebrow,html[lang="ar"] .step-n,html[lang="ar"] .copybtn,html[lang="ar"] .story-when,html[lang="ar"] .receipt-head,html[lang="ar"] .receipt-kicker,html[lang="ar"] .receipt-body h3,html[lang="ar"] .receipt-row span,html[lang="ar"] .receipt-foot,html[lang="ar"] .install-note,html[lang="ar"] .term .c-key,html[lang="ar"] .foot h4{font-family:var(--sans-local);letter-spacing:0;text-transform:none}
-  html[dir="rtl"] .receipt-head bdi{font-family:var(--mono);direction:ltr;unicode-bidi:isolate}
-  html[dir="rtl"] .hero-art::after{background:radial-gradient(680px 520px at 76% 50%,var(--bg) 38%,color-mix(in srgb,var(--bg) 55%,transparent) 68%,transparent 88%),linear-gradient(to bottom,color-mix(in srgb,var(--bg) 65%,transparent),transparent 22%,transparent 78%,var(--bg))}
-  html[dir="rtl"] code,html[dir="rtl"] kbd{direction:ltr;unicode-bidi:isolate}
-  html[dir="rtl"] .tech-item code{direction:rtl}
-  html[dir="rtl"] .tech-item code.literal{direction:ltr}
-  html[lang="he"] .tech-item code:not(.literal),html[lang="ar"] .tech-item code:not(.literal){font-family:var(--sans-local);letter-spacing:0}
-  html[lang="he"] .term-bar .replay,html[lang="ar"] .term-bar .replay,html[lang="he"] .new-tag:not(.literal),html[lang="ar"] .new-tag:not(.literal){font-family:var(--sans-local);letter-spacing:0}
-  html[lang="ru"] .term-bar .replay,html[lang="es"] .term-bar .replay,html[lang="ru"] .copybtn,html[lang="es"] .copybtn{font-family:var(--sans);font-weight:500;letter-spacing:0}
-  html[lang="ru"] .copyline,html[lang="es"] .copyline{flex-wrap:wrap}
-  html[lang="ru"] .hook-table th,html[lang="es"] .hook-table th{padding-inline-end:14px}
-
-  /* ──────────────────────────── watch ──────────────────────────── */
-  .watch{margin:56px auto 0;max-width:820px}
-  .watch-frame{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:#0a0e0c;cursor:pointer}
-  .watch-frame img,.watch-frame iframe{display:block;width:100%;height:100%;border:0;object-fit:cover}
-  .watch-play{position:absolute;right:5.5%;bottom:9%;width:76px;height:76px;border-radius:50%;background:rgba(252,253,252,.92);box-shadow:0 8px 30px rgba(0,0,0,.25);transition:transform .25s var(--ease)}
-  .watch-play::after{content:"";position:absolute;left:31px;top:24px;border-style:solid;border-width:14px 0 14px 22px;border-color:transparent transparent transparent var(--moss)}
-  .watch-frame:hover .watch-play,.watch-frame:focus-visible .watch-play{transform:scale(1.08)}
-  .watch-frame:focus-visible{outline:2px solid var(--moss);outline-offset:3px}
-  .watch figcaption{margin-top:14px;color:var(--mut);font-size:15px;text-align:center}
-  .watch figcaption a{color:var(--moss-ink)}
-  @media (max-width:600px){.watch{margin-top:40px}.watch-play{width:52px;height:52px}.watch-play::after{left:21px;top:16px;border-width:10px 0 10px 15px}}
-</style>
 <link rel="stylesheet" href="/navigation.css" />
 <script defer src="/navigation.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#040b08;--ink-2:#d3e6dc;--moss:#86f2b9;--surface:#0a1913;--ease:cubic-bezier(.25,.6,.3,1);--sans:"IBM Plex Sans",system-ui,sans-serif;--ink:#effaf4;--mut:#a5bfb2;--line:rgba(143,240,189,.17);--glow:#86f2b9;--deep:#0a1913;--stop:#ff9377;
+--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;--head:"Space Grotesk",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}html{background:var(--bg);scroll-behavior:smooth;scroll-padding-top:70px}
+body{margin:0;color:var(--ink);font:18px/1.6 var(--sans);overflow-x:clip;background:radial-gradient(90vw 80vh at 78% 0,#0d3325 0,#071610 45%,#040b08 80%) fixed}
+#dna{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+main,footer{position:relative;z-index:1}main{overflow-x:clip}main:focus{outline:0}[hidden]{display:none!important}
+h1,h2,h3{font-family:var(--head);margin:0;letter-spacing:-.04em;line-height:1.02;font-weight:500;text-wrap:balance}
+h1{font-size:clamp(46px,7.4vw,112px)}h1 span{display:block;color:var(--glow)}
+h2{font-size:clamp(36px,5vw,72px)}h3{font-size:24px;letter-spacing:-.02em;line-height:1.15}
+p{margin:0;max-width:54ch}.mut{color:var(--mut)}a{color:var(--glow)}
+code,pre{font-family:var(--mono)}pre{margin:0;overflow-x:auto}
+section,.hero{padding:0 max(6vw,20px);min-height:100svh;display:flex;align-items:center}
+.in{width:100%;max-width:1280px;margin:auto}.col{max-width:600px}
+:focus-visible{outline:2px solid var(--glow);outline-offset:4px;border-radius:8px}
+button,.btn{font:500 16px/1 var(--sans);min-height:50px;padding:0 24px;border-radius:99px;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;transition:box-shadow .25s,background .25s}
+.pri{background:var(--glow);color:#04130c}.pri:hover{box-shadow:0 0 44px rgba(134,242,185,.50)}
+.ghost{background:rgba(10,25,19,.60);color:var(--ink);box-shadow:inset 0 0 0 1px rgba(134,242,185,.40)}.ghost:hover{box-shadow:inset 0 0 0 1px var(--glow)}
+.acts{display:flex;flex-wrap:wrap;gap:12px;margin-top:34px}
+.nav{position:fixed;inset:0 0 auto;border:0;background:linear-gradient(rgba(4,11,8,.92),rgba(4,11,8,0));backdrop-filter:none;-webkit-backdrop-filter:none}
+.nav .wrap{max-width:none;padding:0 max(6vw,20px)}.nav-in{height:76px;max-width:1280px;margin:auto;padding:0!important;width:calc(100% - 2*max(6vw,20px))}
+.nav a,footer a{text-decoration:none}.nav-links a{color:var(--ink-2);font-size:16px}.nav .brand,footer .brand{color:var(--ink);font:500 23px/1 var(--head);letter-spacing:-.02em}
+.nav .btn{font:500 16px/1 var(--sans);min-height:44px;padding:0 20px;border:0;border-radius:99px;background:var(--glow);color:#04130c}.nav .btn:hover{background:var(--glow);color:#04130c;box-shadow:0 0 34px rgba(134,242,185,.45)}
+.lang-select{font-family:var(--sans);font-size:14px;min-height:40px}.lang-select option{background:#0a1913;color:var(--ink)}
+.skip{position:absolute;inset-inline-start:-9999px}.skip:focus{position:fixed;inset-inline-start:20px;top:16px;z-index:60;padding:12px 18px;border-radius:99px;background:var(--glow);color:#04130c}
+.copy{position:relative;width:fit-content;max-width:100%}.copy::before{content:"";position:absolute;z-index:-1;inset:-70px -90px;-webkit-backdrop-filter:blur(7px);backdrop-filter:blur(7px);-webkit-mask:radial-gradient(closest-side,#000 55%,transparent);mask:radial-gradient(closest-side,#000 55%,transparent)}
+.hero p{font-size:21px;margin-top:28px;color:#d3e6dc;max-width:50ch}
+section h2+p{margin-top:24px;font-size:20px;color:#d3e6dc}
+.glass{background:rgba(7,19,14,.93);border-radius:20px;box-shadow:0 0 0 1px var(--line),0 30px 90px #000a}
+
+.stage{margin-top:44px;overflow:hidden}
+.asks{display:flex;flex-wrap:wrap;gap:8px;padding:20px 22px;border-bottom:1px solid var(--line)}.asks button{min-height:44px;padding:0 18px;background:rgba(134,242,185,.09);color:var(--ink)}.asks button:hover{background:rgba(134,242,185,.19)}.asks button[aria-pressed=true]{background:var(--glow);color:#04130c}
+.answer{padding:34px 30px 30px;min-height:330px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:28px 60px;align-content:center}.answer h3{font-size:clamp(28px,3.1vw,42px);line-height:1.08;margin-bottom:18px}.answer code{font-size:15px;color:var(--mut)}
+.answer dl{font-size:18px;align-content:center;gap:14px 22px}
+dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;font-size:16px;line-height:1.45}dt{color:var(--mut)}dd{margin:0}
+.cap{font-size:14px;color:var(--mut);padding:0 22px 18px;max-width:none}
+
+.role{min-height:88svh}.role h2{font-size:clamp(34px,4.4vw,62px)}
+.role p+p,.role .col>.mut{margin-top:14px}
+.term{padding:22px 26px;font-size:15px;line-height:1.85;margin-top:32px}.term em{font-style:normal;color:#8fb3a1}.term b{font-weight:500;color:var(--stop)}.term u{text-decoration:none;color:var(--glow)}
+.right .col{margin-inline-start:auto}
+
+.chat{padding:28px;margin-top:36px}.chat q{quotes:none;display:block;font:500 25px/1.25 var(--head);letter-spacing:-.02em;margin-bottom:18px}
+.opts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:22px}.opts button{padding:0 6px}.opts button[aria-pressed=true]{background:var(--glow);color:#04130c}
+#said{font-size:16px;margin-top:18px;min-height:52px}
+
+.nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:36px 32px;margin-top:64px}
+.nums b{display:block;font:400 clamp(58px,8.2vw,122px)/.95 var(--head);letter-spacing:-.06em;color:var(--glow)}.nums b small{font-size:.36em;letter-spacing:0;margin-inline-start:.1em}
+.nums p{font-size:17px;margin-top:14px;line-height:1.45}
+
+.end{text-align:center}.end .in{padding-top:46svh}.end h2,.end p{margin-inline:auto}
+.cmds{display:grid;gap:10px;max-width:560px;margin:34px auto 26px;text-align:start}
+.cmd{display:flex;gap:12px;align-items:center;padding-block:7px;padding-inline:24px 7px;border-radius:99px}.cmd code{flex:1;overflow-x:auto;white-space:nowrap;font-size:15px;padding:8px 0}.cmd button{background:rgba(134,242,185,.15);color:var(--ink);min-height:44px;font-size:15px;min-width:88px}
+.with{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 26px;font:500 18px/1.5 var(--head);margin-top:26px;color:#d3e6dc}
+footer{padding:70px max(6vw,20px) 36px}footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;border-top:1px solid var(--line);padding-top:26px}footer a{color:var(--ink);font-size:16px}footer p{flex-basis:100%;max-width:none;font-size:15px;color:var(--mut)}
+
+@media(max-width:900px){.answer{grid-template-columns:minmax(0,1fr);padding:26px 22px;align-content:start;min-height:400px}.answer dl{font-size:16px}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}.right .col{margin-inline-start:0}
+section,.role{min-height:0;padding-block:90px}.hero{align-items:flex-end;padding-bottom:9svh}.hero p{font-size:19px}.end{padding-block:0}.role .col{max-width:660px}}
+@media(max-width:520px){.opts{grid-template-columns:repeat(2,minmax(0,1fr))}.asks button{width:100%}.answer{min-height:420px}.term{font-size:13.5px;padding:18px}.chat{padding:22px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+
+@media(max-width:720px){.nav{background:rgb(4,11,8)}.nav-in{height:66px}.nav-burger{width:44px;height:44px}.nav .btn{padding:0 16px;font-size:15px}.nav.menu-open .nav-menu{padding-inline:max(6vw,20px)}.nav-menu a{min-height:44px}}
+@media(max-width:520px){.cmd{border-radius:26px}.cmd code{white-space:normal;overflow-wrap:anywhere;text-align:left;font-size:14px;line-height:1.45}}
+@media(max-width:400px){.term{font-size:11.5px;padding:18px 16px}}
+@media(max-width:360px){.nav .wrap{padding-inline:14px}.nav-in{width:calc(100% - 28px)}.lang-select{min-width:48px;padding-inline:7px 20px}.nav .btn{display:none}.nav-links{margin-inline-start:auto}}
+@media(max-width:1100px){.nav-links{gap:14px}.nav-links a{font-size:14px}.nav-in{gap:14px}}
+/* These labels need more room than the shared bar gives, so the menu button starts earlier here. */
+@media(max-width:960px){.nav-links a.hide-s,.nav-links a.hide-xs{display:none}.nav-burger{display:inline-flex}.nav{background:rgb(4,11,8)}.nav.menu-open .nav-menu{display:flex;flex-direction:column;position:absolute;top:100%;inset-inline:0;padding:8px max(6vw,20px) 14px;background:var(--bg);border-bottom:1px solid var(--line)}.nav-menu a{padding:11px 2px;border-bottom:1px solid var(--line)}}
+@media(max-width:900px){.copy::before{inset:-50px -6vw}}
+[dir="rtl"] .nums b{text-align:right}
+/* Hebrew and Arabic: their own faces, no negative tracking, code stays left to right. */
+html[lang="he"]{--sans:"IBM Plex Sans Hebrew","IBM Plex Sans",system-ui,sans-serif;--head:"IBM Plex Sans Hebrew","Space Grotesk",system-ui,sans-serif}
+html[lang="ar"]{--sans:"IBM Plex Sans Arabic","IBM Plex Sans",system-ui,sans-serif;--head:"IBM Plex Sans Arabic","Space Grotesk",system-ui,sans-serif}
+html[lang="ru"]{--head:"IBM Plex Sans",system-ui,sans-serif}
+html[dir="rtl"] :is(h1,h2,h3,.brand,q){letter-spacing:0}html[lang="ar"] :is(h1,h2){line-height:1.22}html[lang="he"] :is(h1,h2){line-height:1.1}
+html:is([lang="es"],[lang="ru"],[lang="ar"]) h1{font-size:clamp(40px,6.3vw,94px)}html[lang="ru"] h2{font-size:clamp(32px,4.3vw,60px)}
+</style>
 </head>
 <body>
-
-<a class="skip" href="#main">Перейти к содержимому</a>
-<a class="thesis-band" href="/ru/blog/post?slug=the-state-layer"><span class="thesis-tag">Детерминированное состояние</span><span class="thesis-text">Что такое детерминированное состояние, простыми словами.</span><b class="thesis-cta">Читать тезис →</b></a>
+<canvas id="dna" aria-hidden="true"></canvas>
+<a class="skip" href="#main">Перейти к содержанию</a>
 <nav class="nav" aria-label="Основная навигация">
   <div class="wrap nav-in">
     <a class="brand" href="/ru"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
     <div class="nav-links">
       <a href="#how" class="hide-s">Как это работает</a>
-      <a href="#inside" class="hide-s">Что внутри</a>
+      <a href="#signoff" class="hide-s">Утверждение</a>
       <a href="/docs" class="hide-xs">Документация</a>
       <a href="/ru/blog" class="hide-xs">Блог</a>
-      <a href="/ru/changelog" class="hide-s">История изменений</a>
+      <a href="/ru/changelog" class="hide-s">Изменения</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
       <label class="lang-picker">
         <span class="sr-only">Язык</span>
@@ -450,720 +133,213 @@
   </div>
 </nav>
 
+
 <main id="main" tabindex="-1">
-<!-- ─────────────────────────── hero ─────────────────────────── -->
-<header class="hero wrap">
-  <!-- Repository evidence forms a continuous particle sculpture. Scroll carries
-       one memory through the DNA until the decision inside it becomes visible.
-       Decorative: aria-hidden, pointer-events none, reduced-motion aware. -->
-  <div class="hero-art" aria-hidden="true"><canvas id="holdline"></canvas></div>
-  <div class="hero-copy">
-    <h1 class="rise d1">Ваши агенты забывают.<br /><b>Hunch помнит.</b></h1>
-    <p class="lede rise d2">Hunch хранит в вашем Git-репозитории причины, стоящие за кодом: что вы решили, что ломалось раньше, какие правила должны соблюдаться. Помощник получает их до правки. Затем Hunch проверяет изменение — кодом, а не ещё одной моделью.</p>
-    <div class="hero-cta rise d3">
-      <a class="btn" href="#start">Начать</a>
-      <a class="btn ghost" href="#story">Посмотреть, как это работает</a>
-    </div>
-  </div>
-</header>
+<header class="hero" data-pose="hero"><div class="in"><div class="copy">
+<h1 class="title">Ваши агенты забывают.<span>Hunch помнит.</span></h1>
+<p>Hunch — это память вашего проекта: что вы решили, что отвергли, как связан код и по каким правилам он живёт. Она общая для всех помощников и всей команды.</p>
+<div class="acts">
+<a class="btn pri" href="#start">Начать</a>
+<a class="btn ghost" href="#how">Посмотреть в деле</a>
+</div></div></div></header>
 
-<!-- ─────────────────────────── story ─────────────────────────── -->
-<section id="story">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="eyebrow">недостающий контекст</span>
-      <h2>ИИ читает ваш код. Но его не было рядом, когда вы решали.</h2>
-      <p>Он видит, что делает код. Но не знает почему, что ломалось в прошлый раз и что сломает очередная «чистка».</p>
-    </div>
-    <div class="story-grid">
-      <div class="story-beats">
-        <article class="story-beat">
-          <span class="story-when">Понедельник</span>
-          <div><h3>Команда исправляет ошибку выхода из аккаунта.</h3><p>Вход переносят на сервер, чтобы украденный ключ переставал работать сразу после выхода из аккаунта.</p></div>
-        </article>
-        <article class="story-beat">
-          <span class="story-when">Через несколько месяцев</span>
-          <div><h3>Код остаётся. Причина теряется.</h3><p>Обсуждение похоронено. Безопасный код просто выглядит излишне сложным.</p></div>
-        </article>
-        <article class="story-beat">
-          <span class="story-when">Следующий сеанс</span>
-          <div><h3>ИИ «наводит порядок».</h3><p>Диф выглядит отлично. Ошибка с выходом из аккаунта возвращается.</p></div>
-        </article>
-        <article class="story-beat is-fix">
-          <span class="story-when">С Hunch</span>
-          <div><h3>Причина появляется первой.</h3><p>Когда урок записан, Hunch показывает агенту решение и ошибку, которую оно предотвращает, до правки файла.</p></div>
-        </article>
-      </div>
-      <aside class="receipt" aria-label="Пример памяти проекта">
-        <div class="receipt-head"><span>перед изменением · <bdi>src/auth/session.ts</bdi></span><b>память найдена</b></div>
-        <div class="receipt-body">
-          <span class="receipt-kicker">Почему существует этот код</span>
-          <h3>Выход из аккаунта должен сразу прекращать доступ.</h3>
-          <div class="receipt-row"><span>выбрано</span><p>Хранить данные о входе на сервере, где доступ можно сразу прекратить.</p></div>
-          <div class="receipt-row"><span>отвергнуто</span><p>Доверять токену входа до истечения его срока действия.</p></div>
-          <div class="receipt-row"><span>защищает от</span><p>Использования украденного токена после выхода из аккаунта.</p></div>
-          <p class="receipt-foot">пример памяти · источник приложен · рекомендация, не блокировка</p>
-        </div>
-      </aside>
-    </div>
-    <figure class="watch">
-      <button class="watch-frame" type="button" data-yt="m2PM6pV7D9Y" aria-label="Воспроизвести видео: Hunch Memory за 2 минуты">
-        <img src="https://i.ytimg.com/vi/m2PM6pV7D9Y/maxresdefault.jpg" alt="" width="1280" height="720" loading="lazy" decoding="async" />
-        <span class="watch-play" aria-hidden="true"></span>
-      </button>
-      <figcaption><b>Hunch Memory за 2 минуты</b> (на английском). Дальше — <a href="https://www.youtube.com/playlist?list=PLIXqtdE0LcNI" target="_blank" rel="noopener">серия из 7 эпизодов</a>: установка, хуки, запись, доставка, правила, дрейф и команды.</figcaption>
-    </figure>
-  </div>
-</section>
+<section id="how" data-pose="moment"><div class="in">
+<h2>Спросите свой проект о чём угодно</h2>
+<div class="stage glass">
+<div class="asks" id="asks" role="group" aria-label="Вопросы">
+<button type="button" aria-pressed="true">Почему так устроено?</button>
+<button type="button" aria-pressed="false">Что мы отвергли?</button>
+<button type="button" aria-pressed="false">Что затронет моё изменение?</button>
+<button type="button" aria-pressed="false">Как у нас принято?</button>
+<button type="button" aria-pressed="false">Что ломалось раньше?</button>
+</div>
+<div id="answers" aria-live="polite">
+<div class="answer"><div>
+<h3>Сеансы входа хранятся на сервере</h3>
+<code dir="ltr">hunch why src/auth/session.ts</code></div>
+<dl>
+<dt>Причина</dt>
+<dd>Доступ должен закрываться сразу после выхода.</dd>
+<dt>Решение</dt>
+<dd>Принял человек при переработке входа.</dd>
+<dt>Связано с</dt>
+<dd>Коммит, файлы и правило, которое появилось.</dd>
+</dl></div>
+<div class="answer" hidden><div>
+<h3>Вторая база данных для поиска</h3>
+<code dir="ltr">hunch why src/search</code></div>
+<dl>
+<dt>Рассматривали</dt>
+<dd>Внешний поисковый сервис.</dd>
+<dt>Отвергли из-за</dt>
+<dd>Двух источников данных, которые надо сверять.</dd>
+<dt>Вместо этого</dt>
+<dd>Полнотекстовый поиск в той базе, что уже работает.</dd>
+</dl></div>
+<div class="answer" hidden><div>
+<h3>Эта ветка затрагивает ещё 12 файлов</h3>
+<code dir="ltr">hunch impact main</code></div>
+<dl>
+<dt>Напрямую</dt>
+<dd>Корзина, счета и возвраты.</dd>
+<dt>Дальше</dt>
+<dd>Месячный отчёт и задача экспорта.</dd>
+<dt>Правила</dt>
+<dd>Суммы хранятся в копейках.</dd>
+</dl></div>
+<div class="answer" hidden><div>
+<h3>Небольшие модули, именованный экспорт</h3>
+<code dir="ltr">hunch dna inspect</code></div>
+<dl>
+<dt>Слова</dt>
+<dd>У вас говорят «заказ», а не «покупка».</dd>
+<dt>Привычки</dt>
+<dd>Тесты лежат рядом с кодом, который проверяют.</dd>
+<dt>Польза</dt>
+<dd>Новый код похож на ваш. Это только совет.</dd>
+</dl></div>
+<div class="answer" hidden><div>
+<h3>Возвраты округлялись дважды</h3>
+<code dir="ltr">hunch why src/billing/refund.ts</code></div>
+<dl>
+<dt>Причина</dt>
+<dd>Одну сумму округляли в двух местах.</dd>
+<dt>Исправление</dt>
+<dd>Округление перенесли в одну функцию.</dd>
+<dt>Теперь</dt>
+<dd>Этот урок всплывает при правке этого кода.</dd>
+</dl></div>
+</div>
+<p class="cap">Все примеры на этой странице условные.</p>
+</div></div></section>
 
-<!-- ─────────────────────────── why hunch ─────────────────────────── -->
-<section id="why" class="panel">
-  <div class="wrap">
-    <div class="tech-intro">
-      <div class="sec-head">
-        <span class="eyebrow">почему Hunch</span>
-        <h2>Создан, чтобы его проверяли, а не верили на слово.</h2>
-      </div>
-      <p>Шесть свойств, которые можно проверить в общедоступном исходном коде. <a href="/compare">Сравнить Hunch с другими →</a></p>
-    </div>
-    <div class="tech-grid">
-      <article class="tech-item"><code>детерминированно</code><h3>Правила проверяет код</h3><p>В блокирующем пути нет вызовов модели. То же изменение, те же правила — тот же вердикт.</p></article>
-      <article class="tech-item"><code>в Git</code><h3>Память остаётся в вашем репозитории</h3><p>Обычный JSON в <code class="literal">.hunch/</code>. Проверьте его в PR, откатите, перестройте индекс в любой момент. Аккаунт Hunch не нужен.</p></article>
-      <article class="tech-item"><code>с источниками</code><h3>У каждого утверждения есть источник</h3><p>Блокировка ссылается на правило, которое она применяет. Отчёт о задаче разделяет, что было передано, что сказал агент и что реально выполнялось.</p></article>
-      <article class="tech-item"><code>любой помощник</code><h3>Одна память для всех помощников</h3><p>Claude Code, Codex, Cursor, VS Code/Copilot, Windsurf, Antigravity и другие MCP-клиенты. Поддержка хуков зависит от помощника.</p></article>
-      <article class="tech-item"><code>без счётчика</code><h3>Никаких счетов за токены</h3><p>Черновики создаются по подписке на помощника, которая у вас уже есть, или детерминированным локальным резервным способом. API с оплатой по счётчику выключены, пока вы сами их не включите.</p></article>
-      <article class="tech-item"><code>решает человек</code><h3>Что верно, решают люди</h3><p>По умолчанию — только рекомендации. Ничто не блокируется, пока человек не доверит правило, а агент не может изменить запись, подтверждённую человеком.</p></article>
-    </div>
-  </div>
-</section>
+<section class="role right" data-pose="shared"><div class="in"><div class="col">
+<h2>Одна память для всех, кто создаёт</h2>
+<p>Смените помощника, откройте новую сессию или позовите коллегу. Все начинают с одних и тех же решений: память лежит в вашем репозитории, а не в чьём-то чате.</p>
+<p class="mut">Обычные файлы: их можно проверять, менять и откатывать, как код. Держите их открытыми или в отдельном приватном репозитории.</p>
+</div></div></section>
 
-<!-- ─────────────────────────── how ─────────────────────────── -->
-<section id="how">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="eyebrow">Как работает Hunch</span>
-      <h2>Помнить. Находить. Проверять.</h2>
-      <p>Hunch вводит агента в курс дела, а затем проверяет его работу. Код по-прежнему пишет агент.</p>
-    </div>
-    <div class="outcome-grid">
-      <article class="outcome"><span class="step-n">01 / помнить</span><h3>Сохраняйте то, что узнали.</h3><p>Решения, исправления и находки — со ссылками на код и источник, откуда они взялись.</p></article>
-      <article class="outcome"><span class="step-n">02 / находить</span><h3>Возвращайте в нужный момент.</h3><p>Когда задача начинается, Hunch выбирает важную память и доставляет её через MCP или хуки вашего помощника.</p></article>
-      <article class="outcome"><span class="step-n">03 / проверять</span><h3>Проверьте и покажите отчёт.</h3><p>Hunch запускает правила, которым вы доверяете, и пишет отчёт о задаче: что он передал, что использовал агент, что прошло проверку.</p></article>
-    </div>
+<section class="role" id="inside" data-pose="friend"><div class="in"><div class="col">
+<h2>Друг, который не лезет в вашу историю</h2>
+<p>В новом репозитории Hunch не делает собственных коммитов. Память уходит вместе с вашим следующим коммитом или один раз, когда работа завершена.</p>
+<p class="mut">По умолчанию автоматические коммиты не попадают в ветки main, staging, production, release и hotfix.</p>
+</div></div></section>
 
-    <div class="demo">
-      <div class="demo-copy">
-        <h3>Посмотрите, как правило остаётся в силе.</h3>
-        <p>Агент тянется именно к тому, что ваша команда запретила. Проверка останавливает коммит и называет правило.</p>
-        <ul class="facts">
-          <li>Никакой модели в блокирующем пути</li>
-          <li>Указывает правило, файл и причину</li>
-          <li>Запускается перед коммитом и в CI</li>
-        </ul>
-      </div>
-      <div>
-        <div class="term">
-          <div class="term-bar"><i></i><i></i><i></i>&nbsp; ~/acme-checkout<button class="replay" type="button" hidden>Повторить</button></div>
-          <pre data-typed><span class="tl c-key"># правило вашей команды: never import lodash — use src/utils</span>
-<span class="tl c-key"># агент только что добавил в индекс:  + import _ from "lodash"</span>
-<span class="tl" data-type><span class="c-cmd">$ hunch check --staged --strict</span></span>
-<span class="tl">Directly touches 1 invariant(s):</span>
+<section class="role right" data-pose="guide"><div class="in"><div class="col">
+<h2>Проводник перед каждой правкой</h2>
+<p>Помощник узнаёт причины, ваш стиль и что ещё зависит от кода до того, как что-то тронет, поэтому искать ему приходится меньше.</p>
+<p class="mut">Работает через MCP и хуки помощника. Охват зависит от помощника.</p>
+</div></div></section>
 
-<span class="tl c-warn">  ⛔ [blocking] never import lodash — use src/utils</span>
-<span class="tl">      <span class="c-id">con_4f1c2a9be0</span> · in: src/cart.ts</span>
-<span class="tl">      rationale: one shared utility layer, not two</span>
+<section class="role" data-pose="enforcer"><div class="in"><div class="col">
+<h2>Страж правил, которые вы подписали</h2>
+<p>Строгий режим останавливает изменение, только если оно нарушает подписанное правило или возвращает отвергнутый подход. Проверка — обычный код без ИИ-модели.</p>
+<pre class="term glass" dir="ltr"><em>$</em> git commit -m "tidy cart helpers"
 
-<span class="tl c-warn" data-wait="520">✗ 1 high-confidence blocking invariant(s) directly in scope — review before committing.</span>
-<span class="tl" data-type><span class="c-cmd">$ echo $?</span></span>
-<span class="tl c-id">1</span></pre>
-        </div>
-        <p class="demo-note">Пример сеанса; идентификатор правила условный. Запустите настоящий: <a href="https://github.com/davesheffer/hunch/blob/main/demo/hunch-blocks-it.sh">demo/hunch-blocks-it.sh</a></p>
-      </div>
-    </div>
+<b>Blocked</b>  no lodash, use src/utils
+<em>line</em>     + import _ from "lodash"
+<em>why</em>      one shared layer, not two</pre>
+</div></div></section>
 
-    <div class="release-card how-receipt" role="group" aria-labelledby="release-proof-title">
-      <div class="release-head">
-        <div>
-          <span class="eyebrow">смотрите подтверждения</span>
-          <h2 id="release-proof-title">Не верьте агенту на слово. Читайте отчёт.</h2>
-          <p class="release-copy">В каждом отчёте о задаче раздельно лежат три вещи, которые большинство инструментов смешивает.</p>
-        </div>
-      </div>
-      <div class="release-metrics" aria-label="Что различают отчёты о задачах">
-        <div class="release-metric"><strong>передано</strong><span>что Hunch передал агенту</span></div>
-        <div class="release-metric"><strong>заявлено</strong><span>что агент, по его словам, использовал</span></div>
-        <div class="release-metric"><strong>проверено</strong><span>какие правила и команды реально выполнялись</span></div>
-      </div>
-      <p class="release-caveat">Один зелёный тест не доказывает, что помог Hunch. Нет свидетельств — нет заявления: результат остаётся непроверенным. <a href="/docs#task-reports">Читать отчёт о задаче →</a></p>
-    </div>
-  </div>
-</section>
+<section class="right" id="signoff" data-pose="signoff"><div class="in"><div class="col">
+<h2>Вы решаете, что верно</h2>
+<p>Hunch показывает по одному правилу прямо в чате помощника. Обсудите его и ответьте. Помощник не может утверждать собственные правила.</p>
+<div class="chat glass">
+<q>Все суммы хранятся в копейках, а не дробями.</q>
+<dl>
+<dt>Почему</dt>
+<dd>Единый способ складывать, сравнивать и возвращать во всех сервисах.</dd>
+<dt>Охватывает</dt>
+<dd><code dir="ltr">src/billing</code></dd>
+</dl>
+<div class="opts" id="opts" dir="ltr">
+<button type="button" class="ghost" aria-pressed="false" data-said="Подписано вами. Теперь помощник видит это правило перед правкой кода оплаты. Напишите «undo sign-off», чтобы отменить.">Apply</button>
+<button type="button" class="ghost" aria-pressed="false" data-said="Отброшено. Правило не будет применяться.">Discard</button>
+<button type="button" class="ghost" aria-pressed="false" data-said="Скажите, что изменить. Hunch перепишет правило и спросит снова.">Change</button>
+<button type="button" class="ghost" aria-pressed="false" data-said="Закрыто и сохранено в истории, но больше не применяется.">Archive</button>
+</div>
+<p id="said" class="mut" aria-live="polite">Попробуйте: выберите ответ.</p>
+</div></div></div></section>
 
-<!-- ─────────────────────────── what's new ─────────────────────────── -->
-<section id="new" class="panel">
-  <div class="wrap">
-    <div class="tech-intro">
-      <div class="sec-head">
-        <span class="eyebrow">новое в 1.52</span>
-        <h2>Что нового в Hunch.</h2>
-      </div>
-      <p>Главное из последних релизов. Остальное — в <a href="/ru/changelog">истории изменений</a>.</p>
-    </div>
-    <div class="new-grid">
-      <article class="new-item wide">
-        <div class="new-top"><span class="new-tag">hunch ui</span><span class="new-ver">1.52</span></div>
-        <h3>Память репозитория — в вашем браузере.</h3>
-        <p>Просматривайте, ищите, редактируйте, связывайте, удаляйте и восстанавливайте записи в локальном веб-интерфейсе. Он работает на вашей машине, и в память пишет только ваш клик.</p>
-      </article>
-      <article class="new-item">
-        <div class="new-top"><span class="new-tag">Deliberate · Grill me</span><span class="new-ver">1.52</span></div>
-        <h3>Очередь на проверку для того, что требует человека.</h3>
-        <p>Deliberate ранжирует конфликты, устаревшие связи, дубликаты и слабую память. Grill me задаёт вопросы по записи, не более пяти, и не раскрывает файлы, похожие на секреты.</p>
-      </article>
-      <article class="new-item">
-        <div class="new-top"><span class="new-tag">Elixir</span><span class="new-ver">1.52</span></div>
-        <h3>Elixir теперь в графе.</h3>
-        <p>Область влияния, зависимые элементы и проверки правил теперь работают для Elixir — наряду с TypeScript, JavaScript, Python, Go и PHP. Статический анализ, без LLM.</p>
-      </article>
-      <article class="new-item">
-        <div class="new-top"><span class="new-tag">hunch derive-rules</span><span class="new-ver">1.49</span></div>
-        <h3>Напишите правило в документации. Hunch обеспечит его соблюдение.</h3>
-        <p>Пометьте предложение с помощью <code>&lt;!-- hunch:rule scope=… --&gt;</code>, и оно станет ограничением. <code>--check</code> проваливает CI, когда документ и граф расходятся.</p>
-      </article>
-      <article class="new-item">
-        <div class="new-top"><span class="new-tag">hunch verify</span><span class="new-ver">1.46</span></div>
-        <h3>Запускайте только те тесты, которые нужны изменению.</h3>
-        <p>Hunch выбирает тесты, которые импортируют изменённый код или выполняли его. Сомнение — значит больше тестов: если изменение не удаётся отследить, запускается весь набор.</p>
-      </article>
-      <article class="new-item wide">
-        <div class="new-top"><span class="new-tag">hooks</span><span class="new-ver">1.51</span></div>
-        <h3>Хуки, которые не мешают.</h3>
-        <table class="hook-table">
-          <caption class="sr-only">Медианное время хуков до и после 1.51.0, в миллисекундах</caption>
-          <tbody>
-            <tr><th scope="row">При остановке задачи</th><td>2174 → <b>298 ms</b></td></tr>
-            <tr><th scope="row">Перед правкой</th><td>500 → <b>334 ms</b></td></tr>
-            <tr><th scope="row">На каждый промпт</th><td>299 → <b>213 ms</b></td></tr>
-            <tr><th scope="row">Начало сессии</th><td>251 → <b>148 ms</b></td></tr>
-          </tbody>
-        </table>
-        <p class="new-cap">Медианное время хуков на ВМ для бенчмарков, до и после 1.51.0. Вывод хуков идентичен.</p>
-      </article>
-      <article class="new-item">
-        <div class="new-top"><span class="new-tag">memory home</span><span class="new-ver">1.51</span></div>
-        <h3>Одна память на репозиторий.</h3>
-        <p>Worktree и дополнительные клоны репозитория используют одно хранилище памяти, которое выбирается по идентичности репозитория, а не по папке, в которой вы находитесь.</p>
-      </article>
-    </div>
-    <details class="more-new">
-      <summary>Ещё новое начиная с 1.44</summary>
-      <ul>
-        <li><span>1.51</span><div><code>hunch log --for &lt;commit&gt;</code> показывает, какая память привела к какому коммиту с новой функцией.</div></li>
-        <li><span>1.51</span><div><code>hunch mcp</code> отвечает на рукопожатие за 1,7–3,7 s. С большим оверлеем в Windows раньше на это уходило 28–76 s.</div></li>
-        <li><span>1.50</span><div>Исправление может вывести из действия правило, которое оно отменяет. Ничего не удаляется.</div></li>
-        <li><span>1.50</span><div>Когда прогон тестов падает, хук называет прошлую ошибку, с которой он совпадает.</div></li>
-        <li><span>1.48</span><div>Лицензия FSL-1.1-ALv2. Каждый релиз переходит на Apache-2.0 через два года после выхода.</div></li>
-        <li><span>1.45</span><div><code>hunch init</code> настраивает только тех помощников, которых находит.</div></li>
-        <li><span>1.44</span><div><code>hunch uninstall</code> удаляет то, что установил Hunch, и сохраняет вашу память.</div></li>
-        <li><span>1.44</span><div>Агенты, пишущие через MCP, не могут изменить запись, подтверждённую человеком.</div></li>
-      </ul>
-    </details>
-  </div>
-</section>
+<section id="speed" data-pose="speed"><div class="in">
+<h2>Так быстро, что о нём забываешь</h2>
+<p>Измерено на репозитории примерно с 1200 решениями. Время зависит от компьютера.</p>
+<div class="nums">
+<div><b dir="ltr">0.4<small>s</small></b>
+<p>Проверка перед коммитом</p>
+</div>
+<div><b dir="ltr">0.3<small>s</small></b>
+<p>Работа после коммита</p>
+</div>
+<div><b dir="ltr">0.6<small>s</small></b>
+<p>Строгая проверка перед правкой</p>
+</div>
+<div><b dir="ltr">0.8<small>s</small></b>
+<p>Вопрос, зачем нужен файл</p>
+</div>
+</div></div></section>
 
-<!-- ─────────────────────────── technical reveal ─────────────────────────── -->
-<section id="inside">
-  <div class="wrap">
-    <div class="tech-intro">
-      <div class="sec-head">
-        <span class="eyebrow">под капотом</span>
-        <h2>Узнайте, что сломает изменение, до того как внесёте его.</h2>
-      </div>
-      <p>Hunch связывает каждую причину с реальными зависимостями кода и с правилами, которые ваша команда решила защищать.</p>
-    </div>
-    <div class="tech-grid">
-      <article class="tech-item"><code class="literal">hunch why</code><h3>Найдите причину</h3><p>Решения, отвергнутые идеи и прошлые ошибки за любым файлом или символом.</p></article>
-      <article class="tech-item"><code class="literal">hunch impact</code><h3>Узнайте, что от него зависит</h3><p>Проследите реальные связи в коде до всего, чего может достичь изменение.</p></article>
-      <article class="tech-item"><code class="literal">hunch check</code><h3>Защищайте правила, которым доверяете</h3><p>Отмечает изменение, нарушающее доверенное правило. Строгий режим блокирует только там, где это допускают правило и ваш помощник.</p></article>
-      <article class="tech-item"><code class="literal">hunch conform</code><h3>Проверьте, что код держит свои обещания</h3><p>Например: проверяет ли путь оплаты по-прежнему полномочия?</p></article>
-      <article class="tech-item"><code class="literal">hunch drift</code><h3>Ловите отставшую документацию</h3><p>Документ, всё ещё привязанный к заменённому решению, не проходит <code class="literal">hunch drift</code>, так что CI может это поймать.</p></article>
-      <article class="tech-item"><code class="literal">hunch dna inspect</code><h3>Освойте стиль проекта</h3><p>Термины и привычки, которые Hunch заметил в этом репозитории. Только рекомендации.</p></article>
-    </div>
-    <p class="tech-link">Индексирует TypeScript, JavaScript, Python, Go, PHP и Elixir, а также Helm, Kustomize и YAML. Помимо кода, <code>hunch serve</code> — это сервис, который вы размещаете у себя и который <a href="/docs#shared-state">передаёт решения, выполненную работу и открытые обязательства</a> между агентами. <a href="/docs">Читать документацию →</a></p>
-  </div>
-</section>
-
-<!-- ─────────────────────────── quickstart ─────────────────────────── -->
-<section id="start" class="panel">
-  <div class="wrap">
-    <div class="sec-head">
-      <span class="eyebrow">начало работы</span>
-      <h2>Начните с одного репозитория.</h2>
-      <p>Нужны Node 22.13+ и Git-репозиторий. Аккаунт Hunch не нужен.</p>
-    </div>
-    <div class="qs">
-      <div class="qs-steps">
-        <div class="steps" style="margin-top:0">
-          <div class="step"><span class="step-n">01</span><div><h3>Установите и подключите</h3><p>Установите CLI и запустите <code>hunch init</code> в своём проекте. Он настроит только тех помощников, которые у вас есть.</p></div></div>
-          <div class="step"><span class="step-n">02</span><div><h3>Расскажите ему свою историю</h3><p>По желанию: составьте черновик памяти по последним 90 дням Git и проверьте, что он записал.</p></div></div>
-          <div class="step"><span class="step-n">03</span><div><h3>Спросите, почему</h3><p>Перезапустите помощника и спросите, почему файл устроен именно так. Используете Codex? Сначала доверьте хуки в <code>/hooks</code>.</p></div></div>
-        </div>
-        <div class="prov" role="group" aria-label="Поддерживаемые помощники">
-          <span>Claude Code</span><span>Codex</span><span>Cursor</span><span>VS Code / Copilot</span><span>Windsurf</span><span>Antigravity</span><span>любой MCP-клиент</span>
-        </div>
-      </div>
-      <div class="qs-term">
-        <div class="term" style="margin-top:0">
-          <div class="term-bar"><i></i><i></i><i></i>&nbsp; ~/your-repo</div>
-          <pre style="min-height:0"><span class="c-key"># установка из npm</span>
-<span class="c-cmd">$ npm install -g @davesheffer/hunch</span>
-
-<span class="c-key"># подключить Hunch к проекту и помощникам</span>
-<span class="c-cmd">$ cd your-repo && hunch init</span>
-
-<span class="c-key"># при желании изучить последние 90 дней</span>
-<span class="c-cmd">$ hunch backfill --since 90d</span>
-
-<span class="c-key"># спросить, зачем нужен файл</span>
-<span class="c-cmd">$ hunch why src/auth/session.ts</span>
-
-<span class="c-key"># просмотреть память в браузере</span>
-<span class="c-cmd">$ hunch ui</span></pre>
-        </div>
-        <div class="copyline">
-          <code id="install-cmd">npm i -g @davesheffer/hunch && hunch init</code>
-          <button class="copybtn" type="button" data-clip="#install-cmd" data-clip-done="Скопировано"><svg class="clip-ico" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><g class="ico-copy"><rect x="5.5" y="5.5" width="8" height="8" rx="1.6"/><path d="M10.5 3.5v-.4a1.6 1.6 0 0 0-1.6-1.6H3.1a1.6 1.6 0 0 0-1.6 1.6v5.8a1.6 1.6 0 0 0 1.6 1.6h.4"/></g><path class="ico-check" d="M3 8.6l3.2 3.2L13 4.9"/></svg><span class="clip-label">Копировать</span></button>
-        </div>
-        <ul class="qs-notes install-note">
-          <li>По умолчанию — только рекомендации. Ничто не блокируется, пока вы сами этого не решите.</li>
-          <li>Обновление — <code>hunch update</code>. Уйти — <code>hunch uninstall</code>: он удаляет то, что установил Hunch, и сохраняет вашу память.</li>
-          <li>Используете Claude Code? Установите плагин: <code>/plugin marketplace add davesheffer/hunch</code> → <code>/plugin install hunch@hunch</code></li>
-          <li>VS Code? <a href="https://open-vsx.org/extension/davesheffer/hunch-vscode">Установите расширение из Open VSX</a></li>
-        </ul>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ─────────────────────────── cta ─────────────────────────── -->
-<section class="cta">
-  <div class="cta-art" aria-hidden="true"><canvas id="cta-dna"></canvas></div>
-  <div class="wrap">
-    <h2>Хватит заново объяснять свою кодовую базу.</h2>
-    <p>Дайте каждому агенту одну и ту же память, а каждому изменению — одну и ту же проверку. По умолчанию Hunch только советует, а удаляется одной командой.</p>
-    <div class="hero-cta">
-      <a class="btn" href="#start">Начать</a>
-      <a class="btn ghost" href="/docs">Читать документацию</a>
-    </div>
-  </div>
-</section>
+<section class="end" id="start" data-pose="end"><div class="in">
+<h2>Дайте своему коду память</h2>
+<p>Нужны Node 22.13 или новее и Git-репозиторий. Без аккаунта, а память остаётся в вашем репозитории.</p>
+<div class="cmds">
+<div class="cmd glass"><code dir="ltr" id="cmd-1">npm install -g @davesheffer/hunch</code>
+<button type="button" data-copy="cmd-1" data-done="Готово">Копировать</button>
+</div>
+<div class="cmd glass"><code dir="ltr" id="cmd-2">hunch init</code>
+<button type="button" data-copy="cmd-2" data-done="Готово">Копировать</button>
+</div>
+</div>
+<p class="mut">Передумали? <code dir="ltr">hunch uninstall</code> удалит установленное и сохранит вашу память.</p>
+<div class="with" dir="ltr"><span>Claude Code</span><span>Codex</span><span>Cursor</span><span>VS Code</span><span>Windsurf</span><span>Antigravity</span></div>
+</div></section>
 </main>
 
-<footer>
-  <div class="wrap foot">
-    <div>
-      <a class="brand" href="/ru"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
-      <p class="about">Hunch хранит причины, стоящие за вашим кодом, в Git — для каждого помощника, которым вы пользуетесь.</p>
-      <p class="about">FSL-1.1-ALv2. Используйте в собственной работе, внутренней или коммерческой. Каждый релиз становится Apache-2.0 через два года после выхода.</p>
-    </div>
-    <div>
-      <h4>продукт</h4>
-      <a href="#how">Как это работает</a>
-      <a href="#new">Что нового</a>
-      <a href="#inside">Что внутри</a>
-      <a href="/compare">Compare</a>
-      <a href="/ru/changelog">История изменений</a>
-    </div>
-    <div>
-      <h4>разработка</h4>
-      <a href="#start">Начать</a>
-      <a href="/docs">Документация</a>
-      <a href="/docs#mcp">Инструменты MCP</a>
-      <a href="https://open-vsx.org/extension/davesheffer/hunch-vscode">Расширение VS Code</a>
-    </div>
-    <div>
-      <h4>ссылки</h4>
-      <a href="https://github.com/davesheffer/hunch">GitHub ↗</a>
-      <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm ↗</a>
-      <a href="/ru/blog">Блог</a>
-    </div>
-  </div>
-</footer>
+<footer><div class="in">
+<a href="/docs">Документация</a>
+<a href="/ru/blog">Блог</a>
+<a href="/ru/changelog">Изменения</a>
+<a href="/compare">Сравнение</a>
+<a href="https://www.youtube.com/playlist?list=PLIXqtdE0LcNI">Видео</a>
+<a href="https://open-vsx.org/extension/davesheffer/hunch-vscode">Расширение для VS Code</a>
+<a href="https://github.com/davesheffer/hunch">GitHub</a>
+<a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a>
+<p>Бесплатно для вашей работы, внутренней или коммерческой, по лицензии FSL-1.1-ALv2. Через два года после выхода каждая версия переходит на Apache-2.0.</p>
+</div></footer>
 
-<script type="module" src="/dna-hero.js?v=floating-space-2"></script>
+<script defer src="/dna-hero.js?v=night-1"></script>
 <script>
-  // Canvas fallback for browsers that cannot load the Three.js module or
-  // create a WebGL context. It preserves the evidence-graph story without
-  // competing with the primary repository-DNA experience.
-  const startCanvasFallback = () => {
-  // Hero art — "the graph that holds the line", full-bleed. The memory
-  // nucleus gives the constellation one legible focal point: decisions, bugs,
-  // and rules converge on the reason an agent needs before it edits.
-  // Two depth layers of a memory graph behind the hero; agent edits streak in
-  // continuously, guarded edges HOLD them (traveling pulse + shockwave ring +
-  // typewriter receipt). The cursor is an agent too: edges near it illuminate,
-  // and the layers parallax against it. Moss = held, ember = blocked (rare,
-  // the labeled exception — receipts over threats). Reduced motion: one still.
-    const cv = document.getElementById("holdline");
-    if (!cv || !cv.getContext) return;
-    const ctx = cv.getContext("2d");
-    const MOSS = [58, 107, 88], MOSSINK = [44, 82, 63], EMBER = [180, 84, 62], INK = [28, 32, 30];
-    const rtl = document.documentElement.dir === "rtl";
-    const canvasFont = document.documentElement.lang === "he" ? "'IBM Plex Sans Hebrew',sans-serif" : document.documentElement.lang === "ar" ? "'IBM Plex Sans Arabic',sans-serif" : "'IBM Plex Mono',monospace";
-    const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-    let W = 0, H = 0, dpr = 1;
-    function size() {
-      dpr = Math.min(devicePixelRatio || 1, 2);
-      W = cv.clientWidth; H = cv.clientHeight;
-      cv.width = W * dpr; cv.height = H * dpr;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      layout();
-    }
-
-    // deterministic constellation — it's a memory, it persists between visits
-    let seed = 20260708;
-    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
-    const layers = [
-      { n: 52, edges: [], nodes: [], depth: 0.45, alpha: 0.45, par: 7 },   // far
-      { n: 34, edges: [], nodes: [], depth: 1.0,  alpha: 1.0,  par: 16 },  // near
-    ];
-    function layout() {
-      seed = 20260708;
-      for (const L of layers) {
-        L.nodes = []; L.edges = [];
-        for (let i = 0; i < L.n; i++) {
-          // bias the constellation rightward; the CSS wash owns the text column
-          const gx = Math.pow(rnd(), 0.72);
-          const graphX = 40 + gx * (W - 80);
-          L.nodes.push({
-            x: rtl ? W - graphX : graphX, y: 30 + rnd() * (H - 60),
-            kind: i % 3 === 2 ? 1 : 0, r: (1.6 + rnd() * 2.2) * L.depth,
-            px: rnd() * 6.28, py: rnd() * 6.28,
-          });
-        }
-        for (let i = 0; i < L.n; i++) {
-          const cand = [];
-          for (let j = 0; j < L.n; j++) {
-            if (j === i) continue;
-            const dx = L.nodes[i].x - L.nodes[j].x, dy = L.nodes[i].y - L.nodes[j].y;
-            const d2 = dx * dx + dy * dy;
-            if (d2 < 240 * 240) cand.push([d2, j]);
-          }
-          cand.sort((a, b) => a[0] - b[0]);
-          for (const [, j] of cand.slice(0, 2)) {
-            if (!L.edges.some((e) => (e.a === i && e.b === j) || (e.a === j && e.b === i)))
-              L.edges.push({ a: i, b: j, guarded: L.nodes[i].kind === 1 || L.nodes[j].kind === 1 });
-          }
-        }
-      }
-    }
-    size(); addEventListener("resize", size);
-
-    const RECEIPTS = ["dec_8b2e · сохранено", "dec_a466 · сохранено", "dec_e0a3 · сохранено", "dec_fd36 · сохранено"];
-    const BLOCKS = ["con_9027 · заблокировано", "con_2ce3 · заблокировано"];
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    // cursor-as-agent
-    const mouse = { x: -9999, y: -9999, tx: -9999, ty: -9999, ox: 0, oy: 0 };
-    addEventListener("mousemove", (e) => {
-      const r = cv.getBoundingClientRect();
-      mouse.tx = e.clientX - r.left; mouse.ty = e.clientY - r.top;
-    }, { passive: true });
-
-    let t = 0, streaks = [], events = [], nextStreak = 350, running = true; // first strike lands above the fold, fast
-    const near = layers[1];
-    const guarded = () => near.edges.filter((e) => e.guarded);
-
-    function spawnStreak(now) {
-      const g = guarded(); if (!g.length) return;
-      const e = g[(Math.random() * g.length) | 0];
-      const [ax, ay] = pos(near, near.nodes[e.a]), [bx, by] = pos(near, near.nodes[e.b]);
-      const mx = (ax + bx) / 2, my = (ay + by) / 2;
-      const ang = Math.random() * 6.28;
-      const R = Math.max(W, H) * 0.62;
-      streaks.push({
-        e, t0: now, dur: 820 + Math.random() * 380,
-        sx: mx + Math.cos(ang) * R, sy: my + Math.sin(ang) * R * 0.7,
-        mx, my, trail: [],
-        blocked: Math.random() < 0.18,
-      });
-    }
-    function pos(L, n) {
-      const dx = reduce ? 0 : Math.sin(t / 3600 + n.px) * 3 * L.depth;
-      const dy = reduce ? 0 : Math.cos(t / 4300 + n.py) * 3 * L.depth;
-      return [n.x + dx + mouse.ox * L.par, n.y + dy + mouse.oy * L.par];
-    }
-
-    const memoryBeats = [
-      { label: "решение", angle: -2.55 },
-      { label: "ошибка", angle: -0.18 },
-      { label: "правило", angle: 1.72 },
-    ];
-    function drawMemoryNucleus(now) {
-      const compact = W < 620;
-      const x = W * (rtl ? (compact ? 0.30 : 0.25) : (compact ? 0.70 : 0.75));
-      const y = H * (compact ? 0.14 : 0.45);
-      const r = compact ? Math.min(68, W * 0.18) : Math.min(142, W * 0.11);
-      const coreR = compact ? 21 : 29;
-      const motion = reduce ? 0 : now;
-      const proximity = mouse.x > -9000 ? Math.max(0, 1 - Math.hypot(mouse.x - x, mouse.y - y) / (r * 1.8)) : 0;
-      const breathe = reduce ? 0.5 : 0.5 + 0.5 * Math.sin(motion / 1250);
-      const sweep = reduce ? -0.7 : motion / 2100;
-
-      ctx.save();
-      const halo = ctx.createRadialGradient(x, y, coreR * 0.4, x, y, r * 1.45);
-      halo.addColorStop(0, rgba(MOSS, 0.18 + proximity * 0.08));
-      halo.addColorStop(0.42, rgba(MOSS, 0.07));
-      halo.addColorStop(1, rgba(MOSS, 0));
-      ctx.fillStyle = halo;
-      ctx.beginPath(); ctx.arc(x, y, r * 1.45, 0, Math.PI * 2); ctx.fill();
-
-      // Incomplete history rings: persistent, layered, never a closed loop.
-      ctx.lineCap = "round";
-      for (let i = 0; i < 3; i++) {
-        ctx.strokeStyle = rgba(MOSS, 0.12 + i * 0.055 + proximity * 0.08);
-        ctx.lineWidth = i === 2 ? 1.4 : 0.8;
-        ctx.setLineDash(i === 1 ? [2, 8] : []);
-        ctx.lineDashOffset = -motion / 70;
-        ctx.beginPath();
-        ctx.arc(x, y, r * (0.58 + i * 0.23), sweep + i * 1.55, sweep + i * 1.55 + Math.PI * (1.12 + i * 0.12));
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-
-      const cycle = reduce ? 2.55 : (motion / 1450) % memoryBeats.length;
-      const activeIndex = Math.floor(cycle);
-      const local = cycle - activeIndex;
-      const satellites = memoryBeats.map((beat, index) => {
-        const sx = x + Math.cos(beat.angle) * r;
-        const sy = y + Math.sin(beat.angle) * r;
-        const active = index === activeIndex;
-        ctx.strokeStyle = rgba(MOSS, active ? 0.46 : 0.2);
-        ctx.lineWidth = active ? 1.35 : 0.8;
-        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(x, y); ctx.stroke();
-
-        if (active && local < 0.78) {
-          const k = local / 0.78;
-          const eased = k * k * (3 - 2 * k);
-          const px = sx + (x - sx) * eased, py = sy + (y - sy) * eased;
-          ctx.fillStyle = rgba(MOSS, 0.95);
-          ctx.shadowColor = rgba(MOSS, 0.75); ctx.shadowBlur = 12;
-          ctx.beginPath(); ctx.arc(px, py, compact ? 2.6 : 3.2, 0, Math.PI * 2); ctx.fill();
-          ctx.shadowBlur = 0;
-        }
-        return { ...beat, x: sx, y: sy, active };
-      });
-
-      for (const node of satellites) {
-        const nodeR = (compact ? 4 : 5) + (node.active ? breathe * 1.8 : 0);
-        ctx.fillStyle = rgba(MOSS, node.active ? 0.95 : 0.68);
-        ctx.shadowColor = rgba(MOSS, node.active ? 0.52 : 0.18); ctx.shadowBlur = node.active ? 12 : 5;
-        ctx.beginPath(); ctx.arc(node.x, node.y, nodeR, 0, Math.PI * 2); ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.font = `500 ${compact ? 9.5 : 11.5}px ${canvasFont}`;
-        ctx.textBaseline = "middle";
-        ctx.textAlign = node.x < x ? "right" : "left";
-        ctx.fillStyle = rgba(MOSSINK, node.active ? 0.92 : 0.62);
-        ctx.fillText(node.label, node.x + (node.x < x ? -9 : 9), node.y);
-      }
-
-      ctx.fillStyle = rgba(MOSS, 0.14 + breathe * 0.08 + proximity * 0.08);
-      ctx.beginPath(); ctx.arc(x, y, coreR + 9 + breathe * 3, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = rgba(MOSSINK, 0.98);
-      ctx.shadowColor = rgba(MOSS, 0.58 + proximity * 0.2); ctx.shadowBlur = 18 + proximity * 10;
-      ctx.beginPath(); ctx.arc(x, y, coreR, 0, Math.PI * 2); ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = rgba([247, 248, 247], 0.98);
-      ctx.font = `500 ${compact ? 10.5 : 13}px ${canvasFont}`;
-      ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText("почему", x, y + 0.5);
-
-      if (!compact) {
-        ctx.fillStyle = rgba(MOSSINK, 0.72 + proximity * 0.2);
-        ctx.font = `500 11.5px ${canvasFont}`;
-        ctx.fillText("причина найдена до правки", x, y + r + 34);
-      }
-      ctx.restore();
-    }
-
-    function frame(now) {
-      if (!running) return;
-      t = now;
-      // eased parallax from cursor
-      const nx = mouse.tx > -9000 ? (mouse.tx / W - 0.5) : 0;
-      const ny = mouse.ty > -9000 ? (mouse.ty / H - 0.5) : 0;
-      mouse.ox += (nx - mouse.ox) * 0.04; mouse.oy += (ny - mouse.oy) * 0.04;
-      mouse.x += (mouse.tx - mouse.x) * 0.2; mouse.y += (mouse.ty - mouse.y) * 0.2;
-
-      ctx.clearRect(0, 0, W, H);
-
-      for (const L of layers) {
-        // edges — cursor illuminates what it approaches
-        for (const e of L.edges) {
-          const [ax, ay] = pos(L, L.nodes[e.a]), [bx, by] = pos(L, L.nodes[e.b]);
-          const cx = (ax + bx) / 2, cy = (ay + by) / 2;
-          const md = Math.hypot(mouse.x - cx, mouse.y - cy);
-          const lit = L === near ? Math.max(0, 1 - md / 170) : 0;
-          let a = (e.guarded ? 0.4 : 0.16) * L.alpha + lit * 0.5;
-          let lw = (e.guarded ? 1.3 : 0.9) * L.depth + lit * 1.1;
-          let col = e.guarded ? MOSS : INK;
-          ctx.strokeStyle = rgba(col, a); ctx.lineWidth = lw;
-          if (e.guarded && L === near) { // the line is alive: slow dash shimmer
-            ctx.setLineDash([3, 7]); ctx.lineDashOffset = -t / 55;
-          }
-          ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-          ctx.setLineDash([]);
-        }
-        // nodes
-        for (const n of L.nodes) {
-          const [x, y] = pos(L, n);
-          const md = Math.hypot(mouse.x - x, mouse.y - y);
-          const swell = L === near ? Math.max(0, 1 - md / 110) * 1.6 : 0;
-          if (n.kind === 1) { // decision — a living ember of memory: breathing halo
-            const breathe = 0.5 + 0.5 * Math.sin(t / 1600 + n.px * 3);
-            ctx.fillStyle = rgba(MOSS, (0.14 + 0.1 * breathe) * L.alpha);
-            ctx.beginPath(); ctx.arc(x, y, (n.r + 6 + 2.5 * breathe) * L.depth, 0, 7); ctx.fill();
-            ctx.fillStyle = rgba(MOSS, 0.95 * L.alpha);
-            ctx.shadowColor = rgba(MOSS, 0.45 + 0.3 * swell); ctx.shadowBlur = 8 + 10 * swell;
-            ctx.beginPath(); ctx.arc(x, y, n.r + 1 + swell * 1.6, 0, 7); ctx.fill();
-            ctx.shadowBlur = 0;
-          } else {
-            ctx.strokeStyle = rgba(INK, 0.62 * L.alpha); ctx.lineWidth = 1;
-            const s = n.r + swell;
-            ctx.strokeRect(x - s, y - s, s * 2, s * 2);
-          }
-        }
-      }
-
-      drawMemoryNucleus(now);
-
-      // agent streaks with glowing trails
-      if (!reduce && now > nextStreak) { spawnStreak(now); nextStreak = now + 900 + Math.random() * 900; }
-      streaks = streaks.filter((s) => {
-        const k = (now - s.t0) / s.dur;
-        if (k >= 1) {
-          events.push({ e: s.e, t0: now, blocked: s.blocked, mx: s.mx, my: s.my,
-            chip: s.blocked ? BLOCKS[(Math.random() * BLOCKS.length) | 0] : RECEIPTS[(Math.random() * RECEIPTS.length) | 0] });
-          return false;
-        }
-        const ease = k * k * (3 - 2 * k);
-        const x = s.sx + (s.mx - s.sx) * ease, y = s.sy + (s.my - s.sy) * ease;
-        s.trail.push([x, y]);
-        if (s.trail.length > 22) s.trail.shift();
-        for (let i = 1; i < s.trail.length; i++) {
-          const a = (i / s.trail.length) * 0.55;
-          ctx.strokeStyle = rgba(INK, a); ctx.lineWidth = 1 + (i / s.trail.length) * 1.4;
-          ctx.beginPath(); ctx.moveTo(s.trail[i - 1][0], s.trail[i - 1][1]); ctx.lineTo(s.trail[i][0], s.trail[i][1]); ctx.stroke();
-        }
-        ctx.shadowColor = rgba(INK, 0.6); ctx.shadowBlur = 7;
-        ctx.fillStyle = rgba(INK, 0.95);
-        ctx.beginPath(); ctx.arc(x, y, 2.8, 0, 7); ctx.fill();
-        ctx.shadowBlur = 0;
-        return true;
-      });
-
-      // hold events: edge flash + traveling pulse + shockwave ring + receipt
-      events = events.filter((ev) => {
-        const dt = now - ev.t0;
-        if (dt > 3400) return false;
-        const col = ev.blocked ? EMBER : MOSS;
-        const [ax, ay] = pos(near, near.nodes[ev.e.a]), [bx, by] = pos(near, near.nodes[ev.e.b]);
-        // edge flash
-        const flash = Math.sin(Math.min(1, dt / 1400) * Math.PI);
-        ctx.strokeStyle = rgba(col, 0.15 + 0.8 * flash);
-        ctx.lineWidth = 1.4 + 2.2 * flash;
-        ctx.shadowColor = rgba(col, 0.55 * flash); ctx.shadowBlur = 12 * flash;
-        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-        ctx.shadowBlur = 0;
-        // traveling pulses out from the impact point, both directions
-        if (dt < 1300) {
-          const pk = dt / 1300;
-          for (const dir of [1, -1]) {
-            const px = ev.mx + (bx - ax) * 0.5 * pk * dir, py = ev.my + (by - ay) * 0.5 * pk * dir;
-            ctx.fillStyle = rgba(col, 0.9 * (1 - pk));
-            ctx.beginPath(); ctx.arc(px, py, 2.2, 0, 7); ctx.fill();
-          }
-        }
-        // shockwave ring + delayed echo
-        if (dt < 1100) {
-          const rk = dt / 1100;
-          ctx.strokeStyle = rgba(col, 0.65 * (1 - rk));
-          ctx.lineWidth = 2 * (1 - rk) + 0.5;
-          ctx.beginPath(); ctx.arc(ev.mx, ev.my, 8 + rk * 130, 0, 7); ctx.stroke();
-        }
-        if (dt > 240 && dt < 1350) {
-          const rk = (dt - 240) / 1110;
-          ctx.strokeStyle = rgba(col, 0.3 * (1 - rk));
-          ctx.lineWidth = 1.1 * (1 - rk) + 0.3;
-          ctx.beginPath(); ctx.arc(ev.mx, ev.my, 6 + rk * 96, 0, 7); ctx.stroke();
-        }
-        // receipt chip, typewriter
-        if (dt > 260) {
-          const shown = Math.min(ev.chip.length, Math.floor((dt - 260) / 34));
-          const a = dt > 2700 ? Math.max(0, (3400 - dt) / 700) : 1;
-          ctx.font = `500 12.5px ${canvasFont}`;
-          ctx.textAlign = ev.mx < W * 0.55 ? "left" : "right";
-          ctx.fillStyle = rgba(ev.blocked ? EMBER : MOSSINK, a);
-          ctx.fillText(ev.chip.slice(0, shown), ev.mx + (ev.mx < W * 0.55 ? 14 : -14), ev.my - 14);
-        }
-        return true;
-      });
-
-      if (!reduce) requestAnimationFrame(frame);
-    }
-
-    if (reduce) { // one composed still: lit guarded edge, mid-ring, full receipt
-      const g = guarded();
-      if (g.length) {
-        const e = g[0];
-        const [ax, ay] = pos(near, near.nodes[e.a]), [bx, by] = pos(near, near.nodes[e.b]);
-        events.push({ e, t0: -700, blocked: false, mx: (ax + bx) / 2, my: (ay + by) / 2, chip: RECEIPTS[0] });
-        t = 0; frame(0);
-      } else frame(0);
-    } else {
-      const io = "IntersectionObserver" in window
-        ? new IntersectionObserver((en) => {
-            const vis = en[0].isIntersecting && !document.hidden;
-            if (vis && !running) { running = true; requestAnimationFrame(frame); }
-            if (!vis) running = false;
-          }) : null;
-      io?.observe(cv);
-      document.addEventListener("visibilitychange", () => {
-        if (document.hidden) running = false;
-        else if (!running) { running = true; requestAnimationFrame(frame); }
-      });
-      requestAnimationFrame(frame);
-    }
-  };
-  setTimeout(() => {
-    const canvas = document.getElementById("holdline");
-    if (canvas && !canvas.dataset.dnaReady) startCanvasFallback();
-  }, 4200);
-</script>
-
-<script>
-  const languageSwitch = document.getElementById('language-switch');
-  languageSwitch?.addEventListener('change', event => { location.href = event.currentTarget.value; });
-
-  // Copy-to-clipboard and the typed terminal live in /upgrade.js.
+(() => {
+  document.getElementById('language-switch').addEventListener('change', event => { location.href = event.currentTarget.value; });
+  const press = (group, button) => { for (const other of group.children) other.setAttribute('aria-pressed', other === button); };
+  const flare = detail => dispatchEvent(new CustomEvent('dna:flare', { detail }));
+  const asks = document.getElementById('asks'), answers = [...document.getElementById('answers').children];
+  asks.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const chosen = [...asks.children].indexOf(button);
+    answers.forEach((answer, index) => { answer.hidden = index !== chosen; });
+    press(asks, button); flare(.5);
+  });
+  const opts = document.getElementById('opts');
+  opts.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    press(opts, button);
+    document.getElementById('said').textContent = button.dataset.said;
+    if (button === opts.children[0]) flare(1);
+  });
+  document.querySelectorAll('button[data-copy]').forEach(button => {
+    const label = button.textContent, code = document.getElementById(button.dataset.copy);
+    button.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText(code.textContent); button.textContent = button.dataset.done; }
+      catch { getSelection().selectAllChildren(code); }
+      setTimeout(() => { button.textContent = label; }, 1600);
+    });
+  });
+})();
 </script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
-<script src="/upgrade.js?v=refresh-152"></script>
-<script>
-  document.querySelectorAll('.watch-frame[data-yt]').forEach(function(b){
-    b.addEventListener('click',function(){
-      var f=document.createElement('iframe');
-      f.src='https://www.youtube-nocookie.com/embed/'+b.dataset.yt+'?autoplay=1&rel=0';
-      f.title='Hunch Memory in 2 minutes';
-      f.allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-      f.allowFullscreen=true;
-      var box=document.createElement('div');
-      box.className='watch-frame';
-      box.appendChild(f);
-      b.replaceWith(box);
-    },{once:true});
-  });
-</script>
 </body>
 </html>
