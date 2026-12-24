@@ -5,6 +5,7 @@
 import type { HunchStore } from "../store/hunchStore.js";
 import type { Constraint } from "./types.js";
 import { isHumanConfirmed } from "./strictgate.js";
+import { quoteRecord } from "./injectionScan.js";
 import { effectiveForbids, matchForbids, importedDeps } from "./constraintmatch.js";
 
 export interface BlockingHit {
@@ -56,6 +57,29 @@ export function blockingInScope(store: HunchStore, file: string, proposedAddedLi
     };
   }
   return null;
+}
+
+/** How many broken rules one note names. */
+const MAX_BROKEN_NAMED = 5;
+
+/** Rules the proposed lines break that the strict gate does not refuse: a draft, an unsigned
+ *  or non-blocking rule, or any rule where the gate is off. The ranked memory slice lists only
+ *  a few unsigned rules, so on a file many rules cover the broken one was often left out.
+ *  A note, never a refusal. Empty when no such rule is broken. */
+export function brokenRuleNote(store: HunchStore, file: string, proposedAddedLines: string[]): string {
+  if (!proposedAddedLines.length) return "";
+  const deps = importedDeps(proposedAddedLines);
+  const broken = store.checkConstraints(file).flatMap((c) => {
+    const forbids = effectiveForbids(c);
+    const m = forbids && matchForbids(forbids, deps, proposedAddedLines);
+    return m ? [{ c, m }] : [];
+  });
+  if (!broken.length) return "";
+  return [
+    `Hunch: lines in this edit of ${file} break ${broken.length === 1 ? "a recorded rule" : `${broken.length} recorded rules`}. The edit is not refused; fix the lines, or tell the user why they should stay.`,
+    ...broken.slice(0, MAX_BROKEN_NAMED).map(({ c, m }) => `- ${quoteRecord(c.statement, 360)} (${c.id}, ${c.status === "draft" ? "draft " : ""}${c.severity}; ${m.evidence.join(", ")})`),
+    ...(broken.length > MAX_BROKEN_NAMED ? [`- and ${broken.length - MAX_BROKEN_NAMED} more: hunch_check_constraints("${file}")`] : []),
+  ].join("\n");
 }
 
 /** Signed blocking rules on `file` that have no content check, as one note for the agent.

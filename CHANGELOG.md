@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **Small tasks need no Hunch calls.** Hunch told the agent to load context and file a finish report on every task, though its hooks already show a file's rules at the first edit and close the task. Now a small change needs no `hunch_*` call, and a larger one needs one `hunch_context`. Hosts without those hooks keep the old steps. In the rules test (`bench/rules-ab`) average turns fell from 7.8 to 5.7 and cost from $0.167 to $0.124, one run per task, with no rule broken. `hunch update` brings the new wording to each repository.
+- **An edit that breaks a rule always hears about that rule.** A signed blocking rule already refused such an edit. Drafts, warnings and unsigned rules only appeared in the list shown at a file's first edit, which holds eight of them, so with many rules the one being broken was often left out. Hunch now checks the new lines against every rule for the file and names the broken ones first. The edit still goes through.
+- **The rules block says when it is not complete.** `CLAUDE.md` and the other instruction files list eight rules. When there are more, a line now says so and where to find them.
 
 ## 2.1.0 — 2026-12-24
 

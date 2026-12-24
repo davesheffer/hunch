@@ -23,7 +23,7 @@ import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled } from "../core/hookcache.js";
 import { postCompactRules } from "../core/compactRules.js";
 import { answerFromPrompt, answersFromMenu, type HumanReply } from "../integrations/signoffSession.js";
-import { signedRuleNote } from "../core/hookpolicy.js";
+import { brokenRuleNote, signedRuleNote } from "../core/hookpolicy.js";
 import { isBareFollowUp, isFilterableSelectionId, nonTaskPromptReason, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
 import { inferApplications, isRepoWideScope, readTranscriptFacts } from "../core/inferredApplications.js";
@@ -786,7 +786,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // A sibling worktree with uncommitted changes to the same file: one advisory line,
       // once per session per file set (never a deny; empty on a miss).
       const overlap = await worktreeOverlapNote(root, evt, targets.map((t) => t.target));
-      const text = [...signed, overlap, grounded?.text].filter(Boolean).join("\n\n");
+      // Rules these very lines break come first: the ranked slice below may not list them.
+      const broken = targets.map((t) => brokenRuleNote(store!, t.target, t.lines));
+      const text = [...broken, ...signed, overlap, grounded?.text].filter(Boolean).join("\n\n");
       if (!text) return; // no noise on files Hunch hasn't learned yet
       emitContext(provider, "PreToolUse", text, grounded?.mode === "full" ? grounded.recalled ?? undefined : undefined);
     } catch (e) {

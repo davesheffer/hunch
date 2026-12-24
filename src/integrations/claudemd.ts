@@ -124,14 +124,16 @@ export function withGroundingRenderMemo<T>(store: HunchStore, fn: () => T): T {
 
 function renderSectionFresh(store: HunchStore, root: string | undefined, variant: "lean" | "full", carry?: GroundingCarry): string {
   const lean = variant === "lean";
-  const local = store.json
-    .loadAll("constraints")
-    .filter((c) => c.status !== "retired" && !c.valid_to)
+  const live = store.json.loadAll("constraints").filter((c) => c.status !== "retired" && !c.valid_to);
+  const total = live.length;
+  const local = live
     .sort((a, b) => sev(b.severity) - sev(a.severity))
-    .slice(0, 8)
+    .slice(0, TOP_INVARIANTS)
     .map((c) => ({ id: c.id, line: ruleLine(c) }));
   const lineSev = (line: string): number => sev(/\[([a-z]+)\]/.exec(line)?.[1] ?? "");
-  const rules = [...(carry?.rules ?? []), ...local].map((r) => r.line).sort((a, b) => lineSev(b) - lineSev(a)).slice(0, 8);
+  const listed = [...(carry?.rules ?? []), ...local].map((r) => r.line).sort((a, b) => lineSev(b) - lineSev(a));
+  const rules = listed.slice(0, TOP_INVARIANTS);
+  const more = total > TOP_INVARIANTS || listed.length > TOP_INVARIANTS;
 
   const counts: GroundingCounts = carry?.counts ?? {
     decisions: store.json.loadAll("decisions").length,
@@ -165,7 +167,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
     );
     lines.push("");
     lines.push(LEAN_CONTRACT);
-    pushInvariants(lines, rules);
+    pushInvariants(lines, rules, more);
     lines.push(END);
     return lines.join("\n");
   }
@@ -191,7 +193,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
       `📖 Component wiki: \`${wiki.dir}/\` (${wiki.pages} page(s)) — a GENERATED view of this graph; the graph stays the source of truth. Stale pages surface in \`hunch drift\`; regenerate with \`hunch wiki --heal\`.`,
     );
   }
-  pushInvariants(lines, rules);
+  pushInvariants(lines, rules, more);
   lines.push("");
   lines.push("_Records carry provenance and confidence; treat low-confidence items as advisory._");
   lines.push(END);
@@ -240,10 +242,15 @@ export function ruleLine(c: { severity: string; status?: string; statement: stri
   return `- **[${c.severity}]**${c.status === "draft" ? " (draft)" : ""} ${c.severity === "blocking" ? c.statement : clip(c.statement, INVARIANT_CHARS)} _(scope: ${c.scope.join(", ") || "repo"}; ${c.id})_`;
 }
 
-function pushInvariants(lines: string[], rules: string[]): void {
+/** How many rules the always-loaded block lists. */
+const TOP_INVARIANTS = 8;
+
+function pushInvariants(lines: string[], rules: string[], more: boolean): void {
   if (!rules.length) return;
   lines.push("");
   lines.push(INVARIANTS_HEADING + " (do not break)", ...rules);
+  // No count here: it would change this block on every recorded rule.
+  if (more) lines.push("", "_More rules cover parts of the code. Hooks show a file's rules at its first edit; `hunch_check_constraints(scope)` lists them._");
 }
 
 /** `force` replaces a newer template's block; `carry` keeps committed counts and rules. */

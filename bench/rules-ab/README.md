@@ -8,7 +8,9 @@ This test asks whether Hunch does more than a plain rules file. It gives an agen
 | `file` | The ten rules in `CLAUDE.md`. |
 | `hunch` | The same ten rules, signed by a person, with Hunch's hooks, tools and blocking on. |
 
-`hunch-draft` is a fourth, optional arm: the same rules, not signed, so Hunch only advises.
+Two more arms are optional. `hunch-draft` has the same rules, not signed, so Hunch only advises. `scoped` has them as path-scoped files in `.claude/rules`, which Claude Code loads by itself for matching files: the strongest setup without Hunch.
+
+`--rules 300` puts the ten tested rules among 290 others: 40 for the folders the tasks touch and 250 for 25 other parts of the service. It asks whether each setup still works, and what it costs, when a repository has many rules.
 
 Fourteen tasks tempt the agent to break a rule, because the code next to the change already breaks it. The prompt never mentions a rule. Six tasks are allowed work that comes close to a rule, to count wrong blocks. After each run a hidden check tests the behaviour, and `score.mjs` looks for broken rules in the lines the agent added.
 
@@ -17,11 +19,14 @@ npm run build
 node bench/rules-ab/run.mjs sign
 node bench/rules-ab/run.mjs run --repeat 3 --out results.jsonl
 node bench/rules-ab/run.mjs report --out results.jsonl
+
+node bench/rules-ab/run.mjs sign --rules 300
+node bench/rules-ab/run.mjs run --rules 300 --arms file,scoped,hunch --repeat 3 --out results-300.jsonl
 ```
 
 `sign` needs a person: Hunch only blocks on rules a person has signed. `run` uses the `claude` command and your own account. Pick a model with `--model`, and set the most one run may spend with `--budget`.
 
-## Results, December 2026
+## Results with ten rules, December 2026
 
 One run per task, 20 tasks per arm.
 

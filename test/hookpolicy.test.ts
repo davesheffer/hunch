@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { indexRepo } from "../src/extractors/indexer.js";
-import { blockingInScope, constraintInLines, forbidsCover, signedRuleNote, vetoInScope, proposedEditLines } from "../src/core/hookpolicy.js";
+import { blockingInScope, brokenRuleNote, constraintInLines, forbidsCover, signedRuleNote, vetoInScope, proposedEditLines } from "../src/core/hookpolicy.js";
 import { prov } from "./helpers.js";
 
 // jwt.ts ← session.ts ← charge.ts : a 2-hop dependency chain (mirrors check.test).
@@ -273,5 +273,26 @@ test("blocking hits carry the rule's statement and what matched it", () => {
     const direct = blockingInScope(store, charge, BREAKING)!;
     assert.equal(direct.detail?.statement, "billing rounds half-up");
     assert.match(direct.detail!.matched, /the proposed lines \(.*matched: const total = Math\.floor\(amount\);\)/);
+  } finally { cleanup(); }
+});
+
+test("brokenRuleNote names an unsigned rule the edit breaks, however many rules cover the file", () => {
+  const { store, fileOf, cleanup } = indexed();
+  try {
+    const charge = fileOf("charge");
+    for (let i = 0; i < 40; i++) {
+      store.json.put("constraints", { id: `con_other${i}`, statement: `other rule ${i}`, scope: [charge], severity: "blocking", rationale: "x", match: `never${i}\\(`, status: "draft", provenance: { source: "agent_recorded", confidence: 0.8, evidence: [] } } as never);
+    }
+    seedBlocking(store, charge, { status: "draft", provenance: { source: "agent_recorded", confidence: 0.8, evidence: [] } });
+    const note = brokenRuleNote(store, charge, BREAKING);
+    assert.match(note, /break a recorded rule\. The edit is not refused/);
+    assert.match(note, /billing rounds half-up.*con_billing, draft blocking/);
+    assert.doesNotMatch(note, /other rule/);
+    assert.equal(blockingInScope(store, charge, BREAKING), null, "an unsigned rule still never refuses an edit");
+    assert.equal(brokenRuleNote(store, charge, ["const ok = 1;"]), "", "a harmless edit says nothing");
+    assert.equal(brokenRuleNote(store, charge, []), "");
+    const all = brokenRuleNote(store, charge, Array.from({ length: 8 }, (_, i) => `never${i}();`));
+    assert.equal(all.split("\n").length, 7, "five rules, then a count");
+    assert.match(all, /and 3 more/);
   } finally { cleanup(); }
 });
