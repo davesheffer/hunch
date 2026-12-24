@@ -227,14 +227,12 @@ const DNA = join(SITE_ROOT, "dna-hero.js");
 
 test("dna-hero.js wires up without errors when the hero is absent, and with a stub renderer when present", () => {
   const source = read(DNA);
-  const importLine = /^import \* as THREE from "[^"]+";\s*$/m;
-  assert.match(source, importLine, "dna-hero.js should import three.js as its only dependency");
-  const body = source.replace(importLine, "");
-  // No hero on the page: the module must stay inert.
-  assert.deepEqual(runInShim(body, "dna-hero.js", { THREE: permissive() }).errors, []);
-  // Hero present: the renderer (stubbed) must initialise without the fallback warning.
+  assert.ok(!isModule(source) && !/\bimport\s*\(/.test(source), "dna-hero.js draws with plain WebGL and loads no dependency");
+  // No hero on the page: the script must stay inert.
+  assert.deepEqual(runInShim(source, "dna-hero.js").errors, []);
+  // Hero present: the renderer (stubbed) must initialise without an error.
   const element = permissive();
-  const run = runInShim(body, "dna-hero.js", { THREE: permissive() }, { getElementById: () => element, querySelector: () => element });
+  const run = runInShim(source, "dna-hero.js", {}, { getElementById: () => element, querySelector: () => element });
   assert.deepEqual(run.errors, []);
   const root = (run.context.document as { documentElement: { classes: string[] } }).documentElement;
   assert.ok(root.classes.includes("dna-webgl"), "the WebGL path must actually have initialised");
@@ -254,7 +252,11 @@ test("helicoid palette stays in the green Hunch family, never blue-violet (con_0
       if ([m[1], m[2], m[3]].every((v) => Number(v) <= 1)) rgb.push([m[0], +m[1]! * 255, +m[2]! * 255, +m[3]! * 255]);
     }
   }
-  assert.ok(rgb.length >= 15, "palette extraction should find the helicoid colors");
+  // Every colour lives in PALETTE, and the shader reads each entry from there.
+  const names = [...(/const PALETTE = \{([^}]*)\}/.exec(source)?.[1] ?? "").matchAll(/(\w+):\s*"#[0-9a-f]{6}"/g)].map((m) => m[1]!);
+  assert.ok(names.length >= 5, "palette extraction should find the helicoid colors");
+  for (const name of names) assert.ok(source.includes(`vec(PALETTE.${name})`), `${name} is not used by the shader`);
+  assert.equal(rgb.length, names.length, "helicoid colors must be declared in PALETTE, not inline");
   const offPalette: string[] = [];
   let chromatic = 0;
   for (const [literal, r, g, b] of rgb) {
@@ -266,6 +268,6 @@ test("helicoid palette stays in the green Hunch family, never blue-violet (con_0
     const h = (hue + 360) % 360;
     if (h < 80 || h > 175) offPalette.push(`${literal} (hue ${Math.round(h)})`);
   }
-  assert.ok(chromatic >= 10);
+  assert.equal(chromatic, names.length);
   assert.deepEqual(offPalette, [], "every chromatic helicoid color must be a green hue (no blue-violet)");
 });
