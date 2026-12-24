@@ -670,31 +670,24 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
       <div class="note tip watch"><span class="ic">▶</span><b>Watch:</b> <a class="link" href="https://www.youtube.com/watch?v=8n71JIqmnwk" target="_blank" rel="noopener">Ep 4 · Stop re-explaining your code</a> (2:21) · <a class="link" href="https://www.youtube.com/playlist?list=PLIXqtdE0LcNI" target="_blank" rel="noopener">full series</a></div>
       <p>The tools your assistant calls. Read tools answer “why”, “what must not break” and “what does this reach”. Write tools persist new memory.</p>
       <h3 id="mcp-core">Everyday tools</h3>
-      <p>Every Hunch MCP server registers these 27.</p>
+      <p>Every Hunch MCP server lists these. Names from older releases, such as <code>hunch_bug_lineage</code> or <code>hunch_get_dependents</code>, still answer; they are views of the tools below now, so the list a host loads stays short. <code>HUNCH_MCP_TOOLS=all</code> lists them too.</p>
       <table class="tbl">
         <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
         <tbody>
           <tr><td><code>hunch_task</code></td><td>Start or finish a task’s contribution report. Pass the returned <code>task_id</code> to <code>hunch_context</code>.</td></tr>
-          <tr><td><code>hunch_context</code></td><td>The minimal relevant slice for a task — invariants, why, bug history, blast radius. Call it first (accepts <code>as_of</code>).</td></tr>
+          <tr><td><code>hunch_context</code></td><td>The minimal relevant slice for a task — invariants, why, bug history, blast radius. Call it first (accepts <code>as_of</code>). With a <code>title</code> it also starts the task.</td></tr>
           <tr><td><code>hunch_structure</code></td><td>The indexed shape of the repo, a directory, a file or a symbol — orient from the graph instead of grep rounds.</td></tr>
           <tr><td><code>hunch_workspaces</code></td><td>Worktrees and branches across machines.</td></tr>
           <tr><td><code>hunch_runbook</code></td><td>The proven steps for a recurring task.</td></tr>
           <tr><td><code>hunch_now</code></td><td>Recent activity and the roadmap.</td></tr>
           <tr><td><code>hunch_escalations</code></td><td>The decisions a human must make now — asked inline, not queued.</td></tr>
-          <tr><td><code>hunch_why</code></td><td>Decisions, bugs and constraints behind a file, symbol or record id, including what was rejected (accepts <code>as_of</code>).</td></tr>
-          <tr><td><code>hunch_current_decision</code></td><td>The single in-force decision for a <b>topic</b>, with what it rejected.</td></tr>
-          <tr><td><code>hunch_timeline</code></td><td>A target’s decision history over time, with valid-time windows.</td></tr>
-          <tr><td><code>hunch_bug_lineage</code></td><td>Bugs matching a symptom or symbol, with their introduced → fixed → recurred lineage.</td></tr>
+          <tr><td><code>hunch_why</code></td><td>Decisions, bugs and constraints behind a file, symbol or record id, including what was rejected (accepts <code>as_of</code>). Views: <code>current</code> for a topic’s one live decision, <code>timeline</code> for its history, <code>bugs</code> for past bugs like a symptom.</td></tr>
           <tr><td><code>hunch_compare</code></td><td>Rank candidate branches or commits by architectural fit.</td></tr>
           <tr><td><code>hunch_query</code></td><td>Full-text + graph search across all records, ranked with provenance.</td></tr>
-          <tr><td><code>hunch_path</code></td><td>Shortest dependency chain between two symbols, files or components.</td></tr>
           <tr><td><code>hunch_check_constraints</code></td><td>Invariants whose scope matches a path or glob — call before editing.</td></tr>
-          <tr><td><code>hunch_get_dependents</code></td><td>Transitive dependents of a symbol — the blast radius.</td></tr>
-          <tr><td><code>hunch_blast_radius</code></td><td>Dependent files plus near-violations a change could break indirectly.</td></tr>
+          <tr><td><code>hunch_blast_radius</code></td><td>Dependent files plus near-violations a change could break indirectly. View <code>dependents</code> lists every transitive dependent; <code>to</code> finds the shortest path to another symbol, file or component.</td></tr>
           <tr><td><code>hunch_findings</code></td><td>Open findings for a file, glob or symbol.</td></tr>
-          <tr><td><code>hunch_conformance</code></td><td>Does the code still <b>satisfy</b> recorded intent? Deterministic, over the graph.</td></tr>
-          <tr><td><code>hunch_pr_impact</code></td><td>The dependency and memory surface of a change. Advisory — the gate is <code>hunch_merge_verdict</code>.</td></tr>
-          <tr><td><code>hunch_merge_verdict</code></td><td>A cited <b>BLOCK / WARN / PASS</b> over a working-tree, staged, branch or commit diff (see <a class="link" href="#merge-verdict">Causal Merge Verdict</a>).</td></tr>
+          <tr><td><code>hunch_merge_verdict</code></td><td>A cited <b>BLOCK / WARN / PASS</b> over a working-tree, staged, branch or commit diff (see <a class="link" href="#merge-verdict">Causal Merge Verdict</a>). View <code>impact</code> shows the change’s dependency and memory surface; <code>conformance</code> checks that the code still satisfies recorded intent.</td></tr>
           <tr><td><code>hunch_capture_decision</code></td><td>Start a capture session: a one-question-at-a-time interview plus a <code>capture_token</code>.</td></tr>
           <tr><td><code>hunch_record_decision</code></td><td>Persist a decision. Refuses a second live decision on a topic, and refuses to change a human-confirmed decision unless the human confirms it.</td></tr>
           <tr><td><code>hunch_record_correction</code></td><td>Save a human correction as a scoped rule (see <a class="link" href="#never-twice">Never Twice</a>). <code>supersedes: [con_*]</code> retires the rule it reverses.</td></tr>
@@ -708,7 +701,7 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
       <table class="tbl">
         <thead><tr><th>Group</th><th>On when</th><th>Tools</th></tr></thead>
         <tbody>
-          <tr><td><code>policy</code></td><td>The repo holds a policy.</td><td><code>hunch_policy_candidates</code> <code>hunch_policy_plan</code> <code>hunch_policy_card</code> <code>hunch_policy_shadow</code> <code>hunch_policy_proof</code> <code>hunch_policy_evaluate</code> <code>hunch_policy_upgrade_correction</code> — Constitution policy review. Only a human activates a policy.</td></tr>
+          <tr><td><code>policy</code></td><td>The repo holds a policy.</td><td><code>hunch_policy</code> <code>hunch_policy_plan</code> <code>hunch_policy_upgrade_correction</code> — Constitution policy review. Only a human activates a policy.</td></tr>
           <tr><td><code>nuryel</code></td><td>The root stores state records, or the server is pinned with <code>hunch mcp --root &lt;dir&gt;</code>.</td><td><code>nuryel_capabilities</code> <code>nuryel_read</code> <code>nuryel_write</code> <code>nuryel_capture</code> <code>nuryel_capture_batch</code> <code>nuryel_subscribe</code> <code>nuryel_records</code> — the <a class="link" href="#shared-state">state contract</a>.</td></tr>
           <tr><td><code>analysis</code></td><td>Opt-in only.</td><td><code>hunch_project_dna</code> <code>hunch_project_dna_delta</code> <code>hunch_project_match</code> <code>hunch_change_proof</code> <code>hunch_change_identity</code> <code>hunch_shortlist</code> <code>hunch_evidence_map</code> <code>hunch_wiki_status</code> — research, audit and sealed-proof tools.</td></tr>
           <tr><td><code>constitution-experiments</code></td><td>Opt-in only.</td><td><code>hunch_constitution_g2_readiness</code> <code>hunch_constitution_g3_readiness</code> <code>hunch_constitution_g2_shadow_queue</code> <code>hunch_constitution_g2_operational_drill</code> <code>hunch_constitution_g2_candidates</code> <code>hunch_constitution_g2_behavior_candidates</code> <code>hunch_constitution_g2_behavior_replay</code> <code>hunch_constitution_g2_behavior_materialization</code> <code>hunch_constitution_g2_behavior_policy_materialize</code> — experiment track; the CLI remains the primary surface.</td></tr>
@@ -1048,6 +1041,7 @@ Handlers never read the database directly; go through the repository layer.</pre
           <tr><td><code>HUNCH_PRIVATE_DIR</code></td><td>Path to the private overlay. Overrides <code>.hunch/local.json</code> per shell. Keep it unset in public CI.</td></tr>
           <tr><td><code>HUNCH_AUTO_COMMIT_DEFAULT_BRANCH</code></td><td><code>1</code> restores automatic memory commits on the <a class="link" href="#default-branch">default branch</a>.</td></tr>
           <tr><td><code>HUNCH_TASK_SELECTION</code></td><td><code>0</code> restores the previous, broader prompt-hook delivery instead of task-scored selection.</td></tr>
+          <tr><td><code>HUNCH_PARSE_CACHE</code></td><td><code>0</code> parses every file on every scan instead of keeping the answers for unchanged files.</td></tr>
           <tr><td><code>HUNCH_SIBLING_WARM</code></td><td><code>0</code> turns off the background worker that computes sibling-fix lessons for the pre-edit hook.</td></tr>
           <tr><td><code>HUNCH_DEAD_PRIOR_SHIFT</code></td><td>Extra ranking shift that sinks superseded, retired and rejected records in retrieval. Default 2; <code>0</code> restores the old behaviour.</td></tr>
           <tr><td><code>HUNCH_PIPELINE</code></td><td><code>0</code> is the kill switch for the verification pipeline hooks.</td></tr>

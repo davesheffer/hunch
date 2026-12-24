@@ -21,7 +21,7 @@ export const MCP_TOOL_GROUPS = {
   ],
   /** Constitution policy review; on by default once the repo holds a policy. */
   policy: [
-    "hunch_policy_candidates", "hunch_policy_plan", "hunch_policy_card", "hunch_policy_shadow",
+    "hunch_policy", "hunch_policy_candidates", "hunch_policy_plan", "hunch_policy_card", "hunch_policy_shadow",
     "hunch_policy_proof", "hunch_policy_evaluate", "hunch_policy_upgrade_correction",
   ],
   /** Research, audit and sealed-proof tools outside the everyday loop; opt-in only. */
@@ -30,6 +30,26 @@ export const MCP_TOOL_GROUPS = {
     "hunch_change_identity", "hunch_shortlist", "hunch_evidence_map", "hunch_wiki_status",
   ],
 } as const;
+/** Names answered by a view of another tool. Each name in the list costs a host tokens on every
+ * session, and a host that loads schemas on demand spends a whole step finding each one, so a
+ * question asked in one breath lives in one tool. The old names are still registered and still
+ * answer (scripts, instruction files written by an older release); they are only left out of
+ * tools/list. `HUNCH_MCP_TOOLS=all` lists them. */
+export const MCP_MERGED_TOOLS: Readonly<Record<string, string>> = {
+  hunch_current_decision: 'hunch_why(view: "current")',
+  hunch_timeline: 'hunch_why(view: "timeline")',
+  hunch_bug_lineage: 'hunch_why(view: "bugs")',
+  hunch_get_dependents: 'hunch_blast_radius(view: "dependents")',
+  hunch_path: "hunch_blast_radius(to)",
+  hunch_pr_impact: 'hunch_merge_verdict(view: "impact")',
+  hunch_conformance: 'hunch_merge_verdict(view: "conformance")',
+  hunch_policy_candidates: 'hunch_policy(view: "candidates")',
+  hunch_policy_card: 'hunch_policy(view: "card")',
+  hunch_policy_shadow: 'hunch_policy(view: "shadow")',
+  hunch_policy_proof: 'hunch_policy(view: "proof")',
+  hunch_policy_evaluate: 'hunch_policy(view: "evaluate")',
+};
+
 export type McpToolGroup = keyof typeof MCP_TOOL_GROUPS;
 export const MCP_TOOL_GROUP_NAMES = Object.keys(MCP_TOOL_GROUPS) as McpToolGroup[];
 
@@ -37,6 +57,8 @@ export interface McpToolset {
   enabled: (group: McpToolGroup) => boolean;
   groups: McpToolGroup[];
   hidden: string[];
+  /** Registered, but left out of tools/list (MCP_MERGED_TOOLS). */
+  unlisted: ReadonlySet<string>;
   /** Where the selection came from, for the startup log and doctor. */
   source: "env" | "config" | "default";
 }
@@ -83,5 +105,5 @@ export function resolveMcpToolset(root: string, opts: { env?: NodeJS.ProcessEnv;
   }
   const set = new Set(groups);
   const hidden = MCP_TOOL_GROUP_NAMES.filter(g => !set.has(g)).flatMap(g => [...MCP_TOOL_GROUPS[g]]);
-  return { enabled: g => set.has(g), groups: [...set], hidden, source };
+  return { enabled: g => set.has(g), groups: [...set], hidden, unlisted: new Set(set.size === MCP_TOOL_GROUP_NAMES.length ? [] : Object.keys(MCP_MERGED_TOOLS)), source };
 }

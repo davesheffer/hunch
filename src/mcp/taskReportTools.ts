@@ -66,6 +66,23 @@ export { verificationLauncherFor };
 
 const BareClaimSchema = z.object({ record_id: ReportClaimSchema.shape.record_id, action: ReportClaimSchema.shape.action }).strict();
 
+/** Open (or reopen) a report task and say how to use it. */
+export function startTask(root: string, title: string, task_id?: string) {
+  let task: ReturnType<typeof startReportTask>;
+  try { task = startReportTask(root, title, task_id); }
+  catch (error) {
+    // A native prompt task already exists under this exact ID (opened by the
+    // host hook). Its persisted title is authoritative; a paraphrased title
+    // from the model must not fork a second report or fail the start.
+    if (!task_id || !/different title/.test((error as Error).message)) throw error;
+    task = readTaskReport(root, task_id, currentSource(root)).task;
+  }
+  const launcher = verificationLauncher();
+  // Compact by design (#370): the rules an agent needs to act, and exact
+  // identities; scope, title and timestamps stay in `hunch report <id> --json`.
+  return { content: [{ type: "text" as const, text: `Task ${task.task_id} · ${task.state}. Pass task_id to hunch_context and every decision/correction/finding capture (a capture is not proof of a commit or push). To claim an application, copy occurrence_id, record_id and content_hash exactly from hunch_report(task_id) application_references, with the action you took; omit applications you did not make. Before the final response, finish with hunch_task (outcome "interrupted" if cut short) and include its contribution card verbatim, Evidence line and agent-reported label included, unless presentation_enabled is false. Never rerun an expensive check only for reporting; missing evidence stays unverified. Checks, with this exact installation (a global hunch may be stale): ${launcher.shell} task verify ${task.task_id} -- <command> [arguments]${launcher.note} Verify with the tests that cover your change (the files you edited and their tests); the full suite is CI's job. The default budget is ${DEFAULT_CHECK_TIMEOUT_MS / 60_000} minutes; --timeout <seconds> before -- is only for when the whole suite is really needed.` }], structuredContent: { task: { task_id: task.task_id, state: task.state }, verification_argv: [...launcher.argv, "task", "verify", task.task_id, "--"] } };
+}
+
 export function registerTaskReportTools(server: McpServer, getRoot: () => string, getStore: () => HunchStore): void {
   server.registerTool("hunch_task", {
     title: "Start or finish a task's contribution report",
@@ -82,19 +99,7 @@ export function registerTaskReportTools(server: McpServer, getRoot: () => string
       const root = getRoot();
       if (action === "start") {
         if (!title || applications?.length || outcome) throw new Error("start requires a short task title and no completion evidence");
-        let task: ReturnType<typeof startReportTask>;
-        try { task = startReportTask(root, title, task_id); }
-        catch (error) {
-          // A native prompt task already exists under this exact ID (opened by the
-          // host hook). Its persisted title is authoritative; a paraphrased title
-          // from the model must not fork a second report or fail the start.
-          if (!task_id || !/different title/.test((error as Error).message)) throw error;
-          task = readTaskReport(root, task_id, currentSource(root)).task;
-        }
-        const launcher = verificationLauncher();
-        // Compact by design (#370): the rules an agent needs to act, and exact
-        // identities; scope, title and timestamps stay in `hunch report <id> --json`.
-        return { content: [{ type: "text" as const, text: `Task ${task.task_id} · ${task.state}. Pass task_id to hunch_context and every decision/correction/finding capture (a capture is not proof of a commit or push). To claim an application, copy occurrence_id, record_id and content_hash exactly from hunch_report(task_id) application_references, with the action you took; omit applications you did not make. Before the final response, finish with hunch_task (outcome "interrupted" if cut short) and include its contribution card verbatim, Evidence line and agent-reported label included, unless presentation_enabled is false. Never rerun an expensive check only for reporting; missing evidence stays unverified. Checks, with this exact installation (a global hunch may be stale): ${launcher.shell} task verify ${task.task_id} -- <command> [arguments]${launcher.note} Verify with the tests that cover your change (the files you edited and their tests); the full suite is CI's job. The default budget is ${DEFAULT_CHECK_TIMEOUT_MS / 60_000} minutes; --timeout <seconds> before -- is only for when the whole suite is really needed.` }], structuredContent: { task: { task_id: task.task_id, state: task.state }, verification_argv: [...launcher.argv, "task", "verify", task.task_id, "--"] } };
+        return startTask(root, title, task_id);
       }
       if (!task_id) throw new Error("finish requires the exact task_id");
       // A bare claim names a record the task never delivered (printed in the prompt list

@@ -49,9 +49,9 @@ export function recallFailures(output: string, bugs: readonly Bug[] | (() => rea
     return `- "${clip(test, 120)}" matches ${bug.id} "${clip(bug.title, 120)}" (${bug.status}${fix}).${cause}`;
   });
   const rest = hits.slice(MAX_RECALLED).map((h) => h.bug.id);
-  const more = rest.length ? `\n(${rest.length} more: ${rest.join(", ")}; hunch_bug_lineage has them.)` : "";
+  const more = rest.length ? `\n(${rest.length} more: ${rest.join(", ")}; hunch_why has them.)` : "";
   return {
-    text: `Hunch: this failure has been seen before. Check the recorded cause before debugging from scratch; hunch_bug_lineage(<bug id>) has the full history.\n${lines.join("\n")}${more}`,
+    text: `Hunch: this failure has been seen before. Check the recorded cause before debugging from scratch; hunch_why(<bug id>) has the full history.\n${lines.join("\n")}${more}`,
     // Named overflow counts as recalled too, so it does not resurface as new.
     bugs: hits.map((h) => h.bug.id),
   };

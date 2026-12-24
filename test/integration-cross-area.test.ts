@@ -127,7 +127,7 @@ test("integrations->constitution: a compiled policy appears in the regenerated C
     const before = cli(root, "grounding", "--refresh", "--quiet");
     assert.equal(before.status, 0, before.stderr);
     const without = readFileSync(join(root, "CLAUDE.md"), "utf8");
-    assert.doesNotMatch(without, /hunch_policy_evaluate/, "no policy yet: policy tools are not advertised");
+    assert.doesNotMatch(without, /hunch_policy\(view/, "no policy yet: policy tools are not advertised");
     const compiled = cli(root, "policy", "compile", "dec_xarea_policy", "--through", "fetchOrders");
     assert.equal(compiled.status, 0, compiled.stderr + compiled.stdout);
     assert.match(compiled.stdout, /compiled pol_/);
@@ -135,7 +135,7 @@ test("integrations->constitution: a compiled policy appears in the regenerated C
     assert.equal(after.status, 0, after.stderr);
     const doc = readFileSync(join(root, "CLAUDE.md"), "utf8");
     assert.match(doc, /1 polic(y|ies)/, "the policy count from constitution/PolicyRepository is rendered");
-    assert.match(doc, /hunch_policy_evaluate/, "policy tools are advertised once a policy exists");
+    assert.match(doc, /hunch_policy\(view/, "policy tools are advertised once a policy exists");
     assert.match(doc, /User prose stays\./, "user prose around the managed block is preserved");
   } finally { cleanupDir(root); }
 });

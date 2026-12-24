@@ -62,7 +62,7 @@ async function measureTaskLifecycle(): Promise<FootprintSurface[]> {
         valid_from: "2026-01-01T00:00:00.000Z", valid_to: null,
         provenance: { source: "human_confirmed", confidence: 1, evidence: [] },
       });
-      store.reindex();
+      store.reindexIfMoved();
     } finally {
       store.close();
     }

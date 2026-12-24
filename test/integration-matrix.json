@@ -204,6 +204,14 @@
         }
       ]
     },
+    "extractors->store": {
+      "tests": [
+        {
+          "file": "test/many-agents.test.ts",
+          "title": "a kept parse answer gives the same graph"
+        }
+      ]
+    },
     "extractors->synthesis": {
       "tests": [
         {

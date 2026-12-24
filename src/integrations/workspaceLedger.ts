@@ -20,7 +20,7 @@ import {
   type BranchRow, type PrunePlan, type PruneStep, type Workspace, type WorktreeRow,
 } from "../core/workspace.js";
 import { ignoredPaths, snapshotWorkspace } from "../extractors/workspaces.js";
-import { localWorktreeChanges, overlapWithCurrent, type LocalWorktreeChanges } from "../extractors/siblingWorktrees.js";
+import { localWorktreeChanges, overlapWithCurrent, type LocalWorktreeChanges, type Scan } from "../extractors/siblingWorktrees.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { flushCapture } from "./sync.js";
 
@@ -60,12 +60,12 @@ export function localChangeRows(local: LocalWorktreeChanges | null | undefined):
   }));
 }
 
-export function workspaceLedgerView(store: HunchStore, root: string, opts: { fetch?: boolean; localChanges?: boolean } = {}): LedgerView {
+export function workspaceLedgerView(store: HunchStore, root: string, opts: { fetch?: boolean; localChanges?: boolean; scans?: ReadonlyMap<string, Scan> } = {}): LedgerView {
   const machine = loadOrCreateMachine();
   const config = workspacesConfig(readConfig(hunchPaths(root)));
-  const live = snapshotWorkspace(root, { machine, publish: "full", fetch: !!opts.fetch });
+  const live = snapshotWorkspace(root, { machine, publish: "full", fetch: !!opts.fetch, scans: opts.scans });
   const others = store.recs("workspaces").filter((r) => r.machine.id !== machine.id);
-  const local = opts.localChanges ? localWorktreeChanges(root) : undefined;
+  const local = opts.localChanges ? localWorktreeChanges(root, { scans: opts.scans }) : undefined;
   return { machine, live, records: [live, ...others], config, ...(local !== undefined ? { local } : {}) };
 }
 

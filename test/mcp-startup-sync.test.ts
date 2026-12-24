@@ -109,13 +109,13 @@ function behindOverlay(): {
 }
 
 function countReindexes(t: { after: (fn: () => void) => void }): () => number {
-  const original = HunchStore.prototype.reindexFresh;
+  const original = HunchStore.prototype.reindexIfMoved;
   let count = 0;
-  HunchStore.prototype.reindexFresh = function counted(this: HunchStore) {
+  HunchStore.prototype.reindexIfMoved = function counted(this: HunchStore) {
     count++;
     return original.call(this);
   };
-  t.after(() => { HunchStore.prototype.reindexFresh = original; });
+  t.after(() => { HunchStore.prototype.reindexIfMoved = original; });
   return () => count;
 }
 

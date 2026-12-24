@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.0 — Unreleased
+
+Many agents, many worktrees, fewer steps.
+
+- **Several agents can share one checkout.** They used to rebuild the same index at the same time, and one could fail with "database is locked". Now one rebuilds, the others wait for it and use the result, and a refresh replaces only the kinds of record that changed.
+- **Several agents can share one server from different worktrees.** A call for another worktree was refused while any other call was running. Now it waits its turn, up to 20 seconds.
+- **`hunch branches`, `hunch workspaces` and `hunch_workspaces` no longer slow down on unmerged branches.** To see whether a branch was squash-merged they read the diffs of the last 2,000 commits. They now read only commits made after the branch left the default branch that touch a file it changed. Worktrees are checked side by side, once instead of twice.
+- **Unchanged files are parsed once.** `hunch index`, `hunch doctor`, policy and conformance checks keep the parser's answer for each file in `.hunch-cache/parse.db`, shared by a repository's worktrees. Change proofs never use it. `HUNCH_PARSE_CACHE=0` turns it off.
+- **A shorter tool list.** Tools that answer one question are now views of one tool: `hunch_why` (`current`, `timeline`, `bugs`), `hunch_blast_radius` (`dependents`, `to`), `hunch_merge_verdict` (`impact`, `conformance`) and `hunch_policy`. The old names still answer when called, but are no longer listed; `HUNCH_MCP_TOOLS=all` lists them. Some hosts can only call listed tools, so run `hunch update` in each repository to refresh its instruction files.
+- **One call to start.** `hunch_context` takes a `title` when no task is open: it starts the task and returns its ID with the context.
+- **Readable argument errors.** A call with wrong arguments now gets a short line saying what to fix, not a protocol error.
+
 ## 2.0.3 — 2026-12-24
 
 - **`hunch update` no longer fails in a repository without Hunch.** It upgraded the global Hunch, then ended with "No repository integrations found" and a non-zero exit. Now it succeeds, and says that the repository is not set up and that `hunch init` adds it. `hunch integrations repair-pins` does the same. `hunch integrations check` still fails there, because CI relies on it.

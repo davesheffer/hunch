@@ -41,8 +41,8 @@ test("an ordinary repository gets the everyday tools only; the specialist groups
     assert.deepEqual(set.hidden.sort(), [...SPECIALIST].sort());
     const names = await toolNames(root, {});
     for (const tool of SPECIALIST) assert.ok(!names.includes(tool), `${tool} must not be listed by default`);
-    for (const tool of ["hunch_context", "hunch_task", "hunch_why", "hunch_check_constraints", "hunch_record_decision", "hunch_conformance"]) assert.ok(names.includes(tool), tool);
-    assert.ok(names.length >= 25, `everyday set still carries the grounding tools (${names.length})`);
+    for (const tool of ["hunch_context", "hunch_task", "hunch_why", "hunch_check_constraints", "hunch_record_decision", "hunch_merge_verdict"]) assert.ok(names.includes(tool), tool);
+    assert.ok(names.length >= 20, `everyday set still carries the grounding tools (${names.length})`);
   } finally { cleanup(); }
 });
 

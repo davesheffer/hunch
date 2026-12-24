@@ -21,7 +21,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
-import { MCP_TOOL_GROUPS } from "../src/mcp/toolset.js";
+import { MCP_MERGED_TOOLS, MCP_TOOL_GROUPS } from "../src/mcp/toolset.js";
 import { listReportTasks } from "../src/core/taskReport.js";
 
 const PROJECT_ROOT = process.cwd();
@@ -45,10 +45,13 @@ const EXPECTED_PARAMS = [
   "hunch_runbook.task string required",
   "hunch_why.target string required",
   "hunch_why.as_of string",
+  "hunch_why.view string why|current|timeline|bugs",
   "hunch_bug_lineage.symptom_or_symbol string required",
   "hunch_check_constraints.scope string required",
   "hunch_get_dependents.symbol string required",
   "hunch_blast_radius.target string required",
+  "hunch_blast_radius.view string impact|dependents",
+  "hunch_blast_radius.to string",
   "hunch_challenge.reason string required",
   "hunch_challenge.rule_id string required",
   "hunch_change_identity.base_ref string required",
@@ -73,6 +76,7 @@ const EXPECTED_PARAMS = [
   "hunch_context.profile string builder|reviewer|architect",
   "hunch_context.as_of string",
   "hunch_context.task_id string",
+  "hunch_context.title string",
   "hunch_context.include array recent_tasks|project_dna",
   "hunch_context.cwd string",
   "hunch_signoff.action string next|show|revise|ask|list|plan",
@@ -183,6 +187,7 @@ const EXPECTED_PARAMS = [
   "hunch_policy_upgrade_correction.private_only boolean",
   "hunch_policy_upgrade_correction.include_artifacts boolean",
   "hunch_policy_upgrade_correction.cwd string",
+  "hunch_merge_verdict.view string verdict|impact|conformance",
   "hunch_merge_verdict.base string",
   "hunch_merge_verdict.commit string",
   "hunch_merge_verdict.working boolean",
@@ -195,6 +200,12 @@ const EXPECTED_PARAMS = [
   "hunch_path.max_depth number",
   "hunch_compare.candidates array required",
   "hunch_compare.base string",
+  "hunch_policy.view string candidates|card|proof|shadow|evaluate required",
+  "hunch_policy.policy_id string",
+  "hunch_policy.public_only boolean",
+  "hunch_policy.active_only boolean",
+  "hunch_policy.workspace string staged|working",
+  "hunch_policy.commit string",
   "hunch_policy_candidates.public_only boolean",
   "hunch_policy_plan.policy_id string required",
   "hunch_policy_plan.public_only boolean",
@@ -322,6 +333,7 @@ const BASE: Record<string, (c: Ctx) => Args> = {
   hunch_pr_impact: () => ({ base: "HEAD~2" }),
   hunch_path: () => ({ from: "src/api.ts", to: "src/orders.ts" }),
   hunch_compare: () => ({ candidates: ["cursor paging", "offset paging"] }),
+  hunch_policy: () => ({ view: "evaluate" }),
   hunch_policy_candidates: () => ({}),
   hunch_policy_plan: (c) => ({ policy_id: c.policyId }),
   hunch_policy_card: (c) => ({ policy_id: c.policyId }),
@@ -375,6 +387,9 @@ const EFFECT: Record<string, Effect> = {
   "hunch_report.before": { none: "the fixture's decision has no lesson-history entries, so there is no older page for the cursor to select" },
   "hunch_report.html": { v: () => true },
   "hunch_report.cwd": cwdEffect,
+  "hunch_why.view": { v: () => "timeline" },
+  "hunch_blast_radius.view": { v: () => "dependents" },
+  "hunch_blast_radius.to": { v: () => "src/api.ts" },
   "hunch_why.as_of": { v: () => "2000-01-01T00:00:00Z" },
   "hunch_change_identity.head_ref": { v: () => "HEAD~1" },
   "hunch_change_identity.cwd": cwdEffect,
@@ -391,6 +406,7 @@ const EFFECT: Record<string, Effect> = {
   "hunch_context.profile": { v: () => "architect" },
   "hunch_context.as_of": { v: () => "2000-01-01T00:00:00Z" },
   "hunch_context.task_id": { v: (c) => c.taskId },
+  "hunch_context.title": { v: () => "page the orders" },
   "hunch_context.include": { none: "no finished task touched src/orders.ts and the repo yields no project-DNA signal, so both opt-in extras are empty" },
   "hunch_context.cwd": cwdEffect,
   "hunch_signoff.action": { v: () => "list" },
@@ -473,6 +489,7 @@ const EFFECT: Record<string, Effect> = {
   "hunch_policy_upgrade_correction.private_only": { v: () => true },
   "hunch_policy_upgrade_correction.include_artifacts": { v: () => true },
   "hunch_policy_upgrade_correction.cwd": cwdEffect,
+  "hunch_merge_verdict.view": { v: () => "impact" },
   "hunch_merge_verdict.base": {},
   "hunch_merge_verdict.commit": { without: () => ({}), with: () => ({ commit: "HEAD~1" }) },
   "hunch_merge_verdict.working": { without: () => ({}), with: () => ({ working: true }) },
@@ -482,6 +499,11 @@ const EFFECT: Record<string, Effect> = {
   "hunch_pr_impact.working": { without: () => ({}), with: () => ({ working: true }) },
   "hunch_path.max_depth": { v: () => 0 },
   "hunch_compare.base": { v: () => "HEAD~2" },
+  "hunch_policy.policy_id": { without: () => ({ view: "card" }), with: (c) => ({ view: "card", policy_id: c.policyId }) },
+  "hunch_policy.public_only": { none: NO_OVERLAY },
+  "hunch_policy.active_only": { none: "the fixture's single policy is active, so active-only selects the same set" },
+  "hunch_policy.workspace": { none: "the fixture's working tree and index are both clean, so staged and working evaluate the same tree" },
+  "hunch_policy.commit": { v: () => "HEAD~1" },
   "hunch_policy_candidates.public_only": { none: NO_OVERLAY },
   "hunch_policy_plan.public_only": { none: NO_OVERLAY },
   "hunch_policy_plan.cwd": cwdEffect,
@@ -734,6 +756,8 @@ const NONE_BASELINE = new Set([
   "hunch_policy_candidates.public_only", "hunch_policy_plan.public_only", "hunch_policy_card.public_only",
   "hunch_policy_shadow.public_only", "hunch_policy_proof.public_only", "hunch_policy_evaluate.policy_id",
   "hunch_policy_evaluate.active_only", "hunch_policy_evaluate.public_only", "hunch_policy_evaluate.workspace",
+  // The hunch_policy_* parameters above, reached through the tool that now holds their views.
+  "hunch_policy.public_only", "hunch_policy.active_only", "hunch_policy.workspace",
   ...["decision_id", "since", "max_commits", "limit", "timeout_ms"].map((p) => `hunch_constitution_g2_behavior_replay.${p}`),
   ...["decision_id", "since", "max_commits", "limit"].map((p) => `hunch_constitution_g2_behavior_materialization.${p}`),
   ...["decision_id", "since", "max_commits", "limit", "allow_install_scripts", "dependency_timeout_ms", "cwd"].map((p) => `hunch_constitution_g2_behavior_policy_materialize.${p}`),
@@ -770,7 +794,7 @@ test("every optional parameter observably changes the result (or is a reasoned n
 test("hidden tool groups: the default toolset hides specialist tools; config mcp_tools exposes exactly its groups", async () => {
   const all = tools.map((t) => t.name);
   const specialist = new Set<string>(Object.values(MCP_TOOL_GROUPS).flat());
-  const core = all.filter((n) => !specialist.has(n));
+  const core = all.filter((n) => !specialist.has(n) && !(n in MCP_MERGED_TOOLS));
   const bare = tempDir("hunch-mcp-params-bare-");
   dirs.push(bare);
   git(bare, "init", "-q", "-b", "main");

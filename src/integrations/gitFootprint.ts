@@ -109,6 +109,6 @@ export function refreshLocalIndex(store: HunchStore, root: string, opts: { force
   if (!opts.force && LOCAL_INDEX_DIRS.every((dir) => existsSync(join(root, dir, "index.json")))) return false;
   store.json.ensureDirs();
   indexRepo(store, root, { source: { kind: "commit", ref: "HEAD" }, churn: false, graphOnly: true });
-  store.reindex();
+  store.reindexIfMoved();
   return true;
 }

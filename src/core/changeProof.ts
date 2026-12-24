@@ -317,8 +317,8 @@ export function deriveChangeProof(
     throw new Error("native change proof path inventory does not match exact change identity");
   }
   const diff = exactDiff(root, change.base_revision, change.head_revision);
-  const baseScan = scanRepo(store, root, { churn: false, source: { kind: "commit", ref: change.base_revision } });
-  const resultScan = scanRepo(store, root, { churn: false, source: { kind: "commit", ref: change.head_revision } });
+  const baseScan = scanRepo(store, root, { churn: false, parseCache: false, source: { kind: "commit", ref: change.base_revision } });
+  const resultScan = scanRepo(store, root, { churn: false, parseCache: false, source: { kind: "commit", ref: change.head_revision } });
   const dna = discoverProjectDna(root, change.head_revision);
   const unknownEvidence: GapEvidence[] = [...changed.gaps, ...diff.gaps];
   for (const [label, scan] of [["base", baseScan], ["result", resultScan]] as const) {

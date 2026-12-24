@@ -15,7 +15,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "nod
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, type HunchPaths } from "../core/paths.js";
 import { retireRecord } from "../core/lifecycle.js";
 import { ENTITY_KINDS, type Component, type Constraint, type Bug, type Decision, type Symbol, type Edge, type Finding, type RejectedTripwire, type EntityKind, type EntityFor, type TaskRecord } from "../core/types.js";
-import { openDb, withTx, type DB } from "./db.js";
+import { openDb, withIndexLock, withTx, type DB } from "./db.js";
 import { RESET_SQL, embedHash } from "./schema.js";
 import { selectEmbedder, type Embedder } from "./embedder.js";
 import { JsonStore } from "./jsonStore.js";
@@ -192,6 +192,7 @@ export class HunchStore {
    *  equal to a committed file (dec_d7bad4ccb7). */
   private suppressPrivate = false;
   private _db: DB | null = null;
+  private seenMarks: IndexMarks | null = null;
   /** HEAD-keyed, process-local ranking evidence. It never changes record authority or storage. */
   private decisionFreshnessRoot = "";
   private decisionFreshnessHead = "";
@@ -698,35 +699,99 @@ export class HunchStore {
     return this.reindex();
   }
 
-  /** Rebuild only when the records on disk are not the ones the index was built from. A hook
-   *  runs on every edit, and memory rarely changes between two edits. Returns whether it did. */
+  /** Bring the index up to date with the records on disk, doing only the work that is missing:
+   *  nothing when it is current, otherwise just the kinds that moved. Hooks run on every edit
+   *  and several agents can share one checkout, so the check is repeated once the write lock
+   *  is held: whoever waited finds the work done and does not repeat it. Returns whether it
+   *  rebuilt anything. */
   reindexIfMoved(): boolean {
-    if (this.readIndexedStamp() === this.sourceStamp() && this.readState("files_stamp") === this.filesStamp() && this.db.prepare("SELECT 1 AS x FROM search LIMIT 1").get() !== undefined) return false;
-    this.reindexFresh();
-    return true;
+    const now = this.indexMarks();
+    this.dropMovedCaches(now);
+    if (this.staleKinds(now).length === 0) return false;
+    const rebuilt = withIndexLock(this.db, () => {
+      // Taken before the reads: a write landing mid-rebuild leaves the stored marks behind
+      // the sources, so the next refresh rebuilds instead of trusting them.
+      const marks = this.indexMarks();
+      this.dropMovedCaches(marks);
+      const stale = this.staleKinds(marks);
+      if (stale.length) this.rebuildKinds(stale, marks);
+      return stale.length > 0;
+    });
+    if (rebuilt) this.pruneStaleEmbeddings();
+    return rebuilt;
+  }
+
+  /** What the index must have been built from to be current. `base` covers everything that
+   *  changes how ANY record is indexed; the rest is one marker per kind. */
+  private indexMarks(): IndexMarks {
+    const manifest = (stamp: string | undefined) => stamp?.split("|")[0] ?? "no-overlay";
+    const source = this.sourceStamp();
+    const [pub, priv] = source.split("::");
+    const kinds: Record<string, string> = {};
+    for (const kind of ENTITY_KINDS) kinds[kind] = `${this.json.kindStamp(kind)}/${this.privateJson?.kindStamp(kind) ?? ""}`;
+    // Another Hunch version may index the same records differently, so its rows are never reused.
+    return { base: `${HUNCH_VERSION}:${manifest(pub)}:${manifest(priv)}:${this.suppressPrivate ? "public-only" : "all"}`, source, kinds };
+  }
+
+  /** Records this process read before another one changed them must be read again, even when
+   *  that other process already rebuilt the shared index. */
+  private dropMovedCaches(marks: IndexMarks): void {
+    const seen = this.seenMarks;
+    for (const kind of ENTITY_KINDS) {
+      if (seen && seen.base === marks.base && seen.kinds[kind] === marks.kinds[kind]) continue;
+      this.json.clearCache(kind);
+      this.privateJson?.clearCache(kind);
+    }
+    this.seenMarks = marks;
+  }
+
+  private staleKinds(marks: IndexMarks): EntityKind[] {
+    const all = [...ENTITY_KINDS];
+    if (this.readState("base_mark") !== marks.base) return all;
+    if (this.db.prepare("SELECT 1 AS x FROM search LIMIT 1").get() === undefined) return all;
+    const stored = this.readKindMarks();
+    const stale = new Set(all.filter((kind) => stored[kind] !== marks.kinds[kind]));
+    // A decision's search text carries its components' names.
+    if (stale.has("components")) stale.add("decisions");
+    // Symbols are most of the rows: replacing them one by one costs more than starting over.
+    return stale.has("symbols") ? all : all.filter((kind) => stale.has(kind));
   }
 
   // ---- write path ---------------------------------------------------------
 
   /** Rebuild the entire SQLite index + FTS from the JSON source of truth. */
   reindex(): { counts: Record<string, number> } {
+    const counts = withIndexLock(this.db, () => this.rebuildKinds([...ENTITY_KINDS], this.indexMarks()));
+    // Reconcile embeddings AFTER the FTS rebuild (model-free): drop vectors whose
+    // source doc vanished or whose text changed. Embeddings are NOT in RESET_SQL,
+    // so this is what keeps them coherent across the many reindex() call sites.
+    this.pruneStaleEmbeddings();
+    return { counts };
+  }
+
+  /** Replace the rows of `kinds` inside the caller's transaction and store `marks`. */
+  private rebuildKinds(kinds: readonly EntityKind[], marks: IndexMarks): Record<string, number> {
     const db = this.db;
     const counts: Record<string, number> = {};
-    // Taken before the reads: a write landing mid-rebuild leaves the stored stamp
-    // behind the sources, so the next incremental refresh rebuilds instead of trusting it.
-    const stamp = this.sourceStamp();
-    const files = this.filesStamp();
-    withTx(db, () => {
-      db.exec(RESET_SQL);
-      this.writeIndexedStamp(stamp);
-      this.writeState("files_stamp", files);
-      const j = (s: string) => s; // readability marker for JSON-encoded columns
-      // Prepare the FTS insert ONCE (after RESET created the table), not per row.
-      const insFts = db.prepare(`INSERT INTO search (ref, kind, title, body) VALUES (?,?,?,?)`);
-      const fts = (ref: string, kind: string, title: string, body: string): void => {
-        insFts.run(ref, kind, title, body ?? "");
-      };
+    const doing = new Set<EntityKind>(kinds);
+    if (kinds.length === ENTITY_KINDS.length) db.exec(RESET_SQL);
+    else {
+      const drop = db.prepare(`DELETE FROM search WHERE kind = ?`);
+      for (const kind of kinds) {
+        for (const table of KIND_TABLES[kind] ?? []) db.exec(`DELETE FROM ${table}`);
+        drop.run(kind);
+      }
+    }
+    this.writeIndexedStamp(marks.source);
+    this.writeState("base_mark", marks.base);
+    this.writeState("kind_marks", JSON.stringify(marks.kinds));
+    // Prepare the FTS insert ONCE (after RESET created the table), not per row.
+    const insFts = db.prepare(`INSERT INTO search (ref, kind, title, body) VALUES (?,?,?,?)`);
+    const fts = (ref: string, kind: string, title: string, body: string): void => {
+      insFts.run(ref, kind, title, body ?? "");
+    };
 
+    if (doing.has("components")) {
       const comps = this.recs("components");
       const insComp = db.prepare(
         `INSERT INTO components VALUES (@id,@kind,@name,@responsibility,@paths,@status,@owners,@fragility,@ps,@pc,@pe,@created_at,@updated_at)`,
@@ -741,7 +806,9 @@ export class HunchStore {
         fts(c.id, "components", c.name, `${c.responsibility} ${c.paths.join(" ")}`);
       }
       counts.components = comps.length;
+    }
 
+    if (doing.has("resources")) {
       const resources = this.recs("resources");
       const insResource = db.prepare(
         `INSERT INTO resources VALUES (@id,@schema,@kind,@name,@scope,@locator,@lifecycle,@criticality,@contract_version,@currentness,@metadata,@ps,@pc,@pe,@created_at,@updated_at)`,
@@ -759,7 +826,9 @@ export class HunchStore {
           `${resource.kind} ${resource.scope.join(" ")} ${resource.locator ?? ""} ${resource.lifecycle} ${resource.contract_version ?? ""}`);
       }
       counts.resources = resources.length;
+    }
 
+    if (doing.has("edges")) {
       const edges = this.recs("edges");
       const insEdge = db.prepare(`INSERT INTO edges VALUES (@id,@from,@to,@type,@reason,@strength,@ps,@pc,@pe)`);
       const insResourceRelationship = db.prepare(
@@ -779,7 +848,9 @@ export class HunchStore {
         }
       }
       counts.edges = edges.length;
+    }
 
+    if (doing.has("symbols")) {
       const syms = this.recs("symbols");
       const insSym = db.prepare(
         `INSERT INTO symbols VALUES (@id,@file,@name,@kind,@sh,@calls,@called_by,@loc,@churn,@bug,@fanin,@fanout,@last)`,
@@ -792,8 +863,10 @@ export class HunchStore {
         fts(s.id, "symbols", `${s.name} (${s.kind})`, s.file);
       }
       counts.symbols = syms.length;
+    }
 
-      const compNames = new Map(comps.map((c) => [c.id, c.name]));
+    if (doing.has("decisions")) {
+      const compNames = new Map(this.recs("components").map((c) => [c.id, c.name]));
       const decs = this.recs("decisions");
       const insDec = db.prepare(
         `INSERT INTO decisions VALUES (@id,@title,@status,@context,@decision,@cons,@alts,@rc,@rf,@sup,@cbb,@commit,@ps,@pc,@pe,@date)`,
@@ -807,7 +880,9 @@ export class HunchStore {
         fts(d.id, "decisions", d.title, decisionSearchBody(d, compNames));
       }
       counts.decisions = decs.length;
+    }
 
+    if (doing.has("bugs")) {
       const bugs = this.recs("bugs");
       const insBug = db.prepare(
         `INSERT INTO bugs VALUES (@id,@title,@symptom,@rc,@sev,@status,@af,@as,@lin,@ps,@pc,@pe)`,
@@ -819,7 +894,9 @@ export class HunchStore {
         fts(b.id, "bugs", b.title, bugSearchBody(b));
       }
       counts.bugs = bugs.length;
+    }
 
+    if (doing.has("constraints")) {
       const cons = this.recs("constraints");
       const insCon = db.prepare(
         `INSERT INTO constraints VALUES (@id,@type,@statement,@scope,@sev,@enf,@rat,@sd,@viol,@ps,@pc,@pe)`,
@@ -831,7 +908,9 @@ export class HunchStore {
         fts(c.id, "constraints", c.statement, `${c.rationale} ${c.scope.join(" ")}`);
       }
       counts.constraints = cons.length;
+    }
 
+    if (doing.has("runbooks")) {
       // Runbooks (roadmap #5): advisory "how" records — no dedicated SQL table, they
       // ride the unified `search` FTS so they retrieve through the same FTS+graph path.
       const runbooks = this.recs("runbooks");
@@ -839,7 +918,9 @@ export class HunchStore {
         fts(r.id, "runbooks", r.task, `${r.trigger.join(" ")} ${r.steps.join(" ")} ${r.gotchas.join(" ")} ${r.outcome} ${r.files.join(" ")}`);
       }
       counts.runbooks = runbooks.length;
+    }
 
+    if (doing.has("findings")) {
       // Findings (observations — audited, no diff): advisory records, same
       // FTS-only ride as runbooks (dec_d32af7b821) — no dedicated SQL table.
       const fnds = this.recs("findings");
@@ -848,35 +929,33 @@ export class HunchStore {
           `${f.observation} ${f.evidence.join(" ")} ${f.affected_files.join(" ")} ${f.affected_symbols.join(" ")} ${f.triage}`);
       }
       counts.findings = fnds.length;
+    }
 
+    if (doing.has("tasks")) {
       // Tasks (finished agent work as graph memory): same FTS-only ride. Title +
       // the lesson/save/application record ids and touched files, so "what did
       // an agent do around X" and a record id both hit.
       const tasks = this.recs("tasks");
       for (const t of tasks) fts(t.id, "tasks", t.title, taskSearchBody(t));
       counts.tasks = tasks.length;
+    }
 
-      // nuryel.state/1 kinds (receipts, commitments, derived, entities, relationships):
-      // advisory records on the same FTS-only ride as runbooks/findings — no dedicated
-      // SQL table. kind = the store kind; title = the subject key; body = the human words
-      // + actor/owner + status label (stateSearchDoc), so a subject id and a phrase both
-      // hit. History (superseded/done/failed/retired) is indexed too and demoted at
-      // query time (demoteHistoricalState / priorMeta), never dropped.
-      for (const kind of STATE_KINDS) {
-        const records = this.recs(kind) as StateRecord[];
-        for (const record of records) {
-          const doc = stateSearchDoc(kind, record);
-          fts((record as { id: string }).id, kind, doc.title, doc.body);
-        }
-        counts[kind] = records.length;
+    // nuryel.state/1 kinds (receipts, commitments, derived, entities, relationships):
+    // advisory records on the same FTS-only ride as runbooks/findings — no dedicated
+    // SQL table. kind = the store kind; title = the subject key; body = the human words
+    // + actor/owner + status label (stateSearchDoc), so a subject id and a phrase both
+    // hit. History (superseded/done/failed/retired) is indexed too and demoted at
+    // query time (demoteHistoricalState / priorMeta), never dropped.
+    for (const kind of STATE_KINDS) {
+      if (!doing.has(kind)) continue;
+      const records = this.recs(kind) as StateRecord[];
+      for (const record of records) {
+        const doc = stateSearchDoc(kind, record);
+        fts((record as { id: string }).id, kind, doc.title, doc.body);
       }
-      void j;
-    });
-    // Reconcile embeddings AFTER the FTS rebuild (model-free): drop vectors whose
-    // source doc vanished or whose text changed. Embeddings are NOT in RESET_SQL,
-    // so this is what keeps them coherent across the many reindex() call sites.
-    this.pruneStaleEmbeddings();
-    return { counts };
+      counts[kind] = records.length;
+    }
+    return counts;
   }
 
   /** Refresh the derived index for ONE task record after it was written.
@@ -891,18 +970,19 @@ export class HunchStore {
    *  pull, a branch switch, a teammate's capture) reached the index between turns.
    *  `sourceBefore` is sourceStamp() taken just before the caller wrote this task:
    *  when it differs from the stamp the index was built from, something besides this
-   *  write moved the sources, and the refresh is a full fresh rebuild. */
+   *  write moved the sources, and every kind that moved is refreshed. */
   reindexTask(id: string, sourceBefore?: string): void {
     const db = this.db;
     // Taken after the caller's write and before the reads below. The caller's write
     // may move only a tasks directory; any other segment moving since `sourceBefore`
     // (a pull landing mid-write) means something this row does not carry changed.
-    const sourceAfter = this.sourceStamp();
+    const marks = this.indexMarks();
+    const sourceAfter = marks.source;
     if (db.prepare(`SELECT 1 AS x FROM search LIMIT 1`).get() === undefined
       || sourceBefore === undefined
       || this.readIndexedStamp() !== sourceBefore
       || !onlyTasksMoved(sourceBefore, sourceAfter)) {
-      this.reindexFresh();
+      this.reindexIfMoved();
       return;
     }
     const priv = this.suppressPrivate ? undefined : this.privateJson?.get("tasks", id);
@@ -921,12 +1001,8 @@ export class HunchStore {
       // The index now reflects the sources as of `sourceAfter`. A write landing after
       // it leaves the stored stamp behind the sources, so the next refresh rebuilds.
       this.writeIndexedStamp(sourceAfter);
+      this.writeState("kind_marks", JSON.stringify({ ...this.readKindMarks(), tasks: marks.kinds.tasks }));
     });
-  }
-
-  /** Another Hunch version may index the same records differently, so its rows are never reused. */
-  private filesStamp(): string {
-    return `${HUNCH_VERSION}:${this.json.filesStamp()}:${this.privateJson?.filesStamp() ?? "no-overlay"}`;
   }
 
   private readState(key: string): string | undefined {
@@ -936,6 +1012,10 @@ export class HunchStore {
 
   private writeState(key: string, value: string): void {
     this.db.prepare(`INSERT OR REPLACE INTO index_state (key, value) VALUES (?, ?)`).run(key, value);
+  }
+
+  private readKindMarks(): Record<string, string> {
+    try { return JSON.parse(this.readState("kind_marks") ?? "{}") as Record<string, string>; } catch { return {}; }
   }
 
   private readIndexedStamp(): string | undefined {
@@ -2752,6 +2832,14 @@ export interface AssembledContext {
   landscape?: ReviewedLandscapeSelection;
   budget_tokens: number;
 }
+
+interface IndexMarks { base: string; source: string; kinds: Record<string, string> }
+
+/** The SQL tables a kind owns beside its `search` rows; a kind without any rides on search. */
+const KIND_TABLES: Partial<Record<EntityKind, readonly string[]>> = {
+  components: ["components"], resources: ["resources"], edges: ["edges", "resource_relationships"], symbols: ["symbols"],
+  decisions: ["decisions"], bugs: ["bugs"], constraints: ["constraints"],
+};
 
 /** FTS body of a task record: lesson/application/save record ids, touched files,
  *  state and coverage, so "what did an agent do around X" and a record id both hit.

@@ -22,7 +22,7 @@ const END = HUNCH_END;
 /** Version of the block's PROSE. Bump it whenever renderHunchSection's wording
  *  changes. A block without the stamp is template 1. Skips 3-7: pre-release builds
  *  stamped 4 and 7, so it must stay monotonic across release and pre-release lines. */
-export const GROUNDING_TEMPLATE = 8;
+export const GROUNDING_TEMPLATE = 9;
 /** The pre-edit hook injects each in-scope invariant in full; the always-loaded
  *  list only has to name it (fnd_a65f71f38f, #369). Blocking statements are never
  *  clipped; others are cut at a word boundary within this many chars. */
@@ -174,12 +174,12 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
       `${renderCountsMatch(counts)}. Use the \`hunch_*\` MCP tools by moment:`,
   );
   lines.push("");
-  lines.push("- **Start:** reuse the task ID and `task verify` command the prompt hook printed; with none, call `hunch_task(action: \"start\", title)` once. Then `hunch_context(target, task_id)` first. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.");
-  lines.push("- **Design:** `hunch_why(target)` (includes what was rejected), `hunch_current_decision(topic)`, `hunch_bug_lineage(symptom_or_symbol)`, `hunch_compare(candidates)`, `hunch_query(query)`.");
-  lines.push("- **Edit:** `hunch_check_constraints(scope)`, `hunch_get_dependents(symbol)` / `hunch_blast_radius(target)`, `hunch_findings(scope?)`.");
+  lines.push("- **Start:** reuse the task ID and `task verify` command the prompt hook printed; then `hunch_context(target, task_id)` first. With none, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.");
+  lines.push("- **Design:** `hunch_why(target)` (includes what was rejected), `hunch_why(topic, view: \"current\")`, `hunch_why(symptom, view: \"bugs\")`, `hunch_compare(candidates)`, `hunch_query(query)`.");
+  lines.push("- **Edit:** `hunch_check_constraints(scope)`, `hunch_blast_radius(target)`, `hunch_findings(scope?)`.");
   lines.push(
-    "- **Merge:** `hunch_conformance()`, `hunch_pr_impact(base?)`, `hunch_merge_verdict`." +
-      (policyTools ? " Policy review: `hunch_policy_evaluate`, `hunch_policy_plan(policy_id)`, `hunch_policy_card(policy_id)`, `hunch_policy_proof`; only a human activates a policy." : ""),
+    "- **Merge:** `hunch_merge_verdict(base?)`, with views `impact` and `conformance`." +
+      (policyTools ? " Policy review: `hunch_policy(view, policy_id?)`, `hunch_policy_plan(policy_id)`; only a human activates a policy." : ""),
   );
   lines.push("- **Record:** `hunch_capture_decision` → `hunch_record_decision`; `hunch_record_correction` turns a human correction into an enforced rule; `hunch_record_finding` keeps an observation with evidence. Pass the task_id.");
   lines.push("- **Finish:** run checks through the `task verify` launcher. If the task used Hunch, you started it, or no host stop hook closes it, call `hunch_task(action: \"finish\", task_id)` and show its card verbatim. Its `applications` schema carries the claim rules.");
@@ -199,7 +199,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
 }
 
 const LEAN_CONTRACT =
-  'Per task: reuse the hook\'s task or `hunch_task(action: "start", title)` once; `hunch_context(target, task_id)` first; `hunch_check_constraints(scope)` before editing shared code; run checks through the hook\'s `task verify` launcher; `hunch_task(action: "finish", task_id)` and show its card verbatim at the end; record only what the human decides or corrects.';
+  'Per task: `hunch_context(target, task_id)` first with the hook\'s task, or `hunch_context(target, title)` to start one; `hunch_check_constraints(scope)` before editing shared code; run checks through the hook\'s `task verify` launcher; `hunch_task(action: "finish", task_id)` and show its card verbatim at the end; record only what the human decides or corrects.';
 
 /** Lean variant: the block keeps the counts, one contract line and the Top
  *  invariants. Resolved at call time from HUNCH_LEAN_GROUNDING, then `.hunch/config.json`

@@ -546,8 +546,9 @@ export class JsonStore {
    *  affected kind automatically; call this for OUT-OF-BAND changes to .hunch/
    *  JSON (e.g. the long-lived MCP server reacting to a file-watch, or after an
    *  external `hunch migrate`). */
-  clearCache(): void {
-    this.cache.clear();
+  clearCache(kind?: EntityKind): void {
+    if (kind) this.cache.delete(kind);
+    else this.cache.clear();
   }
 
   /** Cheap revision marker for the JSON source tree. Hunch writes records with
@@ -573,21 +574,20 @@ export class JsonStore {
     ].join("|");
   }
 
-  /** changeStamp plus every record file's own size and time, so a record edited in place (by
-   *  hand, or by another tool) is noticed too. Stats only, no reads. Task records are left
-   *  out: changeStamp covers their directory and each finished turn adds one. */
-  filesStamp(): string {
-    const hash = createHash("sha256");
-    for (const kind of ENTITY_KINDS) {
-      if (kind === "tasks") continue;
-      const directory = this.safeKindDirectory(kind, false);
-      if (!directory) continue;
+  /** One marker per kind: its directory's own metadata plus every record file's size and time,
+   *  so a record edited in place (by hand, or by another tool) is noticed too. Stats only, no
+   *  reads. Task files are left out: the directory covers them and each finished turn adds one. */
+  kindStamp(kind: EntityKind): string {
+    const directory = this.safeKindDirectory(kind, false);
+    if (!directory) return "missing";
+    const hash = createHash("sha256").update(`${directory.stat.mtimeMs}:${directory.stat.ctimeMs}:${directory.stat.size}\n`);
+    if (kind !== "tasks") {
       for (const name of readdirSync(directory.canonical).filter((n) => n.endsWith(".json")).sort()) {
         const stat = lstatSync(join(directory.canonical, name), { throwIfNoEntry: false });
-        hash.update(`${kind}/${name}:${stat?.mtimeMs}:${stat?.ctimeMs}:${stat?.size}\n`);
+        hash.update(`${name}:${stat?.mtimeMs}:${stat?.ctimeMs}:${stat?.size}\n`);
       }
     }
-    return hash.digest("hex");
+    return hash.digest("hex").slice(0, 16);
   }
 
   private invalidate(kind: EntityKind): void {

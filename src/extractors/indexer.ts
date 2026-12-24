@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
+import { openParseCache, type ParseCache } from "./parseCache.js";
 import { parseSource, attributeCalls, attributeQualifiedCalls, attributeRelations, MAX_BODY_TEXT_CHARS, type ParsedRelation, type QualifiedCall } from "./parse.js";
 import { isParserLoadError } from "./nativeTreeSitter.js";
 import { extractHelmDirectives } from "./helm.js";
@@ -71,6 +72,8 @@ export interface RepoScan {
 export interface ScanRepoOptions {
   churn?: boolean;
   source?: RepoScanSource;
+  /** false: parse every file now, whatever an earlier scan on this machine kept. */
+  parseCache?: boolean;
 }
 
 export interface IndexRepoOptions {
@@ -122,6 +125,15 @@ export function assertNoTotalParseFailure(scan: RepoScan): void {
  * the durable graph merely by inspecting it. Existing public graph records remain
  * inputs for the same churn/component enrichment semantics as a persisted index. */
 export function scanRepo(store: HunchStore, root: string, opts: ScanRepoOptions = {}): RepoScan {
+  const parseCache = opts.parseCache === false ? null : openParseCache(root);
+  try {
+    return scanWith(parseCache, store, root, opts);
+  } finally {
+    parseCache?.close();
+  }
+}
+
+function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string, opts: ScanRepoOptions): RepoScan {
   const inventory = repoSourceInventory(root, opts.source);
   const files = inventory.entries;
   const useGit = isGitRepo(root);
@@ -252,7 +264,8 @@ export function scanRepo(store: HunchStore, root: string, opts: ScanRepoOptions 
     // one bad/oversized file must never abort the whole index run
     let parsed;
     try {
-      parsed = parseSource(rel, src, { throwOnParseError: true });
+      const parse = () => parseSource(rel, src, { throwOnParseError: true });
+      parsed = parseCache ? parseCache.parsed(rel, src, parse) : parse();
     } catch (error) {
       // …but a dead PARSER is not a bad file. The native addons load on first
       // parse, so a broken load (unwritable TMPDIR, missing prebuild, an addon

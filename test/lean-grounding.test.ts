@@ -58,9 +58,9 @@ test("lean-grounding: the block keeps counts and invariants, drops the per-momen
 test("lean-grounding: the compact MCP instructions keep the task contract", async (t) => {
   const lean = MCP_INSTRUCTIONS_LEAN;
   assert.ok(lean.length < MCP_INSTRUCTIONS.length * 0.75, `lean ${lean.length} vs full ${MCP_INSTRUCTIONS.length}`);
-  for (const tool of ["hunch_task", "hunch_context", "hunch_check_constraints", "hunch_why", "hunch_bug_lineage", "hunch_record_correction", "hunch_record_decision"]) assert.ok(lean.includes(tool), tool);
+  for (const tool of ["hunch_task", "hunch_context", "hunch_check_constraints", "hunch_why", 'view "bugs"', "hunch_record_correction", "hunch_record_decision"]) assert.ok(lean.includes(tool), tool);
   assert.match(lean, /its instruction said that host closes the task AND the task used no Hunch/);
-  assert.match(lean, /A task you started with hunch_task is always finished by you/);
+  assert.match(lean, /A task you started is always finished by you/);
   assert.match(lean, /hunch_record_correction when a human corrects you/);
   assert.match(lean, /Record only what the human decides or corrects/);
   assert.doesNotMatch(lean, /claude code only|anthropic|skippable/i);

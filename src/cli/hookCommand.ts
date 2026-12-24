@@ -518,7 +518,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
               L.push(line);
               served.push({ kind: "decisions", record_id: d.id, token_cost: Math.ceil([...line].length / 4) });
             }
-            if (tools) L.push("Before finalizing a plan: hunch_why(target) · hunch_current_decision(topic) · hunch_check_constraints(scope).");
+            if (tools) L.push("Before finalizing a plan: hunch_why(target) · hunch_why(topic, view: \"current\") · hunch_check_constraints(scope).");
           } else {
             const sevRank = { blocking: 0, warning: 1, advisory: 2 } as const;
             const constraints = byTier(s.advisoryRecs("constraints")

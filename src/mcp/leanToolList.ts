@@ -5,7 +5,7 @@
 // A host that loads every schema pays for them each session. They are dropped
 // at serialization only; the registered zod schemas still validate every call.
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
 type JsonObject = Record<string, unknown>;
 
@@ -68,12 +68,32 @@ export function leanTool(tool: JsonObject): JsonObject {
   return out;
 }
 
+const ARGUMENT_ERROR = /Input validation error: Invalid arguments for tool (\S+): ([\s\S]+)$/;
+
+/** The SDK answers wrong arguments with zod's raw issue list. An agent reads that as a crash and
+ *  retries the same call; one line naming the argument and what it must be gets it right next time. */
+export function readableArgumentError(result: unknown): unknown {
+  if (!isObject(result) || result.isError !== true || !Array.isArray(result.content)) return result;
+  const first = result.content[0] as { text?: unknown } | undefined;
+  const found = typeof first?.text === "string" ? ARGUMENT_ERROR.exec(first.text) : null;
+  if (!found) return result;
+  let issues: unknown;
+  // One SDK version sends a sentence, another the raw issue list.
+  try { issues = JSON.parse(found[2]!); } catch { issues = [{ message: found[2]!.replace(/^Invalid input: /, "") }]; }
+  if (!Array.isArray(issues) || !issues.length) return result;
+  const lines = issues.filter(isObject).map((issue) => {
+    const path = Array.isArray(issue.path) && issue.path.length ? `${issue.path.join(".")}: ` : "";
+    return `${path}${String(issue.message ?? "not accepted")}`;
+  });
+  return { ...result, content: [{ type: "text", text: `Invalid: ${found[1]} was not called (input validation error). Fix and call again:\n- ${lines.join("\n- ")}` }] };
+}
+
 /** The request method a schema handles — by identity, or by its method literal
  *  when a second SDK copy supplied a different schema object. */
-function handlesToolsList(schema: unknown): boolean {
-  if (schema === ListToolsRequestSchema) return true;
+function handles(schema: unknown, own: unknown, method: string): boolean {
+  if (schema === own) return true;
   try {
-    return (schema as { shape?: { method?: { value?: unknown } } }).shape?.method?.value === "tools/list";
+    return (schema as { shape?: { method?: { value?: unknown } } }).shape?.method?.value === method;
   } catch {
     return false;
   }
@@ -82,15 +102,18 @@ function handlesToolsList(schema: unknown): boolean {
 /** Route the SDK's tools/list result through leanTool. Call right after
  *  constructing the server: McpServer installs its tools/list handler on the
  *  first registerTool, through this public setRequestHandler. */
-export function installLeanToolList(server: McpServer): void {
+export function installLeanToolList(server: McpServer, unlisted: () => ReadonlySet<string> = () => new Set()): void {
   const protocol = server.server;
   const setRequestHandler = protocol.setRequestHandler.bind(protocol) as (schema: unknown, handler: unknown) => void;
   protocol.setRequestHandler = ((schema: unknown, handler: (...args: unknown[]) => unknown) => {
-    if (!handlesToolsList(schema)) return setRequestHandler(schema, handler);
+    if (handles(schema, CallToolRequestSchema, "tools/call")) {
+      return setRequestHandler(schema, async (...args: unknown[]) => readableArgumentError(await handler(...args)));
+    }
+    if (!handles(schema, ListToolsRequestSchema, "tools/list")) return setRequestHandler(schema, handler);
     setRequestHandler(schema, async (...args: unknown[]) => {
       const result = await handler(...args);
       if (!isObject(result) || !Array.isArray(result.tools)) return result;
-      return { ...result, tools: result.tools.map((t) => (isObject(t) ? leanTool(t) : t)) };
+      return { ...result, tools: result.tools.filter((t) => !(isObject(t) && unlisted().has(String(t.name)))).map((t) => (isObject(t) ? leanTool(t) : t)) };
     });
   }) as typeof protocol.setRequestHandler;
 }

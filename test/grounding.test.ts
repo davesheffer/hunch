@@ -25,16 +25,16 @@ test("grounding tool signatures match the real MCP param names (no agent-mislead
 
   assert.match(md, /hunch_context\(target, task_id\)/, "context retains its target and carries explicit task correlation");
   assert.match(md, /hunch_query\(query\)/, "hunch_query param is `query`, not `question`");
-  assert.match(md, /hunch_bug_lineage\(symptom_or_symbol\)/, "hunch_bug_lineage param is `symptom_or_symbol`");
+  assert.match(md, /`hunch_why\(symptom, view: "bugs"\)`/, "past bugs are found from the symptom");
   assert.match(md, /hunch_runbook\(task\)/, "hunch_runbook is advertised so agents can discover it");
   assert.match(md, /hunch_compare\(candidates\)/, "hunch_compare is advertised");
-  assert.match(md, /hunch_conformance\(\)/, "hunch_conformance is advertised");
+  assert.match(md, /views `impact` and `conformance`/, "conformance is advertised");
   assert.match(md, /hunch_policy_plan\(policy_id\)/, "the canonical ProofPlan is discoverable before proof review");
-  assert.match(md, /hunch_policy_card\(policy_id\)/, "the deterministic proof-card review surface is discoverable across clients");
+  assert.match(md, /hunch_policy\(view, policy_id\?\)/, "the deterministic proof-card review surface is discoverable across clients");
   assert.match(md, /only a human activates a policy/, "grounding separates proof evidence from authority");
   assert.match(md, /hunch_why\(target\)/);
   assert.match(md, /hunch_check_constraints\(scope\)/);
-  assert.match(md, /hunch_get_dependents\(symbol\)/);
+  assert.match(md, /hunch_blast_radius\(target\)/);
 
   // the old, wrong signatures must not reappear
   assert.doesNotMatch(md, /hunch_context\(target_or_task\)/);
@@ -91,12 +91,12 @@ test("renderHunchSection names the policy tools only when the repo holds a commi
   t.after(cleanup);
 
   const withoutPolicies = renderHunchSection(store, root);
-  assert.doesNotMatch(withoutPolicies, /hunch_policy_evaluate/);
+  assert.doesNotMatch(withoutPolicies, /hunch_policy\(view/);
 
   // .hunch/config.json is gitignored: a local opt-in must not change the committed block.
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ firmness: "advisory", mcp_tools: "core,policy" }));
   assert.equal(renderHunchSection(store, root), withoutPolicies);
-  assert.match(renderHunchSection(store), /hunch_policy_evaluate/, "a bare render keeps the full list");
+  assert.match(renderHunchSection(store), /hunch_policy\(view/, "a bare render keeps the full list");
 });
 
 // fnd_f6875f475b: the post-commit capture runs the PINNED hunch, which can be older
@@ -283,7 +283,7 @@ test("refreshExistingGrounding keeps newer prose unless forced", (t) => {
 });
 
 // #659: pre-release builds stamped 7 (CLAUDE.md) and 4 (AGENTS.md); the release must outrank both.
-test("pre-release stamps 7 and 4 are older, re-render on a normal refresh, and 9 stays newer (#659)", (t) => {
+test("pre-release stamps 7 and 4 are older, re-render on a normal refresh, and the next template stays newer (#659)", (t) => {
   const { store, cleanup } = tempStore();
   t.after(cleanup);
   const root = mkdtempSync(join(tmpdir(), "hunch-template-659-"));
@@ -295,7 +295,7 @@ test("pre-release stamps 7 and 4 are older, re-render on a normal refresh, and 9
     const v = classifyGroundingBlock(stamped(n), generated);
     assert.notEqual(v.kind, "newer", `template ${n} is not newer`);
   }
-  assert.equal(classifyGroundingBlock(stamped(9), generated).kind, "newer", "template 9 is still newer");
+  assert.equal(classifyGroundingBlock(stamped(GROUNDING_TEMPLATE + 1), generated).kind, "newer", "a later template is still newer");
 
   writeFileSync(join(root, "CLAUDE.md"), `# Mine\n\n${stamped(7)}\n\nTail claude.\n`);
   writeFileSync(join(root, "AGENTS.md"), `# Agents\n\n${stamped(4)}\n\nTail agents.\n`);

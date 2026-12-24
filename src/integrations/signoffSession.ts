@@ -132,7 +132,7 @@ function put(store: HunchStore, rec: SignoffRecord, also: { closes?: string; reo
 /** Index and commit where the repository's own setting says so, as one commit. Returns why
  *  something is not committed, or "". */
 function finish(store: HunchStore, root: string, homes: ReadonlySet<MemoryHome>, message: string): string {
-  store.reindex();
+  store.reindexIfMoved();
   const hunchDir = hunchPaths(root).hunch;
   if (homes.has("public") && !store.autoCommit && !inNextCommitMode(hunchDir)) refreshExistingGrounding(root, store);
   let pending = "";

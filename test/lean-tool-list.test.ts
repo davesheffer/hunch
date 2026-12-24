@@ -97,7 +97,7 @@ test("tools/list across every tool group carries no $schema, default execution, 
       // The registered zod schema still guards the call: an integer past the safe range is refused.
       const report = await client.callTool({ name: "hunch_report", arguments: { before: SAFE + 2 } });
       assert.equal(report.isError, true);
-      assert.match(JSON.stringify(report.content), /Input validation error.*before/);
+      assert.match(JSON.stringify(report.content), /input validation error.*before/);
     } finally {
       await client.close();
       await server.close();
