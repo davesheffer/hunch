@@ -15,7 +15,7 @@ async function invoke(args: string[], input = '', env: Record<string, string> = 
   let stdout = '', stderr = '';
   child.stdout.on('data', data => { stdout += data; }); child.stderr.on('data', data => { stderr += data; });
   child.stdin.end(input);
-  const code = await new Promise<number | null>((accept, reject) => { child.once('error', reject); child.once('exit', accept); });
+  const code = await new Promise<number | null>((accept, reject) => { child.once('error', reject); child.once('close', accept); });
   return { code, stdout, stderr };
 }
 
