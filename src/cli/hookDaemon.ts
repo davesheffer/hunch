@@ -44,7 +44,14 @@ const FLUSH_BUDGET_MS = 2000;
 /** Past every host's hook timeout (600s at most): its client is gone, and a daemon
  *  still stuck in that run exits so the next hook starts a fresh one. */
 const RUN_DEADLINE_MS = 11 * 60_000;
-const IDLE_EXIT_MS = 10 * 60_000;
+/** How long a daemon waits for the next hook. A start costs one hook that runs in-process
+ *  (~90 ms more) while the daemon boots in the background; waiting costs its memory, once
+ *  per open worktree. During a turn the next hook is near; after a turn ends it waits for a person. */
+const IDLE_EXIT_MS = 2 * 60_000;
+const TURN_OVER_EXIT_MS = 30_000;
+/** A hook leaves little behind, so a small young generation is enough: the default lets
+ *  garbage pile up to tens of MB before the first collection. */
+const DAEMON_V8_FLAGS = ["--max-semi-space-size=1"];
 const BUILD_POLL_MS = 5_000;
 /** One start attempt per endpoint in this window: concurrent first hooks and a daemon
  *  that cannot start never turn into a spawn storm. */
@@ -294,7 +301,7 @@ function connectWithin(path: string, ms: number): Promise<{ socket?: Socket; cod
  *  host's kill-on-close job, so the two live and die together. The client starts the
  *  host in the endpoint dir, so neither ever holds the repository as its cwd. */
 export function runHookDaemonHost(root: string): void {
-  const child = spawn(process.execPath, [bundleEntry(), "hook-daemon", root], { stdio: "ignore", windowsHide: true });
+  const child = spawn(process.execPath, [...DAEMON_V8_FLAGS, bundleEntry(), "hook-daemon", root], { stdio: "ignore", windowsHide: true });
   child.on("exit", (code) => process.exit(code ?? 0));
   child.on("error", () => process.exit(0));
 }
@@ -374,7 +381,7 @@ function spawnDaemonAfterExit(root: string, endpoint: { dir: string; spawned: st
       const env: NodeJS.ProcessEnv = { ...process.env };
       if (env.HUNCH_HOOK_DAEMON_LOG) env.HUNCH_HOOK_DAEMON_LOG = resolve(here, env.HUNCH_HOOK_DAEMON_LOG);
       if (env.NODE_OPTIONS) env.NODE_OPTIONS = anchorNodeOptions(env.NODE_OPTIONS, here);
-      const child = spawn(process.execPath, [bundleEntry(), entry, root], {
+      const child = spawn(process.execPath, [...DAEMON_V8_FLAGS, bundleEntry(), entry, root], {
         cwd: endpoint.dir, detached: true, stdio: "ignore", windowsHide: true, env,
       });
       child.on("error", () => { /* fail-open: the in-process path already ran */ });
@@ -487,9 +494,14 @@ function listen(server: Server, path: string): Promise<boolean> {
   });
 }
 
+/** The idle wait after a hook: short once the turn is over. */
+export function idleExitMs(payload: string): number {
+  try { return (JSON.parse(payload) as { hook_event_name?: unknown } | null)?.hook_event_name === "Stop" ? TURN_OVER_EXIT_MS : IDLE_EXIT_MS; } catch { return IDLE_EXIT_MS; }
+}
+
 /** `hook-daemon <root>`: serve full-handler hooks for one repository root until idle,
  *  a rebuild, or a lost single-instance bind. `handle` is the in-process hook handler. */
-export async function runHookDaemon(root: string, handle: HookHandler): Promise<void> {
+export async function runHookDaemon(root: string, handle: HookHandler, idleFor: (payload: string) => number = idleExitMs): Promise<void> {
   const build = buildId();
   if (!build) return;
   const endpoint = endpointFor(root, build, true);
@@ -511,6 +523,7 @@ export async function runHookDaemon(root: string, handle: HookHandler): Promise<
   const token = randomBytes(32).toString("hex");
   let queue: Promise<unknown> = Promise.resolve();
   let idle: NodeJS.Timeout | undefined;
+  let idleMs = idleFor("");
   let closing = false;
   let pending = 0;
   let stopped: Promise<void> | undefined;
@@ -589,8 +602,8 @@ export async function runHookDaemon(root: string, handle: HookHandler): Promise<
     return stopped;
   };
   const touch = (): void => {
-    if (idle) clearTimeout(idle);
-    idle = setTimeout(() => { if (pending > 0) touch(); else void shutdown(); }, IDLE_EXIT_MS);
+    clearTimeout(idle);
+    idle = setTimeout(() => { if (pending > 0) touch(); else void shutdown(); }, idleMs);
   };
   const onFatal = (kind: string) => (e: unknown): void => {
     const text = e instanceof Error ? (e.stack ?? e.message) : String(e);
@@ -636,6 +649,7 @@ export async function runHookDaemon(root: string, handle: HookHandler): Promise<
         // Only our own: a successor that took the endpoint over may be running a hook now.
         try { if (readFileSync(endpoint.busy, "utf8") === mark) rmSync(endpoint.busy, { force: true }); } catch { /* ignored once stale */ }
       }
+      idleMs = idleFor(request.payload);
       debugLog(`run ${Date.now() - started}ms`);
       await finish(socket, reply);
     } finally {

@@ -140,9 +140,8 @@ test("quiet-empty: a prompt matching no record drops the reminder and keeps a mi
 
   const quiet = ctx(root, true, { hook_event_name: "UserPromptSubmit", prompt: "hello there", prompt_id: "p1" });
   assert.ok(!quiet.includes(HOOK_REMINDER), "flag on, empty retrieval: no reminder");
-  assert.match(quiet, /Hunch report for this prompt: htask_[0-9a-f]+/);
-  assert.match(quiet, /task verify htask_/);
-  assert.doesNotMatch(quiet, /Same rules as this session's first report/);
+  assert.match(quiet, /Hunch task for this prompt: htask_[0-9a-f]+/);
+  assert.doesNotMatch(quiet, /tests that cover your change/, "only the ID line");
   assert.ok(!quiet.includes("Hunch memory for this task"));
 
   const later = ctx(root, true, { hook_event_name: "UserPromptSubmit", prompt: "explain zebracache session storage", prompt_id: "p2" });

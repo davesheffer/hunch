@@ -13,6 +13,7 @@
  *   mcp       start the MCP server (Claude Code connects here)
  *   doctor    environment diagnostics
  */
+import { z } from "zod";
 import "./preflight.js"; // MUST stay the first import — Node-version gate before node:sqlite loads
 import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -92,6 +93,7 @@ import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, share
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
+import { syncRuleFiles } from "../integrations/ruleFiles.js";
 import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
 import { updateClaudeMd, renderHunchSectionAs } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
@@ -701,6 +703,7 @@ program
     }
     const cmd = writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o));
     say(`  ✓ updated ${rel(root, cmd)} with ambient Hunch context`);
+    syncRuleFiles(root, store.advisoryRecs("constraints"), { decisions: store.advisoryRecs("decisions"), bugs: store.advisoryRecs("bugs") });
 
     // Firmness: stamp .hunch/config.json (default advisory) so `hunch hook` reads a
     // level even before the user runs `hunch firmness` (--firmness validated above).
@@ -6129,7 +6132,7 @@ program
 // ---- switches (hook-overhead switches) ------------------------------------
 program
   .command("switches")
-  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop; loop defaults off) in .hunch/config.json; env vars override.")
+  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files; loop defaults off) in .hunch/config.json; env vars override.")
   .argument("[name]", HOOK_SWITCH_NAMES.join(" | "))
   .argument("[value]", "on | off | default (lean_grounding also: preserve)")
   .option("--json", "print every switch with its value and source as JSON")
@@ -8387,6 +8390,8 @@ program.parseAsync().catch((e) => {
   } catch {
     /* ignore */
   }
-  console.error(`hunch: ${e instanceof Error ? e.message : String(e)}`);
+  // A refused value (a mistyped id, say) reads as its own sentence, not as a JSON dump.
+  const issues = e instanceof z.ZodError ? e.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(": ")).join("; ") : "";
+  console.error(`hunch: ${issues || (e instanceof Error ? e.message : String(e))}`);
   process.exit(1);
 });

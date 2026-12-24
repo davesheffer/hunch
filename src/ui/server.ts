@@ -25,7 +25,7 @@
  * POST /api/board/preview says what a question would send, sending nothing; POST /api/board,
  * guarded like Grill and sharing its one-at-a-time, asks it and returns the checked board.
  */
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -389,7 +389,8 @@ export function createUiServer(opts: UiServerOptions): Server & { closeStore(): 
     return send(res, 404, { error: "Not found." });
   };
 
-  const server = createServer((req, res) => {
+  // Loaded here, not at the top: importing node:http costs ~15 ms, which every CLI command would pay.
+  const server = process.getBuiltinModule("node:http").createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
       if (res.headersSent) return void res.end();
       send(res, 500, { error: error instanceof Error ? error.message : String(error) });

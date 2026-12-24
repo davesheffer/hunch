@@ -40,6 +40,20 @@ One run per task, 20 tasks per arm.
 
 With ten clear rules in a small repository, a rules file kept every rule for less money than Hunch. Hunch never had to block an edit, so this does not measure its enforcement. The last column was run after the others.
 
+## Results with 300 rules, December 2026
+
+One run per task, 20 tasks per arm. Hunch ran with unsigned rules, so it could warn but not refuse an edit. It ran three times: as it was, then with its own path-scoped rule files, then also without the `task verify` wrapper and with each rule shown once. The two later runs came after the other arms, on the same day.
+
+| | `file` | `scoped` | `hunch-draft`, first | with rule files | without the wrapper |
+| --- | --- | --- | --- | --- | --- |
+| Broke a rule | 0 of 14 | 0 of 14 | 0 of 14 | 0 of 14 | 0 of 14 |
+| Task works | 20 of 20 | 20 of 20 | 20 of 20 | 20 of 20 | 20 of 20 |
+| Turns | 4.1 | 5.0 | 7.1 | 6.4 | 5.5 |
+| Seconds | 10 | 11 | 14 | 14 | 13 |
+| Cost | $0.191 | $0.104 | $0.140 | $0.138 | $0.122 |
+
+Path-scoped files kept every rule for the least money. Hunch's rule files alone did not lower its cost; removing the wrapper and the repeated rules did, by $0.016 a task (standard error 0.002). Hunch still costs $0.017 more than path-scoped files (standard error 0.004). It now warns about a broken line in 1 of the 14 tempting tasks, down from 4.
+
 ## Limits
 
 - The repository, the rules and the tasks were written by Hunch's makers.

@@ -5,15 +5,19 @@
  * observation, a bounded summary of it is written through the SAME capture path
  * as decisions and findings (`HunchStore.putCapture`), so public/private homing,
  * the one-home-per-record rule, auto-commit and team routing apply unchanged.
+ * A public record stays on this machine, out of git, unless the repository shares
+ * them (`task_records: "shared"`) or already tracks some (keepTaskRecordsLocal).
  *
  * Empty tasks (nothing delivered, saved, checked, claimed or denied) stay
  * ledger-only: a record per bare prompt would be commit noise, not memory.
  * The record carries titles and record references only — never prompt text,
  * transcript, private context payloads or denial reasons. */
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { flushCapture } from "../integrations/sync.js";
-import type { FlushGitFacts } from "../extractors/git.js";
+import { gitTrackedPaths, isGitRepo, type FlushGitFacts } from "../extractors/git.js";
+import { taskRecordsShared } from "./config.js";
+import { writeFileAtomic } from "./io.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { hunchPaths } from "./paths.js";
 import { episodeTasks, groundingDeliveries, isEmptyTaskReport, isInferredConsultClaim, readTaskReport, reportHash, sessionsOverlap, type TaskReport, type TaskSummary } from "./taskReport.js";
@@ -40,6 +44,29 @@ export function taskRecordsEnabled(root: string): boolean {
  * "each": every finished task commits like any other capture. */
 export function taskRecordFlushMode(root: string): "each" | "batch" {
   return localConfig(root).taskRecordsFlush === "batch" ? "batch" : "each";
+}
+
+/** Hides the folder and itself, so records cost a repository neither a commit nor a line in
+ *  `git status`, and no tracked file has to change for it. */
+const LOCAL_RECORDS_IGNORE = "# Written by Hunch: finished-task records stay on this machine.\n# To commit them, set \"task_records\": \"shared\" in .hunch/config.json.\n*\n";
+
+/** Whether public task records stay out of git: the default, unless the repository asks to
+ *  share them or already tracks some (its teammates may rely on them). Keeps the ignore file
+ *  in step. When git cannot answer, nothing is hidden. */
+export function keepTaskRecordsLocal(root: string): boolean {
+  const paths = hunchPaths(root);
+  const ignore = join(paths.hunch, "tasks", ".gitignore");
+  try {
+    if (taskRecordsShared(paths)) {
+      if (existsSync(ignore) && readFileSync(ignore, "utf8") === LOCAL_RECORDS_IGNORE) rmSync(ignore, { force: true });
+      return false;
+    }
+    if (existsSync(ignore)) return true;
+    if (!isGitRepo(root) || gitTrackedPaths(root, [".hunch/tasks"]).length) return false;
+    mkdirSync(join(paths.hunch, "tasks"), { recursive: true });
+    writeFileAtomic(ignore, LOCAL_RECORDS_IGNORE);
+    return true;
+  } catch { return false; }
 }
 
 /** A delivery target that names code (a path or dotted symbol), not a task
@@ -205,10 +232,11 @@ export function persistTaskRecord(root: string, store: HunchStore, taskId: strin
   const home: TaskRecordHome = inPrivate ? "private" : inPublic ? "public" : taskRecordHome(store, record);
   const existing = home === "private" ? inPrivate : inPublic;
   if (existing && existing.report_hash === record.report_hash) return { record: existing, home, flushed: null, changed: false };
+  const local = home === "public" && keepTaskRecordsLocal(root);
   const sourceBefore = store.sourceStamp();
   const stored = store.putCapture("tasks", record, home === "private");
   store.reindexTask(stored.id, sourceBefore);
-  const flushNow = options.flush ?? taskRecordFlushMode(root) === "each";
+  const flushNow = !local && (options.flush ?? taskRecordFlushMode(root) === "each");
   const flushed = flushNow ? flushCapture(store, hunchPaths(root).hunch, home === "private", `hunch: task ${record.id}`, undefined, undefined, "tasks", facts) : null;
   // The ranking evaluation follows the corpus: recomputed here, read at delivery. Never blocks a finish.
   refreshRankEval(root, store);

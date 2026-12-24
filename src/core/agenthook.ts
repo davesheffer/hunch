@@ -90,6 +90,8 @@ export interface HunchHookInput {
   tool_name?: string;
   tool_input?: HunchToolInput;
   tool_outcome?: HunchToolOutcome;
+  /** The host's own id of this tool call, so a hook registered twice is counted once. */
+  tool_use_id?: string;
   /** Claude Code's AskUserQuestion only. Before the call, `prefilled` says the agent put
    * answers into its own question; after it, `picks` holds what the person chose. */
   menu?: { prefilled: boolean; picks: Array<{ question: string; answer: string; options: string[] }> };
@@ -274,6 +276,8 @@ function explicitToolOutcome(response: unknown): HunchToolOutcome["status"] {
   if (typeof status === "string") {
     if (/^(?:failure|failed|error|errored)$/i.test(status.trim())) return "failure";
   }
+  // Still running, or cut off by the user: there is no result yet.
+  if (typeof raw.backgroundTaskId === "string" || raw.interrupted === true) return "unknown";
   let explicitSuccess = raw.success === true || raw.is_error === false || raw.isError === false;
   for (const key of ["exit_code", "exitCode", "return_code", "returnCode"]) {
     const value = raw[key];
@@ -448,7 +452,7 @@ export function normalizeHookEvent(raw: unknown, provider: HookProvider): HunchH
     // Codex delivers the same lifecycle payload with `turn_id` where Claude Code
     // says `prompt_id`; both are native per-prompt identities, never synthesized.
     ...(provider === "codex" && input.prompt_id === undefined && input.turn_id !== undefined ? { prompt_id: typeof input.turn_id === "string" ? input.turn_id : "" } : {}),
-    ...(provider === "claude" || provider === "codex" ? Object.fromEntries(["prompt_id", "cwd", "agent_id"].filter(key => input[key] !== undefined).map(key => [key, typeof input[key] === "string" ? input[key] : ""])) : {}),
+    ...(provider === "claude" || provider === "codex" ? Object.fromEntries(["prompt_id", "cwd", "agent_id", "tool_use_id"].filter(key => input[key] !== undefined).map(key => [key, typeof input[key] === "string" ? input[key] : ""])) : {}),
     tool_name: hunchToolName(rawToolName, toolInput ?? {}),
     tool_input: toolInput,
     ...(toolOutcome ? { tool_outcome: toolOutcome } : {}),

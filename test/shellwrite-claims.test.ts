@@ -141,7 +141,7 @@ const hookCli = resolve("src/cli/index.ts");
 function hook(root: string, payload: Record<string, unknown>): string {
   return execFileSync(process.execPath, ["--import", tsxLoaderUrl(), hookCli, "hook", "--provider", "claude"], {
     cwd: root, env: { ...process.env, HUNCH_PIPELINE: "0" },
-    input: JSON.stringify({ cwd: root, tool_name: "Bash", tool_input: { command: "ls" }, ...payload }), encoding: "utf8",
+    input: JSON.stringify({ cwd: root, tool_name: "Bash", tool_input: { command: "node gen.mjs" }, ...payload }), encoding: "utf8",
   });
 }
 const editEvt = (root: string, s: string, rel: string, extra: Record<string, unknown> = {}) => ({

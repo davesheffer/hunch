@@ -371,7 +371,7 @@ test("CLI start, verify, finish and HTML share the persisted task report", t => 
   delete env.HUNCH_PRIVATE_DIR;
   const run = (...args: string[]) => execFileSync(process.execPath, ["--import", tsx, cli, ...args], { cwd: root, env, encoding: "utf8", timeout: 30_000 });
   const task = JSON.parse(run("task", "start", "CLI smoke test"));
-  const check = JSON.parse(run("task", "verify", task.task_id, "--", process.execPath, "-e", "process.exit(0)"));
+  const check = JSON.parse(run("task", "verify", task.task_id, "--json", "--", process.execPath, "-e", "process.exit(0)"));
   assert.equal(check.exit_code, 0);
   assert.deepEqual(JSON.parse(run("task", "conform", task.task_id)), [], "no delivered lesson means nothing to evaluate");
   assert.match(run("task", "finish", task.task_id), /completed/);

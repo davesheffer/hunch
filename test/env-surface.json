@@ -1048,5 +1048,15 @@
         "title": "a wrong token exits 4 and there is no terminal fallback"
       }
     ]
+  },
+  "HUNCH_RULE_FILES": {
+    "class": "hunch-config",
+    "purpose": "Turn off the path-scoped rule files for Claude Code (default on)",
+    "tests": [
+      {
+        "file": "test/rule-files.test.ts",
+        "title": "rule files: the switch turns them off and removes them (HUNCH_RULE_FILES)"
+      }
+    ]
   }
 }

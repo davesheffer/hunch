@@ -26,6 +26,7 @@ import { HOOK_LAUNCHER_FILE, LEGACY_HOOK_LAUNCHER_FILE, ownsLauncherText } from 
 import { gitRun, isInside, planHookRemoval, worktreeTops } from "./hooks.js";
 import { ATTR_LINES, targetRepositoryEnv } from "./mergeDriver.js";
 import { antigravityMcpFile, isHunchProviderHook, readJsonObj, TOML_END, TOML_START, windsurfMcpFile } from "./providers.js";
+import { ownRuleFiles, removeEmptyRuleDir, RULE_FILES_DIR } from "./ruleFiles.js";
 import { SLASH_COMMAND_FILES } from "./scaffold.js";
 import { isOptedOut, OPT_OUT_FILE, optOutMarkerAt } from "./optout.js";
 export { optOutMarkerAt };
@@ -305,6 +306,15 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
     }
   }
 
+  // Local copies of the rules for Claude Code.
+  const ruleFiles = ownRuleFiles(root);
+  if (ruleFiles.length) {
+    p.steps.push({ path: RULE_FILES_DIR, kind: "delete", note: `${ruleFiles.length} generated rule file(s)`, run: () => {
+      for (const f of ruleFiles) rmSync(join(root, RULE_FILES_DIR, f), { force: true });
+      removeEmptyRuleDir(root);
+    } });
+  }
+
   // CI workflow, only when it is still the file Hunch generated.
   const ciRel = ".github/workflows/hunch-guard.yml";
   const ci = p.text(ciRel);
@@ -437,7 +447,7 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
 
 /** Directories Hunch's writers create; removed only when left empty. Deepest first. */
 const PRUNE_DIRS = [
-  ".claude/commands", ".claude", ".cursor/rules", ".cursor", ".windsurf/rules", ".windsurf", ".devin",
+  ".claude/commands", ".claude/rules", ".claude", ".cursor/rules", ".cursor", ".windsurf/rules", ".windsurf", ".devin",
   ".vscode", ".github/hooks", ".github/workflows", ".github", ".codex", ".agents",
 ];
 

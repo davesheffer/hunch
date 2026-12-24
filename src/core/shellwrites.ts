@@ -36,20 +36,34 @@ function snapshotFile(root: string, sessionId: string, agentId?: string): string
   return join(tmpdir(), "hunch-hookcache", `shell-${key}.json`);
 }
 
+/** `git status` once per hook invocation; null when git could not answer. */
+function statusListing(root: string): string | null {
+  return memoized("git-status", root, "", () => {
+    try {
+      return execFileSync("git", ["-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all"], {
+        encoding: "utf8",
+        timeout: 2_000,
+        maxBuffer: 8_000_000,
+        stdio: ["ignore", "pipe", "ignore"],
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
+      });
+    } catch {
+      return null;
+    }
+  });
+}
+
+/** True when `git status` answered and names no path ending in `rel` (a rename's source
+ *  included): that file, or its absence, is then exactly what HEAD holds. */
+export function unchangedSinceHead(root: string, rel: string): boolean {
+  const raw = statusListing(root);
+  return raw !== null && !raw.includes(rel);
+}
+
 /** Repo-relative dirty paths (tracked changes and untracked files), NUL-safe. */
 function dirtyPaths(root: string): string[] | null {
-  let raw: string;
-  try {
-    raw = execFileSync("git", ["-C", root, "status", "--porcelain=v1", "-z", "--untracked-files=all"], {
-      encoding: "utf8",
-      timeout: 2_000,
-      maxBuffer: 8_000_000,
-      stdio: ["ignore", "pipe", "ignore"],
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
-    });
-  } catch {
-    return null;
-  }
+  const raw = statusListing(root);
+  if (raw === null) return null;
   // Porcelain paths are relative to the git toplevel, which can sit above the
   // Hunch root (a package inside a monorepo): re-relativize, drop the outside.
   let prefix = "";

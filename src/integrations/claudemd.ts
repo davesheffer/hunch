@@ -124,16 +124,14 @@ export function withGroundingRenderMemo<T>(store: HunchStore, fn: () => T): T {
 
 function renderSectionFresh(store: HunchStore, root: string | undefined, variant: "lean" | "full", carry?: GroundingCarry): string {
   const lean = variant === "lean";
-  const live = store.json.loadAll("constraints").filter((c) => c.status !== "retired" && !c.valid_to);
-  const total = live.length;
-  const local = live
+  const local = store.json
+    .loadAll("constraints")
+    .filter((c) => c.status !== "retired" && !c.valid_to)
     .sort((a, b) => sev(b.severity) - sev(a.severity))
     .slice(0, TOP_INVARIANTS)
     .map((c) => ({ id: c.id, line: ruleLine(c) }));
   const lineSev = (line: string): number => sev(/\[([a-z]+)\]/.exec(line)?.[1] ?? "");
-  const listed = [...(carry?.rules ?? []), ...local].map((r) => r.line).sort((a, b) => lineSev(b) - lineSev(a));
-  const rules = listed.slice(0, TOP_INVARIANTS);
-  const more = total > TOP_INVARIANTS || listed.length > TOP_INVARIANTS;
+  const rules = [...(carry?.rules ?? []), ...local].map((r) => r.line).sort((a, b) => lineSev(b) - lineSev(a)).slice(0, TOP_INVARIANTS);
 
   const counts: GroundingCounts = carry?.counts ?? {
     decisions: store.json.loadAll("decisions").length,
@@ -167,7 +165,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
     );
     lines.push("");
     lines.push(LEAN_CONTRACT);
-    pushInvariants(lines, rules, more);
+    pushInvariants(lines, rules);
     lines.push(END);
     return lines.join("\n");
   }
@@ -176,7 +174,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
       `${renderCountsMatch(counts)}. Use the \`hunch_*\` MCP tools by moment:`,
   );
   lines.push("");
-  lines.push("- **Start:** reuse the task ID and `task verify` command the prompt hook printed. Hooks then show each file's rules at its first edit, so a small change needs no lookup; for a larger change call `hunch_context(target, task_id)` once first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.");
+  lines.push("- **Start:** reuse the task ID the prompt hook printed. Each file's rules then arrive by themselves when you work on it, so a small change needs no lookup; for a larger change call `hunch_context(target, task_id)` once first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.");
   lines.push("- **Design:** `hunch_why(target)` (includes what was rejected), `hunch_why(topic, view: \"current\")`, `hunch_why(symptom, view: \"bugs\")`, `hunch_compare(candidates)`, `hunch_query(query)`.");
   lines.push("- **Edit:** `hunch_check_constraints(scope)`, `hunch_blast_radius(target)`, `hunch_findings(scope?)`.");
   lines.push(
@@ -184,7 +182,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
       (policyTools ? " Policy review: `hunch_policy(view, policy_id?)`, `hunch_policy_plan(policy_id)`; only a human activates a policy." : ""),
   );
   lines.push("- **Record:** `hunch_capture_decision` → `hunch_record_decision`; `hunch_record_correction` turns a human correction into an enforced rule; `hunch_record_finding` keeps an observation with evidence. Pass the task_id.");
-  lines.push("- **Finish:** run checks through the `task verify` launcher. When the prompt hook said the stop hook closes the task, you are done; otherwise, or for a task you started, call `hunch_task(action: \"finish\", task_id)` and show its card verbatim. Its `applications` schema carries the claim rules.");
+  lines.push("- **Finish:** when a `task verify` command was printed, run checks through it; otherwise run them as usual. When the prompt hook said the stop hook closes the task, you are done; otherwise, or for a task you started, call `hunch_task(action: \"finish\", task_id)` and show its card verbatim. Its `applications` schema carries the claim rules.");
   lines.push("- To update Hunch, run `hunch update` from the repo root.");
   const wiki = root ? wikiSummary(root) : null;
   if (wiki) {
@@ -193,7 +191,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
       `📖 Component wiki: \`${wiki.dir}/\` (${wiki.pages} page(s)) — a GENERATED view of this graph; the graph stays the source of truth. Stale pages surface in \`hunch drift\`; regenerate with \`hunch wiki --heal\`.`,
     );
   }
-  pushInvariants(lines, rules, more);
+  pushInvariants(lines, rules);
   lines.push("");
   lines.push("_Records carry provenance and confidence; treat low-confidence items as advisory._");
   lines.push(END);
@@ -201,7 +199,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
 }
 
 const LEAN_CONTRACT =
-  'Per task: if a prompt hook opened one, hooks show each file\'s rules at its first edit and close the task; a small change needs no `hunch_*` call, a larger one `hunch_context(target, task_id)` once first. Else `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through the printed `task verify` launcher; record only what the human decides or corrects.';
+  'If a prompt hook opened a task, each file\'s rules arrive by themselves; a larger change calls `hunch_context(target, task_id)` once first. Only without that hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through a `task verify` command if one was printed.';
 
 /** Lean variant: the block keeps the counts, one contract line and the Top
  *  invariants. Resolved at call time from HUNCH_LEAN_GROUNDING, then `.hunch/config.json`
@@ -245,12 +243,10 @@ export function ruleLine(c: { severity: string; status?: string; statement: stri
 /** How many rules the always-loaded block lists. */
 const TOP_INVARIANTS = 8;
 
-function pushInvariants(lines: string[], rules: string[], more: boolean): void {
+function pushInvariants(lines: string[], rules: string[]): void {
   if (!rules.length) return;
   lines.push("");
   lines.push(INVARIANTS_HEADING + " (do not break)", ...rules);
-  // No count here: it would change this block on every recorded rule.
-  if (more) lines.push("", "_More rules cover parts of the code. Hooks show a file's rules at its first edit; `hunch_check_constraints(scope)` lists them._");
 }
 
 /** `force` replaces a newer template's block; `carry` keeps committed counts and rules. */

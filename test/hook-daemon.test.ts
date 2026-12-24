@@ -4,10 +4,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { connect, createServer, type Socket } from "node:net";
 import { cleanupDir } from "./fixtures.js";
 import { createHash } from "node:crypto";
-import { lineReader, posixEndpointDir, proofFor } from "../src/cli/hookDaemon.js";
+import { idleExitMs, lineReader, posixEndpointDir, proofFor } from "../src/cli/hookDaemon.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HUNCH_VERSION } from "../src/core/version.js";
@@ -25,6 +26,13 @@ test("a socket path past sun_path falls back to /tmp; one that fits stays in TMP
   assert.equal(posixEndpointDir(tmpFor(104), 1, h, "darwin"), "/tmp/hunch-1");
   assert.equal(posixEndpointDir(tmpFor(107), 1, h, "linux"), `${tmpFor(107)}/hunch-1`);
   assert.equal(posixEndpointDir(tmpFor(108), 1, h, "linux"), "/tmp/hunch-1");
+});
+
+test("the daemon waits minutes during a turn and seconds once the turn is over", () => {
+  assert.equal(idleExitMs(JSON.stringify({ hook_event_name: "PostToolUse" })), 120_000);
+  assert.equal(idleExitMs(JSON.stringify({ hook_event_name: "Stop" })), 30_000);
+  assert.equal(idleExitMs("not json"), 120_000);
+  assert.equal(idleExitMs("null"), 120_000);
 });
 
 // End-to-end through the built CLI (npm run build); skipped when dist/ is absent.
@@ -51,9 +59,10 @@ function fixture(t: { after: (f: () => void) => void }) {
 const lines = (log: string) => existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
 const daemons = (log: string) => lines(log).filter((l) => l.endsWith(" listening")).map((l) => Number(l.split(" ")[1]));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until(fn: () => boolean, ms = 15_000): Promise<void> {
+/** `seen` says what the test saw when the wait ran out: a timeout alone explains nothing. */
+async function until(fn: () => boolean, ms = 15_000, seen?: () => string): Promise<void> {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(50)) if (fn()) return;
-  assert.fail("condition not reached");
+  assert.fail(`condition not reached${seen ? `: ${seen()}` : ""}`);
 }
 const payload = (root: string, session: string) => JSON.stringify({ session_id: session, cwd: root, hook_event_name: "SessionStart", source: "startup" });
 function hook(root: string, env: NodeJS.ProcessEnv, input: string) {
@@ -306,7 +315,8 @@ test("a hook arriving while the daemon runs one goes in-process without a handsh
   writeFileSync(busy, String(process.pid));
   const old = new Date(Date.now() - 6000);
   utimesSync(busy, old, old);
-  await until(() => !existsSync(busy), 8000);
+  await until(() => !existsSync(busy), 8000, () =>
+    `daemon ${d.pid} ${alive(d.pid) ? "alive" : "gone"}, marker ${readFileSync(busy, "utf8")} aged ${Date.now() - statSync(busy).mtimeMs}ms\n${lines(d.log).join("\n")}`);
   hook(d.root, d.env, d.input);
   assert.equal(servedCount(d.log), 3, lines(d.log).join("\n"));
 });
@@ -463,4 +473,15 @@ test("a relative NODE_OPTIONS preload does not keep the daemon from starting", {
   await until(() => daemons(f.log).length === 1);
   hook(f.root, env, input);
   assert.equal(servedCount(f.log), 1, lines(f.log).join("\n"));
+});
+
+test("an idle daemon exits, removes its endpoint, and the next hook starts another", { skip: !built, timeout: 60_000 }, async (t) => {
+  const { root, log, env, reaped } = fixture(t);
+  const script = `import { runHookDaemon } from ${JSON.stringify(pathToFileURL(resolve("dist/cli/hookDaemon.js")).href)}; void runHookDaemon(${JSON.stringify(root)}, async () => {}, () => 600);`;
+  const first = spawn(process.execPath, ["--input-type=module", "-e", script], { env, stdio: "ignore" });
+  await until(() => daemons(log).length === 1);
+  reaped.add(first.pid!);
+  assert.equal(await new Promise((r) => first.on("exit", r)), 0);
+  assert.equal(hook(root, env, payload(root, "after-idle")).status, 0);
+  await until(() => daemons(log).length === 2);
 });

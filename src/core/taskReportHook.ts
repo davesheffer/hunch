@@ -31,6 +31,11 @@ const NATIVE_PROMPT_HOSTS: ReadonlySet<HookProvider> = new Set<HookProvider>(["c
  * closed and a skipped finish would leak an open task. Everywhere else finish
  * stays mandatory. Adding a host requires proving both, never its name. */
 const HOST_CLOSES_TASK: ReadonlySet<HookProvider> = new Set<HookProvider>(["claude", "codex"]);
+/** Hosts whose hooks report every shell command with its result, so a normal test run is
+ * recorded as the task's check and no `task verify` wrapper is asked for: the wrapper cost
+ * the agent output it did not need, and its long command matches no permission rule a user
+ * has for `npm test`. Codex sends the output without a status, so it keeps the wrapper. */
+const HOST_REPORTS_CHECKS: ReadonlySet<HookProvider> = new Set<HookProvider>(["claude"]);
 const NATIVE_TASK_TITLE = "Assistant task";
 const GENERIC_TASK_TITLES: ReadonlySet<string> = new Set(["Assistant task", "Claude task"]);
 const TASK_TITLE_MAX = 72;
@@ -174,6 +179,10 @@ function sessionTaskInstruction(task: { task_id: string; title: string }, cwdLit
  * the only source of both the launcher and the finish instruction, so it carries
  * its own finish sentence. */
 export function taskInstruction(task: { task_id: string; title: string }, cwdLiteral: string, provider: HookProvider, launcher: () => { shell: string; note?: string } = verificationLauncher, form: "full" | "compact" | "minimal" = "full"): string {
+  if (HOST_CLOSES_TASK.has(provider) && HOST_REPORTS_CHECKS.has(provider)) {
+    return `Hunch task for this prompt: ${task.task_id} (cwd: ${cwdLiteral}). Pass both to hunch_context and captures, never an earlier ID. It records your test runs and closes by itself.`
+      + (form === "full" ? " Run the tests that cover your change; the full suite is CI's job." : "");
+  }
   const head = `Hunch opened this prompt's report: ${task.task_id}. Reuse this exact ID; never open another. Pass task_id and cwd: ${cwdLiteral} to hunch_context and captures.`;
   let verify: string;
   try {
