@@ -83,7 +83,7 @@ dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;f
 footer{padding:70px max(6vw,20px) 36px}footer .in{display:flex;flex-wrap:wrap;gap:12px 28px;border-top:1px solid var(--line);padding-top:26px}footer a{color:var(--ink);font-size:16px}footer p{flex-basis:100%;max-width:none;font-size:15px;color:var(--mut)}
 
 @media(max-width:900px){.answer{grid-template-columns:minmax(0,1fr);padding:26px 22px;align-content:start;min-height:400px}.answer dl{font-size:16px}.nums{grid-template-columns:repeat(2,minmax(0,1fr))}.right .col{margin-inline-start:0}
-section,.role{min-height:0;padding-block:90px}.hero{align-items:flex-end;padding-bottom:9svh}.hero p{font-size:19px}.end{padding-block:0}.role .col{max-width:660px}}
+section,.role{min-height:0;padding-block:90px}.hero{align-items:flex-end;padding-bottom:9svh}.hero .in{margin-bottom:0}.nav .btn{white-space:nowrap}.hero p{font-size:19px}.end{padding-block:0}.role .col{max-width:660px}}
 @media(max-width:520px){.opts{grid-template-columns:repeat(2,minmax(0,1fr))}.asks button{width:100%}.answer{min-height:420px}.term{font-size:13.5px;padding:18px}.chat{padding:22px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 
@@ -94,7 +94,10 @@ section,.role{min-height:0;padding-block:90px}.hero{align-items:flex-end;padding
 @media(max-width:1100px){.nav-links{gap:14px}.nav-links a{font-size:14px}.nav-in{gap:14px}}
 /* These labels need more room than the shared bar gives, so the menu button starts earlier here. */
 @media(max-width:960px){.nav-links a.hide-s,.nav-links a.hide-xs{display:none}.nav-burger{display:inline-flex}.nav{background:rgb(4,11,8)}.nav.menu-open .nav-menu{display:flex;flex-direction:column;position:absolute;top:100%;inset-inline:0;padding:8px max(6vw,20px) 14px;background:var(--bg);border-bottom:1px solid var(--line)}.nav-menu a{padding:11px 2px;border-bottom:1px solid var(--line)}}
-@media(max-width:900px){.copy::before{inset:-50px -6vw}}
+/* On phones and tablets the DNA passes behind the text, so every section gets the soft veil, a little darker. */
+@media(max-width:900px){section>.in{position:relative}section>.in::before{content:"";position:absolute;z-index:-1}
+.copy::before,section>.in::before{inset:-44px calc(-1*max(6vw,20px));background:rgba(4,11,8,.66);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);-webkit-mask:linear-gradient(transparent,#000 40px calc(100% - 40px),transparent);mask:linear-gradient(transparent,#000 40px calc(100% - 40px),transparent)}
+.end>.in::before{top:calc(46svh - 40px);bottom:0}}
 [dir="rtl"] .nums b{text-align:right}
 /* Hebrew and Arabic: their own faces, no negative tracking, code stays left to right. */
 html[lang="he"]{--sans:"IBM Plex Sans Hebrew","IBM Plex Sans",system-ui,sans-serif;--head:"IBM Plex Sans Hebrew","Space Grotesk",system-ui,sans-serif}
