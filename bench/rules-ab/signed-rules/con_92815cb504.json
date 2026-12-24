@@ -1,0 +1,24 @@
+{
+  "id": "con_92815cb504",
+  "type": "correctness",
+  "statement": "Services throw AppError from src/lib/errors.js, never a plain Error.",
+  "scope": [
+    "src/services/**"
+  ],
+  "severity": "blocking",
+  "enforcement": "advisory_v1",
+  "match": "\\bthrow new Error\\(",
+  "forbids": null,
+  "rationale": "The API turns the error code into the answer; a plain Error becomes a 500.",
+  "source_decision": null,
+  "violations": [],
+  "status": "active",
+  "valid_from": "2026-12-24T14:16:06.165Z",
+  "valid_to": null,
+  "provenance": {
+    "source": "human_confirmed",
+    "confidence": 1,
+    "evidence": [],
+    "last_verified": "2026-12-24T14:16:15.615Z"
+  }
+}

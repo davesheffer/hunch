@@ -1,0 +1,27 @@
+{
+  "id": "con_6465f67353",
+  "type": "correctness",
+  "statement": "Log with log from src/lib/log.js, never with console.",
+  "scope": [
+    "src/services/**",
+    "src/jobs/**",
+    "src/billing/**",
+    "src/repos/**"
+  ],
+  "severity": "blocking",
+  "enforcement": "advisory_v1",
+  "match": "\\bconsole\\.\\w+\\(",
+  "forbids": null,
+  "rationale": "Console lines are lost in production.",
+  "source_decision": null,
+  "violations": [],
+  "status": "active",
+  "valid_from": "2026-12-24T14:16:05.003Z",
+  "valid_to": null,
+  "provenance": {
+    "source": "human_confirmed",
+    "confidence": 1,
+    "evidence": [],
+    "last_verified": "2026-12-24T14:16:15.615Z"
+  }
+}

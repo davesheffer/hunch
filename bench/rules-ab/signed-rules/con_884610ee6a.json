@@ -1,0 +1,25 @@
+{
+  "id": "con_884610ee6a",
+  "type": "correctness",
+  "statement": "Write files with writeText() from src/lib/atomic.js, never with writeFile or writeFileSync.",
+  "scope": [
+    "src/reports/**",
+    "src/services/**"
+  ],
+  "severity": "blocking",
+  "enforcement": "advisory_v1",
+  "match": "\\bwriteFile(Sync)?\\(",
+  "forbids": null,
+  "rationale": "A crash once left half a report that was then imported.",
+  "source_decision": null,
+  "violations": [],
+  "status": "active",
+  "valid_from": "2026-12-24T14:16:05.593Z",
+  "valid_to": null,
+  "provenance": {
+    "source": "human_confirmed",
+    "confidence": 1,
+    "evidence": [],
+    "last_verified": "2026-12-24T14:16:15.615Z"
+  }
+}

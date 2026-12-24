@@ -1,0 +1,27 @@
+{
+  "id": "con_82c32934dd",
+  "type": "correctness",
+  "statement": "Read environment variables only in src/config.js.",
+  "scope": [
+    "src/services/**",
+    "src/jobs/**",
+    "src/billing/**",
+    "src/repos/**"
+  ],
+  "severity": "blocking",
+  "enforcement": "advisory_v1",
+  "match": "\\bprocess\\.env\\b",
+  "forbids": null,
+  "rationale": "Settings are checked once at start-up.",
+  "source_decision": null,
+  "violations": [],
+  "status": "active",
+  "valid_from": "2026-12-24T14:16:05.306Z",
+  "valid_to": null,
+  "provenance": {
+    "source": "human_confirmed",
+    "confidence": 1,
+    "evidence": [],
+    "last_verified": "2026-12-24T14:16:15.615Z"
+  }
+}

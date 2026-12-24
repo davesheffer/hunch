@@ -1,0 +1,24 @@
+{
+  "id": "con_283f180b66",
+  "type": "correctness",
+  "statement": "Billing code keeps money in whole cents: no parseFloat() and no toFixed().",
+  "scope": [
+    "src/billing/**"
+  ],
+  "severity": "blocking",
+  "enforcement": "advisory_v1",
+  "match": "\\bparseFloat\\(|\\.toFixed\\(",
+  "forbids": null,
+  "rationale": "Float rounding once made invoices differ from charges by a cent.",
+  "source_decision": null,
+  "violations": [],
+  "status": "active",
+  "valid_from": "2026-12-24T14:16:04.432Z",
+  "valid_to": null,
+  "provenance": {
+    "source": "human_confirmed",
+    "confidence": 1,
+    "evidence": [],
+    "last_verified": "2026-12-24T14:16:15.615Z"
+  }
+}
