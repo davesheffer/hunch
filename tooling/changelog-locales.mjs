@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "הסוכן יודע לפני שהוא כותב",
       "סוכנים רבים, עצי עבודה רבים, פחות צעדים",
       "hunch update פועל גם במאגרים שלא הוגדרו",
       "hunch update מוצא כל התקנה גלובלית",
@@ -129,6 +130,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "Агент знает заранее, до первой правки",
       "Много агентов, много рабочих деревьев, меньше шагов",
       "hunch update работает и в ненастроенных репозиториях",
       "hunch update находит каждую глобальную установку",
@@ -250,6 +252,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "الوكيل يعرف قبل أن يكتب",
       "وكلاء كثيرون وأشجار عمل كثيرة وخطوات أقل",
       "يعمل hunch update أيضًا في المستودعات غير المهيأة",
       "hunch update يعثر على كل تثبيت عام",
@@ -371,6 +374,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "El agente lo sabe antes de escribir",
       "Muchos agentes, muchos árboles de trabajo, menos pasos",
       "hunch update funciona también en repositorios sin configurar",
       "hunch update encuentra todas las instalaciones globales",
