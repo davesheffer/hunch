@@ -67,6 +67,8 @@ export interface HunchConfig {
    *  gitignored and rebuilt per clone, so branches never conflict on it (#740). Absent = it
    *  is committed with the rest of .hunch/. */
   index?: "local";
+  /** "shared" commits finished-task records (.hunch/tasks/) like any other memory; by default each machine keeps its own. */
+  task_records?: "shared";
 }
 
 /** The team's public auto-commit policy, from `auto_commit` in `.hunch/config.json`. */
@@ -79,6 +81,11 @@ export type AutoCommitPolicy =
   | { kind: "milestones"; allow: string[]; deny: string[] }
   | { kind: "branches"; branches: string[] }
   | { kind: "invalid"; problem: string };
+
+/** Whether this repository commits finished-task records (`task_records: "shared"`). */
+export function taskRecordsShared(paths: HunchPaths): boolean {
+  return readConfig(paths).task_records === "shared";
+}
 
 /** Whether this repository keeps the derived code graph out of git (`index: "local"`). */
 export function indexIsLocal(paths: HunchPaths): boolean {
@@ -264,6 +271,7 @@ export function readConfig(paths: HunchPaths): HunchConfig {
       ...(raw.repo_id !== undefined ? { repo_id: raw.repo_id } : {}),
       ...(raw.auto_commit !== undefined ? { auto_commit: raw.auto_commit } : {}),
       ...(raw.index === "local" ? { index: "local" as const } : {}),
+      ...(raw.task_records === "shared" ? { task_records: "shared" as const } : {}),
       ...(raw.hooks && typeof raw.hooks === "object" && !Array.isArray(raw.hooks) ? { hooks: raw.hooks } : {}),
     };
   } catch {

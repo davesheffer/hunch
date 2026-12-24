@@ -392,6 +392,7 @@ test("each record of a two-task Stop, and the card, see the tree the previous fl
     writeFileSync(join(root, ".gitignore"), ".hunch-cache/\n.tmp/\n");
     store.json.ensureDirs();
     store.json.put("decisions", decision("dec_one", "first choice"));
+    writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ task_records: "shared" })); // records that commit
     updateClaudeMd(root, store); writeAgentsMd(root, store);
     run(root, "add", "-A");
     run(root, "commit", "-qm", "baseline");
