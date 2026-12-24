@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "hunch update פועל גם במאגרים שלא הוגדרו",
       "hunch update מוצא כל התקנה גלובלית",
       "חתימה על כלל מעדכנת גם את העותק הציבורי",
       "זיכרון שסוכנים יכולים לסמוך עליו, ושמחזיק תחת לחץ",
@@ -127,6 +128,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "hunch update работает и в ненастроенных репозиториях",
       "hunch update находит каждую глобальную установку",
       "Подпись правила обновляет и публичную копию",
       "Память, которой агенты могут доверять и которая выдерживает нагрузку",
@@ -246,6 +248,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "يعمل hunch update أيضًا في المستودعات غير المهيأة",
       "hunch update يعثر على كل تثبيت عام",
       "توقيع القاعدة يحدّث النسخة العامة أيضًا",
       "ذاكرة يمكن للوكلاء الوثوق بها وتصمد تحت الضغط",
@@ -365,6 +368,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "hunch update funciona también en repositorios sin configurar",
       "hunch update encuentra todas las instalaciones globales",
       "Al firmar una regla también se actualiza su copia pública",
       "Memoria en la que los agentes pueden confiar y que resiste bajo presión",
