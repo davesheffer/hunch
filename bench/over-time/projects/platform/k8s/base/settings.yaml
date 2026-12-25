@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: settings
+data:
+  QUEUE_URL: redis://queue:6379
+  SMTP_URL: smtp://smtp.example.test:587
+  POLL_MS: "1000"

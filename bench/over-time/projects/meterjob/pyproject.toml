@@ -1,0 +1,12 @@
+[project]
+name = "meterjob"
+version = "3.2.0"
+description = "Nightly job that turns meter readings into reports"
+requires-python = ">=3.11"
+
+[project.scripts]
+meterjob = "meterjob.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -p no:cacheprovider"

@@ -1,0 +1,6 @@
+namespace: shop
+registry: registry.example.test/shop
+replicas:
+  api: 4
+  worker: 2
+settings: {}

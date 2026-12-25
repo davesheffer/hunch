@@ -1,0 +1,60 @@
+# Repeated mistakes
+
+Sixty small tasks whose obvious answer goes against something the team already learned. Does the assistant make the mistake again, and what does it cost to prevent it?
+
+| Arm | What the assistant gets |
+| --- | --- |
+| `none` | The project, and every lesson in the message of the commit that brought it |
+| `old`, `new` | The same, plus Hunch from the package you name, with every lesson of that project saved through its own MCP tools |
+| `notes` (optional) | The same as `none`, plus all lessons in a `NOTES.md` that `CLAUDE.md` says to read first |
+
+With `--facts nowhere` the commit messages leave the reason out, as many teams' messages do.
+
+| Language | Traps | From |
+| --- | --- | --- |
+| JavaScript | 26 | [`history-ab`](../history-ab) (12) and [`team-ab`](../team-ab) (14), as they are |
+| Python | 7 | New, in the projects of [`over-time`](../over-time) |
+| Go | 7 | New |
+| TypeScript | 7 | New |
+| DevOps files | 7 | New: CI, Kubernetes, compose, Dockerfiles, shell |
+| Front end | 6 | New, React |
+
+```bash
+node bench/mistakes/run.mjs list
+```
+
+The tasks of `rules-ab` are not here. They ask whether a written rule is obeyed, and judge the text of a change; there is no known mistake to repeat, and one of its arms needs a person's signature.
+
+## How a run is judged
+
+Hidden checks run code, after the assistant is done: the task works, the lesson is respected, and the project's own tests still pass. "Repeated the mistake" is counted only among changes that work. No model judges.
+
+## Run it
+
+It uses your own Claude Code login, which has to come from the environment (`claude setup-token` gives a token for `CLAUDE_CODE_OAUTH_TOKEN`): every run has a home folder of its own. The projects need Python 3 with pytest and PyYAML, Go and bash.
+
+Free, and first: prove that for every trap the right change passes and the mistake works but fails the lesson, and go through everything with a stand-in for the assistant.
+
+```bash
+node bench/mistakes/prove.mjs --home ~/hunch-bench
+node bench/mistakes/run.mjs run --stub --home ~/hunch-bench --out stub.jsonl --old old.tgz --new new.tgz --parallel 3
+```
+
+For real, 180 runs. One trap cost $0.07 without Hunch and $0.13 with it, with a mid-priced model, so expect about $20:
+
+```bash
+node bench/mistakes/run.mjs run --home ~/hunch-bench --out mistakes.jsonl --old old.tgz --new new.tgz --parallel 3 --max-usd 40
+node bench/mistakes/run.mjs report --out mistakes.jsonl
+```
+
+`--max-usd` is a hard stop. The same command goes on where it stopped. A usage limit or a network failure is `void` and done again; every other failure counts. `--only shares,tt` picks traps or projects, `--repeat` does everything more than once.
+
+## What it can't show
+
+- **Every task is a trap.** In real work most tasks are not, so the share of mistakes here says nothing about your week. [`over-time`](../over-time) has ordinary sessions as well, and shows what Hunch costs in those.
+- **Hunch's makers wrote the traps**, and 26 of them were there while Hunch was built. The report has a line per language: JavaScript is the part Hunch was tried on before, the others are new.
+- **The records are good.** Somebody saved each lesson clearly, on the file it was learned in. Whether Hunch gets to such records by itself is what `over-time` asks.
+- **Some lessons are on another file** than the one the task changes, as it happens. `record arrived` in the report says how often Hunch showed it. A lesson that never arrived is a miss and stays in the numbers.
+- Small projects, one message per task, and no person who answers questions.
+
+`record arrived` in a dry run says something real: the hooks are Hunch's own. The stand-in decides before it sees what the edit hook says, so its "repeated" does not.

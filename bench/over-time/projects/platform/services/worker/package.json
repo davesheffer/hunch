@@ -1,0 +1,1 @@
+{ "name": "shop-worker", "version": "1.4.0", "private": true, "type": "module", "scripts": { "start": "node worker.js" } }
