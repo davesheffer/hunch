@@ -306,6 +306,9 @@ test("Codex apply_patch lists every touched file with only its added lines", () 
     { path: "src/old/name.ts", action: "update", moved_to: "src/billing/name.ts", added_lines: ["b"] },
   ]);
   assert.equal(parseApplyPatch("*** Begin Patch\n*** Update File: C:\\repo\\src\\a.ts\n@@\n+x\n*** End Patch\n")[0]?.path, "C:\\repo\\src\\a.ts", "paths are kept as written; the CLI normalizes them");
+  // codex-rs/core/src/tools/handlers/apply_patch.rs (f8cc658, 2026-12-25) sends the patch as `command`.
+  const now = normalizeHookEvent({ hook_event_name: "PreToolUse", session_id: "t", tool_name: "apply_patch", tool_input: { command: patch } }, "codex");
+  assert.deepEqual(now?.tool_input, edit?.tool_input);
   const claude = normalizeHookEvent({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "src/a.ts", new_string: "x" } }, "claude");
   assert.equal(claude?.tool_input?.patch_files, undefined, "other providers never carry patch_files");
 });
@@ -336,7 +339,7 @@ function codexHook(root: string, payload: Record<string, unknown>, env: Record<s
   return output ? JSON.parse(output) : null;
 }
 const patchOf = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch", ""].join("\n");
-const preEdit = (root: string, patch: string) => codexHook(root, { hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { input: patch } });
+const preEdit = (root: string, patch: string) => codexHook(root, { hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { command: patch } });
 const denialOf = (out: { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } } | null): string | null =>
   out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason ?? "" : null;
 

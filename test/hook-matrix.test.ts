@@ -97,8 +97,8 @@ function payload(provider: HookProvider, event: string): Record<string, unknown>
       switch (event) {
         case "SessionStart": return { ...base, source: "startup" };
         case "UserPromptSubmit": return { ...base, prompt: "Refactor the orders API handler" };
-        case "PreToolUse": return { ...base, tool_name: "apply_patch", tool_input: { input: patch } };
-        case "PostToolUse": return { ...base, tool_name: "apply_patch", tool_input: { input: patch }, tool_response: { success: true, output: "Done" } };
+        case "PreToolUse": return { ...base, tool_name: "apply_patch", tool_input: { command: patch } };
+        case "PostToolUse": return { ...base, tool_name: "apply_patch", tool_input: { command: patch }, tool_response: "Success. Updated the following files:\nM src/api/orders.ts" };
         case "SubagentStart": return { ...base, agent_id: `a-${RUN}`, agent_type: "worker" };
         case "PreCompact": return { ...base, trigger: "auto" };
         case "Stop": return { ...base, stop_hook_active: false };

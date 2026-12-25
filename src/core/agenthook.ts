@@ -184,19 +184,14 @@ export function parseApplyPatch(patch: string): HunchPatchFile[] {
   return files;
 }
 
-/** Codex edits files through `apply_patch`, whose input is the patch text itself
+/** Codex edits files through `apply_patch` and hands hooks the patch text as `command`
  * (`*** Update File: path`). Every touched file is listed in `patch_files` so the
  * pre-edit gate runs per file; the first path stays `file_path` and the whole patch
  * stays `content` for consumers that read the single-file shape.
  *
- * TODO(codex-exec-patch): a Codex code-mode `exec` tool call that embeds an
- * apply_patch does NOT reach this parser: `.codex/hooks.json` (integrations/
- * providers.ts) matches PreToolUse on `apply_patch` only, and `normalizeHookEvent`
- * enables patch parsing only for tool names `apply_patch`/`patch`. No captured
- * payload of such a call exists in the repo, so its shape is not guessed here;
- * capture a real hook payload before extending the matcher or this parser. */
+ * A patch a Codex script (code mode) applies fires the same event with the same payload. */
 function applyPatchInput(raw: JsonObject): HunchToolInput | undefined {
-  const patch = [raw.input, raw.patch, raw.content].find((v): v is string => typeof v === "string" && /\*\*\* Begin Patch/.test(v));
+  const patch = [raw.command, raw.input, raw.patch, raw.content].find((v): v is string => typeof v === "string" && /\*\*\* Begin Patch/.test(v));
   if (!patch) return undefined;
   const files = parseApplyPatch(patch);
   return files.length ? { file_path: files[0]!.path, content: patch, patch_files: files } : undefined;
