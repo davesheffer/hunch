@@ -7566,7 +7566,7 @@ program
         : { rewrites: [], records: [] };
       // Always persisted (local-only file): a hook-time detection survives for a later human --apply.
       let freshMatches = withoutDropped(freshPlan.rewrites, dropped);
-      if (freshMatches.length && !opts.range) {
+      if (freshMatches.length && (opts.fromHook || !opts.range)) {
         // Settled without a person: the same diff under a new id, or a record that itself came in
         // with the commit. A committed record is left as it is (changing it here would stand in
         // the way of the next checkout); only a match by file names is a question. Someone who only

@@ -62,6 +62,7 @@ function fullDecision(id: string, commit: string, file: string): Decision {
 function storeDecisions(root: string, decisions: Decision[]): void {
   const store = new HunchStore(hunchPaths(root));
   try {
+    store.json.ensureDirs(); // set up here, or the git hooks do nothing
     for (const d of decisions) store.json.put("decisions", d);
     store.reindex();
   } finally {

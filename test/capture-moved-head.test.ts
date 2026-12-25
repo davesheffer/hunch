@@ -81,9 +81,11 @@ test("a branch's record doesn't ride into another branch, and none is written tw
   hold(work, "feature");
   assert.ok(r.record(work));
   r.commit("other");
-  assert.doesNotMatch(r.git("show", "--name-only", "--format=", "HEAD"), /decisions/, "feature's record waits for feature");
+  const other = r.git("show", "--name-only", "--format=", "HEAD");
+  assert.doesNotMatch(other, new RegExp(decisionId(work)), "feature's record waits for feature");
+  assert.match(other, new RegExp(decisionId(base)), "main's own record is on main too, though feature's commit took it first");
   r.git("merge", "-q", "--no-edit", "feature");
-  assert.ok(r.record(base), "the merge brought it");
+  assert.ok(r.record(base), "the same record on both sides is no conflict");
   r.commit("later");
   assert.match(r.git("show", "--name-only", "--format=", "HEAD"), new RegExp(decisionId(work)), "merged work's record goes with the next commit");
 });

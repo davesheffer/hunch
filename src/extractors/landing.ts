@@ -240,7 +240,7 @@ const isDraft = (d: Decision): boolean => /^(?:inferred|llm_draft)/.test(d.prove
 /** The same change recorded twice (picked to another branch that was then merged, or captured
  *  while a rebase gave the commit its new id) is one decision: what a person confirmed, else what
  *  somebody recorded, else the older one stands for both. Only a draft or a copy gives way: two
- *  different things decided about one change both stay. */
+ *  different things decided about one change, or a squash of several, all stay. */
 function onePerChange(told: Decision[], stored: readonly Decision[]): Decision[] {
   const byPatch = new Map<string, number[]>();
   stored.forEach((d, i) => {
@@ -257,8 +257,8 @@ function onePerChange(told: Decision[], stored: readonly Decision[]): Decision[]
     const from = stored.find((d) => d.id === first.id)!;
     for (const i of same) {
       const d = stored[i]!;
-      if (d.id === first.id || told[i]!.status === "superseded" || (sameCommit(d.commit!, from.commit!) && !(isDraft(d) && isDraft(from)))) continue;
-      if (isDraft(d) || (d.title === from.title && d.decision === from.decision)) by.set(d.id, first);
+      if (d.id === first.id || told[i]!.status === "superseded") continue;
+      if ((isDraft(d) && !sameCommit(d.commit!, from.commit!)) || (d.title === from.title && d.decision === from.decision)) by.set(d.id, first);
     }
   }
   return by.size ? told.map((d, i) => { const first = by.get(d.id); return first ? { ...stored[i]!, commit: d.commit, status: "superseded", superseded_by: first.id, valid_to: d.valid_from ?? d.date } : d; }) : told;

@@ -233,8 +233,6 @@ test("a reader that leaves early (`| head -1`) is no crash", { skip: process.pla
   const run = spawnSync("bash", ["-c", `${cli} | head -1`], { cwd: root, encoding: "utf8" });
   assert.doesNotMatch(run.stderr, /EPIPE/);
 });
-  assert.doesNotMatch(run.stderr, /EPIPE/);
-});
 
 test("drift commit-unresolvable: a rejected decision is not flagged", (t) => {
   const { store, root, cleanup } = tempStore();
