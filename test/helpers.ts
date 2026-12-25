@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { ConstitutionService } from "../src/constitution/service.js";
 import { indexRepo } from "../src/extractors/indexer.js";
 import { extracted, inferred, type Constraint, type Provenance, type Symbol } from "../src/core/types.js";
 
@@ -114,10 +113,4 @@ export const shPath = (p: string): string => p.replace(/\\/g, "/");
 export function tsxLoaderUrl(): string {
   const spec = import.meta.resolve("tsx");
   return spec.startsWith("file:") ? spec : pathToFileURL(spec).href;
-}
-
-/** A policy a person activated, as a fixture: the CLI refuses to do it for a test. */
-export function approvePolicy(root: string, id: string, mode: "advisory" | "blocking", actor: string): void {
-  const store = new HunchStore(hunchPaths(root));
-  try { new ConstitutionService(store, root).approve(id, mode, actor); } finally { store.close(); }
 }

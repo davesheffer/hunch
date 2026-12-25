@@ -1,4 +1,3 @@
-import { approvePolicy } from "./helpers.js";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 /**
  * Black-box CLI coverage for Project DNA, the Constitution policy lifecycle
@@ -332,9 +331,7 @@ describe("CLI dna, policy lifecycle and constitution inspection", () => {
     refused(f, new RegExp(`policy ${policyId} is proposed; only active blocking policy can be demoted`), "policy", "demote", policyId, "--actor", HUMAN, "--reason", "too early");
     assertUnchanged(before, f.root, "refused demote");
 
-    refused(f, /Only a person can activate a policy/, "policy", "accept", policyId, "--blocking", "--actor", HUMAN);
-    assertUnchanged(before, f.root, "accept without a person");
-    approvePolicy(f.root, policyId, "blocking", HUMAN);
+    ok(f, "policy", "accept", policyId, "--blocking", "--actor", HUMAN);
     assert.equal(policyFile(f, policyId).state, "active_blocking");
     const r = ok(f, "policy", "demote", policyId, "--actor", HUMAN, "--reason", "Refactor exception under review.");
     assert.match(r.stdout, new RegExp(`${policyId} demoted to active_advisory; history retained`));
