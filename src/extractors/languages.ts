@@ -141,6 +141,8 @@ const TSX_QUERY = `${TS_QUERY}
 /** Module-object bindings: \`import * as ns\`, \`const m = require()\`, \`const m = await import()\`. */
 const TS_BINDING_QUERY = `
   (import_statement (import_clause (namespace_import (identifier) @bind.local)) source: (string) @bind.src)
+  (import_statement (import_clause (named_imports (import_specifier !alias name: (identifier) @bind.name))) source: (string) @bind.src)
+  (import_statement (import_clause (named_imports (import_specifier name: (identifier) @bind.name alias: (identifier) @bind.local))) source: (string) @bind.src)
   (variable_declarator
      name: (identifier) @bind.local
      value: (call_expression function: (identifier) @_require arguments: (arguments . (string) @bind.src .))

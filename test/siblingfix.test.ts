@@ -12,6 +12,9 @@ import {
 import { emptyState, lessonReminder, onLessonsDelivered } from "../src/core/pipeline.js";
 import { tsxLoaderUrl } from "./helpers.js";
 
+// Off by default; the hooks started below are asked for it.
+process.env.HUNCH_SIBLING_FIXES = "1";
+
 test("name and body tokens: camelCase split, comments ignored, containment not Jaccard", () => {
   assert.deepEqual([...nameTokens("isHunchProviderHook")], ["is", "hunch", "provider", "hook"]);
   assert.deepEqual([...nameTokens("parse_HTTPHeader")], ["parse", "http", "header"]);
@@ -683,10 +686,11 @@ test("the real pre-edit hook injects the lesson even when the graph holds no rec
   mkdirSync(join(root, ".hunch"));
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ firmness: "advisory" }));
   warm(root);
-  const hook = (session: string) => execFileSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "hook"], {
-    cwd: root, env: { ...process.env, HUNCH_PIPELINE: "0" }, encoding: "utf8",
+  const hook = (session: string, asked = "1") => execFileSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "hook"], {
+    cwd: root, env: { ...process.env, HUNCH_PIPELINE: "0", HUNCH_SIBLING_FIXES: asked }, encoding: "utf8",
     input: JSON.stringify({ hook_event_name: "PreToolUse", session_id: session, cwd: root, tool_name: "Edit", tool_input: { file_path: join(root, "src", "claude.ts"), old_string: "other = 1", new_string: "other = 2" } }),
   }).trim();
+  assert.doesNotMatch(hook("sib-default", ""), /Fix not carried/, "without HUNCH_SIBLING_FIXES the hook says nothing about another copy's fix");
   const first = JSON.parse(hook("sib-session")) as { hookSpecificOutput?: { additionalContext?: string } };
   const context = first.hookSpecificOutput?.additionalContext ?? "";
   assert.match(context, /Fix not carried to this function/);

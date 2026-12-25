@@ -1128,5 +1128,15 @@
         "title": "the hook asks once, after a long unsaved talk, and the switch turns it off (HUNCH_SAVE_NUDGE)"
       }
     ]
+  },
+  "HUNCH_SIBLING_FIXES": {
+    "class": "hunch-config",
+    "purpose": "Set to 1 to let the pre-edit hook name a fix a same-shaped function got and this one did not",
+    "tests": [
+      {
+        "file": "test/siblingfix.test.ts",
+        "title": "the real pre-edit hook injects the lesson even when the graph holds no record for the file"
+      }
+    ]
   }
 }

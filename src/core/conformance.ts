@@ -11,7 +11,7 @@
  * a later refinement. The point this proves: code can be checked AGAINST intent.
  */
 import type { HunchStore } from "../store/hunchStore.js";
-import { externalImportNodeId } from "./externalImports.js";
+import { externalImportNodeId, withFileImports } from "./externalImports.js";
 import { isInForce } from "./topics.js";
 import type { Decision, ConformancePredicate, Edge, Symbol as HunchSymbol } from "./types.js";
 
@@ -131,7 +131,8 @@ export function checkConformance(
 ): ConformanceResult[] {
   const load = <K extends "decisions" | "symbols" | "edges">(kind: K) =>
     opts.publicOnly ? store.json.loadAll(kind) : store.recs(kind);
-  const graph: ConformanceGraph = opts.graph ?? { symbols: load("symbols"), edges: load("edges") };
+  const given: ConformanceGraph = opts.graph ?? { symbols: load("symbols"), edges: load("edges") };
+  const graph: ConformanceGraph = { symbols: given.symbols, edges: withFileImports(given.symbols, given.edges) };
   const out: ConformanceResult[] = [];
   for (const d of load("decisions")) {
     if (!isInForce(d)) continue; // in-force only — a REJECTED intent is not an intent

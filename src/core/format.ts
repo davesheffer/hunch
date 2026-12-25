@@ -1,6 +1,7 @@
 /** Render an AssembledContext as a compact, agent-ready brief: invariants first
  *  (what must not break), then the why, blast radius, and bug history — each with
  *  provenance so the agent can weight it. Shared by the CLI and the MCP tool. */
+import { listUnread } from "../extractors/unread.js";
 import type { AssembledContext, SearchHit, StructureView } from "../store/hunchStore.js";
 import { buildDeliveryEnvelope, type DeliveryOptions } from "./delivery.js";
 import { isStateKind, renderStateLine, type StateRecord } from "./stateDelivery.js";
@@ -36,17 +37,21 @@ export function formatStructure(v: StructureView): string {
   if (v.kind === "none") {
     // A real working-tree file with zero indexed symbols is a different answer from
     // an unknown path — never tell the user a file we just stat'd doesn't exist.
+    if (v.unread?.length) return v.realFile
+      ? `"${v.target}" is not indexed (${v.unread[0]!.language} isn't supported yet), so its symbols and callers are unknown: read the file. hunch_why still has its recorded decisions and rules.`
+      : `${v.target}/ is not indexed: ${listUnread(v.unread)}, not supported yet. Search it as usual; hunch_why still has its recorded decisions and rules.`;
     if (v.realFile) return `"${v.target}" is a real file, but the index holds no symbols for it — nothing to outline. Run hunch index if the repo changed, or hunch_why for its recorded decisions and invariants.`;
     return `Nothing indexed matches "${v.target}" — not a known file, directory, or symbol. Run hunch index if the repo changed, or hunch_query for fuzzy search.`;
   }
   if (v.kind === "repo") {
-    const out = [`# Repo structure (from the graph — no grep needed)`];
+    const gap = v.unread?.length ? `Not in this map, because Hunch can't read them yet: ${listUnread(v.unread)}. Search those as usual.` : "";
+    const out = [gap ? `# Repo structure (the indexed part)${NL}${gap}` : `# Repo structure (from the graph — no grep needed)`];
     if (v.components.length) {
       out.push(`${NL}## Components`);
       for (const c of v.components) out.push(`- ${c.name}: ${c.responsibility} (${c.paths.join(", ")})`);
     }
     if (!v.components.length && !v.dirs.length) {
-      out.push(`${NL}Nothing indexed yet — no components and no symbols in the graph. Run hunch index to build it.`);
+      if (!gap) out.push(`${NL}Nothing indexed yet — no components and no symbols in the graph. Run hunch index to build it.`);
       return out.join(NL);
     }
     out.push(`${NL}## Directories (by symbol count)`);
@@ -60,6 +65,7 @@ export function formatStructure(v: StructureView): string {
       const syms = f.symbols.slice(0, 8).map((s) => `${s.name}${s.fan_in ? ` (fan-in ${s.fan_in})` : ""}`).join(", ");
       out.push(`- ${f.file}: ${syms}${f.symbols.length > 8 ? ` …(+${f.symbols.length - 8})` : ""}`);
     }
+    if (v.unread?.length) out.push(`Not indexed here: ${listUnread(v.unread)}.`);
     return out.join(NL);
   }
   if (v.kind === "file") {

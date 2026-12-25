@@ -1044,6 +1044,7 @@ Handlers never read the database directly; go through the repository layer.</pre
           <tr><td><code>HUNCH_AUTO_COMMIT_DEFAULT_BRANCH</code></td><td><code>1</code> restores automatic memory commits on the <a class="link" href="#default-branch">default branch</a>.</td></tr>
           <tr><td><code>HUNCH_TASK_SELECTION</code></td><td><code>0</code> restores the previous, broader prompt-hook delivery instead of task-scored selection.</td></tr>
           <tr><td><code>HUNCH_PARSE_CACHE</code></td><td><code>0</code> parses every file on every scan instead of keeping the answers for unchanged files.</td></tr>
+          <tr><td><code>HUNCH_SIBLING_FIXES</code></td><td><code>1</code> makes the pre-edit hook name a fix that a similar function got and this one did not. Off by default, because most of what it finds does not apply. For a team: <code>hunch switches sibling_fixes on</code>.</td></tr>
           <tr><td><code>HUNCH_SIBLING_WARM</code></td><td><code>0</code> turns off the background worker that computes sibling-fix lessons for the pre-edit hook.</td></tr>
           <tr><td><code>HUNCH_DEAD_PRIOR_SHIFT</code></td><td>Extra ranking shift that sinks superseded, retired and rejected records in retrieval. Default 2; <code>0</code> restores the old behaviour.</td></tr>
           <tr><td><code>HUNCH_PIPELINE</code></td><td><code>0</code> is the kill switch for the verification pipeline hooks.</td></tr>

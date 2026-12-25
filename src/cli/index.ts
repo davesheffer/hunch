@@ -198,6 +198,7 @@ import { pendingEscalations, editConflictEscalations, policyEscalations, commitR
 import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
+import { listUnread, notIndexed, unreadLanguages } from "../extractors/unread.js";
 import { SIBLING_HEADING, functionBodyHash, siblingGrounding, warmSiblingCache } from "../core/siblingfix.js";
 import { refreshShellBaseline, shellWrittenFiles } from "../core/shellwrites.js";
 import { compareCandidates } from "../core/compare.js";
@@ -615,6 +616,7 @@ program
           say(`    coverage ${item.language}: ${item.eligible} eligible · ${item.parsed} parsed · ${item.skipped} skipped${reasons ? ` (${reasons})` : ""}`);
         }
         if (res.skipped) say(`  ⚠ ${res.skipped} file(s) could not be parsed (skipped)`);
+        sayUnread(root, say);
       } else {
         // A checkout-derived graph can be swept into a later memory commit by
         // any mutator. With no commit identity there is no safe public source,
@@ -868,6 +870,7 @@ program
     }
     if (healed.length) console.log(`  grounding refreshed: ${healed.join(", ")}`);
     if (res.skipped) console.log(`  ⚠ ${res.skipped} file(s) could not be parsed (skipped)`);
+    sayUnread(root, console.log);
     if (shouldAutoCommit) {
       pumpMemoryHomes(store, root, store.privateDir ? ["public", "private"] : ["public"],
         "hunch: refresh index and correction reviews");
@@ -5420,7 +5423,8 @@ program
     if (opts.blast && !markdown && !sarif && files.length) {
       console.log(`Blast radius of ${files.length} changed file(s):`);
       for (const f of files) {
-        const b = store.blastRadiusFiles(f);
+        const b = store.blastRadiusFiles(f), gap = notIndexed(f);
+        if (gap) { console.log(`  ${f} → ${gap}, so what depends on it is unknown`); continue; }
         const list = b.length ? `: ${b.slice(0, 8).map((x) => x.file).join(", ")}${b.length > 8 ? " …" : ""}` : "";
         console.log(`  ${f} → ${b.length} dependent file(s)${list}`);
       }
@@ -6235,10 +6239,16 @@ program
     console.log(`✓ firmness set to ${next} (takes effect on the next agent edit — no restart needed).`);
   });
 
+/** After an index run: the source files it could not read. */
+function sayUnread(root: string, say: (line: string) => void): void {
+  const unread = unreadLanguages(root);
+  if (unread.length) say(`  not indexed, no parser yet: ${listUnread(unread)}. Decisions, rules and checks work for them; structure and dependents don't.`);
+}
+
 // ---- switches (hook-overhead switches) ------------------------------------
 program
   .command("switches")
-  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge; loop and chat_notes default off) in .hunch/config.json; env vars override.")
+  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge, sibling_fixes; loop, chat_notes and sibling_fixes default off) in .hunch/config.json; env vars override.")
   .argument("[name]", HOOK_SWITCH_NAMES.join(" | "))
   .argument("[value]", "on | off | default (lean_grounding also: preserve)")
   .option("--json", "print every switch with its value and source as JSON")

@@ -13,7 +13,7 @@ import { hookDaemonEnabled } from "../src/cli/hookDaemon.js";
 import { groundingVariant } from "../src/core/groundingLag.js";
 import { MCP_INSTRUCTIONS, MCP_INSTRUCTIONS_LEAN, mcpInstructions } from "../src/mcp/server.js";
 
-const NAMES = ["HUNCH_LEAN_GROUNDING", "HUNCH_QUIET_EMPTY", "HUNCH_HOOK_DAEMON", "HUNCH_LOOP", "HUNCH_RULE_FILES", "HUNCH_CHAT_NOTES", "HUNCH_RESUME", "HUNCH_RESUME_PRIVATE", "HUNCH_SAVE_NUDGE"] as const;
+const NAMES = ["HUNCH_LEAN_GROUNDING", "HUNCH_QUIET_EMPTY", "HUNCH_HOOK_DAEMON", "HUNCH_LOOP", "HUNCH_RULE_FILES", "HUNCH_CHAT_NOTES", "HUNCH_RESUME", "HUNCH_RESUME_PRIVATE", "HUNCH_SAVE_NUDGE", "HUNCH_SIBLING_FIXES"] as const;
 
 /** Run with the switch env vars cleared, then set from `env`; restored after. */
 function withEnv<T>(env: Partial<Record<(typeof NAMES)[number], string>>, fn: () => T): T {

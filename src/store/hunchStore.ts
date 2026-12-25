@@ -16,6 +16,7 @@ import { memoized } from "../core/hookMemo.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, type HunchPaths } from "../core/paths.js";
+import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extractors/unread.js";
 import { retireRecord } from "../core/lifecycle.js";
 import { ENTITY_KINDS, type Component, type Constraint, type Bug, type Decision, type Symbol, type Edge, type Finding, type RejectedTripwire, type EntityKind, type EntityFor, type TaskRecord } from "../core/types.js";
 import { openDb, withIndexLock, withTx, type DB } from "./db.js";
@@ -2201,6 +2202,7 @@ export class HunchStore {
       }
       return {
         kind: "repo",
+        ...withUnread(unreadLanguages(this.paths.root)),
         components,
         dirs: [...dirs.entries()].map(([dir, v]) => ({ dir, ...v })).sort((a, b) => b.symbols - a.symbols),
       };
@@ -2250,7 +2252,7 @@ export class HunchStore {
         list.push({ name: r.name, kind: r.kind, fan_in: r.fan_in });
         byFile.set(r.file, list);
       }
-      return { kind: "dir", dir: t, files: [...byFile.entries()].map(([f, symbols]) => ({ file: f, symbols })) };
+      return { kind: "dir", dir: t, ...withUnread(unreadLanguages(this.paths.root, t)), files: [...byFile.entries()].map(([f, symbols]) => ({ file: f, symbols })) };
     }
     // SYMBOL: exact name
     const named = this.db.prepare(
@@ -2265,7 +2267,7 @@ export class HunchStore {
     // A real on-disk file with zero indexed symbols reaches "none" too (#334). Flag
     // it so the renderer doesn't tell the user it isn't a known file when we just
     // stat'd it.
-    return { kind: "none", target: t, ...(isRepoFile(this.paths.root, t) ? { realFile: true } : {}) };
+    return { kind: "none", target: t, ...(isRepoFile(this.paths.root, t) ? { realFile: true } : {}), ...withUnread(unreadLanguages(this.paths.root, t)) };
   }
 
   /** Labelled one-hop edge neighbors of a node ("in" = who reaches it, "out" = what it reaches). */
@@ -2547,6 +2549,7 @@ export class HunchStore {
     }
     return {
       fileCount: files.length,
+      ...(files.some(unreadLanguage) ? { unread: files.filter(unreadLanguage) } : {}),
       strict: opts.strict,
       direct: directReport,
       near: [...near.values()].map(({ c, via }) => ({ id: c.id, severity: c.severity ?? "advisory", statement: c.statement, via })),
@@ -2965,14 +2968,18 @@ export class HunchStore {
 }
 
 /** The graph-served repo shape (hunch_structure) — orient without grep rounds. */
+/** Source files the view leaves out because no parser reads them. */
+interface Unread { unread?: UnreadLanguage[] }
+const withUnread = (unread: UnreadLanguage[]): Unread => (unread.length ? { unread } : {});
+
 export type StructureView =
-  | { kind: "repo"; components: Array<{ id: string; name: string; responsibility: string; paths: string[] }>; dirs: Array<{ dir: string; files: number; symbols: number }> }
-  | { kind: "dir"; dir: string; files: Array<{ file: string; symbols: Array<{ name: string; kind: string; fan_in: number }> }> }
+  | Unread & { kind: "repo"; components: Array<{ id: string; name: string; responsibility: string; paths: string[] }>; dirs: Array<{ dir: string; files: number; symbols: number }> }
+  | Unread & { kind: "dir"; dir: string; files: Array<{ file: string; symbols: Array<{ name: string; kind: string; fan_in: number }> }> }
   | { kind: "file"; file: string; symbols: Array<{ id: string; name: string; kind: string; loc: number; fan_in: number; fan_out: number; callers: string[] }> }
   | { kind: "symbol"; matches: Array<{ id: string; name: string; kind: string; file: string; fan_in: number; fan_out: number; callers: string[]; callees: string[] }> }
   /** `realFile`: the target IS a regular file in the working tree, it just has no
    *  indexed symbols — a different answer from "no such path" (#334). */
-  | { kind: "none"; target: string; realFile?: boolean };
+  | Unread & { kind: "none"; target: string; realFile?: boolean };
 
 export interface StaleRecord {
   kind: string;

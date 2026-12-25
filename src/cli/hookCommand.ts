@@ -49,7 +49,7 @@ import { pendingEscalations, editConflictEscalations, policyEscalations, commitR
 import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
-import { SIBLING_HEADING, functionBodyHash, siblingGrounding } from "../core/siblingfix.js";
+import { SIBLING_HEADING, functionBodyHash, siblingGrounding, type SiblingGrounding } from "../core/siblingfix.js";
 import { isReadOnlyCommand } from "../core/readOnlyCommand.js";
 import { noteChat } from "../core/chatNotes.js";
 import { resumeForSession } from "../integrations/resume.js";
@@ -1340,8 +1340,8 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     ...(selected ? { bugs: assembled.bugs.filter((b) => selected.has(b.id)), findings: assembled.findings.filter((f) => selected.has(f.id)) } : {}),
   };
   // Sibling fixes: a same-shaped function elsewhere was fixed and this copy
-  // never was — the concrete lesson a scoped constraint cannot carry.
-  const siblings = siblingGrounding(root, target, store.recs("symbols"),
+  // never was. Off unless the team asks for it (`sibling_fixes`): most of what it finds does not apply to the copy.
+  const siblings = !hookSwitch("sibling_fixes", root).value ? { text: "", identity: "", lessons: [], callers: new Map() } satisfies SiblingGrounding : siblingGrounding(root, target, store.recs("symbols"),
     ctx.constraints.filter((c) => c.severity === "blocking" && c.scope.some((g) => pathMatchesGlob(target, g))).map((c) => ({ id: c.id, statement: c.statement })),
     { cacheOnly: true });
   // Remember what was delivered, so the first check the agent runs can follow

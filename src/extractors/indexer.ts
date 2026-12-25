@@ -20,7 +20,8 @@ import { symbolId, componentId, edgeId, sha1 } from "../core/ids.js";
 import { supersedesEdge } from "../core/edges.js";
 import { indexIsLocal } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
-import { externalImportNodeId, externalPackage } from "../core/externalImports.js";
+import { externalImportNodeId, externalPackage, importingFileId } from "../core/externalImports.js";
+import { passedOn, workspacePackages } from "./packageEntry.js";
 import { resolveRelativeImport } from "../core/relativeImports.js";
 import { compareCodeUnits } from "../core/canonicalOrder.js";
 import { extracted, inferred, type Symbol, type Edge, type Component } from "../core/types.js";
@@ -205,6 +206,8 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
   const k8sReferenceCandidates: Array<{ fromSymbolId: string; scope: string; refKind: string; nameKey: string; namespace: string | null; reason: string }> = [];
   const k8sSelectors: Array<{ symbolId: string; scope: string; namespace: string | null; selector: Record<string, string> }> = [];
   const k8sWorkloadLabels: Array<{ symbolId: string; scope: string; namespace: string | null; labels: Record<string, string> }> = [];
+  const goPackageOf = new Map<string, string>(); // directory and package clause
+  const passesOn = new Map<string, string[]>(); // file -> modules whose names it hands on as its own
   const phpNamespaces = new Map<string, string | null>();
   const phpUseDeclarations = new Map<string, string[]>();
   // Elixir: per-file module scopes/aliases, every module symbol by full name, and
@@ -398,6 +401,10 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
       if (doc.labels) k8sWorkloadLabels.push({ symbolId: fromId, scope, namespace, labels: doc.labels });
     }
     fileSymbols.set(rel, idsInFile);
+    const goPackage = rel.endsWith(".go") ? /^package\s+(\w+)/m.exec(src)?.[1] : undefined;
+    if (goPackage) goPackageOf.set(rel, `${posix.dirname(rel)}\0${goPackage}`);
+    const onward = passedOn(rel, src);
+    if (onward.length) passesOn.set(rel, onward);
     fileSymbolIndexId.set(rel, indexToId);
     const elixirAnalysis = languageFor(rel)?.id === "elixir" ? analyzeElixirFile(parsed) : null;
     perFileCalls.push({
@@ -479,6 +486,21 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
     return [file, targets] as const;
   }));
 
+  // The files a module's names may really be defined in: a package of this repository by its name, and the files an index
+  // passes on.
+  const packages = workspacePackages(root, trackedFiles);
+  const behind = (file: string, module: string): Set<string> => {
+    const seen = new Set<string>();
+    let next = resolveImportTargets(file, module);
+    if (!next.length) next = packages(module);
+    for (let depth = 0; depth < 4 && next.length; depth++) {
+      const fresh = next.filter((f) => !seen.has(f));
+      for (const f of fresh) seen.add(f);
+      next = fresh.flatMap((f) => (passesOn.get(f) ?? []).flatMap((spec) => resolveImportTargets(f, spec)));
+    }
+    return seen;
+  };
+
   // ---- pass 2: resolve calls -> symbol-level edges -------------------------
   const edges: Edge[] = [];
   const edgeSeen = new Set<string>();
@@ -524,6 +546,25 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
           resolvedName = reference.symbolName;
           for (const target of reference.files) candidates.add(target);
         }
+        // A bare Go name is the package's own, whichever file holds it, and never a method. Several are one per platform.
+        const own = goPackageOf.get(file);
+        if (own && !memberOnly) {
+          const named = (nameIndex.get(calleeName) ?? []).map((id) => byId.get(id)!).filter((s) => s.kind !== "method" && goPackageOf.get(s.file) === own);
+          const here = named.filter((s) => s.file === file);
+          for (const { id: calleeId } of here.length ? here : named) {
+            if (calleeId === callerId) continue;
+            addEdge({
+              schema: "hunch.edge/1",
+              id: edgeId(callerId, calleeId, edgeType),
+              from: callerId, to: calleeId, type: edgeType,
+              reason: `${callerName} ${edgeType} ${calleeName}`, strength: 0.8,
+              provenance: extracted(0.8, [file]),
+              environment: null,
+              metadata: {},
+            });
+          }
+          continue;
+        }
         const calleeId = resolveName(resolvedName, file, candidates, nameIndex, byId);
         if (!calleeId || calleeId === callerId) continue;
         // A member call `x.foo()` only yields an edge when `foo` resolves to a
@@ -550,6 +591,7 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
     // `helper` over a same-named class method `Foo.helper`; a sole method match still
     // binds, since `module.exports = { helper() {} }` parses as a method too.
     const moduleFiles = new Map<string, Set<string>>(); // resolve each module once per file
+    const furtherFiles = new Map<string, Set<string>>();
     for (const [callerIndex, targets] of qualified) {
       const callerId = indexToId.get(callerIndex);
       if (!callerId) continue;
@@ -577,10 +619,15 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
           const targets = languageFor(file)?.id === "go" ? goFilesOf(module) : resolveImportTargets(file, module);
           moduleFiles.set(module, files = new Set(targets));
         }
-        const inModule = (nameIndex.get(callee) ?? []).filter((id) => {
+        const within = (files: ReadonlySet<string>): string[] => (nameIndex.get(callee) ?? []).filter((id) => {
           const sym = byId.get(id);
           return !!sym && files.has(sym.file);
         });
+        let inModule = within(files);
+        if (!inModule.length && nameIndex.has(callee) && languageFor(file)?.id !== "go") {
+          if (!furtherFiles.has(module)) furtherFiles.set(module, behind(file, module));
+          inModule = within(furtherFiles.get(module)!);
+        }
         const nonMethods = inModule.filter((id) => byId.get(id)!.kind !== "method");
         const matches = nonMethods.length > 0 ? nonMethods : inModule;
         if (matches.length !== 1 || matches[0] === callerId) continue;
@@ -774,19 +821,17 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
       const externalSpecifier = langId === "php" ? phpExternalSpecifier(spec) : langId === "elixir" ? null : spec;
       const dependency = externalSpecifier ? externalPackage(externalSpecifier) : null;
       const external = externalSpecifier ? externalImportNodeId(externalSpecifier) : null;
-      const anchors = [...(fileSymbols.get(file) ?? [])].sort();
-      if (!dependency || !external || !anchors.length) continue;
-      for (const anchor of anchors) {
-        addEdge({
-          schema: "hunch.edge/1",
-          id: edgeId(anchor, external, "imports"),
-          from: anchor, to: external, type: "imports",
-          reason: `${file} imports external package ${dependency}`, strength: 1,
-          provenance: extracted(1, [`${file}:imports:${spec}`]),
-          environment: null,
-          metadata: {},
-        });
-      }
+      if (!dependency || !external || !fileSymbols.get(file)?.length) continue;
+      const importer = importingFileId(file);
+      addEdge({
+        schema: "hunch.edge/1",
+        id: edgeId(importer, external, "imports"),
+        from: importer, to: external, type: "imports",
+        reason: `${file} imports external package ${dependency}`, strength: 1,
+        provenance: extracted(1, [`${file}:imports:${spec}`]),
+        environment: null,
+        metadata: {},
+      });
     }
   }
 

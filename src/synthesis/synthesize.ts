@@ -86,7 +86,7 @@ function goneFromCode(retired: DiffAnalysis["retired"], sha: string, root: strin
   const { by_file: byFile, ...all } = retired;
   if (!byFile) return all;
   const naming = filesNaming(sha, [...new Set(Object.values(byFile).flat())].slice(0, 200), root);
-  const gone = (name: string): boolean => { const files = naming?.get(name); return !!files && ![...files].some((f) => codeLanguage(f) !== null && !isTestFile(f) && !isGeneratedPath(f)); };
+  const gone = (name: string): boolean => { const files = naming?.get(name); return !!files && ![...files].some((f) => !f.startsWith(".hunch/") && codeLanguage(f) !== null && !isTestFile(f) && !isGeneratedPath(f)); };
   const left = Object.entries(byFile).map(([file, names]) => [file, names.filter(gone)] as const).filter(([, names]) => names.length);
   return left.length ? { ...all, by_file: Object.fromEntries(left) } : all;
 }

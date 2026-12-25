@@ -38,6 +38,7 @@ import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
 import { refreshExistingGrounding, takeGroundingSkipNotice } from "../integrations/providers.js";
 import { leanGroundingEnabled } from "../integrations/claudemd.js";
+import { notIndexed } from "../extractors/unread.js";
 import { localWorktreeChanges, scanWorktreesAsync } from "../extractors/siblingWorktrees.js";
 import { workspaceLedgerView, localChangeRows, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
 import { workspacesConfig } from "../core/config.js";
@@ -705,6 +706,8 @@ const destinationRoot = (home: "public" | "private", store: HunchStore, root: st
 // caller what was withheld rather than truncating silently.
 /** How long a call for another worktree waits for the calls already running. */
 const ROOT_WAIT_MS = 20_000;
+/** What the graph leaves out, wherever dependents are counted. */
+const NOT_FOLLOWED = "Calls through an object's methods may be missing.";
 const DEP_CAP = 25; // dependents in hunch_get_dependents
 const QUERY_HITS = 8; // hunch_query matches (was 12)
 const FINDINGS_CAP = 12; // hunch_findings listing
@@ -1879,13 +1882,15 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       // correctly refuses to suffix-resolve it, #334) — don't tell the caller a
       // path we can confirm is real "isn't indexed".
       if (!deps.length) {
+        const gap = notIndexed(matches[0]?.file ?? symbol);
+        if (gap) return ok(`What depends on "${symbol}" is unknown: it is ${gap}.`);
         const known = store.isKnownPath(repoRelativeTarget(symbol, store.publicRoot));
-        return ok(`Nothing depends on "${symbol}" (${known ? "leaf node, or no indexed symbols for it" : "leaf node, or not indexed"}).`);
+        return ok(`Nothing depends on "${symbol}" (${known ? "leaf node, or no indexed symbols for it" : "leaf node, or not indexed"}). ${NOT_FOLLOWED}`);
       }
       // Nearest dependents first (sorted by depth); cap the tail so a high-fan-in
       // symbol can't flood the session context.
       const lines = deps.slice(0, DEP_CAP).map((d) => `  • [depth ${d.depth}] ${d.via} (${d.id})`);
-      return ok(`Blast radius of "${symbol}" — ${deps.length} dependent(s):\n${lines.join("\n")}${more(deps.length, DEP_CAP, "closest shown first")}`);
+      return ok(`Blast radius of "${symbol}" — ${deps.length} dependent(s):\n${lines.join("\n")}${more(deps.length, DEP_CAP, "closest shown first")}\n${NOT_FOLLOWED}`);
     },
   );
 
@@ -1908,7 +1913,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       type Inv = ReturnType<HunchStore["checkConstraints"]>[number];
       const parts: string[] = [];
       for (const file of resolveFiles(store, target)) {
+        const gap = notIndexed(file);
+        if (gap) { parts.push(`${file} → ${gap}: what depends on it, and the invariants behind that, are unknown. Search for its uses.`); continue; }
         const blast = store.blastRadiusFiles(file);
+        if (!blast.length && !store.recs("symbols").some((s) => s.file === file)) { parts.push(`${file} → no symbols indexed in it, so what depends on it is unknown.`); continue; }
         const directIds = new Set(store.checkConstraints(file).map((c) => c.id));
         const near = new Map<string, { c: Inv; via: string }>();
         for (const b of blast) {
@@ -1926,7 +1934,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           : "\n  No invariants in the blast radius.";
         parts.push(`${file} → ${blast.length} dependent file(s)${blastBody}${nearBody}`);
       }
-      return ok(`Blast radius for "${target}":\n\n${parts.join("\n\n")}`);
+      return ok(`Blast radius for "${target}":\n\n${parts.join("\n\n")}${parts.some((p) => p.includes(" dependent file(s)")) ? `\n\n${NOT_FOLLOWED}` : ""}`);
     },
   );
 

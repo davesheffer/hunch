@@ -3,6 +3,7 @@
  *  CheckReport from the store (direct/near/regression + the hardened strict gate),
  *  then renders it as text (terminal, unchanged) or markdown (a PR comment posted
  *  by the GitHub Action). The exit-code decision lives with the caller. */
+import { unreadLanguage, unreadLine } from "../extractors/unread.js";
 
 /** The causal chain behind an invariant — the WHY a diff-only reviewer can't see:
  *  the decision that motivated the guard, and the bug whose root cause spawned it.
@@ -44,6 +45,8 @@ export interface CheckRedundant { name: string; kind: string; existingFile: stri
 
 export interface CheckReport {
   fileCount: number;
+  /** Changed source files the graph has no parser for: what depends on them was not looked at. */
+  unread?: string[];
   strict: boolean;
   direct: CheckDirect[];
   near: CheckNear[];
@@ -82,9 +85,10 @@ export function renderImpact(im: ImpactReport, scope: string): string {
     const cap = 20;
     for (const b of im.blast.slice(0, cap)) out.push(`  • [depth ${b.depth}] ${b.file} (via ${b.via})`);
     if (im.blast.length > cap) out.push(`  …(+${im.blast.length - cap} more, closest first)`);
-  } else {
+  } else if (!im.files.every(unreadLanguage)) {
     out.push("  (nothing in the graph depends on these files)");
   }
+  if (unreadLine(im.files)) out.push(`  ${unreadLine(im.files)}`);
   const r = im.report;
   if (r.direct.length) {
     out.push(`\nInvariants DIRECTLY in scope (${r.direct.length}):`);
@@ -154,7 +158,8 @@ function whyMd(why?: CausalWhy): string[] {
 /** Broken, or not provably kept; anything else is a rule that merely covers a changed file. */
 const isBroken = (c: CheckDirect): boolean => c.strictBlocks || !!c.broken?.length || !!c.unevaluable;
 
-/** "sql/a.sql: +import lodash" per broken file, capped. */
+/** "sql/a.sql: +import { unreadLanguage, unreadLine } from "../extractors/unread.js";
+import lodash" per broken file, capped. */
 function brokenLines(c: CheckDirect): string[] {
   const all = c.broken ?? [];
   return [...all.slice(0, 5).map((b) => `${b.file}: ${b.evidence.slice(0, 3).join(", ")}`), ...(all.length > 5 ? [`…+${all.length - 5} more file(s)`] : [])];
@@ -171,6 +176,12 @@ function codeSpan(text: string): string {
 // Terminal text (unchanged from the inline CLI output it replaces)
 // ---------------------------------------------------------------------------
 export function renderText(r: CheckReport): string {
+  const unread = unreadLine(r.unread ?? []);
+  const text = checkText(r);
+  return unread ? `${text.trimEnd()}\n${unread}${reportIsClean(r) ? "" : "\n"}` : text;
+}
+
+function checkText(r: CheckReport): string {
   if (reportIsClean(r)) {
     return `✓ ${r.fileCount} changed file(s) touch no recorded invariants (directly or via blast radius) and re-introduce nothing deliberately retired.`;
   }
@@ -230,6 +241,11 @@ export function renderText(r: CheckReport): string {
 // Markdown (a PR comment posted by the CI Constraint Guard)
 // ---------------------------------------------------------------------------
 export function renderMarkdown(r: CheckReport): string {
+  const unread = unreadLine(r.unread ?? []);
+  return unread ? `${checkMarkdown(r).trimEnd()}\n\n${unread}` : checkMarkdown(r);
+}
+
+function checkMarkdown(r: CheckReport): string {
   const H = "## 🧠 Hunch — Engineering Memory Guard";
   if (reportIsClean(r)) {
     return `${H}\n\n✅ This PR touches **no recorded invariants** (directly or via blast radius) and re-introduces nothing deliberately retired across ${r.fileCount} changed file(s).`;
