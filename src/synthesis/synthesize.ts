@@ -15,7 +15,7 @@ import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
 import { UNSTATED, diffSaysWhy, messageSaysWhy } from "../core/statedReason.js";
 import { selectProvider, selectEnsemble, selectVerifier, verifyDecisionSafe, DeterministicProvider, UnusableOutputError, type SynthProvider, type DecisionDraft, type BugDraft, type CommitInput, type FailureInput } from "./provider.js";
-import { chatFor, forgetChat, type ChatContext } from "../core/chatNotes.js";
+import { chatFor, dropChat, forgetChat, type ChatContext } from "../core/chatNotes.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { decisionId, bugId, constraintId } from "../core/ids.js";
 import { commitCoveredBy } from "../core/dupdetect.js";
@@ -187,8 +187,10 @@ export async function syncCommit(
   // behavior unless the caller asked for a private capture.
   const localOnly = store.keepsPersonal("decisions") || (opts.localOnly ?? !!opts.private);
   // Only the newest commit: the chat on file is about what was just done, not about old history.
-  let chat: ChatContext | null = null;
-  if (!localOnly && hookSwitch("chat_notes", root).value === true && (opts.from || meta.sha === headSha(root))) chat = chatFor(root, substantiveFiles, opts.from ? opts.from.branch : currentBranch(root) ?? "");
+  let said: ChatContext | null = null;
+  const chatOn = hookSwitch("chat_notes", root).value === true;
+  if (chatOn && (opts.from || meta.sha === headSha(root))) said = chatFor(root, substantiveFiles, opts.from ? opts.from.branch : currentBranch(root) ?? "");
+  const chat = localOnly ? null : said;
   const wantVerify = !localOnly && !!(opts.verify || opts.deep);
   let provider = localOnly
     ? new DeterministicProvider()
@@ -332,7 +334,8 @@ export async function syncCommit(
   // which read as an accidental bypass and invited exactly that wrong fix.
   if (home === "private") store.putPrivate("decisions", decision);
   else store.json.put("decisions", decision);
-  if (input.chat && !draft.fellBackTo) forgetChat(root, chat);
+  // Read or not (a free draft doesn't use it), the words before this commit have served it.
+  if (chatOn) forgetChat(root, said); else dropChat(root);
   return { status: "written", decision, provider: actualProvider, home, ...(draft.fallbackReason ? { fallbackReason: draft.fallbackReason } : {}) };
 }
 
@@ -595,6 +598,7 @@ function promoteConstraint(store: HunchStore, bug: Bug, home: SynthesisHome, isR
 
 /** Bump fragility on components owning the affected files. */
 function raiseFragility(store: HunchStore, files: string[], home: SynthesisHome): void {
+  if (store.keepsPersonal("bugs")) return; // a component is everyone's: it would tell them of a private bug
   const target = new Map(store.recsInHome("components", home).map((component) => [component.id, component] as const));
   // Components are normally a public derived graph. A private/team failure must
   // not mutate that public record, but it must still teach the private spine.

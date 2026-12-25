@@ -74,10 +74,11 @@ test("chat notes: a draft reads them only when switched on, never for a private 
   assert.equal(prompt.match(/<<<END CHAT>>>/g)!.length, 1, "chat text cannot close its own section");
   assert.doesNotMatch(buildPromptForTest({ subject: "x", body: "", files: ["a.ts"], diff: "" }), /CHAT/);
   await syncCommit(store, root, undefined, { force: true });
-  assert.ok(existsSync(file(root)), "switched off: nothing reads or removes them");
+  assert.ok(!existsSync(file(root)), "switched off: the commit deletes them unread");
+  say(root, "free shipping from 75, at 50 we lost money");
   process.env.HUNCH_CHAT_NOTES = "1";
   await syncCommit(store, root, undefined, { force: true, localOnly: true });
-  assert.ok(existsSync(file(root)), "a local-only capture sends nothing to an assistant");
+  assert.ok(!existsSync(file(root)), "a local-only capture sends nothing to an assistant, and still deletes them");
 });
 
 test("chat bench: the commits give no lesson away, the chats do, and noise is told apart", async () => {
