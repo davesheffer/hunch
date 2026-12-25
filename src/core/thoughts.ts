@@ -130,10 +130,10 @@ export function threadLine(thread: Thread, now: number, me = ""): string {
 }
 
 /** Everything in a thread, each person in their own words. */
-export function threadText(thread: Thread, now: number): string {
+export function threadText(thread: Thread, now: number, isPrivate: (id: string) => boolean = () => false): string {
   const status = thread.state === "settled" ? `settled${thread.settledBy ? ` by ${thread.settledBy}` : ""}` : thread.state === "dropped" ? "dropped" : NOT_AGREED;
   return [`${thread.question} [${status}]`, ...thread.entries.map((e) => [
-    `• ${e.who || "a teammate"}, ${agoWords(now - Date.parse(e.updated_at))}${e.branch ? `, on ${e.branch}` : ""} (${e.id}${e.state === "open" ? "" : `, ${e.state}`})`,
+    `• ${e.who || "a teammate"}, ${agoWords(now - Date.parse(e.updated_at))}${e.branch ? `, on ${e.branch}` : ""} (${e.id}${e.state === "open" ? "" : `, ${e.state}`}${isPrivate(e.id) ? ", private" : ""})`,
     ...(e.considering ? [`    considering: ${e.considering}`] : []),
     ...(e.leaning ? [`    leaning: ${e.leaning}`] : []),
     ...e.ruled_out.map((r) => `    ruled out: ${r.option}${r.reason ? `. Why: ${r.reason}` : ""}`),

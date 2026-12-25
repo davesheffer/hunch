@@ -449,29 +449,32 @@ function localRemotePath(raw: string, cwd: string): string | null {
   return null;
 }
 
+/** The root commits (in a shallow clone, the visible boundary) of a HEAD. They can't change while
+ *  HEAD stays the same, so they are read once per process. */
+const rootsOfHead = new Map<string, string[]>();
+function rootCommits(cwd: string, head: string): string[] {
+  const key = `${cwd}\0${head}`;
+  let roots = rootsOfHead.get(key);
+  if (!roots) {
+    roots = gitSafeIsolated(["rev-list", "--max-parents=0", head], cwd).split(/\r?\n/).filter((oid) => /^[0-9a-f]{40,64}$/i.test(oid));
+    if (roots.length) rootsOfHead.set(key, roots);
+  }
+  return roots;
+}
+
 function repositoriesShareCommitObjects(left: string, right: string): boolean {
   const leftHead = gitSafeIsolated(["rev-parse", "--verify", "HEAD^{commit}"], left);
   const rightHead = gitSafeIsolated(["rev-parse", "--verify", "HEAD^{commit}"], right);
   if (!leftHead || !rightHead) return false;
-  if (gitRawSafeIsolated(["cat-file", "-e", `${leftHead}^{commit}`], right) !== null
-    || gitRawSafeIsolated(["cat-file", "-e", `${rightHead}^{commit}`], left) !== null) return true;
-
   // Comparing only the tips misses a forked contamination: the code repo and
   // an overlay can each add a unique commit after sharing an older code
   // history. Pushing the overlay tip would still publish every reachable code
   // ancestor. Full repositories that share ancestry share at least one root;
   // for shallow repositories, also ask whether either visible boundary/root is
   // present in the other object database.
-  const roots = (cwd: string): string[] => gitSafeIsolated(["rev-list", "--max-parents=0", "HEAD"], cwd)
-    .split(/\r?\n/)
-    .filter((oid) => /^[0-9a-f]{40,64}$/i.test(oid));
-  const leftRoots = roots(left);
-  const rightRoots = roots(right);
-  if (!leftRoots.length || !rightRoots.length) return false;
-  const rightRootSet = new Set(rightRoots);
-  if (leftRoots.some((oid) => rightRootSet.has(oid))) return true;
-  return leftRoots.some((oid) => gitRawSafeIsolated(["cat-file", "-e", `${oid}^{commit}`], right) !== null)
-    || rightRoots.some((oid) => gitRawSafeIsolated(["cat-file", "-e", `${oid}^{commit}`], left) !== null);
+  const hasOneOf = (cwd: string, oids: string[]): boolean =>
+    !!gitRawSafeIsolated(["rev-list", "--no-walk", "--ignore-missing", ...oids.slice(0, 500), "--"], cwd)?.trim();
+  return hasOneOf(right, [leftHead, ...rootCommits(left, leftHead)]) || hasOneOf(left, [rightHead, ...rootCommits(right, rightHead)]);
 }
 
 function localRemoteTargets(cwd: string): string[] {
@@ -2036,27 +2039,40 @@ function mayJoinFirstWriter(hunchDir: string, overlayRoot: string, localHead: st
 /** A remote whose history was replaced is refused, and that must not be silent. `remote`: its new
  *  tip; `base`: the last commit it had in common with this clone, "" when unknown. Everything after
  *  `base` is still waiting to be sent. Kept inside the clone's .git until a merge works again. */
-export interface ReplacedHistory { remote: string; base: string }
+export interface ReplacedHistory { remote: string; base: string; /** The two still have older commits in common. */ related?: boolean }
 const replacedFile = (overlayRoot: string): string => join(overlayRoot, ".git", "hunch-history-replaced");
 export function replacedHistory(hunchDir: string): ReplacedHistory | null {
   try {
     const note = JSON.parse(readFileSync(replacedFile(dirname(hunchDir)), "utf8")) as ReplacedHistory;
     const sha = (v: unknown): boolean => typeof v === "string" && /^[0-9a-f]{40,64}$/.test(v);
-    return sha(note.remote) ? { remote: note.remote, base: sha(note.base) ? note.base : "" } : null;
+    return sha(note.remote) ? { remote: note.remote, base: sha(note.base) ? note.base : "", related: note.related === true } : null;
   } catch { return null; }
 }
-function noteReplacedHistory(hunchDir: string, localHead: string, seen: string, fetched: string, env: NodeJS.ProcessEnv): void {
+/** The last commit here that the team's repository is known to have had: the one furthest along
+ *  leaves the fewest commits to send again. "" when unknown. */
+function lastSharedCommit(hunchDir: string, localHead: string, seen: string, env: NodeJS.ProcessEnv): string {
   const git = (...args: string[]): string => gitSafeWithEnv(args, hunchDir, env);
-  const overlayRoot = dirname(realpathSync(hunchDir));
   let pushed = "";
-  try { pushed = readFileSync(join(overlayRoot, ".git", PUSHED_NOTE), "utf8").trim(); } catch { /* never pushed */ }
+  try { pushed = readFileSync(join(dirname(realpathSync(hunchDir)), ".git", PUSHED_NOTE), "utf8").trim(); } catch { /* never pushed */ }
   const branch = git("symbolic-ref", "--short", "HEAD");
-  // The one furthest along leaves the fewest commits to send again.
-  const shared = [replacedHistory(hunchDir)?.base, seen, pushed, branch && git("rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`)]
+  const shared = [...new Set([replacedHistory(hunchDir)?.base, seen, pushed, branch && git("rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`)])]
     .filter((sha): sha is string => !!sha).map((sha) => git("merge-base", localHead, sha)).filter(Boolean)
     .map((sha) => ({ sha, waiting: Number(git("rev-list", "--count", `${sha}..${localHead}`)) }))
     .sort((a, b) => a.waiting - b.waiting);
-  try { writeFileAtomic(replacedFile(overlayRoot), JSON.stringify({ remote: fetched, base: shared[0]?.sha ?? "" })); } catch { /* the merge step still fails */ }
+  return shared[0]?.sha ?? "";
+}
+function noteReplacedHistory(hunchDir: string, fetched: string, base: string, related: boolean): void {
+  try { writeFileAtomic(replacedFile(dirname(realpathSync(hunchDir))), JSON.stringify({ remote: fetched, base, related })); } catch { /* the merge step still fails */ }
+}
+/** Commits this clone shared before, which the fetched history has not: a force-push took them out.
+ *  Git would merge the two, and the next push would bring back what was removed. A repository that
+ *  only went back to an older commit (a restored backup) is filled up again. */
+function withoutSharedCommits(hunchDir: string, localHead: string, seen: string, fetched: string, env: NodeJS.ProcessEnv): string {
+  if (localHead === fetched) return "";
+  const meet = gitSafeWithEnv(["merge-base", localHead, fetched], hunchDir, env);
+  if (!meet || meet === fetched || meet === localHead) return "";
+  const base = lastSharedCommit(hunchDir, localHead, seen, env);
+  return base && gitSafeWithEnv(["merge-base", base, fetched], hunchDir, env) !== base ? base : "";
 }
 
 function mergeRemote(
@@ -2168,6 +2184,11 @@ function mergeRemote(
     lastPullGitError = undefined;
     return adoptContractHead(hunchDir, fetchedHead, contract, env, unbornFingerprint) ? "merged" : failed("adopt-remote-head");
   }
+  const removed = localHead && !allowUnrelatedHistories ? withoutSharedCommits(hunchDir, localHead, seen, fetchedHead, env) : "";
+  if (removed) {
+    noteReplacedHistory(hunchDir, fetchedHead, removed, true);
+    return failed("history-replaced", null);
+  }
   if (tryGit(["merge", "--no-edit", ...(allowUnrelatedHistories ? ["--allow-unrelated-histories"] : []), fetchedHead])) {
     bad = firstFailure([
       ["overlay-tree-safe-after-merge", () => safeOverlayTree(overlayRoot)],
@@ -2181,7 +2202,7 @@ function mergeRemote(
   }
   const mergeError = lastPullGitError;
   if (localHead && unrelatedHistories(hunchDir, localHead, fetchedHead, env)) {
-    noteReplacedHistory(hunchDir, localHead, seen, fetchedHead, env);
+    noteReplacedHistory(hunchDir, fetchedHead, lastSharedCommit(hunchDir, localHead, seen, env), false);
     return failed("history-replaced", mergeError);
   }
   tryGit(["merge", "--abort"], pullLocalGitTimeoutMs()); // conflict/timeout → restore a clean tree

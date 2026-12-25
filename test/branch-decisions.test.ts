@@ -3,15 +3,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupDir, tempDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { currentForTopic } from "../src/core/topics.js";
+import { repairDecisionCommit } from "../src/core/commitrepair.js";
 import { settleLandings, unmergedTag } from "../src/extractors/landing.js";
 import { syncCommit, type SyncResult } from "../src/synthesis/synthesize.js";
+import { learnRewrites } from "../src/extractors/rewrites.js";
 import { readPendingRepairs } from "../src/core/repairqueue.js";
 import type { Decision } from "../src/core/types.js";
 
@@ -106,6 +108,80 @@ test("a reverted commit's decision isn't current, until the revert is reverted",
   await r.capture(r.git("rev-parse", "HEAD"), "main");
   assert.equal(r.told(added.decision!.id)[0]!.status, "accepted");
   assert.equal(r.told(undone.decision!.id)[0]!.status, "superseded");
+});
+
+for (const how of ["rebased", "amended"] as const) test(`a decision saved in talk follows its ${how} branch into main`, async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  r.said("dec_talk", "money");
+  await r.capture(r.commit("pay"), "feature");
+  if (how === "rebased") {
+    r.git("checkout", "-q", "main");
+    r.commit("other");
+    r.git("checkout", "-q", "feature");
+    r.git("rebase", "-q", "main");
+  } else r.git("commit", "-q", "--amend", "-m", "feat: pay, reworded");
+  learnRewrites(r.root);
+  await r.capture(r.git("rev-parse", "HEAD"), "feature");
+  r.git("checkout", "-q", "main");
+  assert.match(r.told("dec_talk")[0]!.title, /not merged yet/);
+  r.git("merge", "-q", "--no-ff", "--no-edit", "feature");
+  r.git("branch", "-qd", "feature");
+  assert.equal(currentForTopic(r.told(), "money")?.id, "dec_talk");
+});
+
+test("a decision saved after the last commit of a branch that main was moved up to is the team's", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  r.said("dec_early", "early");
+  r.open((s) => settleLandings(s, r.root));
+  assert.match(r.open((s) => s.json.get("decisions", "dec_early")!.provenance.evidence.join()), /unmerged:feature/, "a branch without a commit has nothing merged");
+  await r.capture(r.commit("pay"), "feature");
+  r.said("dec_late", "money");
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--ff-only", "feature");
+  r.git("branch", "-qd", "feature");
+  r.open((s) => settleLandings(s, r.root));
+  assert.equal(currentForTopic(r.told(), "money")?.id, "dec_late");
+  assert.equal(currentForTopic(r.told(), "early")?.id, "dec_early");
+});
+
+test("work done in a worktree that is gone is still found in its squash merge", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  await r.capture(r.commit("pay"), "feature");
+  await r.capture(r.commit("mail"), "feature");
+  r.said("dec_talk", "money");
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: pay and mail (#1)");
+  r.git("branch", "-qD", "feature");
+  // The commits were made in another worktree, whose log went with it.
+  rmSync(join(r.root, ".git", "logs", "HEAD"));
+  r.open((s) => settleLandings(s, r.root));
+  assert.deepEqual(r.told().map((d) => d.status), ["accepted", "accepted", "accepted"]);
+  assert.equal(currentForTopic(r.told(), "money")?.id, "dec_talk");
+});
+
+test("a teammate who moves the record of the commit leaves the way to the rest of the branch", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const work = r.commit("pay");
+  const drafted = (await r.capture(work, "feature")).decision!;
+  r.said("dec_talk", "money");
+  r.git("checkout", "-q", "main");
+  r.commit("other");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: pay (#1)");
+  r.git("branch", "-qD", "feature");
+  rmSync(join(r.root, ".git", "logs", "HEAD"));
+  const to = r.git("rev-parse", "--short", "HEAD");
+  r.open((s) => {
+    const d = s.recs("decisions").find((x) => x.id === drafted.id)!;
+    s.putWhereItLives("decisions", repairDecisionCommit(d, { rewrites: [{ id: d.id, from: d.commit!, to, how: "patch-id" } as never], records: [d.id] }));
+    settleLandings(s, r.root);
+  });
+  assert.deepEqual(r.told().map((d) => d.status), ["accepted", "accepted"]);
 });
 
 test("a revert made elsewhere and pulled counts, also of a merge or a pull request", async (t) => {

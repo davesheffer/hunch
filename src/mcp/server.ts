@@ -49,7 +49,7 @@ import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkF
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
 import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
-import { ANSWER_CHARS, fitLines, formatSearchHit, formatStructure } from "../core/format.js";
+import { ANSWER_CHARS, fitLines, formatSearchHit, formatStructure, ruleStateTag } from "../core/format.js";
 import { isStateKind, stateSupplements } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
@@ -89,7 +89,7 @@ import { ConstitutionService, policyEvaluationEnvelope } from "../constitution/s
 import { NOT_UPGRADABLE_REASON, isUpgradableCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { G2_RUNBOOK_CATEGORIES } from "../constitution/g2.js";
-import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
+import { KEEP_OUT, overlayNote, showsOverlayMemory } from "../integrations/keepOut.js";
 import { renderMarkdown, reportIsClean, renderImpact, verdict } from "../core/checkreport.js";
 import { nowData, wikiStatus, publicHome, readWikiManifestAt } from "../wiki/wiki.js";
 import { HUNCH_VERSION } from "../core/version.js";
@@ -1742,7 +1742,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         }
         const answer = keepOut(name, fitAnswer(name, explicitEmpty(name, args[0], result), () => store.graphMissing())) as ToolResult;
         if (leftOut.size) answer.content = [...(answer.content ?? []), { type: "text" as const, text: `Tell the user: ${leftOutNote(leftOut)}` }];
-        const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : privateNote(root, (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n"));
+        const said = (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n");
+        const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : [overlayNote(store, said), privateNote(root, said)].filter(Boolean).join("\n");
         return label ? { ...answer, content: [...answer.content, { type: "text" as const, text: label }] } : answer;
       } finally {
         activeRequests--;
@@ -1842,7 +1843,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const text = (value: string): string => value.length > max ? `${value.slice(0, max).trimEnd()}…` : value;
         return [
           ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${standing(d)}] ${d.date.slice(0, 10)} ${d.title}\n      ${text(d.decision)}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
-          ...(constraints.shown.length ? [`\nCONSTRAINTS (must not break):\n${constraints.shown.map((c) => `  • ${c.id} [${c.severity}] ${text(c.statement)}${provLine(c)}`).join("\n")}${constraints.note}`] : []),
+          ...(constraints.shown.length ? [`\nCONSTRAINTS (must not break):\n${constraints.shown.map((c) => `  • ${c.id} [${c.severity}${ruleStateTag(c)}] ${text(c.statement)}${provLine(c)}`).join("\n")}${constraints.note}`] : []),
           ...(bugs.shown.length ? [`\nBUG HISTORY:\n${bugs.shown.map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}\n      root cause: ${text(b.root_cause)}${provLine(b)}`).join("\n")}${bugs.note}`] : []),
         ];
       };
@@ -1908,8 +1909,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         .filter((c) => !seen.has(c.id) && !!seen.add(c.id))
         .sort(listingOrder);
       if (!cons.length) return ok(`No constraints in scope "${scope}".`);
-      const full = cons.map((c) => `• ${c.id} [${c.severity}/${c.enforcement}] ${c.statement}\n    rationale: ${c.rationale}${provLine(c)}`);
-      const brief = (c: Constraint): string => `• ${c.id} [${c.severity}] ${c.statement.length > 200 ? `${c.statement.slice(0, 200).trimEnd()}…` : c.statement}`;
+      const full = cons.map((c) => `• ${c.id} [${c.severity}/${c.enforcement}${ruleStateTag(c)}] ${c.statement}\n    rationale: ${c.rationale}${provLine(c)}`);
+      const brief = (c: Constraint): string => `• ${c.id} [${c.severity}${ruleStateTag(c)}] ${c.statement.length > 200 ? `${c.statement.slice(0, 200).trimEnd()}…` : c.statement}`;
       const blocking = cons.filter((c) => c.severity === "blocking").length;
       return ok(full.join("\n").length <= ANSWER_CHARS
         ? `Constraints affecting "${scope}":\n\n${full.join("\n")}`
@@ -3291,7 +3292,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         }
         if (action === "list") {
           const waiting = pendingSignoffs(store);
-          const row = (i: (typeof waiting.needed)[number]) => `- ${i.record.id} (${i.reason}${isPrivateRecord(store, i.record.id) ? ", private" : ""}): ${clipForPrompt(i.kind === "constraint" ? i.record.statement : i.record.title, 160)}`;
+          const row = (i: (typeof waiting.needed)[number]) => `- ${i.record.id} (${i.reason}${isPrivateRecord(store, i.record.id) ? ", private" : ""}): ${clipForPrompt(waiting.title(i), 160)}`;
           return ok([
             waiting.needed.length ? `${waiting.needed.length} waiting for the user:` : "Nothing needs the user's sign-off.",
             ...waiting.needed.slice(0, 40).map(row),

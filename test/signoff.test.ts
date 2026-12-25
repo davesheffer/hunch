@@ -388,6 +388,32 @@ test("private memory can be managed in chat, and says that it is private", (t) =
   }
 });
 
+test("the list holds what is kept on this machine, says what isn't merged yet, and leaves out what was reverted or dropped", (t) => {
+  const r = repo(t, (s) => {
+    for (const [id, evidence] of [["dec_away", ["unmerged:exp"]], ["dec_left", ["dropped:gone"]]] as const)
+      s.json.put("decisions", dec({ id, title: `${id} title`, provenance: { source: "agent_recorded", confidence: 0.75, evidence: [...evidence] } as never }));
+    s.keepPersonal("decisions", dec({ id: "dec_mine" }));
+    s.keepPersonal("constraints", rule({ id: "con_mine", severity: "warning" }));
+  });
+  const git = (...args: string[]): string => execFileSync("git", ["-C", r.root, "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { encoding: "utf8" });
+  git("checkout", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "init");
+  git("branch", "exp");
+  const out = execFileSync(process.execPath, hunchCliArgs("signoff", "--list", "--all"), { cwd: r.root, env, encoding: "utf8" });
+  assert.match(out, /con_mine {2}\(private\) never import moment/);
+  assert.match(out, /dec_mine {2}\(private\) use sqlite/);
+  assert.match(out, /dec_away {2}\(on branch exp, not merged yet\) dec_away title/);
+  assert.doesNotMatch(out, /dec_left/);
+  at(r, (s) => {
+    const asked = openSignoff(s, r.root, { id: "dec_away" });
+    assert.ok(asked.ok && asked.value);
+    assert.match(asked.value.brief, /^Stands: \(on branch exp, not merged yet\)$/m);
+  });
+  const review = execFileSync(process.execPath, hunchCliArgs("review", "--private"), { cwd: r.root, env, encoding: "utf8" });
+  assert.match(review, /1 draft rule\(s\) only warn until you sign them/);
+  assert.match(execFileSync(process.execPath, hunchCliArgs("signoff", "--list"), { cwd: r.root, env, encoding: "utf8" }), /Nothing needs your sign-off/);
+});
+
 test("records are found by the person's words, closed ones last", (t) => {
   const r = repo(t, (s) => {
     s.json.put("constraints", rule({ id: "con_off", status: "retired", valid_to: "2026-12-02T00:00:00Z" }));
