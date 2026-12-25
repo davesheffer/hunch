@@ -1312,7 +1312,7 @@ export const MCP_INSTRUCTIONS = [
  *  the default (lean_grounding switch, src/core/hookSwitches.ts). */
 export const MCP_INSTRUCTIONS_LEAN = [
   "Hunch: this repository's engineering memory (decisions, bugs, invariants, components).",
-  "If the host's prompt hook opened the task, each file's rules arrive by themselves when you work on it: a small change needs no hunch_* call, a larger one hunch_context(target, task_id) once first. Only without that hook, before reading or editing: hunch_context(target, title), which starts the task; hunch_check_constraints(scope) before editing shared code.",
+  "If the host's prompt hook opened the task, each file's rules, decisions and past bugs arrive by themselves when you work on it: start with no hunch_* call. Only without that hook, before reading or editing: hunch_context(target, title), which starts the task; hunch_check_constraints(scope) before editing shared code.",
   "hunch_why(target) for rationale, its view \"bugs\" before fixing a failure; hunch_record_correction when a human corrects you, hunch_record_decision for a human's decision. Record only what the human decides or corrects, or is still weighing (hunch_record_finding with thinking).",
   "Finish with hunch_task(action:\"finish\", task_id) unless the prompt hook opened the task AND its instruction said the stop hook closes it. A task you started is always finished by you.",
   "Hosts without lifecycle hooks get no automatic grounding: call these tools yourself.",
@@ -2090,7 +2090,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Assemble the minimal relevant Hunch slice for a task",
       description:
-        "Given a file, symbol, or task phrase you're about to work on, return the MINIMAL relevant memory — invariants, decisions, bug history, blast radius — as a compact brief. Call FIRST when starting work. A task phrase with no file/symbol match falls back to the closest graph matches. Returns a budgeted brief plus a delivery receipt. Not for exhaustive rationale on one file (hunch_why) or keyword search (hunch_query).",
+        "Given a file, symbol, or task phrase you're about to work on, return the MINIMAL relevant memory — invariants, decisions, bug history, blast radius — as a compact brief. Call FIRST when starting work, unless the host's prompt hook opened the task: then the same memory arrives by itself with each file. A task phrase with no file/symbol match falls back to the closest graph matches. Returns a budgeted brief plus a delivery receipt. Not for exhaustive rationale on one file (hunch_why) or keyword search (hunch_query).",
       inputSchema: {
         target: z.string().describe("A file path, symbol, or task phrase you're about to work on."),
         budget_tokens: z.number().optional().describe("Rough token budget for the brief (default 1500)."),

@@ -24,7 +24,7 @@ const END = HUNCH_END;
 /** Version of the block's PROSE. Bump it whenever renderHunchSection's wording
  *  changes. A block without the stamp is template 1. Skips 3-7: pre-release builds
  *  stamped 4 and 7, so it must stay monotonic across release and pre-release lines. */
-export const GROUNDING_TEMPLATE = 11;
+export const GROUNDING_TEMPLATE = 12;
 /** The pre-edit hook injects each in-scope invariant in full; the always-loaded
  *  list only has to name it (fnd_a65f71f38f, #369). Blocking statements are never
  *  clipped; others are cut at a word boundary within this many chars. */
@@ -186,7 +186,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
     `This repo has **Hunch**, a graph of *why* the code is the way it is. ${holds} Use the \`hunch_*\` MCP tools by moment:`,
   );
   lines.push("");
-  lines.push("- **Start:** reuse the task ID the prompt hook printed. Each file's rules then arrive by themselves when you work on it, so a small change needs no lookup; for a larger change call `hunch_context(target, task_id)` once first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.");
+  lines.push("- **Start:** reuse the task ID the prompt hook printed. Each file's rules, decisions and past bugs then arrive by themselves when you work on it: no lookup first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.");
   lines.push("- **Design:** `hunch_why(target)` (includes what was rejected), `hunch_why(topic, view: \"current\")`, `hunch_why(symptom, view: \"bugs\")`, `hunch_compare(candidates)`, `hunch_query(query)`.");
   lines.push("- **Edit:** `hunch_check_constraints(scope)`, `hunch_blast_radius(target)`, `hunch_findings(scope?)`.");
   lines.push(
@@ -211,7 +211,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
 }
 
 const LEAN_CONTRACT =
-  'If a prompt hook opened a task, each file\'s rules arrive by themselves; a larger change calls `hunch_context(target, task_id)` once first. Only without that hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through a `task verify` command if one was printed.';
+  'If a prompt hook opened a task, each file\'s rules, decisions and past bugs arrive by themselves: no lookup first. Only without that hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through a `task verify` command if one was printed.';
 
 /** Lean variant: the block keeps the counts, one contract line and the Top
  *  invariants. Resolved at call time from HUNCH_LEAN_GROUNDING, then `.hunch/config.json`

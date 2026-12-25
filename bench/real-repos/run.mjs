@@ -70,9 +70,9 @@ async function runOne(home, { arm, task, round }, options) {
     appendFileSync(join(root, ".git", "info", "exclude"), "\nnode_modules\n");
     git(root, "add", "-A");
     const diff = git(root, "diff", "--cached", start, "--", ".", ":!.hunch", ":!.claude");
-    const { calls, outside, told } = talk(root, session);
+    const { calls, outside, told, heard, steps } = talk(root, session);
     const verdict = judge(home, root, task);
-    return { arm, task: task.id, project: task.project, round, ...agent, passes: verdict.ok, why: verdict.ok ? undefined : verdict.out, tokens: usage(used), calls, outside, told, seed: learned && { learned: learned.learned, records: learned.records, usd: learned.seedUsd }, spent: (agent.usd ?? Number(options.budget)) + (learned?.usd ?? 0), diff: diff.slice(0, 20_000) };
+    return { arm, task: task.id, project: task.project, round, ...agent, passes: verdict.ok, why: verdict.ok ? undefined : verdict.out, tokens: usage(used), calls, outside, told, heard, steps, seed: learned && { learned: learned.learned, records: learned.records, usd: learned.seedUsd }, spent: (agent.usd ?? Number(options.budget)) + (learned?.usd ?? 0), diff: diff.slice(0, 20_000) };
   } catch (e) {
     // Once the assistant was asked, the money is spent, whatever went wrong after it.
     throw Object.assign(e, { spent: (asked ? Number(options.budget) : 0) + (learned?.usd ?? 0) });
@@ -84,17 +84,18 @@ async function runOne(home, { arm, task, round }, options) {
 /** What happened in the session, from Claude Code's own log of it: tools used, looks outside, and Hunch's words. */
 function talk(root, session) {
   const dir = join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude"), "projects", root.replace(/[^A-Za-z0-9]/g, "-")), file = join(dir, `${session}.jsonl`);
-  const calls = {}, outside = [];
+  const calls = {}, outside = [], heard = [], steps = [];
   let told = 0;
   for (const line of readLines(file)) {
     for (const c of Array.isArray(line.message?.content) ? line.message.content : []) if (c.type === "tool_use") {
       calls[c.name] = (calls[c.name] ?? 0) + 1;
+      steps.push(`${c.name}: ${JSON.stringify(c.input).slice(0, 300)}`);
       if (c.name === "Bash" && OUTSIDE.test(c.input?.command ?? "")) outside.push(c.input.command.slice(0, 200));
     }
-    if (line.type === "attachment" && /hunch/i.test(JSON.stringify(line.attachment))) told += JSON.stringify(line.attachment).length;
+    if (line.type === "attachment" && /hunch/i.test(JSON.stringify(line.attachment))) { told += JSON.stringify(line.attachment).length; heard.push(JSON.stringify(line.attachment).slice(0, 6000)); }
   }
   rmSync(dir, { recursive: true, force: true });
-  return { calls, outside, told };
+  return { calls, outside, told, heard, steps };
 }
 
 export function summary(results) {

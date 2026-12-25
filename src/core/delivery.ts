@@ -156,6 +156,9 @@ export interface DeliveryOptions {
   taskSelected?: ReadonlySet<string>;
   /** The target is a file about to be created: a record naming it is not out of date. */
   creating?: boolean;
+  /** For a hook, which speaks unasked: only what is known, no header around a single line, no
+   *  list of callers, no word on what was held back and no invitation to ask again. */
+  brief?: boolean;
   /** Injectable for deterministic tests. Omit to use the local Git graph. */
   commitReachability?: (commit: string) => CommitReachability;
 }
@@ -1149,7 +1152,8 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       : `## 🧠 ${profile === "builder" ? "Ranked" : `${profile[0]!.toUpperCase()}${profile.slice(1)}-ranked`} memory (Invariants · Decisions · Bugs · Known findings)`,
     `${MEMORY_DATA_FRAMING} hunch_why("<id>") gives the full record.`,
   ];
-  if (candidates.some((candidate) => candidate.abstainReason)) {
+  if (options.brief && !recordCandidates.length) lines.splice(1);
+  else if (!options.brief && candidates.some((candidate) => candidate.abstainReason)) {
     lines.push("Evidence rule: explicit task, repro, and test evidence outranks advisory memory; weak unverified matches are withheld.");
   }
   if (query.taskPhrase) {
@@ -1238,7 +1242,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     }
   }
 
-  for (const candidate of structuralCandidates) {
+  for (const candidate of options.brief ? [] : structuralCandidates) {
     const next = `- ${candidate.line}\n`;
     if (accountedChars + charCount(next) <= cap) {
       text += next;
@@ -1269,7 +1273,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     profileCapCount ? `${profileCapCount} non-blocking record(s) withheld by the ${profile} profile cap; use hunch_why(id) or narrow the task.` : "",
     abstention.active ? `${abstention.withheld} weak prescriptive record(s) withheld by confidence/relevance abstention. ${abstention.retry_hint}` : "",
   ].filter(Boolean);
-  if (notes.length) {
+  if (notes.length && !options.brief) {
     const footer = `… ${notes.join(" ")}\n`;
     if (accountedChars + charCount(footer) <= cap) {
       text += footer;

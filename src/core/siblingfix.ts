@@ -169,8 +169,13 @@ export function jaccard(a: ReadonlySet<string>, b: ReadonlySet<string>): number 
 }
 
 export function isFixSubject(subject: string): boolean {
-  return /^(fix|hotfix|bugfix)\b|\b(fix(e[sd])?|bug|hotfix|regression)\b/i.test(subject);
+  // "New option (fixes #12)" closes an issue; that says nothing about a fault.
+  const own = subject.replace(/\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?)\s+(?:[\w./-]*#|gh-)\d+/gi, "");
+  return !isUpkeep(subject) && /\b(?:fix(?:e[sd])?|bug|hotfix|bugfix|regression)\b/i.test(own);
 }
+
+/** Formatting, tooling and wording: a copy that lacks it lacks nothing. */
+const isUpkeep = (subject: string): boolean => /^(?:chore|docs?|style|test|tests|ci|build|lint|deps)(?:\([^)]*\))?!?:/i.test(subject.trim());
 
 export interface LineLogCommit {
   sha: string;
@@ -830,7 +835,7 @@ function computeLessons(
     // Divergence: substantive changes to the sibling that never touched the
     // target. Shared commits already carried their change to both copies.
     // The sibling's creation is not a change made to it.
-    let divergent = siblingLog.commits.filter((c) => !history.touched.has(c.sha) && !c.created && !writtenOver(c, pair.sibling) && isSubstantive(c, pair.siblingFile));
+    let divergent = siblingLog.commits.filter((c) => !history.touched.has(c.sha) && !c.created && !writtenOver(c, pair.sibling) && !isUpkeep(c.subject) && isSubstantive(c, pair.siblingFile));
     // A reverted fix is no longer in the sibling, and its revert carries the
     // fix's subject: the pair cancels out.
     if (divergent.some((c) => isFixSubject(c.subject))) {

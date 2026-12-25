@@ -180,7 +180,7 @@ function sessionTaskInstruction(task: { task_id: string; title: string }, cwdLit
  * its own finish sentence. */
 export function taskInstruction(task: { task_id: string; title: string }, cwdLiteral: string, provider: HookProvider, launcher: () => { shell: string; note?: string } = verificationLauncher, form: "full" | "compact" | "minimal" = "full"): string {
   if (HOST_CLOSES_TASK.has(provider) && HOST_REPORTS_CHECKS.has(provider)) {
-    return `Hunch task for this prompt: ${task.task_id} (cwd: ${cwdLiteral}). Pass both to hunch_context and captures, never an earlier ID. It records your test runs and closes by itself.`
+    return `Hunch task for this prompt: ${task.task_id} (cwd: ${cwdLiteral}). Pass both when you record something, never an earlier ID. It records your test runs and closes by itself: no finish call.`
       + (form === "full" ? " Run the tests that cover your change; the full suite is CI's job." : "");
   }
   const head = `Hunch opened this prompt's report: ${task.task_id}. Reuse this exact ID; never open another. Pass task_id and cwd: ${cwdLiteral} to hunch_context and captures.`;

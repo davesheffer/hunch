@@ -10,6 +10,7 @@
  *   - bugLineage():     bugs matching a symptom/symbol + their lineage
  *   - fragility():      ranked fragility report with evidence
  */
+import { TEST_FILE } from "../core/testFiles.js";
 import { memoized } from "../core/hookMemo.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -140,9 +141,6 @@ export interface FragileNode {
   fan_in: number;
   evidence: string[];
 }
-
-/** Test sources by common layout and name, any language. */
-const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|spec|specs|e2e|fixtures?)\/|[._-](?:test|spec)s?\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
 
 /** Why a capture marked private is refused when memory is shared. */
 /** "personal" asks for this machine only (personalHome.ts); true is the overlay. */
@@ -2809,7 +2807,7 @@ export class HunchStore {
       if (!isInForce(d)) continue;
       if (!d.retired.symbols.length && !d.retired.deps.length) continue;
       if (!d.related_files.some((f) => pathsRelated(f, file))) continue;
-      out.push({ decision: d.id, title: d.title, symbols: d.retired.symbols, deps: d.retired.deps });
+      out.push({ decision: d.id, title: d.title, symbols: d.retired.symbols, deps: d.retired.deps, files: d.related_files.length });
     }
     return out;
   }
@@ -3020,6 +3018,8 @@ export interface RetiredNote {
   title: string;
   symbols: string[];
   deps: string[];
+  /** How many files that change touched. */
+  files: number;
 }
 
 export interface AssembledContext {

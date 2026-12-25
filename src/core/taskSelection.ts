@@ -144,6 +144,9 @@ export interface TaskSelectionOptions {
 }
 
 const MIN_DISTINCT_TERMS = 2;
+/** The same for a record about other files than the ones the prompt names: it arrives with its
+ *  own file anyway, and two shared words ("customer", "total") say little. */
+const MIN_TERMS_ELSEWHERE = 4;
 /** Document-frequency cap, fixed before the pilot replay: a prompt term counts
  *  only when at most max(MIN_DF_CAP, ceil(DF_CAP_RATIO × live records)) records
  *  contain it. */
@@ -404,14 +407,17 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     }
     const pathHits = paths.filter((p) => anchors.some((anchor) => pathMatchesGlob(p, anchor))).length;
     // One rare identifier alone qualifies (it counts double); a lone rare word does not.
-    const termsQualify = shortPrompt ? identifiers > 0 : words.size + IDENTIFIER_WEIGHT * identifiers >= MIN_DISTINCT_TERMS;
+    const needed = paths.length && !pathHits && anchors.length && rest.kind !== "constraint" ? MIN_TERMS_ELSEWHERE : MIN_DISTINCT_TERMS;
+    const termsQualify = shortPrompt ? identifiers > 0 : words.size + IDENTIFIER_WEIGHT * identifiers >= needed;
     if (pathHits > 0 || termsQualify) scored.push({ ...rest, pathHits, termScore });
   }
   // A record anchored to more of the files the prompt names outranks one that
   // shares a single (often hub) file with it; idf-weighted rare terms break the remaining ties.
   scored.sort((a, b) => b.pathHits - a.pathHits || b.termScore - a.termScore || b.priority - a.priority || a.id.localeCompare(b.id));
+  // What matches half as well as the best is mostly chance: it still qualifies, but is not told.
+  const best = Math.max(0, ...scored.filter((s) => s.listable).map((s) => s.termScore));
   return {
     qualifying: scored.map((s) => s.id),
-    top: scored.filter((s) => s.listable).slice(0, k).map(({ id, kind, title }) => ({ id, kind, title })),
+    top: scored.filter((s) => s.listable && (s.pathHits > 0 || s.termScore * 2 >= best)).slice(0, k).map(({ id, kind, title }) => ({ id, kind, title })),
   };
 }

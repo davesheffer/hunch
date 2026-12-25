@@ -12,6 +12,7 @@
  * nothing: the edit hook shows a file's rules as before. Written at session start and with
  * the other grounding docs; `rule_files` in core/hookSwitches.ts turns them off.
  */
+import { testsLine, testsOf } from "../core/testFiles.js";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
@@ -149,9 +150,11 @@ const historyPaths = (file: string): string[] | null => (/[*?]/.test(file) ? nul
 const historyName = (paths: readonly string[]): string => `history-${fileName(paths)}`;
 
 /** File name -> content, for every file whose history speaks. */
-export function planHistoryFiles(history: FileHistory): Map<string, string> {
+export function planHistoryFiles(history: FileHistory, exists: (file: string) => boolean = () => true): Map<string, string> {
   const files = new Map<string, string>();
-  for (const [file, lines] of historyLines(history)) {
+  const all = historyLines(history), tests = testsOf([...all.keys()], history.decisions, exists);
+  for (const [file, own] of all) {
+    const lines = tests.has(file) ? [...own, testsLine(file, tests.get(file)!)] : own;
     const paths = historyPaths(file);
     if (paths) files.set(historyName(paths), `---\npaths:\n  - ${JSON.stringify(paths[0])}\n---\n${MARKER}\n${HISTORY_HEADING}${lines.join("\n")}\n`);
   }
@@ -221,7 +224,7 @@ export function syncRuleFiles(root: string, constraints: readonly Constraint[], 
   if (!existsSync(join(root, ".claude"))) return false;
   // Never write through a link to somewhere else.
   if ([".claude", ".claude/rules", RULE_FILES_DIR].some((p) => isLink(join(root, p)))) return false;
-  const wanted = hookSwitch("rule_files", root).value === true ? new Map([...planRuleFiles(constraints), ...planHistoryFiles(history)]) : new Map<string, string>();
+  const wanted = hookSwitch("rule_files", root).value === true ? new Map([...planRuleFiles(constraints), ...planHistoryFiles(history, (file) => existsSync(join(root, file)))]) : new Map<string, string>();
   const dir = join(root, RULE_FILES_DIR);
   const own = ownRuleFiles(root);
   if (!wanted.size && !own.length) return false;
