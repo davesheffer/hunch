@@ -75,6 +75,14 @@ The agent knows before it writes.
 - **`git commit --amend` leaves one decision, not two.** The commit that adds Hunch to a repository is no longer recorded as a decision.
 
 Run `hunch update` in each repository to get the new wording and hooks.
+- **Every assistant gets its memory during the work, not only Claude Code.** Codex edits brought nothing, because Codex hands over its patch in another field than Hunch read. Cursor, Copilot, Antigravity and Devin each take text at other moments than Hunch used, so much of it was dropped on the way. A file's rules, decisions and past bugs now arrive at the edit where the assistant can take them there, and otherwise with the next step it does read. `hunch integrations` says for each assistant how memory arrives. Run `hunch init` once to get the new hooks.
+- **Devin gets its own hooks.** Hunch writes them to `.devin/hooks.v1.json` and leaves your own hooks there alone.
+- **The same text isn't repeated within a session.** The decision that fits your prompt came again with every message, and a file's notes with every new prompt. The assistant now gets each once, and again when it changed, after a compaction, or in a new subagent.
+- **Only a check that passed counts as a check.** After an edit, `cat test.ts`, `git add`, `git diff` or a test still running in the background was enough for Hunch to call the change verified. It now waits for a check that ran, finished and passed; one in the background counts once its result is seen. Files that were checked before are no longer listed again.
+- **An edit is told its own file's past bugs only,** not those of a file whose path shares a word with it.
+- **"Fix not carried to this function" sees a fix you haven't committed yet.**
+- **Hunch no longer writes findings about itself into your memory.** A finding titled "Task ranking evaluation verdict changed" was Hunch measuring its own search. Existing ones stay on disk, but are not shown or checked any more; you can delete them.
+- **A damaged local file no longer switches off task reports for good.** Hunch sets it aside and starts a new one.
 
 ## 2.1.0 — 2026-12-24
 
