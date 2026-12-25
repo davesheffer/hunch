@@ -31,6 +31,7 @@ The agent knows before it writes.
 - **No more report card after every task.** Most prompts ended with a card of up to 17 lines that repeated the rules and closed with "contribution unverified". Hunch now stays silent unless something happened, and then says it in one line: a record was saved, an edit was stopped, a rule is broken, or a check still fails. The full card is one `hunch report` away, and `hunch task presentation full` brings it back.
 - `hunch task` names a mistyped id or a bad `--limit` in one sentence instead of a JSON dump.
 - **A commit is recorded even when you move on at once.** Hunch looked up the commit in the background, so `git commit && git checkout main`, or a few quick commits in a row, lost records without a word. The hook now notes the commit and its branch before it goes to the background. A commit it still missed is picked up by a later one, without a model. `hunch update` refreshes the hook.
+- **Hunch's waiting records no longer stop a merge or a pull.** After switching branches, Hunch could write a record that another branch already carried, and git refused to merge over the untracked file. It no longer writes it twice, and a record made on one branch no longer goes into another branch's commit.
 
 Run `hunch update` in each repository to get the new wording and hooks.
 

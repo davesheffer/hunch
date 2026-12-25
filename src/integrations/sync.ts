@@ -42,7 +42,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import type { EntityKind } from "../core/types.js";
 import { holdsEveryWrite, readAutoCommitPolicy } from "../core/config.js";
-import { checkedOutBranch, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
+import { checkedOutBranch, commitRepairStatus, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
 import { createdAfterLock, ownerInstance, selfStartToken } from "../core/procstart.js";
 import { takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
@@ -478,6 +478,17 @@ export interface FoldResult {
   notice?: string;
 }
 
+/** A held decision made on another branch, whose commit this branch doesn't have, stays held: it
+ *  goes into a commit there, or here once that work is merged. */
+function madeElsewhere(publicHunchDir: string, relPath: string, branch: string): boolean {
+  if (!/^decisions\/[^/]+\.json$/.test(relPath)) return false;
+  try {
+    const d = JSON.parse(readFileSync(join(publicHunchDir, relPath), "utf8")) as { commit?: unknown; provenance?: { evidence?: unknown } };
+    const made = Array.isArray(d.provenance?.evidence) ? d.provenance.evidence.find((e): e is string => typeof e === "string" && e.startsWith("branch:"))?.slice(7) : undefined;
+    return !!made && made !== branch && typeof d.commit === "string" && commitRepairStatus(d.commit, "HEAD", dirname(publicHunchDir), { probeMissing: false }) === "orphaned";
+  } catch { return false; }
+}
+
 /** The pre-commit fold (`hunch fold-held`): stage the held public .hunch/ files into the
  *  commit being made. All or nothing, and it never throws: any doubt stages nothing. */
 export function foldHeldCaptures(publicHunchDir: string): FoldResult {
@@ -521,6 +532,8 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
         writeHeldCaptures(publicHunchDir, held);
         paths = Object.keys(held);
       }
+      const branch = checkedOutBranch(dirname(publicHunchDir));
+      if (branch) paths = paths.filter((path) => !madeElsewhere(publicHunchDir, path, branch));
       const notice = notices.length ? { notice: notices.join("; ") } : {};
       if (paths.length === 0) { result = { ...none(), ...notice }; return; }
       const head = headOids(publicHunchDir, env, paths);

@@ -66,6 +66,28 @@ test("each commit is captured for itself and its branch, however fast HEAD moves
   assert.equal(existsSync(r.file(r.git("rev-parse", "main"))), false, "main's own commit was not taken for theirs");
 });
 
+test("a branch's record doesn't ride into another branch, and none is written twice", async (t) => {
+  const r = repo(t, false);
+  const hold = (...args: string[]): void => { const x = spawnSync(process.execPath, hunchCliArgs("sync", "--from-hook", "--quiet", "--commit"), { cwd: r.root, env: { ...env, HUNCH_COMMIT: args[0], HUNCH_COMMIT_BRANCH: args[1] }, encoding: "utf8" }); assert.equal(x.status, 0, x.stderr); };
+  installPreCommitHook(r.root, launcher);
+  const base = r.commit("base");
+  hold(base, "main");
+  r.git("checkout", "-qb", "feature");
+  const work = r.commit("work"); // carries base's record
+  r.git("checkout", "-q", "main");
+  assert.equal(existsSync(r.file(base)), false);
+  hold(base, "main"); // what an older hook does here: HEAD is `base` again
+  assert.equal(existsSync(r.file(base)), false, "feature already has it: an untracked copy would stop the merge");
+  hold(work, "feature");
+  assert.ok(r.record(work));
+  r.commit("other");
+  assert.doesNotMatch(r.git("show", "--name-only", "--format=", "HEAD"), /decisions/, "feature's record waits for feature");
+  r.git("merge", "-q", "--no-edit", "feature");
+  assert.ok(r.record(base), "the merge brought it");
+  r.commit("later");
+  assert.match(r.git("show", "--name-only", "--format=", "HEAD"), new RegExp(decisionId(work)), "merged work's record goes with the next commit");
+});
+
 test("a commit no capture ran for is picked up later, once, without a model", async (t) => {
   const r = repo(t, false);
   const later = Date.now() + 20 * 60_000;
