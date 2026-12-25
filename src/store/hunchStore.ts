@@ -13,6 +13,9 @@
 import { isTestFile } from "../core/testFiles.js";
 import { isReadBug } from "../core/unreadBug.js";
 import { memoized } from "../core/hookMemo.js";
+import { listingOrder } from "../core/recordOrder.js";
+import { sweepLeftoverWrites } from "../core/io.js";
+import { graphMissing } from "../core/graphStatus.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, samePlace, type HunchPaths } from "../core/paths.js";
@@ -20,7 +23,7 @@ import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extract
 import { retireRecord } from "../core/lifecycle.js";
 import { ENTITY_KINDS, type Component, type Constraint, type Bug, type Decision, type Symbol, type Edge, type Finding, type RejectedTripwire, type EntityKind, type EntityFor, type TaskRecord } from "../core/types.js";
 import { ensureCloneExclude } from "../integrations/gitignore.js";
-import { openDb, withIndexLock, withTx, type DB } from "./db.js";
+import { isLocked, openDb, openMemoryDb, withIndexLock, withTx, type DB } from "./db.js";
 import { RESET_SQL, embedHash } from "./schema.js";
 import { selectEmbedder, type Embedder } from "./embedder.js";
 import { JsonStore } from "./jsonStore.js";
@@ -843,6 +846,13 @@ export class HunchStore {
     return [...byId.values()];
   }
 
+  /** `allRecs`, one record at a time for a graph too large to hold beside its own index. */
+  private eachRec<K extends EntityKind>(kind: K, each: (record: EntityFor[K]) => void, restart: () => void): void {
+    const publicOnly = this.suppressPrivate || (!this.privateJson?.loadAll(kind).length && !this.personalRecs(kind).length);
+    if (publicOnly && this.json.isLargeIndex(kind)) this.json.visitIndex(kind, each, restart);
+    else for (const record of this.allRecs(kind)) each(record);
+  }
+
   /** Records for an AGENT-FACING advisory surface (escalations, orientation).
    *
    *  In unified ("shared") mode the overlay IS the one store — the public `.hunch/` is
@@ -923,7 +933,15 @@ export class HunchStore {
       this.indexInMemory = !existsSync(this.paths.hunch) && !this.privateJson && !this.personalJson();
       // The first index in a checkout, whoever makes it (init, a hook, a fresh clone's MCP server).
       if (!this.indexInMemory && !existsSync(this.paths.sqlite)) ensureCloneExclude(this.paths.root);
-      this._db = openDb(this.paths.sqlite, { create: !this.indexInMemory });
+      try {
+        this._db = openDb(this.paths.sqlite, { create: !this.indexInMemory });
+      } catch (error) {
+        if (!isLocked(error)) throw error;
+        // Not even its tables can be made now: answer from an index of this process's own.
+        const own = this._db = openMemoryDb();
+        this.standIn = true;
+        withTx(own, () => this.rebuildKinds([...ENTITY_KINDS], this.indexMarks()));
+      }
     }
     return this._db;
   }
@@ -936,6 +954,36 @@ export class HunchStore {
   close(): void {
     this._db?.close();
     this._db = null;
+    this.standIn = false;
+  }
+
+  /** The open index is a copy in memory, because another process held the file. */
+  private standIn = false;
+  /** How long this store waits for another process's work on the index (default 30 s). A caller
+   *  somebody is waiting for sets it lower. */
+  indexWaitMs: number | undefined;
+  /** The last attempt to bring the index up to date gave way to another process. */
+  indexBehind = false;
+  /** Whoever held it a moment ago is at it for long: that is not waited out again and again. */
+  private get lockWaitMs(): number | undefined {
+    return this.indexBehind ? Math.min(this.indexWaitMs ?? 1_000, 1_000) : this.indexWaitMs;
+  }
+  /** Told when the index could not be brought up to date because another process held it. */
+  onIndexBusy: (() => void) | undefined;
+
+  /** Work on the index, or `otherwise` when another process holds it for too long. The index is
+   *  only derived: what is on disk as JSON is safe, and the next refresh sees that it is behind. */
+  private whenFree<T>(work: () => T, otherwise: () => T): T {
+    try {
+      const done = work();
+      this.indexBehind = false;
+      return done;
+    } catch (error) {
+      if (!isLocked(error)) throw error;
+      this.onIndexBusy?.();
+      this.indexBehind = true;
+      return otherwise();
+    }
   }
 
   /** Revision marker for every JSON source currently visible to this store.
@@ -943,6 +991,12 @@ export class HunchStore {
    *  the marker captured only after a successful rebuild. */
   sourceStamp(): string {
     return `${this.json.changeStamp()}::${this.privateJson?.changeStamp() ?? "no-overlay"}::${this.personalJson()?.changeStamp() ?? "none"}`;
+  }
+
+  /** Clean up after writes that were killed half-way, in every folder this store writes to. */
+  sweepLeftovers(): number {
+    const homes = [this.paths, ...(this.privateDir ? [hunchPathsForDir(this.privateDir)] : [])];
+    return sweepLeftoverWrites([join(this.paths.root, ".hunch-cache"), ...homes.flatMap((paths) => [paths.hunch, ...ENTITY_KINDS.map((kind) => paths.dir(kind))])]);
   }
 
   /** Rebuild from fresh disk reads after an out-of-process Git pull or capture.
@@ -962,6 +1016,11 @@ export class HunchStore {
    *  rebuilt anything. */
   reindexIfMoved(): boolean {
     this.leaveMemoryIndex();
+    if (this.standIn) this.close();
+    return this.whenFree(() => this.refreshMoved(), () => false);
+  }
+
+  private refreshMoved(): boolean {
     const now = this.indexMarks();
     this.dropMovedCaches(now);
     if (this.staleKinds(now).length === 0) return false;
@@ -973,7 +1032,7 @@ export class HunchStore {
       const stale = this.staleKinds(marks);
       if (stale.length) this.rebuildKinds(stale, marks);
       return stale.length > 0;
-    });
+    }, this.lockWaitMs);
     if (rebuilt) this.pruneStaleEmbeddings();
     return rebuilt;
   }
@@ -1015,17 +1074,25 @@ export class HunchStore {
     return stale.has("symbols") ? all : all.filter((kind) => stale.has(kind));
   }
 
+  /** Why an answer from the code graph would be empty or out of date (core/graphStatus.ts). */
+  graphMissing(): string | null {
+    return graphMissing(this.paths.root);
+  }
+
   // ---- write path ---------------------------------------------------------
 
   /** Rebuild the entire SQLite index + FTS from the JSON source of truth. */
   reindex(): { counts: Record<string, number> } {
     this.leaveMemoryIndex();
-    const counts = withIndexLock(this.db, () => this.rebuildKinds([...ENTITY_KINDS], this.indexMarks()));
-    // Reconcile embeddings AFTER the FTS rebuild (model-free): drop vectors whose
-    // source doc vanished or whose text changed. Embeddings are NOT in RESET_SQL,
-    // so this is what keeps them coherent across the many reindex() call sites.
-    this.pruneStaleEmbeddings();
-    return { counts };
+    if (this.standIn) this.close();
+    return this.whenFree(() => {
+      const counts = withIndexLock(this.db, () => this.rebuildKinds([...ENTITY_KINDS], this.indexMarks()), this.lockWaitMs);
+      // Reconcile embeddings AFTER the FTS rebuild (model-free): drop vectors whose
+      // source doc vanished or whose text changed. Embeddings are NOT in RESET_SQL,
+      // so this is what keeps them coherent across the many reindex() call sites.
+      this.pruneStaleEmbeddings();
+      return { counts };
+    }, () => ({ counts: Object.fromEntries(ENTITY_KINDS.map((kind) => [kind, this.allRecs(kind).length])) }));
   }
 
   /** Replace the rows of `kinds` inside the caller's transaction and store `marks`. */
@@ -1088,12 +1155,13 @@ export class HunchStore {
     }
 
     if (doing.has("edges")) {
-      const edges = this.allRecs("edges");
+      let count = 0;
       const insEdge = db.prepare(`INSERT INTO edges VALUES (@id,@from,@to,@type,@reason,@strength,@ps,@pc,@pe)`);
       const insResourceRelationship = db.prepare(
         `INSERT INTO resource_relationships VALUES (@id,@schema,@from,@to,@type,@reason,@strength,@currentness,@environment,@criticality,@contract_version,@metadata,@ps,@pc,@pe)`,
       );
-      for (const e of edges) {
+      this.eachRec("edges", (e) => {
+        count++;
         insEdge.run({ id: e.id, from: e.from, to: e.to, type: e.type, reason: e.reason, strength: e.strength,
           ps: e.provenance.source, pc: e.provenance.confidence, pe: JSON.stringify(e.provenance.evidence) });
         if (e.schema === "hunch.resource-relationship/1") {
@@ -1105,23 +1173,24 @@ export class HunchStore {
             pe: JSON.stringify(e.provenance.evidence),
           });
         }
-      }
-      counts.edges = edges.length;
+      }, () => { count = 0; db.exec("DELETE FROM edges; DELETE FROM resource_relationships"); });
+      counts.edges = count;
     }
 
     if (doing.has("symbols")) {
-      const syms = this.allRecs("symbols");
+      let count = 0;
       const insSym = db.prepare(
         `INSERT INTO symbols VALUES (@id,@file,@name,@kind,@sh,@calls,@called_by,@loc,@churn,@bug,@fanin,@fanout,@last)`,
       );
-      for (const s of syms) {
+      this.eachRec("symbols", (s) => {
+        count++;
         insSym.run({ id: s.id, file: s.file, name: s.name, kind: s.kind, sh: s.signature_hash,
           calls: JSON.stringify(s.calls), called_by: JSON.stringify(s.called_by),
           loc: s.metrics.loc, churn: s.metrics.churn_90d, bug: s.metrics.bug_count,
           fanin: s.metrics.fan_in, fanout: s.metrics.fan_out, last: s.last_changed });
         fts(s.id, "symbols", `${s.name} (${s.kind})`, s.file);
-      }
-      counts.symbols = syms.length;
+      }, () => { count = 0; db.exec("DELETE FROM symbols; DELETE FROM search WHERE kind = 'symbols'"); });
+      counts.symbols = count;
     }
 
     if (doing.has("decisions")) {
@@ -1243,6 +1312,10 @@ export class HunchStore {
    *  when it differs from the stamp the index was built from, something besides this
    *  write moved the sources, and every kind that moved is refreshed. */
   reindexTask(id: string, sourceBefore?: string): void {
+    this.whenFree(() => this.writeTaskRow(id, sourceBefore), () => undefined);
+  }
+
+  private writeTaskRow(id: string, sourceBefore?: string): void {
     const db = this.db;
     // Taken after the caller's write and before the reads below. The caller's write
     // may move only a tasks directory; any other segment moving since `sourceBefore`
@@ -2085,10 +2158,10 @@ export class HunchStore {
       target,
       decisions: decisions.filter(
         (d) => (fileMatch(d.related_files) || d.related_components.some((c) => components.find((x) => x.id === c && fileMatch(x.paths))))
-          && inWindow(d.valid_from, d.valid_to, asOf)),
-      bugs: bugs.filter((b) => fileMatch(b.affected_files) || b.affected_symbols.some((s) => symIds.has(s))),
+          && inWindow(d.valid_from, d.valid_to, asOf)).sort(listingOrder),
+      bugs: bugs.filter((b) => fileMatch(b.affected_files) || b.affected_symbols.some((s) => symIds.has(s))).sort(listingOrder),
       constraints: constraints.filter((c) => c.scope.some((g) => pathMatchesGlob(target, g) || [...fileSet].some((f) => pathMatchesGlob(f, g)))
-        && inWindow(c.valid_from, c.valid_to, asOf)),
+        && inWindow(c.valid_from, c.valid_to, asOf)).sort(listingOrder),
       symbols: matchedSymbols,
       components: components.filter((c) => c.paths.some((g) => pathMatchesGlob(target, g) || [...fileSet].some((f) => pathMatchesGlob(f, g)))),
       ...(byId ? { byId } : {}),
@@ -2154,6 +2227,34 @@ export class HunchStore {
       LEFT JOIN components c ON c.id = up.node
       WHERE up.node <> ? GROUP BY up.node ORDER BY depth, id`,
     ).all(id, maxDepth, id) as Array<{ id: string; depth: number; via: string }>;
+  }
+
+  /** What depends on any of these symbols, at the smallest depth, nearest first. One walk for all of
+   *  them once there are many: a generated file holds tens of thousands, and a walk each took minutes. */
+  dependentsOfAny(ids: readonly string[], limit = Infinity): Array<{ id: string; depth: number; via: string }> {
+    const nearest = new Map<string, { id: string; depth: number; via: string }>();
+    if (ids.length <= WALK_EACH_SYMBOLS) {
+      for (const id of ids) {
+        for (const d of this.getDependents(id)) {
+          const prev = nearest.get(d.id);
+          if (!prev || d.depth < prev.depth) nearest.set(d.id, d);
+        }
+      }
+      return [...nearest.values()].sort((a, b) => a.depth - b.depth).slice(0, limit);
+    }
+    const walked = new Set(ids);
+    // CROSS JOIN keeps this order: the planner would go through every edge for each symbol.
+    const callers = this.db.prepare(`SELECT DISTINCT e."from" AS id FROM json_each(?) s CROSS JOIN edges e ON e."to" = s.value
+      WHERE e.type IN ('calls','depends_on','imports','contains','implements','references')`);
+    for (let level: readonly string[] = ids, depth = 1; depth <= 6 && level.length; depth++) {
+      const next: string[] = [];
+      for (const { id } of (callers.all(JSON.stringify(level)) as Array<{ id: string }>).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+        if (!nearest.has(id)) nearest.set(id, { id, depth, via: "" });
+        if (!walked.has(id)) { walked.add(id); next.push(id); }
+      }
+      level = next;
+    }
+    return [...nearest.values()].slice(0, limit).map((d) => ({ ...d, via: this.nodeLabel(d.id) }));
   }
 
   /** Symbols/components this id depends ON (forward walk) — used for refactor blast radius. */
@@ -2360,21 +2461,35 @@ export class HunchStore {
       return {
         kind: "file",
         file,
-        symbols: syms.map((r) => ({ ...r, callers: this.edgeNeighbors(r.id, "in", 5) })),
+        symbols: syms.map((r, i) => ({ ...r, callers: i < OUTLINE_CALLERS ? this.edgeNeighbors(r.id, "in", 5) : [] })),
       };
     }
-    // DIRECTORY: any indexed file under the prefix
-    const dirFiles = (this.db.prepare(
-      `SELECT file, name, kind, fan_in FROM symbols WHERE file LIKE ? ORDER BY file, fan_in DESC`,
-    ).all(`${t}/%`) as Array<{ file: string; name: string; kind: string; fan_in: number }>).filter((r) => here(r.file));
-    if (dirFiles.length) {
-      const byFile = new Map<string, Array<{ name: string; kind: string; fan_in: number }>>();
-      for (const r of dirFiles) {
-        const list = byFile.get(r.file) ?? [];
-        list.push({ name: r.name, kind: r.kind, fan_in: r.fan_in });
-        byFile.set(r.file, list);
+    // DIRECTORY: any indexed file under the prefix. Every file is listed only for a folder small
+    // enough to show whole; otherwise the most connected ones, and formatStructure sums up the rest.
+    const prefix = `${t.replace(/[\\%_]/g, "\\$&")}/%`;
+    const counts = (this.db.prepare(
+      `SELECT file, count(*) AS symbols, sum(fan_in) AS fan_in FROM symbols WHERE file LIKE ? ESCAPE '\\' GROUP BY file ORDER BY file`,
+    ).all(prefix) as Array<{ file: string; symbols: number; fan_in: number }>).filter((r) => here(r.file));
+    if (counts.length) {
+      const total = counts.reduce((sum, r) => sum + r.symbols, 0);
+      const subdirs = new Map<string, { files: number; symbols: number }>();
+      for (const r of counts) {
+        const slash = r.file.indexOf("/", t.length + 1);
+        if (slash < 0) continue;
+        const dir = r.file.slice(0, slash);
+        const e = subdirs.get(dir) ?? { files: 0, symbols: 0 };
+        e.files++; e.symbols += r.symbols;
+        subdirs.set(dir, e);
       }
-      return { kind: "dir", dir: t, ...withUnread(unreadLanguages(this.paths.root, t)), files: [...byFile.entries()].map(([f, symbols]) => ({ file: f, symbols })) };
+      const listed = total <= DIR_LISTED_SYMBOLS ? counts
+        : [...counts].sort((x, y) => y.fan_in - x.fan_in || y.symbols - x.symbols || (x.file < y.file ? -1 : 1)).slice(0, DIR_BUSIEST_FILES);
+      const symbolsOf = this.db.prepare(`SELECT name, kind, fan_in FROM symbols WHERE file = ? ORDER BY fan_in DESC LIMIT ?`);
+      return {
+        kind: "dir", dir: t, ...withUnread(unreadLanguages(this.paths.root, t)),
+        files: listed.map((f) => ({ file: f.file, fan_in: f.fan_in, count: f.symbols, symbols: symbolsOf.all(f.file, STRUCTURE_FILE_SYMBOLS) as Array<{ name: string; kind: string; fan_in: number }> })),
+        total: { files: counts.length, symbols: total },
+        subdirs: [...subdirs.entries()].map(([dir, v]) => ({ dir, ...v })).sort((x, y) => y.symbols - x.symbols || (x.dir < y.dir ? -1 : 1)),
+      };
     }
     // SYMBOL: exact name
     const named = (this.db.prepare(
@@ -2508,14 +2623,13 @@ export class HunchStore {
   taskRankingContext(target: string, query: RankingQuery): RankingContext {
     const t = normalizePath(toPosixTarget(target));
     const dependents = new Set<string>();
-    try {
+    const tasks = this.allRecs("tasks");
+    // Only records of finished tasks are ranked by this.
+    if (tasks.length) try {
       const symbolFile = new Map(this.allRecs("symbols").map((s) => [s.id, normalizePath(s.file)]));
-      for (const sym of this.why(t).symbols) {
-        for (const d of this.getDependents(sym.id)) { const f = symbolFile.get(d.id); if (f && f !== t) dependents.add(f); }
-      }
+      for (const d of this.dependentsOfAny(this.why(t).symbols.map((sym) => sym.id))) { const f = symbolFile.get(d.id); if (f && f !== t) dependents.add(f); }
     } catch { /* no symbol graph: the dependents term is simply absent */ }
     const cochange = /[./]/.test(t) && !/\s/.test(t) ? cochangeFor(this.paths.root, t) : new Map();
-    const tasks = this.allRecs("tasks");
     const df = new Map<string, number>();
     for (const r of tasks) for (const id of recordIdsOf(r)) df.set(id, (df.get(id) ?? 0) + 1);
     const n = Math.max(1, tasks.length);
@@ -3064,23 +3178,16 @@ export class HunchStore {
     target = repoRelativeTarget(target, this.paths.root);
     const w = this.why(target, opts);
     const symIds = w.symbols.map((s) => s.id);
-    const blast = new Map<string, { id: string; depth: number; via: string }>();
-    for (const id of symIds) {
-      for (const d of this.getDependents(id)) {
-        const prev = blast.get(d.id);
-        if (!prev || d.depth < prev.depth) blast.set(d.id, d); // keep the MIN depth across start symbols
-      }
-    }
     // A path is not a description: its parts ("src", "ts") as search words borrow other files' bugs.
     const bugs = w.bugs.length || this.isPathTarget(target) ? w.bugs : this.bugLineage(target, opts.canRead);
 
     const ctx: AssembledContext = {
       target,
-      constraints: w.constraints.sort((a, b) => sev(b.severity) - sev(a.severity)),
-      decisions: w.decisions.sort((a, b) => (b.provenance.confidence ?? 0) - (a.provenance.confidence ?? 0)),
+      constraints: w.constraints,
+      decisions: w.decisions,
       bugs,
       ...(bugs !== w.bugs && bugs.length ? { bugs_by_text: true } : {}),
-      blast_radius: [...blast.values()].sort((a, b) => a.depth - b.depth).slice(0, 12),
+      blast_radius: this.dependentsOfAny(symIds, 12),
       components: w.components,
       findings: this.liveFindingsFor(target).filter(opts.canRead ?? (() => true)).slice(0, 8),
       // Landscape records do not yet carry a valid-time window. A historical
@@ -3128,9 +3235,21 @@ export class HunchStore {
 interface Unread { unread?: UnreadLanguage[] }
 const withUnread = (unread: UnreadLanguage[]): Unread => (unread.length ? { unread } : {});
 
+/** Up to here each symbol's dependents are walked by themselves (dependentsOfAny). */
+const WALK_EACH_SYMBOLS = 100;
+/** Folders with more symbols than this are never listed file by file. */
+const DIR_LISTED_SYMBOLS = 1500;
+const DIR_BUSIEST_FILES = 40;
+export const STRUCTURE_FILE_SYMBOLS = 8;
+/** An outline is cut long before this many symbols; looking up callers for all of a generated
+ *  file's 70,000 took minutes. */
+const OUTLINE_CALLERS = 200;
+
 export type StructureView =
   | Unread & { kind: "repo"; components: Array<{ id: string; name: string; responsibility: string; paths: string[] }>; dirs: Array<{ dir: string; files: number; symbols: number }> }
-  | Unread & { kind: "dir"; dir: string; files: Array<{ file: string; symbols: Array<{ name: string; kind: string; fan_in: number }> }> }
+  /** `files`: all of them for a small folder, else the most connected; `total` counts all.
+   *  `symbols` holds the busiest few of `count`. */
+  | Unread & { kind: "dir"; dir: string; files: Array<{ file: string; fan_in: number; count: number; symbols: Array<{ name: string; kind: string; fan_in: number }> }>; total: { files: number; symbols: number }; subdirs: Array<{ dir: string; files: number; symbols: number }> }
   | { kind: "file"; file: string; symbols: Array<{ id: string; name: string; kind: string; loc: number; fan_in: number; fan_out: number; callers: string[] }> }
   | { kind: "symbol"; matches: Array<{ id: string; name: string; kind: string; file: string; fan_in: number; fan_out: number; callers: string[]; callees: string[] }> }
   /** `realFile`: the target IS a regular file in the working tree, it just has no

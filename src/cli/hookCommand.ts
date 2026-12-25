@@ -845,6 +845,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // never grounding from public/stale memory (dec_77d99014e0).
       const opened = openTeamStore(root, { requireFreshTeamMemory: firmness === "strict", reuseRecentPull: true });
       store = opened.store;
+      // An edit waits for this, and its rules come from the records, not from the index.
+      store.indexWaitMs = 1_000;
       if (firmness === "strict" && opened.teamPullStatus && !teamPullIsFresh(opened.teamPullStatus)) {
         // A strict deny is only trustworthy when it includes the latest team
         // rules. Offline/busy/unconfigured team memory is unavailable, so the
