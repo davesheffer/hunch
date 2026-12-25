@@ -19,6 +19,14 @@ function rewrite(team: Team, m: Member): void {
   git(m, work, "commit", "-qm", "history cleaned");
   git(m, work, "push", "-q", "--force", "origin", "HEAD:main");
 }
+/** Somebody takes one saved record out of the history and keeps what came before it. */
+function takeOut(team: Team, m: Member): void {
+  const work = mkdtempSync(join(team.base, "rewrite-"));
+  git(m, team.base, "clone", "-q", team.memory, work);
+  git(m, work, "reset", "-q", "--hard", "HEAD~1");
+  git(m, work, "commit", "-q", "--allow-empty", "-m", "secret removed");
+  git(m, work, "push", "-q", "--force", "origin", "HEAD:main");
+}
 /** The commands the text names, run as a person would. */
 function follow(m: Member, said: string): string {
   const [branch, rebase, sync] = /one at a time: (.+)/.exec(said)![1]!.split(" ; ");
@@ -60,6 +68,42 @@ test("a replaced history is refused out loud, and the way on loses nothing", { t
     assert.doesNotMatch(bens, /wait on this machine/);
     follow(ben, bens);
     assert.match(cli(ben, ["query", "Log every payment"]), /Log every payment/);
+  } finally { cleanupDir(team.base); }
+});
+
+test("a record taken out of the history by force is not brought back by a teammate's next save", { timeout: 600_000 }, async () => {
+  const team = makeTeam(["Ana", "Ben"]);
+  const [ana, ben] = team.members as [Member, Member];
+  try {
+    await mcp(ana, [add("Round prices up")]);
+    await mcp(ana, [add("Token hunter2")]);
+    cli(ben, ["shared", "--sync"]);
+    takeOut(team, ben);
+    for (const title of ["Log every payment", "Log every refund"]) assert.match((await mcp(ana, [add(title)]))[0]!, /not pushed\. Tell the user: .*history was replaced/);
+    const files = (): string => git(ana, team.memory, "grep", "-h", "title", "main");
+    assert.doesNotMatch(files(), /hunter2/);
+    follow(ana, cli(ana, ["shared", "--sync"], { status: 1 }));
+    assert.match(files(), /Log every payment[\s\S]*Log every refund|Log every refund[\s\S]*Log every payment/);
+    assert.doesNotMatch(files(), /hunter2/);
+    // Ben would rather keep both.
+    const keep = /keep both with: git -C (.+?) merge ([0-9a-f]{40})/.exec(cli(ben, ["shared", "--sync"], { status: 1 }))!;
+    git(ben, JSON.parse(keep[1]!) as string, "merge", "-q", "--no-edit", keep[2]!);
+    cli(ben, ["shared", "--sync"]);
+    assert.match(files(), /hunter2/);
+  } finally { cleanupDir(team.base); }
+});
+
+test("a memory repository restored from an older backup is filled up again", { timeout: 600_000 }, async () => {
+  const team = makeTeam(["Ana"]);
+  const ana = team.members[0] as Member;
+  try {
+    await mcp(ana, [add("Round prices up")]);
+    const old = git(ana, team.memory, "rev-parse", "main");
+    await mcp(ana, [add("Log every payment")]);
+    git(ana, team.memory, "update-ref", "refs/heads/main", old);
+    await mcp(ana, [add("Log every refund")]);
+    assert.match(git(ana, team.memory, "grep", "-h", "title", "main"), /payment[\s\S]*refund|refund[\s\S]*payment/);
+    assert.doesNotMatch(cli(ana, ["status"]), /history was replaced/);
   } finally { cleanupDir(team.base); }
 });
 
