@@ -54,6 +54,7 @@ test("nothing is said to depend on a file in a language the graph can't read", a
     assert.doesNotMatch(said, /0 dependent|Nothing depends|No invariants/);
   }
   assert.match(await ask({ target: "src/a.ts" }), /0 dependent file\(s\)/);
+  await client.close(); // before the folder goes: Windows won't delete an open database
 
   assert.match(formatStructure(store.structure()), /the indexed part\)\nNot in this map.*Rust \(2 files\), Ruby \(1 file\)/);
   assert.match(formatStructure(store.structure("crates")), /not indexed: Rust \(2 files\)/);

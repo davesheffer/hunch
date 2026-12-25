@@ -174,8 +174,8 @@ test("private overlay: HUNCH_PRIVATE_DIR env overrides .hunch/local.json", () =>
     store.json.ensureDirs();
     assert.equal(store.overlaySource, "environment");
     assert.deepEqual(store.overlayOverride, {
-      configuredDir: realpathSync(localDir),
-      environmentDir: realpathSync(envDir),
+      configuredDir: realpathSync.native(localDir),
+      environmentDir: realpathSync.native(envDir),
     });
     assert.equal(store.mode, "shared", "the compatibility-sensitive routing mode is inherited, not inverted");
     assert.match(store.overlayResolutionWarning() ?? "", /HUNCH_PRIVATE_DIR redirects this repo/);

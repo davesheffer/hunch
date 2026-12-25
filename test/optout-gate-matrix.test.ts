@@ -123,8 +123,8 @@ Command.prototype.parseAsync = async function () {
     args: c.registeredArguments.map((a) => ({ name: a.name(), required: a.required, choices: a.argChoices })),
     subs: c.commands.map((s) => walk(s, [...path, s.name()])),
   });
-  process.stdout.write(JSON.stringify(walk(this, [])));
-  process.exit(0);
+  process.stdout.write(JSON.stringify(walk(this, [])), () => process.exit(0)); // a pipe takes 64 KB at a time
+  await new Promise(() => {});
 };
 await import(cliUrl);
 `;

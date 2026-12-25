@@ -30,7 +30,7 @@ import { isSubstantive } from "../extractors/languages.js";
 import { codeLanguage, isBotBump, isGeneratedPath, needsHead, onlyVersionsMoved } from "../core/codeFiles.js";
 import { isTestFile } from "../core/testFiles.js";
 import { summaryResult } from "../core/observedCheck.js";
-import { withoutValues } from "../core/secrets.js";
+import { withoutValues } from "../core/redaction.js";
 
 // Subjects that signal mechanical churn. `chore(deps):` is matched as a literal
 // prefix on its own: a word-boundary check after the closing parenthesis would

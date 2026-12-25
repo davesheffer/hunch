@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isSubstantive } from "../src/extractors/languages.js";
 import { looksGenerated } from "../src/core/codeFiles.js";
-import { diffWithoutSecrets } from "../src/core/secrets.js";
+import { diffWithoutSecrets } from "../src/core/redaction.js";
 import { commitDiff } from "../src/extractors/git.js";
 import { syncCommit } from "../src/synthesis/synthesize.js";
 import { cleanupDir, tempStore } from "./helpers.js";
@@ -111,7 +111,7 @@ test("a notebook that was only run again changed nothing", async (t) => {
 });
 
 test("a registry login and a password named in Hebrew are taken out", async () => {
-  const { withoutSecrets } = await import("../src/core/secrets.js");
+  const { withoutSecrets } = await import("../src/core/redaction.js");
   for (const [path, text] of [
     ["deploy.sh", "docker login -u me -p s3cr3tpass registry.example.com"],
     ["deploy.sh", "helm registry login -u me -p 's3cr3tpass' registry.example.com"],

@@ -13,7 +13,7 @@ import { removeLockDir, writeFileAtomic } from "../core/io.js";
 import { hunchAttributesAreSafe, hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { safeRepoScope, samePlace } from "../core/paths.js";
-import { diffWithoutSecrets } from "../core/secrets.js";
+import { diffWithoutSecrets } from "../core/redaction.js";
 import { notebookSource } from "../core/codeFiles.js";
 import { DIFF_TRUNCATED_LINE } from "./diff.js";
 import { initiatorChildEnv } from "../synthesis/initiator.js";

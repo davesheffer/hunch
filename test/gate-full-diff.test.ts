@@ -157,7 +157,7 @@ test("synthesis still receives a capped diff", () => {
     assert.ok(diff.length <= SYNTHESIS_DIFF_BUDGET + "\n…(diff truncated)…".length);
     // The synthesis layer reads the bounded helper, never the gate diff.
     const synth = readFileSync(join(PROJECT_ROOT, "src/synthesis/synthesize.ts"), "utf8");
-    assert.match(synth, /commitDiff\(target, root\)/);
+    assert.match(synth, /commitDiff\(target, root, undefined, secrets\)/);
     assert.doesNotMatch(synth, /GateDiff/);
   } finally { cleanup(); }
 });

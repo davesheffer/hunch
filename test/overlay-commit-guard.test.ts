@@ -400,9 +400,9 @@ test("existing plain .hunch-private plus an empty memory remote never attaches o
     assert.equal(refs(publicRemote), publicRefsBefore, "the public remote was not changed");
     assert.equal(refs(memoryRemote), memoryRefsBefore, "no public commit was pushed into the empty memory remote");
     assert.ok(existsSync(join(root, ".hunch-private", ".git")), "the existing directory became its own repository boundary");
-    assert.equal(realpathSync(execFileSync("git", ["-C", join(root, ".hunch-private"), "remote", "get-url", "origin"], {
+    assert.equal(realpathSync.native(execFileSync("git", ["-C", join(root, ".hunch-private"), "remote", "get-url", "origin"], {
       encoding: "utf8",
-    }).trim()), realpathSync(memoryRemote), "the memory remote is attached only inside the standalone overlay");
+    }).trim()), realpathSync.native(memoryRemote), "the memory remote is attached only inside the standalone overlay");
   } finally {
     cleanupDir(remotesRoot);
     cleanup();

@@ -232,7 +232,7 @@ function makeMismatchedTeamFixture(base: string, name: string): MismatchedTeamFi
   // Consent to B as well, so only the remote-identity gate can refuse the stale overlay.
   trustTeamStoreAs(code.env, code.root);
   const overlay = join(code.root, ".hunch-private");
-  assert.equal(realpathSync(git(overlay, "remote", "get-url", "origin")), realpathSync(memoryA),
+  assert.equal(realpathSync.native(git(overlay, "remote", "get-url", "origin")), realpathSync.native(memoryA),
     "fixture retains the old local overlay remote");
   return { code, memoryA, memoryB, overlay, rule };
 }

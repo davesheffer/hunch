@@ -15,7 +15,7 @@
 import { boundedSpawn } from "../core/boundedSpawn.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { GRILL_ONE_AT_A_TIME } from "../core/grillrule.js";
-import { CODE_FILE, hasSecret, isSecretPath, PRIVATE_KEY_BLOCK, setsCredential } from "../core/secrets.js";
+import { CODE_FILE, hasSecret, isSecretPath, PRIVATE_KEY_BLOCK, setsCredential } from "../core/redaction.js";
 export { isSecretPath, setsCredential };
 import { extractJsonObjects } from "../synthesis/provider.js";
 import { askContext, fitMemory, words } from "./ask.js";

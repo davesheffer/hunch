@@ -1,6 +1,6 @@
 /** Which files a person writes to make the software what it is: code in any common language, and the infrastructure, data,
  *  interface, policy and design files around it, whether or not Hunch can parse them. */
-import { isKeyFile } from "./secrets.js";
+import { isKeyFile } from "./redaction.js";
 
 const EXTENSIONS: Record<string, string> = {
   TypeScript: "ts tsx mts cts", JavaScript: "js jsx mjs cjs", Python: "py pyi pyx pxd pyw", Go: "go", PHP: "php phtml", Elixir: "ex exs heex",
