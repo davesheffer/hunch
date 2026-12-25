@@ -415,14 +415,17 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
   } catch { /* never asked */ }
   const rest = store.recs("decisions").filter((d) => live(d) && tag(d, UNMERGED));
   const shas = [...new Set(rest.map(shaOf).filter(Boolean))];
-  const open = shas.length ? outside(shas, refs.mains, root).outside : new Set<string>();
+  const { known, outside: open } = shas.length ? outside(shas, refs.mains, root) : { known: new Set<string>(), outside: new Set<string>() };
   const waiting = rest.filter((d) => !shaOf(d) || open.has(shaOf(d)));
   const own = waiting.length ? ownCommits(root) : [];
   for (const branch of [...new Set(waiting.map(branchOf))].slice(0, 20)) {
     const mine = waiting.filter((d) => branchOf(d) === branch);
-    // Deleted already: this worktree's log still knows where it ended.
+    // Deleted already: this worktree's log still knows where it ended. If that is gone too, with the
+    // worktree the work was done in, the last commit a record names does.
     const ref = at(`refs/heads/${branch}`) || at(`refs/remotes/origin/${branch}`);
-    const tip = ref || own.find((c) => c.branch === branch)?.sha;
+    const seen = own.find((c) => c.branch === branch)?.sha;
+    const named = ref || seen ? [] : mine.map(shaOf).filter((sha) => known.has(sha));
+    const tip = ref || seen || (named.length ? git(["rev-list", "--topo-order", "-n1", ...named, "--"], root).trim() : "");
     if (!tip) continue;
     let landing: BranchLanding | undefined;
     for (const [i, head] of heads.entries()) {
@@ -433,7 +436,7 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
     const movedUp = landing?.verdict.status === "no-commits" && own.some((c) => c.branch === branch && sameCommit(currentSha(root, c.sha), tip));
     if (landing?.verdict.status !== "merged" && !movedUp) {
       // Deleted here, by the one who worked on it, and never merged.
-      if (!ref && landing?.verdict.status === "unmerged" && !branchesContaining(tip, root).length) for (const d of mine) put(d, /^unmerged:/, [`${DROPPED}${branch}`]);
+      if (!ref && seen && landing?.verdict.status === "unmerged" && !branchesContaining(tip, root).length) for (const d of mine) put(d, /^unmerged:/, [`${DROPPED}${branch}`]);
       continue;
     }
     for (const d of mine) {

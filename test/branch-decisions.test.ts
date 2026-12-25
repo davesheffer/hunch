@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupDir, tempDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
@@ -143,6 +143,23 @@ test("a decision saved after the last commit of a branch that main was moved up 
   r.open((s) => settleLandings(s, r.root));
   assert.equal(currentForTopic(r.told(), "money")?.id, "dec_late");
   assert.equal(currentForTopic(r.told(), "early")?.id, "dec_early");
+});
+
+test("work done in a worktree that is gone is still found in its squash merge", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  await r.capture(r.commit("pay"), "feature");
+  await r.capture(r.commit("mail"), "feature");
+  r.said("dec_talk", "money");
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: pay and mail (#1)");
+  r.git("branch", "-qD", "feature");
+  // The commits were made in another worktree, whose log went with it.
+  rmSync(join(r.root, ".git", "logs", "HEAD"));
+  r.open((s) => settleLandings(s, r.root));
+  assert.deepEqual(r.told().map((d) => d.status), ["accepted", "accepted", "accepted"]);
+  assert.equal(currentForTopic(r.told(), "money")?.id, "dec_talk");
 });
 
 test("a revert made elsewhere and pulled counts, also of a merge or a pull request", async (t) => {
