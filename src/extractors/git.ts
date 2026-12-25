@@ -4421,15 +4421,6 @@ export function trackedFiles(cwd: string, exts: string[]): string[] {
   return all.filter((f) => exts.some((e) => f.endsWith(e)));
 }
 
-const INSTALLED = /^(?:\.hunch\/|\.(?:claude|codex|cursor|vscode|gemini)\/|\.mcp\.json$|(?:AGENTS|CLAUDE|GEMINI)\.md$|\.git(?:ignore|attributes)$|\.github\/(?:workflows\/hunch|copilot-instructions))/;
-
-/** Whether a commit is the one that added Hunch: its config or manifest is new, and nothing but
- *  the files `hunch init` writes is in it. */
-export function isInstallCommit(sha: string, files: readonly string[], cwd: string): boolean {
-  if (!files.some((f) => /^\.hunch\/(?:config|manifest)\.json$/.test(f)) || !files.every((f) => INSTALLED.test(f))) return false;
-  return /^\.hunch\/(?:config|manifest)\.json$/m.test(gitSafe(["diff-tree", "--root", "-r", "--no-commit-id", "--name-only", "--diff-filter=A", sha], cwd));
-}
-
 /** One commit made in this worktree, as its HEAD log tells it. */
 export interface OwnCommit { sha: string; branch: string; at: number; amended: string | null }
 

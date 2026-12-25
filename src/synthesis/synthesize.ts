@@ -9,7 +9,8 @@
  */
 import type { HunchStore } from "../store/hunchStore.js";
 import { amendsTags, revertsTags, unmergedTag } from "../extractors/landing.js";
-import { isInstallCommit, branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
+import { hunchOnlyFiles } from "../integrations/ownFiles.js";
+import { branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
 import { isFixSubject, mainOrigins, repairEvidence, rewriteEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
@@ -103,10 +104,14 @@ export async function syncCommit(
   // leaves .hunch/ out either way.
   const own = (f: string): boolean => pathMatchesGlob(f, "**/.hunch/**");
   const files = meta.files.filter((f) => !own(f));
-  if (files.length < meta.files.length && files.every(isGroundingPath)) {
+  // Setting Hunch up, updating it and moving its memory change only its own part of these files,
+  // and that part never makes a file one of a decision's files either.
+  const ours = hunchOnlyFiles(meta.sha, files, root);
+  if (files.length < meta.files.length && files.every((f) => isGroundingPath(f) && ours.has(f))) {
     return { status: "skipped", reason: "commit changes only Hunch's own store (.hunch/**) and its docs, which is circular and never synthesis input" };
   }
-  const substantiveFiles = files.filter(isSubstantive);
+  if (files.length && files.every((f) => ours.has(f)) && !files.every(isGroundingPath)) return { status: "skipped", reason: "commit only sets Hunch up" };
+  const substantiveFiles = files.filter((f) => isSubstantive(f) && !ours.has(f));
   if (!substantiveFiles.length) return { status: "skipped", reason: "no code or markdown files changed" };
   // A grounding refresh is Hunch's own output too (#658): capturing it records a
   // decision about the stats line, and that decision then bumps the count it describes.
@@ -114,8 +119,6 @@ export async function syncCommit(
   if (commitOnlyRefreshesGrounding(meta.sha, files, root)) {
     return { status: "skipped", reason: "commit only refreshes Hunch-generated grounding (HUNCH:START…END blocks and rules files)" };
   }
-
-  if (isInstallCommit(meta.sha, meta.files, root)) return { status: "skipped", reason: "commit only sets Hunch up" };
 
   // Seed the id from the COMMIT (stable across runs), not the LLM-generated title
   // (which varies) — so re-syncing a commit updates rather than dupes.
