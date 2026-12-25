@@ -8,14 +8,14 @@ import { historyInFiles, linesForFiles, rulesInFiles, saysLittle, syncRuleFiles 
 import { fileHistory, heldBack } from "../integrations/statedReasons.js";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
-import { join, relative, dirname, resolve, isAbsolute } from "node:path";
+import { basename, join, relative, dirname, resolve, isAbsolute } from "node:path";
 import { hunchPaths, type HunchPaths, findRoot, toPosixTarget, isDir, repoRelativeTarget } from "../core/paths.js";
 import { KEEP_OUT, showsOverlayMemory, withKeepOut } from "../integrations/keepOut.js";
 import { looksLikeCorrection, CORRECTION_NUDGE, CORRECTION_WATCH, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
 import { HunchStore, type AssembledContext } from "../store/hunchStore.js";
-import { currentBranch, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
+import { currentBranch, earlierPaths, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
 import { saveNudge, talkEndedUnsaved } from "../core/saveNudge.js";
@@ -60,7 +60,7 @@ import { observedCheck } from "../core/observedCheck.js";
 import { claimedByOthers, noteEditedFiles, refreshShellBaseline, shellWrittenFiles, unchangedSinceHead } from "../core/shellwrites.js";
 import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
-import type { Decision } from "../core/types.js";
+import type { Bug, Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
 import { PRIVATE_SESSION_LINE, privateNote } from "../store/personalHome.js";
 import { UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
@@ -1341,6 +1341,21 @@ function retiredNames(notes: ReturnType<HunchStore["retiredForFile"]>, abs: stri
  *  nothing about the file. Serves the pre-edit hook and files a shell command
  *  wrote (which never pass through the edit tools). `ledgerRoot` is where the prompt's
  *  task lives — the process root when the event was re-rooted to a linked worktree. */
+function ownBugs(store: HunchStore, target: string, bugs: Bug[]): Bug[] {
+  const here = new Set(store.recs("symbols").filter((s) => s.file === target).map((s) => s.id));
+  return bugs.filter((b) => b.affected_files.includes(target) || b.affected_symbols.some((s) => here.has(s)));
+}
+
+/** Bugs recorded under a path this file had before. Git is asked only when a bug names a file that
+ *  is gone and shares this one's name or folder. */
+function bugsBeforeMove(root: string, store: HunchStore, target: string): Bug[] {
+  const gone = (f: string): boolean => (basename(f) === basename(target) || dirname(f) === dirname(target)) && f !== target && !existsSync(join(root, f));
+  const candidates = store.recs("bugs").filter((b) => b.affected_files.some(gone));
+  if (!candidates.length) return [];
+  const before = new Set(earlierPaths(target, root));
+  return candidates.filter((b) => b.affected_files.some((f) => before.has(f)));
+}
+
 function fileGrounding(root: string, store: HunchStore, provider: HookProvider, evt: HunchHookInput, target: string, abs: string, ledgerRoot = root): FileGrounding | null {
   // Decision-grounding for PROSE (doc≠graph): a markdown target that declares
   // <!-- hunch:topic … --> anchors gets each topic's CURRENT decision — the
@@ -1364,11 +1379,8 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   const selection = loadTaskSelection(hookReportTaskId(ledgerRoot, provider, evt));
   const everything = store.assembleContext(target);
   // The file's own bugs only: with none, the assembler looks for the path's words in others'.
-  if (everything.bugs.length) {
-    const here = new Set(store.recs("symbols").filter((s) => s.file === target).map((s) => s.id));
-    everything.bugs = everything.bugs.filter((b) => b.affected_symbols.some((s) => here.has(s))
-      || b.affected_files.includes(target));
-  }
+  everything.bugs = everything.bugs.length ? ownBugs(store, target, everything.bugs) : [];
+  if (!everything.bugs.length) everything.bugs = bugsBeforeMove(root, store, target);
   const quietDrafts = everything.decisions.length ? heldBack(ledgerRoot, store.recs("decisions")) : new Set<string>();
   const assembled = quietDrafts.size ? { ...everything, decisions: everything.decisions.filter((d) => !quietDrafts.has(d.id)) } : everything;
   const qualifying = selection ? new Set(selection.qualifying) : null;

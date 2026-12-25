@@ -245,6 +245,13 @@ test("an edit is told its file's own past bugs, never those of a file whose path
   const edit = (file: string) => runHook(root, "claude", sessionId(), { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, file), new_string: "merge" } })?.hookSpecificOutput?.additionalContext as string | undefined;
   assert.match(edit("src/orders/config.ts") ?? "", /lost its currency/);
   assert.doesNotMatch(edit("src/config.ts") ?? "", /lost its currency/);
+  // Moved in git, the bug still names the old path: it is the same file.
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root });
+  git("add", "src"); git("commit", "-qm", "add configs", "--no-verify");
+  mkdirSync(join(root, "src", "sales"));
+  git("mv", "src/orders/config.ts", "src/sales/config.ts"); git("commit", "-qm", "move", "--no-verify");
+  assert.match(edit("src/sales/config.ts") ?? "", /lost its currency/);
+  assert.doesNotMatch(edit("src/config.ts") ?? "", /lost its currency/);
 });
 
 test("the identity projection drops presentation and keeps records: order is not a change, membership is", () => {
