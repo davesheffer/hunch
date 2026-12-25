@@ -1353,7 +1353,9 @@ function bugsBeforeMove(root: string, store: HunchStore, target: string): Bug[] 
   const candidates = store.recs("bugs").filter((b) => b.affected_files.some(gone));
   if (!candidates.length) return [];
   const before = new Set(earlierPaths(target, root));
-  return candidates.filter((b) => b.affected_files.some((f) => before.has(f)));
+  // Named by its present path: a record whose files are all gone counts as out of date.
+  return candidates.filter((b) => b.affected_files.some((f) => before.has(f)))
+    .map((b) => ({ ...b, affected_files: b.affected_files.map((f) => (before.has(f) ? target : f)) }));
 }
 
 function fileGrounding(root: string, store: HunchStore, provider: HookProvider, evt: HunchHookInput, target: string, abs: string, ledgerRoot = root): FileGrounding | null {

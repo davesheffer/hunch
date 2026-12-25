@@ -23,7 +23,7 @@ const devinBase = { session_id: "s1", prompt_id: "p1" };
 const agBase = { conversationId: "c1", rootConversationId: "c1", workspacePaths: ["/r"], cwd: "/r", transcriptPath: "/t", artifactDirectoryPath: "/a", modelName: "gemini", lastUserInput: "Fix the failing unit test" };
 const codexBase = { session_id: "s1", turn_id: "t1", transcript_path: null, cwd: "/r", model: "gpt", permission_mode: "default" };
 
-interface Case { event: HunchHookEvent; tool?: string; file?: string; adds?: string; command?: string; status?: string; output?: string; prompt?: string; agent?: string; files?: string[]; interrupted?: true running?: true; }
+interface Case { event: HunchHookEvent; tool?: string; file?: string; adds?: string; command?: string; status?: string; output?: string; prompt?: string; agent?: string; files?: string[]; interrupted?: true; running?: true; }
 const CASES: Array<[HookProvider, string, Record<string, unknown>, Case | null]> = [
   // Codex
   ["codex", "patch about to run", { ...codexBase, hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_use_id: "u1", tool_input: { command: PATCH } }, { event: "PreToolUse", tool: "Edit", file: "src/a.ts", files: ["src/a.ts", "src/b.ts"] }],
