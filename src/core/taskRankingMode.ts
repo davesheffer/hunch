@@ -8,19 +8,17 @@
  *    pre-registered rule says otherwise, `latest` (three most recent on the
  *    file) once the ranked selection has LOST to the baseline with a
  *    confidence interval excluding zero over at least KILL_MIN_TASKS records;
- *  - `hunch now` prints the current line; a verdict change becomes a finding.
+ *  - `hunch now` prints the current line. It is Hunch measuring itself: it stays in the
+ *    cache and never becomes a record of the project (ownMeasurement.ts).
  *
  * `.hunch/local.json` `taskRanking: "ranked" | "latest"` overrides the automatic
  * choice for a repository that wants to pin it. */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { flushCapture } from "../integrations/sync.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { writeFileAtomic } from "./io.js";
-import { hunchPaths } from "./paths.js";
 import { evaluateTaskRanking, type RankEvalReport } from "./taskRankEval.js";
 import { reportHash } from "./taskReport.js";
-import { FindingSchema, type Finding } from "./types.js";
 
 export const RANK_EVAL_CACHE_SCHEMA = "hunch.task-rank-eval-cache/1" as const;
 /** The decision's threshold: the kill rule needs at least this many task records. */
@@ -68,7 +66,6 @@ export function refreshRankEval(root: string, store: HunchStore, options: { forc
       if (!existsSync(dir)) return next; // no cache dir: still return the fresh report, just do not persist
       writeFileAtomic(cachePath(root), JSON.stringify(next, null, 2));
     } catch { /* cache is a convenience */ }
-    if (cached && cached.report.verdict !== report.verdict) noteVerdictChange(root, store, cached, next);
     return next;
   } catch { return readRankEvalCache(root); }
 }
@@ -103,30 +100,4 @@ export function rankingStatusLine(resolved: ResolvedRankingMode): string {
   if (!r) return `task ranking: ${resolved.mode} · no evaluation yet (no finished task records)`;
   const ranked = r.rankers.find((x) => x.name === "ranked"), base = r.rankers.find((x) => x.name === "latest3");
   return `task ranking: ${resolved.mode}${resolved.source === "override" ? " (pinned)" : ""} · Hit@5 ranked ${pct(ranked?.hit5)} vs latest3 ${pct(base?.hit5)}, CI [${pts(r.delta_hit5.ci95[0])}, ${pts(r.delta_hit5.ci95[1])}], n=${r.split.evaluated} of ${r.tasks} records · ${r.verdict}${r.tasks < KILL_MIN_TASKS ? ` · kill rule armed at ${KILL_MIN_TASKS} records` : ""}`;
-}
-
-/** A verdict change is memory: record it once, through the normal capture path. */
-function noteVerdictChange(root: string, store: HunchStore, prev: RankEvalCache, next: RankEvalCache): void {
-  try {
-    const title = `Task ranking evaluation verdict changed: ${prev.report.verdict} → ${next.report.verdict} at ${next.records} task records`;
-    const id = `fnd_${reportHash(title).slice(7, 17)}`;
-    if (store.getRec("findings", id)) return;
-    const r = next.report;
-    const finding: Finding = FindingSchema.parse({
-      id, title,
-      observation: `Automatic leave-one-out evaluation of task-record ranking (dec_66925aa0ee) recomputed after a task record was written. Ranked Hit@5 ${pct(r.rankers[0]?.hit5)} vs latest3 ${pct(r.rankers[1]?.hit5)}, MRR ${r.rankers[0]?.mrr.toFixed(2)} vs ${r.rankers[1]?.mrr.toFixed(2)}, paired bootstrap CI on Hit@5 [${pts(r.delta_hit5.ci95[0])}, ${pts(r.delta_hit5.ci95[1])}] over ${r.split.evaluated} cases (${r.evaluable} evaluable of ${r.tasks}). Delivery mode now: ${modeFromReport(r).mode} — ${modeFromReport(r).reason}.`,
-      evidence: [`hunch task rank-eval --json (computed ${next.computed_at})`, `.hunch-cache/task-rank-eval.json corpus ${next.corpus_hash}`],
-      severity: next.report.verdict === "baseline-better" ? "high" : "low",
-      triage: "open",
-      affected_files: ["src/core/taskRanking.ts", "src/core/taskRankingMode.ts"],
-      observed_at: next.computed_at,
-      provenance: { source: "task_rank_eval", confidence: 0.9, evidence: ["hunch task rank-eval"], last_verified: next.computed_at },
-    });
-    store.putCapture("findings", finding, false);
-    flushCapture(store, hunchPaths(root).hunch, false, `hunch: capture ${id}`, undefined, undefined, "findings");
-  } catch (error) {
-    // The cache still carries the verdict; memory of the change is best-effort, but a
-    // refusal (say, a memory policy with no overlay) is said rather than dropped.
-    process.stderr.write(`hunch: task ranking verdict change not recorded: ${error instanceof Error ? error.message : String(error)}\n`);
-  }
 }

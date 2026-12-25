@@ -3,6 +3,7 @@
  * in PRs, diffable, mergeable). This layer never touches SQLite — it is the
  * authoritative read/write surface; SQLite is rebuilt from it.
  */
+import { isOwnMeasurement } from "../core/ownMeasurement.js";
 import {
   closeSync,
   constants,
@@ -789,6 +790,7 @@ export class JsonStore {
         console.warn(`[hunch] ${kind}/${name} holds record ${id}; expected file name ${id}.json`);
         seenMisnamed.add(id);
       }
+      if (kind === "findings" && isOwnMeasurement(r.data)) continue;
       out.push(r.data as EntityFor[K]);
     }
     return out;
