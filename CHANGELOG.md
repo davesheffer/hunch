@@ -152,6 +152,7 @@ Run `hunch update` in each repository to get the new wording and hooks.
 - **Hunch no longer writes findings about itself into your memory.** A finding titled "Task ranking evaluation verdict changed" was Hunch measuring its own search. Existing ones stay on disk, but are not shown or checked any more; you can delete them.
 - **A damaged local file no longer switches off task reports for good.** Hunch sets it aside and starts a new one.
 - **A shorter tool list for your assistant.** The list a host loads into every session is about 3,500 tokens, down from about 8,400 (3,700 in a repository with policies). Descriptions are shorter, and titles, output schemas and value limits are left out. `hunch_report`, `hunch_now`, `hunch_policy_plan` and `hunch_policy_upgrade_correction` still answer by name but are no longer listed; `hunch_hld` and `hunch_review_imported_adr` are listed only while something waits for your answer. Where your host calls only listed tools, the commands `hunch report`, `hunch now`, `hunch policy plan` and `hunch import-hld` do the same. `HUNCH_MCP_TOOLS=all` lists everything.
+- **`hunch --help` is shorter.** 22 commands that git, CI or a printed message runs, such as `merge-driver` or `repair-provenance`, are no longer in the list. They work as before, and `hunch help --all` lists them.
 
 ### Removed
 

@@ -34,6 +34,7 @@ import { registerStateCommands } from "./state.js";
 import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } from "./serve.js";
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
+import { shortenHelp } from "./seldomUsed.js";
 import { registerUpdateCommand } from "./update.js";
 import { registerVerifyCommand } from "./verify.js";
 import { registerSpecSyncCommand } from "./specsyncCommand.js";
@@ -8694,6 +8695,7 @@ function fail(msg: string): void {
 // The reader left (`hunch doctor | head -2`): nobody is waiting for the rest, and it is no failure.
 process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code === "EPIPE") process.exit(process.exitCode ?? 0); throw e; });
 
+shortenHelp(program, process.argv.slice(2));
 program.parseAsync().catch((e) => {
   try {
     trackedStore()?.close();
