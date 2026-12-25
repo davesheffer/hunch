@@ -69,6 +69,13 @@ import { worktreeOverlapWarning } from "../extractors/siblingWorktrees.js";
 // Only a result line `• <id> [` of hunch_check_constraints names a returned record; ids quoted in statement/rationale text do not.
 const CHECK_RESULT_LINE_ID = /^\s*•\s+((?:dec|con|bug|fnd)_[0-9a-f]{10})\s+\[/gm;
 
+/** Whether this checkout was set up with Hunch, here or in another of its worktrees. */
+function usesHunch(root: string): boolean {
+  if (process.env.HUNCH_PRIVATE_DIR?.trim() || existsSync(join(root, ".hunch"))) return true;
+  const common = checkoutCommonDir(root);
+  return !!common && existsSync(join(common, "hunch"));
+}
+
 /** `input` supplies the event JSON; it defaults to the process's stdin. The hook daemon passes
  *  the payload it already holds. */
 export async function runHookCommand(opts: { provider?: string }, input: () => Promise<string> = readStdin): Promise<void> {
@@ -94,6 +101,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const processRoot = findRoot();
       const routed = hookEventRoot(processRoot, evt);
       const root = routed.root;
+      // Hooks installed for every project also fire where nobody set Hunch up: say and write nothing there.
+      if (!usesHunch(processRoot) && !usesHunch(root)) return;
       // The host delivered this event: runtime evidence for `hunch integrations check`,
       // recorded before any policy decision so firmness never hides delivery itself.
       recordHookObservation(processRoot, provider, evt.hook_event_name, evt.tool_outcome?.status);
