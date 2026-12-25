@@ -94,6 +94,7 @@ import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
 import { syncRuleFiles } from "../integrations/ruleFiles.js";
+import { fileHistory, learnStatedReasons } from "../integrations/statedReasons.js";
 import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
 import { updateClaudeMd, renderHunchSectionAs } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
@@ -703,7 +704,7 @@ program
     }
     const cmd = writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o));
     say(`  ✓ updated ${rel(root, cmd)} with ambient Hunch context`);
-    syncRuleFiles(root, store.advisoryRecs("constraints"), { decisions: store.advisoryRecs("decisions"), bugs: store.advisoryRecs("bugs") });
+    syncRuleFiles(root, store.advisoryRecs("constraints"), fileHistory(root, store));
 
     // Firmness: stamp .hunch/config.json (default advisory) so `hunch hook` reads a
     // level even before the user runs `hunch firmness` (--firmness validated above).
@@ -834,6 +835,7 @@ program
     }
     const res = indexRepo(store, root, { requireClean: true });
     const { counts } = store.reindex();
+    try { learnStatedReasons(root, store.recs("decisions")); } catch { /* those drafts stay visible */ }
     const correctionSweep = new ConstitutionService(store, root).upgradeCorrections();
     const shouldAutoCommit = opts.autoCommit !== false && store.autoCommit;
     // With auto-commit on, the central public flush must perform the refresh

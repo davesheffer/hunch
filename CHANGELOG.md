@@ -33,6 +33,9 @@ The agent knows before it writes.
 - **Picking up a branch includes what was decided before its first commit.**
 - **Fix commits in other languages count.** `תיקון: …`, `исправлено …` or `corrige …` link back to the decision they corrected, like `fix: …`. A correction before the first edit is noticed in any language too.
 - **A `hunch-why` comment is no longer taken as signed.** Anyone can write a comment, an assistant too, so the decision counts as recorded by an agent unless a person at the terminal confirmed it.
+- **Drafts that hold no reason stay out of the way.** Hunch drafts a decision from each commit. When neither the commit, its comments, its pull request nor the chat said why, the draft only cost the assistant turns. It is now kept for `hunch why` and for links between records, but not shown unasked, and no model is called to write it. Older drafts are sorted out at the next `hunch index`.
+- **Old decisions are easier to retire.** When the assistant records a decision and a live one covers the same file and subject, the reply asks whether the new one replaces it. Hunch never closes the old one by itself. A captured commit that replaces most of the code behind an earlier draft is noted on that draft.
+- **A file's history no longer disappears during a session.** Refreshing `CLAUDE.md` removed the local history files until the next session start.
 - `hunch task` names a mistyped id or a bad `--limit` in one sentence instead of a JSON dump.
 
 Run `hunch update` in each repository to get the new wording and hooks.

@@ -4,6 +4,7 @@
  * MUST NOT import ./index.js (directly or transitively).
  */
 import { historyInFiles, linesForFiles, rulesInFiles, syncRuleFiles } from "../integrations/ruleFiles.js";
+import { fileHistory, heldBack } from "../integrations/statedReasons.js";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { join, relative, dirname, resolve, isAbsolute } from "node:path";
@@ -539,8 +540,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             if (tools) L.push("Orient: hunch_structure(target) · hunch_why(target) · hunch_context(task).");
           } else if (/plan|architect|design/.test(type)) {
             // A plan drafted blind re-proposes what the graph already rejected.
-            const decisions = byTier(s.advisoryRecs("decisions")
-              .filter((d) => d.status === "accepted")
+            const all = s.advisoryRecs("decisions");
+            const quiet = heldBack(root, all);
+            const decisions = byTier(all
+              .filter((d) => d.status === "accepted" && !quiet.has(d.id))
               .sort((a, b) => (a.date < b.date ? 1 : -1)));
             if (!decisions.length) { emitRouteOnly(); return; }
             L.push(`🧠 Hunch — live decisions for a delegated planner (${decisions.length} in force; plans must not re-propose the rejected).`);
@@ -611,7 +614,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         const s = new HunchStore(paths);
         try {
           if (provider === "claude") {
-            try { syncRuleFiles(root, s.advisoryRecs("constraints"), { decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs") }); }
+            try { syncRuleFiles(root, s.advisoryRecs("constraints"), fileHistory(root, s)); }
             catch { /* the edit hook still shows the rules */ }
           }
           // Mode-aware: in unified ("shared") mode the public `.hunch/` is only a routing
@@ -1029,8 +1032,10 @@ function scorePromptSelection(root: string, store: HunchStore, provider: HookPro
   // A relay continuation, compaction summary, interrupt or hand-back names no task: select nothing.
   if (nonTaskPromptReason(evt.prompt)) return { qualifying: [], top: [] };
   // Host-injected blocks (reminders, browser instructions) are not the task the human named.
+  const decisions = store.recs("decisions");
+  const quiet = heldBack(root, decisions);
   return selectForTask(liveSelectionRecords({
-    decisions: store.recs("decisions"),
+    decisions: quiet.size ? decisions.filter((d) => !quiet.has(d.id)) : decisions,
     bugs: store.recs("bugs"),
     constraints: store.recs("constraints"),
     findings: store.recs("findings"),
@@ -1171,7 +1176,7 @@ function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHo
   const store = openStore();
   if (!store) return "";
   const constraints = store.advisoryRecs("constraints");
-  const history = { decisions: store.advisoryRecs("decisions"), bugs: store.advisoryRecs("bugs") };
+  const history = fileHistory(root, store);
   const lines = [...linesForFiles(files, constraints, history).values()];
   if (!lines.length) { noteOpened(evt.session_id, key, files); return ""; }
   // Claude Code already gave this agent the rule files of what its file tools opened.
@@ -1233,7 +1238,9 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   // Hunch knows about the file. Like a constraint-only selection, it counts as no
   // selection here. One that covers some of them still filters the rest (hub noise).
   const selection = loadTaskSelection(hookReportTaskId(ledgerRoot, provider, evt));
-  const assembled = store.assembleContext(target);
+  const everything = store.assembleContext(target);
+  const quietDrafts = everything.decisions.length ? heldBack(ledgerRoot, store.recs("decisions")) : new Set<string>();
+  const assembled = quietDrafts.size ? { ...everything, decisions: everything.decisions.filter((d) => !quietDrafts.has(d.id)) } : everything;
   const qualifying = selection ? new Set(selection.qualifying) : null;
   const coversFile = qualifying !== null
     && [...assembled.decisions, ...assembled.bugs, ...assembled.findings].some((r) => qualifying.has(r.id));

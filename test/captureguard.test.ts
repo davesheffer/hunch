@@ -169,3 +169,19 @@ test("record quality nudge: unattacked / no-flip-condition records get ONE advis
   const proposed = await rec({ title: "roadmap intent", topic: "q.proposed", status: "proposed", decision: "d" });
   assert.ok(!proposed.includes("△"), "proposed roadmap records are exempt");
 });
+
+test("recording a decision asks whether it replaces a close one, and closes nothing by itself", async () => {
+  const s = await sharedSetup();
+  let client: Client | undefined;
+  try {
+    const old = { ...DEC("dec_retry_old", "", "Retry a failed charge three times"), topic: null, related_files: ["src/pay.ts"] };
+    writeFileSync(join(s.overlay, "decisions", "dec_retry_old.json"), JSON.stringify(old));
+    client = await s.connect();
+    const again = await record(client, { title: "Retry a failed charge once", decision: "Retry a failed charge once.", related_files: ["src/pay.ts"], status: "accepted" });
+    assert.ok(!again.isError, again.text);
+    assert.match(again.text, /Does this replace dec_retry_old "Retry a failed charge three times"\? .*supersedes.* after the user agrees/);
+    const other = await record(client, { title: "Log refunds in cents", decision: "Amounts are logged in cents.", related_files: ["src/pay.ts"], status: "accepted" });
+    assert.doesNotMatch(other.text, /Does this replace/);
+    assert.equal(JSON.parse(readFileSync(join(s.overlay, "decisions", "dec_retry_old.json"), "utf8")).superseded_by, null);
+  } finally { s.cleanup(client); }
+});

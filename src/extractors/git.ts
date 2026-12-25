@@ -3389,6 +3389,21 @@ export function commitMeta(sha: string, cwd: string): CommitMeta | null {
   return { sha: full, shortSha: short, subject, body, author, date, files: commitFiles(sha, cwd) };
 }
 
+/** Subject and body of each commit this clone has, keyed as asked. */
+export function commitMessages(shas: readonly string[], cwd: string): Map<string, { subject: string; body: string }> {
+  const out = new Map<string, { subject: string; body: string }>();
+  const wanted = [...new Set(shas)].filter((s) => /^[0-9a-f]{7,64}$/i.test(s));
+  for (let i = 0; i < wanted.length; i += 200) {
+    const batch = wanted.slice(i, i + 200);
+    const raw = gitSafe(["log", "--no-walk=unsorted", "--ignore-missing", "--no-show-signature", "--format=%H%x1f%s%x1f%b%x1e", ...batch, "--"], cwd);
+    for (const row of raw.split("\x1e")) {
+      const [full = "", subject = "", body = ""] = row.replace(/^\n/, "").split("\x1f");
+      if (full) for (const sha of batch) if (full.startsWith(sha.toLowerCase())) out.set(sha, { subject, body });
+    }
+  }
+  return out;
+}
+
 export interface CommitFileChange {
   status: "added" | "modified" | "deleted" | "renamed" | "copied";
   before: string | null;
@@ -3820,6 +3835,18 @@ export function fixedOrigins(sha: string, cwd: string): Array<{ sha: string; lin
     }
   }
   return [...lines].map(([origin, n]) => ({ sha: origin, lines: n })).sort((a, b) => b.lines - a.lines);
+}
+
+/** Lines with text that a commit added, counted as fixedOrigins counts them. */
+export function linesWritten(sha: string, cwd: string): number {
+  const diff = gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--no-ext-diff", "-M", "-w", "--unified=0", "--format=", "--", ...DIFF_NOISE], cwd);
+  let n = 0, inHunk = false;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("diff --git ")) inHunk = false;
+    else if (line.startsWith("@@ ")) inHunk = true;
+    else if (inHunk && line.startsWith("+") && /[\p{L}\p{N}]/u.test(line)) n++;
+  }
+  return n;
 }
 
 /** Number of commits touching a file in the last `days` (churn). */
