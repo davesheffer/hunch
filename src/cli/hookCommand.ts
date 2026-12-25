@@ -57,6 +57,7 @@ import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, veto
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
 import type { Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
+import { UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import { refusedLifecycleCommand } from "../core/lifecycleShellGuard.js";
 import { worktreeOverlapWarning } from "../extractors/siblingWorktrees.js";
@@ -95,6 +96,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const paths = hunchPaths(root);
       const firmness = readConfig(paths).firmness;
       if (firmness === "off") return;
+      // Someone without access to the team's memory works undisturbed: one line per session. An edit
+      // goes on, because design locks and signature checks are files of this repository.
+      const unconnected = evt.hook_event_name === "PreToolUse" && evt.tool_name !== undefined ? null : unconnectedTeam(root);
+      if (unconnected) {
+        if (evt.hook_event_name === "SessionStart" || evt.hook_event_name === "UserPromptSubmit") sayUnconnected(provider, evt.hook_event_name, evt.session_id, unconnected);
+        return;
+      }
 
       // Verification pipeline (delivery enforced, not hoped for — see core/pipeline.ts).
       // PostToolUse records facts; Stop gates on them. Both are pipeline-only events,
@@ -739,6 +747,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
 
       // Grounding below stays about the first in-repo file; the strict gate checks every target.
       const { abs, target } = targets[0]!;
+      const away = unconnectedTeam(root);
+      if (away) { sayUnconnected(provider, "PreToolUse", evt.session_id, away); return; }
 
       // A compiled red→green probe is only meaningful if its red receipt exists
       // before implementation. Firm/strict may deny one edit per prompt, then
@@ -845,6 +855,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
     } finally {
       store?.close();
     }
+}
+
+function sayUnconnected(provider: HookProvider, event: "PreToolUse" | "SessionStart" | "UserPromptSubmit", sessionId: string | undefined, team: TeamConfig): void {
+  // Without a session id a repeat can't be told apart, and silence is the kinder mistake on an edit.
+  if (event === "PreToolUse" && !sessionId) return;
+  if (injectionMode(sessionId, "unconnected-team", team.shared_repo) === "full") emitContext(provider, event, UNCONNECTED_LINE);
 }
 
 /** The sibling-worktree overlap line for this edit, deduplicated per session so the same
@@ -984,12 +1000,12 @@ const TASK_SELECTION_GISTS = 2;
  *  a terminal); commit-repair liveness and the anchors read the full store, so a
  *  private decision's repair stays answerable by id. */
 async function actionableEscalationsWithAnchors(root: string, store: HunchStore): Promise<{ actionable: Escalation[]; anchors: Map<string, readonly string[]> }> {
-  const decisions = store.advisoryRecs("decisions");
+  const decisions = store.inUseRecs("decisions");
   const all = store.recs("decisions");
   const anchors = new Map<string, readonly string[]>(all.map((d) => [d.id, d.related_files] as const));
   const escalations = pendingEscalations(decisions);
   escalations.push(...premiseEscalations(decisions, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
-  const worded = [...store.advisoryRecs("constraints"), ...store.advisoryRecs("bugs"), ...store.advisoryRecs("findings")];
+  const worded = [...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")];
   for (const r of worded) if (r.provenance.other_edits) anchors.set(r.id, "scope" in r ? r.scope : r.affected_files);
   escalations.push(...editConflictEscalations([...decisions, ...worded]));
   const queue = readActivePendingRepairs(root);

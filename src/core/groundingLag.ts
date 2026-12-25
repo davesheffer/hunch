@@ -128,6 +128,7 @@ export function classifyGroundingBlock(committed: string, generated: string): Gr
     }
     return { kind: "newer", committedTemplate, rendererTemplate, countsReadable: c !== null };
   }
+  if (!c && !g) return { kind: "diverged", reason: "the block differs from the one this repository renders" };
   if (!c) return { kind: "diverged", reason: "the committed block carries no record-counts sentence" };
   if (!g) return { kind: "diverged", reason: "the generated block carries no record-counts sentence" };
   if (stripCountsMatch(committed, c.match) !== stripCountsMatch(generated, g.match)) {

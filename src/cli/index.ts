@@ -61,7 +61,7 @@ import {
   extractJson,
   type SynthPreference,
 } from "../synthesis/provider.js";
-import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, gitUntrackCached, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
+import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
 import { runbookDraft } from "../core/runbookDraft.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
@@ -69,7 +69,7 @@ import { renamesOf, planRepair, repairDecision, repairConstraint, type RepairPla
 import { orphanedCommitDecisions, planCommitRepair, recordedPatchId, repairDecisionCommit, pickRewrite, commitRepairReviewHash, mergeRewrites, firstFor, deadRewrites, resolvedRewriteIds, withoutDropped, addDropped, withheldForUnresolvableTo, type CommitRewrite, type DroppedRewrite } from "../core/commitrepair.js";
 import { readPendingRepairs, writePendingRepairs, readDroppedRepairs, writeDroppedRepairs, readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { planPolicyRepair, repairPolicySpec, type PolicyBindingRewrite } from "../constitution/repairPolicies.js";
-import { writeTeamConfig, ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, trustTeamStore, teamTrustFile, untrustedTeamStoreMessage, safeGitUrl, safeTeamRef, overlayMatchesTeamRemote, advertisedTeamRemoteContract, boundedTeamGitEnv, cloneValidatedTeamOverlay, explicitTeamRemoteContract, teamRemoteContract } from "../integrations/team.js";
+import { writeTeamConfig, migrateCommand, unconnectedTeam, UNCONNECTED_LINE, ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, trustTeamStore, teamTrustFile, untrustedTeamStoreMessage, safeGitUrl, safeTeamRef, overlayMatchesTeamRemote, advertisedTeamRemoteContract, boundedTeamGitEnv, cloneValidatedTeamOverlay, explicitTeamRemoteContract, teamRemoteContract } from "../integrations/team.js";
 import { runbookId, decisionId } from "../core/ids.js";
 import { deriveForbids, effectiveForbids } from "../core/constraintmatch.js";
 import type { Runbook } from "../core/types.js";
@@ -937,7 +937,7 @@ program
       } else skipped++;
     });
     store.reindex();
-    if (written && home === "public" && !store.autoCommit) writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o));
+    if (written && home === "public" && !store.autoCommit) writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o), true);
     if (written) pumpMemoryHome(store, root, home, `hunch: backfill ${written} decision(s)`);
     // Honest tally of where the tokens went: trivial commits are seeded by the
     // free deterministic heuristic, only substantive ones spend the LLM.
@@ -1555,6 +1555,16 @@ function trustAdvertisedTeamStore(root: string, dir: string | undefined, opts: O
   console.log(teamWired
     ? `  ✓ connected to the team's shared memory store → ${teamWired}`
     : `  · already connected → ${store.privateDir}`);
+  // Nothing was captured while this machine was not connected.
+  const before = teamWired && revParse("@{upstream}", root) ? rangeCommits("@{upstream}", root).length : 0;
+  if (before) console.log(`  · ${before} commit(s) you made before this are not in the memory. Add them: hunch sync --range @{upstream}..HEAD`);
+  console.log("  · restart your assistant in this repository so it reads the memory");
+}
+
+/** Decisions, bugs, rules and findings still in the code repository once memory lives elsewhere. */
+function leftInCode(paths: ReturnType<typeof hunchPaths>): number {
+  const pub = new JsonStore(paths);
+  return (["decisions", "bugs", "constraints", "findings"] as const).reduce((n, kind) => n + pub.loadAll(kind).length, 0);
 }
 
 function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode: "private" | "shared"): void {
@@ -1804,6 +1814,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     if (process.env.HUNCH_TEST_FAIL_OVERLAY_MIGRATION_AFTER_PUBLIC_DROP === "1") {
       throw new Error("injected late overlay migration failure after public memory drop");
     }
+    const wasPublished = isGitRepo(root) && gitTrackedPaths(root, HUNCH_MEMORY_DIRS).length > 0;
     if (isGitRepo(root)) gitUntrackCached(root, HUNCH_MEMORY_DIRS); // stop publishing it
     ignoreHunchMemory(root);
     // Without a policy a record not marked private still landed in the public store: gitignored,
@@ -1837,6 +1848,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
         : migrationCommit === "committed"
           ? "  ✓ committed the private overlay locally; push did not complete\n"
           : "  ⚠ private overlay files remain local; no memory commit was created\n") +
+      (wasPublished ? "  ⚠ what was already committed here stays readable in this repository's git history; Hunch does not rewrite history\n" : "") +
       `  next: review, then commit the PUBLIC repo:\n` +
       `      git add -A && git commit -m "chore: move engineering memory to a private overlay" && git push\n`;
   } else {
@@ -1844,6 +1856,8 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     // block in place and stops publishing memory dirs that block did not yet list.
     const upgraded = describeGitignoreUpgrade(upgradeManagedGitignore(root));
     if (upgraded.length) migrateNote = upgraded.map((line) => `  ✓ ${line}\n`).join("");
+    const left = mode === "shared" && memoryPolicy(readConfig(paths)).home !== "overlay" ? leftInCode(paths) : 0;
+    if (left) migrateNote += `  ⚠ ${left} older record(s) stay committed in THIS repository. They are still read, but a new decision can't replace one of them there.\n    Move them to the shared memory: ${migrateCommand(root)}\n`;
   }
 
   const lead = mode === "private"
@@ -6325,9 +6339,9 @@ program
     try {
       if (opts.private && !store.hasPrivate) return fail("--private needs a configured private/shared overlay");
       const load = <K extends "decisions" | "constraints" | "bugs" | "components" | "runbooks">(kind: K) =>
-        opts.private ? store.recs(kind) : store.json.loadAll(kind);
+        opts.private ? store.recs(kind) : store.inUseRecs(kind);
       const events = readEvents(hunchPaths(root));
-      if (opts.private && store.privateDir) events.push(...readEvents(hunchPathsForDir(store.privateDir)));
+      if (store.privateDir && (opts.private || store.memoryOverlayDir)) events.push(...readEvents(hunchPathsForDir(store.privateDir)));
       const since = parseStatsSince(opts.since);
       const now = Date.now();
       const constraints = load("constraints");
@@ -6914,6 +6928,16 @@ program
       const pinned = resolve(opts.root);
       if (!isDir(join(pinned, ".hunch"))) throw new Error(`--root ${pinned} has no .hunch/ store`);
       await startServer(pinned, { pinned: true });
+      return;
+    }
+    // Someone without access to the team's memory gets a server with nothing in it, not a failed one.
+    const here = findRoot();
+    if (unconnectedTeam(here)) {
+      const [{ McpServer }, { StdioServerTransport }] = await Promise.all([import("@modelcontextprotocol/sdk/server/mcp.js"), import("@modelcontextprotocol/sdk/server/stdio.js")]);
+      console.error(`[hunch-mcp] ${UNCONNECTED_LINE}`);
+      const idle = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: UNCONNECTED_LINE, capabilities: { tools: {} } });
+      idle.server.setRequestHandler((await import("@modelcontextprotocol/sdk/types.js")).ListToolsRequestSchema, () => ({ tools: [] }));
+      await idle.connect(new StdioServerTransport());
       return;
     }
     await startServer(process.cwd());
@@ -7827,18 +7851,20 @@ program
     const { store } = storeFor();
     try {
       if (opts.private && !store.hasPrivate) return fail("no private overlay configured — run `hunch private` (or `hunch shared`) first.");
-      const decisions = opts.private ? store.recs("decisions") : store.json.loadAll("decisions");
+      const decisions = opts.private ? store.recs("decisions") : store.inUseRecs("decisions");
       const { recent, roadmap, pendingReview } = nowData(decisions, Number(opts.recent) || 10);
-      console.log(`🔥 Recent (${recent.length})${opts.private ? " — union incl. private overlay; do not paste publicly" : ""}:`);
+      console.log(`🔥 Recent (${recent.length})${opts.private || store.memoryOverlayDir ? " — kept outside this repository; do not paste publicly" : ""}:`);
       for (const r of recent) console.log(`  ${r.date}  [${r.status}] ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
       console.log(`\n🗺 Roadmap — live proposed decisions (${roadmap.length}):`);
       if (!roadmap.length) console.log("  (empty — record what's next as a PROPOSED decision via /capture and it appears here)");
-      for (const r of roadmap) console.log(`  • ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""}, since ${r.date})${r.unconfirmed ? `\n      ${unconfirmedRoadmapMarker(r, { private: !!opts.private })}` : ""}\n      ${r.note}`);
+      for (const r of roadmap) console.log(`  • ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""}, since ${r.date})${r.unconfirmed ? `\n      ${unconfirmedRoadmapMarker(r, { private: !!store.getPrivateRec("decisions", r.id) })}` : ""}\n      ${r.note}`);
+      const unlisted = opts.private ? 0 : store.recs("decisions").length - decisions.length;
+      if (unlisted > 0) console.log(`\n  (${unlisted} private decision(s) not listed: hunch now --private)`);
       if (pendingReview > 0) console.log(`\n  (${pendingReview} legacy un-vouched draft(s) — \`hunch adopt-drafts\` to auto-trust them as advisory)`);
       // Task-record ranking: evaluated automatically on every task write; the kill rule applies itself.
       try { console.log(`\n📊 ${rankingStatusLine(resolveTaskRankingMode(store.publicRoot, store))}`); } catch { /* no task records or no cache dir: nothing to say */ }
       // Workspace ledger, from stored records only (no git) so the hot view stays fast.
-      const ws = workspaceSummaryLine(opts.private ? store.recs("workspaces") : store.json.loadAll("workspaces"), workspacesConfig(readConfig(hunchPaths(store.publicRoot))));
+      const ws = workspaceSummaryLine(opts.private ? store.recs("workspaces") : store.inUseRecs("workspaces"), workspacesConfig(readConfig(hunchPaths(store.publicRoot))));
       if (ws) console.log(`\n${ws}`);
     } finally {
       store.close();

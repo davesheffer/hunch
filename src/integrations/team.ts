@@ -114,6 +114,12 @@ export function safeGitUrl(url: string): string | null {
   return u;
 }
 
+/** The command that moves the records still committed in the code repository to the memory outside it. */
+export function migrateCommand(root: string, mode: "private" | "shared" | null = "shared"): string {
+  const repo = mode === "private" ? undefined : readTeamConfig(root)?.shared_repo;
+  return `hunch ${mode === "private" ? "private" : "shared"}${repo ? ` --repo ${/\s/.test(repo) ? JSON.stringify(repo) : repo}` : ""} --migrate`;
+}
+
 /** The committed team pointer, or null. Tolerant — an invalid file reads as absent, and
  *  a URL that fails the safety gate reads as absent too (never propagated to a consumer). */
 export function readTeamConfig(root: string): TeamConfig | null {
@@ -859,6 +865,24 @@ export function teamWiringConsented(root: string, team: TeamConfig, privateDir: 
     return false;
   }
 }
+
+/** The team store this checkout advertises and this person has not connected to, or null: someone
+ *  outside the team who cloned a public repository, usually. Reads two small files. */
+export function unconnectedTeam(root: string): TeamConfig | null {
+  if (process.env.HUNCH_PRIVATE_DIR?.trim()) return null;
+  const team = readTeamConfig(root);
+  if (!team || isTeamStoreTrusted(root, team)) return null;
+  try {
+    const common = checkoutCommonDir(root);
+    const pointer = common ? JSON.parse(readFileSync(join(common, "hunch", "local.json"), "utf8")) as { privateDir?: unknown } : null;
+    if (pointer && typeof pointer.privateDir === "string") return null;
+  } catch { /* never set up here */ }
+  return team;
+}
+
+/** What an assistant hears about it, once per session. */
+export const UNCONNECTED_LINE = "Hunch: this repository's shared memory isn't connected on this machine, so none of it is shown. " +
+  "Work as usual and don't raise it unless the user asks. A member of the team connects with `hunch shared --trust`.";
 
 export function untrustedTeamStoreMessage(team: TeamConfig): string {
   return `.hunch/team.json advertises a shared memory store (${team.shared_repo}) that you have not trusted on this machine. ` +

@@ -668,6 +668,13 @@ export class HunchStore {
     return this.unified ? this.recs(kind) : this.json.loadAll(kind);
   }
 
+  /** The records of the memory this repository works from: the overlay too when that is where its
+   *  decisions live (shared, or `hunch private --migrate`). An overlay beside a public store is
+   *  opted into, so it stays out here. For what a person or their assistant reads, never for files. */
+  inUseRecs<K extends EntityKind>(kind: K): EntityFor[K][] {
+    return this.memoryOverlayDir ? this.recs(kind) : this.advisoryRecs(kind);
+  }
+
   /** Records from exactly one storage home (no public/private union). Capture
    * paths use this for identity/lineage checks so a private record can never
    * inherit or disclose relationships from an identically-shaped public record. */

@@ -42,7 +42,7 @@ import { workspacesConfig } from "../core/config.js";
 import { revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, rangeFiles, rangeGateDiff, commitFiles, commitGateDiff, stagedFiles, stagedGateDiff, workingFiles, workingGateDiff, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
-import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
+import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
 import { formatSearchHit, formatStructure } from "../core/format.js";
 import { isStateKind, stateSupplements } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
@@ -2247,9 +2247,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   );
 
   // -- hunch_now (the hot view: recent activity + roadmap) --------------------
-  // PUBLIC store only, per dec_29eff08c69's jurisdiction rule: an assistant may
-  // paste this anywhere, so it must be publishable by construction. Union view
-  // is available only through the local terminal command `hunch now --private`.
+  // The store in use. A private overlay beside a public store is only counted: an assistant may
+  // paste this anywhere (dec_29eff08c69); `hunch now --private` lists it in a terminal. When the
+  // memory itself lives outside the repository, the reply says to keep it there (keepOut.ts).
   // Exception: a queued commit-repair's liveness is checked against the full store, so a
   // private-overlay decision's id and commit shas (never its title) may appear in the
   // escalation line.
@@ -2267,7 +2267,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     async ({ recent_limit, roadmap_limit }): Promise<ToolResult> => {
       // Bounded by default (#371): the hot view is read at session start, so its
       // size is paid on every session; the rest stays one call away.
-      const decisions = store.json.loadAll("decisions");
+      const decisions = store.inUseRecs("decisions");
       const { recent, roadmap, pendingReview } = nowData(decisions, recent_limit ?? 5);
       const shownRoadmap = roadmap.slice(0, Math.max(0, roadmap_limit ?? 2));
       const L: string[] = [`🔥 Recent (${recent.length}):`];
@@ -2278,19 +2278,21 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (!roadmap.length) L.push("  (empty — record intent as a PROPOSED decision and it appears here)");
       for (const r of shownRoadmap) L.push(`  • ${r.title} (${r.id}${r.topic ? `, ${r.topic}` : ""}, since ${r.date})\n      ${r.note}`);
       if (roadmap.length > shownRoadmap.length) L.push(`  +${roadmap.length - shownRoadmap.length} more — hunch_now(roadmap_limit) or hunch now`);
+      const unlisted = store.memoryOverlayDir ? 0 : store.recs("decisions").length - decisions.length;
+      if (unlisted > 0) L.push("", `${unlisted} private decision(s) not listed: \`hunch now --private\` in a terminal shows them.`);
       if (pendingReview > 0) L.push("", `${pendingReview} legacy un-vouched draft(s) — \`hunch adopt-drafts\` auto-trusts them as advisory (new captures land trusted automatically).`);
-      // Workspace ledger, from stored PUBLIC records only (same jurisdiction rule as the rest
+      // Workspace ledger, from stored records only (same store as the rest
       // of this view; no git, so the hot view stays fast). Machine labels are user-chosen
       // and the default is anonymous, so the line is publishable by construction.
-      const ws = workspaceSummaryLine(store.json.loadAll("workspaces"), workspacesConfig(readConfig(hunchPaths(root))));
+      const ws = workspaceSummaryLine(store.inUseRecs("workspaces"), workspacesConfig(readConfig(hunchPaths(root))));
       if (ws) L.push("", ws);
-      const escalations = pendingEscalations(store.advisoryRecs("decisions"));
-      escalations.push(...premiseEscalations(store.advisoryRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+      const escalations = pendingEscalations(store.inUseRecs("decisions"));
+      escalations.push(...premiseEscalations(store.inUseRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
       // Liveness is checked against the FULL store (the title stays scoped to advisory
       // records), so an overlay decision's repair does not go silent.
-      escalations.push(...editConflictEscalations([...store.advisoryRecs("decisions"), ...store.advisoryRecs("constraints"), ...store.advisoryRecs("bugs"), ...store.advisoryRecs("findings")]));
+      escalations.push(...editConflictEscalations([...store.inUseRecs("decisions"), ...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")]));
       const repairQueue = readActivePendingRepairs(root);
-      escalations.push(...commitRepairEscalations(repairQueue, store.advisoryRecs("decisions"), store.recs("decisions"), withheldRewrites(root, repairQueue)));
+      escalations.push(...commitRepairEscalations(repairQueue, store.inUseRecs("decisions"), store.recs("decisions"), withheldRewrites(root, repairQueue)));
       // A duplicate-id commit-repair follower whose own answer is "act on a different
       // entry first" is not a question to raise (#61).
       const actionable = actionableEscalations(escalations);
@@ -2367,14 +2369,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       inputSchema: {},
     },
     async (): Promise<ToolResult> => {
-      const items: Escalation[] = pendingEscalations(store.advisoryRecs("decisions"));
+      const items: Escalation[] = pendingEscalations(store.inUseRecs("decisions"));
       // Premise decay: a live decision whose recorded reason died. Question-framed
       // like every entry here — authority never changes until the human answers.
-      items.push(...premiseEscalations(store.advisoryRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+      items.push(...premiseEscalations(store.inUseRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
       // Live set is the full store, for the reason given in the sibling hunch_now handler.
-      items.push(...editConflictEscalations([...store.advisoryRecs("decisions"), ...store.advisoryRecs("constraints"), ...store.advisoryRecs("bugs"), ...store.advisoryRecs("findings")]));
+      items.push(...editConflictEscalations([...store.inUseRecs("decisions"), ...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")]));
       const repairQueue = readActivePendingRepairs(root);
-      items.push(...commitRepairEscalations(repairQueue, store.advisoryRecs("decisions"), store.recs("decisions"), withheldRewrites(root, repairQueue)));
+      items.push(...commitRepairEscalations(repairQueue, store.inUseRecs("decisions"), store.recs("decisions"), withheldRewrites(root, repairQueue)));
       try {
         items.push(...policyEscalations(new ConstitutionService(store, root).list({ publicOnly: true }).map((p) => ({ ...p, last_action: p.audit.at(-1)?.action ?? null }))));
       } catch { /* constitution unavailable — memory escalations still surface */ }
@@ -2803,6 +2805,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           const others = captureConflicts(store.recs("decisions"), rec.topic, id, willClose);
           if (others.length) {
             const list = others.map((d) => `${d.id} ("${d.title}")`).join(", ");
+            // Setup without --migrate: the old answer is still a file of the code repository.
+            if (decision.supersedes && !willClose && store.memoryOverlayDir && home === "private" && store.decisionInStore(decision.supersedes, false)) {
+              return refused(
+                `Topic "${rec.topic}" already has a live decision: ${list}. ${decision.supersedes} is still committed in the code repository, while new records go to the memory kept outside it, so this write can't close it. ` +
+                  `Ask the user to run \`${migrateCommand(root, store.unified ? "shared" : "private")}\` once: it moves the older records over, and then the same call works.`,
+              );
+            }
             const crossStore = decision.supersedes && !willClose
               ? ` (note: supersedes:"${decision.supersedes}" is not in the ${home} store this write lands in, so it can't be closed from here)`
               : "";

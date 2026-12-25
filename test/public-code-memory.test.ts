@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { HunchStore } from "../src/store/hunchStore.js";
+import { DecisionSchema } from "../src/core/types.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { regenerateGrounding } from "../src/integrations/providers.js";
 import { answerQuestion, approvalState, approveDraft, draftPath, importHld, listDrafts, readDraft, sourceSha, writeDraft } from "../src/core/hld.js";
@@ -37,18 +38,29 @@ test("after private --migrate every new record goes to the overlay, and no rule 
     assert.equal(migrated.status, 0, migrated.stderr);
     assert.deepEqual((JSON.parse(readFileSync(join(root, ".hunch/config.json"), "utf8")) as { memory: unknown }).memory, { home: "overlay", public_kinds: [] });
     assert.doesNotMatch(migrated.stdout, /still committed in THIS repository/);
+    for (const unused of ["CLAUDE.md", ".github", ".windsurf", ".cursor"]) assert.ok(!existsSync(join(root, unused)), `${unused} is for a tool nobody set up here`);
 
     const store = new HunchStore(hunchPaths(root));
     try {
       const rule = buildCorrectionConstraint({ rule: "ZSECRET never round payments", scope_hint_file: "src/pay.ts", vouched: true, root }, "2026-01-01T00:00:00.000Z");
       assert.equal(store.captureHome(false, "constraints"), "private");
       store.putCapture("constraints", rule);
+      store.putCapture("decisions", DecisionSchema.parse({ id: "dec_zz", title: "ZSECRET rounding", status: "accepted", date: "2026-01-01T00:00:00Z", provenance: { source: "agent_recorded", confidence: 0.8 } }));
       regenerateGrounding(root, store);
       assert.ok(existsSync(join(overlay, "constraints", `${rule.id}.json`)), "the memory repository has it");
     } finally { store.close(); }
     const publishable = git("ls-files", "-co", "--exclude-standard").split("\n").filter(Boolean);
     assert.ok(publishable.includes("AGENTS.md"));
     assert.deepEqual(publishable.filter((f) => existsSync(join(root, f)) && readFileSync(join(root, f), "utf8").includes("ZSECRET")), []);
+
+    // The views of "what do we remember" read the memory in use, and the committed docs don't deny it.
+    const now = cli("now").stdout;
+    assert.match(now, /ZSECRET rounding/);
+    assert.match(now, /do not paste publicly/);
+    assert.match(cli("stats").stdout, /1 decision/);
+    const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
+    assert.match(agents, /memory is kept outside this repository/);
+    assert.doesNotMatch(agents, /0 decisions/);
 
     // A repository an older version set up has the ignore block and no policy.
     const config = JSON.parse(readFileSync(join(root, ".hunch/config.json"), "utf8")) as Record<string, unknown>;
