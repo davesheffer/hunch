@@ -9,10 +9,10 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { decisionId } from "../core/ids.js";
 import { writeFileAtomic } from "../core/io.js";
-import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
+import { PATCH_ID_PREFIX, recordedPatchId } from "../core/commitrepair.js";
 import type { Decision } from "../core/types.js";
 import type { HunchStore } from "../store/hunchStore.js";
-import { branchesContaining, commitPatchIds, isCompleteRepo, ownCommits } from "./git.js";
+import { branchesContaining, commitPatchIds, commitRepairStatus, isCompleteRepo, ownCommits } from "./git.js";
 import { initiatorChildEnv } from "../synthesis/initiator.js";
 import { branchLanding, type BranchLanding } from "./workspaces.js";
 
@@ -187,6 +187,34 @@ export function toldDecisions(decisions: Decision[], root: string, isPublic: (id
   });
 }
 
+/** `git pull --rebase` gives a commit a new id: the record of the old one, which no branch has any
+ *  more, follows it instead of a second record being written. A commit made again on top of its own
+ *  revert, a cherry-pick (the first is still on a branch) and an amend keep their own handling. */
+export function followRebase(store: HunchStore, root: string, sha: string, patch: string, branch: string): { decision: Decision; changed: boolean } | null {
+  const amended = amendsTags(root, sha).map((t) => t.slice(AMENDS.length));
+  const d = store.recs("decisions").find((x) => live(x) && !!x.commit && !sameCommit(x.commit, sha) && recordedPatchId(x) === patch
+    && !amended.some((a) => sameCommit(a, x.commit!)) && !branchesContaining(x.commit!, root).length
+    && commitRepairStatus(x.commit!, sha, root) !== "current");
+  if (!d) return null;
+  // A committed record stays as it is: a changed file would stand in the way of the next checkout.
+  if (!store.getPrivateRec("decisions", d.id) && trackedRecords(root, [d.id]).has(d.id)) return { decision: d, changed: false };
+  const commit = sha.slice(0, d.commit!.length);
+  const evidence = [`commit:${commit}`, ...d.provenance.evidence.filter((e) => !/^(?:commit|patch-id|unmerged|dropped):/.test(e)), `${PATCH_ID_PREFIX}${patch}`, ...unmergedTag(root, branch)];
+  return { decision: store.putWhereItLives("decisions", { ...d, commit, provenance: { ...d.provenance, evidence } }), changed: true };
+}
+
+/** One squash merge, one record. Whoever merged without the author's records got a draft of the
+ *  squash commit; once those records are here and say they landed in it, the draft gives way. */
+function closeSquashDrafts(store: HunchStore, put: (d: Decision) => void): void {
+  const all = store.recs("decisions").filter((d) => live(d) && !!d.commit);
+  const landed = all.filter((d) => tag(d, LANDED));
+  for (const d of landed.length ? all : []) {
+    if (tag(d, LANDED) || !tag(d, "synth:") || d.provenance.source.includes("human")) continue;
+    const by = landed.find((x) => sameCommit(x.commit!, d.commit!));
+    if (by) put({ ...d, status: "superseded", superseded_by: by.id, valid_to: d.valid_from ?? d.date });
+  }
+}
+
 /** Write down what git won't be able to tell later, on records no branch carries yet (a changed
  *  committed file would stand in the way of the next checkout). Exact evidence only: the
  *  branch's own diff on the default branch, or this worktree's log of an amend. Returns the
@@ -199,8 +227,14 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
   // Another process may have settled this commit first (git runs a hook for `merge --squash` too):
   // the records it moved name the commit, and the answer it kept covers the rest.
   if (made) for (const d of all) if (tag(d, LANDED) && d.commit && [made.sha, ...amended].some((sha) => sameCommit(sha, d.commit!))) landed.set(tag(d, LANDED), made.sha);
-  if (!marked.length && !amended.length) return { homes, landed };
   const inPublic = (d: Decision): boolean => !store.getPrivateRec("decisions", d.id);
+  const close = (): void => closeSquashDrafts(store, (d) => {
+    if (inPublic(d) && trackedRecords(root, [d.id]).has(d.id)) return;
+    store.putWhereItLives("decisions", d);
+    homes.add(inPublic(d) ? "public" : "private");
+  });
+  close();
+  if (!marked.length && !amended.length) return { homes, landed };
   const tracked = trackedRecords(root, all.filter(inPublic).map((d) => d.id));
   const put = (d: Decision, drop: RegExp, add: string[], commit = d.commit): void => {
     if (inPublic(d) && tracked.has(d.id)) return;
@@ -256,6 +290,7 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
       moved(d, to, "unmerged:|", [`${LANDED}${branch}`]);
     }
   }
+  if (landed.size) close();
   try { mkdirSync(dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify({ asked, landed: [...landed] })); } catch { /* asked again next time */ }
   return { homes, landed };
 }
