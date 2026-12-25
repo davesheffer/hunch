@@ -533,11 +533,11 @@ function initRanHere(root: string): boolean {
 }
 
 /** What happens to captured memory in Git, as this repository is set right now. */
-function commitHabit(hunchDir: string, autoCommit: boolean, overlay: boolean): string {
+function commitHabit(hunchDir: string, autoCommit: boolean, overlay: boolean, awaited = false): string {
   if (!autoCommit) return "auto-commit off, you commit memory yourself";
   if (overlay) return "memory is committed and pushed in its own repository";
   switch (readAutoCommitPolicy(hunchDir).kind) {
-    case "next-commit": return "Hunch makes no commits of its own, memory rides your next commit";
+    case "next-commit": return awaited ? "Hunch makes no commits of its own; memory waits in .hunch/ until you add the pre-commit lines below" : "Hunch makes no commits of its own, memory rides your next commit";
     case "milestones": return "one memory commit per finished operation";
     case "off": case "invalid": return "auto-commit off, you commit memory yourself";
     case "branches": return "auto-commit on for the branches in .hunch/config.json";
@@ -730,16 +730,18 @@ program
       // Auto-install the pre-commit guard by default (advisory: flags invariants
       // touched directly OR via blast radius, never blocks). Opt out with
       // --no-enforce; --enforce-strict makes a broken blocking invariant fail the commit.
+      let awaited = false; // the person has to add the pre-commit lines by hand
       if (opts.enforce !== false || opts.enforceStrict) {
         // A guard someone softened by hand (`--strict || true`) reminds, so it stays advisory.
         const guard = hookReport(root).preCommit;
         const strict = opts.enforceStrict ?? (!!guard.flags?.includes("--strict") && !strictGuardSoftened(guard.path));
         const p = installPreCommitHook(root, inv.shell, strict);
         installs.push(p);
+        awaited = !!p.snippet && preCommitFoldMissing(root);
         sayHook(formatHookInstall(root, "pre-commit constraint guard", p, ` (${strict ? "strict — fails only on a change that breaks a high-confidence blocking invariant" : "advisory — flags invariants in scope or blast radius"})`), `pre-commit guard (${strict ? "strict" : "advisory"})`);
       }
-      if (firstInit && readAutoCommitPolicy(paths.hunch).kind === "default") useNextCommit(root);
-      summary.commits = commitHabit(paths.hunch, autoCommit, syncToOverlay || store.unified);
+      if (firstInit && readAutoCommitPolicy(paths.hunch).kind === "default") useNextCommit(root, awaited);
+      summary.commits = commitHabit(paths.hunch, autoCommit, syncToOverlay || store.unified, awaited);
       say(`  ✓ ${summary.commits}`);
       for (const line of machineHooksLine(root)) say(line);
     } else {
@@ -835,6 +837,7 @@ program
     console.log(`  ✓ memory: .hunch/${teamWired ? ` (connected to your team's shared store)` : ""}`);
     if (summary.index) console.log(`  ✓ code index: ${summary.index}`);
     if (summary.hooks.length) console.log(`  ✓ git hooks: ${summary.hooks.join(", ")} (${summary.commits})`);
+    else if (summary.commits) console.log(`  ✓ commits: ${summary.commits}`);
     console.log(`  ✓ assistants: ${summary.assistants.join(", ")}`);
     if (summary.skipped.length) console.log(`    not found here, so not configured: ${summary.skipped.join(", ")} (add with --all-assistants)`);
     for (const l of lines) if (l.warn) console.log(l.text);

@@ -66,9 +66,10 @@ export function makeIndexLocal(root: string): string[] {
 }
 
 /** Set `auto_commit: "next-commit"`, but only where the installed pre-commit hook really
- *  carries held records: without the fold line they would never reach a commit. */
-export function useNextCommit(root: string): boolean {
-  if (preCommitFoldMissing(root)) return false;
+ *  carries held records: without the fold line they would never reach a commit. `awaited`: the
+ *  person was just given that line to add to their hook manager; until then records wait. */
+export function useNextCommit(root: string, awaited = false): boolean {
+  if (!awaited && preCommitFoldMissing(root)) return false;
   writeConfig(hunchPaths(root), { auto_commit: "next-commit" });
   return true;
 }
@@ -99,6 +100,13 @@ export function applyQuiet(store: HunchStore, root: string, invocation: string, 
   }
   const indexBlocker = localIndexBlocker(store);
   return { hook, nextCommit, indexBlocker, untracked: indexBlocker ? [] : makeIndexLocal(root) };
+}
+
+/** Records wait for the next commit and nothing will carry them there: the pre-commit hook lost
+ *  Hunch's lines (a hook manager rewrote it), or never got them. */
+export function memoryStranded(root: string): boolean {
+  return existsSync(join(root, ".hunch-cache", "held-captures.json"))
+    && readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit" && preCommitFoldMissing(root);
 }
 
 /** Rebuild a local graph from HEAD: when it is missing (a fresh clone, a new worktree, or a
