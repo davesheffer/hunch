@@ -16,7 +16,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { memoized } from "./hookMemo.js";
 
 /** Dirty paths fingerprinted; beyond it the rest are ignored (a vendored
@@ -96,6 +96,47 @@ function fingerprint(root: string): Fingerprints | null {
   return fp ? { ...fp } : null;
 }
 
+/** The entry that says how long HEAD's reflog was (no path holds a NUL). */
+const HEAD_LOG = "\0head-log";
+/** Git's own record of where HEAD went in this worktree. */
+function headLog(root: string): { file: string; size: number } | null {
+  try {
+    let dir = resolve(root);
+    while (!isGitToplevel(dir)) { const up = dirname(dir); if (up === dir) return null; dir = up; }
+    const dotGit = join(dir, ".git");
+    const gitDir = statSync(dotGit).isDirectory() ? dotGit : resolve(dir, readFileSync(dotGit, "utf8").slice("gitdir:".length).trim());
+    const file = join(gitDir, "logs", "HEAD");
+    return { file, size: existsSync(file) ? statSync(file).size : 0 };
+  } catch { return null; }
+}
+
+/** Where HEAD stood before the commits made since the baseline, and the files they changed.
+ *  Only a commit's own entries count: a pull, merge or checkout brings other people's work. */
+function committedSince(root: string, before: Fingerprints): { base: string; files: string[] } | null {
+  const log = headLog(root), from = Number(before[HEAD_LOG]);
+  if (!log || !Number.isFinite(from) || log.size <= from) return null;
+  try {
+    let base = "";
+    for (const row of readFileSync(log.file).subarray(from).toString("utf8").trimEnd().split("\n").reverse()) {
+      const m = /^([0-9a-f]+) ([0-9a-f]+) .*?\t(.*)$/.exec(row);
+      if (!m) break;
+      if (/^commit(?: \((?:amend|initial)\))?:/.test(m[3]!)) base = m[1]!;
+      else if (m[1] !== m[2]) break;
+    }
+    if (!base) return null;
+    if (/^0+$/.test(base)) base = base.length === 64 ? "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321" : "4b825dc642cb6eb9a060e54bf8d69288fbee4904"; // the empty tree
+    const raw = execFileSync("git", ["-C", root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "--relative", base, "HEAD"], { encoding: "utf8", timeout: 2_000, maxBuffer: 8_000_000, stdio: ["ignore", "pipe", "ignore"] });
+    // A file that stood uncommitted before the command, and still reads the same, isn't its writing.
+    return { base, files: raw.split("\0").filter((p) => p && !OWN_STATE.test(p) && !(before[p] && before[p] === fileFingerprint(root, p))).slice(0, MAX_PATHS) };
+  } catch { return null; }
+}
+
+/** What was committed since this session's last observation, without moving it. */
+export function commitsSinceBaseline(root: string, sessionId: string | undefined, agentId?: string): { base: string; files: string[] } | null {
+  const before = sessionId ? load(snapshotFile(root, sessionId, agentId)) : null;
+  return before ? committedSince(root, before) : null;
+}
+
 function takeFingerprint(root: string): Fingerprints | null {
   const paths = dirtyPaths(root);
   if (!paths) return null;
@@ -107,6 +148,8 @@ function takeFingerprint(root: string): Fingerprints | null {
       if (st.isFile()) fp[p] = `${st.mtimeMs}:${st.size}`;
     } catch { /* deleted: nothing to ground */ }
   }
+  const log = headLog(root);
+  if (log) fp[HEAD_LOG] = String(log.size);
   return fp;
 }
 
@@ -227,14 +270,22 @@ export function refreshShellBaseline(root: string, sessionId: string | undefined
  *  modified), and the baseline moves forward. Empty without a baseline: a
  *  session's first observation cannot tell its own writes from earlier ones. */
 export function shellWrittenFiles(root: string, sessionId: string | undefined, agentId?: string): string[] {
-  if (!sessionId) return [];
+  return shellWrites(root, sessionId, agentId).files;
+}
+
+/** The same, with where HEAD stood when the command also committed (`base`): its files are
+ *  clean again, so only the commit still shows what it wrote. */
+export function shellWrites(root: string, sessionId: string | undefined, agentId?: string): { files: string[]; base?: string } {
+  if (!sessionId) return { files: [] };
   const file = snapshotFile(root, sessionId, agentId);
   const before = load(file);
   const now = fingerprint(root);
-  if (!now) return [];
+  if (!now) return { files: [] };
   save(file, now);
-  if (!before) return [];
-  return Object.keys(now).filter((p) => before[p] !== now[p]).sort();
+  if (!before) return { files: [] };
+  const dirty = Object.keys(now).filter((p) => p !== HEAD_LOG && before[p] !== now[p]);
+  const commits = committedSince(root, before);
+  return { files: [...new Set([...dirty, ...(commits?.files ?? [])])].sort(), ...(commits ? { base: commits.base } : {}) };
 }
 
 /** Of `files` (a command's writes), those whose current fingerprint is another

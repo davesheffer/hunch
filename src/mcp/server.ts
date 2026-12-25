@@ -41,7 +41,7 @@ import { leanGroundingEnabled } from "../integrations/claudemd.js";
 import { localWorktreeChanges, scanWorktreesAsync } from "../extractors/siblingWorktrees.js";
 import { workspaceLedgerView, localChangeRows, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
 import { workspacesConfig } from "../core/config.js";
-import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, rangeFiles, rangeGateDiff, commitFiles, commitGateDiff, stagedFiles, stagedGateDiff, workingFiles, workingGateDiff, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
+import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, readGate, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
 import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
@@ -96,7 +96,7 @@ import { NOT_UPGRADABLE_REASON, isUpgradableCorrection } from "../constitution/c
 import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { G2_RUNBOOK_CATEGORIES } from "../constitution/g2.js";
 import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
-import { renderMarkdown, renderImpact, verdict } from "../core/checkreport.js";
+import { renderMarkdown, reportIsClean, renderImpact, verdict } from "../core/checkreport.js";
 import { nowData, wikiStatus, publicHome, readWikiManifestAt } from "../wiki/wiki.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/indexer.js";
@@ -3173,7 +3173,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ? `\n\nSame scope: ${sameScope.length} other active rule(s) on ${rec.scope.join(", ")}: ` +
             sameScope.slice(0, SAME_SCOPE_SHOWN).map((c) => `${c.id} ("${c.statement.slice(0, 80)}")`).join("; ") +
             (sameScope.length > SAME_SCOPE_SHOWN ? `; +${sameScope.length - SAME_SCOPE_SHOWN} more` : "") +
-            `. If this correction REVERSES one, re-record it with supersedes:["<id>"] so the reversed rule is retired instead of served beside this one.`
+            `. If this correction REVERSES one, re-record it with supersedes:["<id>"] so a person is asked to replace the reversed rule instead of both being served.`
           : "";
         if (existing?.status === "retired") {
           return ok(`Recorded ${rec.id} as a draft; a person approves it with \`hunch review --confirm ${rec.id}\`.${where}${dest}${retiredNote}${reviewNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
@@ -3815,12 +3815,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if ([base, commit, working].filter(Boolean).length > 1) return invalid("Pass at most one of base/commit/working (omit all to check staged changes).");
         if (base && !revExists(base, root)) return invalid(`base ref "${base}" does not resolve (in CI, fetch the base branch first).`);
         if (commit && !revExists(commit, root)) return invalid(`commit "${commit}" does not resolve.`);
-        const files = commit ? commitFiles(commit, root) : base ? rangeFiles(base, root) : working ? workingFiles(root) : stagedFiles(root);
+        const { files, gate } = readGate({ commit, base, working }, root);
         const scope = commit ? `commit ${commit}` : base ? `${base}..HEAD` : working ? "working changes" : "staged changes";
-        if (!files.length) return ok(`VERDICT: ✅ PASS — no changed files in ${scope}.`);
-        const gate = commit ? commitGateDiff(commit, root) : base ? rangeGateDiff(base, root) : working ? workingGateDiff(root) : stagedGateDiff(root);
         const freshAt = checkFreshnessRevision({ base, commit }, root);
         const report = store.buildCheckReport(files, gate.diff, { strict: true, lastChange: (f) => lastChangeDate(f, root, freshAt), diffStatus: gate });
+        if (!files.length && reportIsClean(report)) return ok(`VERDICT: ✅ PASS — no changed files in ${scope}.`);
         const v = verdict(report);
         const head = v === "block"
           ? "VERDICT: ⛔ BLOCK — a recorded guard requires review; inspect the cited scope and evidence below before merge."
@@ -3866,10 +3865,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if ([base, commit, working].filter(Boolean).length > 1) return invalid("Pass at most one of base/commit/working (omit all for staged changes).");
         if (base && !revExists(base, root)) return invalid(`base ref "${base}" does not resolve (in CI, fetch the base branch first).`);
         if (commit && !revExists(commit, root)) return invalid(`commit "${commit}" does not resolve.`);
-        const files = commit ? commitFiles(commit, root) : base ? rangeFiles(base, root) : working ? workingFiles(root) : stagedFiles(root);
+        const { files, gate } = readGate({ commit, base, working }, root);
         const scope = commit ? `commit ${commit}` : base ? `${base}..HEAD` : working ? "working changes" : "staged changes";
         if (!files.length) return ok(`No changed files in ${scope}.`);
-        const gate = commit ? commitGateDiff(commit, root) : base ? rangeGateDiff(base, root) : working ? workingGateDiff(root) : stagedGateDiff(root);
         return ok(renderImpact(store.prImpact(files, gate.diff, gate), scope));
       } catch (e) {
         return err(`Failed to compute impact: ${(e as Error).message}`);

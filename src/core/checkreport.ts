@@ -4,6 +4,8 @@
  *  then renders it as text (terminal, unchanged) or markdown (a PR comment posted
  *  by the GitHub Action). The exit-code decision lives with the caller. */
 
+import type { RuleChange } from "./ruleChanges.js";
+
 /** The causal chain behind an invariant — the WHY a diff-only reviewer can't see:
  *  the decision that motivated the guard, and the bug whose root cause spawned it.
  *  Resolved deterministically from the graph (constraint→source_decision→bug). */
@@ -33,8 +35,12 @@ export interface CheckDirect {
   broken?: Array<{ file: string; evidence: string[] }>;
   /** The causal citation (the "why this guard exists") — present when the graph links it. */
   why?: CausalWhy;
+  /** Nobody signed it yet, so it never blocks. */
+  draft?: true;
+  /** A rule of the base, enforced on the change that did this to it ("" when only the base has it). */
+  ruleChange?: string;
 }
-export interface CheckNear { id: string; severity: string; statement: string; via: string[]; }
+export interface CheckNear { id: string; severity: string; statement: string; via: string[]; draft?: true; }
 export interface CheckRegression { kind: string; name: string; decision: string; title: string; reason: string; blocking: boolean; }
 /** A diff re-introducing an approach an in-force decision deliberately REJECTED. */
 export interface CheckVeto { decision: string; title: string; alternative: string; chosen: string; tier: string; evidence: string[]; blocking: boolean; }
@@ -57,10 +63,14 @@ export interface CheckReport {
   regBlocking: number;
   /** Count of vetoes that pass the veto gate (human-confirmed, in-force, non-stale). */
   vetoBlocking: number;
+  /** Signed blocking rules this change takes away or loosens. Allowed, but somebody should look. */
+  ruleChanges?: RuleChange[];
+  /** Rule files nobody can read. What they forbid is unknown, so strict fails. */
+  unreadable?: string[];
 }
 
 export function reportIsClean(r: CheckReport): boolean {
-  return r.direct.length === 0 && r.near.length === 0 && r.regressions.length === 0 && r.vetoes.length === 0 && r.redundant.length === 0;
+  return r.direct.length === 0 && r.near.length === 0 && r.regressions.length === 0 && r.vetoes.length === 0 && r.redundant.length === 0 && !r.ruleChanges?.length && !r.unreadable?.length;
 }
 
 /** PR impact (read-only, advisory): the dependency + memory surface of a change.
@@ -114,12 +124,35 @@ function strictBlockerReasons(r: CheckReport): string[] {
   return [
     proven > 0 ? `${proven} high-confidence blocking invariant(s) broken` : "",
     unevaluable > 0 ? `${unevaluable} blocking invariant(s) that could not be evaluated against the complete diff` : "",
-  ];
+    r.unreadable?.length ? `${r.unreadable.length} unreadable rule file(s)` : "",
+    r.regBlocking ? `${r.regBlocking} blocking-linked regression(s)` : "",
+    r.vetoBlocking ? `${r.vetoBlocking} reversed-decision veto(es)` : "",
+  ].filter(Boolean);
+}
+
+/** The first few file names, and how many more. */
+const FILES_SHOWN = 10;
+const some = (files: readonly string[], show: (f: string) => string = (f) => f, max = FILES_SHOWN): string =>
+  [...files.slice(0, max).map(show), ...(files.length > max ? [`and ${files.length - max} more`] : [])].join(", ");
+
+/** Why a rule the change itself takes away still counts. */
+const ruleChangeText = (c: CheckDirect): string =>
+  c.ruleChange === undefined ? "" : c.ruleChange ? `This change also ${c.ruleChange}. To drop a rule, retire it in a change of its own first.` : "This rule is new on the base branch.";
+const unreadableText = (f: string): string => `cannot be read, so what it forbids is unknown: ${f}`;
+
+/** GitHub refuses a comment over 65,536 characters. */
+const MARKDOWN_MAX = 60_000;
+/** `body` cut at a line so that it fits with `tail`, saying so. */
+export function capMarkdown(body: string, tail = "", max = MARKDOWN_MAX): string {
+  if (body.length + tail.length <= max) return body + tail;
+  const note = "\n\n_…the rest is left out: this report is too long for a comment. Run `hunch check` for all of it._\n";
+  const cut = body.slice(0, Math.max(0, max - tail.length - note.length));
+  return cut.slice(0, Math.max(0, cut.lastIndexOf("\n"))) + note + tail;
 }
 
 /** True when --strict should FAIL the commit/PR. */
 export function reportFailsStrict(r: CheckReport): boolean {
-  return r.strict && (r.strictBlockers > 0 || r.regBlocking > 0 || r.vetoBlocking > 0);
+  return r.strict && verdict(r) === "block";
 }
 
 const mark = (s: string): string => (s === "blocking" ? "⛔" : s === "warning" ? "⚠" : "·");
@@ -129,7 +162,7 @@ const clip = (s: string, n = 160): string => (s.length > n ? s.slice(0, n - 1).t
 /** The deterministic VERDICT for a merge: block (a hard gate fired), warn (touches
  *  memory but nothing hard-blocks), or pass (touches no recorded memory at all). */
 export function verdict(r: CheckReport): "block" | "warn" | "pass" {
-  if (r.strictBlockers > 0 || r.regBlocking > 0 || r.vetoBlocking > 0) return "block";
+  if (r.strictBlockers > 0 || r.regBlocking > 0 || r.vetoBlocking > 0 || r.unreadable?.length) return "block";
   return reportIsClean(r) ? "pass" : "warn";
 }
 
@@ -170,27 +203,32 @@ function codeSpan(text: string): string {
 // ---------------------------------------------------------------------------
 // Terminal text (unchanged from the inline CLI output it replaces)
 // ---------------------------------------------------------------------------
-export function renderText(r: CheckReport): string {
+export function renderText(r: CheckReport, alsoFails: readonly string[] = []): string {
   if (reportIsClean(r)) {
     return `✓ ${r.fileCount} changed file(s) touch no recorded invariants (directly or via blast radius) and re-introduce nothing deliberately retired.`;
   }
   const out: string[] = [];
+  for (const f of r.unreadable ?? []) out.push(`  ⛔ A rule file ${unreadableText(f)}\n`);
+  if (r.ruleChanges?.length) {
+    out.push(`Changes ${r.ruleChanges.length} signed blocking rule(s) (have a person look):\n`);
+    for (const c of r.ruleChanges) out.push(`  ⚠ ${c.how}: ${clip(c.statement, 240)}\n      ${c.id}\n`);
+  }
   if (r.direct.length) {
     out.push(`Directly touches ${r.direct.length} invariant(s):\n`);
     for (const c of r.direct) {
-      const note = r.strict && c.severity === "blocking" && !c.strictBlocks
+      const note = c.draft ? "  (draft: nobody signed it yet)" : r.strict && c.severity === "blocking" && !c.strictBlocks
         ? c.downgrade === "stale" ? "  (advisory: stale)" : c.downgrade === "no-content-check" ? "  (check it yourself: no content check)" : "  (advisory: low confidence)"
         : "";
       const unevaluable = c.unevaluable
-        ? `\n      ‼ NOT EVALUATED — ${c.unevaluable.reason}; added lines unavailable for: ${c.unevaluable.files.join(", ")} (fails closed)`
+        ? `\n      ‼ NOT EVALUATED — ${c.unevaluable.reason}; added lines unavailable for: ${some(c.unevaluable.files)} (fails closed)`
         : "";
-      out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}${note}\n      ${c.id} · in: ${c.files.join(", ")}\n      rationale: ${c.rationale || "—"}${unevaluable}${brokenLines(c).map((l) => `\n      ✗ breaks it — ${l}`).join("")}${whyText(c.why)}`);
+      out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}${note}\n      ${c.id} · in: ${some(c.files)}\n      rationale: ${c.rationale || "—"}${unevaluable}${brokenLines(c).map((l) => `\n      ✗ breaks it — ${l}`).join("")}${c.ruleChange !== undefined ? `\n      ${ruleChangeText(c)}` : ""}${whyText(c.why)}`);
     }
   }
   if (r.near.length) {
     out.push(`${r.direct.length ? "\n" : ""}Near ${r.near.length} invariant(s) via blast radius (a guarded dependency changed — review; never blocks):\n`);
     for (const c of r.near) {
-      out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}\n      ${c.id}\n      ${c.via.slice(0, 4).join("\n      ")}${c.via.length > 4 ? `\n      …+${c.via.length - 4} more path(s)` : ""}`);
+      out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}${c.draft ? "  (draft)" : ""}\n      ${c.id}\n      ${c.via.slice(0, 4).join("\n      ")}${c.via.length > 4 ? `\n      …+${c.via.length - 4} more path(s)` : ""}`);
     }
   }
   if (r.regressions.length) {
@@ -211,13 +249,8 @@ export function renderText(r: CheckReport): string {
       out.push(`  ⟲ adds ${x.kind} \`${x.name}\` — already defined in ${x.existingFile}`);
     }
   }
-  if (reportFailsStrict(r)) {
-    const reasons = [
-      ...strictBlockerReasons(r),
-      r.regBlocking ? `${r.regBlocking} blocking-linked regression(s)` : "",
-      r.vetoBlocking ? `${r.vetoBlocking} reversed-decision veto(es)` : "",
-    ].filter(Boolean).join(" + ");
-    out.push(`\n✗ ${reasons} — review before committing.`);
+  if (reportFailsStrict(r) || (r.strict && alsoFails.length)) {
+    out.push(`\n✗ ${[...strictBlockerReasons(r), ...alsoFails].join(" + ")} — review before committing.`);
   } else if (r.strict) {
     out.push(`\nReview these — none are a direct, high-confidence, non-stale blocking invariant, so the commit is NOT blocked.`);
   } else {
@@ -229,24 +262,27 @@ export function renderText(r: CheckReport): string {
 // ---------------------------------------------------------------------------
 // Markdown (a PR comment posted by the CI Constraint Guard)
 // ---------------------------------------------------------------------------
-export function renderMarkdown(r: CheckReport): string {
+export function renderMarkdown(r: CheckReport, alsoFails: readonly string[] = []): string {
   const H = "## 🧠 Hunch — Engineering Memory Guard";
   if (reportIsClean(r)) {
-    return `${H}\n\n✅ This PR touches **no recorded invariants** (directly or via blast radius) and re-introduces nothing deliberately retired across ${r.fileCount} changed file(s).`;
+    return `${H}\n\n✅ This PR touches **no recorded invariants** (directly or via blast radius) and re-introduces nothing deliberately retired across ${r.fileCount} changed file(s).${r.strict && alsoFails.length ? `\n\n❌ **It still needs review: ${alsoFails.join(" + ")}.** See below.` : ""}`;
   }
   const out: string[] = [H, ""];
+  if (r.unreadable?.length) out.push("### ⛔ Rule files nobody can read", ...r.unreadable.map((f) => `- A rule file ${unreadableText(`\`${f}\``)}`), "");
+  if (r.ruleChanges?.length) out.push("### ⚠ Signed blocking rules this change takes away or loosens", ...r.ruleChanges.map(ruleChangeMd), "");
   const broken = r.direct.filter(isBroken), covering = r.direct.filter((c) => !isBroken(c));
   for (const [title, rules] of [["### ⛔ This change breaks", broken], ["### ℹ️ Rules covering files you changed (a reminder, not a failure)", covering]] as const) {
     if (!rules.length) continue;
     out.push(title);
     for (const c of rules) {
-      const note = r.strict && c.severity === "blocking" && !c.strictBlocks
+      const note = c.draft ? " _(draft: nobody signed it yet)_" : r.strict && c.severity === "blocking" && !c.strictBlocks
         ? c.downgrade === "stale" ? " _(advisory: record is stale)_" : c.downgrade === "no-content-check" ? " _(please check: Hunch can't tell from the diff whether this holds)_" : " _(advisory: low confidence)_"
         : "";
       out.push(`- **[${c.severity}] ${c.statement}** — \`${c.id}\`${note}`);
-      out.push(`  - in: ${c.files.map((f) => `\`${f}\``).join(", ")}`);
+      out.push(`  - in: ${some(c.files, (f) => `\`${f}\``)}`);
       for (const l of brokenLines(c)) out.push(`  - ✗ ${codeSpan(l)}`);
-      if (c.unevaluable) out.push(`  - ‼ **Not evaluated** — ${c.unevaluable.reason}; added lines unavailable for ${c.unevaluable.files.map((f) => `\`${f}\``).join(", ")} _(fails closed)_`);
+      if (c.unevaluable) out.push(`  - ‼ **Not evaluated** — ${c.unevaluable.reason}; added lines unavailable for ${some(c.unevaluable.files, (f) => `\`${f}\``)} _(fails closed)_`);
+      if (c.ruleChange !== undefined) out.push(`  - ${ruleChangeText(c)}`);
       if (c.rationale) out.push(`  - _${c.rationale}_`);
       for (const line of whyMd(c.why)) out.push(line);
     }
@@ -255,7 +291,7 @@ export function renderMarkdown(r: CheckReport): string {
   if (r.near.length) {
     out.push(`### ⚠ Near-invariants (reached via blast radius — review, never blocks)`);
     for (const c of r.near) {
-      out.push(`- **[${c.severity}] ${c.statement}** — \`${c.id}\``);
+      out.push(`- **[${c.severity}] ${c.statement}** — \`${c.id}\`${c.draft ? " _(draft)_" : ""}`);
       out.push(`  - ${c.via.slice(0, 3).join("\n  - ")}${c.via.length > 3 ? `\n  - …+${c.via.length - 3} more path(s)` : ""}`);
     }
     out.push("");
@@ -285,37 +321,37 @@ export function renderMarkdown(r: CheckReport): string {
     }
     out.push("");
   }
+  const body = out.splice(0).join("\n") + "\n";
   out.push("---");
-  if (reportFailsStrict(r)) {
-    const reasons = [
-      ...strictBlockerReasons(r),
-      r.regBlocking ? `${r.regBlocking} blocking-linked regression(s)` : "",
-      r.vetoBlocking ? `${r.vetoBlocking} reversed-decision veto(es)` : "",
-    ].filter(Boolean).join(" + ");
-    out.push(`❌ **Merge requires review: ${reasons}.** Check the cited evidence and verify that the recorded requirements still hold before merging.`);
+  if (reportFailsStrict(r) || (r.strict && alsoFails.length)) {
+    out.push(`❌ **Merge requires review: ${[...strictBlockerReasons(r), ...alsoFails].join(" + ")}.** Check the cited evidence and verify that the recorded requirements still hold before merging.`);
   } else if (r.strict) {
     out.push(`ℹ️ Nothing here is a direct, high-confidence, non-stale blocking invariant — **not blocking** this PR.`);
   } else {
     out.push(`ℹ️ Advisory — review that these invariants still hold.`);
   }
   out.push(`\n<sub>🧠 Hunch · engineering memory · run \`hunch why <file>\` for the full reasoning.</sub>`);
-  return out.join("\n");
+  return capMarkdown(body, out.join("\n"), MARKDOWN_MAX - 10_000); // room for the sections the check adds
 }
 
 // ---------------------------------------------------------------------------
 // The pull request comment: only what somebody has to act on
 // ---------------------------------------------------------------------------
 const COMMENT_ITEMS = 8;
+const ruleChangeMd = (c: RuleChange): string => `- This change ${c.how}: **${clip(c.statement, 240)}** (\`${c.id}\`)`;
 
 /** Empty when nothing is wrong: a rule that merely covers a changed file, a kept policy and a
  *  dependency of a guarded file stay in the full report. Every reason `--strict` fails for is
  *  named here, so a red check always comes with a comment. */
 export function renderComment(r: CheckReport, extras: SarifExtras = {}): string {
-  const fix: string[] = [], look: string[] = [];
+  const fix: string[] = (r.unreadable ?? []).map((f) => `- A rule file ${unreadableText(codeSpan(f))}`);
+  const broken = new Set(r.direct.filter((c) => c.ruleChange && c.strictBlocks).map((c) => c.id));
+  const look: string[] = (r.ruleChanges ?? []).filter((c) => !broken.has(c.id)).map(ruleChangeMd);
   for (const c of r.direct.filter(isBroken)) {
     const why = c.why?.decision ? `${clip(c.why.decision.title)} (\`${c.why.decision.id}\`)` : clip(c.rationale);
     (c.strictBlocks ? fix : look).push([
-      `- **${clip(c.statement, 240)}** (\`${c.id}\`)`,
+      `- **${clip(c.statement, 240)}** (\`${c.id}\`${c.draft ? ", a draft nobody signed yet" : ""})`,
+      ...(c.ruleChange !== undefined ? [`  - ${ruleChangeText(c)}`] : []),
       ...brokenLines(c).map((l) => `  - ${codeSpan(l.replace(/: \/.*?\/[a-z]* matched: /, ": "))}`),
       ...(c.unevaluable ? [`  - could not be checked (${c.unevaluable.reason}): ${c.unevaluable.files.slice(0, 5).map(codeSpan).join(", ")}`] : []),
       ...(why ? [`  - Why: ${why}`] : []),
@@ -386,14 +422,18 @@ export function renderSarif(r: CheckReport, version: string, extras: SarifExtras
   for (const c of r.direct) {
     const level: SarifResult["level"] = c.strictBlocks ? "error" : c.severity === "advisory" ? "note" : "warning";
     let text = `[${c.severity}] ${c.statement}`;
+    if (c.draft) text += " (draft: nobody signed it yet)";
     if (c.rationale) text += ` — ${c.rationale}`;
+    if (c.ruleChange !== undefined) text += `\n${ruleChangeText(c)}`;
     if (c.downgrade) text += ` (advisory under strict: ${c.downgrade})`;
-    if (c.unevaluable) text += `\nNOT EVALUATED (fails closed): ${c.unevaluable.reason}; added lines unavailable for ${c.unevaluable.files.join(", ")}`;
+    if (c.unevaluable) text += `\nNOT EVALUATED (fails closed): ${c.unevaluable.reason}; added lines unavailable for ${some(c.unevaluable.files)}`;
     for (const l of brokenLines(c)) text += `\nbreaks it: ${l}`;
     if (c.why?.decision) text += `\nwhy: “${c.why.decision.title}” (${c.why.decision.id})`;
     if (c.why?.bug) text += `\nguards against: ${c.why.bug.title} (${c.why.bug.id})`;
     add(c.id, level, text, c.statement, c.files[0]);
   }
+  for (const f of r.unreadable ?? []) add("hunch/unreadable-rule", "error", `A rule file ${unreadableText(f)}`, "A rule file cannot be read", f);
+  for (const c of r.ruleChanges ?? []) add(c.id, "warning", `This change ${c.how}: ${c.statement}`, c.statement);
   for (const n of r.near) {
     add(n.id, "note", `[${n.severity}] near via blast radius: ${n.statement}${n.via[0] ? `\nvia ${n.via[0]}` : ""}`, n.statement);
   }

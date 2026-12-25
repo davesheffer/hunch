@@ -14,6 +14,7 @@
 import type { Constraint, Decision, Finding } from "./types.js";
 import { constraintId, decisionId, findingId } from "./ids.js";
 import { buildCorrectionConstraint } from "./correction.js";
+import { scopeProblem } from "./ruleInput.js";
 import { fileLink, linkRecord, type EditResult, type LinkChange, type MemoryKind } from "./memoryEdit.js";
 
 export const NEW_KINDS = ["decision", "constraint", "finding"] as const;
@@ -116,6 +117,9 @@ export function newRecord(kind: NewKind, input: NewInput, ctx: NewContext): Edit
     // Blocking is granted by `hunch review --confirm <id> --severity blocking`, never on create:
     // refused rather than silently lowered, so the person knows what landed.
     if (severity === "blocking") return refuse(`a new constraint can't block edits yet — add it as warning, then run hunch review --confirm ${constraintId(text)} --severity blocking`);
+    const special = files.filter((f) => /^!|[{}]/.test(f)); // a plain path is resolved below
+    const unusable = special.length ? scopeProblem(special) : null;
+    if (unusable) return refuse(`--file ${unusable}`);
     if (severity !== "advisory" && severity !== "warning") return refuse(`--severity for a new constraint must be advisory or warning, not "${severity}"`);
     // vouched:false also caps it at warning.
     // The rationale is the person's own or empty: the testimony default says an agent wrote it.

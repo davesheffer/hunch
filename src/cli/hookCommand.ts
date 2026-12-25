@@ -23,7 +23,8 @@ import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
 import { buildDeliveryEnvelope, deliveryDedupeInput } from "../core/delivery.js";
 import { readConfig } from "../core/config.js";
-import { addedByEdit, blockingInScope, signatureEditReason, vetoInScope, proposedEditLines, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
+import type { EditedFile } from "../core/changeContent.js";
+import { blockingInScope, editChange, signatureEditReason, vetoInScope, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { postCompactRules } from "../core/compactRules.js";
@@ -40,8 +41,8 @@ import { milestoneAfterTask } from "../integrations/milestone.js";
 import { closeHookTask, hookReportTaskId, isNotificationPrompt, nativeHookCwd, settleHookSession, startHookReport, stopHookReport, observeHookDenial } from "../core/taskReportHook.js";
 import { persistTaskRecord } from "../core/taskRecord.js";
 import { recordHookObservation } from "../core/hookObservations.js";
-import { contextHookOutput, deliversCommandOutcome, deliversPostToolBlock, deliversPostToolEvent, deliversPromptEvent, denyHookOutput, hookProvider, normalizeHookEvent, postToolBlockOutput, stopHookOutput, type HookProvider, type HunchHookEvent, type HunchHookInput, type HunchToolInput } from "../core/agenthook.js";
-import { MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, onLessonsDelivered, lessonReminder, unverifiedNag, type PipelineState } from "../core/pipeline.js";
+import { applyPatchTo, contextHookOutput, deliversCommandOutcome, deliversPostToolBlock, deliversPostToolEvent, deliversPromptEvent, denyHookOutput, hookProvider, normalizeHookEvent, postToolBlockOutput, stopHookOutput, type HookProvider, type HunchHookEvent, type HunchHookInput, type HunchToolInput } from "../core/agenthook.js";
+import { MAX_COMMITTED_HITS, MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, onLessonsDelivered, lessonReminder, unverifiedNag, type PipelineState } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
 import { nowData } from "../wiki/wiki.js";
 import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, relevantEscalations, type Escalation } from "../core/escalations.js";
@@ -55,7 +56,7 @@ import { resumeForSession } from "../integrations/resume.js";
 import { shownFiles } from "../core/shownFiles.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { observedCheck } from "../core/observedCheck.js";
-import { claimedByOthers, noteEditedFiles, refreshShellBaseline, shellWrittenFiles, unchangedSinceHead } from "../core/shellwrites.js";
+import { claimedByOthers, noteEditedFiles, commitsSinceBaseline, refreshShellBaseline, shellWrites, unchangedSinceHead } from "../core/shellwrites.js";
 import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
 import type { Decision } from "../core/types.js";
@@ -132,6 +133,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // what it wrote now. Every other tool call just moves the baseline.
       let shellGround = "";
       // strict: a shell write that re-introduced a rejected approach (shellveto.ts).
+      let committedHit: { file: string; base: string } | null = null;
       let shellVeto: { target: string; hit: BlockingHit } | null = null;
       // What this shell command wrote (Hunch-root-relative): the Stop-time Veto's only input.
       let shellWritten: string[] = [];
@@ -190,7 +192,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // bookkeeping below (a missed check would wrongly hold the Stop gate).
         try {
           if (mayWrite) {
-            const written = shellWrittenFiles(root, evt.session_id, evt.agent_id);
+            const { files: written, base: since } = shellWrites(root, evt.session_id, evt.agent_id);
             shellWritten = written;
             if (written.length) {
               const opened = openStore();
@@ -198,14 +200,15 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
                 // The edit tools' Veto and invariant gate never saw this text: judge
                 // what the files gained. Each check fails open on its own.
                 if (firmness === "strict") {
-                  try { shellVeto = vetoForWrittenFiles(opened, root, written); } catch { shellVeto = null; }
+                  try { shellVeto = vetoForWrittenFiles(opened, root, written, undefined, { since }); } catch { shellVeto = null; }
                 }
                 let broken: { target: string; hit: BlockingHit } | null = null;
                 if (!shellVeto) {
-                  try { broken = constraintForWrittenFiles(opened, root, written); } catch { broken = null; }
+                  try { broken = constraintForWrittenFiles(opened, root, written, undefined, { since }); } catch { broken = null; }
                 }
                 // strict interrupts the agent; looser modes name the violation as context.
                 if (firmness === "strict") shellVeto = shellVeto ?? broken;
+                if (shellVeto && since) committedHit = { file: shellVeto.target, base: since };
                 const note = broken && firmness !== "strict" ? shellVetoReason(broken.target, broken.hit, "write") : "";
                 // Files another session's or subagent's edit tool just wrote are not
                 // "this command's" writes to ground; the checks above still judged them.
@@ -240,7 +243,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // A failed check that matches a recorded bug says so; anything else stays silent.
         if (shell && evt.tool_outcome?.status === "failure" && evt.tool_outcome.output) {
           try {
-            // Per agent, like shellWrittenFiles: a recall a subagent saw is not one the main agent saw.
+            // Per agent, like shellWrites: a recall a subagent saw is not one the main agent saw.
             const seen = evt.session_id && pipelineEnabled()
               ? loadPipelineState(evt.session_id).recalled.filter((k) => k.startsWith(recallScope)).map((k) => k.slice(recallScope.length)) : [];
             // The store opens only once the output parses as a failing test report.
@@ -267,6 +270,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const fresh = new Set(abs.map(fold));
           st = { ...st, shellWritten: [...(st.shellWritten ?? []).filter((f) => !fresh.has(fold(f))), ...abs].slice(-MAX_SHELL_WRITTEN) };
         }
+        // Committed, the file is clean against HEAD: the Stop gate needs to know where to judge it from.
+        if (committedHit) st = { ...st, committedHits: [...(st.committedHits ?? []), { file: resolve(root, committedHit.file).replace(/\\/g, "/"), base: committedHit.base }].slice(-MAX_COMMITTED_HITS) };
         // A host that cannot show a post-tool block was never told: nothing to log.
         if (shellVeto && deliversPostToolBlock(provider)) st = logVeto(paths, st, shellVeto);
         const before = st;
@@ -343,17 +348,25 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // A host with no post-tool event never says what its shell wrote: judge
           // every file that differs from HEAD instead, as before shell tracking.
           const tree = !deliversPostToolEvent(provider);
-          let written = tree ? [] : (st.shellWritten ?? []).filter((f) => fold(f).startsWith(fold(`${base}/`))).map((f) => f.slice(base.length + 1));
-          if ((st.vetoBlocks ?? 0) < 2 && (tree || written.length)) {
+          const here = (f: string): boolean => fold(f).startsWith(fold(`${base}/`));
+          let written = tree ? [] : (st.shellWritten ?? []).filter(here).map((f) => f.slice(base.length + 1));
+          const commits = tree ? commitsSinceBaseline(root, evt.session_id, evt.agent_id) : null;
+          const committed = commits ? [commits] : (st.committedHits ?? []).filter((h) => here(h.file)).map((h) => ({ base: h.base, files: [h.file.slice(base.length + 1)] }));
+          if ((st.vetoBlocks ?? 0) < 2 && (tree || written.length || committed.length)) {
             let found: { target: string; hit: BlockingHit } | null = null;
             try {
               if (tree) written = filesChangedSinceHead(root) ?? [];
-              if (!written.length) throw new Error("nothing changed"); // no team-store open for an empty tree
+              if (!written.length && !committed.length) throw new Error("nothing changed"); // no team-store open for an empty tree
               const opened = openTeamStore(root, { requireFreshTeamMemory: true });
               store = opened.store;
               if (!(opened.teamPullStatus && !teamPullIsFresh(opened.teamPullStatus))) {
-                try { found = vetoForWrittenFiles(opened.store, root, written, undefined, { newestFirst: !tree }); } catch { found = null; }
-                if (!found) found = constraintForWrittenFiles(opened.store, root, written, undefined, { newestFirst: !tree });
+                const judge = (files: string[], since?: string): typeof found => {
+                  let hit: typeof found = null;
+                  try { hit = vetoForWrittenFiles(opened.store, root, files, undefined, { newestFirst: !tree, since }); } catch { hit = null; }
+                  return hit ?? constraintForWrittenFiles(opened.store, root, files, undefined, { newestFirst: !tree, since });
+                };
+                found = written.length ? judge(written) : null;
+                for (const c of committed) found ??= judge(c.files, c.base);
               }
             } catch { found = null; }
             if (found) {
@@ -778,7 +791,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         return;
       }
       {
-        const forged = targets.map((t) => signatureEditReason(t.target, currentText(t.abs), evt.tool_input?.patch_files?.length ? undefined : evt.tool_input, t.lines)).find(Boolean);
+        const forged = targets.map((t) => signatureEditReason(t.target, currentText(t.abs), evt.tool_input?.patch_files?.length ? undefined : evt.tool_input, t.change.added)).find(Boolean);
         if (forged) { emitDeny(provider, forged); return; }
       }
       // Locked design files (core/locks.ts): a human-approved HLD/diagram/ADR, or the lock
@@ -842,7 +855,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // Veto Guard (live): the proposed edit text re-introduces an approach an
           // in-force decision REJECTED. The agent self-corrects before staging;
           // only human-confirmed tripwires deny.
-          const hit = blockingInScope(store, t.target, t.lines) ?? (t.lines.length ? vetoInScope(store, t.target, t.lines) : null);
+          const hit = blockingInScope(store, t.target, t.change) ?? vetoInScope(store, t.target, t.change);
           if (hit) denials.push({ target: t.target, hit });
         }
         if (denials.length) {
@@ -883,7 +896,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // once per session per file set (never a deny; empty on a miss).
       const overlap = await worktreeOverlapNote(root, evt, targets.map((t) => t.target));
       // Rules these very lines break come first: the ranked slice below may not list them.
-      const broken = targets.map((t) => brokenRuleNote(store!, t.target, t.lines));
+      const broken = targets.map((t) => brokenRuleNote(store!, t.target, t.change));
       let news: string | null = null;
       try { news = evt.agent_id ? null : newsForSession(store, root, evt.session_id, { files: targets.map((t) => t.target) }); } catch { /* the edit goes on without it */ }
       const text = [...broken, ...signed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
@@ -1501,10 +1514,9 @@ function toldOnOpening(evt: HunchHookInput, target: string, ctx: Pick<AssembledC
   return new Set([...lines].filter(([, line]) => !untold.has(line)).map(([id]) => id));
 }
 
-/** The in-repo files a pre-edit event would change, each with the lines the edit
- *  ADDS to that file. A Codex apply_patch yields one entry per touched path (a
- *  Move-to destination is its own entry, carrying the section's added lines);
- *  every other edit tool yields its single `file_path`. Paths outside the repo
+/** The in-repo files a pre-edit event would change, each with what the edit changes in
+ *  it. A Codex apply_patch yields one entry per touched path (a Move-to destination is
+ *  its own entry); every other edit tool yields its single `file_path`. Paths outside the repo
  *  ("..") or on another drive ("D:/…") are skipped. */
 /** Host tools that write exactly the files named in their input. */
 const EDIT_TOOLS: ReadonlySet<string> = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -1513,20 +1525,29 @@ function currentText(abs: string): string | null {
   try { return readFileSync(abs, "utf8"); } catch { return null; }
 }
 
-function editTargets(root: string, input: HunchToolInput | undefined): Array<{ abs: string; target: string; lines: string[] }> {
-  const raw = input?.patch_files?.length
-    ? input.patch_files.flatMap((f) => (f.moved_to ? [f.path, f.moved_to] : [f.path]).map((abs) => ({ abs, lines: f.added_lines })))
-    : input?.file_path ? [{ abs: input.file_path, lines: addedByEdit(currentText(resolve(root, input.file_path)), input) }] : [];
-  const byTarget = new Map<string, { abs: string; target: string; lines: string[] }>();
-  for (const { abs, lines } of raw) {
+function editTargets(root: string, input: HunchToolInput | undefined): EditTarget[] {
+  const out = new Map<string, EditTarget>();
+  const put = (abs: string, change: EditedFile): void => {
     const target = toRepoRel(root, abs);
-    if (!target || target.startsWith("..") || /^[a-zA-Z]:/.test(target)) continue;
-    const seen = byTarget.get(target);
-    if (seen) seen.lines = [...seen.lines, ...lines];
-    else byTarget.set(target, { abs, target, lines });
+    if (!target || target.startsWith("..") || /^[a-zA-Z]:/.test(target)) return;
+    const seen = out.get(target);
+    // The same file twice in one patch: the second part goes on from the first.
+    out.set(target, { abs, target, change: seen ? { ...change, before: seen.change.before, added: [...seen.change.added, ...change.added], removed: [...(seen.change.removed ?? []), ...(change.removed ?? [])] } : change });
+  };
+  for (const f of input?.patch_files ?? []) {
+    const current = currentText(resolve(root, f.path)) ?? "";
+    const { after, removed } = applyPatchTo(input!.content ?? "", f.path, current);
+    const change: EditedFile = { added: f.added_lines, removed, ...(after === null ? {} : { before: current, after }) };
+    if (!f.moved_to) { put(f.path, change); continue; }
+    put(f.path, { added: [] });
+    const from = toRepoRel(root, f.path);
+    // A move alone can bring a file under a rule, so all of its text counts as arriving.
+    put(f.moved_to, { ...change, ...(from ? { from } : {}), ...(after === null ? {} : { added: after.split("\n") }) });
   }
-  return [...byTarget.values()];
+  if (!input?.patch_files?.length && input?.file_path) put(input.file_path, editChange(currentText(resolve(root, input.file_path)), input));
+  return [...out.values()];
 }
+interface EditTarget { abs: string; target: string; change: EditedFile }
 
 /** The request to save a finished stretch of talk (core/saveNudge.ts), or "" for silence. */
 function unsavedTalk(session: string | undefined, root: string, text: string | null, openStore: () => HunchStore): string {

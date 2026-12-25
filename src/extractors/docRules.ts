@@ -17,6 +17,7 @@ import { createHash } from "node:crypto";
 import type { Constraint } from "../core/types.js";
 import { constraintId } from "../core/ids.js";
 import { markdownExampleRanges } from "../core/docanchors.js";
+import { scopeProblem, splitGlobs } from "../core/ruleInput.js";
 import { normalizeEol } from "../core/eol.js";
 
 // One line only: a marker missing its `-->` must not swallow the next marker, and a
@@ -78,9 +79,11 @@ export function parseDocRules(raw: string, file: string): { rules: DocRule[]; is
     while ((a = ATTR.exec(m[1]!))) attrs.set(a[1]!.toLowerCase(), a[2]!.replace(/^"|"$/g, ""));
     const unknown = [...attrs.keys()].filter((k) => !["scope", "severity", "type", "id"].includes(k));
     if (unknown.length) { issue(`unknown attribute(s): ${unknown.join(", ")}`); continue; }
-    const scope = (attrs.get("scope") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const scope = splitGlobs(attrs.get("scope") ?? "");
     // No implicit repo-wide default: a doc rule names what it governs.
     if (!scope.length) { issue("missing scope=<glob>[,<glob>]"); continue; }
+    const unusable = scopeProblem(scope);
+    if (unusable) { issue(`scope ${unusable}`); continue; }
     const severity = attrs.get("severity") ?? "warning";
     if (!(SEVERITIES as readonly string[]).includes(severity)) { issue(`severity must be one of ${SEVERITIES.join("|")}`); continue; }
     const type = attrs.get("type") ?? "correctness";

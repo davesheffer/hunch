@@ -63,7 +63,7 @@ import {
   extractJson,
   type SynthPreference,
 } from "../synthesis/provider.js";
-import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
+import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, asOfDate, readGate, type GateSource, type GateDiff, rangeFiles, rangeFilesOrNull, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
 import { runbookDraft } from "../core/runbookDraft.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
@@ -83,7 +83,8 @@ import { currentBranch, hunchDirHasChanges, trackedFiles } from "../extractors/g
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
 import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
-import { renderComment, renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras } from "../core/checkreport.js";
+import { dependencyNote, missingScopeNote, patternProblem, scopeProblem, splitGlobs } from "../core/ruleInput.js";
+import { capMarkdown, renderComment, renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, reportIsClean, type CheckReport, type SarifExtras } from "../core/checkreport.js";
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
@@ -3062,26 +3063,33 @@ program
   .option("--transitive", "evaluate reachability transitively, not just direct edges  (with --add)")
   .option("--why <text>", "why it holds — the rationale, surfaced in the block receipt  (with --add)")
   .option("--bug <id>", "the bug id this invariant prevents recurring — surfaced in the receipt  (with --add)")
-  .action((opts: { strict?: boolean; add?: string; assert?: string; subject?: string; object?: string; transitive?: boolean; why?: string; bug?: string }) => {
+  .action(async (opts: { strict?: boolean; add?: string; assert?: string; subject?: string; object?: string; transitive?: boolean; why?: string; bug?: string }) => {
     const { store, root } = storeFor();
     if (opts.add) {
       const ASSERTS = ["calls", "not-calls", "imports", "not-imports", "exists"];
       if (!opts.assert || !ASSERTS.includes(opts.assert)) return fail(`--assert must be one of: ${ASSERTS.join(", ")}`);
       if (!opts.subject) return fail("--subject is required with --add");
       if (opts.assert !== "exists" && !opts.object) return fail(`--object is required for --assert ${opts.assert}`);
+      const decision = decisionId(`conform:${opts.add}:${opts.subject}:${opts.object ?? ""}`);
+      // Signed only by a person; anybody else's is a draft that is shown and never fails a check.
+      let byPerson = false;
+      if (store.getRec("decisions", decision)) {
+        if (!await gatePerson("re-record an existing rule", decision)) { store.close(); return; }
+        byPerson = true;
+      } else byPerson = (await requirePerson("record an architecture rule", decision)).ok;
       store.json.ensureDirs();
       const now = new Date().toISOString();
       const arrow = opts.assert.startsWith("not-") ? "↛" : "→";
       const home = store.captureHome(false, "decisions");
       const d = store.putCapture("decisions", {
-        id: decisionId(`conform:${opts.add}:${opts.subject}:${opts.object ?? ""}`),
+        id: decision,
         title: opts.add,
-        status: "accepted",
+        status: byPerson ? "accepted" : "proposed",
         context: opts.why ?? "",
         decision: `Architectural invariant: ${opts.subject} ${opts.assert}${opts.object ? ` ${opts.object}` : ""}.`,
         caused_by_bug: opts.bug ?? null,
         conformance: [{ assert: opts.assert, subject: opts.subject, object: opts.assert === "exists" ? undefined : opts.object, transitive: !!opts.transitive }],
-        provenance: { source: "human_confirmed", confidence: 1, evidence: [], last_verified: now },
+        provenance: byPerson ? { source: "human_confirmed", confidence: 1, evidence: [], last_verified: now } : { source: "agent_recorded", confidence: 0.75, evidence: [] },
         date: now,
         valid_from: now,
       } as never);
@@ -3090,6 +3098,7 @@ program
       pumpMemoryHome(store, root, home, `hunch: record architectural invariant ${d.id}`);
       console.log(`✓ recorded architectural invariant ${d.id}: "${opts.add}"`);
       console.log(`  ${opts.subject} ${arrow} ${opts.object ?? ""}${opts.transitive ? " (transitive)" : ""}   [${opts.assert}]`);
+      if (!byPerson) console.log(`  ↳ recorded as a DRAFT: a person must approve it with "hunch review --accept ${d.id}" before it can fail a check.`);
       console.log(`  enforce on every change:  hunch conform --strict   (wire into CI alongside hunch ci)`);
       store.close();
       return;
@@ -3103,10 +3112,10 @@ program
         console.log(dim('  Record one:  hunch conform --add "controllers never touch the DB directly" --assert not-calls --subject OrdersController --object dbQuery'));
         return;
       }
-      const violations = results.filter((r) => !r.satisfied);
-      console.log(`Architectural conformance: ${results.length - violations.length}/${results.length} invariants satisfied\n`);
+      const violations = results.filter((r) => !r.satisfied && !r.draft);
+      console.log(`Architectural conformance: ${results.filter((r) => r.satisfied).length}/${results.length} invariants satisfied\n`);
       for (const r of results) {
-        console.log(`  ${r.satisfied ? "✅" : "⛔"} ${r.decision} — "${r.title}"`);
+        console.log(`  ${r.satisfied ? "✅" : r.draft ? "⚠" : "⛔"} ${r.decision} — "${r.title}"${r.draft ? " (draft: nobody signed it yet)" : ""}`);
         console.log(`     ${r.assert} ${r.subject}${r.object ? ` → ${r.object}` : ""}: ${r.detail}`);
         if (!r.satisfied) {
           // The receipt — WHY this invariant exists, which pattern-SAST can't tell you.
@@ -3486,10 +3495,11 @@ policyCmd
   .option("--advisory", "activate as advisory")
   .option("--blocking", "activate as blocking")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
-  .action((id: string, opts: { advisory?: boolean; blocking?: boolean; actor: string }) => {
+  .action(async (id: string, opts: { advisory?: boolean; blocking?: boolean; actor: string }) => {
+    if (!!opts.advisory === !!opts.blocking) return fail("choose exactly one of --advisory or --blocking");
+    if (!await gatePerson("activate a policy", id)) return;
     const { store, root } = storeFor();
     try {
-      if (!!opts.advisory === !!opts.blocking) throw new Error("choose exactly one of --advisory or --blocking");
       const mode = opts.blocking ? "blocking" : "advisory";
       const service = new ConstitutionService(store, root);
       const policy = service.approve(id, mode, opts.actor);
@@ -3524,7 +3534,7 @@ policyCmd
 
 policyCmd
   .command("retire")
-  .description("Permanently retire a policy (active or proposed → retired): it stops surfacing anywhere, its valid-time window closes, and its full history stays (supersede, never erase).")
+  .description("Permanently retire a policy, or drop a candidate (→ retired): it stops surfacing anywhere, its valid-time window closes, and its full history stays (supersede, never erase).")
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited retirement reason")
@@ -5127,6 +5137,12 @@ program
   .action(async (statement: string, opts: { scope: string; severity: string; type: string; rationale: string; sourceDecision?: string; enforcement: string; match?: string; forbidDep?: string; forbidSymbol?: string; private?: boolean }) => {
     const SEV = ["advisory", "warning", "blocking"];
     if (!SEV.includes(opts.severity)) return fail(`--severity must be one of: ${SEV.join(", ")}`);
+    if (!statement.trim()) return fail("say what the rule is: the statement is empty");
+    const scope = splitGlobs(opts.scope).map(toPosixTarget);
+    const badScope = scopeProblem(scope);
+    if (badScope) return fail(`--scope ${badScope}`);
+    const badPattern = opts.match === undefined ? null : patternProblem(opts.match);
+    if (badPattern) return fail(`--match ${badPattern}`);
     const { store, root } = storeFor();
     if (opts.private && !store.readsPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
     if (opts.private && store.refusesPrivate) { store.close(); return fail(PRIVATE_IN_TEAM); }
@@ -5150,7 +5166,6 @@ program
       }
     }
     store.json.ensureDirs();
-    const scope = opts.scope.split(",").map((s) => toPosixTarget(s.trim())).filter(Boolean);
     const csv = (s?: string) => (s ? s.split(",").map((x) => x.trim()).filter(Boolean) : []);
     const deps = csv(opts.forbidDep), symbols = csv(opts.forbidSymbol);
     // Explicit matcher if given; else best-effort derive a dep from the statement so the
@@ -5201,6 +5216,7 @@ program
     if (byPerson && prior?.status === "draft") console.log(`  ↳ kept as draft: approve with \`hunch review --confirm ${c.id}\``);
     else if (byPerson && prior?.status === "retired") console.log("  ↳ kept retired");
     console.log(`✓ recorded ${c.severity} constraint ${c.id}: "${c.statement}" (scope: ${scope.join(", ") || "repo"})${opts.private ? " [private overlay]" : ""}`);
+    for (const note of [c.forbids?.deps.length ? dependencyNote(scope) : null, missingScopeNote(root, scope)]) if (note) console.log(`  ⚠ ${note}`);
     if (derived && c.forbids?.deps.length) console.log(`  ↳ matcher: forbids import of ${c.forbids.deps.join(", ")} (precise, immune to staleness)`);
     if (c.severity === "blocking" && !effectiveForbids(c)) {
       // Without a content check nothing can tell a breaking edit from a harmless one, so the
@@ -5324,11 +5340,14 @@ program
     if (opts.comment !== undefined && !opts.publicOnly) return fail("--comment writes text for a pull request; add --public-only so no private memory gets into it");
     const sources = [opts.commit && "--commit", opts.base && "--base", opts.staged && "--staged", opts.working && "--working"].filter(Boolean);
     if (sources.length > 1) return fail(`pick one of --staged / --working / --commit / --base (got ${sources.join(", ")})`);
+    if (!["text", "markdown", "sarif"].includes(opts.format!)) return fail(`unknown --format "${opts.format}": use text, markdown or sarif`);
     const markdown = opts.format === "markdown";
     // SARIF collects every gate family into ONE JSON document at the end, so all
     // interleaved section prints are suppressed for this format.
     const sarif = opts.format === "sarif";
-    const emptyReport: CheckReport = { fileCount: 0, strict: !!opts.strict, direct: [], near: [], regressions: [], vetoes: [], redundant: [], strictBlockers: 0, regBlocking: 0, vetoBlocking: 0 };
+    // One PR comment has room for so much, so the markdown sections are cut together at the end.
+    const sections: string[] = [];
+    const say = (line: string): void => { if (markdown) sections.push(line); else console.log(line); };
 
     const { store, root, teamPullStatus, teamPullDetail } = storeFor({ requireFreshTeamMemory: !!opts.strict && !opts.publicOnly });
     const teamFreshnessFailure = teamPullStatus !== null && !teamPullIsFresh(teamPullStatus)
@@ -5354,10 +5373,11 @@ program
     // section would be silently empty.
     try { refreshLocalIndex(store, root); } catch (error) { console.error(`⚠ code graph not built, so blast radius is missing from this check: ${(error as Error).message}`); }
     store.reindexIfMoved(); // blast radius walks the edge graph — make the index current
-    const files = exactCommit ? commitFiles(exactCommit, root)
-      : opts.base ? rangeFiles(opts.base, root)
-      : opts.working ? workingFiles(root)
-      : stagedFiles(root);
+    // The COMPLETE diff (no synthesis byte budget); an incomplete one is flagged so
+    // content-matched blocking invariants fail closed instead of passing unseen.
+    const read = gateOrFail({ commit: exactCommit, base: opts.base, working: opts.working }, root, store);
+    if (!read) return;
+    const { files, gate } = read;
 
     // Select the full semantic source independently from the changed-file diff:
     // staged = stage-0 index blobs; commit = that exact tree; base = current HEAD
@@ -5383,12 +5403,12 @@ program
     const semanticIssues = graphScan?.issues ?? [];
     if (semanticIssues.length && !sarif) {
       if (markdown) {
-        console.log(`\n### ‼ Incomplete semantic source scan — ${semanticIssues.length} file(s) rejected\n`);
-        for (const issue of semanticIssues) console.log(`- **${issue.path}** — ${issue.detail} (${issue.code})`);
+        say(`\n### ‼ Incomplete semantic source scan — ${semanticIssues.length} file(s) rejected\n`);
+        for (const issue of semanticIssues) say(`- **${issue.path}** — ${issue.detail} (${issue.code})`);
       } else {
-        console.log(`\n‼ Incomplete semantic source scan — ${semanticIssues.length} file(s) rejected:`);
-        for (const issue of semanticIssues) console.log(`   ${issue.path}: ${issue.detail} [${issue.code}]`);
-        console.log("   Strict mode fails closed because an omitted source file could hide a semantic violation.");
+        say(`\n‼ Incomplete semantic source scan — ${semanticIssues.length} file(s) rejected:`);
+        for (const issue of semanticIssues) say(`   ${issue.path}: ${issue.detail} [${issue.code}]`);
+        say("   Strict mode fails closed because an omitted source file could hide a semantic violation.");
       }
     }
     // DIRECT (scope match) + NEAR (blast radius) + REGRESSION (re-added retired
@@ -5403,35 +5423,21 @@ program
     // vacuous green (deletions are excluded by the enumerators' --diff-filter=ACMR, so
     // such a PR enumerates zero files) — including a deletion of the very symbol a
     // blocking conformance predicate or an active policy guards.
-    // The COMPLETE diff (no synthesis byte budget); an incomplete one is flagged so
-    // content-matched blocking invariants fail closed instead of passing unseen.
     const freshAt = checkFreshnessRevision({ base: opts.base, commit: exactCommit }, root);
-    const gate = files.length
-      ? (exactCommit ? commitGateDiff(exactCommit, root) : opts.base ? rangeGateDiff(opts.base, root) : opts.working ? workingGateDiff(root) : stagedGateDiff(root))
-      : { diff: "" };
-    const report: CheckReport = files.length
-      ? store.buildCheckReport(files, gate.diff, {
-        strict: !!opts.strict,
-        lastChange: (f) => lastChangeDate(f, root, freshAt),
-        publicOnly: !!opts.publicOnly,
-        diffStatus: gate,
-      })
-      : emptyReport;
+    const report = store.buildCheckReport(files, gate.diff, {
+      strict: !!opts.strict,
+      lastChange: (f) => lastChangeDate(f, root, freshAt),
+      publicOnly: !!opts.publicOnly,
+      diffStatus: gate,
+    });
     if (opts.blast && !markdown && !sarif && files.length) {
-      console.log(`Blast radius of ${files.length} changed file(s):`);
+      say(`Blast radius of ${files.length} changed file(s):`);
       for (const f of files) {
         const b = store.blastRadiusFiles(f);
         const list = b.length ? `: ${b.slice(0, 8).map((x) => x.file).join(", ")}${b.length > 8 ? " …" : ""}` : "";
-        console.log(`  ${f} → ${b.length} dependent file(s)${list}`);
+        say(`  ${f} → ${b.length} dependent file(s)${list}`);
       }
-      console.log("");
-    }
-
-    if (!sarif) {
-      console.log(files.length
-        ? (markdown ? renderMarkdown(report) : renderText(report))
-        : (markdown ? renderMarkdown(emptyReport) : "No changed files to check."));
-      if (markdown && !opts.publicOnly && showsOverlayMemory(store, renderMarkdown(report))) console.log(`\n> ${KEEP_OUT} For a report you can post, add \`--public-only\`.`);
+      say("");
     }
 
     // ARCHITECTURAL CONFORMANCE: does the RESULTING code still satisfy every recorded
@@ -5444,29 +5450,8 @@ program
       ? checkConformance(store, {
           publicOnly: !!opts.publicOnly,
           graph: { symbols: graphScan!.symbols, edges: graphScan!.edges },
-        }).filter((c) => !c.satisfied)
+        }).filter((c) => !c.satisfied && !c.draft)
       : [];
-    if (confViolations.length && !sarif) {
-      if (markdown) {
-        console.log(`\n### ⛔ Architectural conformance — ${confViolations.length} invariant(s) violated\n`);
-        for (const c of confViolations) {
-          const dec = store.json.get("decisions", c.decision);
-          const why = dec?.context ? ` · _why: ${dec.context}_` : "";
-          const bug = dec?.caused_by_bug ? ` · prevents recurrence of \`${dec.caused_by_bug}\`` : "";
-          console.log(`- ⛔ **${c.detail}** — \`${c.decision}\` "${c.title}"${why}${bug}`);
-        }
-      } else {
-        console.log(`\n⛔ Architectural conformance — ${confViolations.length} invariant(s) the code no longer satisfies (an AI change drifted from the architecture):`);
-        for (const c of confViolations) {
-          const dec = store.json.get("decisions", c.decision);
-          console.log(`   ${c.detail}  (${c.decision} "${c.title}")`);
-          if (dec?.context) console.log(`     ↳ why: ${dec.context}`);
-          if (dec?.caused_by_bug) console.log(`     ↳ prevents recurrence of: ${dec.caused_by_bug}`);
-        }
-        console.log(`   The semantic invariant a linter can't see — run \`hunch conform\` for the full picture.`);
-      }
-    }
-
     // CONSTITUTION POLICY: the same neutral receipt used by `hunch policy evaluate`
     // and hunch_policy_evaluate. Only an active_blocking policy with explicit human
     // authority can block. An evaluator error also fails strict CI; unknown remains
@@ -5478,20 +5463,55 @@ program
     const policyResults = hasActivePolicies
       ? constitution.evaluate({ activeOnly: true, publicOnly: !!opts.publicOnly, behavior, snapshot: staticSnapshot })
       : [];
-    if (policyResults.length && !sarif) {
+    const constitutionFails = policyResults.some((r) => r.blocks || r.strict_error);
+    // The report closes with whether the change is held up, so it has to know what else fails.
+    const alsoFails = [
+      semanticIssues.length ? `${semanticIssues.length} source file(s) that could not be read` : "",
+      confViolations.length ? `${confViolations.length} recorded architecture rule(s) that no longer hold` : "",
+      constitutionFails ? `${policyResults.filter((r) => r.blocks || r.strict_error).length} policy failure(s)` : "",
+      teamFreshnessFailure ? "team memory that could not be refreshed" : "",
+    ].filter(Boolean);
+    if (!sarif) {
+      const shown = markdown ? renderMarkdown(report, alsoFails) : files.length || !reportIsClean(report) ? renderText(report, alsoFails) : "No changed files to check.";
+      say(shown);
+      if (markdown && !opts.publicOnly && showsOverlayMemory(store, shown)) say(`\n> ${KEEP_OUT} For a report you can post, add \`--public-only\`.`);
+    }
+    if (confViolations.length && !sarif) {
       if (markdown) {
-        console.log(`\n### 📜 Hunch Constitution — ${policyResults.length} policy receipt(s)\n`);
-        for (const r of policyResults) {
-          console.log(`- ${r.blocks ? "⛔" : r.evaluation.result === "satisfied" ? "✅" : r.evaluation.result === "error" ? "‼" : "⚠"} \`${r.policy.id}\` **${r.evaluation.result}** — ${r.evaluation.explanation}`);
-          console.log(`  - receipt: \`${r.evaluation.deterministic_hash}\`${r.blocks ? " **(authorized block)**" : ""}`);
-          if (r.gate_error) console.log(`  - ‼ gate error: ${r.gate_error}`);
+        say(`\n### ⛔ Architectural conformance — ${confViolations.length} invariant(s) violated\n`);
+        for (const c of confViolations) {
+          const dec = store.json.get("decisions", c.decision);
+          const why = dec?.context ? ` · _why: ${dec.context}_` : "";
+          const bug = dec?.caused_by_bug ? ` · prevents recurrence of \`${dec.caused_by_bug}\`` : "";
+          say(`- ⛔ **${c.detail}** — \`${c.decision}\` "${c.title}"${why}${bug}`);
         }
       } else {
-        console.log("");
-        renderPolicyEvaluations(policyResults, { compact: true }).forEach((line) => console.log(line));
+        say(`\n⛔ Architectural conformance — ${confViolations.length} invariant(s) the code no longer satisfies (an AI change drifted from the architecture):`);
+        for (const c of confViolations) {
+          const dec = store.json.get("decisions", c.decision);
+          say(`   ${c.detail}  (${c.decision} "${c.title}")`);
+          if (dec?.context) say(`     ↳ why: ${dec.context}`);
+          if (dec?.caused_by_bug) say(`     ↳ prevents recurrence of: ${dec.caused_by_bug}`);
+        }
+        say(`   The semantic invariant a linter can't see — run \`hunch conform\` for the full picture.`);
       }
     }
 
+    if (policyResults.length && !sarif) {
+      if (markdown) {
+        say(`\n### 📜 Hunch Constitution — ${policyResults.length} policy receipt(s)\n`);
+        for (const r of policyResults) {
+          say(`- ${r.blocks ? "⛔" : r.evaluation.result === "satisfied" ? "✅" : r.evaluation.result === "error" ? "‼" : "⚠"} \`${r.policy.id}\` **${r.evaluation.result}** — ${r.evaluation.explanation}`);
+          say(`  - receipt: \`${r.evaluation.deterministic_hash}\`${r.blocks ? " **(authorized block)**" : ""}`);
+          if (r.gate_error) say(`  - ‼ gate error: ${r.gate_error}`);
+        }
+      } else {
+        say("");
+        renderPolicyEvaluations(policyResults, { compact: true }).forEach(say);
+      }
+    }
+
+    if (markdown) console.log(capMarkdown(sections.join("\n")));
     if (sarif || opts.comment !== undefined) {
       const extras: SarifExtras = {
         conformance: confViolations.map((c) => {
@@ -5512,11 +5532,19 @@ program
       if (opts.comment !== undefined) writeFileSync(opts.comment, renderComment(report, extras));
     }
 
-    const constitutionFails = policyResults.some((r) => r.blocks || r.strict_error);
     if (teamFreshnessFailure) console.error(`error: ${teamFreshnessFailure}`);
     if (teamFreshnessFailure || reportFailsStrict(report) || (!!opts.strict && (semanticIssues.length > 0 || confViolations.length > 0 || constitutionFails))) process.exitCode = 1;
     store.close();
   });
+
+/** The changed files and their diff, or null after saying why git could not give them. */
+function gateOrFail(source: GateSource, root: string, store: HunchStore): { files: string[]; gate: GateDiff } | null {
+  try { return readGate(source, root); } catch (error) {
+    store.close();
+    fail((error as Error).message);
+    return null;
+  }
+}
 
 // ---- veto (the rejected-alternative class, in isolation) ------------------
 const vetoCmd = program
@@ -5530,6 +5558,7 @@ const vetoCmd = program
   .action((opts: { staged?: boolean; commit?: string; base?: string; strict?: boolean; format?: string }) => {
     const sources = [opts.commit && "--commit", opts.base && "--base", opts.staged && "--staged"].filter(Boolean);
     if (sources.length > 1) return fail(`pick one of --staged / --commit / --base (got ${sources.join(", ")})`);
+    if (!["text", "markdown"].includes(opts.format!)) return fail(`unknown --format "${opts.format}": use text or markdown`);
     const markdown = opts.format === "markdown";
     const { store, root } = storeFor();
     if (opts.base && !revExists(opts.base, root)) {
@@ -5544,15 +5573,14 @@ const vetoCmd = program
       return fail(`--commit sha "${opts.commit}" does not resolve. In CI, ensure the commit is fetched (git fetch --depth=... or fetch-depth: 0).`);
     }
     store.reindexIfMoved();
-    const files = opts.commit ? commitFiles(opts.commit, root)
-      : opts.base ? rangeFiles(opts.base, root)
-      : stagedFiles(root);
+    const read = gateOrFail(opts, root, store);
+    if (!read) return;
+    const { files, gate } = read;
     if (!files.length) {
       console.log("No changed files to check.");
       store.close();
       return;
     }
-    const gate = opts.commit ? commitGateDiff(opts.commit, root) : opts.base ? rangeGateDiff(opts.base, root) : stagedGateDiff(root);
     const freshAt = checkFreshnessRevision({ base: opts.base, commit: opts.commit }, root);
     const full = store.buildCheckReport(files, gate.diff, { strict: !!opts.strict, lastChange: (f) => lastChangeDate(f, root, freshAt), diffStatus: gate });
     if (!full.vetoes.length) {
@@ -5562,7 +5590,7 @@ const vetoCmd = program
     }
     // Render ONLY the veto class — zero the other sections so the shared renderer
     // shows just the rejected-alternative reversals (the rest is `hunch check`).
-    const vetoOnly: CheckReport = { ...full, direct: [], near: [], regressions: [], redundant: [], strictBlockers: 0, regBlocking: 0 };
+    const vetoOnly: CheckReport = { ...full, direct: [], near: [], regressions: [], redundant: [], ruleChanges: [], unreadable: [], strictBlockers: 0, regBlocking: 0 };
     console.log(markdown ? renderMarkdown(vetoOnly) : renderText(vetoOnly));
     if (markdown && showsOverlayMemory(store, renderMarkdown(vetoOnly))) console.log(`\n> ${KEEP_OUT}`);
     if (reportFailsStrict(vetoOnly)) process.exitCode = 1;
@@ -7788,13 +7816,12 @@ program
       if (base && !revExists(base, root)) return fail(`base ref "${base}" does not resolve.`);
       if (opts.commit && !revExists(opts.commit, root)) return fail(`commit "${opts.commit}" does not resolve.`);
       store.reindexIfMoved(); // reflect out-of-band JSON edits before reading the graph
-      const files = opts.commit ? commitFiles(opts.commit, root) : base ? rangeFiles(base, root) : opts.working ? workingFiles(root) : stagedFiles(root);
+      const { files, gate } = readGate({ commit: opts.commit, base, working: opts.working }, root);
       const scope = opts.commit ? `commit ${opts.commit}` : base ? `${base}..HEAD` : opts.working ? "working changes" : "staged changes";
       if (!files.length) {
         console.log(`No changed files in ${scope}.`);
         return;
       }
-      const gate = opts.commit ? commitGateDiff(opts.commit, root) : base ? rangeGateDiff(base, root) : opts.working ? workingGateDiff(root) : stagedGateDiff(root);
       console.log(renderImpact(store.prImpact(files, gate.diff, gate), scope));
     } finally {
       store.close();

@@ -13,6 +13,8 @@ Some rule actions are decisions a person makes. The `hunch` CLI enforces this fo
 - `hunch retire-constraint <id>`
 - `hunch remove`, `hunch restore`, `hunch edit` and `hunch link` when the target is a constraint (`con_*`). The CLI decides by resolving the record, not by how the id is spelled.
 - `hunch record-constraint` when a rule with the same id already exists. Re-recording keeps the existing status, challenge, `retired_from` and source session/run. When no such rule exists and no person is verified, the rule is created as a `draft` with `agent_recorded` provenance; a person approves it with `hunch review --confirm <id>`.
+- `hunch policy accept <id>`. `--actor` names who decided; it doesn't prove it.
+- `hunch conform --add` over an invariant that already exists. A new one recorded without a person is a draft: it is shown and fails nothing until a person runs `hunch review --accept <id>`.
 - `hunch derive-rules --accept-changes` (gated per changed rule, before any write), `hunch derive-rules --drop`, `hunch review --reject-duplicates`, `--approve-import` and `--decline-import` need a person.
 - `hunch new constraint`, `hunch derive-rules` and `hunch capture-comments` without a person write only a Draft with `agent_recorded` provenance; they never stamp `human_confirmed`. `hunch challenge <id>` on an already challenged rule is refused and keeps the first challenge.
 - (older note) `hunch derive-rules --accept-changes` and `hunch capture-comments` rewrite rules from docs and comments. They keep the existing rule's status, challenge, `retired_from` and source session/run.
