@@ -1035,6 +1035,23 @@ export function functionBodyHash(root: string, file: string, symbol: string): st
   return fn ? createHash("sha256").update(fn.body).digest("hex").slice(0, 16) : null;
 }
 
+/** Lessons are computed from HEAD; the fix may already stand in the file, not committed yet. */
+function notYetCarried(lessons: readonly SiblingLesson[], fns: readonly FnRange[]): SiblingLesson[] {
+  const plain = (line: string): string => line.replace(/\s+/g, "");
+  return lessons.flatMap((lesson) => {
+    const fn = fns.find((f) => f.name === lesson.symbol);
+    if (!fn) return [lesson];
+    const here = new Set(fn.body.split("\n").map(plain));
+    const carried = (c: SiblingCommit): boolean => {
+      const of = (sign: string): string[] => c.change.filter((l) => l[0] === sign && /\w/.test(l)).map((l) => plain(l.slice(1)));
+      const added = of("+"), removed = of("-");
+      return added.length ? added.every((l) => here.has(l)) : removed.length > 0 && !removed.some((l) => here.has(l));
+    };
+    const commits = lesson.commits.filter((c) => !carried(c));
+    return commits.some((c) => c.fix) ? [{ ...lesson, commits }] : [];
+  });
+}
+
 function callersIn(fns: readonly FnRange[], symbol: string): string[] {
   return [...new Set(fns.filter((f) => f.name !== symbol && mentions(f.body, symbol)).map((f) => f.name))];
 }
@@ -1047,9 +1064,11 @@ export function siblingGrounding(root: string, file: string, symbols: readonly I
   const none: SiblingGrounding = { text: "", identity: "", lessons: [], callers: new Map() };
   try {
     if (!existsSync(join(root, file))) return none;
-    const lessons = siblingLessonsFor(root, file, symbols, options);
-    if (!lessons.length) return none;
+    const found = siblingLessonsFor(root, file, symbols, options);
+    if (!found.length) return none;
     const fns = workingFunctions(root, file);
+    const lessons = notYetCarried(found, fns);
+    if (!lessons.length) return none;
     const callers = new Map(lessons.map((l) => [l.symbol, callersIn(fns, l.symbol)]));
     return { text: renderSiblingLessons(lessons, callers, invariants), identity: siblingLessonsIdentity(lessons), lessons, callers };
   } catch {
