@@ -2,6 +2,7 @@
  *  `hunch_why("dec_…")`, so why() must resolve a record id, not only a path/symbol.
  *  The lookup lives in HunchStore.why(); this module holds the id shape and the one
  *  renderer the MCP tool and the CLI share, so the two surfaces cannot drift apart. */
+import { standing } from "./standing.js";
 import { repairedIds } from "./repairs.js";
 import type { Bug, Component, Constraint, Decision, Finding } from "./types.js";
 
@@ -57,7 +58,7 @@ export function formatWhyRecord(byId: WhyById): string[] {
   switch (hit.kind) {
     case "decision": {
       const d = hit.record;
-      out.push(`DECISION ${d.id} [${d.status}] ${d.title}`);
+      out.push(`DECISION ${d.id} [${standing(d)}] ${d.title}`);
       if (d.topic) out.push(`  topic: ${d.topic}`);
       if (d.decision) out.push(`  decision: ${clip(d.decision)}`);
       if (d.context) out.push(`  context: ${clip(d.context)}`);

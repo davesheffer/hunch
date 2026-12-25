@@ -97,6 +97,18 @@ export function noteOpened(sessionId: string | undefined, key: string, lines: re
   } catch { return false; }
 }
 
+/** A value kept for a session; with `value`, set it. Undefined when there is none to be had. */
+export function sessionNote(sessionId: string | undefined, key: string, value?: string): string | undefined {
+  const seen = openedMarks(sessionId, key);
+  if (!seen) return undefined;
+  if (value === undefined) return seen.map[key];
+  try {
+    mkdirSync(hookCacheDir(), { recursive: true });
+    writeFileSync(seen.file, JSON.stringify({ ...seen.map, [key]: value }));
+    return value;
+  } catch { return undefined; }
+}
+
 /** Forget everything injected into a session. Compaction summarizes injected
  *  grounding out of the agent's context while the dedup map still says
  *  "delivered" — so on PreCompact / SessionStart[source=compact] the map must

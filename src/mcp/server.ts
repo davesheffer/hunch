@@ -102,11 +102,12 @@ import { HUNCH_VERSION } from "../core/version.js";
 import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/indexer.js";
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
 import { unmergedTag } from "../extractors/landing.js";
-import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, elsewhere } from "../core/topics.js";
+import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts } from "../core/topics.js";
 import { mayReplace } from "../core/dupdetect.js";
 import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
 import { me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, thinkingSupplements, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
+import { bareTitle, standing, standingNote } from "../core/standing.js";
 import { formatWhyRecord, more, WHY_CAP, WHY_RECORD_ID } from "../core/whyRecord.js"; // WHY_CAP: per record-type cap in hunch_why
 import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, type Escalation } from "../core/escalations.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
@@ -1714,8 +1715,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const hits = await store.hybridSearch(query, QUERY_HITS, { embedder: await embedderReady });
       if (!hits.length) return ok(`No matches for "${query}".`);
       const lines = hits.map((h) => {
-        const r = store.resolve(h.ref);
-        return `${formatSearchHit(h, r?.record)}${provLine(r?.record)}`;
+        const r = store.toldRecord(h.ref);
+        return `${formatSearchHit(h, r)}${provLine(r as Parameters<typeof provLine>[0])}`;
       });
       return ok(`Top matches for "${query}": ${LOOKUP_DATA_FRAMING}\n\n${lines.join("\n")}`);
     },
@@ -1794,7 +1795,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const parts: string[] = [`Why for "${target}":`];
       if (w.byId) parts.push(`\n${formatWhyRecord(w.byId).join("\n")}`);
       if (decisions.length)
-        parts.push(`\nDECISIONS:\n${decisions.slice(0, WHY_CAP).map((d) => `  • ${d.id} [${d.status}] ${d.title}\n      ${d.decision}${provLine(d)}`).join("\n")}${more(decisions.length, WHY_CAP, "narrow the target")}`);
+        parts.push(`\nDECISIONS:\n${decisions.slice(0, WHY_CAP).map((d) => `  • ${d.id} [${standing(d)}] ${d.title}\n      ${d.decision}${provLine(d)}`).join("\n")}${more(decisions.length, WHY_CAP, "narrow the target")}`);
       if (constraints.length)
         parts.push(`\nCONSTRAINTS (must not break):\n${constraints.slice(0, WHY_CAP).map((c) => `  • ${c.id} [${c.severity}] ${c.statement}${provLine(c)}`).join("\n")}${more(constraints.length, WHY_CAP)}`);
       if (bugs.length)
@@ -2190,7 +2191,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (empty && !asOf) {
         const hits = store.rankedSearch(target, 8);
         if (hits.length) {
-          const resolved = hits.map((hit) => ({ hit, record: store.resolve(hit.ref)?.record }));
+          const resolved = hits.map((hit) => ({ hit, record: store.toldRecord(hit.ref) }));
           const fallback = {
             ...ctx,
             constraints: resolved.filter(({ hit, record }) => hit.kind === "constraints" && !!record).map(({ record }) => record) as typeof ctx.constraints,
@@ -2299,7 +2300,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const shownRoadmap = roadmap.slice(0, Math.max(0, roadmap_limit ?? 2));
       const L: string[] = [`🔥 Recent (${recent.length}):`];
       if (!recent.length) L.push("  (no decisions recorded yet)");
-      for (const r of recent) L.push(`  ${r.date} [${r.status}] ${r.title} (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
+      const by = new Map(decisions.map((d) => [d.id, standing(d)]));
+      for (const r of recent) L.push(`  ${r.date} [${by.get(r.id) ?? r.status}] ${r.title} (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
       if (decisions.length > recent.length) L.push(`  +${decisions.length - recent.length} more — hunch_now(recent_limit) or hunch now`);
       L.push("", `🗺 Roadmap — live proposed decisions (${roadmap.length}):`);
       if (!roadmap.length) L.push("  (empty — record intent as a PROPOSED decision and it appears here)");
@@ -2313,8 +2315,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       // and the default is anonymous, so the line is publishable by construction.
       const ws = workspaceSummaryLine(store.inUseRecs("workspaces"), workspacesConfig(readConfig(hunchPaths(root))));
       if (ws) L.push("", ws);
-      const escalations = pendingEscalations(store.inUseRecs("decisions"));
-      escalations.push(...premiseEscalations(store.inUseRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+      const escalations = pendingEscalations(decisions);
+      escalations.push(...premiseEscalations(decisions, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
       // Liveness is checked against the FULL store (the title stays scoped to advisory
       // records), so an overlay decision's repair does not go silent.
       escalations.push(...editConflictEscalations([...store.inUseRecs("decisions"), ...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")]));
@@ -2396,10 +2398,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       inputSchema: {},
     },
     async (): Promise<ToolResult> => {
-      const items: Escalation[] = pendingEscalations(store.inUseRecs("decisions"));
+      const told = store.told(store.inUseRecs("decisions"));
+      const items: Escalation[] = pendingEscalations(told);
       // Premise decay: a live decision whose recorded reason died. Question-framed
       // like every entry here — authority never changes until the human answers.
-      items.push(...premiseEscalations(store.inUseRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+      items.push(...premiseEscalations(told, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
       // Live set is the full store, for the reason given in the sibling hunch_now handler.
       items.push(...editConflictEscalations([...store.inUseRecs("decisions"), ...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")]));
       const repairQueue = readActivePendingRepairs(root);
@@ -2594,7 +2597,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const from = (d.valid_from ?? d.date).slice(0, 10);
         const window = d.valid_to ? `${from} → ${d.valid_to.slice(0, 10)}` : `${from} → now`;
         const sup = d.superseded_by ? ` (superseded by ${d.superseded_by})` : "";
-        return `  • ${d.id} [${d.status}] (${window})${sup}\n      ${d.title}`;
+        return `  • ${d.id} [${d.superseded_by ? d.status : standing(d)}] (${window})${sup}\n      ${d.title}`;
       });
       return ok(`Decision timeline for "${target}" (newest first):\n${lines.join("\n")}`);
     },
@@ -2641,11 +2644,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         live = liveForTopic(decs, topic);
       }
       if (live.length === 0) {
-        const waiting = decs.filter((d) => d.topic === topic && d.status === "proposed" && elsewhere(d));
+        const waiting = decs.filter((d) => d.topic === topic && standingNote(d.title));
         return ok(`No current decision for topic "${topic}". ${waiting.length ? `Not in force here: ${waiting.map((d) => `${d.id} ${d.title}: ${d.decision}`).join("; ")}` : "(Un-anchored, or never captured.)"}`);
       }
       if (live.length > 1) {
-        const list = live.map((d) => `${d.id} ("${d.title}")`).join(", ");
+        const list = live.map((d) => `${d.id} ("${bareTitle(d.title)}")`).join(", ");
         return ok(`Topic "${topic}" has an UNRESOLVED collision (${live.length} live decisions): ${list}.\nGrounding injects nothing until this is resolved — supersede one, or split the topic.`);
       }
       const d = live[0]!;

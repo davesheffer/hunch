@@ -76,7 +76,7 @@ function git(root: string, args: string[], deadline: number, input?: string): Bu
  *  tripwire); an empty scope means any file. None: nothing to check. */
 export function blockingTripwireScopes(store: HunchStore): string[][] {
   const out: string[][] = [];
-  for (const d of store.allRecs("decisions")) {
+  for (const d of store.told(store.allRecs("decisions"))) {
     if (!isInForce(d)) continue;
     for (const tw of d.rejected_tripwires ?? []) if (isHumanConfirmed(tw.provenance?.source)) out.push(tw.scope);
   }

@@ -99,9 +99,9 @@ import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, share
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
-import { syncRuleFiles } from "../integrations/ruleFiles.js";
-import { fileHistory, learnStatedReasons } from "../integrations/statedReasons.js";
+import { learnStatedReasons } from "../integrations/statedReasons.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
+import { bringRuleFiles } from "../integrations/historyNews.js";
 import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
 import { updateClaudeMd, renderHunchSectionAs } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
@@ -231,6 +231,7 @@ import { scopePath } from "../core/stateContract.js";
 import { movePublicMemoryToPrivate } from "../store/privateMigrate.js";
 import { ENTITY_KINDS } from "../core/types.js";
 import { formatWhyRecord } from "../core/whyRecord.js";
+import { bareTitle, standing } from "../core/standing.js";
 import { reviewJson, whyJson } from "./jsonViews.js";
 import { planCompaction } from "../store/compact.js";
 import { repairDecisionReference } from "../core/refrepair.js";
@@ -718,7 +719,7 @@ program
     }
     const cmd = writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o));
     say(`  ✓ updated ${rel(root, cmd)} with ambient Hunch context`);
-    syncRuleFiles(root, store.advisoryRecs("constraints"), fileHistory(root, store));
+    bringRuleFiles(root, store);
 
     // Firmness: stamp .hunch/config.json (default advisory) so `hunch hook` reads a
     // level even before the user runs `hunch firmness` (--firmness validated above).
@@ -2576,7 +2577,7 @@ program
       console.log(`No matches for "${q}".`);
     } else {
       console.log(`Top matches for "${q}"${how}:\n`);
-      for (const h of hits) console.log(formatSearchHit(h, isStateKind(h.kind) || h.kind === "decisions" ? store.resolve(h.ref)?.record : undefined));
+      for (const h of hits) console.log(formatSearchHit(h, isStateKind(h.kind) || h.kind === "decisions" ? store.toldRecord(h.ref) : undefined));
     }
     store.close();
   });
@@ -4595,7 +4596,7 @@ program
     console.log(asOf ? `Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n` : `Why "${target}":\n`);
     if (w.decisions.length) {
       console.log("DECISIONS:");
-      for (const d of w.decisions) console.log(`  • ${d.id} [${d.status}]${drift(d.id)} ${d.title}\n      ${d.decision} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
+      for (const d of w.decisions) console.log(`  • ${d.id} [${standing(d)}]${drift(d.id)} ${d.title}\n      ${d.decision} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
     }
     if (w.constraints.length) {
       console.log("CONSTRAINTS (must not break):");
@@ -5799,7 +5800,7 @@ program
       }
     }
     if (empty && !asOf && opts.task) {
-      const resolved = store.rankedSearch(target, 8).map(hit => ({ hit, record: store.resolve(hit.ref)?.record }));
+      const resolved = store.rankedSearch(target, 8).map(hit => ({ hit, record: store.toldRecord(hit.ref) }));
       ctx = { ...ctx,
         constraints: resolved.filter(x => x.hit.kind === "constraints" && x.record).map(x => x.record) as typeof ctx.constraints,
         decisions: resolved.filter(x => x.hit.kind === "decisions" && x.record).map(x => x.record) as typeof ctx.decisions,
@@ -5811,7 +5812,7 @@ program
       const hits = store.rankedSearch(target, 8).filter((h) => !isStateKind(h.kind));
       if (hits.length || stateGrounding.length) {
         console.log(`No file/symbol resolves for "${target}" — closest graph matches instead:\n`);
-        for (const h of hits) console.log(`• ${h.ref} — ${h.title}\n    ${h.snippet}`);
+        for (const h of hits) console.log(formatSearchHit(h, h.kind === "decisions" ? store.toldRecord(h.ref) : undefined));
         if (slice) {
           const stateHits = [...slice.derived, ...slice.commitments, ...slice.receipts];
           if (stateHits.length) {
@@ -6415,7 +6416,7 @@ program
         });
       }).length;
       const stats = computeStats({
-        decisions: load("decisions"), constraints, bugs: load("bugs"),
+        decisions: store.told(load("decisions")), constraints, bugs: load("bugs"),
         componentIds: load("components").map((component) => component.id),
         runbooksCount: load("runbooks").length, events,
         staleConstraints,
@@ -7059,7 +7060,7 @@ program
       console.error(`⚠ ${collisions.size} topic(s) have more than one live decision — the graph cannot say which is current. Resolve each (supersede one, or split the topic):\n`);
       for (const [topic, decs] of collisions) {
         console.error(`  topic "${topic}":`);
-        for (const d of decs) console.error(`    - ${d.id} — "${d.title}" (${d.status})`);
+        for (const d of decs) console.error(`    - ${d.id} — "${bareTitle(d.title)}" (${d.status})`);
       }
       console.error(`\nResolve: re-record one with supersedes:<other-id> to link it over the other, or give one a distinct topic to split.`);
       process.exitCode = 1;
@@ -7081,7 +7082,7 @@ program
       // Premise decay rides the same inline surface: a decision whose recorded
       // reason died is a QUESTION for the human — authority never changes here.
       items.push(...premiseEscalations(decisionsForEsc, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
-      items.push(...editConflictEscalations([...decisionsForEsc, ...store.recs("constraints"), ...store.recs("bugs"), ...store.recs("findings")]));
+      items.push(...editConflictEscalations([...store.recs("decisions"), ...store.recs("constraints"), ...store.recs("bugs"), ...store.recs("findings")]));
       const queuedRepairs = readActivePendingRepairs(root);
       items.push(...commitRepairEscalations(queuedRepairs, decisionsForEsc, decisionsForEsc, withheldRewrites(root, queuedRepairs)));
       // Constitution moments ride the same inline surface (§59.5.3) — never a queue.
@@ -7942,7 +7943,8 @@ program
       const decisions = store.told(opts.private ? store.allRecs("decisions") : store.inUseRecs("decisions"));
       const { recent, roadmap, pendingReview } = nowData(decisions, Number(opts.recent) || 10);
       console.log(`🔥 Recent (${recent.length})${opts.private || store.memoryOverlayDir ? " — kept outside this repository; do not paste publicly" : ""}:`);
-      for (const r of recent) console.log(`  ${r.date}  [${r.status}] ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
+      const by = new Map(decisions.map((d) => [d.id, standing(d)]));
+      for (const r of recent) console.log(`  ${r.date}  [${by.get(r.id) ?? r.status}] ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
       console.log(`\n🗺 Roadmap — live proposed decisions (${roadmap.length}):`);
       if (!roadmap.length) console.log("  (empty — record what's next as a PROPOSED decision via /capture and it appears here)");
       for (const r of roadmap) console.log(`  • ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""}, since ${r.date})${r.unconfirmed ? `\n      ${unconfirmedRoadmapMarker(r, { private: !!store.getPrivateRec("decisions", r.id) })}` : ""}\n      ${r.note}`);

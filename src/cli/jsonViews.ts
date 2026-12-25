@@ -10,7 +10,7 @@ export function ruleJson(c: Constraint) {
 }
 
 function decisionJson(d: Decision) {
-  return { id: d.id, title: d.title, decision: d.decision, status: d.status, source: d.provenance.source, confidence: d.provenance.confidence };
+  return { id: d.id, title: d.title, decision: d.decision, status: d.status, ...(d.superseded_by ? { superseded_by: d.superseded_by } : {}), source: d.provenance.source, confidence: d.provenance.confidence };
 }
 
 interface ReviewItemLike { d: Decision; synth: { grounded?: number | null; pruned?: number; raw?: string } }

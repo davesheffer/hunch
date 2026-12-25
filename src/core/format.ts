@@ -3,6 +3,8 @@
  *  provenance so the agent can weight it. Shared by the CLI and the MCP tool. */
 import type { AssembledContext, SearchHit, StructureView } from "../store/hunchStore.js";
 import { buildDeliveryEnvelope, type DeliveryOptions } from "./delivery.js";
+import { standing } from "./standing.js";
+import type { Decision } from "./types.js";
 import { isStateKind, renderStateLine, type StateRecord } from "./stateDelivery.js";
 
 export function formatContext(ctx: AssembledContext, options: DeliveryOptions = {}): string {
@@ -24,9 +26,9 @@ export function formatSearchHit(hit: SearchHit, record: unknown): string {
 
 function decisionStatusTag(kind: string, record: unknown): string {
   if (kind !== "decisions" || !record) return "";
-  const { status, superseded_by, valid_to } = record as { status?: string; superseded_by?: string | null; valid_to?: string | null };
-  if (superseded_by) return ` · superseded → ${superseded_by}`;
-  if (status && status !== "accepted") return ` · ${status}`;
+  const { title, status, superseded_by, valid_to } = record as { title?: string; status?: string; superseded_by?: string | null; valid_to?: string | null };
+  const now = standing({ status: (status ?? "accepted") as Decision["status"], superseded_by: superseded_by ?? null, title: title ?? "" });
+  if (now !== "accepted") return ` · ${now}`;
   return valid_to ? ` · closed ${valid_to.slice(0, 10)}` : "";
 }
 

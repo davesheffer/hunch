@@ -133,7 +133,7 @@ export function checkConformance(
     opts.publicOnly ? store.json.loadAll(kind) : store.recs(kind);
   const graph: ConformanceGraph = opts.graph ?? { symbols: load("symbols"), edges: load("edges") };
   const out: ConformanceResult[] = [];
-  for (const d of load("decisions")) {
+  for (const d of store.told(load("decisions"))) {
     if (!isInForce(d)) continue; // in-force only — a REJECTED intent is not an intent
     for (const p of d.conformance ?? []) out.push(evalPredicate(graph, d, p));
   }

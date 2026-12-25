@@ -20,6 +20,7 @@
  */
 import type { Decision } from "./types.js";
 import type { Provenance } from "./provenance.js";
+import { bareTitle } from "./standing.js";
 import { topicCollisions } from "./topics.js";
 import { liveRewrites, deadRewrites, commitRepairReviewHash, firstFor, type CommitRewrite } from "./commitrepair.js";
 import { importedAdrReviewHash, importedAdrSourceHash, pendingImportedAdrReviews } from "./importReview.js";
@@ -97,7 +98,7 @@ export function pendingEscalations(decisions: readonly Decision[]): Escalation[]
       topic,
       decisionIds: decs.map((d) => d.id),
       question: `Topic "${topic}" has ${decs.length} live decisions — which one is current?`,
-      detail: decs.map((d) => `${d.id} — "${d.title}"`).join("  ·  "),
+      detail: decs.map((d) => `${d.id} — "${bareTitle(d.title)}"`).join("  ·  "),
       resolution: `supersede the others: re-record the chosen one with supersedes:<other-id>, or split the topic.`,
     });
   }
@@ -116,7 +117,7 @@ export function pendingEscalations(decisions: readonly Decision[]): Escalation[]
       kind: "imported-adr-review",
       topic: next.topic ?? next.id,
       decisionIds: [next.id],
-      question: `I imported ADR “${clip(next.title, 90)}” (${next.id}) as advisory memory. Approve it as human-confirmed project authority, or decline and keep it advisory?`,
+      question: `I imported ADR “${clip(bareTitle(next.title), 90)}” (${next.id}) as advisory memory. Approve it as human-confirmed project authority, or decline and keep it advisory?`,
       detail: `${sourcePath} · source ${sourceHash} · review ${reviewHash} · ${clip(next.decision, 180)}${remaining ? ` · ${remaining} more imported ADR(s) will follow one at a time` : ""}`,
       resolution: `after the human answers, call hunch_review_imported_adr with decision_id=${next.id}, expected_source_hash=${sourceHash}, expected_review_hash=${reviewHash}, and disposition=approve|decline; CLI: hunch review --approve-import|--decline-import ${next.id} --expected-source-hash ${sourceHash} --expected-review-hash ${reviewHash} --reviewed-by <you>`,
     });

@@ -47,6 +47,7 @@ import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgat
 import { UNDECIDED_TITLE } from "../core/thoughts.js";
 import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
 import { toldDecisions } from "../extractors/landing.js";
+import { standing, withDisputes } from "../core/standing.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffStatus } from "../extractors/diff.js";
 import type { CheckReport, CheckDirect, CausalWhy, ImpactReport } from "../core/checkreport.js";
 import {
@@ -150,6 +151,10 @@ export const PRIVATE_IN_TEAM = "this repository's memory is shared with the team
 
 const sharesPublication = (overlay: string, code: string): boolean =>
   memoized("publication", code, overlay, () => sameGitPublication(overlay, code));
+
+/** The index holds titles as recorded; a reader gets them with how the decision stands. */
+const toldTitles = (hits: SearchHit[], told: ReadonlyMap<string, Decision>): SearchHit[] =>
+  hits.map((h) => ({ ...h, title: (h.kind === "decisions" && told.get(h.ref)?.title) || h.title }));
 
 export class HunchStore {
   readonly json: JsonStore;
@@ -793,10 +798,16 @@ export class HunchStore {
     return this.unified ? this.recs(kind) : this.json.loadAll(kind);
   }
 
-  /** Decisions as they should be told in this checkout (see extractors/landing.ts). For reading
-   *  only: anything that writes a decision back starts from `recs`. */
+  /** Decisions as they should be told in this checkout (core/standing.ts): the one way out for
+   *  whatever a person or an assistant reads. Anything that writes one back starts from `recs`. */
   told(decisions: Decision[] = this.recs("decisions")): Decision[] {
-    return !decisions.length ? decisions : toldDecisions(decisions, this.paths.root, (id) => !this.privateJson?.get("decisions", id));
+    return !decisions.length ? decisions : withDisputes(toldDecisions(decisions, this.paths.root, (id) => !this.privateJson?.get("decisions", id)));
+  }
+
+  /** One record as a search or lookup should show it. */
+  toldRecord(ref: string): unknown {
+    const found = this.resolve(ref);
+    return found?.kind === "decisions" ? this.told(this.allRecs("decisions")).find((d) => d.id === ref) ?? found.record : found?.record;
   }
 
   /** The records of the memory this repository works from: the overlay too when that is where its
@@ -1478,7 +1489,7 @@ export class HunchStore {
       if (h.kind !== "decisions") continue;
       const d = decisionsById.get(h.ref);
       if (!d || !(d.status === "superseded" || d.superseded_by)) continue;
-      const succ = liveSuccessor(d, decisionsById, this.told(this.allRecs("decisions")));
+      const succ = liveSuccessor(d, decisionsById, [...decisionsById.values()]);
       const cur = succ?.decision;
       if (!succ || !cur || cur.id === h.ref) continue;
       successorOf.set(h.ref, cur.id);
@@ -1496,7 +1507,7 @@ export class HunchStore {
       freshnessRoot,
     );
     const scored = pool.map(({ h, pos }) => {
-      const m = this.priorMeta(h.ref, h.kind);
+      const m = this.priorMeta(h.ref, h.kind, decisionsById);
       let w = 1;
       if (m) {
         // agent_recorded sits BETWEEN human_confirmed and llm_draft. It is testimony —
@@ -1556,7 +1567,7 @@ export class HunchStore {
       cur.pos = Math.min(cur.pos, Math.max(prev.fused + cur.shift - 0.5, floor + 0.25) + cur.memory, prev.pos - 0.5);
     }
     scored.sort((a, b) => a.pos - b.pos);
-    return scored.slice(0, limit).map((x) => x.h);
+    return toldTitles(scored.slice(0, limit).map(({ h }) => h), decisionsById);
   }
 
   /**
@@ -1632,9 +1643,9 @@ export class HunchStore {
 
   /** The prior-bearing metadata for a hit: liveness, provenance, effective date,
    *  and (runbooks) trigger phrases. null = structural ref, neutral prior. */
-  private priorMeta(ref: string, kind: string): { dead: boolean; provenance: string; at?: string; triggers?: string[] } | null {
+  private priorMeta(ref: string, kind: string, told: ReadonlyMap<string, Decision>): { dead: boolean; provenance: string; at?: string; triggers?: string[] } | null {
     if (kind === "decisions") {
-      const d = this.told(this.allRecs("decisions")).find((x) => x.id === ref);
+      const d = told.get(ref);
       if (!d) return null;
       return {
         dead: d.status === "superseded" || d.status === "rejected" || !!d.superseded_by || !!d.valid_to,
@@ -1674,7 +1685,7 @@ export class HunchStore {
   async hybridSearch(query: string, limit = 12, opts: HybridSearchOpts = {}): Promise<SearchHit[]> {
     // Explicit `embedder: null` forces pure FTS-only (no semantic, no graph) — the
     // documented escape hatch and the lean-fallback regression guard.
-    if (opts.embedder === null) return this.search(query, limit);
+    if (opts.embedder === null) return toldTitles(this.search(query, limit), new Map(this.told(this.allRecs("decisions")).map((d) => [d.id, d])));
     const embedder = opts.embedder !== undefined ? opts.embedder : await selectEmbedder();
     // graphWeight override lets the eval harness A/B the graph stream (0 = off) on one
     // store without re-loading the module const; defaults to the configured weight.
@@ -1928,7 +1939,7 @@ export class HunchStore {
     target = repoRelativeTarget(target, this.paths.root);
     // A record id (every delivered brief line ends in `hunch_why("dec_…")`) resolves
     // to that record directly (issue #474). With `asOf`, a record not in force then
-    // is "no record"; status stays as stored, like the path view (see whyRecord).
+    // is "no record"; its standing is told like in the path view (see whyRecord).
     const lookup = WHY_RECORD_ID.test(target) ? this.whyRecord(target, opts.canRead, opts.asOf) : undefined;
     if (lookup?.record) return { target, decisions: [], bugs: [], constraints: [], symbols: [], components: [], byId: lookup };
     // A miss is reported for a generated-shape id, or for any id on file that was not
@@ -1983,8 +1994,8 @@ export class HunchStore {
   /** Look a record up by id across the record kinds why() explains (public ∪ private
    *  via recs(), narrowed by `canRead`). A decision carries its supersession chain.
    *  With `asOf`, a record outside its valid window then is "no record", and only
-   *  chain links/neighbours already in effect then are shown. Status is the STORED
-   *  status, exactly as the path/symbol view prints it.
+   *  chain links/neighbours already in effect then are shown. A decision is told the way
+   *  the path/symbol view tells it (core/standing.ts).
    *  Neighbour ids the caller may not read are never printed. */
   private whyRecord(id: string, canRead: (record: unknown) => boolean = () => true, asOf?: string): WhyById {
     const find = <K extends "decisions" | "constraints" | "bugs" | "findings" | "components">(kind: K) =>
@@ -1996,9 +2007,9 @@ export class HunchStore {
     let record: WhyRecord | null = null;
     switch (id.slice(0, id.indexOf("_"))) {
       case "dec": {
-        const d = find("decisions") as Decision | undefined;
+        const d = decs.get(id);
         if (!d || !inWindow(d.valid_from, d.valid_to, asOf)) break;
-        // Stored status, as the path view prints it; asOf only hides neighbours not yet in effect.
+        // Told as the path view tells it; asOf only hides neighbours not yet in effect.
         const shown: Decision = { ...d, supersedes: visible(d.supersedes), superseded_by: visible(d.superseded_by) };
         record = { kind: "decision", record: shown, chain: supersessionChain(shown, decs), fixes: links(laterFixes([...decs.values()]).get(d.id)), rewrites: links(laterRewrites([...decs.values()]).get(d.id)) };
         break;
@@ -2172,7 +2183,7 @@ export class HunchStore {
     const report = this.buildCheckReport([...changed], diff, { strict: false, diffStatus });
     const decisions = new Map<string, { id: string; title: string; status: string }>();
     for (const f of changed) {
-      for (const d of this.why(f).decisions) decisions.set(d.id, { id: d.id, title: d.title, status: d.status });
+      for (const d of this.why(f).decisions) decisions.set(d.id, { id: d.id, title: d.title, status: standing(d) });
     }
     return {
       files: [...changed],

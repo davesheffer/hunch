@@ -41,7 +41,8 @@ export const elsewhere = (d: Pick<Decision, "title">): boolean => /^\((?:on bran
  *  guards — it went on blocking commits and injecting "don't re-add this" into the
  *  pre-edit hook, with no way to un-stick it short of hand-editing the JSON. Structural
  *  parameter so the strict gate (which sees only a partial record) shares it too. */
-export function isInForce(d: { status?: string; superseded_by?: string | null; valid_to?: string | null }): boolean {
+export function isInForce(d: { title?: string; status?: string; superseded_by?: string | null; valid_to?: string | null }): boolean {
+  if (d.title && elsewhere({ title: d.title })) return false; // another branch's choice
   return d.status !== "superseded" && d.status !== "rejected" && !d.superseded_by && !d.valid_to;
 }
 

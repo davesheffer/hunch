@@ -186,7 +186,7 @@ export function readState(store: HunchStore, input: unknown, options: StateAcces
     root: store.publicRoot,
     symbols: store.recs("symbols").filter(access.canRead),
     components: store.recs("components").filter(access.canRead),
-    decisionCorpus: store.recs("decisions").filter(access.canRead),
+    decisionCorpus: store.told().filter(access.canRead),
     profile: request.profile ?? "builder",
     supplements: conventionSupplements(conventions, resolveConventionSource),
   });
@@ -232,7 +232,7 @@ export function readState(store: HunchStore, input: unknown, options: StateAcces
       records[record.id] = record as unknown as Record<string, unknown>;
       return refOf(facet, record, scope);
     };
-    if (facets.has("decisions")) for (const d of store.recs("decisions")) {
+    if (facets.has("decisions")) for (const d of store.told()) {
       if (d.topic !== subject && d.id !== subject) continue;
       const scope = admit("decisions", d); if (!scope) continue;
       if (isLive(d)) current.push(keep("decisions", d, scope));
