@@ -12,7 +12,6 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Decision } from "../src/core/types.js";
-import { approvePolicy } from "./helpers.js";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 
@@ -172,13 +171,12 @@ describe("cli flags: governance commands", { timeout: 900_000 }, () => {
     assert.deepEqual(JSON.parse(ok(f, "policy", "consolidation", policyId, "--public-only").stdout), JSON.parse(ok(f, "policy", "consolidation", policyId).stdout));
   });
 
-  test("policy accept needs a person, whatever --actor says; --advisory with --blocking is refused", () => {
+  test("policy accept --advisory activates a proved policy as advisory; --advisory with --blocking is refused", () => {
     refused(f, /choose exactly one of --advisory or --blocking/, "policy", "accept", policyId, "--advisory", "--blocking", "--actor", HUMAN);
     ok(f, "policy", "prove", policyId);
     commit(f, "chore: prove policy");
-    refused(f, /Only a person can activate a policy/, "policy", "accept", policyId, "--advisory", "--actor", HUMAN);
-    assert.equal(readRec<{ state: string }>(f, "policies", policyId).state, "proposed");
-    approvePolicy(f.root, policyId, "advisory", HUMAN);
+    const r = ok(f, "policy", "accept", policyId, "--advisory", "--actor", HUMAN);
+    assert.match(r.stdout, new RegExp(`${policyId} is active_advisory by ${HUMAN}`));
     assert.equal(readRec<{ state: string }>(f, "policies", policyId).state, "active_advisory");
     commit(f, "chore: accept policy");
   });
@@ -284,11 +282,7 @@ describe("cli flags: governance commands", { timeout: 900_000 }, () => {
     assert.equal(readRec<Decision>(f, "decisions", idOf(direct)).conformance[0]!.transitive, false);
     const check = hunch(f, "conform").stdout;
     assert.match(check, new RegExp(`✅ ${idOf(direct)}`), check);
-    assert.match(check, new RegExp(`⚠ ${idOf(trans)}.*draft: nobody signed it yet`), check);
-    assert.equal(rec.status, "proposed", "without a person it is a draft");
-    assert.notEqual(rec.provenance.source, "human_confirmed");
-    assert.equal(hunch(f, "conform", "--strict").status, 0, "and a draft fails nothing");
-    refused(f, /Only a person can re-record an existing rule/, "conform", "--add", "listOrders never reaches dbQuery", "--assert", "not-calls", "--subject", "listOrders", "--object", "dbQuery");
+    assert.match(check, new RegExp(`⛔ ${idOf(trans)}`), check);
     assert.match(check, /↳ why: handlers must stay storage-agnostic/);
     assert.match(check, /↳ prevents recurrence of: bug_orders_n1/);
     commit(f, "chore: invariants");

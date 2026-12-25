@@ -185,7 +185,7 @@ function homonym(words: readonly string[], i: number, n: number): boolean {
   return words[i] === words[i]!.toLowerCase(); // "Vault" and "Got" are names; "vault" may not be
 }
 
-const NEGATORS = /^(?:not|no|never|without|instead|than|over|dropp?(?:ed|ing)?|drops|remov\w+|replac\w+|retir\w+|avoid\w*|away|off|from|ban\w*|stop\w*|reject\w*|deprecat\w*|ditch\w*|rid|versus|vs|against|beats|don't|isn't|aren't|במקום|בלי|לא|ללא)$/i;
+const NEGATORS = /^(?:not|no|never|without|instead|than|over|dropp?(?:ed|ing)?|drops|remov\w+|replac\w+|retir\w+|avoid\w*|away|off|from|ban\w*|stop\w*|reject\w*|deprecat\w*|ditch\w*|rid|versus|vs|against|beats|don't|isn't|aren't|ו?(?:במקום|בלי|לא|ללא))$/i;
 /** What the decision chose, by name: named in its title or text, and not as what it turns down. */
 export function chosenNames(d: Pick<Decision, "title" | "decision">): { entries: Set<NameEntry>; words: Set<string>; text: string } {
   const entries = new Set<NameEntry>(), words = new Set<string>();
@@ -394,11 +394,18 @@ export function tripwiresOf(d: Told, gate?: (alternative: string, d: Told) => bo
   const stored = (d.rejected_tripwires ?? []).filter((tw) => isHumanConfirmed(tw.provenance.source) ? !isEmpty(tw.forbids) : !machineDraft(tw) && !isEmpty(tw.forbids) && (d.alternatives_rejected.length === 0 || d.alternatives_rejected.some((a) => same(a, tw.alternative))));
   const out = [...stored];
   for (const a of d.alternatives_rejected) {
-    if (stored.some((tw) => same(tw.alternative, a)) || (gate && !gate(a, d))) continue;
-    const tw = cachedDraft(a, d);
-    if (tw) out.push(tw);
+    const signed = stored.some((tw) => same(tw.alternative, a) && isHumanConfirmed(tw.provenance.source));
+    if (signed || (gate && !gate(a, d))) continue;
+    const tw = cachedDraft(a, d), at = stored.findIndex((x) => same(x.alternative, a));
+    if (tw) { if (at < 0) out.push(tw); else out[at] = joined(stored[at]!, tw); }
   }
   return out;
+}
+/** What the assistant gave and what the option's own words say, together: either may name what the
+ *  other left out. The draft's identifiers and patterns only where none were given. */
+function joined(given: RejectedTripwire, draft: RejectedTripwire): RejectedTripwire {
+  const code = given.forbids.symbols.length || given.forbids.patterns.length ? given : draft;
+  return { ...given, scope: code.scope, forbids: { deps: [...new Set([...given.forbids.deps, ...draft.forbids.deps])], symbols: code.forbids.symbols, patterns: code.forbids.patterns } };
 }
 /** The rejected options nothing can be checked for. */
 export function uncheckable(d: Told): string[] {
@@ -407,6 +414,16 @@ export function uncheckable(d: Told): string[] {
 }
 
 // ---- what the assistant gives ----------------------------------------------------------
+
+/** A folder, a glob, or a file by its name (`Dockerfile`, `Gemfile`), wherever it is. */
+const scopeOf = (s: string): string => /[*]|\.\w+$/.test(s) ? s : /^[A-Z][a-z]*file$/.test(s) ? `**/${s}*` : `${s.replace(/\/$/, "")}/**`;
+
+/** The packages a line pattern spells out (`github\.com/spf13/viper`, `org\.powermock`). A package
+ *  is a package wherever it is brought in: a manifest, an import, another folder. */
+function packagesIn(pattern: string): string[] {
+  return pattern.replace(/\\([./@-])/g, "$1").split(/[|()]/).map((p) => p.replace(/\\[bs][*+]?|\[["'\]+[\]]|["'^$]/g, " ").trim().split(/\s+/).at(-1)!.replace(/[/.]+$/, ""))
+    .filter((p) => /^(?:@[a-z][\w-]*\/[\w./-]+|[a-z][\w-]*\.(?:com|org|io|in|dev|net|sh)(?:\/[\w.-]+)*|(?:com|org|net|io|dev)\.[a-z]\w*(?:\.\w+)*)$/i.test(p) && !/^(?:github|gitlab|bitbucket)\.(?:com|org)$/i.test(p));
+}
 
 /** One line per rejected option, in order: `npm:moment npm:moment-timezone`, `image:redis`,
  *  `symbol:localStorage in src/auth`, `pattern:^export default in src/ui`. */
@@ -420,9 +437,9 @@ export function givenTripwires(lines: readonly string[] | undefined, d: Told): {
     const bad = (why: string): void => { problems.push(`"${clip(alternative)}": ${why}`); };
     let scope: string[] = [];
     const where = /\s+in\s+(\S+(?:\s*,\s*\S+)*)$/.exec(text);
-    if (where && /[/*.]/.test(where[1]!)) {
+    if (where) {
       const safe = where[1]!.split(/\s*,\s*/).map((s) => safeRepoScope(toPosixTarget(s)));
-      if (safe.every(Boolean)) { scope = (safe as string[]).map((s) => (/[*]|\.\w+$/.test(s) ? s : `${s.replace(/\/$/, "")}/**`)); text = text.slice(0, where.index); }
+      if (safe.every(Boolean)) { scope = (safe as string[]).map(scopeOf); text = text.slice(0, where.index); }
     }
     const deps: string[] = [], symbols: string[] = [], patterns: string[] = [];
     const pat = /(?:^|\s)pattern:\s*(.+)$/.exec(text);
@@ -432,7 +449,10 @@ export function givenTripwires(lines: readonly string[] | undefined, d: Told): {
       let re: RegExp | null = null;
       try { re = new RegExp(p); } catch { bad(`/${p}/ is not a valid pattern`); }
       if (re && (re.test("") || p.replace(/\\[bBswd]|[\\^$.*+?()[\]{}|]/g, "").length < 3 || p.length > 300 || /\([^)]*[+*][^)]*\)[+*]/.test(p))) bad(`/${p}/ would match nearly anything`);
-      else if (re) patterns.push(p);
+      else if (re) {
+        patterns.push(p);
+        for (const name of packagesIn(p)) if (!chosen.words.has(name.toLowerCase())) deps.push(`pkg:${name}`);
+      }
     }
     for (const item of text.split(/[\s,]+/).filter(Boolean)) {
       const sym = /^symbol:([A-Za-z_$][\w$]*)(?:\(\))?$/.exec(item);

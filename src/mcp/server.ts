@@ -2702,7 +2702,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           decision: z.string().optional(),
           consequences: z.array(z.string()).optional(),
           alternatives_rejected: z.array(z.string()).optional(),
-          comeback: z.array(z.string()).optional().describe('per rejected alternative, in the same order: what in code or config would bring it back, e.g. "npm:moment npm:moment-timezone", "image:redis", "symbol:localStorage in src/auth", "pattern:^export default in src/ui"; "" if nothing would'),
+          comeback: z.array(z.string()).optional().describe('per rejected alternative, in the same order: what in code or config would bring it back, "" if nothing would. Packages count anywhere (npm: pypi: go: composer: gem: crate: maven: nuget: image: action: tf: chart:), e.g. "npm:moment npm:moment-timezone", "go:github.com/spf13/viper"; code in a folder, as wide as the decision: "symbol:localStorage in src", "pattern:^export default in src/ui"'),
           related_files: z.array(z.string()).optional(),
           related_components: z.array(z.string()).optional(),
           topic: z.string().optional().describe("one topic per decision; lets Hunch catch docs that drift from it"),

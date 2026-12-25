@@ -74,3 +74,15 @@ test("no draft when prose names nothing checkable, and an empty stored tripwire 
     cleanup();
   }
 });
+
+test("what the assistant gives adds to what the option says, a plain folder name works, and a package spelled as a pattern counts anywhere", () => {
+  const told = (alternative: string, file: string, title = "T") => ({ title, decision: title, alternatives_rejected: [alternative], related_files: [file], rejected_tripwires: [] as ReturnType<typeof givenTripwires>["tripwires"] });
+  const read = (line: string, d: ReturnType<typeof told>) => { d.rejected_tripwires = givenTripwires([line], d).tripwires; return tripwiresOf(d)[0]!; };
+  const web = read("pattern:localStorage.*token in web", told("Token kept in the browser", "web/a.ts"));
+  assert.deepEqual([web.scope, web.forbids.patterns], [["web/**"], ["localStorage.*token"]]);
+  assert.deepEqual(read("pattern:^FROM .*alpine in Dockerfile", told("Tiny base images", "Dockerfile")).scope, ["**/Dockerfile*"]);
+  assert.ok(read("npm:yup", told("moment or yup", "src/a.ts")).forbids.deps.some((x) => /:moment$/.test(x)), "the option names moment too");
+  assert.ok(read("pattern:github\\.com/acme/conf in internal/config", told("The conf library", "internal/config/a.go")).forbids.deps.includes("pkg:github.com/acme/conf"));
+  assert.deepEqual(read("pattern:time\\.sleep in src", told("Sleeping", "src/a.py")).forbids.deps, [], "code is no package");
+  assert.ok(read("npm:joi", told("joi", "src/a.ts", "zod ולא joi")).forbids.deps.includes("npm:joi"), "\"and not joi\" in Hebrew chose nothing");
+});

@@ -132,15 +132,15 @@ export async function syncCommit(
     return { status: "skipped", reason: "commit changes only Hunch's own store (.hunch/**) and its docs, which is circular and never synthesis input" };
   }
   if (files.length && files.every((f) => ours.has(f)) && !files.every(isGroundingPath)) return { status: "skipped", reason: "commit only sets Hunch up" };
-  const heads = headsAt(meta.sha, files.filter(needsHead).slice(0, 50), root);
-  const substantiveFiles = files.filter((f) => !ours.has(f) && isSubstantive(f, heads.get(f)) && !(f.endsWith(".ipynb") && !notebookChange(meta.sha, f, root)));
-  if (!substantiveFiles.length) return { status: "skipped", reason: "no file someone wrote changed (only generated, vendored, lock, data or key files)" };
   // A grounding refresh is Hunch's own output too (#658): capturing it records a
   // decision about the stats line, and that decision then bumps the count it describes.
   // Only the managed region may differ; a human edit to AGENTS.md's own text stays eligible.
   if (commitOnlyRefreshesGrounding(meta.sha, files, root)) {
     return { status: "skipped", reason: "commit only refreshes Hunch-generated grounding (HUNCH:START…END blocks and rules files)" };
   }
+  const heads = headsAt(meta.sha, files.filter(needsHead).slice(0, 50), root);
+  const substantiveFiles = files.filter((f) => !ours.has(f) && isSubstantive(f, heads.get(f)) && !(f.endsWith(".ipynb") && !notebookChange(meta.sha, f, root)));
+  if (!substantiveFiles.length) return { status: "skipped", reason: "no file someone wrote changed (only generated, vendored, lock, data or key files)" };
 
   // Seed the id from the COMMIT (stable across runs), not the LLM-generated title
   // (which varies) — so re-syncing a commit updates rather than dupes.

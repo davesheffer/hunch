@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { cleanupDir } from "./fixtures.js";
@@ -24,7 +24,7 @@ function repo() {
     }, null, 2) + "\n");
   const commit = (msg = "c"): void => { git("add", "-A"); git("commit", "-q", "-m", msg); };
   const cli = (...args: string[]) => {
-    const r = spawnSync(process.execPath, ["--import", TSX, CLI, ...args], { cwd: root, encoding: "utf8", env: { ...process.env, HUNCH_PRIVATE_DIR: "" } });
+    const r = spawnSync(process.execPath, ["--import", TSX, CLI, ...args], { cwd: root, encoding: "utf8", env: { ...process.env, HUNCH_PRIVATE_DIR: "", HUNCH_PERSON_TOKEN: "" } });
     return { code: r.status, out: r.stdout + r.stderr };
   };
   git("init", "-q", "-b", "main");
@@ -73,7 +73,8 @@ test("only removing a signed rule passes, and the report and the comment name it
   r.commit();
   const comment = join(r.root, "..", `${Date.now()}-comment.md`);
   try {
-    const res = r.cli("check", "--base", "main", "--strict", "--public-only", "--format", "markdown", "--comment", comment);
+    const { cli } = r;
+    const res = cli("check", "--base", "main", "--strict", "--public-only", "--format", "markdown", "--comment", comment);
     assert.equal(res.code, 0, res.out);
     assert.match(res.out, /This change removes it.*rule con_a/);
     assert.match(execFileSync("cat", [comment], { encoding: "utf8" }), /worth a look[\s\S]*removes it.*con_a/);
@@ -256,4 +257,24 @@ test("the report never says a change is not blocked while an architecture rule f
     assert.doesNotMatch(res.out, /not blocking|NOT blocked/i, format);
     assert.match(res.out, /1 recorded architecture rule\(s\) that no longer hold/, format);
   }
+}));
+
+test("without a person nothing gets signed: conform --add leaves a draft that fails nothing, policy accept is refused whatever --actor says", () => withRepo((r) => {
+  r.write("src/a.ts", "export function low() { return 1; }\nexport function top() { return low(); }\n");
+  r.commit();
+  const add = ["conform", "--add", "top never calls low", "--assert", "not-calls", "--subject", "top", "--object", "low"];
+  const made = r.cli(...add);
+  assert.equal(made.code, 0, made.out);
+  assert.match(made.out, /recorded as a DRAFT/);
+  const id = /invariant (dec_\w+)/.exec(made.out)![1]!;
+  const record = JSON.parse(readFileSync(join(r.root, `.hunch/decisions/${id}.json`), "utf8")) as { status: string; provenance: { source: string } };
+  assert.equal(record.status, "proposed");
+  assert.equal(record.provenance.source, "agent_recorded");
+  const strict = r.cli("conform", "--strict");
+  assert.equal(strict.code, 0, strict.out);
+  assert.match(strict.out, /⚠ dec_\w+.*draft: nobody signed it yet/);
+  assert.equal(r.cli(...add).code, 4, "an existing invariant is not re-recorded without a person");
+  const accept = r.cli("policy", "accept", "pol_x", "--blocking", "--actor", "human:someone");
+  assert.equal(accept.code, 4, accept.out);
+  assert.match(accept.out, /Only a person can activate a policy/);
 }));
