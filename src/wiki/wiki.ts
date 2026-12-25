@@ -32,7 +32,7 @@ import { join, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { writeFileAtomic } from "../core/io.js";
 import { compareCodeUnits } from "../core/canonicalOrder.js";
 import { hunchPaths, toPosixTarget } from "../core/paths.js";
-import { isLive } from "../core/topics.js";
+import { elsewhere, isLive } from "../core/topics.js";
 import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { scanRepoDocs, type RepoDoc } from "../core/docscan.js";
 import { adoptedSlug, adoptionHash, renderAdoptedDoc } from "./adopt.js";
@@ -518,7 +518,7 @@ export function unconfirmedRoadmapMarker(item: Pick<NowItem, "id" | "unconfirmed
 export function nowData(decisions: readonly Decision[], recentLimit = 10): { recent: NowItem[]; roadmap: NowItem[]; pendingReview: number } {
   const clip1 = (s: string): string => (s.length > 220 ? s.slice(0, 219).trimEnd() + "…" : s).replace(/\s*\n\s*/g, " ");
   const byDateDesc = (a: Decision, b: Decision) => compareCodeUnits(b.valid_from ?? b.date, a.valid_from ?? a.date) || compareCodeUnits(a.id, b.id);
-  const recent = [...decisions].sort(byDateDesc).slice(0, recentLimit)
+  const recent = decisions.filter((d) => !(d.status === "rejected" && elsewhere(d))).sort(byDateDesc).slice(0, recentLimit)
     .map((d) => ({ id: d.id, topic: d.topic, title: d.title, status: d.status, date: (d.valid_from ?? d.date).slice(0, 10), note: clip1(d.decision) }));
   // Roadmap = deliberately recorded INTENT: human-vouched, or recorded by an agent
   // (hunch_record_decision, e.g. at the end of /capture) and not yet confirmed. The latter
@@ -526,7 +526,7 @@ export function nowData(decisions: readonly Decision[], recentLimit = 10): { rec
   // `adopt-drafts` (which would accept it). Auto-synthesized drafts are also status
   // "proposed", but they describe work already done and belong to the review queue
   // (`hunch review`) — surfacing them here would bury real plans.
-  const live = decisions.filter((d) => d.status === "proposed" && !d.superseded_by && !d.valid_to);
+  const live = decisions.filter((d) => d.status === "proposed" && !d.superseded_by && !d.valid_to && !elsewhere(d));
   const intent = live.filter((d) => d.provenance.source.includes("human_confirmed") || isAgentTestimony(d.provenance.source));
   const roadmap = intent
     .sort(byDateDesc)

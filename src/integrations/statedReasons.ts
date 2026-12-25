@@ -43,6 +43,6 @@ export function learnStatedReasons(root: string, decisions: readonly Decision[])
 
 /** What the rule files and the opened-file notice say about a file. */
 export function fileHistory(root: string, store: HunchStore): FileHistory {
-  const decisions = store.advisoryRecs("decisions");
+  const decisions = store.told(store.advisoryRecs("decisions"));
   return { decisions, bugs: store.advisoryRecs("bugs"), heldBack: heldBack(root, decisions) };
 }

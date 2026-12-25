@@ -42,6 +42,11 @@ The agent knows before it writes.
 - **Old decisions are easier to retire.** When the assistant records a decision and a live one covers the same file and subject, the reply asks whether the new one replaces it. Hunch never closes the old one by itself. A captured commit that replaces most of the code behind an earlier draft is noted on that draft.
 - **A file's history no longer disappears during a session.** Refreshing `CLAUDE.md` removed the local history files until the next session start.
 - `hunch task` names a mistyped id or a bad `--limit` in one sentence instead of a JSON dump.
+- **A commit is recorded even when you move on at once.** Hunch looked up the commit in the background, so `git commit && git checkout main`, or a few quick commits in a row, lost records without a word. The hook now notes the commit and its branch before it goes to the background. A commit it still missed is picked up by a later one, without a model. `hunch update` refreshes the hook.
+- **Hunch's waiting records no longer stop a merge or a pull.** After switching branches, Hunch could write a record that another branch already carried, and git refused to merge over the untracked file. It no longer writes it twice, and a record made on one branch no longer goes into another branch's commit.
+- **What was decided on a branch isn't told as the team's decision until it is merged.** Teammates see "on branch X, not merged yet", and what it would replace still holds for them. On your own branch your own decisions are told in full. After the branch is deleted without a merge they go quiet and can still be found. A reverted commit's decision is no longer current. Older records are told as before.
+- **A squash merge no longer leaves questions.** Hunch asked a person to approve a new commit id for each decision on the branch, and recorded the squash commit as one more. It now settles this itself when the evidence is exact: the same diff, or a record that came in with the squash. A match by file names alone is still asked.
+- **`git commit --amend` leaves one decision, not two.** The commit that adds Hunch to a repository is no longer recorded as a decision.
 
 Run `hunch update` in each repository to get the new wording and hooks.
 

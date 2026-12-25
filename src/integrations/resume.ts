@@ -26,7 +26,7 @@ export function resumeForSession(openStore: () => HunchStore, root: string, sess
   // Coming back to a feature needs the whole story, so a private overlay is read as well,
   // marked as private. `hunch switches resume_private off` leaves it out.
   const read = <K extends "decisions" | "findings" | "bugs" | "thoughts">(kind: K) => (include.private ? store.recs(kind) : store.advisoryRecs(kind));
-  const recorded = read("decisions"), quiet = heldBack(root, recorded);
+  const recorded = store.told(read("decisions")), quiet = heldBack(root, recorded);
   const decisions = recorded.filter((d) => !quiet.has(d.id)), findings = read("findings"), bugs = read("bugs");
   const privateIds = store.unified || !include.private ? undefined : new Set((["decisions", "findings", "bugs", "thoughts"] as const).flatMap((k) => store.recsInHome(k, "private").map((r) => r.id)));
   const thinking = threadsOf(read("thoughts"));

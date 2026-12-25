@@ -44,6 +44,7 @@ import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
 import { UNDECIDED_TITLE } from "../core/thoughts.js";
 import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
+import { toldDecisions } from "../extractors/landing.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffStatus } from "../extractors/diff.js";
 import type { CheckReport, CheckDirect, CausalWhy, ImpactReport } from "../core/checkreport.js";
 import {
@@ -660,6 +661,12 @@ export class HunchStore {
    *  blanket union — the distinction is the point. */
   advisoryRecs<K extends EntityKind>(kind: K): EntityFor[K][] {
     return this.unified ? this.recs(kind) : this.json.loadAll(kind);
+  }
+
+  /** Decisions as they should be told in this checkout (see extractors/landing.ts). For reading
+   *  only: anything that writes a decision back starts from `recs`. */
+  told(decisions: Decision[] = this.recs("decisions")): Decision[] {
+    return !decisions.length ? decisions : toldDecisions(decisions, this.paths.root, (id) => !this.privateJson?.get("decisions", id));
   }
 
   /** Records from exactly one storage home (no public/private union). Capture
@@ -1307,7 +1314,7 @@ export class HunchStore {
     if (!hits.length) return hits; // a SINGLE hit still runs — topic-chain promotion must fire for the lone stale match
     const now = Date.now();
     const q = query?.toLowerCase();
-    const decisionsById = new Map(this.recs("decisions").map((decision) => [decision.id, decision]));
+    const decisionsById = new Map(this.told().map((decision) => [decision.id, decision]));
     // Successor promotion: for every superseded decision in the pool whose live
     // successor (its topic's current decision, or the open end of its superseded_by
     // chain) is NOT already in the pool, inject the successor — the reader asked about
@@ -1320,7 +1327,7 @@ export class HunchStore {
       if (h.kind !== "decisions") continue;
       const d = decisionsById.get(h.ref);
       if (!d || !(d.status === "superseded" || d.superseded_by)) continue;
-      const succ = liveSuccessor(d, decisionsById, this.recs("decisions"));
+      const succ = liveSuccessor(d, decisionsById, this.told());
       const cur = succ?.decision;
       if (!succ || !cur || cur.id === h.ref) continue;
       successorOf.set(h.ref, cur.id);
@@ -1476,7 +1483,7 @@ export class HunchStore {
    *  and (runbooks) trigger phrases. null = structural ref, neutral prior. */
   private priorMeta(ref: string, kind: string): { dead: boolean; provenance: string; at?: string; triggers?: string[] } | null {
     if (kind === "decisions") {
-      const d = this.recs("decisions").find((x) => x.id === ref);
+      const d = this.told().find((x) => x.id === ref);
       if (!d) return null;
       return {
         dead: d.status === "superseded" || d.status === "rejected" || !!d.superseded_by || !!d.valid_to,
@@ -1777,7 +1784,7 @@ export class HunchStore {
     // in force at `asOf` (issue #493); anything else resolves as before.
     const byId = lookup && (WHY_GENERATED_ID.test(target) || (opts.asOf && this.whyRecord(target, opts.canRead).record))
       ? lookup : undefined;
-    const decisions = this.recs("decisions").filter(opts.canRead ?? (() => true));
+    const decisions = this.told().filter(opts.canRead ?? (() => true));
     const bugs = this.recs("bugs").filter(opts.canRead ?? (() => true));
     const constraints = this.recs("constraints").filter(opts.canRead ?? (() => true));
     const symbols = this.recs("symbols").filter(opts.canRead ?? (() => true));
@@ -1832,7 +1839,7 @@ export class HunchStore {
     const find = <K extends "decisions" | "constraints" | "bugs" | "findings" | "components">(kind: K) =>
       this.recs(kind).find((r) => (r as { id: string }).id === id && canRead(r));
     // Decisions the caller may read that had taken effect by `asOf` (all when no asOf).
-    const decs = new Map(this.recs("decisions").filter((x) => canRead(x) && inWindow(x.valid_from, null, asOf)).map((x) => [x.id, x]));
+    const decs = new Map(this.told().filter((x) => canRead(x) && inWindow(x.valid_from, null, asOf)).map((x) => [x.id, x]));
     const visible = (ref: string | null) => (ref && decs.has(ref) ? ref : null);
     const existed = (instant: string) => !asOf || instant <= asOf;
     let record: WhyRecord | null = null;
@@ -2537,7 +2544,7 @@ export class HunchStore {
     if (!addedSyms.size && !addedDeps.size) return [];
     const fileRelevant = (related: string[]) =>
       related.some((f) => files.some((x) => pathsRelated(x, f)));
-    const decisions = this.recs("decisions");
+    const decisions = this.told();
     // decisions tied to an active blocking constraint via source_decision
     const blockingDec = new Set(
       this.recs("constraints")
@@ -2578,7 +2585,7 @@ export class HunchStore {
     const addedDeps = new Set(an.addedDeps);
     const out: VetoHit[] = [];
     const seen = new Set<string>(); // dedup: one hit per decision+alternative
-    for (const d of this.recs("decisions")) {
+    for (const d of this.told()) {
       if (!isInForce(d)) continue; // in-force only (excludes rejected + window-closed)
       const tripwires = d.rejected_tripwires ?? [];
       if (!tripwires.length) continue;
@@ -2644,7 +2651,7 @@ export class HunchStore {
    *  available at edit time, so this surfaces the risk as context, not a block. */
   retiredForFile(file: string): RetiredNote[] {
     const out: RetiredNote[] = [];
-    for (const d of this.recs("decisions")) {
+    for (const d of this.told()) {
       if (!isInForce(d)) continue;
       if (!d.retired.symbols.length && !d.retired.deps.length) continue;
       if (!d.related_files.some((f) => pathsRelated(f, file))) continue;
@@ -2672,7 +2679,7 @@ export class HunchStore {
   /** Decisions captured from fix commits about a symptom or file. Most fixes never pass through
    *  `hunch test`, so no bug record holds them and a bug lookup alone would say "nothing". */
   pastFixes(symptomOrFile: string, limit = 5): Decision[] {
-    const fixes = this.recs("decisions").filter((d) => d.status !== "rejected" && (isFixSubject(d.title) || repairedIds(d).length > 0));
+    const fixes = this.told().filter((d) => d.status !== "rejected" && (isFixSubject(d.title) || repairedIds(d).length > 0));
     const direct = fixes.filter((d) => d.related_files.includes(symptomOrFile));
     const hits = direct.length ? [] : this.search(symptomOrFile, 12, fixes.map((d) => d.id)).filter((h) => h.kind === "decisions").map((h) => h.ref);
     return (direct.length ? direct : fixes.filter((d) => hits.includes(d.id))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);

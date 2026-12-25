@@ -25,6 +25,10 @@ export function isLive(d: Decision): boolean {
   return d.status === "accepted" && d.superseded_by === null && d.valid_to === null;
 }
 
+/** Whether `store.told()` says this decision's work isn't in this checkout: on a branch that is
+ *  not merged, or on one that never was. */
+export const elsewhere = (d: Pick<Decision, "title">): boolean => /^\((?:on branch .+, not merged yet|from branch .+, never merged)\) /.test(d.title);
+
 /** In force for ENFORCEMENT — the one predicate every guard must share.
  *
  *  Deliberately BROADER than `isLive`: a `proposed` draft still contributes ADVISORY

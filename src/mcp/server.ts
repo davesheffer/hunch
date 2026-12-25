@@ -39,7 +39,7 @@ import { leanGroundingEnabled } from "../integrations/claudemd.js";
 import { localWorktreeChanges, scanWorktreesAsync } from "../extractors/siblingWorktrees.js";
 import { workspaceLedgerView, localChangeRows, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
 import { workspacesConfig } from "../core/config.js";
-import { revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, rangeFiles, rangeGateDiff, commitFiles, commitGateDiff, stagedFiles, stagedGateDiff, workingFiles, workingGateDiff, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
+import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, rangeFiles, rangeGateDiff, commitFiles, commitGateDiff, stagedFiles, stagedGateDiff, workingFiles, workingGateDiff, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
 import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
@@ -98,7 +98,8 @@ import { nowData, wikiStatus, publicHome, readWikiManifestAt } from "../wiki/wik
 import { HUNCH_VERSION } from "../core/version.js";
 import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/indexer.js";
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
-import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts } from "../core/topics.js";
+import { unmergedTag } from "../extractors/landing.js";
+import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, elsewhere } from "../core/topics.js";
 import { mayReplace } from "../core/dupdetect.js";
 import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
 import { me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, thinkingSupplements, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
@@ -248,9 +249,11 @@ const publicHomeNote = (
 /** Self-diagnosing destination suffix for every auto-committing write tool. A capture
  *  silently landing in the wrong repo or branch is only discoverable by auditing git log
  *  by hand, so the destination is ALWAYS shown, whether or not a cwd hint chose it. */
-const destinationNote = (destRoot: string): string => {
-  const branch = currentBranch(destRoot);
-  return ` [captured${branch ? ` on branch ${branch}` : ""} in ${destRoot}]`;
+const destinationNote = (destRoot: string, home: "public" | "private", codeRoot: string): string => {
+  // A memory repository's own branch says nothing about the work; the code's branch does.
+  const branch = currentBranch(home === "private" ? codeRoot : destRoot);
+  const open = unmergedTag(codeRoot, checkedOutBranch(codeRoot)).length > 0;
+  return ` [captured${branch ? ` on ${home === "private" ? "code " : ""}branch ${branch}${open ? ", not merged yet" : ""}` : ""} in ${destRoot}]`;
 };
 
 /** The cwd-hint fallback (see `cwdHintField` above) only helps when the CALLER
@@ -2138,7 +2141,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         root,
         symbols: store.recs("symbols"),
         components: store.recs("components"),
-        decisionCorpus: store.recs("decisions"),
+        decisionCorpus: store.told(),
         historical: !!asOf,
         profile: profile ?? "builder",
         supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...(asOf ? [] : conventionSupplements(store.recs("conventions")))],
@@ -2261,7 +2264,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     async ({ recent_limit, roadmap_limit }): Promise<ToolResult> => {
       // Bounded by default (#371): the hot view is read at session start, so its
       // size is paid on every session; the rest stays one call away.
-      const decisions = store.json.loadAll("decisions");
+      const decisions = store.told(store.json.loadAll("decisions"));
       const { recent, roadmap, pendingReview } = nowData(decisions, recent_limit ?? 5);
       const shownRoadmap = roadmap.slice(0, Math.max(0, roadmap_limit ?? 2));
       const L: string[] = [`🔥 Recent (${recent.length}):`];
@@ -2590,7 +2593,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       inputSchema: { topic: z.string().describe("the decision anchor, e.g. 'auth-transport'") },
     },
     async ({ topic }): Promise<ToolResult> => {
-      let decs = store.recs("decisions");
+      let decs = store.told();
       let live = liveForTopic(decs, topic);
       // A prior transient fetch failure may have placed ordinary tool traffic in
       // backoff. That is acceptable for cached positive reads, but an exact topic
@@ -2598,10 +2601,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (live.length === 0 && store.mode === "shared" && store.privateDir) {
         const abstention = confirmSharedMiss(`topic "${topic}" has no current decision`, `topic "${topic}"`);
         if (abstention) return err(abstention);
-        decs = store.recs("decisions");
+        decs = store.told();
         live = liveForTopic(decs, topic);
       }
-      if (live.length === 0) return ok(`No current decision for topic "${topic}". (Un-anchored, or never captured.)`);
+      if (live.length === 0) {
+        const waiting = decs.filter((d) => d.topic === topic && d.status === "proposed" && elsewhere(d));
+        return ok(`No current decision for topic "${topic}". ${waiting.length ? `Not in force here: ${waiting.map((d) => `${d.id} ${d.title}: ${d.decision}`).join("; ")}` : "(Un-anchored, or never captured.)"}`);
+      }
       if (live.length > 1) {
         const list = live.map((d) => `${d.id} ("${d.title}")`).join(", ");
         return ok(`Topic "${topic}" has an UNRESOLVED collision (${live.length} live decisions): ${list}.\nGrounding injects nothing until this is resolved — supersede one, or split the topic.`);
@@ -2772,7 +2778,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           retired: existing?.retired ?? { symbols: [], deps: [] },
           ...(existing?.conformance ? { conformance: existing.conformance } : {}),
           ...(existing?.visibility ? { visibility: existing.visibility } : {}),
-          provenance: { source: "agent_recorded", confidence: 0.75, evidence: (decision.related_files ?? existing?.provenance.evidence ?? []).map(toPosixTarget) },
+          provenance: { source: "agent_recorded", confidence: 0.75, evidence: [...new Set([
+            ...(decision.related_files ?? existing?.provenance.evidence ?? []).map(toPosixTarget),
+            // Where it was made: on a code branch it isn't the team's until that is merged.
+            ...(existing ? existing.provenance.evidence.filter((e) => /^(?:unmerged|work|dropped|landed):/.test(e)) : unmergedTag(root, checkedOutBranch(root))),
+          ])] },
           date: now,
         };
         // Where this write will actually land (see captureHome). Resolved BEFORE the
@@ -2790,7 +2800,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           const willClose = decision.supersedes && store.decisionInStore(decision.supersedes, home === "private")
             ? decision.supersedes
             : null;
-          const others = captureConflicts(store.recs("decisions"), rec.topic, id, willClose);
+          const others = captureConflicts(store.told(), rec.topic, id, willClose);
           if (others.length) {
             const list = others.map((d) => `${d.id} ("${d.title}")`).join(", ");
             const crossStore = decision.supersedes && !willClose
@@ -2908,7 +2918,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const where = decision.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
           : home === "private" ? ` [SHARED store — one source of truth for the whole team]${flushed}` : flushed;
-        const dest = destinationNote(destinationRoot(home, store, root));
+        const dest = destinationNote(destinationRoot(home, store, root), home, root);
         // The chain (nuryel.state/1): a `shipped` receipt in an organization drawer rests on
         // this decision by id + the hash ON FILE + this repository's partition. Hand the ref
         // over now so the agent never rests on a pre-store hash or re-derives the scope.
@@ -3104,7 +3114,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const tierNote = `
 
 ⚠ ${rec.status === "draft" ? "This rule is a DRAFT: it warns on matching edits but never blocks until a person approves it. " : ""}${why} — this rule is agent_recorded TESTIMONY${capped ? ` and was capped from "${requested.severity}" to "${rec.severity}"` : ""}. ${rec.status === "draft" ? "Once approved it is a full rule; until then the pre-edit hook surfaces it as a warning. " : "It IS enforced: the pre-edit hook and CI surface it on every matching edit. "}What it cannot do is DENY an edit — only a rule a human confirmed outside the agent channel may block. The human confirms it by running: ${confirmCommand(rec.id, { private: home === "private", severity: requested.severity })}`;
-        const dest = destinationNote(destinationRoot(home, store, root));
+        const dest = destinationNote(destinationRoot(home, store, root), home, root);
         const retiredNote = (retiredIds ? ` Challenged ${retiredIds} (superseded by ${rec.id}); they stay enforced until a person replaces them: hunch replace <old> ${rec.id}.` : "") +
           (alreadyChallenged.length ? ` Already challenged, left as is: ${alreadyChallenged.join(", ")}.` : "") +
           (alreadyRetired.length ? ` Already retired, left as is: ${alreadyRetired.join(", ")}.` : "");
@@ -3377,7 +3387,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ? `\n\n△ violates_constraint ${rec.violates_constraint} resolves to no known constraint — if the rule isn't recorded yet, hunch_record_correction it and re-record this finding with the real id.`
           : "";
         const noEvidence = rec.evidence.length ? "" : "\n\n△ No evidence attached — a finding without the query/output that produced it is an opinion. Re-record with evidence when you have it.";
-        const dest = destinationNote(destinationRoot(home, store, root));
+        const dest = destinationNote(destinationRoot(home, store, root), home, root);
         const grounds = [...rec.affected_files, ...rec.affected_symbols].join(", ") || "(nothing — add affected_files/symbols so it surfaces at edit time)";
         return ok(`${existing ? "Updated" : "Recorded"} finding ${id}: "${rec.title}" (${rec.triage}/${rec.severity}, observed ${rec.observed_at.slice(0, 10)}).${where}${dest} It now grounds edits to: ${grounds}.${danglingCon}${noEvidence}${groundingSkipNote(root)}`);
       } catch (e) {

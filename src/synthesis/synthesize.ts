@@ -8,7 +8,8 @@
  * and `proposed` until confirmed — advisory and cheap to discard.
  */
 import type { HunchStore } from "../store/hunchStore.js";
-import { commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
+import { amendsTags, revertsTags, unmergedTag } from "../extractors/landing.js";
+import { isInstallCommit, branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
 import { isFixSubject, mainOrigins, repairEvidence, rewriteEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
@@ -82,6 +83,10 @@ export async function syncCommit(
   sha?: string,
   opts: {
     force?: boolean; private?: boolean; home?: "public" | "private"; localOnly?: boolean; deep?: boolean; verify?: boolean; samples?: number;
+    /** The commit comes from the post-commit hook, which noted the branch it was made on (""
+     *  when detached): HEAD may be elsewhere by now, and a branch that already carries this
+     *  commit's record must not meet a second, untracked copy of it. */
+    from?: { branch: string };
     /** Injectable for tests; defaults to the `gh`-backed lookup. */
     prContext?: (root: string, commit: { sha: string; subject: string }, opts?: { thread?: boolean }) => Promise<PrContext | null>;
   } = {},
@@ -110,6 +115,8 @@ export async function syncCommit(
     return { status: "skipped", reason: "commit only refreshes Hunch-generated grounding (HUNCH:START…END blocks and rules files)" };
   }
 
+  if (isInstallCommit(meta.sha, meta.files, root)) return { status: "skipped", reason: "commit only sets Hunch up" };
+
   // Seed the id from the COMMIT (stable across runs), not the LLM-generated title
   // (which varies) — so re-syncing a commit updates rather than dupes.
   const id = decisionId(meta.sha);
@@ -133,6 +140,11 @@ export async function syncCommit(
       reason: "decision already captured for this commit (use --force to re-synthesize)",
       decision: existing,
     };
+  }
+
+  if (opts.from && home === "public") {
+    const carrier = branchCarrying(meta.sha, `.hunch/decisions/${id}.json`, root);
+    if (carrier) return { status: "skipped", reason: `already recorded on branch ${carrier}` };
   }
 
   // Duplicate-factory gate (deterministic, pre-LLM): the human recorded this
@@ -173,7 +185,7 @@ export async function syncCommit(
   const localOnly = opts.localOnly ?? !!opts.private;
   // Only the newest commit: the chat on file is about what was just done, not about old history.
   let chat: ChatContext | null = null;
-  if (!localOnly && hookSwitch("chat_notes", root).value === true && meta.sha === headSha(root)) chat = chatFor(root, substantiveFiles, currentBranch(root) ?? "");
+  if (!localOnly && hookSwitch("chat_notes", root).value === true && (opts.from || meta.sha === headSha(root))) chat = chatFor(root, substantiveFiles, opts.from ? opts.from.branch : currentBranch(root) ?? "");
   const wantVerify = !localOnly && !!(opts.verify || opts.deep);
   let provider = localOnly
     ? new DeterministicProvider()
@@ -223,8 +235,9 @@ export async function syncCommit(
   // Tag the capturing branch so branch-scoped work stays FILTERABLE in the one shared store
   // (every worktree/branch writes to the same overlay — this keeps "what was decided on
   // feature-x?" answerable without fragmenting memory per branch). Empty in detached HEAD.
-  const branch = currentBranch(root);
-  const branchTag = branch ? [`branch:${branch}`] : [];
+  const branch = opts.from ? opts.from.branch : currentBranch(root);
+  const branchTag = branch ? [`branch:${branch}`, ...(opts.from ? unmergedTag(root, branch) : [])] : [];
+  const replaces = [...(opts.from ? amendsTags(root, meta.sha) : []), ...revertsTags(meta.body)];
   // Record the commit's `git patch-id --stable` at capture time. A rebase or
   // merge queue rewrites the SHA but keeps the patch-id, and once the original
   // commit object is gone (branch deleted + gc, or a fresh CI clone that never
@@ -299,7 +312,7 @@ export async function syncCommit(
     provenance: {
       source: draft.source,
       confidence: draft.confidence,
-      evidence: [`commit:${meta.shortSha}`, synthEvidence, ...branchTag, ...substantiveFiles.slice(0, 8), ...patchTag, ...(saysWhy || (input.chat && !draft.fellBackTo) ? [] : [UNSTATED]), ...repairs],
+      evidence: [`commit:${meta.shortSha}`, synthEvidence, ...branchTag, ...substantiveFiles.slice(0, 8), ...patchTag, ...(saysWhy || (input.chat && !draft.fellBackTo) ? [] : [UNSTATED]), ...repairs, ...replaces],
       last_verified: new Date().toISOString(), // when the Hunch last re-derived this
     },
     date: meta.date, // the commit date

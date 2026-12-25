@@ -50,6 +50,8 @@ import { assertCompleteRepoScan, assertNoTotalParseFailure, indexRepo, mergeScan
 import { isParserLoadError, loadNativeTreeSitter } from "../extractors/nativeTreeSitter.js";
 import { syncCommit, recordFailure, captureTestRun, testCaptureSummary, type SyncResult } from "../synthesis/synthesize.js";
 import { rangeCommits as syncRangeCommits, syncRange } from "../synthesis/syncrange.js";
+import { recordArrivedIn, settleLandings, trackedRecords } from "../extractors/landing.js";
+import { markCaptured, missedCommits } from "../synthesis/catchup.js";
 import { parseTestReport } from "../extractors/testreport.js";
 import {
   readSynthesisPreference,
@@ -77,7 +79,7 @@ import { requirePerson, personTokenVerified, personTokenHome, initPersonToken, t
 import { appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
 import { extractInlineIntent } from "../extractors/comments.js";
 import { parseDocRules, planDocRules, docRulePlanIsDirty, withoutMarkedRules, recordedDocRuleKey, recordedDocRuleSource, recordedDocRuleHash, docRuleHash, type DocRule, type DocRuleIssue } from "../extractors/docRules.js";
-import { hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
+import { currentBranch, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
 import { renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras } from "../core/checkreport.js";
@@ -1019,6 +1021,10 @@ program
     store.json.ensureDirs();
     // next-commit: the user's commit may have taken held files with it; drop them first.
     if (opts.fromHook) reconcileHeldCaptures(hunchPaths(root).hunch);
+    // The hook names the commit it ran for; HEAD may have moved on since (hooks.ts block()).
+    const hooked = opts.fromHook && !sha && !!process.env.HUNCH_COMMIT;
+    const made = { branch: hooked ? process.env.HUNCH_COMMIT_BRANCH ?? "" : currentBranch(root) };
+    const target = sha || (hooked ? process.env.HUNCH_COMMIT! : headSha(root));
     // Self-repair rides every sync (Phase 5, §59.5): a commit's renames heal the
     // exact-path bindings they break. Sync defers the repair commit so every
     // touched home is flushed at most once after all capture/review writes.
@@ -1029,12 +1035,21 @@ program
     let publicRepairTouched = false;
     let privateRepairTouched = false;
     let repairedBindings = 0;
+    let landedHere = "";
+    if (opts.fromHook) {
+      try {
+        const settled = settleLandings(store, root, { sha: revParse(target, root), branch: made.branch });
+        publicRepairTouched = settled.homes.has("public");
+        privateRepairTouched = settled.homes.has("private");
+        landedHere = [...settled.landed].find(([, to]) => to === target)?.[0] ?? "";
+      } catch { /* the next commit or merge tries again */ }
+    }
     if (!rangeShas) {
       try {
-        const repaired = runRepair(store, root, sha ?? headSha(root), true, { commitMode: "deferred" });
+        const repaired = runRepair(store, root, target, true, { commitMode: "deferred" });
         if (repaired?.applied) {
-          publicRepairTouched = repaired.publicTouched;
-          privateRepairTouched = repaired.privateTouched;
+          publicRepairTouched ||= repaired.publicTouched;
+          privateRepairTouched ||= repaired.privateTouched;
           repairedBindings = repaired.plan.rewrites.length + repaired.policyRewrites.length;
           if (!opts.quiet) console.log(`  ↳ repaired ${repairedBindings} memory binding(s) after rename`);
         }
@@ -1064,7 +1079,7 @@ program
       }
       if (results.some((x) => x.status === "written")) store.reindex();
     } else {
-      const r = await syncCommit(store, root, sha ?? headSha(root), {
+      const capture = {
         force: opts.force,
         private: toOverlay,
         // A split-private overlay is sensitive/local by definition. A shared store
@@ -1073,8 +1088,17 @@ program
         deep: opts.deep,
         verify: opts.verify,
         samples: parseSamples(opts.samples),
-      });
+      };
+      const r: SyncResult = landedHere ? { status: "skipped", reason: `this commit is branch ${landedHere}, squashed: its decisions are already recorded` } : await syncCommit(store, root, target, { ...capture, ...(opts.fromHook ? { from: made } : {}) });
       results = [r];
+      if (opts.fromHook) {
+        const missed = missedCommits(root).filter((c) => c.sha !== target);
+        for (const c of missed) {
+          try { results.push(await syncCommit(store, root, c.sha, { private: toOverlay, localOnly: true, from: { branch: c.branch } })); } catch { /* the next capture tries again */ }
+        }
+        markCaptured(root, [target, ...missed.map((c) => c.sha)]);
+        if (r.status !== "written" && results.some((x) => x.status === "written")) store.reindex();
+      }
       if (r.status === "written") {
         store.reindex();
         if (!opts.quiet) console.log(`✓ captured decision ${r.decision?.id} via ${r.provider}: "${r.decision?.title}"`);
@@ -1180,7 +1204,7 @@ program
               ? captureMessage(writtenPublic)
               : graphRefreshed
                 ? "hunch: refresh derived graph and correction reviews"
-                : `hunch: repair ${repairedBindings} binding(s) after rename`,
+                : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : "hunch: note where branch work went",
             { push: false, alsoStage: groundingToStage },
           )
         : null;
@@ -1193,7 +1217,7 @@ program
                 ? `hunch: record ${g2Recorded} G2 shadow observation(s) and correction reviews`
                 : privateCorrectionQueued && graphRefreshed
                   ? "hunch: refresh correction review proposals"
-                  : `hunch: repair ${repairedBindings} binding(s) after rename`,
+                  : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : "hunch: note where branch work went",
             {
               push: true,
               protectedRepoRoot: root,
@@ -5741,7 +5765,7 @@ program
       root,
       symbols: store.recs("symbols"),
       components: store.recs("components"),
-      decisionCorpus: store.recs("decisions"),
+      decisionCorpus: store.told(),
       historical: !!asOf,
       profile: opts.profile as DeliveryProfile,
       supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks],
@@ -6945,7 +6969,7 @@ program
   .action(() => {
     const { store } = storeFor();
     try {
-      const collisions = topicCollisions(store.recs("decisions"));
+      const collisions = topicCollisions(store.told());
       if (collisions.size === 0) {
         console.log("✓ No topic collisions — every topic has at most one live decision.");
         return;
@@ -6970,7 +6994,7 @@ program
   .action(async (opts: { json?: boolean }) => {
     const { store, root } = storeFor();
     try {
-      const decisionsForEsc = store.recs("decisions");
+      const decisionsForEsc = store.told();
       const items = pendingEscalations(decisionsForEsc);
       // Premise decay rides the same inline surface: a decision whose recorded
       // reason died is a QUESTION for the human — authority never changes here.
@@ -7186,6 +7210,10 @@ program
         return;
       }
       // An unresolvable DEFAULT range just means no merge happened: detection is skipped below.
+      if (opts.fromHook) {
+        const { homes } = settleLandings(store, root);
+        if (homes.size) pumpMemoryHomes(store, root, homes, "hunch: note where branch work went");
+      }
       const decisions = store.recs("decisions");
       // One save path per file, so queue semantics cannot drift across write sites.
       let queue = readPendingRepairs(root);
@@ -7254,7 +7282,28 @@ program
         ? planCommitRepair(orphaned, candidates, (sha) => patchIds.get(sha) ?? null, (d) => statusOf(d.commit!) === "missing")
         : { rewrites: [], records: [] };
       // Always persisted (local-only file): a hook-time detection survives for a later human --apply.
-      const freshMatches = withoutDropped(freshPlan.rewrites, dropped);
+      let freshMatches = withoutDropped(freshPlan.rewrites, dropped);
+      if (opts.fromHook && freshMatches.length) {
+        // Settled without a person: the same diff under a new id, or a record that itself came in
+        // with the commit. A committed record is left as it is (changing it here would stand in
+        // the way of the next checkout); only a match by file names is a question.
+        const tracked = trackedRecords(root, freshMatches.map((r) => r.id));
+        const same = (r: CommitRewrite): boolean => {
+          const from = patchIds.get(r.from) ?? recordedPatchId(firstFor(decisions, r.id)!);
+          return !!from && from === patchIds.get(r.to);
+        };
+        const inPublic = (id: string): boolean => tracked.has(id) && decisionMemoryHome(store, id) === "public";
+        const exact = new Set(freshMatches.filter((r) => same(r) || (inPublic(r.id) && recordArrivedIn(root, r.id).startsWith(r.to))));
+        const write = [...exact].filter((r) => !inPublic(r.id));
+        const touched = new Set<MemoryHome>();
+        for (const r of write) {
+          const d = firstFor(decisions, r.id)!;
+          touched.add(decisionMemoryHome(store, r.id));
+          store.putWhereItLives("decisions", repairDecisionCommit(d, { rewrites: [r], records: [r.id] }, isCompleteRepo(root) ? patchIds.get(r.to) ?? null : null));
+        }
+        if (touched.size) pumpMemoryHomes(store, root, touched, `hunch: repair ${write.length} commit reference(s) after a merge`);
+        freshMatches = freshMatches.filter((r) => !exact.has(r));
+      }
       if (freshMatches.length) saveQueue(mergeRewrites(freshMatches, queue));
 
       if (opts.drop) {
@@ -7466,7 +7515,7 @@ program
     const { store, root } = storeFor();
     try {
       const { findings } = computeDrift(store, root);
-      const collisions = topicCollisions(store.recs("decisions"));
+      const collisions = topicCollisions(store.told());
       // ledger≠records: when the partition this store IS has a change ledger, its records must be
       // exactly what the ledger implies (nuryel.replay/1). No ledger, nothing to check.
       const own = partitionOf(store);
@@ -7807,7 +7856,7 @@ program
     const { store } = storeFor();
     try {
       if (opts.private && !store.hasPrivate) return fail("no private overlay configured — run `hunch private` (or `hunch shared`) first.");
-      const decisions = opts.private ? store.recs("decisions") : store.json.loadAll("decisions");
+      const decisions = store.told(opts.private ? undefined : store.json.loadAll("decisions"));
       const { recent, roadmap, pendingReview } = nowData(decisions, Number(opts.recent) || 10);
       console.log(`🔥 Recent (${recent.length})${opts.private ? " — union incl. private overlay; do not paste publicly" : ""}:`);
       for (const r of recent) console.log(`  ${r.date}  [${r.status}] ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""})`);

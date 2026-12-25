@@ -1098,5 +1098,25 @@
         "title": "resume: private decisions are in the brief, marked, unless switched off (HUNCH_RESUME_PRIVATE)"
       }
     ]
+  },
+  "HUNCH_COMMIT": {
+    "class": "hunch-config",
+    "purpose": "Set by Hunch's post-commit hook: the commit it ran for, read before the capture goes to the background",
+    "tests": [
+      {
+        "file": "test/capture-moved-head.test.ts",
+        "title": "each commit is captured for itself and its branch, however fast HEAD moves on"
+      }
+    ]
+  },
+  "HUNCH_COMMIT_BRANCH": {
+    "class": "hunch-config",
+    "purpose": "Set by Hunch's post-commit hook: the branch that commit was made on, empty when detached",
+    "tests": [
+      {
+        "file": "test/capture-moved-head.test.ts",
+        "title": "each commit is captured for itself and its branch, however fast HEAD moves on"
+      }
+    ]
   }
 }
