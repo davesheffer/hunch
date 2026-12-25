@@ -142,7 +142,6 @@ test("export-adr writes where it says, and only inside the repository", () => {
   refused(["export-adr", ".hunch/adr"], /outside \.hunch\//);
   assert.equal(existsSync(join(sandbox, "out")), false);
   run(["new", "decision", "--title", "Use one cart", "--text", "One cart per user", "--file", "src/a.ts"]);
-  run(["work", "shared"]);
   const dir = join(root, ".hunch", "decisions");
   mkdirSync(dir, { recursive: true });
   const pub = { id: "dec_pub0000001", title: "Use one cart", topic: null, status: "accepted", context: "", decision: "One cart", consequences: [], alternatives_rejected: [], related_components: [], related_files: ["src/a.ts"], supersedes: null, superseded_by: null, caused_by_bug: null, commit: null, valid_from: "2026-01-01T00:00:00.000Z", valid_to: null, provenance: { source: "agent_recorded", confidence: 0.7, evidence: [] }, date: "2026-01-01T00:00:00.000Z" };
