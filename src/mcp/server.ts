@@ -1405,6 +1405,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     try {
       const pulled = pullHunchStatusDetailed(store.privateDir, {
         remote: startupTeamRoute ?? advertisedTeamRemoteContract(root, join(store.privateDir, "..")),
+        ...(force ? { waitForLockMs: 3_000 } : {}),
       });
       status = pulled.status;
       if (pulled.detail) console.error(`[hunch-mcp] team memory pull failed (${describePullFailure(pulled.detail)})`);

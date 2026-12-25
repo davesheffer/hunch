@@ -242,6 +242,20 @@ test("single-file RMW lock: a live lock is a refusal after timeout, never an unl
   } finally { cleanup(); }
 });
 
+test("single-file RMW lock: a queue of short writers is waited out, though together they take longer than one may", async () => {
+  const { store, root, cleanup } = seed();
+  const lock = join(root, ".hunch", "edges", ".rmw-lock");
+  const child = spawn(process.execPath, ["-e", `const fs=require("fs"),p=require("path");const lock=process.argv[1];
+    const hold=(n)=>{fs.mkdirSync(lock);fs.writeFileSync(p.join(lock,"owner.tmp.json"),JSON.stringify({pid:process.pid,host:require("os").hostname()}));
+      if(n===5)console.log("held");setTimeout(()=>{fs.rmSync(lock,{recursive:true,force:true});if(n>1)try{hold(n-1)}catch{}},700)};hold(5)`, lock], { stdio: ["ignore", "pipe", "inherit"] });
+  const gone = new Promise((done) => child.once("exit", done));
+  try {
+    await new Promise<void>((ready) => child.stdout!.once("data", () => ready()));
+    store.json.put("edges", { id: "e_queued", from: "sym_a", to: "sym_b", type: "calls", reason: "", strength: 1, provenance: prov() } as never);
+    assert.ok(store.json.loadAll("edges").some((e) => e.id === "e_queued"));
+  } finally { child.kill("SIGKILL"); await gone; cleanup(); }
+});
+
 test("single-file rebuild: replaceAll honors the RMW lock instead of publishing over a live update", () => {
   const { store, root, cleanup } = seed();
   const lock = join(root, ".hunch", "edges", ".rmw-lock");

@@ -2453,6 +2453,8 @@ export interface PullHunchOptions {
   /** Past that, for a last good pull younger than `withinMs`: when `refresh` says that a
    *  pull is under way in another process, answer from the local clone instead of waiting. */
   serveStale?: { withinMs: number; refresh: (gitDir: string) => boolean };
+  /** Wait this long for a save or pull of another process on this machine, instead of answering "busy". */
+  waitForLockMs?: number;
 }
 
 /** Where a clone notes its last pull: inside its own .git, so it is never committed. */
@@ -2525,7 +2527,8 @@ function pullHunchNow(hunchDir: string, opts: PullHunchOptions): HunchPullResult
   });
   const before = headShaWithEnv(hunchDir, env);
   const lock = join(hunchDir, ".hunch-commit.lock");
-  if (acquireCommitLock(lock).state !== "acquired") return { status: "busy" };
+  const first = acquireCommitLock(lock);
+  if (first.state !== "acquired" && !(opts.waitForLockMs && waitForCommitLockHandoff(lock, first, opts.waitForLockMs))) return { status: "busy" };
   const diag: RemoteMergeDiagnostics = {};
   try {
     const timeoutMs = pullRemoteTimeoutMs(opts.timeoutMs);

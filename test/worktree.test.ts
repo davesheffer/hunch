@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { gitCommonDir, isLinkedWorktree, currentBranch, commitAndPushHunch, pullHunchStatus, stableRepositoryName } from "../src/extractors/git.js";
+import { gitCommonDir, isLinkedWorktree, currentBranch, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, stableRepositoryName } from "../src/extractors/git.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { ensureSharedOverlayPointer } from "../src/integrations/worktree.js";
@@ -222,6 +222,21 @@ test("commit lock ownership preserves a live old owner and immediately recovers 
   } finally {
     cleanup();
   }
+});
+
+test("a pull that must be fresh waits for another process's save instead of answering busy", async () => {
+  const { root, cleanup } = tempRepo();
+  const hunchDir = join(root, ".hunch");
+  const lock = join(hunchDir, ".hunch-commit.lock");
+  mkdirSync(hunchDir, { recursive: true });
+  const child = spawn(process.execPath, ["-e", `const fs=require("fs");const lock=process.argv[1];fs.mkdirSync(lock+"/owner-"+process.pid,{recursive:true});console.log("held");
+    setTimeout(()=>fs.rmSync(lock,{recursive:true,force:true}),1000)`, lock], { stdio: ["ignore", "pipe", "inherit"] });
+  const gone = new Promise((done) => child.once("exit", done));
+  try {
+    await new Promise<void>((ready) => child.stdout!.once("data", () => ready()));
+    assert.equal(pullHunchStatusDetailed(hunchDir).status, "busy");
+    assert.notEqual(pullHunchStatusDetailed(hunchDir, { waitForLockMs: 10_000 }).status, "busy");
+  } finally { child.kill("SIGKILL"); await gone; cleanup(); }
 });
 
 test("ensureSharedOverlayPointer: registers an absolute pointer at the common dir; idempotent; a later worktree resolves it", () => {

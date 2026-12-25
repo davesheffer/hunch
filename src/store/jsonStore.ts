@@ -203,6 +203,11 @@ const RMW_CLAIM_STALE_MS = 10_000;
  *  memoized per acquisition by the caller, because the OS probe spawns.
  *  `readRmwOwner` stays FIRST: it throws on unsafe/hardlinked or oversized
  *  ownership metadata, and unsafe ownership never licenses removal. */
+/** Tells one holder's lock directory from the next one's. */
+function lockIdentity(lock: string): string {
+  try { const { ino, mtimeMs } = lstatSync(lock); return `${ino}:${mtimeMs}`; } catch { return ""; }
+}
+
 function rmwLockIsStale(lock: string, startedAt: StartedAtProbe): boolean {
   let stat: FileStat;
   try {
@@ -1002,7 +1007,10 @@ export class JsonStore {
    *  reintroduce the record-loss race this mutex exists to prevent. */
   private withSingleFileLock<T>(kind: EntityKind, directory: SafeDirectory, fn: () => T): T {
     const lock = join(directory.lexical, ".rmw-lock");
-    const deadline = Date.now() + 2_000;
+    // Two seconds for one holder. Several short writers in a row each get their turn, up to a total.
+    const giveUpAt = Date.now() + 15_000;
+    let deadline = Date.now() + 2_000;
+    let holder: string | undefined;
     const nonce = randomBytes(8).toString("hex");
     // The creation-time probe spawns; ask it once per pid for this acquisition,
     // not on every poll nor again under the takeover claim (as writelock.ts).
@@ -1036,6 +1044,9 @@ export class JsonStore {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         if (rmwLockIsStale(lock, startedAt) && takeOverRmwLock(lock, startedAt)) continue;
+        const held = lockIdentity(lock);
+        if (holder !== undefined && held !== holder) deadline = Math.min(Date.now() + 2_000, giveUpAt);
+        holder = held;
         // The deadline is checked only AFTER an acquire has been attempted: with
         // the check at the top of the loop, a successful takeover could still be
         // followed immediately by a spurious timeout.
