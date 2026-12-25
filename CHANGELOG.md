@@ -73,6 +73,14 @@ The agent knows before it writes.
 - **What was decided on a branch isn't told as the team's decision until it is merged.** Teammates see "on branch X, not merged yet", and what it would replace still holds for them. On your own branch your own decisions are told in full. After the branch is deleted without a merge they go quiet and can still be found. A reverted commit's decision is no longer current. Older records are told as before.
 - **A squash merge no longer leaves questions.** Hunch asked a person to approve a new commit id for each decision on the branch, and recorded the squash commit as one more. It now settles this itself when the evidence is exact: the same diff, or a record that came in with the squash. A match by file names alone is still asked.
 - **`git commit --amend` leaves one decision, not two.** The commit that adds Hunch to a repository is no longer recorded as a decision.
+- **Very large projects no longer need 10 GB of memory.** Setting up a project of 17,000 files (vscode) took 10 GB at its peak and now takes about 1 GB, with the same result.
+- **One file Hunch can't read no longer stops the setup.** When every file of a language failed to parse, a template `setup.py` for example, `hunch init` ended without installing its hooks. It now names the language it left out and finishes. A graph you already have of that language is still kept.
+- **A project whose code graph can't be stored gets everything else.** Setup says it once and installs the rest, `hunch doctor`, `hunch drift` and the lookups say that dependents are unknown instead of "0 dependents", and commits no longer repeat the whole work each time.
+- **Files with many decisions show the right ones.** The edit hook, `hunch_why`, `hunch_context` and the history files listed them by their random id. What a person signed now comes first, then the newest. A list that was cut says how many more there are, and `hunch_why` has pages, so all of them can be read.
+- **Lookups stay short in large projects.** Asking for the structure of a big folder returned up to 2.5 million characters. It now gives the subfolders with their sizes and the most connected files. Rules, timelines and other lookups stay under about 8,000 characters and say how to narrow down.
+- **A busy index no longer holds up commits or loses decisions.** While another Hunch process held the index for long, a commit waited half a minute, went through unchecked, and its decision was not recorded. The check now waits two seconds and reads the rules from their files, and the decision is recorded.
+- **Edits in huge generated files are quick again.** The hook took 19 seconds of computing for a file with 70,000 functions, and now about one.
+- **Leftover files of interrupted writes are removed.** A killed `hunch index` could leave many megabytes in `.hunch/`. The next index run cleans that up.
 
 Run `hunch update` in each repository to get the new wording and hooks.
 

@@ -14,6 +14,7 @@ import type { Component, Decision, Symbol } from "./types.js";
 import type { ExecutionObligation } from "./pipeline.js";
 import { pathMatchesGlob, pathsRelated } from "./glob.js";
 import { toPosixTarget } from "./paths.js";
+import { isSigned, recordedAt } from "./recordOrder.js";
 import { isLive, renderGrounding, topicCollisions } from "./topics.js";
 import { quoteRecord, MEMORY_DATA_FRAMING } from "./injectionScan.js";
 import {
@@ -169,6 +170,9 @@ interface Candidate {
   ref?: DeliveryRef;
   mandatory: boolean;
   score: number;
+  /** Among equal scores: what a person signed first, then the newest. */
+  signed?: boolean;
+  at?: string;
   /** Architect direct-hit bonus, applied only when reordering constraint slots; never crosses kinds. */
   tie?: number;
   /** Architect only: constraints with the same group (severity) are reordered among their own slots by score + tie. */
@@ -858,6 +862,13 @@ export function deliveryDedupeInput(envelope: DeliveryEnvelope, supplements: rea
   }
 }
 
+const madeBy = (record: Parameters<typeof recordedAt>[0]): Pick<Candidate, "signed" | "at"> => ({ signed: isSigned(record), at: recordedAt(record) });
+const byMaking = (left: Candidate, right: Candidate): number => Number(right.signed ?? false) - Number(left.signed ?? false)
+  || (right.at ?? "").localeCompare(left.at ?? "")
+  || (left.ref?.record_id ?? left.line).localeCompare(right.ref?.record_id ?? right.line);
+/** Kept free in the edit hook's brief, so that a list that was cut always says so. */
+const MORE_LINE_CHARS = 240;
+
 /** Build the one envelope used by CLI, MCP, and the edit hook. */
 export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOptions = {}): DeliveryEnvelope {
   const profile = options.profile ?? "builder";
@@ -888,7 +899,8 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       ref: { kind: "constraints", record_id: constraint.id },
       mandatory: !retired && constraint.status !== "draft" && constraint.severity === "blocking",
       // Architect: the bonus must not reorder constraints against other kinds, so it is only an intra-constraint tiebreak.
-      score: constraintScore(constraint, profile, ctx.target, profile !== "architect"),
+      score: constraintScore({ ...constraint, provenance: {} }, profile, ctx.target, profile !== "architect"),
+      ...madeBy(constraint),
       tie: profile === "architect" && namesTargetDirectly(constraint.scope, ctx.target) ? DIRECT_HIT_BONUS : 0,
       tieGroup: profile === "architect" ? constraint.severity : undefined,
       provenance: validation.state,
@@ -922,7 +934,8 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     candidates.push({
       ref: { kind: "decisions", record_id: decision.id },
       mandatory: false,
-      score: PROFILE_BASE_SCORE[profile].decisions + (decision.status === "accepted" ? 20 : 0) + (decision.provenance.confidence ?? 0),
+      score: PROFILE_BASE_SCORE[profile].decisions + (decision.status === "accepted" ? 20 : 0),
+      ...madeBy(decision),
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? `decision is ${decision.status} at HEAD` : undefined,
@@ -953,6 +966,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       ref: { kind: "bugs", record_id: bug.id },
       mandatory: false,
       score: PROFILE_BASE_SCORE[profile].bugs + SEVERITY[bug.severity] * 10 + (bug.status === "open" || bug.status === "regressed" ? 10 : 0),
+      ...madeBy(bug),
       statement: bug.title,
       provenance: validation.state,
       staleDetail: validation.detail,
@@ -977,6 +991,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       ref: { kind: "findings", record_id: finding.id },
       mandatory: false,
       score: PROFILE_BASE_SCORE[profile].findings + SEVERITY[finding.severity] * 10,
+      ...madeBy(finding),
       statement: finding.title,
       provenance: validation.state,
       staleDetail: validation.detail,
@@ -1090,7 +1105,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     // above generic verbs such as "parse", "value", and "property".
     candidate.score += rarity * 10;
   }
-  eligible.sort((left, right) => Number(right.mandatory) - Number(left.mandatory) || right.score - left.score || (left.ref?.record_id ?? left.line).localeCompare(right.ref?.record_id ?? right.line));
+  eligible.sort((left, right) => Number(right.mandatory) - Number(left.mandatory) || right.score - left.score || byMaking(left, right));
   // Architect direct hit: among constraints of the same mandatory + severity, reorder only the constraint slots by
   // score + bonus, so an exact-file constraint ranks first within its severity while every other kind keeps its
   // position (the kind sequence is unchanged) and the sort comparator stays transitive.
@@ -1104,7 +1119,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   for (const slots of constraintSlots.values()) {
     if (slots.length < 2) continue;
     const ordered = slots.flatMap((index) => eligible.slice(index, index + 1)).sort((left, right) => (right.score + (right.tie ?? 0)) - (left.score + (left.tie ?? 0))
-      || (left.ref?.record_id ?? left.line).localeCompare(right.ref?.record_id ?? right.line));
+      || byMaking(left, right));
     slots.forEach((index, position) => { const candidate = ordered[position]; if (candidate) eligible[index] = candidate; });
   }
 
@@ -1172,6 +1187,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   const deliveredLandscapeResourceIds = new Set<string>();
   let topDelivered: Candidate | undefined;
   let itemCount = 0;
+  const recordCap = options.brief && cap > 4 * MORE_LINE_CHARS ? cap - MORE_LINE_CHARS : cap;
   for (const [index, candidate] of recordCandidates.entries()) {
     const next = `- ${candidate.line}\n`;
     if (candidate.landscapeRelationship) {
@@ -1186,7 +1202,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       }
     }
     const chargedChars = candidate.accountedChars ?? charCount(next);
-    if (accountedChars + chargedChars <= cap || candidate.mandatory) {
+    if (accountedChars + chargedChars <= recordCap || candidate.mandatory) {
       text += next;
       accountedChars += chargedChars;
       delivered.push({
@@ -1266,16 +1282,21 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   if (abstention.active) {
     abstention.retry_hint = "Retry hunch_context with the concrete symptom, expected behavior, failing API, and repro evidence; do not let advisory memory override the task or tests.";
   }
-  const notes = [
-    staleCount ? `${staleCount} stale/retired record(s) withheld; run hunch drift or hunch_why(id) to inspect.` : "",
-    budgetCount ? `${budgetCount} lower-ranked record(s) omitted by budget; use hunch_why(id) to drill down.` : "",
-    actionabilityCount ? `${actionabilityCount} additional decision hypothesis/hypotheses withheld by the actionability cap; refine the task evidence or use hunch_why(id).` : "",
-    profileCapCount ? `${profileCapCount} non-blocking record(s) withheld by the ${profile} profile cap; use hunch_why(id) or narrow the task.` : "",
-    abstention.active ? `${abstention.withheld} weak prescriptive record(s) withheld by confidence/relevance abstention. ${abstention.retry_hint}` : "",
-  ].filter(Boolean);
-  if (notes.length && !options.brief) {
-    const footer = `… ${notes.join(" ")}\n`;
-    if (accountedChars + charCount(footer) <= cap) {
+  // Every record on a file can be read page by page; for a task phrase only a narrower one helps.
+  const theRest = query.taskPhrase ? "narrow the task" : `hunch_why(${JSON.stringify(clipHeadline(ctx.target, 160))}) lists them, and page: 2 the next ones`;
+  const unlisted = budgetCount + profileCapCount;
+  const notes = options.brief
+    ? [unlisted ? `${unlisted} more record(s) on this file not shown here: ${theRest}.` : ""].filter(Boolean)
+    : [
+      staleCount ? `${staleCount} stale/retired record(s) withheld; run hunch drift or hunch_why(id) to inspect.` : "",
+      budgetCount ? `${budgetCount} lower-ranked record(s) omitted by budget; ${theRest}.` : "",
+      actionabilityCount ? `${actionabilityCount} additional decision hypothesis/hypotheses withheld by the actionability cap; refine the task evidence or use hunch_why(id).` : "",
+      profileCapCount ? `${profileCapCount} non-blocking record(s) withheld by the ${profile} profile cap; ${theRest}.` : "",
+      abstention.active ? `${abstention.withheld} weak prescriptive record(s) withheld by confidence/relevance abstention. ${abstention.retry_hint}` : "",
+    ].filter(Boolean);
+  if (notes.length) {
+    const footer = [`… ${notes.join(" ")}\n`, ...(unlisted ? [`… ${unlisted} more not shown.\n`] : [])].find((line) => accountedChars + charCount(line) <= cap);
+    if (footer) {
       text += footer;
       accountedChars += charCount(footer);
     }

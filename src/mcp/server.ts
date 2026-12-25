@@ -45,7 +45,7 @@ import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkF
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
 import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
-import { formatSearchHit, formatStructure } from "../core/format.js";
+import { ANSWER_CHARS, fitLines, formatSearchHit, formatStructure } from "../core/format.js";
 import { isStateKind, stateSupplements } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
@@ -106,7 +106,9 @@ import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, else
 import { mayReplace } from "../core/dupdetect.js";
 import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
 import { me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, thinkingSupplements, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
-import { formatWhyRecord, more, WHY_CAP, WHY_RECORD_ID } from "../core/whyRecord.js"; // WHY_CAP: per record-type cap in hunch_why
+import { fitAnswer } from "./answerSize.js";
+import { listingOrder } from "../core/recordOrder.js";
+import { formatWhyRecord, more, WHY_CAP, WHY_RECORD_ID, whyPage } from "../core/whyRecord.js"; // WHY_CAP: per record-type cap in hunch_why
 import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, type Escalation } from "../core/escalations.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { scanRecord, publicationWarning, loadVocabulary } from "../core/publication.js";
@@ -705,7 +707,9 @@ const destinationRoot = (home: "public" | "private", store: HunchStore, root: st
 // caller what was withheld rather than truncating silently.
 /** How long a call for another worktree waits for the calls already running. */
 const ROOT_WAIT_MS = 20_000;
+const TIMELINE_CAP = 25;
 const DEP_CAP = 25; // dependents in hunch_get_dependents
+const NEAR_CAP = 12; // invariants of dependents in hunch_blast_radius, the most severe first
 const QUERY_HITS = 8; // hunch_query matches (was 12)
 const FINDINGS_CAP = 12; // hunch_findings listing
 const FINDINGS_MAX = 50; // hunch_findings limit ceiling
@@ -727,7 +731,6 @@ export const firstSentence = (text: string): string => {
   const gist = flat.slice(0, cut);
   return gist.length > FINDING_GIST_CHARS ? `${gist.slice(0, FINDING_GIST_CHARS - 1)}…` : gist;
 };
-const SEV_CONSTRAINT: Record<string, number> = { blocking: 3, warning: 2, advisory: 1 };
 const SEV_BUG: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
 
 const EXECUTION_OBLIGATION_SCHEMA = z.object({
@@ -1690,7 +1693,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (teamAdvertised && !matchesStartupTeamRoute()) {
           return refused("The team-memory route changed while the tool was running. Its startup destination was not published; reconnect Hunch before retrying.");
         }
-        const answer = keepOut(name, explicitEmpty(name, args[0], result)) as ToolResult;
+        const answer = keepOut(name, fitAnswer(name, explicitEmpty(name, args[0], result), () => store.graphMissing())) as ToolResult;
         const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : privateNote(root, (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n"));
         return label ? { ...answer, content: [...answer.content, { type: "text" as const, text: label }] } : answer;
       } finally {
@@ -1756,12 +1759,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         target: z.string().describe("A file path, symbol name, or record id; a topic for `current`; a symptom, symbol or file for `bugs`."),
         view: z.enum(["why", "current", "timeline", "bugs"]).optional().describe("Default why."),
         as_of: z.string().optional().describe("Time-travel ref: a commit sha, tag, or branch (e.g. v0.7.0). Omit for the current view."),
+        page: z.number().int().min(1).optional().describe("Next page of a long list (default 1)."),
       },
     },
-    async ({ target, view, as_of }, extra): Promise<ToolResult> => {
+    async ({ target, view, as_of, page = 1 }, extra): Promise<ToolResult> => {
       if (as_of && view && view !== "why") return invalid(`as_of works with the default view only, not view "${view}".`);
       if (view === "current") return answerAs("hunch_current_decision", { topic: target }, extra);
-      if (view === "timeline") return answerAs("hunch_timeline", { target }, extra);
+      if (view === "timeline") return answerAs("hunch_timeline", { target, page }, extra);
       if (view === "bugs") return answerAs("hunch_bug_lineage", { symptom_or_symbol: target }, extra);
       const thought = /^tht_[0-9a-f]+$/.test(target.trim()) ? threadFor(threads(store), target) : undefined;
       if (thought) return ok(`${threadText(thought, Date.now())}\n\n${LOOKUP_DATA_FRAMING}`);
@@ -1784,20 +1788,22 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       // A hand-written id held now but not in force at as_of: say so, like a generated id.
       if (asOf && !w.byId && idMiss(w) && heldNow()) w = { ...w, byId: { id: target, record: null, asOf } };
       if (w.byId?.record) return ok([...formatWhyRecord(w.byId), ...(w.byId.record.kind === "decision" && !asOf ? thinkingBehind(store, w.byId.id) : []), "", LOOKUP_DATA_FRAMING].join("\n"));
-      // Highest-signal first, then cap: invariants by severity, decisions by
-      // confidence, bugs by severity — so a hot file's trim drops the tail, not
-      // the records that matter most.
-      const decisions = [...w.decisions].sort((a, b) => (b.provenance.confidence ?? 0) - (a.provenance.confidence ?? 0));
-      const constraints = [...w.constraints].sort((a, b) => (SEV_CONSTRAINT[b.severity] ?? 0) - (SEV_CONSTRAINT[a.severity] ?? 0));
-      const bugs = [...w.bugs].sort((a, b) => (SEV_BUG[b.severity] ?? 0) - (SEV_BUG[a.severity] ?? 0));
-      const parts: string[] = [`Why for "${target}":`];
+      // store.why orders the lists: the most severe rules first, then signed, then the newest.
+      const decisions = whyPage(w.decisions, page, target), constraints = whyPage(w.constraints, page, target), bugs = whyPage(w.bugs, page, target);
+      if (page > 1 && !decisions.shown.length && !constraints.shown.length && !bugs.shown.length) return ok(`Nothing more recorded for "${target}": page ${page - 1} or an earlier one is the last.`);
+      const records = (max: number): string[] => {
+        const text = (value: string): string => value.length > max ? `${value.slice(0, max).trimEnd()}…` : value;
+        return [
+          ...(decisions.shown.length ? [`\nDECISIONS (signed first, then newest):\n${decisions.shown.map((d) => `  • ${d.id} [${d.status}] ${d.date.slice(0, 10)} ${d.title}\n      ${text(d.decision)}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
+          ...(constraints.shown.length ? [`\nCONSTRAINTS (must not break):\n${constraints.shown.map((c) => `  • ${c.id} [${c.severity}] ${text(c.statement)}${provLine(c)}`).join("\n")}${constraints.note}`] : []),
+          ...(bugs.shown.length ? [`\nBUG HISTORY:\n${bugs.shown.map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}\n      root cause: ${text(b.root_cause)}${provLine(b)}`).join("\n")}${bugs.note}`] : []),
+        ];
+      };
+      const parts: string[] = [`Why for "${target}"${page > 1 ? ` (page ${page})` : ""}:`];
       if (w.byId) parts.push(`\n${formatWhyRecord(w.byId).join("\n")}`);
-      if (decisions.length)
-        parts.push(`\nDECISIONS:\n${decisions.slice(0, WHY_CAP).map((d) => `  • ${d.id} [${d.status}] ${d.title}\n      ${d.decision}${provLine(d)}`).join("\n")}${more(decisions.length, WHY_CAP, "narrow the target")}`);
-      if (constraints.length)
-        parts.push(`\nCONSTRAINTS (must not break):\n${constraints.slice(0, WHY_CAP).map((c) => `  • ${c.id} [${c.severity}] ${c.statement}${provLine(c)}`).join("\n")}${more(constraints.length, WHY_CAP)}`);
-      if (bugs.length)
-        parts.push(`\nBUG HISTORY:\n${bugs.slice(0, WHY_CAP).map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}\n      root cause: ${b.root_cause}${provLine(b)}`).join("\n")}${more(bugs.length, WHY_CAP)}`);
+      const full = records(Infinity);
+      parts.push(...(full.join("").length <= ANSWER_CHARS ? full : [...records(240), "\nLong texts are cut; hunch_why(<id>) shows a record in full."]));
+      if (page > 1) return ok(parts.join("\n"));
       if (w.components.length) parts.push(`\nCOMPONENTS: ${w.components.map((c) => `${c.name} (${c.id})`).join(", ")}`);
       if (w.symbols.length) parts.push(`\nSYMBOLS: ${w.symbols.slice(0, WHY_CAP * 2).map((s) => `${s.name} [fan-in ${s.metrics.fan_in}, churn ${s.metrics.churn_90d}]`).join(", ")}${more(w.symbols.length, WHY_CAP * 2)}`);
       const recentTasks = store.tasksFor(target, 5);
@@ -1834,7 +1840,6 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   );
 
   // -- hunch_check_constraints ---------------------------------------------
-  const SEVERITY_RANK: Record<string, number> = { blocking: 3, warning: 2, advisory: 1 };
   server.registerTool(
     "hunch_check_constraints",
     {
@@ -1853,10 +1858,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const cons = (parts.length ? parts : [scope])
         .flatMap((p) => store.checkConstraints(p))
         .filter((c) => !seen.has(c.id) && !!seen.add(c.id))
-        .sort((a, b) => (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0));
+        .sort(listingOrder);
       if (!cons.length) return ok(`No constraints in scope "${scope}".`);
-      const lines = cons.map((c) => `• ${c.id} [${c.severity}/${c.enforcement}] ${c.statement}\n    rationale: ${c.rationale}${provLine(c)}`);
-      return ok(`Constraints affecting "${scope}":\n\n${lines.join("\n")}`);
+      const full = cons.map((c) => `• ${c.id} [${c.severity}/${c.enforcement}] ${c.statement}\n    rationale: ${c.rationale}${provLine(c)}`);
+      const brief = (c: Constraint): string => `• ${c.id} [${c.severity}] ${c.statement.length > 200 ? `${c.statement.slice(0, 200).trimEnd()}…` : c.statement}`;
+      const blocking = cons.filter((c) => c.severity === "blocking").length;
+      return ok(full.join("\n").length <= ANSWER_CHARS
+        ? `Constraints affecting "${scope}":\n\n${full.join("\n")}`
+        : `Constraints affecting "${scope}": ${cons.length}, ${blocking} of them blocking. Blocking first, without the rationale; hunch_why(<id>) shows one in full.\n\n${fitLines(cons.map(brief), "ask for one file or a smaller folder", ANSWER_CHARS - 400)}`);
     },
   );
 
@@ -1872,9 +1881,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     async ({ symbol }): Promise<ToolResult> => {
       const matches = resolveSymbols(store, symbol);
       const ids = matches.length ? matches.map((s) => s.id) : [symbol];
-      const all = new Map<string, { id: string; depth: number; via: string }>();
-      for (const id of ids) for (const d of store.getDependents(id)) if (!all.has(d.id)) all.set(d.id, d);
-      const deps = [...all.values()].sort((a, b) => a.depth - b.depth);
+      const deps = store.dependentsOfAny(ids);
       // A real path the index has no symbols for reaches here too (resolveSymbols
       // correctly refuses to suffix-resolve it, #334) — don't tell the caller a
       // path we can confirm is real "isn't indexed".
@@ -1920,9 +1927,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const blastBody = blast.length
           ? `:\n${blast.slice(0, DEP_CAP).map((b) => `  • [depth ${b.depth}] ${b.file} (via ${b.via})`).join("\n")}${more(blast.length, DEP_CAP, "closest first")}`
           : "";
-        const nearArr = [...near.values()];
+        const nearArr = [...near.values()].sort((a, b) => listingOrder(a.c, b.c));
         const nearBody = nearArr.length
-          ? `\n  NEAR-VIOLATIONS (invariants reachable via this radius — review before editing):\n${nearArr.map((n) => `    ⚠ ${n.c.id} [${n.c.severity}] ${n.c.statement}\n        via ${n.via}`).join("\n")}`
+          ? `\n  NEAR-VIOLATIONS (invariants reachable via this radius — review before editing):\n${nearArr.slice(0, NEAR_CAP).map((n) => `    ⚠ ${n.c.id} [${n.c.severity}] ${n.c.statement}\n        via ${n.via}`).join("\n")}${more(nearArr.length, NEAR_CAP, "hunch_check_constraints on one dependent file lists its rules")}`
           : "\n  No invariants in the blast radius.";
         parts.push(`${file} → ${blast.length} dependent file(s)${blastBody}${nearBody}`);
       }
@@ -2584,10 +2591,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       title: "The decision history for a file/symbol",
       description:
         "Time-travel: the decisions touching a file/symbol over time — what was believed, its valid-time window, and what superseded it. Use to understand how (and why) the design changed, and to avoid re-introducing a deliberately-retired approach.",
-      inputSchema: { target: z.string().describe("A file path or symbol name.") },
+      inputSchema: { target: z.string().describe("A file path or symbol name."), page: z.number().int().min(1).optional().describe("Next page of a long list (default 1).") },
     },
-    async ({ target }): Promise<ToolResult> => {
-      const tl = store.timeline(target);
+    async ({ target, page = 1 }): Promise<ToolResult> => {
+      const all = store.timeline(target);
+      const tl = all.slice((page - 1) * TIMELINE_CAP, page * TIMELINE_CAP);
+      if (all.length && !tl.length) return ok(`Nothing more: the timeline of "${target}" has ${Math.ceil(all.length / TIMELINE_CAP)} page(s).`);
       if (!tl.length) return ok(`No decision history for "${target}" yet.`);
       const lines = tl.map((d) => {
         const from = (d.valid_from ?? d.date).slice(0, 10);
@@ -2595,7 +2604,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const sup = d.superseded_by ? ` (superseded by ${d.superseded_by})` : "";
         return `  • ${d.id} [${d.status}] (${window})${sup}\n      ${d.title}`;
       });
-      return ok(`Decision timeline for "${target}" (newest first):\n${lines.join("\n")}`);
+      return ok(`Decision timeline for "${target}" (newest first):\n${lines.join("\n")}${all.length > page * TIMELINE_CAP ? `\n  …(+${all.length - page * TIMELINE_CAP} older: hunch_why(${JSON.stringify(target)}, view: "timeline", page: ${page + 1}))` : ""}`);
     },
   );
 
@@ -3845,7 +3854,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         target: z.string().optional().describe("A directory, file path, or exact symbol name. Omit for the repo map."),
       },
     },
-    async ({ target }): Promise<ToolResult> => ok(formatStructure(store.structure(target))),
+    async ({ target }): Promise<ToolResult> => ok(formatStructure(store.structure(target), store.graphMissing())),
   );
 
   // -- hunch_pr_impact (read-only impact surface — advisory, never gates) ----

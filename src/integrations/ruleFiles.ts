@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { writeFileAtomic } from "../core/io.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { hookSwitch } from "../core/hookSwitches.js";
+import { listingOrder, signedThenNewest } from "../core/recordOrder.js";
 import { laterFixes, laterRewrites } from "../core/repairs.js";
 import type { Bug, Constraint, Decision } from "../core/types.js";
 
@@ -28,7 +29,6 @@ const IGNORE = "# Written by Hunch: this folder is a local copy and is never com
 /** Claude Code reads only the start of a rule file over 40,000 characters. */
 const MAX_CHARS = 30_000;
 
-const RANK: Record<string, number> = { blocking: 3, warning: 2, advisory: 1 };
 const oneLine = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 /** A Hunch scope as Claude Code `paths` patterns; null when the two read it differently. */
@@ -73,7 +73,7 @@ export function planRuleFiles(constraints: readonly Constraint[]): Map<string, s
   }
   const files = new Map<string, string>();
   for (const { paths, rules } of byPaths.values()) {
-    rules.sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0) || (a.id < b.id ? -1 : 1));
+    rules.sort(listingOrder);
     let text = `---\npaths:\n${paths.map((p) => `  - ${JSON.stringify(p)}`).join("\n")}\n---\n${MARKER}\n# Rules for these files\n\n`;
     let left = rules.length;
     for (const c of rules) {
@@ -139,21 +139,23 @@ export function saysLittle(decisions: readonly Decision[], all: readonly Decisio
   return new Set(learned.filter((d) => d.related_files.length > MAX_FILES_PER_RECORD || !speaks(d, fixes)).map((d) => d.id));
 }
 
-/** Repository file -> its history lines, newest decisions first. */
+const moreLine = (file: string, count: number): string => `- ${count} more on this file: hunch_why(${JSON.stringify(file)})`;
+
+/** Repository file -> its history lines: what a person signed first, then the newest, and last how many more there are. */
 function historyLines({ decisions, bugs, heldBack }: FileHistory, fixes: Fixes = laterChanges(decisions)): Map<string, string[]> {
-  const byFile = new Map<string, { decisions: string[]; bugs: string[] }>();
+  const byFile = new Map<string, { decisions: string[]; bugs: string[]; more: number }>();
   const add = (files: readonly string[], kind: "decisions" | "bugs", line: string, max: number): void => {
     if (files.length > MAX_FILES_PER_RECORD) return;
     for (const file of new Set(files.map((f) => f.replace(/\\/g, "/").replace(/^\.\//, "")))) {
-      const entry = byFile.get(file) ?? { decisions: [], bugs: [] };
+      const entry = byFile.get(file) ?? { decisions: [], bugs: [], more: 0 };
       if (entry[kind].length < max) entry[kind].push(line);
+      else entry.more++;
       byFile.set(file, entry);
     }
   };
-  const newest = <T extends { id: string }>(at: (r: T) => string) => (a: T, b: T): number => at(b).localeCompare(at(a)) || (a.id < b.id ? -1 : 1);
-  for (const d of decisions.filter((r) => !heldBack?.has(r.id) && speaks(r, fixes)).sort(newest((r) => r.date))) add(d.related_files, "decisions", decisionLine(d, fixes), MAX_DECISIONS);
-  for (const b of bugs.filter((r) => r.root_cause.trim()).sort(newest(() => ""))) add(b.affected_files, "bugs", bugLine(b), MAX_BUGS);
-  return new Map([...byFile].slice(0, MAX_HISTORY_FILES).map(([file, e]) => [file, [...e.decisions, ...e.bugs]]));
+  for (const d of decisions.filter((r) => !heldBack?.has(r.id) && speaks(r, fixes)).sort(signedThenNewest)) add(d.related_files, "decisions", decisionLine(d, fixes), MAX_DECISIONS);
+  for (const b of bugs.filter((r) => r.root_cause.trim()).sort(signedThenNewest)) add(b.affected_files, "bugs", bugLine(b), MAX_BUGS);
+  return new Map([...byFile].slice(0, MAX_HISTORY_FILES).map(([file, e]) => [file, [...e.decisions, ...e.bugs, ...(e.more ? [moreLine(file, e.more)] : [])]]));
 }
 
 const historyPaths = (file: string): string[] | null => (/[*?]/.test(file) ? null : rulePaths([file])?.slice(0, 1) ?? null);
@@ -193,11 +195,11 @@ export function linesForFiles(targets: readonly string[], constraints: readonly 
   const lines = new Map<string, string>();
   const rules = constraints.filter((c) => c.status !== "retired" && !c.valid_to
     && (!c.scope.length || targets.some((t) => c.scope.some((g) => pathMatchesGlob(t, g)))));
-  rules.sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0) || (a.id < b.id ? -1 : 1));
+  rules.sort(listingOrder);
   for (const c of rules) lines.set(c.id, ruleFileLine(c));
   const about = (files: readonly string[]): boolean => files.some((f) => targets.includes(f.replace(/\\/g, "/").replace(/^\.\//, "")));
   const history = historyLines({ decisions: decisions.filter((d) => about(d.related_files)), bugs: bugs.filter((b) => about(b.affected_files)), ...(heldBack ? { heldBack } : {}) }, laterChanges(decisions));
-  for (const target of targets) for (const line of history.get(target) ?? []) lines.set(/\(([^()\s]+)\)$/.exec(line)![1]!, line);
+  for (const target of targets) for (const line of history.get(target) ?? []) lines.set(/\(([^()\s]+)\)$/.exec(line)?.[1] ?? `more:${target}`, line);
   return lines;
 }
 
