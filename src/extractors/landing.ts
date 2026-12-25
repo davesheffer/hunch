@@ -6,7 +6,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { decisionId } from "../core/ids.js";
 import { writeFileAtomic } from "../core/io.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
@@ -108,11 +108,64 @@ function away(decisions: readonly Decision[], root: string, isPublic: (id: strin
   return states;
 }
 
+/** The commit checked out, read from git's files because every hook asks; "" when they can't say. */
+function headOf(root: string): string {
+  try {
+    const dot = join(root, ".git");
+    let dir = dot;
+    try { dir = resolve(root, /^gitdir: (.+)$/m.exec(readFileSync(dot, "utf8"))![1]!.trim()); } catch { /* a plain checkout */ }
+    const head = readFileSync(join(dir, "HEAD"), "utf8").trim();
+    if (!head.startsWith("ref: ")) return head;
+    let common = dir;
+    try { common = resolve(dir, readFileSync(join(dir, "commondir"), "utf8").trim()); } catch { /* the main checkout */ }
+    return readFileSync(join(common, head.slice(5)), "utf8").trim();
+  } catch { return git(["rev-parse", "--verify", "-q", "HEAD"], root).trim(); }
+}
+
+interface Revert { by: string; at: string; undid: string[] }
+let reverted: { root: string; head: string; undone: Map<string, string> } | null = null;
+
+/** Commits undone by a revert this checkout has, whoever made it: a revert pressed on GitHub and
+ *  pulled leaves no record here. Commit -> when. Only commits new since the last look are read. */
+function undoneHere(root: string): Map<string, string> {
+  const head = headOf(root);
+  if (!/^[0-9a-f]{40,64}$/.test(head)) return new Map();
+  if (reverted?.root === root && reverted.head === head) return reverted.undone;
+  const file = join(root, ".hunch-cache", "reverts.json");
+  let seen: { head: string; reverts: Revert[] } | null = null;
+  try { seen = JSON.parse(readFileSync(file, "utf8")) as { head: string; reverts: Revert[] }; if (!Array.isArray(seen.reverts)) seen = null; } catch { /* first look */ }
+  if (seen && seen.head !== head) {
+    const from = seen.head;
+    if (git(["merge-base", from, head], root).trim() !== from) seen = null; // another branch: look again from the start
+  }
+  let reverts = seen?.reverts ?? [];
+  if (seen?.head !== head) {
+    const found = git(["log", "-E", "--grep=^This reverts commit [0-9a-f]{40}", "--grep=^Reverts [^ ]*#[0-9]+$", ...(seen ? [] : ["--since=2 years ago"]), "--format=%H%x1f%cI%x1f%B%x1e", seen ? `${seen.head}..${head}` : head], root)
+      .split("\x1e").flatMap((row): Revert[] => {
+        const [by = "", at = "", body = ""] = row.trim().split("\x1f");
+        if (!by) return [];
+        const named = revertsTags(body).map((t) => t.slice(REVERTS.length));
+        const pr = named.length ? undefined : /^Reverts \S*#(\d+)\s*$/m.exec(body)?.[1];
+        if (pr) named.push(...git(["log", "-1", "-E", `--grep=\\(#${pr}\\)$`, `--grep=^Merge pull request #${pr} from `, "--format=%H", `${by}^`], root).split("\n").filter(Boolean));
+        // Undoing a merge undoes every commit it brought.
+        return [{ by, at, undid: named.flatMap((sha) => [sha, ...git(["rev-list", "-n", "1000", `${sha}^1..${sha}^2`], root).split("\n").filter(Boolean)]) }];
+      });
+    reverts = [...found, ...reverts];
+    try { mkdirSync(dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify({ head, reverts })); } catch { /* looked up again next time */ }
+  }
+  const undone = new Map<string, string>();
+  // Newest first, so a revert that was itself undone is known to be before its turn comes.
+  for (const r of reverts) if (!undone.has(r.by)) for (const sha of r.undid) if (!undone.has(sha)) undone.set(sha, r.at);
+  reverted = { root, head, undone };
+  return undone;
+}
+
 /** Decisions as they should be told here. One whose work is on another branch says so and isn't
  *  current; one whose work was dropped, amended or reverted is history; a decision that such a
  *  one had replaced is current again. For reading only: never write these back. */
 export function toldDecisions(decisions: Decision[], root: string, isPublic: (id: string) => boolean): Decision[] {
-  if (!decisions.some((d) => d.provenance.evidence.some((e) => MARK.test(e)))) return decisions;
+  const undone = decisions.some((d) => d.commit) ? undoneHere(root) : new Map<string, string>();
+  if (!undone.size && !decisions.some((d) => d.provenance.evidence.some((e) => MARK.test(e)))) return decisions;
   const states = away(decisions, root, isPublic);
   const closers = decisions.filter((d) => live(d) && !states.has(d.id)).flatMap((by) => by.provenance.evidence.flatMap((e) => {
     const amended = e.startsWith(AMENDS);
@@ -126,6 +179,8 @@ export function toldDecisions(decisions: Decision[], root: string, isPublic: (id
   return decisions.map((d) => {
     const by = closers.length ? closerOf(d.id) : undefined;
     if (by && live(d)) return { ...d, status: "superseded", superseded_by: by.id, valid_to: by.valid_from ?? by.date };
+    const at = undone.size && d.commit && live(d) ? [...undone].find(([sha]) => sameCommit(sha, d.commit!))?.[1] : undefined;
+    if (at) return { ...d, status: "superseded", title: `(its commit was reverted) ${d.title}`, valid_to: at };
     const state = states.get(d.id);
     if (state) return { ...d, status: state === "unmerged" ? "proposed" : "rejected", title: state === "unmerged" ? `(on branch ${branchOf(d)}, not merged yet) ${d.title}` : `(from branch ${branchOf(d)}, never merged) ${d.title}` };
     return d.superseded_by && states.has(d.superseded_by) ? { ...d, status: "accepted", superseded_by: null, valid_to: null } : d;

@@ -108,6 +108,26 @@ test("a reverted commit's decision isn't current, until the revert is reverted",
   assert.equal(r.told(undone.decision!.id)[0]!.status, "superseded");
 });
 
+test("a revert made elsewhere and pulled counts, also of a merge or a pull request", async (t) => {
+  const r = repo(t);
+  const status = (id: string): string => r.told(id)[0]!.status;
+  const direct = (await r.capture(r.commit("kafka"), "main")).decision!.id;
+  const squashed = (await r.capture(r.commit("redis", "feat: add redis (#12)"), "main")).decision!.id;
+  r.git("checkout", "-qb", "feature");
+  const merged = (await r.capture(r.commit("queue"), "feature")).decision!.id;
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--no-ff", "--no-edit", "feature");
+  assert.deepEqual([direct, squashed, merged].map(status), ["accepted", "accepted", "accepted"]);
+  r.git("revert", "--no-edit", "-m", "1", "HEAD");
+  r.git("commit", "-q", "--allow-empty", "-m", "Revert \"feat: add redis\" (#13)\n\nReverts acme/app#12");
+  assert.deepEqual([direct, squashed, merged].map(status), ["accepted", "superseded", "superseded"]);
+  assert.match(r.told(merged)[0]!.title, /^\(its commit was reverted\) /);
+  r.git("revert", "--no-edit", "HEAD~1");
+  assert.equal(status(merged), "accepted", "the revert was undone");
+  r.git("checkout", "-q", "HEAD~2");
+  assert.equal(status(squashed), "accepted", "not reverted at this commit");
+});
+
 test("an amended commit leaves one current decision", async (t) => {
   const r = repo(t);
   const first = await r.capture(r.commit("pay", "feat: first version"), "main");
