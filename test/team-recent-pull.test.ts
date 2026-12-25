@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { pullHunchStatusDetailed } from "../src/extractors/git.js";
 import { teamRemoteContract } from "../src/integrations/team.js";
@@ -38,5 +39,28 @@ test("ordinary hook reads reuse a pull of the last minute; strict reads always a
     writeFileSync(note, JSON.stringify({ ...JSON.parse(readFileSync(note, "utf8")), at: Date.now() - 61_000 }));
     assert.equal(pullHunchStatusDetailed(dir, { remote, reuseWithinMs: 60_000 }).status, "current", "an old note is not used");
     assert.doesNotMatch(cli(eli, ["doctor"], { status: 0 }), /hunch-last-pull/);
+  } finally { cleanupDir(team.base); }
+});
+
+test("a repeat edit asks Git few questions, and a changed memory remote is still refused at once", { timeout: 300_000, skip: process.platform === "win32" }, async () => {
+  const team = makeTeam(["Dana", "Eli"]);
+  try {
+    const [dana, eli] = team.members as [typeof team.members[0], typeof team.members[0]];
+    const overlay = join(eli.root, ".hunch-private"), bin = join(team.base, "bin"), log = join(team.base, "git.log");
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    mkdirSync(bin);
+    writeFileSync(join(bin, "git"), `#!/bin/sh\necho "$*" >> "${log}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    const edit = (session: string): string => hook(eli, { hook_event_name: "PreToolUse", session_id: `${session}-${team.base}`, tool_name: "Edit", tool_input: { file_path: join(eli.root, "src/pay.ts"), old_string: "n;", new_string: "n + 0;" } }, { PATH: `${bin}${delimiter}${process.env.PATH}` });
+    await mcp(dana, [["hunch_record_finding", { finding: { title: "Alpha finding", observation: "alpha", affected_files: ["src/pay.ts"], severity: "high" } }]]);
+    pullHunchStatusDetailed(join(overlay, ".hunch"), { remote: teamRemoteContract(eli.root, overlay)! });
+    assert.match(edit("s1"), /Alpha finding/);
+    writeFileSync(log, "");
+    edit("s1");
+    const calls = readFileSync(log, "utf8").trim().split("\n");
+    assert.ok(calls.length <= 40, `${calls.length} Git calls for one repeat edit`);
+    assert.ok(!calls.some((c) => /(^| )config merge\.hunch/.test(c)), "a configured merge driver is not written again");
+
+    execFileSync("git", ["-C", overlay, "remote", "set-url", "origin", join(team.base, "elsewhere.git")]);
+    assert.doesNotMatch(edit("s3"), /Alpha finding/, "a recent pull doesn't excuse another remote");
   } finally { cleanupDir(team.base); }
 });
