@@ -112,12 +112,16 @@ function manifest(file: string, name: string, e: string, lines: readonly string[
       if (s) { deps = /dependencies/.test(s[1]!); const own = /dependencies\.([\w-]+)$/.exec(s[1]!); if (own) out.push({ kind: "crate", name: own[1]! }); continue; }
       const m = deps ? /^\s*([A-Za-z][\w-]*)(?:\.workspace)?\s*=\s*(?:["'][\^~=<>*\d]|\{|true)/.exec(l) : null;
       if (m && !/^(?:version|edition|rust-version|resolver)$/.test(m[1]!)) out.push({ kind: "crate", name: m[1]! });
+      const renamed = deps ? /\bpackage\s*=\s*["']([\w-]+)["']/.exec(l) : null;
+      if (renamed) out.push({ kind: "crate", name: renamed[1]! });
     }
     return true;
   }
   if (name === "pom.xml") {
-    for (const m of text.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<groupId>\s*([^<\s]+)\s*<\/groupId>\s*<artifactId>\s*([^<\s]+)/g)) out.push({ kind: "maven", name: `${m[1]}:${m[2]}` });
-    return each("maven", /<artifactId>\s*([^<\s]+)\s*<\/artifactId>/g);
+    const brought = text.replace(/<!--[\s\S]*?-->/g, "").replace(/<exclusions>[\s\S]*?<\/exclusions>/g, ""); // what is kept out isn't brought in
+    for (const m of brought.matchAll(/<groupId>\s*([^<\s]+)\s*<\/groupId>\s*<artifactId>\s*([^<\s]+)/g)) out.push({ kind: "maven", name: `${m[1]}:${m[2]}` });
+    for (const m of brought.matchAll(/<artifactId>\s*([^<\s]+)\s*<\/artifactId>/g)) out.push({ kind: "maven", name: m[1]! });
+    return true;
   }
   if (/\.gradle(?:\.kts)?$/.test(name)) {
     each("maven", /["']([\w.-]+:[\w.-]+)(?::[^"']*)?["']/g);
@@ -148,10 +152,13 @@ export function imageFact(ref: string): Fact | null {
 const image = (ref: string, out: Fact[]): void => { const f = imageFact(ref); if (f) out.push(f); };
 
 function dockerfile(lines: readonly string[], out: Fact[]): void {
-  const stages = new Set<string>();
+  const stages = new Set<string>(), given = new Map<string, string>();
+  const filled = (ref: string): string => ref.replace(/\$\{(\w+)(?::-([^}]*))?\}|\$(\w+)/g, (all, a?: string, other?: string, b?: string) => given.get((a ?? b)!) ?? other ?? all);
   for (const l of joined(lines)) {
+    const arg = /^\s*ARG\s+(\w+)=["']?([^\s"']+)/i.exec(l);
+    if (arg) { given.set(arg[1]!, arg[2]!); continue; }
     const from = /^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?/i.exec(l);
-    if (from) { if (!stages.has(from[1]!.toLowerCase())) image(from[1]!, out); if (from[2]) stages.add(from[2].toLowerCase()); continue; }
+    if (from) { if (!stages.has(from[1]!.toLowerCase())) image(filled(from[1]!), out); if (from[2]) stages.add(from[2].toLowerCase()); continue; }
     const copy = /^\s*COPY\s+.*--from=(\S+)/i.exec(l);
     if (copy && /[/:]/.test(copy[1]!)) image(copy[1]!, out);
     const run = /^\s*(?:RUN|CMD|ENTRYPOINT|HEALTHCHECK\s+CMD)\s+(.*)$/i.exec(l);

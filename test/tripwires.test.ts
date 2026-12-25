@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tempStore } from "./helpers.js";
-import { armTripwires, tripwiresOf } from "../src/core/tripwires.js";
+import { armTripwires, givenTripwires, tripwiresOf } from "../src/core/tripwires.js";
+import { comebacksOf } from "../src/core/comeback.js";
 import { analyzeDiff } from "../src/extractors/diff.js";
 import type { Decision } from "../src/core/types.js";
 
@@ -85,4 +86,23 @@ test("what the assistant gives adds to what the option says, a plain folder name
   assert.ok(read("pattern:github\\.com/acme/conf in internal/config", told("The conf library", "internal/config/a.go")).forbids.deps.includes("pkg:github.com/acme/conf"));
   assert.deepEqual(read("pattern:time\\.sleep in src", told("Sleeping", "src/a.py")).forbids.deps, [], "code is no package");
   assert.ok(read("npm:joi", told("joi", "src/a.ts", "zod ולא joi")).forbids.deps.includes("npm:joi"), "\"and not joi\" in Hebrew chose nothing");
+});
+
+test("a rejected name the text only tells about, or says is out, is not taken for what was chosen", () => {
+  const caught = (d: { title: string; decision: string; alternatives_rejected: string[] }, dep: string): boolean =>
+    comebacksOf({ ...d, related_files: ["src/db.ts"], rejected_tripwires: [] }, [{ file: "package.json", before: '{"dependencies":{}}', after: `{"dependencies":{"${dep}":"^1.0.0"}}` }]).length > 0;
+  const drizzle = { title: "Drizzle for database access", decision: "Use Drizzle on top of postgres.js. Prisma was pleasant to write but slow to start.", alternatives_rejected: ["Prisma: slow start"] };
+  assert.ok(caught(drizzle, "@prisma/client"));
+  assert.ok(!caught(drizzle, "drizzle-orm"));
+  assert.ok(caught({ title: "One HTTP client", decision: "undici everywhere. Axios and got are out.", alternatives_rejected: ["Axios"] }, "axios"));
+  assert.ok(!caught({ title: "Job queue", decision: "Jobs go to BullMQ. It needs Redis, which we use for this alone.", alternatives_rejected: ["Redis pub/sub"] }, "redis"), "picked in the second sentence");
+});
+
+test("what a manifest keeps out, a crate under another name and an image behind a build argument are read for what they are", () => {
+  const hit = (alternative: string, file: string, before: string, after: string): boolean =>
+    comebacksOf({ title: "T", decision: "D", alternatives_rejected: [alternative], related_files: [file], rejected_tripwires: [] }, [{ file, before, after }]).length > 0;
+  const dep = (inner: string): string => `<project><dependency><groupId>a.b</groupId><artifactId>c</artifactId>${inner}</dependency></project>`;
+  assert.ok(!hit("Gson", "pom.xml", dep(""), dep("<exclusions><exclusion><groupId>com.google.code.gson</groupId><artifactId>gson</artifactId></exclusion></exclusions>")));
+  assert.ok(hit("async-std", "Cargo.toml", "[dependencies]\n", '[dependencies]\nrt = { package = "async-std", version = "1" }\n'));
+  assert.ok(hit("Alpine base images", "Dockerfile", "FROM debian:12\n", "ARG BASE=alpine:3.20\nFROM ${BASE}\n"));
 });

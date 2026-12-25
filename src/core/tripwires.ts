@@ -84,7 +84,8 @@ export function factMatches(spec: Spec, fact: Fact): boolean {
     case "go": return under(name, spec.name, "/");
     case "pypi": return under(dist(name), dist(spec.name), ".");
     case "crate": return like(dist(name), dist(spec.name));
-    case "java": case "nuget": case "hex": return under(name, spec.name, ".");
+    case "java": return under(name, spec.name.split(":")[0]!, "."); // `org.json:json` brings org.json.JSONObject
+    case "nuget": case "hex": return under(name, spec.name, ".");
     case "maven": return mavenNamed(name, spec.name);
     case "php": return under(name.replace(/\//g, "\\"), spec.name.replace(/\//g, "\\"), "\\");
     default: return under(name, spec.name, "/");
@@ -186,13 +187,23 @@ function homonym(words: readonly string[], i: number, n: number): boolean {
 }
 
 const NEGATORS = /^(?:not|no|never|without|instead|than|over|dropp?(?:ed|ing)?|drops|remov\w+|replac\w+|retir\w+|avoid\w*|away|off|from|ban\w*|stop\w*|reject\w*|deprecat\w*|ditch\w*|rid|versus|vs|against|beats|don't|isn't|aren't|ו?(?:במקום|בלי|לא|ללא))$/i;
-/** What the decision chose, by name: named in its title or text, and not as what it turns down. */
-export function chosenNames(d: Pick<Decision, "title" | "decision">): { entries: Set<NameEntry>; words: Set<string>; text: string } {
+/** "Guzzle and raw curl calls are out": turned down after the name. */
+const TURNED_DOWN = /^(?:(?:is|are|was|were|stays?|has|have)\s+(?:been\s+)?(?:now\s+|also\s+)?(?:out|not|no|never|gone|banned|forbidden|rejected|dropped|removed|retired|ruled|excluded|deprecated)|isn't|aren't|wasn't|(?:must|may|should|will|can)\s+not)(?![\w-])/i;
+const PICKED = /^(?:us(?:e|es|ing)|adopt(?:s|ed|ing)?|need(?:s|ed)?|requires?|chose|chosen|pick(?:ed|s)?|keep(?:s|ing)?|kept|on|via|by|through)$/i;
+/** What the decision chose, by name: named in its title or text, and not as what it turns down.
+ *  The text after its first sentence often tells why something else was not chosen ("Prisma was
+ *  pleasant to write but…"), so there a name that a rejected option has too needs to be picked. */
+export function chosenNames(d: Pick<Decision, "title" | "decision"> & Partial<Pick<Decision, "alternatives_rejected">>): { entries: Set<NameEntry>; words: Set<string>; text: string } {
   const entries = new Set<NameEntry>(), words = new Set<string>();
   const kept: string[] = [];
-  for (const clause of `${clean(d.title ?? "")}. ${clean(d.decision ?? "")}`.split(/[.;:!?](?=\s|$)|\s[-–—]\s|[()]/)) {
+  const turned = new Set((d.alternatives_rejected ?? []).flatMap((a) => wordsOf(clean(a)).map((w) => w.toLowerCase())));
+  const decided = clean(d.decision ?? ""), lead = /^.*?[.!?](?=\s|$)/.exec(decided)?.[0] ?? decided;
+  const clauses = (t: string, first: boolean): Array<{ clause: string; first: boolean }> => t.split(/[.;:!?](?=\s|$)|\s[-–—]\s|[()]/).map((clause) => ({ clause, first }));
+  for (const { clause, first } of [...clauses(`${clean(d.title ?? "")}. ${lead}`, true), ...clauses(decided.slice(lead.length), false)]) {
     const ws = clause.split(/\s+/).filter(Boolean);
-    const negated = ws.map((_, i) => ws.slice(Math.max(0, i - 4), i).some((w, k, before) => NEGATORS.test(token(w)) && !before.slice(k + 1).some((x) => /,$/.test(x) || /^(?:to|with|by|and|but|use|using)$/i.test(x) && /^(?:from|replac\w+|remov\w+|dropp?\w*|not|no)$/i.test(token(w)))));
+    const told = (i: number): boolean => turned.has(token(unprefix(ws[i]!)).toLowerCase()) && (TURNED_DOWN.test(ws.slice(i + 1).join(" ").replace(/^(?:(?:and|or|,|\/)\s+(?:\S+\s+){1,4}?)*(?=(?:is|are|was|were|isn't|aren't)\s)/i, ""))
+      || (!first && !ws.slice(Math.max(0, i - 2), i).some((w) => PICKED.test(token(w)))));
+    const negated = ws.map((_, i) => told(i) || ws.slice(Math.max(0, i - 4), i).some((w, k, before) => NEGATORS.test(token(w)) && !before.slice(k + 1).some((x) => /,$/.test(x) || /^(?:to|with|by|and|but|use|using)$/i.test(x) && /^(?:from|replac\w+|remov\w+|dropp?\w*|not|no)$/i.test(token(w)))));
     const plain = ws.map((w) => token(unprefix(w)));
     for (const f of listed(plain)) if (!negated[f.at]) entries.add(f.entry!);
     plain.forEach((w, i) => { if (!negated[i] && w) words.add(w.toLowerCase()); });
@@ -222,7 +233,7 @@ function subjects(alternative: string): { subject: string; examples: string } {
 const stripped = (s: string): string => { for (let was = ""; was !== s;) { was = s; s = s.replace(VERBS, ""); } return s.trim(); };
 
 /** What would bring this rejected option back, read from its own words; null when Hunch can't tell. */
-export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "decision" | "related_files">): RejectedTripwire | null {
+export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "decision" | "related_files"> & Partial<Pick<Decision, "alternatives_rejected">>): RejectedTripwire | null {
   const { subject, examples } = subjects(alternative);
   if (!subject && !examples) return null;
   let read: ReturnType<typeof chosenNames> | undefined;
@@ -345,7 +356,7 @@ const same = (a: string, b: string): boolean => a.trim() === b.trim();
 
 const drafts = new Map<string, RejectedTripwire | null>();
 function cachedDraft(alternative: string, d: Told): RejectedTripwire | null {
-  const key = [alternative, d.title, d.decision, ...d.related_files].join("\0");
+  const key = [alternative, d.title, d.decision, ...d.related_files, "", ...d.alternatives_rejected].join("\0");
   let tw = drafts.get(key);
   if (tw === undefined) {
     if (drafts.size > 5000) drafts.clear();
@@ -436,6 +447,9 @@ export function givenTripwires(lines: readonly string[] | undefined, d: Told): {
     if (!text) return;
     const bad = (why: string): void => { problems.push(`"${clip(alternative)}": ${why}`); };
     let scope: string[] = [];
+    // "pattern:hotjar\\.com in public npm:@hotjar/browser": the packages after the folder are their own.
+    const more = /^(.*\bpattern:.*\sin\s+\S+(?:\s*,\s*\S+)*?)((?:\s+\w+:\S+)+)$/.exec(text);
+    if (more) text = `${more[2]!.trim()} ${more[1]!}`;
     const where = /\s+in\s+(\S+(?:\s*,\s*\S+)*)$/.exec(text);
     if (where) {
       const safe = where[1]!.split(/\s*,\s*/).map((s) => safeRepoScope(toPosixTarget(s)));
