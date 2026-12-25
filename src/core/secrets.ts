@@ -43,6 +43,8 @@ const NAMED = [
   new RegExp(String.raw`((?:key|name)\s*=\s*["'][^"']*${WORD}[^"']*["']\s+value\s*=\s*)("[^"]*"|'[^']*')`, "gi"),
   /(\b(?:IDENTIFIED\s+(?:WITH\s+\S+\s+)?(?:BY|AS)|(?:ENCRYPTED\s+)?PASSWORD|MASTER\s+KEY\s+ENCRYPTION\s+BY\s+PASSWORD\s*=|SECRET)\s+)('(?:[^']|'')*'|"[^"]*")/gi,
   /(\bsshpass\s+-p\s*|\bcurl\b[^|;]*?\s(?:-u|--user)\s+)("[^"]*"|'[^']*'|\S+)/g,
+  /(\b(?:docker|podman|nerdctl|buildah|skopeo|helm|oras|crane|az|oc)\b[^|;]*?\blogin\b[^|;]*?\s-p[\s=]*)("[^"]*"|'[^']*'|\S+)/g,
+  /((?:סיסמ[האת]\S*|סיסמאות|טוקן|מפתח\s+(?:API|סודי|גישה))\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)/g,
   /(\b(?:mysql|mysqldump|mariadb|mongo|mongosh)\b[^|;]*?\s-p)([^\s'"]+|"[^"]*"|'[^']*')/g,
 ];
 /** A user and password inside an address. */

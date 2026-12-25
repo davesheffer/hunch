@@ -109,3 +109,13 @@ test("a notebook that was only run again changed nothing", async (t) => {
   assert.match(commitDiff("HEAD", root), /^-total = sum\(xs\)\n\+total = sum\(ys\)$/m);
   assert.doesNotMatch(commitDiff("HEAD", root), /outputs|execution_count/);
 });
+
+test("a registry login and a password named in Hebrew are taken out", async () => {
+  const { withoutSecrets } = await import("../src/core/secrets.js");
+  for (const [path, text] of [
+    ["deploy.sh", "docker login -u me -p s3cr3tpass registry.example.com"],
+    ["deploy.sh", "helm registry login -u me -p 's3cr3tpass' registry.example.com"],
+    ["docs/setup.md", "סיסמה: s3cr3tpass"],
+  ] as const) assert.doesNotMatch(withoutSecrets(text, path), /s3cr3tpass/, text);
+  assert.equal(withoutSecrets("docker run -p 8080:80 web", "deploy.sh"), "docker run -p 8080:80 web");
+});
