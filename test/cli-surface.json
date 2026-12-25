@@ -1335,6 +1335,14 @@
       }
     ]
   },
+  "team-refresh": {
+    "tests": [
+      {
+        "file": "test/team-of-five.test.ts",
+        "title": "an edit answers from the local clone while another process pulls, and not for longer than ten minutes"
+      }
+    ]
+  },
   "signoff": {
     "tests": [
       {

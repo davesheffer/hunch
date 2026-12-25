@@ -260,6 +260,7 @@ const PLUMBING_COMMANDS = new Set([
   "repair-provenance",
   "hook",
   "sibling-warm",
+  "team-refresh",
   "ci",
   "serve",
   "update",
