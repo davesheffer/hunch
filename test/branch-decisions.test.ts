@@ -107,3 +107,51 @@ test("a reverted commit's decision isn't current, until the revert is reverted",
   assert.equal(r.told(added.decision!.id)[0]!.status, "accepted");
   assert.equal(r.told(undone.decision!.id)[0]!.status, "superseded");
 });
+
+test("a squash-merged branch keeps its decisions, adds none, and asks nobody", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const one = await r.capture(r.commit("one"), "feature"), two = await r.capture(r.commit("two"), "feature");
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: one and two (#1)");
+  r.git("branch", "-qD", "feature");
+  const sha = r.git("rev-parse", "HEAD");
+  const hook = spawnSync(process.execPath, hunchCliArgs("sync", "--from-hook", "--commit"), { cwd: r.root, env: { ...env, HUNCH_COMMIT: sha, HUNCH_COMMIT_BRANCH: "main" }, encoding: "utf8" });
+  assert.match(hook.stdout, /this commit is branch feature, squashed/);
+  const all = r.told();
+  assert.deepEqual(all.map((d) => d.id).sort(), [one.decision!.id, two.decision!.id].sort());
+  for (const d of all) { assert.equal(d.status, "accepted"); assert.ok(sha.startsWith(d.commit!)); }
+  const merge = spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--from-hook", "--quiet", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
+  assert.equal(merge.status, 0, merge.stderr);
+  assert.deepEqual(readPendingRepairs(r.root), []);
+});
+
+test("a decision whose record came in with the squash is settled, not asked about", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const one = await r.capture(r.commit("one"), "feature");
+  r.git("add", ".hunch/decisions"); // what the pre-commit hook does
+  r.commit("two");
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: one and two (#1)");
+  r.git("branch", "-qD", "feature");
+  const run = spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--from-hook", "--quiet", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readPendingRepairs(r.root), []);
+  assert.equal(r.told(one.decision!.id)[0]!.status, "accepted");
+  assert.equal(r.git("status", "--porcelain", "--untracked-files=no"), "", "a committed record is not touched");
+});
+
+test("a match by file names alone is still a question", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const d = await r.capture(r.commit("one"), "feature");
+  r.git("checkout", "-q", "main");
+  r.commit("one", "feat: something else in the same file");
+  r.git("branch", "-qD", "feature");
+  spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--from-hook", "--quiet", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
+  assert.deepEqual(readPendingRepairs(r.root).map((x) => x.id), [d.decision!.id]);
+  assert.equal(r.open((s) => s.recs("decisions")[0]!.commit), d.decision!.commit, "nothing written");
+});

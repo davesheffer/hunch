@@ -50,7 +50,7 @@ import { assertCompleteRepoScan, assertNoTotalParseFailure, indexRepo, mergeScan
 import { isParserLoadError, loadNativeTreeSitter } from "../extractors/nativeTreeSitter.js";
 import { syncCommit, recordFailure, captureTestRun, testCaptureSummary, type SyncResult } from "../synthesis/synthesize.js";
 import { rangeCommits as syncRangeCommits, syncRange } from "../synthesis/syncrange.js";
-import { settleLandings } from "../extractors/landing.js";
+import { recordArrivedIn, settleLandings, trackedRecords } from "../extractors/landing.js";
 import { markCaptured, missedCommits } from "../synthesis/catchup.js";
 import { parseTestReport } from "../extractors/testreport.js";
 import {
@@ -7256,7 +7256,28 @@ program
         ? planCommitRepair(orphaned, candidates, (sha) => patchIds.get(sha) ?? null, (d) => statusOf(d.commit!) === "missing")
         : { rewrites: [], records: [] };
       // Always persisted (local-only file): a hook-time detection survives for a later human --apply.
-      const freshMatches = withoutDropped(freshPlan.rewrites, dropped);
+      let freshMatches = withoutDropped(freshPlan.rewrites, dropped);
+      if (opts.fromHook && freshMatches.length) {
+        // Settled without a person: the same diff under a new id, or a record that itself came in
+        // with the commit. A committed record is left as it is (changing it here would stand in
+        // the way of the next checkout); only a match by file names is a question.
+        const tracked = trackedRecords(root, freshMatches.map((r) => r.id));
+        const same = (r: CommitRewrite): boolean => {
+          const from = patchIds.get(r.from) ?? recordedPatchId(firstFor(decisions, r.id)!);
+          return !!from && from === patchIds.get(r.to);
+        };
+        const inPublic = (id: string): boolean => tracked.has(id) && decisionMemoryHome(store, id) === "public";
+        const exact = new Set(freshMatches.filter((r) => same(r) || (inPublic(r.id) && recordArrivedIn(root, r.id).startsWith(r.to))));
+        const write = [...exact].filter((r) => !inPublic(r.id));
+        const touched = new Set<MemoryHome>();
+        for (const r of write) {
+          const d = firstFor(decisions, r.id)!;
+          touched.add(decisionMemoryHome(store, r.id));
+          store.putWhereItLives("decisions", repairDecisionCommit(d, { rewrites: [r], records: [r.id] }, isCompleteRepo(root) ? patchIds.get(r.to) ?? null : null));
+        }
+        if (touched.size) pumpMemoryHomes(store, root, touched, `hunch: repair ${write.length} commit reference(s) after a merge`);
+        freshMatches = freshMatches.filter((r) => !exact.has(r));
+      }
       if (freshMatches.length) saveQueue(mergeRewrites(freshMatches, queue));
 
       if (opts.drop) {
