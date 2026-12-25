@@ -2318,6 +2318,38 @@ function pushAgainWhenBeaten(
   contract?: HunchRemoteContract,
   observe?: GitMemoryObserver,
 ): boolean {
+  const pushed = pushUntilAccepted(hunchDir, env, protectedRepoRoot, timeoutMs, contract, observe);
+  // Under the commit lock, so HEAD is what was pushed.
+  if (pushed) { try { writeFileAtomic(join(dirname(hunchDir), ".git", PUSHED_NOTE), headShaWithEnv(hunchDir, env)); } catch { /* the next check asks git */ } }
+  return pushed;
+}
+
+/** The last commit this clone pushed: inside its own .git, never committed. */
+const PUSHED_NOTE = "hunch-pushed";
+/** Commits of a memory clone its remote does not have yet, as far as this machine knows; 0 when
+ *  it has no remote. `quick` reads files only and answers 1 for "maybe" (hooks ask on every edit). */
+export function unpushedMemory(hunchDir: string, quick = false): number {
+  const git = join(dirname(hunchDir), ".git");
+  const read = (file: string): string => { try { return readFileSync(join(git, file), "utf8").trim(); } catch { return ""; } };
+  if (!/^\s*\[remote /m.test(read("config"))) return 0;
+  const branch = /^ref: (.+)$/.exec(read("HEAD"))?.[1];
+  const known = [read(PUSHED_NOTE), read(TEAM_FETCH_REF), ...(branch ? [read(branch.replace("refs/heads/", "refs/remotes/origin/"))] : [])].filter(Boolean);
+  const head = branch ? read(branch) : "";
+  if (head && known.includes(head)) return 0;
+  if (quick) return head ? 1 : 0; // a packed branch has not moved since it was packed
+  const env = foreignRepoEnv(process.env);
+  const refs = [...known, upstreamSha(hunchDir, env)].filter((sha) => sha && gitSafeWithEnv(["rev-parse", "--verify", "--quiet", `${sha}^{commit}`], hunchDir, env));
+  return Number(gitSafeWithEnv(["rev-list", "--count", "HEAD", ...(refs.length ? ["--not", ...refs] : [])], hunchDir, env)) || 0;
+}
+
+function pushUntilAccepted(
+  hunchDir: string,
+  env: NodeJS.ProcessEnv,
+  protectedRepoRoot: string,
+  timeoutMs: number,
+  contract?: HunchRemoteContract,
+  observe?: GitMemoryObserver,
+): boolean {
   const safe = (): boolean => !unsafeOverlayPublication(hunchDir, protectedRepoRoot) && contractReady(contract);
   const remoteHead = (): string => contract
     ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env)

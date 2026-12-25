@@ -3,9 +3,9 @@ import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { hunchPaths } from "../core/paths.js";
 import { HunchStore } from "../store/hunchStore.js";
-import { pullHunchStatusDetailed, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
+import { pullHunchStatusDetailed, syncExistingHunch, unpushedMemory, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
 import { ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, untrustedTeamStoreMessage, overlayMatchesTeamRemote, advertisedTeamRemoteContract } from "../integrations/team.js";
-import { pinSharedRemote } from "../integrations/sharedRoute.js";
+import { pinSharedRemote, sharedRemoteFor } from "../integrations/sharedRoute.js";
 
 let openStore: HunchStore | null = null;
 
@@ -24,7 +24,7 @@ export type TeamStoreOptions = {
 };
 const REUSE_PULL_MS = 60_000;
 const SERVE_STALE_MS = 10 * 60_000;
-const REFRESH_CLAIM_MS = 30_000;
+const REFRESH_CLAIM_MS = 60_000;
 const claimFile = (gitDir: string): string => join(gitDir, "hunch-refresh.claim");
 
 /** Pull in a detached process that ends with the pull, one at a time per clone. False when none
@@ -48,15 +48,31 @@ function refreshInBackground(root: string, gitDir: string): boolean {
   } catch { return false; }
 }
 
-/** The worker: one ordinary pull with every check of a command that waits for it. */
+/** The worker: one ordinary pull with every check of a command that waits for it, then the
+ *  records an earlier push could not deliver. */
 export function teamRefresh(root: string): void {
   let gitDir: string | null = null;
   try {
     const { store } = openTeamStore(root);
-    if (store.privateDir) gitDir = join(dirname(store.privateDir), ".git");
+    if (store.privateDir) {
+      gitDir = join(dirname(store.privateDir), ".git");
+      if (store.privateAutoCommit && unpushedMemory(store.privateDir)) syncExistingHunch(store.privateDir, root, undefined, sharedRemoteFor(store));
+    }
     store.close();
   } catch { /* the next read pulls and says why */ }
   finally { if (gitDir) rmSync(claimFile(gitDir), { force: true }); }
+}
+
+/** A record saved offline is on this machine only. Any hook that reads the memory starts another
+ *  try in the background, at most once a minute. */
+function retryPush(root: string, privateDir: string): void {
+  try {
+    const gitDir = join(dirname(privateDir), ".git");
+    if (!unpushedMemory(privateDir, true)) return;
+    const tried = join(gitDir, "hunch-push-retry");
+    if (existsSync(tried) && Math.abs(Date.now() - statSync(tried).mtimeMs) < REUSE_PULL_MS) return;
+    if (refreshInBackground(root, gitDir)) writeFileSync(tried, "");
+  } catch { /* the next capture or `hunch shared --sync` sends it */ }
 }
 
 export function openTeamStore(root: string, opts: TeamStoreOptions = {}): {
@@ -128,5 +144,6 @@ export function openTeamStore(root: string, opts: TeamStoreOptions = {}): {
       throw new Error("the advertised team memory route changed while this command was refreshing; refusing to serve or mutate stale memory");
     }
   }
+  if (opts.reuseRecentPull && store.privateDir && store.privateAutoCommit) retryPush(root, store.privateDir);
   return { store, teamWired, teamPullStatus: opts.requireFreshTeamMemory ? pullStatus : null, teamPullDetail: opts.requireFreshTeamMemory ? pullDetail : undefined };
 }
