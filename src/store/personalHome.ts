@@ -9,7 +9,7 @@
  *
  * Paths come from the filesystem alone, because every store open and every hook asks.
  */
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { writeFileAtomic } from "../core/io.js";
 import type { EntityKind } from "../core/types.js";
@@ -61,7 +61,7 @@ export function startWorkingPrivately(root: string, now = new Date()): void {
   const dir = personalDir(root);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   // Only the fallback sits in the checkout, where a later `git init` could pick it up.
-  if (dir.startsWith(join(resolve(root), ".hunch"))) writeFileSync(join(resolve(root), ".hunch", "local", ".gitignore"), "*\n");
+  if (dir.startsWith(join(resolve(root), ".hunch"))) writeFileAtomic(join(resolve(root), ".hunch", "local", ".gitignore"), "*\n");
   if (!workingPrivately(dir)) writeFileAtomic(join(dir, SWITCH), `${JSON.stringify({ since: now.toISOString() })}\n`);
 }
 
