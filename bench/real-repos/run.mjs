@@ -55,7 +55,7 @@ export const OUTSIDE = /\b(?:curl|wget|gh)\s|npm\s+(?:view|pack|install|i)\b|git
 
 async function runOne(home, { arm, task, round }, options) {
   const work = mkdtempSync(join(tmpdir(), "real-ab-")), root = join(work, task.project), session = randomUUID();
-  let learned = null;
+  let learned = null, asked = false;
   try {
     if (arm === "hunch") {
       learned = memory(home, task, options.hunch);
@@ -65,12 +65,17 @@ async function runOne(home, { arm, task, round }, options) {
     } else before(home, task.project, task.base, root);
     install(home, root, git(bare(home, task.project), "log", "-1", "--format=%cI", task.base).trim());
     const start = git(root, "rev-parse", "HEAD").trim();
+    asked = true;
     const { usage: used, ...agent } = await runAgent(root, arm, task, { ...options, session: ["--session-id", session], answerChars: 3000 });
-    git(root, "add", "-A", "--", ".", ":!node_modules", ":!.hunch", ":!.claude");
+    appendFileSync(join(root, ".git", "info", "exclude"), "\nnode_modules\n");
+    git(root, "add", "-A");
     const diff = git(root, "diff", "--cached", start, "--", ".", ":!.hunch", ":!.claude");
     const { calls, outside, told } = talk(root, session);
     const verdict = judge(home, root, task);
     return { arm, task: task.id, project: task.project, round, ...agent, passes: verdict.ok, why: verdict.ok ? undefined : verdict.out, tokens: usage(used), calls, outside, told, seed: learned && { learned: learned.learned, records: learned.records, usd: learned.seedUsd }, spent: (agent.usd ?? Number(options.budget)) + (learned?.usd ?? 0), diff: diff.slice(0, 20_000) };
+  } catch (e) {
+    // Once the assistant was asked, the money is spent, whatever went wrong after it.
+    throw Object.assign(e, { spent: (asked ? Number(options.budget) : 0) + (learned?.usd ?? 0) });
   } finally {
     rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
@@ -117,7 +122,7 @@ async function main() {
   const tasks = JSON.parse(readFileSync(v.tasks, "utf8")).filter((t) => !only || only.includes(t.id));
   for (let round = 1; round <= Number(v.repeat); round++) for (const [i, task] of tasks.entries()) for (const arm of i % 2 ? v.arms.split(",").reverse() : v.arms.split(",")) queue.push({ arm, task, round });
   const todo = pending(queue, old), { spent, left } = await withinBudget(todo, { max: Number(v["max-usd"]), each: Number(v.budget), parallel: Number(v.parallel), spent: sum(old.map((r) => r.spent)) }, async (job) => {
-    const r = await runOne(home, job, v).catch((e) => ({ arm: job.arm, task: job.task.id, round: job.round, failed: e.message.slice(0, 400), spent: 0 }));
+    const r = await runOne(home, job, v).catch((e) => ({ arm: job.arm, task: job.task.id, round: job.round, failed: e.message.slice(0, 400), spent: e.spent ?? 0 }));
     appendFileSync(v.out, `${JSON.stringify(r)}\n`);
     console.log(`${r.arm} ${r.task}: ${r.failed ? `run failed: ${r.failed}` : r.passes ? "pass" : "fail"} $${(r.spent ?? 0).toFixed(3)}`);
     return r.spent;
