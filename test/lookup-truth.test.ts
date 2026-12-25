@@ -131,7 +131,7 @@ test("an unreadable decision file is named where the answer says nothing is reco
 test("the structure lists only files of this working tree", async (t) => {
   const { root, call } = await setup(t);
   assert.match(await call("hunch_structure", { target: "src/mail" }), /send\.ts/);
-  rmSync(join(root, "src/mail"), { recursive: true }); // what switching to a branch without it does
+  rmSync(join(root, "src/mail/send.ts")); // what switching to a branch without it does
   assert.doesNotMatch(await call("hunch_structure", {}), /src\/mail —/);
   assert.match(await call("hunch_structure", { target: "src/mail/send.ts" }), /not in this working tree/);
   assert.match(await call("hunch_structure", { target: "src/auth" }), /hash\.ts/);
