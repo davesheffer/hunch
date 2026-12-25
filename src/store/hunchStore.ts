@@ -45,9 +45,12 @@ import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type 
 import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
 import { UNDECIDED_TITLE } from "../core/thoughts.js";
-import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
+import { effectiveForbids, type Forbids } from "../core/constraintmatch.js";
+import { ChangeContent, editContent, strongestMatch, type EditedFile } from "../core/changeContent.js";
+import { isProse } from "../core/codeView.js";
+import { judgeRuleFiles } from "../core/ruleChanges.js";
 import { toldDecisions } from "../extractors/landing.js";
-import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffStatus } from "../extractors/diff.js";
+import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffContentGaps, type DiffStatus } from "../extractors/diff.js";
 import type { CheckReport, CheckDirect, CausalWhy, ImpactReport } from "../core/checkreport.js";
 import {
   selectReviewedLandscape,
@@ -2478,12 +2481,13 @@ export class HunchStore {
     // Staleness costs a git walk per file, so it is asked only about the records whose answer
     // shows up in this report: rejected approaches this diff brings back, and touched blocking
     // rules without a content check.
-    let vetoes = this.vetoHits(an, files);
+    const content = new ChangeContent(an.changes, opts.diffStatus?.texts);
+    let vetoes = this.vetoHits(content, files);
     let staleIds = new Set<string>();
     if (opts.strict && opts.lastChange) {
       const ask = new Set([...vetoes.map((v) => v.decision), ...[...direct.values()].filter(({ c }) => c.severity === "blocking" && !effectiveForbids(c)).map(({ c }) => c.id)]);
       if (ask.size) staleIds = new Set(this.staleness(opts.lastChange, ask).map((s) => s.id));
-      if (vetoes.some((v) => staleIds.has(v.decision))) vetoes = this.vetoHits(an, files, staleIds);
+      if (vetoes.some((v) => staleIds.has(v.decision))) vetoes = this.vetoHits(content, files, staleIds);
     }
     const redundant = this.redundantSymbols(an.addedSymbols, files, {
       movedFrom: [...an.filesRenamed.map((r) => r.from), ...an.filesDeleted],
@@ -2491,47 +2495,16 @@ export class HunchStore {
       addedLines: an.addedLinesByFile,
     });
     const directReport: CheckDirect[] = [];
-    const addedDepSet = new Set(an.addedDeps);
     const missingContent = diffContentGaps(diff, opts.diffStatus);
     for (const { c, files: fs } of direct.values()) {
       const forbids = effectiveForbids(c);
       if (forbids) {
-        // CONTENT-MATCHED: decide by whether the diff actually breaks the rule (a forbidden
-        // dep imported / symbol added / pattern matched in scoped code) — not by bare
-        // scope-touch. A commit that touches the scope but doesn't trip it COMPLIES → drop it
-        // (no noise). A real hit blocks WITHOUT the staleness gate: content is verified per
-        // commit, so file churn can't retract the teeth (dec_e0a36efbf5). A COMPLETE diff with
-        // no added lines for a file proves nothing was added there ⇒ clean.
-        const scopedAdded = fs.flatMap((f) => an.addedLinesByFile.get(f) ?? []);
-        if (!matchForbids(forbids, addedDepSet, scopedAdded)) {
-          // …but when the diff is truncated, git could not produce it, or a file's content
-          // could not be read, "no added lines" is not evidence of compliance. A blocking
-          // rule over such a file is UNEVALUABLE and fails closed under the same strict gate
-          // a proven hit would face (dec_20db57c576). Advisory/warning rules stay quiet.
-          const unseen = missingContent ? fs.filter((f) => missingContent.missing(f)) : [];
-          if (c.severity !== "blocking" || !unseen.length) continue;
-          const strictBlocks = isStrictBlocker(c, false);
-          directReport.push({
-            id: c.id, severity: c.severity, statement: c.statement, rationale: c.rationale ?? "",
-            files: fs, strictBlocks,
-            downgrade: strictBlocks ? undefined : "low-confidence",
-            unevaluable: { reason: missingContent!.reason(unseen), files: unseen },
-            why: this.causalChain(c.id),
-          });
-          continue;
-        }
-        const strictBlocks = isStrictBlocker(c, false);
-        // Which file, and what in it: "in: a, b, c" alone left people pushing until it went green.
-        const broken = fs.flatMap((file) => {
-          const m = matchForbids(forbids, addedDepSet, an.addedLinesByFile.get(file) ?? []);
-          return m ? [{ file, evidence: m.evidence }] : [];
-        });
-        directReport.push({
-          id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "",
-          files: broken.length ? broken.map((b) => b.file) : fs, strictBlocks, broken,
-          downgrade: c.severity === "blocking" && !strictBlocks ? "low-confidence" : undefined,
-          why: this.causalChain(c.id),
-        });
+        // CONTENT-MATCHED: decide by whether the change actually breaks the rule, not by bare
+        // scope-touch. A change that touches the scope but keeps the rule is dropped (no noise).
+        // A real hit blocks WITHOUT the staleness gate: content is verified per commit, so file
+        // churn can't retract the teeth (dec_e0a36efbf5).
+        const hit = this.judgeRule(content, c, forbids, fs, missingContent);
+        if (hit) directReport.push(hit);
         continue;
       }
       const stale = staleIds.has(c.id);
@@ -2539,16 +2512,31 @@ export class HunchStore {
       // tell the two apart: the rule is listed for the reader and never fails the check.
       directReport.push({
         id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "",
-        files: fs, strictBlocks: false,
-        downgrade: c.severity !== "blocking" ? undefined : stale ? "stale" : isStrictBlocker(c, false) ? "no-content-check" : "low-confidence",
+        files: fs, strictBlocks: false, ...draftMark(c),
+        downgrade: c.severity !== "blocking" || c.status === "draft" ? undefined : stale ? "stale" : isStrictBlocker(c, false) ? "no-content-check" : "low-confidence",
         why: this.causalChain(c.id),
       });
     }
+    // The rules of the base count too: a change can't drop a rule and break it in one go.
+    const { enforce, changes: ruleChanges } = judgeRuleFiles(opts.diffStatus?.rules ?? [], (id) => this.allRecs("constraints").find((c) => c.id === id));
+    for (const { rule, how } of enforce) {
+      const forbids = effectiveForbids(rule);
+      if (!forbids || directReport.some((d) => d.id === rule.id && d.strictBlocks)) continue;
+      const covered = files.filter((f) => rule.scope.some((g) => pathMatchesGlob(f, g)));
+      const hit = this.judgeRule(content, rule, forbids, covered, missingContent);
+      if (!hit) continue;
+      const at = directReport.findIndex((d) => d.id === rule.id);
+      if (at >= 0) directReport.splice(at, 1);
+      directReport.push({ ...hit, ruleChange: how });
+    }
+    const unreadable = [this.json, ...(this.suppressPrivate ? [] : [this.privateJson, this.personalJson()])].flatMap((home) => home?.unreadableRecordFiles("constraints") ?? []);
     return {
       fileCount: files.length,
       strict: opts.strict,
+      ...(ruleChanges.length ? { ruleChanges } : {}),
+      ...(unreadable.length ? { unreadable: [...new Set(unreadable)].map((name) => `.hunch/${name}`) } : {}),
       direct: directReport,
-      near: [...near.values()].map(({ c, via }) => ({ id: c.id, severity: c.severity ?? "advisory", statement: c.statement, via })),
+      near: [...near.values()].map(({ c, via }) => ({ id: c.id, severity: c.severity ?? "advisory", statement: c.statement, via, ...draftMark(c) })),
       regressions: regHits.map((h) => ({ kind: h.kind, name: h.name, decision: h.decision, title: h.title, reason: h.reason, blocking: h.blocking })),
       vetoes: vetoes.map((v) => ({ decision: v.decision, title: v.title, alternative: v.alternative, chosen: v.chosen, tier: v.tier, evidence: v.evidence, blocking: v.blocks })),
       redundant,
@@ -2559,6 +2547,23 @@ export class HunchStore {
     } finally {
       this.suppressPrivate = prevSuppress;
     }
+  }
+
+  /** A content rule against a change: the report entry when it is broken, or blocking and not
+   *  provably kept, else null. */
+  private judgeRule(content: ChangeContent, c: Constraint, forbids: Forbids, files: string[], missing: DiffContentGaps | null): CheckDirect | null {
+    const { broken, unseen } = content.judge(forbids, c.scope, files);
+    const strictBlocks = isStrictBlocker(c, false);
+    const entry = { id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "", strictBlocks, ...draftMark(c), why: this.causalChain(c.id) };
+    const downgrade = c.severity === "blocking" && !strictBlocks && c.status !== "draft" ? "low-confidence" as const : undefined;
+    if (broken.length) return { ...entry, files: broken.map((b) => b.file), broken: broken.map((b) => ({ file: b.file, evidence: b.match.evidence })), downgrade };
+    // When the diff is truncated, git could not produce it, or a file could not be read, "no
+    // added lines" is not evidence of compliance. A blocking rule over such a file fails closed
+    // under the gate a proven hit would face (dec_20db57c576). Advisory/warning rules stay quiet.
+    const cut = missing ? files.filter((f) => missing.missing(f)) : [];
+    const dark = [...new Set([...cut, ...unseen])];
+    if (c.severity !== "blocking" || !dark.length) return null;
+    return { ...entry, files, downgrade, unevaluable: { reason: cut.length ? missing!.reason(cut) : "git shows no text for it and it could not be read", files: dark } };
   }
 
   /** Sprawl/"this already exists" guard (ADVISORY, never blocks). A symbol the diff
@@ -2694,8 +2699,10 @@ export class HunchStore {
     const addedSyms = new Set(added.symbols);
     const addedDeps = new Set(added.deps);
     if (!addedSyms.size && !addedDeps.size) return [];
+    // Code is removed from code: sharing a document (a refreshed CLAUDE.md) relates nothing.
+    const code = files.filter((f) => !isProse(f));
     const fileRelevant = (related: string[]) =>
-      related.some((f) => files.some((x) => pathsRelated(x, f)));
+      related.some((f) => !isProse(f) && code.some((x) => pathsRelated(x, f)));
     const decisions = this.told(this.allRecs("decisions"));
     // decisions tied to an active blocking constraint via source_decision
     const blockingDec = new Set(
@@ -2733,8 +2740,8 @@ export class HunchStore {
    *  advisory and lives elsewhere. A hit `blocks` only when isVetoBlocker passes (a
    *  human-confirmed tripwire on an in-force, non-stale decision — dec_a466655539).
    *  Read-only; shared by buildCheckReport. */
-  vetoHits(an: DiffAnalysis, files: string[], staleDecisions: Set<string> = new Set()): VetoHit[] {
-    const addedDeps = new Set(an.addedDeps);
+  vetoHits(change: ChangeContent | Pick<DiffAnalysis, "changes">, files: string[], staleDecisions: Set<string> = new Set()): VetoHit[] {
+    const content = change instanceof ChangeContent ? change : new ChangeContent(change.changes);
     const out: VetoHit[] = [];
     const seen = new Set<string>(); // dedup: one hit per decision+alternative
     for (const d of this.told(this.allRecs("decisions"))) {
@@ -2748,14 +2755,9 @@ export class HunchStore {
           ? files.filter((f) => tw.scope.some((g) => pathMatchesGlob(f, g)))
           : files;
         if (tw.scope.length && !scopedFiles.length) continue;
-        // added line bodies within the scoped files (call sites, not just decls)
-        const scopedAdded: string[] = [];
-        for (const f of scopedFiles) {
-          const lines = an.addedLinesByFile.get(f);
-          if (lines) scopedAdded.push(...lines);
-        }
-        const match = matchTripwire(tw, addedDeps, scopedAdded);
-        if (!match) continue;
+        const { broken } = content.judge(tw.forbids, tw.scope, scopedFiles);
+        if (!broken.length) continue;
+        const match = strongestMatch(broken);
         const key = `${d.id}::${tw.alternative}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -2765,7 +2767,7 @@ export class HunchStore {
           alternative: tw.alternative,
           chosen: d.decision || d.title,
           tier: match.tier,
-          evidence: [...match.evidence, ...scopedFiles.slice(0, 3)],
+          evidence: [...match.evidence, ...broken.slice(0, 3).map((b) => b.file)],
           blocks: isVetoBlocker(d, tw, match.tier, stale),
           why: d.caused_by_bug ? this.vetoWhy(d.caused_by_bug) : undefined,
         });
@@ -2781,21 +2783,12 @@ export class HunchStore {
     return bug ? { bug: { id: bug.id, title: bug.title, root_cause: bug.root_cause } } : undefined;
   }
 
-  /** Veto check for a LIVE edit (the agent pre-edit hook): no diff exists yet, so
-   *  synthesize a minimal added-only diff from the proposed new lines and run the
-   *  same vetoHits ladder. Freshness needs git lastChange (unavailable at edit time),
-   *  so the staleness gate is skipped here — the commit/CI path applies it. */
-  vetoForFileEdit(file: string, addedLines: string[]): VetoHit[] {
-    if (!addedLines.length) return [];
+  /** Veto check for a LIVE edit (the agent pre-edit hook): the same ladder over one file's
+   *  change. Freshness needs git lastChange (unavailable at edit time), so the staleness
+   *  gate is skipped here — the commit/CI path applies it. */
+  vetoForFileEdit(file: string, change: string[] | EditedFile): VetoHit[] {
     const f = toPosixTarget(file);
-    const synthetic = [
-      `diff --git a/${f} b/${f}`,
-      `--- a/${f}`,
-      `+++ b/${f}`,
-      `@@ -0,0 +1,${addedLines.length} @@`,
-      ...addedLines.map((l) => `+${l}`),
-    ].join("\n");
-    return this.vetoHits(analyzeDiff(synthetic), [f]);
+    return this.vetoHits(editContent(f, change), [f]);
   }
 
   /** The symbols/deps an in-force decision deliberately RETIRED from a file — the
@@ -2990,6 +2983,8 @@ export interface RegressionHit {
   reason: string;
 }
 
+const draftMark = (c: Constraint): { draft?: true } => (c.status === "draft" ? { draft: true } : {});
+
 /** A diff re-introducing an approach an in-force decision deliberately REJECTED. */
 export interface VetoHit {
   decision: string;
@@ -3003,13 +2998,6 @@ export interface VetoHit {
   /** True only when the matched tripwire is human-confirmed, in-force, non-stale. */
   blocks: boolean;
   why?: { bug?: { id: string; title: string; root_cause: string } };
-}
-
-/** A tripwire matches via the shared precision ladder (dep > symbol > pattern). One
- *  matcher backs both the Veto Guard and content-matched constraints (constraintmatch.ts),
- *  so the parse-the-import precision is audited in exactly one place. */
-function matchTripwire(tw: RejectedTripwire, addedDeps: Set<string>, scopedAdded: string[]): ForbidMatch | null {
-  return matchForbids(tw.forbids, addedDeps, scopedAdded);
 }
 
 /** What an in-force decision retired from a file (agent-hook grounding). */

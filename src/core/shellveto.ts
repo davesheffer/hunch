@@ -25,6 +25,7 @@ import { basename, dirname, join } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import { pathMatchesGlob } from "./glob.js";
 import { constraintInLines, forbidsCover, vetoInScope, type BlockingHit } from "./hookpolicy.js";
+import type { EditedFile } from "./changeContent.js";
 import { effectiveForbids } from "./constraintmatch.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { isInForce } from "./topics.js";
@@ -87,10 +88,10 @@ export function blockingTripwireScopes(store: HunchStore): string[][] {
  *  fed through stdin; `HEAD:./p` resolves against the Hunch root, not the toplevel.
  *  A path HEAD lacks (untracked, newly staged, no commit yet) maps to null. Null
  *  when git could not answer. */
-function headBlobs(root: string, paths: readonly string[], deadline: number): Map<string, Buffer | null> | null {
+function headBlobs(root: string, paths: readonly string[], deadline: number, rev = "HEAD"): Map<string, Buffer | null> | null {
   const out = new Map<string, Buffer | null>();
   if (!paths.length) return out;
-  const raw = git(root, ["cat-file", "--batch"], deadline, paths.map((p) => `HEAD:./${p}\n`).join(""));
+  const raw = git(root, ["cat-file", "--batch"], deadline, paths.map((p) => `${rev}:./${p}\n`).join(""));
   if (raw === null) return null;
   let pos = 0;
   for (const p of paths) {
@@ -109,9 +110,9 @@ function headBlobs(root: string, paths: readonly string[], deadline: number): Ma
 
 /** HEAD blob sizes for `paths` from one `git cat-file --batch-check` over stdin
  *  (missing paths absent). Null when git could not answer. */
-function headSizes(root: string, paths: readonly string[], deadline: number): Map<string, number> | null {
+function headSizes(root: string, paths: readonly string[], deadline: number, rev: string): Map<string, number> | null {
   if (!paths.length) return new Map();
-  const raw = git(root, ["cat-file", "--batch-check"], deadline, paths.map((p) => `HEAD:./${p}\n`).join(""));
+  const raw = git(root, ["cat-file", "--batch-check"], deadline, paths.map((p) => `${rev}:./${p}\n`).join(""));
   if (raw === null) return null;
   const out = new Map<string, number>();
   const lines = raw.toString("utf8").split("\n");
@@ -187,6 +188,10 @@ function surplusLines(work: readonly string[], old: readonly string[]): string[]
  *  file excuses at most one new file across the whole check. */
 export interface MovePairing {
   deleted: string[] | null; deletedOids: Map<string, string>; keys: Map<string, string>; consumed: Set<string>; fetched: number; bytes: number; newFiles: Set<string>; encoded: Set<string>; dirs: Map<string, Set<string> | null>; prefix?: string | null;
+  /** What the files are compared with: HEAD, or where it stood before the command committed. */
+  rev?: string;
+  /** Both sides of each file read as plain text: what a hit is judged on. */
+  texts: Map<string, { before: string; after: string }>;
   /** Staged renames (`git mv`), new path -> source (Hunch-root-relative); read once per check. */
   renames?: Map<string, string> | null;
   /** New files judged against their staged rename source: the confirm diff names both. */
@@ -202,7 +207,7 @@ export interface MovePairing {
    *  was copied, not moved aside, so the copy brings the violation in as new. */
   copyOk?: (src: string, file: string) => boolean;
 }
-export const newMovePairing = (): MovePairing => ({ deleted: null, deletedOids: new Map(), keys: new Map(), consumed: new Set(), fetched: 0, bytes: 0, newFiles: new Set(), encoded: new Set(), dirs: new Map(), renamed: new Map(), movedFrom: new Map() });
+export const newMovePairing = (): MovePairing => ({ deleted: null, deletedOids: new Map(), keys: new Map(), consumed: new Set(), fetched: 0, bytes: 0, newFiles: new Set(), encoded: new Set(), dirs: new Map(), renamed: new Map(), movedFrom: new Map(), texts: new Map() });
 
 /** Whether HEAD names no commit yet (`rev-parse -q --verify` exits 1); false when git
  *  could not answer at all (timeout, spawn failure). */
@@ -220,8 +225,8 @@ function unbornHead(root: string, deadline: number): boolean {
 /** Staged renames from one `git diff --cached -M --name-status -z HEAD`: new -> source.
  *  With `copies`, also a staged copy of a file the index modified (`-C`): a file
  *  moved aside, then a new file staged at its old path, is a copy to git. */
-function stagedRenames(root: string, deadline: number, copies?: Set<string>): Map<string, string> | null {
-  const raw = git(root, ["diff", "--cached", copies ? "-C" : "-M", "-z", "--name-status", "--relative", "HEAD"], deadline);
+function stagedRenames(root: string, deadline: number, rev: string, copies?: Set<string>): Map<string, string> | null {
+  const raw = git(root, ["diff", "--cached", copies ? "-C" : "-M", "-z", "--name-status", "--relative", rev], deadline);
   // No commit yet: nothing can have been renamed. Told by exit status (1 = HEAD
   // does not resolve), never by a timeout or another failure.
   if (raw === null) return unbornHead(root, deadline) ? new Map() : null;
@@ -292,6 +297,7 @@ const inScope = (file: string, scope: readonly string[]): boolean => !scope.leng
  *  Null when git could not answer at all. */
 export function addedLinesSinceHead(root: string, files: readonly string[], deadline = Date.now() + budget(), scopes?: readonly string[][], pairing: MovePairing = newMovePairing()): Map<string, string[]> | null {
   const out = new Map<string, string[]>();
+  const rev = pairing.rev ?? "HEAD";
   // A path with a line break can't go through the batch's stdin: it fails open.
   const wanted = files.filter((f) => !OWN_STATE.test(f) && !/[\r\n]/.test(f));
   if (!wanted.length) return out;
@@ -312,7 +318,7 @@ export function addedLinesSinceHead(root: string, files: readonly string[], dead
   // old blob, so batches are sized by the larger of the two (one
   // `cat-file --batch-check` call; without it, the working size alone). A lone
   // file is its own batch whatever its size, so it skips that call.
-  const headSize = work.size > 1 ? headSizes(root, [...work.keys()], deadline) : null;
+  const headSize = work.size > 1 ? headSizes(root, [...work.keys()], deadline, rev) : null;
   if (headSize) for (const [f, n] of headSize) { const w = work.get(f); if (w && n > w.size) w.size = n; }
   const order = [...work.keys()].sort((a, b) => work.get(a)!.size - work.get(b)!.size);
   const batches: string[][] = [];
@@ -331,7 +337,7 @@ export function addedLinesSinceHead(root: string, files: readonly string[], dead
       try { raw.set(file, readFileSync(join(root, file))); batch.push(file); } catch { out.set(file, []); }
     }
     if (!batch.length) continue;
-    const blobs = headBlobs(root, batch, deadline);
+    const blobs = headBlobs(root, batch, deadline, rev);
     if (!blobs) { if (i === 0) return null; break; }
     for (const file of batch) {
       const blob = blobs.get(file) ?? null;
@@ -348,6 +354,7 @@ export function addedLinesSinceHead(root: string, files: readonly string[], dead
       // Not plain UTF-8 on either side: git's own diff may read it differently (a
       // `diff` attribute, working-tree-encoding), so the caller asks git.
       if (!plainUtf8(blob) || !plainUtf8(raw.get(file)!)) pairing.encoded.add(file);
+      else pairing.texts.set(file, { before: old!, after: now! });
       out.set(file, now === null || old === null ? [] : surplusLines(splitLines(now), splitLines(old)));
     }
   }
@@ -356,7 +363,7 @@ export function addedLinesSinceHead(root: string, files: readonly string[], dead
   const covering = (f: string) => (scopes ?? [[]]).filter((s) => inScope(f, s));
   const eligible = (f: string, d: string) => covering(f).every((s) => inScope(d, s));
   if (pairing.deleted === null && Date.now() < deadline) {
-    const rawList = git(root, ["diff", "-z", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=D", "--relative", "HEAD"], deadline);
+    const rawList = git(root, ["diff", "-z", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=D", "--relative", rev], deadline);
     pairing.deleted = [];
     if (rawList) {
       // -z raw records: ":<srcmode> <dstmode> <srcoid> <dstoid> D\0<path>\0".
@@ -405,7 +412,7 @@ export function addedLinesSinceHead(root: string, files: readonly string[], dead
   }
   const needed = [...new Set(rest.flatMap((f) => deleted.filter((d) => eligible(f, d) && !pairing.keys.has(d) && !pairing.consumed.has(d))))]
     .slice(0, Math.max(0, MAX_PAIR_PATHS - pairing.fetched));
-  const old = needed.length && Date.now() < deadline ? headBlobs(root, needed, deadline) : null;
+  const old = needed.length && Date.now() < deadline ? headBlobs(root, needed, deadline, rev) : null;
   if (old) pairing.fetched += needed.length;
   for (const d of needed) {
     const blob = old?.get(d);
@@ -418,14 +425,14 @@ export function addedLinesSinceHead(root: string, files: readonly string[], dead
   // A moved-away source is on the deleted list, so with no deletion there is no
   // rename to look up (and no git call).
   const wantRenames = deleted.length > 0 || pairing.alwaysRenames === true;
-  if (rest.length && wantRenames && pairing.renames === undefined && Date.now() < deadline) pairing.renames = stagedRenames(root, deadline, pairing.alwaysRenames ? (pairing.copies ??= new Set()) : undefined);
+  if (rest.length && wantRenames && pairing.renames === undefined && Date.now() < deadline) pairing.renames = stagedRenames(root, deadline, rev, pairing.alwaysRenames ? (pairing.copies ??= new Set()) : undefined);
   const srcOf = (f: string): string | undefined => {
     const s = pairing.renames?.get(f);
     if (!s || !(pairing.alwaysRenames || deleted.includes(s)) || pairing.consumed.has(s) || !eligible(f, s)) return undefined;
     return pairing.copies?.has(f) && !pairing.copyOk?.(s, f) ? undefined : s;
   };
   const srcs = [...new Set(rest.map(srcOf).filter((s): s is string => !!s))];
-  const srcBlobs = srcs.length && Date.now() < deadline ? headBlobs(root, srcs, deadline) : null;
+  const srcBlobs = srcs.length && Date.now() < deadline ? headBlobs(root, srcs, deadline, rev) : null;
   for (const f of rest) {
     const lines = looseLines(raw.get(f)!);
     // Keyed on one reading, as the deleted blob is; the screen keeps both readings.
@@ -445,6 +452,7 @@ export function addedLinesSinceHead(root: string, files: readonly string[], dead
       pairing.keys.delete(src);
       pairing.movedFrom.set(f, src);
       if (!plainUtf8(srcBlob) || !plainUtf8(raw.get(f)!)) pairing.encoded.add(f);
+      else pairing.texts.set(f, { before: old, after: now });
       out.set(f, surplusLines(splitLines(now), splitLines(old)));
       continue;
     }
@@ -454,6 +462,7 @@ export function addedLinesSinceHead(root: string, files: readonly string[], dead
     if (pairing.alwaysRenames && (pairing.renames == null || (src && !srcBlob))) continue;
     out.set(f, lines);
     if (!plainUtf8(raw.get(f)!)) pairing.encoded.add(f);
+    else pairing.texts.set(f, { before: "", after: lines.join("\n") });
   }
   return out;
 }
@@ -479,10 +488,10 @@ export function filesChangedSinceHead(root: string, deadline = Date.now() + Math
  *  reads a file new to HEAD whole): an untracked file the diff can't see, a
  *  "Binary files differ" diff (UTF-16 with a mark, a staged file with a NUL),
  *  or a path the diff calls deleted while it is still on disk (`git rm --cached`). */
-function confirmLines(root: string, file: string, isNew: boolean, deadline: number, src?: string): string[] | null {
+function confirmLines(root: string, file: string, isNew: boolean, deadline: number, src?: string, rev = "HEAD"): string[] | null {
   // A staged rename's source is named too: git pairs the two (or shows the source
   // deleted), and its removed lines cancel the ones the move carried over.
-  const diff = git(root, ["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", "--unified=0", "--relative", "HEAD", "--", ...(src ? [src] : []), file], deadline);
+  const diff = git(root, ["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", "--unified=0", "--relative", rev, "--", ...(src ? [src] : []), file], deadline);
   if (diff === null) return null;
   const text = diff.toString("utf8");
   if (!text.trim()) return isNew ? null : [];
@@ -507,18 +516,26 @@ function confirmLines(root: string, file: string, isNew: boolean, deadline: numb
   });
 }
 
+interface JudgeOptions {
+  newestFirst?: boolean;
+  /** Where HEAD stood before the command committed; the files are judged from there. */
+  since?: string;
+}
+/** A file as if all of it were new. */
+const whole = (lines: string[]): EditedFile => ({ added: lines, before: "", after: lines.join("\n") });
+
 /** The first blocking Veto hit among `files` (Hunch-root-relative), judged on the
  *  lines each gained against HEAD — the post-write counterpart of the pre-edit
  *  Veto. No blocking tripwire, no file in a tripwire's scope, or the budget spent:
  *  no hit, and no git process for the first two. */
-export function vetoForWrittenFiles(store: HunchStore, root: string, files: readonly string[], budgetMs = budget(), opts: { newestFirst?: boolean } = {}): { target: string; hit: BlockingHit } | null {
+export function vetoForWrittenFiles(store: HunchStore, root: string, files: readonly string[], budgetMs = budget(), opts: JudgeOptions = {}): { target: string; hit: BlockingHit } | null {
   // The budget covers git and file work only: a large graph's cold decision load
   // must not spend it before git runs.
   const scopes = blockingTripwireScopes(store);
   const deadline = Date.now() + budgetMs;
   if (!scopes.length) return null;
   const inScope = files.filter((f) => !OWN_STATE.test(f) && scopes.some((s) => !s.length || s.some((g) => pathMatchesGlob(f, g))));
-  return judgeWrittenFiles(root, inScope, scopes, (target, lines) => vetoInScope(store, target, lines), deadline, opts);
+  return judgeWrittenFiles(root, inScope, scopes, (target, edit) => vetoInScope(store, target, edit), deadline, opts);
 }
 
 /** Scopes of the content-matched BLOCKING invariants (forbidden deps, symbols,
@@ -532,20 +549,20 @@ export function blockingForbidScopes(store: HunchStore): string[][] {
  *  and bounds). A file is read only when such an invariant covers it, and goes to
  *  git only when its whole text breaks one: a subset of its lines cannot break a
  *  rule its whole text keeps, so most shell writes cost no git process. */
-export function constraintForWrittenFiles(store: HunchStore, root: string, files: readonly string[], budgetMs = budget(), opts: { newestFirst?: boolean } = {}): { target: string; hit: BlockingHit } | null {
+export function constraintForWrittenFiles(store: HunchStore, root: string, files: readonly string[], budgetMs = budget(), opts: JudgeOptions = {}): { target: string; hit: BlockingHit } | null {
   // A git-redirecting environment points git at another repository's HEAD or
   // index: what it calls new is not what this write added. No verdict.
   if (process.env.GIT_DIR || process.env.GIT_WORK_TREE || process.env.GIT_INDEX_FILE) return null;
   const scopes = blockingForbidScopes(store);
   const deadline = Date.now() + budgetMs;
   if (!scopes.length) return null;
-  const judge =(target: string, lines: string[]): BlockingHit | null => constraintInLines(store, target, lines);
+  const judge = (target: string, edit: EditedFile): BlockingHit | null => constraintInLines(store, target, edit, undefined, !!opts.since);
   const tripped = files.filter((f) => {
     if (OWN_STATE.test(f) || /[\r\n]/.test(f) || Date.now() >= deadline || !forbidsCover(store, f)) return false;
     try {
       const st = statSync(join(root, f));
       if (!st.isFile() || st.size > MAX_FILE_BYTES) return false;
-      return judge(f, looseLines(readFileSync(join(root, f)))) !== null;
+      return judge(f, whole(looseLines(readFileSync(join(root, f))))) !== null;
     } catch { return false; }
   });
   const copyVerdicts = new Map<string, boolean>();
@@ -571,9 +588,9 @@ export function constraintForWrittenFiles(store: HunchStore, root: string, files
       try {
         const copied = new Set<string>();
         const text = textOf(file);
-        for (let h: BlockingHit | null; text && (h = constraintInLines(store, file, text, (c) => !copied.has(c.id)));) copied.add(h.event.constraint ?? "");
+        for (let h: BlockingHit | null; text && (h = constraintInLines(store, file, whole(text), (c) => !copied.has(c.id)));) copied.add(h.event.constraint ?? "");
         const source = copied.size ? textOf(src) : null;
-        ok = !source || constraintInLines(store, src, source, (c) => copied.has(c.id)) === null;
+        ok = !source || constraintInLines(store, src, whole(source), (c) => copied.has(c.id)) === null;
       } catch { ok = true; }
       copyVerdicts.set(memo, ok);
       return ok;
@@ -584,7 +601,7 @@ export function constraintForWrittenFiles(store: HunchStore, root: string, files
   for (const [target, src] of pairing.movedFrom) {
     try {
       const before = new Set(store.checkConstraints(src).map((c) => c.id));
-      const moved = constraintInLines(store, target, looseLines(readFileSync(join(root, target))), (c) => !before.has(c.id));
+      const moved = constraintInLines(store, target, whole(looseLines(readFileSync(join(root, target)))), (c) => !before.has(c.id));
       if (moved) return { target, hit: moved };
     } catch { /* unreadable: no verdict */ }
   }
@@ -593,7 +610,8 @@ export function constraintForWrittenFiles(store: HunchStore, root: string, files
 
 /** Judge `candidates` (already in scope) on the lines each gained against HEAD:
  *  screen, then confirm a hit with the exact per-file diff. */
-function judgeWrittenFiles(root: string, inScope: readonly string[], scopes: readonly string[][], judge: (target: string, lines: string[]) => BlockingHit | null, deadline: number, opts: { newestFirst?: boolean }, pairing: MovePairing = newMovePairing()): { target: string; hit: BlockingHit } | null {
+function judgeWrittenFiles(root: string, inScope: readonly string[], scopes: readonly string[][], judge: (target: string, edit: EditedFile) => BlockingHit | null, deadline: number, opts: JudgeOptions, pairing: MovePairing = newMovePairing()): { target: string; hit: BlockingHit } | null {
+  if (opts.since) pairing.rev = opts.since;
   // Every candidate is judged, a chunk at a time, until the budget runs out; the
   // session's list goes newest first.
   const candidates = opts.newestFirst ? [...inScope].reverse() : inScope;
@@ -608,28 +626,32 @@ function judgeWrittenFiles(root: string, inScope: readonly string[], scopes: rea
     for (const target of chunk) {
       const lines = added.get(target);
       if (pairing.encoded.has(target)) { encoded.set(target, lines ?? []); continue; }
-      if (!lines?.length) continue;
+      const text = pairing.texts.get(target);
+      const removed = text ? surplusLines(splitLines(text.before), splitLines(text.after)) : [];
+      if (!lines || !(lines.length || removed.length)) continue;
+      const edit = (added: string[]): EditedFile => ({ added, removed, ...text });
       // One file the judge cannot take (a pathological size) skips alone.
       let hit: BlockingHit | null = null;
-      try { hit = judge(target, lines); } catch { continue; }
+      try { hit = judge(target, edit(lines)); } catch { continue; }
       if (!hit) continue;
+      if (!lines.length) return { target, hit }; // code that stopped being a comment: no line was added
       // CONFIRM the screened hit with the base's exact measure; a hit already
       // screened is not lost to the budget, and a failed confirm keeps it.
-      const confirmed = confirmLines(root, target, pairing.newFiles.has(target), Math.max(deadline, Date.now() + CONFIRM_FLOOR_MS), pairing.renamed.get(target));
+      const confirmed = confirmLines(root, target, pairing.newFiles.has(target), Math.max(deadline, Date.now() + CONFIRM_FLOOR_MS), pairing.renamed.get(target), pairing.rev);
       if (confirmed === null) return { target, hit };
       let exact: BlockingHit | null = null;
-      try { exact = confirmed.length ? judge(target, confirmed) : null; } catch { exact = null; }
+      try { exact = confirmed.length ? judge(target, edit(confirmed)) : null; } catch { exact = null; }
       if (exact) return { target, hit: exact };
     }
   }
   // An encoded file: git's own text diff when it has one (authoritative), else the
   // decoded screen reading; with the budget spent, the screen reading stands.
   for (const [target, screen] of encoded) {
-    const g = Date.now() < deadline ? confirmLines(root, target, pairing.newFiles.has(target), deadline, pairing.renamed.get(target)) : null;
+    const g = Date.now() < deadline ? confirmLines(root, target, pairing.newFiles.has(target), deadline, pairing.renamed.get(target), pairing.rev) : null;
     const lines = g !== null ? g : screen;
     if (!lines.length) continue;
     let hit: BlockingHit | null = null;
-    try { hit = judge(target, lines); } catch { continue; }
+    try { hit = judge(target, { added: lines }); } catch { continue; }
     if (hit) return { target, hit };
   }
   return null;

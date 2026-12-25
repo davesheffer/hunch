@@ -13,7 +13,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { analyzeDiff } from "../src/extractors/diff.js";
-import { matchForbids } from "../src/core/constraintmatch.js";
+import { editContent } from "../src/core/changeContent.js";
 import { checkConformance, type ConformanceGraph } from "../src/core/conformance.js";
 import { externalImportNodeId } from "../src/core/externalImports.js";
 import { tempStore, prov } from "./helpers.js";
@@ -69,22 +69,16 @@ test("a content-matched BLOCKING constraint fires on a non-code file end to end 
 
 test("the dep tier checks EVERY matching added specifier, not just the first (#4)", () => {
   const forbids = { deps: ["lodash"], symbols: [], patterns: [] };
-  // One commit: an out-of-scope file adds bare `lodash`, the SCOPED file adds a
-  // submodule. Set iteration hands the bare spelling over first; the old `.find`
-  // stopped there, importsDep failed against the submodule line, and the blocking
-  // rule silently passed.
-  const addedDeps = new Set(["lodash", "lodash/groupBy"]);
-  const scopedAdded = ['import groupBy from "lodash/groupBy";'];
-  const hit = matchForbids(forbids, addedDeps, scopedAdded);
-  assert.ok(hit, "the in-scope submodule import must be caught regardless of diff order");
-  assert.equal(hit.tier, "dep");
-
-  // Order-independence is the actual invariant — assert the mirrored set too.
-  const mirrored = matchForbids(forbids, new Set(["lodash/groupBy", "lodash"]), scopedAdded);
-  assert.ok(mirrored, "verdict must not depend on the order of an unrelated file in the same commit");
+  // The diff-wide import set once decided which spelling was looked for, and hid the
+  // submodule spelling the scoped file used. Every line's own import counts.
+  const broken = (added: string[]) => editContent("src/a.ts", added).judge(forbids, ["src/**"], ["src/a.ts"]).broken;
+  for (const added of [['import a from "lodash";', 'import groupBy from "lodash/groupBy";'], ['import groupBy from "lodash/groupBy";', 'import a from "lodash";']]) {
+    assert.deepEqual(broken(added)[0]?.match.tier, "dep");
+    assert.equal(broken(added)[0]!.match.evidence.length, 2, "both spellings are named, in any order");
+  }
 
   // And a scope that imports NOTHING forbidden still complies.
-  assert.equal(matchForbids(forbids, addedDeps, ['import x from "./local.js";']), null);
+  assert.deepEqual(broken(['import x from "./local.js";']), []);
 });
 
 test("not-imports resolves an EXTERNAL package and catches the violating edge (#7)", () => {

@@ -6,6 +6,7 @@ import { availableParallelism, devNull, tmpdir } from "node:os";
 import { isAbsolute, resolve, join, basename, dirname, relative, sep, posix } from "node:path";
 import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync, writeFileSync, lstatSync, realpathSync, readFileSync, renameSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { BASELINE_VERSION } from "../core/migrate.js";
 import { MEMLOG_FORMAT } from "../core/memorylog.js";
 import { HUNCH_COMMIT_SUBJECT, HUNCH_MANAGED_FILES, configListingFromZ } from "../core/taskTouched.js";
 import { boundedExecFileSync } from "../core/boundedSpawn.js";
@@ -13,7 +14,8 @@ import { writeFileAtomic } from "../core/io.js";
 import { hunchAttributesAreSafe, hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { safeRepoScope } from "../core/paths.js";
-import { DIFF_TRUNCATED_LINE } from "./diff.js";
+import { DIFF_TRUNCATED_LINE, type DiffStatus, type RuleFileChange } from "./diff.js";
+import type { ChangeTexts } from "../core/changeContent.js";
 import { initiatorChildEnv } from "../synthesis/initiator.js";
 
 export interface CommitMeta {
@@ -3159,8 +3161,9 @@ export function gitHeadUnsettled(cwd: string): "git-operation-in-progress" | "de
 /** Files changed in a single commit. `--root` makes the initial commit (which
  *  has no parent) report its files as additions instead of returning nothing. */
 export function commitFiles(sha: string, cwd: string): string[] {
-  return nulPaths(gitOutputOrNull(["-c", "core.quotePath=false", "diff-tree", "--no-commit-id", "--name-only", "-z", "-r", "--root", sha], cwd));
+  return nulPaths(gitOutputOrNull(commitFilesArgs(sha), cwd));
 }
+const commitFilesArgs = (sha: string): string[] => ["-c", "core.quotePath=false", "diff-tree", "--no-commit-id", "--name-only", "-z", "-r", "--root", sha];
 
 /** Raw `git log` over `.hunch/`, paired with parseMemoryLog — the memory-move
  *  timeline (each commit that changed the graph). Newest first; empty on any error
@@ -3889,13 +3892,8 @@ const GATE_DIFF_FLAGS = ["--no-ext-diff", "--no-textconv", "--no-color", "--unif
  *  veto, PR impact). Complete — no byte budget and no noise exclusion — or explicitly
  *  marked incomplete, so content-matched constraints fail closed instead of reading a
  *  missing hunk as "nothing added". */
-export interface GateDiff {
+export interface GateDiff extends DiffStatus {
   diff: string;
-  /** Why the diff cannot be trusted as complete (git failed, or its output exceeded
-   *  the capture ceiling). Every file without a diff block is then unevaluable. */
-  incomplete?: string;
-  /** Files whose content could not be read into the diff; unevaluable individually. */
-  unreadFiles?: string[];
 }
 
 function gateDiff(args: string[], cwd: string, what: string): GateDiff {
@@ -3918,6 +3916,104 @@ function quoteDiffPath(path: string): string {
     else out += ch;
   }
   return `"${out}"`;
+}
+
+/** What a gate judges: one commit, a branch against a base, the working tree, or (none set) the index. */
+export interface GateSource { commit?: string; base?: string; working?: boolean; head?: string }
+
+/** The changed files of a gate, its complete diff, and what judging it needs beside the diff.
+ *  Throws when git can't say what changed: a gate must never read that as "nothing changed". */
+export function readGate({ commit, base, working, head = "HEAD" }: GateSource, cwd: string): { files: string[]; gate: GateDiff } {
+  if (commit) {
+    const files = gitOutputOrNull(commitFilesArgs(commit), cwd);
+    if (files === null) throw new Error(`git could not list what commit ${commit} changed. ${FETCH_ALL}`);
+    return { files: nulPaths(files), gate: { ...commitGateDiff(commit, cwd), texts: changeTexts(cwd, `${commit}^`, commit), rules: ruleFileChanges(`${commit}^`, commit, `${commit}^`, cwd) } };
+  }
+  if (base) {
+    const start = gitSafe(["merge-base", base, head], cwd);
+    const files = start ? rangeFilesOrNull(base, cwd, head) : null;
+    if (files === null) throw new Error(`git could not compare ${head} with ${base}: this checkout does not hold their common history. ${FETCH_ALL}`);
+    return { files, gate: { ...rangeGateDiff(base, cwd, head), texts: changeTexts(cwd, start, head), rules: ruleFileChanges(base, head, start, cwd) } };
+  }
+  if (working) return { files: workingFiles(cwd), gate: { ...workingGateDiff(cwd), texts: changeTexts(cwd, "HEAD", null) } };
+  const staged = gitOutputOrNull(stagedFilesArgs, cwd);
+  if (staged === null && isGitRepo(cwd)) throw new Error("git could not list the staged files");
+  return { files: nulPaths(staged), gate: { ...stagedGateDiff(cwd), texts: changeTexts(cwd, "HEAD", ":0") } };
+}
+const FETCH_ALL = "Fetch the full history first (git fetch --unshallow, or fetch-depth: 0 in GitHub Actions).";
+
+/** Whole files on both sides of a change, read only when asked, many in one git call.
+ *  `after` null: the working tree. */
+function changeTexts(cwd: string, before: string, after: string | null): ChangeTexts {
+  const side = (read: (files: string[]) => Map<string, string | null>): ((files: readonly string[]) => Map<string, string | null>) => {
+    const known = new Map<string, string | null>();
+    return (files) => {
+      const missing = [...new Set(files)].filter((f) => !known.has(f));
+      if (missing.length) for (const [f, text] of read(missing)) known.set(f, text);
+      return known;
+    };
+  };
+  let readWorking: ((file: string) => string | null) | undefined;
+  // Git names changed files from the repository's top; from a folder below it, a path that isn't
+  // there says nothing about the file.
+  let gone: "" | null | undefined;
+  return {
+    before: side((files) => blobTexts(before, files, cwd)),
+    after: side((files) => {
+      if (after !== null) return blobTexts(after, files, cwd);
+      readWorking ??= createRepoFileReader(cwd);
+      const missing = (): "" | null => (gone === undefined ? (gone = isGitRepoRoot(cwd) ? "" : null) : gone);
+      return new Map(files.map((f) => [f, existsSync(join(cwd, f)) ? readWorking!(f) ?? (startsBinary(join(cwd, f)) ? "\0" : null) : missing()]));
+    }),
+  };
+}
+
+/** Whether a file too big to read whole is binary, by the measure git uses. */
+function startsBinary(path: string): boolean {
+  try {
+    if (!lstatSync(path).isFile()) return false;
+    const fd = openSync(path, "r");
+    try { const head = Buffer.alloc(8000); return head.subarray(0, readSync(fd, head, 0, 8000, 0)).includes(0); } finally { closeSync(fd); }
+  } catch { return false; }
+}
+
+/** `rev:file` for many files: "" when the file isn't there, null when git could not answer. */
+export function blobTexts(rev: string, files: readonly string[], cwd: string): Map<string, string | null> {
+  const out = new Map<string, string | null>(files.map((f) => [f, null]));
+  const asked = files.filter((f) => !/[\r\n]/.test(f));
+  for (let i = 0; i < asked.length; i += 200) {
+    const batch = asked.slice(i, i + 200);
+    let raw: Buffer;
+    try {
+      raw = execFileSync("git", ["cat-file", "--batch"], { cwd, env: initiatorChildEnv(), input: batch.map((f) => `${rev}:${f}\n`).join(""), maxBuffer: GATE_DIFF_MAX_BUFFER, stdio: ["pipe", "pipe", "ignore"] });
+    } catch { continue; }
+    let pos = 0;
+    for (const f of batch) {
+      const nl = raw.indexOf(10, pos);
+      if (nl < 0) break;
+      const size = /^[0-9a-f]+ (\w+) (\d+)$/.exec(raw.toString("utf8", pos, nl));
+      pos = nl + 1;
+      if (!size) { out.set(f, ""); continue; }
+      out.set(f, size[1] === "blob" ? raw.toString("utf8", pos, pos + Number(size[2])) : "");
+      pos += Number(size[2]) + 1;
+    }
+  }
+  return out;
+}
+
+/** The rule records that differ between `base` and `head`. `start`: where the change began, so a
+ *  rule only the base changed since is told apart from one this change touched. */
+function ruleFileChanges(base: string, head: string, start: string, cwd: string): RuleFileChange[] {
+  const at = (rev: string): Map<string, string> => new Map(nulPaths(gitOutputOrNull(["ls-tree", "-z", rev, "--", ".hunch/constraints/"], cwd))
+    .flatMap((row) => { const m = /^\d+ blob ([0-9a-f]+)\t(?:.*\/)?([^/]+\.json)$/.exec(row); return m ? [[m[2]!, m[1]!] as const] : []; }));
+  const was = at(base), is = at(head);
+  const names = [...was.keys()].filter((n) => was.get(n) !== is.get(n));
+  if (!names.length) return [];
+  const began = start === base ? was : at(start);
+  const read = (rev: string, name: string): string => fileAtRef(rev, `./.hunch/constraints/${name}`, cwd) ?? "";
+  let version = BASELINE_VERSION;
+  try { version = (JSON.parse(fileAtRef(base, "./.hunch/manifest.json", cwd) ?? "") as { schema_version?: number }).schema_version ?? version; } catch { /* a store from before the manifest */ }
+  return names.map((name) => ({ name, base: read(base, name), head: is.has(name) ? read(head, name) : "", touched: began.get(name) !== is.get(name), version }));
 }
 
 /** Complete gating diff of one commit (see GateDiff). */
@@ -4168,8 +4264,9 @@ export function fileGitMetrics(
  *  POSIX paths nor constraint scope globs — a blocking constraint over such a
  *  file graded as a vacuous PASS, and its churn/last-commit metrics read zero. */
 export function stagedFiles(cwd: string): string[] {
-  return nulPaths(gitOutputOrNull(["-c", "core.quotePath=false", "diff", "--cached", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--diff-filter=ACMR"], cwd));
+  return nulPaths(gitOutputOrNull(stagedFilesArgs, cwd));
 }
+const stagedFilesArgs = ["-c", "core.quotePath=false", "diff", "--cached", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--diff-filter=ACMR"];
 
 /** Files changed anywhere in the working tree compared with HEAD: both staged
  * and unstaged tracked files, plus untracked files. This powers the local,

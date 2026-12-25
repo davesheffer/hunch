@@ -305,6 +305,35 @@ function inToleratedScope(node: SyntaxNode, scopes: NonNullable<LanguageSpec["to
   return false;
 }
 
+/** A stretch of source that is not code: a comment, or text (a string, template, JSX text).
+ *  `code` spans are the expressions inside such text. Offsets are string indexes. */
+export interface TextSpan { start: number; end: number; kind: "comment" | "text" | "code" }
+
+const TEXT_NODES: Record<string, TextSpan["kind"]> = {
+  comment: "comment",
+  string: "text", template_string: "text", jsx_text: "text", raw_string_literal: "text", interpreted_string_literal: "text",
+  encapsed_string: "text", heredoc: "text", nowdoc: "text", sigil: "text",
+  template_substitution: "code", interpolation: "code",
+};
+
+/** Where `source` is comment or text, outermost first, or null when the grammar can't tell
+ *  (no grammar for the file, a syntax error). A Python docstring counts as a comment. */
+export function textSpans(file: string, source: string): TextSpan[] | null {
+  const spec = languageFor(file);
+  if (!spec || spec.id === "yaml") return null;
+  try {
+    const { parser } = bundleFor(spec);
+    const root = parser.parse(source, undefined, { bufferSize: Math.max(32 * 1024, source.length * 2 + 1024) }).rootNode;
+    if (!isParseable(root, spec)) return null;
+    return root.descendantsOfType(Object.keys(TEXT_NODES)).map((n) => ({
+      start: n.startIndex, end: n.endIndex,
+      kind: n.type === "string" && n.parent?.type === "expression_statement" && spec.id === "python" ? "comment" as const : TEXT_NODES[n.type]!,
+    })).sort((a, b) => a.start - b.start || b.end - a.end);
+  } catch {
+    return null;
+  }
+}
+
 /** Nearest ancestor of `node` whose type is a definition type (and that passes
  *  the spec's isDefNode test, when it has one), or null. */
 function ascendToDef(node: SyntaxNode, spec: LanguageSpec): SyntaxNode | null {

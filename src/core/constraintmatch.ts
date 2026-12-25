@@ -1,5 +1,4 @@
-/** Precise, AST-grounded matching for a constraint's content — the primitive behind
- *  "this change actually BREAKS the rule" (dec_… content-matched constraints).
+/** What a constraint's content check forbids. changeContent.ts judges a change against it.
  *
  *  A constraint can forbid, in precision order:
  *   - deps:     an external import (matched against the PARSED import set, so a comment
@@ -11,7 +10,7 @@
  *  Deciding a violation by CONTENT is verifiable per commit, so a content-matched
  *  invariant is immune to file-change "staleness" and keeps its teeth across the file's
  *  whole life. The same matcher backs the Veto Guard's tripwires (one matcher, audited
- *  once) — see HunchStore.matchTripwire. */
+ *  once). */
 
 export interface Forbids {
   deps: string[];
@@ -26,45 +25,6 @@ export interface ForbidMatch {
 
 const EMPTY: Forbids = { deps: [], symbols: [], patterns: [] };
 
-/** Walk the precision-first ladder against an analyzed diff/edit: dep (parsed import,
- *  exact or submodule) > symbol (whole-word identifier in scoped code) > pattern (scoped
- *  regex). Returns the highest-precision match, or null. */
-export function matchForbids(f: Forbids, addedDeps: Set<string>, scopedAdded: string[]): ForbidMatch | null {
-  const codeLines = scopedAdded.map(matchableCode); // comments stripped once, strings kept
-  // dep tier: a forbidden dep (or a submodule of it) must be a genuinely-new external
-  // import (addedDeps, parsed) AND actually imported on a scoped line — never a mention
-  // in a comment or string. addedDeps comes from the import parser, so it is already
-  // comment/string-immune; the scoped importsDep check stops an out-of-scope import from
-  // tripping an in-scope edit.
-  const hitDeps: string[] = [];
-  for (const dep of f.deps) {
-    // EVERY added specifier that satisfies the forbid, not just the first: one commit
-    // can add `lodash` in an out-of-scope file and `lodash/groupBy` in the scoped one.
-    // Taking only `.find`'s first match meant the out-of-scope spelling shadowed the
-    // real in-scope violation and the blocking rule failed OPEN — with the outcome
-    // depending on diff order, i.e. on an unrelated file's name.
-    for (const added of addedDeps) {
-      if (added !== dep && !added.startsWith(`${dep}/`)) continue;
-      if (codeLines.some((l) => importsDep(l, added))) hitDeps.push(added);
-    }
-  }
-  if (hitDeps.length) return { tier: "dep", evidence: hitDeps.map((d) => `+import ${d}`) };
-
-  const hitSyms = f.symbols.filter((s) => {
-    const re = new RegExp(`\\b${escapeRe(s)}\\b`);
-    return codeLines.some((l) => re.test(l));
-  });
-  if (hitSyms.length) return { tier: "symbol", evidence: hitSyms.map((s) => `+${s}`) };
-
-  for (const p of f.patterns) {
-    const re = safeRe(p);
-    if (!re) continue;
-    const hit = codeLines.find((l) => re.test(l));
-    if (hit) return { tier: "pattern", evidence: [`/${p}/ matched: ${hit.trim().slice(0, 80)}`] };
-  }
-  return null;
-}
-
 /** A constraint's effective forbids: its structured `forbids` plus a legacy `--match`
  *  regex folded into the pattern tier (back-compat with v0.35). null when it has none. */
 export function effectiveForbids(c: { forbids?: Forbids | null; match?: string | null }): Forbids | null {
@@ -72,18 +32,6 @@ export function effectiveForbids(c: { forbids?: Forbids | null; match?: string |
   const patterns = c.match ? [...base.patterns, c.match] : base.patterns;
   const f: Forbids = { deps: base.deps, symbols: base.symbols, patterns };
   return f.deps.length || f.symbols.length || f.patterns.length ? f : null;
-}
-
-/** The external import module names on a set of raw lines (for the edit-time hook,
- *  which sees proposed lines, not a parsed diff). Relative imports are ignored. */
-export function importedDeps(lines: string[]): Set<string> {
-  const out = new Set<string>();
-  for (const raw of lines) {
-    const l = matchableCode(raw);
-    const m = l.match(/(?:^\s*import\b[^'"]*|^\s*export\b[^'"]*\bfrom\s*|^\s*\}?\s*from\s+|\b(?:require|import)\(\s*)['"]([^'"]+)['"]/);
-    if (m && m[1] && !m[1].startsWith(".")) out.add(m[1]);
-  }
-  return out;
 }
 
 /** Best-effort: derive a forbidden DEP from a natural-language rule like "never import
@@ -121,48 +69,3 @@ const STOP_TOKENS = new Set([
   "strict", "this", "that", "it", "them", "the", "a", "an", "any", "async", "await",
   "const", "let", "var", "new", "type", "types", "care", "caution", "again", "anything",
 ]);
-
-/** The enforceable CODE of an added line: a comment carries no invariant, so the lint-grade
- *  symbol/pattern tiers must not fire on it (a `// we avoid lodash` note is not a violation).
- *  Strips a line comment, an inline block comment, and a comment-only / JSDoc line — but NOT
- *  string literals, since an import specifier (`from "lodash"`) is itself a string.
- *  Single-pass and line-local, so a multi-line block-comment BODY line (no marker) is NOT
- *  stripped: that residual false-positive is why the DEP tier — gated on the PARSED import
- *  set, immune to any comment — is the precise path for "never import X". */
-export function matchableCode(line: string): string {
-  if (/^\s*(\/\/|\/\*|\*)/.test(line)) return "";
-  return line
-    .replace(/\/\*.*?\*\//g, "") // inline /* … */
-    .replace(/\s+\/\/.*$/, ""); // trailing // comment (keeps "://" inside strings/URLs)
-}
-
-/** Legacy: compile a constraint's `--match` regex defensively (bad regex → inert). */
-export function constraintMatcher(pattern?: string | null): RegExp | null {
-  return safeRe(pattern);
-}
-
-/** True iff any added line's CODE trips a single regex (the v0.35 textual path). */
-export function contentViolates(re: RegExp | null, addedLines: string[]): boolean {
-  if (!re) return false;
-  return addedLines.some((l) => re.test(matchableCode(l)));
-}
-
-function safeRe(p?: string | null): RegExp | null {
-  if (!p) return null;
-  try {
-    return new RegExp(p);
-  } catch {
-    return null;
-  }
-}
-
-function escapeRe(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/** Does a line actually IMPORT `dep` (not merely mention it)? Covers `import x from
- *  "dep"`, `import "dep"`, `} from "dep"`, `export … from "dep"`, `import("dep")`,
- *  `require("dep")`. */
-function importsDep(line: string, dep: string): boolean {
-  return new RegExp(`(?:from|import\\(?|require\\(?)\\s*['"]${escapeRe(dep)}['"]`).test(line);
-}
