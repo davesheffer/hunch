@@ -462,7 +462,8 @@ const EFFECT: Record<string, Effect> = {
   "hunch_hld.question_id": { without: () => ({ action: "answer", file: "src/orders.ts", answer: "x" }), with: () => ({ action: "answer", file: "src/orders.ts", answer: "x", question_id: "q_00000000" }) },
   "hunch_hld.answer": { without: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000" }), with: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000", answer: "x" }) },
   "hunch_hld.skip": { without: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000" }), with: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000", skip: true }) },
-  "hunch_hld.cwd": cwdEffect,
+  // README.md is a file of the other repository only.
+  "hunch_hld.cwd": { without: () => ({ action: "import", file: "README.md" }), with: (c) => ({ action: "import", file: "README.md", cwd: c.other }) },
   "hunch_capture_decision.topic": {},
   "hunch_capture_decision.seed": {},
   "hunch_capture_decision.deciding": { v: () => true },
@@ -687,6 +688,15 @@ before(async () => {
   git(ctx.other, "add", "-A"); git(ctx.other, "commit", "-qm", "one");
   git(ctx.other, "commit", "-q", "--allow-empty", "-m", "two");
   git(ctx.other, "commit", "-q", "--allow-empty", "-m", "three");
+  // Memory of its own, so an answer from there differs: a runbook, and two answers to one topic.
+  const seeded = new HunchStore(hunchPaths(ctx.other));
+  try {
+    seeded.json.ensureDirs();
+    const provenance = { source: "human_confirmed", confidence: 1, evidence: [] };
+    seeded.json.put("runbooks", { id: "rb_other01", task: "add an orders endpoint", trigger: [], steps: ["copy the other handler"], files: [], gotchas: [], outcome: "", source_range: null, valid_to: null, provenance, date: "2026-01-01" } as never);
+    for (const id of ["dec_00000000e1", "dec_00000000e2"]) seeded.json.put("decisions", { id, title: `Store ${id}`, decision: id, topic: "store", status: "accepted", date: "2026-01-01", provenance } as never);
+    seeded.reindex();
+  } finally { seeded.close(); }
 
   mcp = await connect(root, "all");
   const seeds: [string, Args][] = [
