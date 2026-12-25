@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { join, relative, dirname, resolve, isAbsolute } from "node:path";
 import { hunchPaths, type HunchPaths, findRoot, toPosixTarget, isDir, repoRelativeTarget } from "../core/paths.js";
+import { KEEP_OUT, showsOverlayMemory, withKeepOut } from "../integrations/keepOut.js";
 import { looksLikeCorrection, CORRECTION_NUDGE, CORRECTION_WATCH, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
@@ -272,18 +273,18 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           st = checkpoint.state;
           savePipelineState(evt.session_id, st);
           const post = [shellGround, recall.text, lessonNote, checkpoint.reminder].filter(Boolean).join("\n\n");
-          emitPost(provider, postTool, post, shellVeto, lockBlock);
+          emitPost(provider, postTool, withKeepOut(store, evt.session_id, post), shellVeto, lockBlock);
           return;
         }
         savePipelineState(evt.session_id, st);
         const post = [shellGround, recall.text].filter(Boolean).join("\n\n");
-        emitPost(provider, postTool, post, shellVeto, lockBlock);
+        emitPost(provider, postTool, withKeepOut(store, evt.session_id, post), shellVeto, lockBlock);
         return;
       }
       if (postTool) {
         if (shellVeto && deliversPostToolBlock(provider)) appendEvent(paths, { at: new Date().toISOString(), file: shellVeto.target, ...shellVeto.hit.event });
         const post = [shellGround, recall.text].filter(Boolean).join("\n\n");
-        emitPost(provider, postTool, post, shellVeto, lockBlock);
+        emitPost(provider, postTool, withKeepOut(store, evt.session_id, post), shellVeto, lockBlock);
         return;
       }
       if (evt.hook_event_name === "Stop") {
@@ -468,7 +469,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           }
         }
         if (!parts.length) return;
-        emitContext(provider, "UserPromptSubmit", parts.join("\n\n"), reply?.notice || undefined);
+        emitContext(provider, "UserPromptSubmit", withKeepOut(store, evt.session_id, parts.join("\n\n")), reply?.notice || undefined);
         return;
       }
       if (evt.hook_event_name === "PreCompact") {
@@ -565,6 +566,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             if (constraints.length > 8) L.push(`…and ${constraints.length - 8} more${tools ? " — hunch_check_constraints(scope) for your files" : "; the edit hook shows the ones your files touch"}.`);
             if (tools) L.push("Before editing: hunch_check_constraints(scope) · hunch_why(target). Orient: hunch_context(task).");
           }
+          if (showsOverlayMemory(s, served.map((r) => r.record_id).join(" "))) L.push(KEEP_OUT);
           if (route) L.push(route);
           // No dedup here: the hook event carries the PARENT session id, but each
           // spawned agent is a fresh empty context — deduping would ground the
@@ -830,7 +832,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));
         return;
       }
-      emitContext(provider, "PreToolUse", text, recalled);
+      emitContext(provider, "PreToolUse", withKeepOut(store, evt.session_id, text), recalled);
     } catch (e) {
       // Never block an edit on a hook failure — and never go silent either: an
       // ungrounded edit that looks grounded gets diagnosed as model flakiness.

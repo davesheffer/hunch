@@ -1,5 +1,5 @@
 import { conventionSupplements } from '../core/conventionDelivery.js';
-import { answerQuestion as answerHldQuestion, approvalState as hldApprovalState, canonicalSource as hldCanonicalSource, grillingProtocol as hldGrillingProtocol, importHld, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft } from "../core/hld.js";
+import { type HldDraft, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, canonicalSource as hldCanonicalSource, grillingProtocol as hldGrillingProtocol, importHld, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft } from "../core/hld.js";
 import { fieldCitationText } from "../core/fieldProvenance.js";
 import { canonicalJson } from "../constitution/canonical.js";
 import { siblingGrounding } from "../core/siblingfix.js";
@@ -93,6 +93,7 @@ import { ConstitutionService, policyEvaluationEnvelope } from "../constitution/s
 import { NOT_UPGRADABLE_REASON, isUpgradableCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { G2_RUNBOOK_CATEGORIES } from "../constitution/g2.js";
+import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
 import { renderMarkdown, renderImpact, verdict } from "../core/checkreport.js";
 import { nowData, wikiStatus, publicHome, readWikiManifestAt } from "../wiki/wiki.js";
 import { HUNCH_VERSION } from "../core/version.js";
@@ -1561,6 +1562,17 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     config: unknown,
     callback: UntypedToolHandler,
   ) => unknown;
+  /** Overlay text says once per process that it stays out of commits; the merge views, whose text
+   *  is shaped like a PR comment, say it every time. A capture's own reply shows nothing new. */
+  let keepOutSaid = false;
+  const keepOut = <T>(name: string, result: T): T => {
+    const always = name === "hunch_merge_verdict" || name === "hunch_pr_impact";
+    if ((keepOutSaid && !always) || /^hunch_(record|capture)/.test(name)) return result;
+    const content = (result as { content?: Array<{ type: string; text?: string }>; isError?: boolean } | undefined)?.content;
+    if (!Array.isArray(content) || !showsOverlayMemory(store, content.map((c) => c.text ?? "").join("\n"))) return result;
+    if (!always) keepOutSaid = true;
+    return { ...result, content: [...content, { type: "text", text: KEEP_OUT }] };
+  };
   const rootWaiters: Array<() => void> = [];
   /** Wakes when the last running call ends, or after `ms`. Several calls can wake together, so
    *  the caller checks activeRequests again and takes the root without another await between. */
@@ -1659,7 +1671,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (teamAdvertised && !matchesStartupTeamRoute()) {
           return refused("The team-memory route changed while the tool was running. Its startup destination was not published; reconnect Hunch before retrying.");
         }
-        return explicitEmpty(name, args[0], result);
+        return keepOut(name, explicitEmpty(name, args[0], result));
       } finally {
         activeRequests--;
         for (const wake of activeRequests ? [] : rootWaiters.splice(0)) wake();
@@ -2396,20 +2408,22 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     },
     async ({ action, file, question_id, answer, skip }): Promise<ToolResult> => {
       try {
+        const overlay = store.memoryOverlayDir;
+        const save = (d: HldDraft): void => { writeHldDraft(root, d, overlay); if (overlay) flushCapture(store, hunchPaths(root).hunch, true, "hunch: design answers"); };
         if (action === "status" && !file) {
-          const drafts = listHldDrafts(root);
+          const drafts = listHldDrafts(root, overlay);
           if (!drafts.length) return ok("No HLD drafts. Import one with hunch_hld(action:\"import\", file).");
-          return ok(drafts.map((d) => `${d.source} [${hldApprovalState(root, d) === "unverified" ? "approval unverified" : hldApprovalState(root, d)}] ${hldOpenCount(d)}/${d.questions.length} open`).join("\n"));
+          return ok(drafts.map((d) => `${d.source} [${hldApprovalState(root, d, overlay) === "unverified" ? "approval unverified" : hldApprovalState(root, d, overlay)}] ${hldOpenCount(d)}/${d.questions.length} open`).join("\n"));
         }
         const source = file ? hldCanonicalSource(root, repoRelativeTarget(file, root)) : null;
         if (!source) return invalid("give file: a repo-relative HLD file outside .hunch/");
         if (action === "import") {
           // agents never reopen: any approval or lock refuses (matched on kind, not message text)
-          const block = hldReimportBlock(root, source, readHldDraft(root, source));
+          const block = hldReimportBlock(root, source, readHldDraft(root, source, overlay));
           if (block) return refused(block.message);
-          // PUBLIC components only: question text is persisted in the committed draft
-          const { draft, carried, parsed } = importHld(root, source, store.json.loadAll("components"));
-          writeHldDraft(root, draft);
+          // Question text is saved in the draft: only PUBLIC components when the draft is committed here.
+          const { draft, carried, parsed } = importHld(root, source, overlay ? store.recs("components") : store.json.loadAll("components"), { overlay });
+          save(draft);
           const unread = parsed.warnings.length ? `Diagram lines Hunch could not read (tell the human):\n${parsed.warnings.map((w) => `- ${w}`).join("\n")}\n\n` : "";
           return ok(`${unread}${carried ? `${carried} earlier answer(s) carried over.\n` : ""}${hldGrillingProtocol(draft)}`);
         }
@@ -2417,16 +2431,16 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           if (!question_id) return invalid("answer needs question_id");
           if (!skip && !answer?.trim()) return invalid("answer needs the human's answer text, or skip:true when the human chose to skip");
         }
-        const draft = readHldDraft(root, source);
+        const draft = readHldDraft(root, source, overlay);
         if (!draft) return invalid(`no draft for ${source}; call hunch_hld(action:"import", file:"${source}") first`);
-        if (action === "next" || action === "status") return ok(hldGrillingProtocol(draft, hldApprovalState(root, draft)));
+        if (action === "next" || action === "status") return ok(hldGrillingProtocol(draft, hldApprovalState(root, draft, overlay)));
         if (!question_id) return invalid("answer needs question_id");
         // Any lock on the source or the draft (or a corrupt registry) blocks, whatever the draft's status says.
         const block = hldReimportBlock(root, source, draft);
         if (block) return refused(`${block.message} Answers cannot be recorded.`);
         if (hldSourceSha(root, source) !== draft.source_sha256) return refused(`${source} changed since it was imported; re-import it first (hunch_hld action:"import").`);
         const next = answerHldQuestion(draft, question_id, { text: answer, skip: !!skip, via: "agent" });
-        writeHldDraft(root, next);
+        save(next);
         return ok(`Recorded ${question_id}.\n\n${hldGrillingProtocol(next)}`);
       } catch (e) {
         const message = (e as Error).message;

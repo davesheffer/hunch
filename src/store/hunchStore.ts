@@ -381,6 +381,12 @@ export class HunchStore {
     return this.unified ? "private" : "public";
   }
 
+  /** The overlay's `.hunch` folder when decisions are kept there, else null: where files that hold
+   *  a person's words but are not records (design answers) belong. */
+  get memoryOverlayDir(): string | null {
+    return this.privateDir && this.captureHome(false, "decisions") === "private" ? this.privateDir : null;
+  }
+
   /** Write a capture to its ONE home (see captureHome). Every capture path — MCP tools,
    *  post-commit synthesis, inline intents, record-constraint/conform, runbooks — funnels
    *  through here so all modes, branches, worktrees, teams, and agents agree on where

@@ -38,6 +38,8 @@ export function mergeHunchJson(baseText: string, oursText: string, theirsText: s
   // union of their events, re-sequenced, and unioned idempotency tables (see mergeLedgers).
   const ledger = mergeLedgerText(baseText, oursText, theirsText);
   if (ledger) return ledger;
+  const design = mergeDesignText(oursText, theirsText);
+  if (design !== null) return { text: design, conflict: false };
   const ours = parseSide(oursText);
   const theirs = parseSide(theirsText);
   const base = parseSide(baseText);
@@ -56,6 +58,30 @@ export function mergeHunchJson(baseText: string, oursText: string, theirsText: s
   // (a logical rename). Don't silently drop one — fall back so git surfaces it.
   if (merged.length > 1) return { text: oursText, conflict: true };
   return { text: serialize(merged[0]!), conflict: false };
+}
+
+/** Two people answering one imported design (core/hld.ts): every answer is kept. An approved side
+ *  stands whole; one question answered twice keeps the later answer and quotes the earlier one. */
+function mergeDesignText(oursText: string, theirsText: string): string | null {
+  type Answer = { text: string; skipped: boolean; at: string };
+  type Draft = { source: string; status: string; imported_at: string; questions: Array<{ id: string; answer?: Answer | null }> };
+  const parse = (text: string): Draft | null => {
+    try { const d = JSON.parse(text) as Draft & { id?: unknown }; return d && d.id === undefined && typeof d.source === "string" && Array.isArray(d.questions) && typeof d.imported_at === "string" ? d : null; } catch { return null; }
+  };
+  const a = parse(oursText), b = parse(theirsText);
+  if (!a || !b || a.source !== b.source) return null;
+  const rank = (d: Draft): string => `${d.status === "approved" ? 1 : 0}${d.imported_at}${canon(d as unknown as Rec)}`;
+  const [top, other] = rank(a) >= rank(b) ? [a, b] : [b, a];
+  if (top.status === "approved") return serialize(top as unknown as Rec);
+  const theirs = new Map(other.questions.map((q) => [q.id, q.answer ?? null]));
+  const questions = top.questions.map((q) => {
+    const x = q.answer ?? null, y = theirs.get(q.id) ?? null;
+    if (!x || !y || x.text === y.text) return { ...q, answer: x ?? y };
+    if (x.skipped !== y.skipped) return { ...q, answer: x.skipped ? y : x };
+    const [late, early] = `${x.at}${x.text}` >= `${y.at}${y.text}` ? [x, y] : [y, x];
+    return { ...q, answer: { ...late, text: `${late.text}\n\nEarlier answer: ${early.text}`.slice(0, 4000) } };
+  });
+  return serialize({ ...top, questions } as unknown as Rec);
 }
 
 function mergeLedgerText(baseText: string, oursText: string, theirsText: string): MergeResult | null {

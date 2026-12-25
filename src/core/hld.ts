@@ -19,13 +19,13 @@
  *  marker and the hash of its body, so `export-hld --check` can tell a stale projection
  *  from a hand-edited one. Everything rendered is deterministic: no dates, sorted input. */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { extname, isAbsolute, join, posix, relative } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { dirname, extname, isAbsolute, join, posix, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { inflateRawSync } from "node:zlib";
 import { z } from "zod";
 import { writeFileAtomic } from "./io.js";
-import { fileSha, readLocks } from "./locks.js";
+import { fileSha, readLocks, writeLocks } from "./locks.js";
 import { HUNCH_DIR, isRepoFile, realpathNorm, safeRepoScope } from "./paths.js";
 import type { Component, Constraint, Decision, Edge } from "./types.js";
 
@@ -478,8 +478,20 @@ export function canonicalSource(root: string, rel: string): string | null {
   return sourcePath(relative(realpathNorm(root), realpathSync.native(abs)).replace(/\\/g, "/"));
 }
 
-export function readDraft(root: string, source: string): HldDraft | null {
-  const file = join(root, draftPath(source));
+/** Where drafts live. `overlay` is the memory's own `.hunch` folder when memory is kept outside this
+ *  repository: an answer is what a person said, so it follows the memory and never becomes a file
+ *  here. A draft an older release left in the repository is still read until it is written again. */
+export type HldHome = string | null;
+function draftFile(root: string, source: string, overlay: HldHome): string {
+  if (overlay) {
+    const kept = join(overlay, draftPath(source).slice(HUNCH_DIR.length + 1));
+    if (existsSync(kept)) return kept;
+  }
+  return join(root, draftPath(source));
+}
+
+export function readDraft(root: string, source: string, overlay: HldHome = null): HldDraft | null {
+  const file = draftFile(root, source, overlay);
   if (!existsSync(file)) return null;
   const parsed = DraftSchema.safeParse(JSON.parse(readFileSync(file, "utf8")));
   if (!parsed.success) throw new Error(`${draftPath(source)} is not a valid HLD draft; restore it from git or re-import`);
@@ -492,25 +504,26 @@ export type HldApproval = "draft" | "approved" | "unverified";
 /** Whether a draft is approved, derived from the lock registry rather than trusted from the
  *  draft's own `status` field (which anyone can type): both the source and the draft must be
  *  locked, and the locked hashes must match the current bytes and the approved source hash. */
-export function approvalState(root: string, draft: HldDraft): HldApproval {
+export function approvalState(root: string, draft: HldDraft, overlay: HldHome = null): HldApproval {
   if (draft.status !== "approved" || !draft.approved) return "draft";
   const reg = readLocks(root);
   if (reg.corrupt) return "unverified";
   const src = reg.locks.find((l) => l.path === draft.source);
-  const answers = reg.locks.find((l) => l.path === draftPath(draft.source));
+  // Answers kept outside the repository have no file here to lock: their hash rides the source's lock.
+  const answers = reg.locks.find((l) => l.path === draftPath(draft.source))?.sha256 ?? answersHash(src?.note);
   const ok = !!src && !!answers
     && src.sha256 === draft.approved.source_sha256 && draft.approved.source_sha256 === draft.source_sha256
     && fileSha(root, draft.source) === src.sha256
-    && lockedDraftMatches(root, draft, answers.sha256);
+    && lockedDraftMatches(root, draft, answers, overlay);
   return ok ? "approved" : "unverified";
 }
 
 /** The draft we were GIVEN must be the one whose bytes are locked, not merely share a source:
  *  the canonical file's exact bytes must hash to the lock, and its parsed content must equal
  *  the given draft (compared parsed, so a human's reformatting does not void an approval). */
-function lockedDraftMatches(root: string, draft: HldDraft, lockedSha: string): boolean {
+function lockedDraftMatches(root: string, draft: HldDraft, lockedSha: string, overlay: HldHome): boolean {
   try {
-    const bytes = readFileSync(join(root, draftPath(draft.source)));
+    const bytes = readFileSync(draftFile(root, draft.source, overlay));
     if (`sha256:${createHash("sha256").update(bytes).digest("hex")}` !== lockedSha) return false;
     const locked = DraftSchema.safeParse(JSON.parse(bytes.toString("utf8")));
     return locked.success && isDeepStrictEqual(locked.data, DraftSchema.parse(draft));
@@ -519,6 +532,11 @@ function lockedDraftMatches(root: string, draft: HldDraft, lockedSha: string): b
   }
 }
 
+/** The source lock's note when the answers live with the memory, and the hash read back from it. */
+export const externalAnswersNote = (draft: HldDraft): string =>
+  `approved HLD; its answers are kept with the project memory, sha256:${createHash("sha256").update(serializedDraft(draft)).digest("hex")}`;
+const answersHash = (note: string | undefined): string | undefined => note?.match(/^approved HLD; its answers are kept with the project memory, (sha256:[a-f0-9]{64})$/)?.[1];
+
 function serializedDraft(draft: HldDraft): string {
   return `${JSON.stringify(DraftSchema.parse(draft), null, 2)}\n`;
 }
@@ -526,8 +544,16 @@ function serializedDraft(draft: HldDraft): string {
 
 /** Every draft stored under its own canonical file name. A file whose name is not
  *  `draftPath(source)` (a copy, a forgery, a pre-hash-suffix draft) is never a draft. */
-export function listDrafts(root: string): HldDraft[] {
-  const dir = join(root, HLD_DIR);
+export function listDrafts(root: string, overlay: HldHome = null): HldDraft[] {
+  if (overlay) {
+    const kept = draftsIn(join(overlay, "hld"));
+    const seen = new Set(kept.map((d) => d.source));
+    return [...kept, ...draftsIn(join(root, HLD_DIR)).filter((d) => !seen.has(d.source))].sort((a, b) => a.source.localeCompare(b.source));
+  }
+  return draftsIn(join(root, HLD_DIR));
+}
+
+function draftsIn(dir: string): HldDraft[] {
   if (!existsSync(dir)) return [];
   const out: HldDraft[] = [];
   for (const f of readdirSync(dir).filter((f) => f.endsWith(".json")).sort()) {
@@ -537,10 +563,31 @@ export function listDrafts(root: string): HldDraft[] {
   return out;
 }
 
-export function writeDraft(root: string, draft: HldDraft): void {
-  const file = join(root, draftPath(draft.source));
-  mkdirSync(join(root, HLD_DIR), { recursive: true });
+export function writeDraft(root: string, draft: HldDraft, overlay: HldHome = null): void {
+  const file = overlay ? join(overlay, draftPath(draft.source).slice(HUNCH_DIR.length + 1)) : join(root, draftPath(draft.source));
+  mkdirSync(dirname(file), { recursive: true });
   writeFileAtomic(file, serializedDraft(draft));
+}
+
+/** `--migrate`: move every draft out of the repository. An approval keeps its bytes: the draft's
+ *  own lock is replaced by its hash on the source's lock. Returns how many moved. */
+export function moveDraftsToOverlay(root: string, overlay: string): number {
+  const drafts = draftsIn(join(root, HLD_DIR));
+  if (!drafts.length) return 0;
+  const reg = readLocks(root);
+  let locks = reg.locks;
+  for (const draft of drafts) {
+    const approved = !reg.corrupt && approvalState(root, draft) === "approved";
+    const kept = join(overlay, draftPath(draft.source).slice(HUNCH_DIR.length + 1));
+    if (!existsSync(kept)) writeDraft(root, draft, overlay);
+    if (!reg.corrupt) {
+      locks = locks.filter((l) => l.path !== draftPath(draft.source));
+      if (approved) locks = locks.map((l) => (l.path === draft.source ? { ...l, note: externalAnswersNote(draft) } : l));
+    }
+    rmSync(join(root, draftPath(draft.source)), { force: true });
+  }
+  if (!reg.corrupt && locks.length !== reg.locks.length) writeLocks(root, locks);
+  return drafts.length;
 }
 
 export function sourceSha(root: string, source: string): string {
@@ -579,14 +626,14 @@ export interface ImportResult { draft: HldDraft; parsed: ParsedHld; carried: num
 /** Parse a source and build its draft. Answers to questions that still apply are carried
  *  over from a previous draft (same question id), so re-importing an edited design only
  *  asks what is new. Refuses an approved draft unless the caller has a human's say-so. */
-export function importHld(root: string, rel: string, components: readonly Component[], opts: { reopen?: boolean; at?: string } = {}): ImportResult {
+export function importHld(root: string, rel: string, components: readonly Component[], opts: { reopen?: boolean; at?: string; overlay?: HldHome } = {}): ImportResult {
   const source = canonicalSource(root, rel);
   if (!source) throw new Error(`cannot import ${rel}: give a repo-relative file inside the repository and outside ${HUNCH_DIR}/`);
   if (!existsSync(join(root, source))) throw new Error(`${source} does not exist`);
   const sha = sourceSha(root, source);
   const text = readFileSync(join(root, source), "utf8");
   const parsed = parseHld(source, text);
-  const previous = readDraft(root, source);
+  const previous = readDraft(root, source, opts.overlay ?? null);
   const block = reimportBlock(root, source, previous);
   if (block && (block.kind === "registry-corrupt" || !opts.reopen)) throw new Error(block.message);
   const answers = new Map((previous?.questions ?? []).filter((q) => q.answer).map((q) => [q.id, q.answer!]));

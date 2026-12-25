@@ -79,6 +79,8 @@ const MEM_ENTRIES = [
   ".hunch/runbooks/",
   ".hunch/findings/",
   ".hunch/tasks/",
+  // imported designs with a person's answers (core/hld.ts); .hunch/locks.json stays: CI checks it
+  ".hunch/hld/",
   // nuryel.state/1 record kinds (state facets)
   ".hunch/receipts/",
   ".hunch/commitments/",
