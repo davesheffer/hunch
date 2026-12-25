@@ -5754,19 +5754,7 @@ program
     const asOf = opts.asOf ? asOfDate(opts.asOf, root) : undefined;
     if (opts.asOf && !asOf) return fail(`could not resolve --as-of "${opts.asOf}" to a commit`);
     store.reindexIfMoved(); // reflect any out-of-band JSON edits before assembling
-    let ctx = store.assembleContext(target, Number(opts.budget), { asOf });
-    // A task PHRASE ("improve retrieval ranking") resolves no file/symbol target and
-    // used to come back empty while the graph held the answer one FTS query away —
-    // the task-shaped entry point must not whiff on task-shaped input. Fall back to
-    // search so the caller always leaves with the closest graph matches.
-    const empty =
-      !ctx.constraints.length &&
-      !ctx.decisions.length &&
-      !ctx.bugs.length &&
-      !ctx.blast_radius.length &&
-      !ctx.findings.length &&
-      !ctx.landscape?.resources.length &&
-      !ctx.landscape?.relationships.length;
+    const { ctx, hits: found, named } = store.contextFor(target, Number(opts.budget), { asOf });
     // The "State" section (nuryel.state/1): current derived, in-force commitments, latest
     // receipts matching the target — the same slice and render as hunch_context.
     const slice = asOf ? null : store.stateSlice(target);
@@ -5790,17 +5778,8 @@ program
         // reports the exact derivation error when a caller needs diagnostics.
       }
     }
-    if (empty && !asOf && opts.task) {
-      const resolved = store.rankedSearch(target, 8).map(hit => ({ hit, record: store.resolve(hit.ref)?.record }));
-      ctx = { ...ctx,
-        constraints: resolved.filter(x => x.hit.kind === "constraints" && x.record).map(x => x.record) as typeof ctx.constraints,
-        decisions: resolved.filter(x => x.hit.kind === "decisions" && x.record).map(x => x.record) as typeof ctx.decisions,
-        bugs: resolved.filter(x => x.hit.kind === "bugs" && x.record).map(x => x.record) as typeof ctx.bugs,
-        findings: resolved.filter(x => x.hit.kind === "findings" && x.record).map(x => x.record) as typeof ctx.findings,
-      };
-    }
-    if (empty && !asOf && !opts.task) {
-      const hits = store.rankedSearch(target, 8).filter((h) => !isStateKind(h.kind));
+    if (!named && !asOf && !opts.task) {
+      const hits = found.filter((h) => !isStateKind(h.kind));
       if (hits.length || stateGrounding.length) {
         console.log(`No file/symbol resolves for "${target}" — closest graph matches instead:\n`);
         for (const h of hits) console.log(`• ${h.ref} — ${h.title}\n    ${h.snippet}`);

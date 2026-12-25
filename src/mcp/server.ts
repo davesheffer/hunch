@@ -665,6 +665,16 @@ function misrouteGuard(root: string, subject: string, relatedFiles: readonly str
   );
 }
 
+/** What was asked, for the first line of an answer; a pasted log is not sent back. */
+const echo = (asked: string): string => asked.length > 300 ? `${asked.slice(0, 299)}…` : asked;
+
+/** Decision files no answer can include, for the answers that say nothing is recorded: a file with
+ *  merge conflict markers may hold the very decision asked about. */
+const unreadable = (store: HunchStore): string => {
+  const files = store.unreadableDecisionFiles();
+  return files.length ? `\n⚠ ${files.length} decision file(s) could not be read, so this may be wrong: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ", …" : ""}. Look for merge conflict markers.` : "";
+};
+
 /** Names the files repoFiles() did not keep, so a mistyped path is not dropped in silence. */
 const leftOut = (files: readonly string[] | undefined, root: string): string => {
   const outside = (files ?? []).filter((f) => f.trim() && !repoFiles([f], root).length);
@@ -727,6 +737,7 @@ const destinationRoot = (home: "public" | "private", store: HunchStore, root: st
 const ROOT_WAIT_MS = 20_000;
 /** Other worktrees kept ready beside the home root. */
 const PARKED_ROOTS = 4;
+const TIMELINE_CAP = 25;
 const DEP_CAP = 25; // dependents in hunch_get_dependents
 const QUERY_HITS = 8; // hunch_query matches (was 12)
 const FINDINGS_CAP = 12; // hunch_findings listing
@@ -1742,12 +1753,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     },
     async ({ query }): Promise<ToolResult> => {
       const hits = await store.hybridSearch(query, QUERY_HITS, { embedder: await embedderReady });
-      if (!hits.length) return ok(`No matches for "${query}".`);
+      if (!hits.length) return ok(`No matches for "${echo(query)}".`);
       const lines = hits.map((h) => {
         const r = store.resolve(h.ref);
         return `${formatSearchHit(h, r?.record)}${provLine(r?.record)}`;
       });
-      return ok(`Top matches for "${query}": ${LOOKUP_DATA_FRAMING}\n\n${lines.join("\n")}`);
+      return ok(`Top matches for "${echo(query)}": ${LOOKUP_DATA_FRAMING}\n\n${lines.join("\n")}`);
     },
   );
 
@@ -1837,7 +1848,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       }
       if (parts.length === 1) parts.push("\n(No recorded decisions/bugs/constraints yet for this target.)");
       else parts[0] += ` ${LOOKUP_DATA_FRAMING}`;
-      return ok(parts.join("\n"));
+      return ok(parts.join("\n") + (decisions.length ? "" : unreadable(store)));
     },
   );
 
@@ -1855,12 +1866,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const fixes = store.pastFixes(symptom_or_symbol)
         .map((d) => `• ${d.id} ${d.title}${d.commit ? ` (${d.commit.slice(0, 8)})` : ""}${d.context ? `\n    ${d.context.replace(/\s+/g, " ").slice(0, 300)}` : ""}${provLine(d)}`);
       const fixed = fixes.length ? `Earlier fixes about this:\n\n${fixes.join("\n")}` : "";
-      if (!bugs.length) return ok(fixed || `No matching bugs for "${symptom_or_symbol}".`);
+      if (!bugs.length) return ok(fixed || `No matching bugs for "${echo(symptom_or_symbol)}".`);
       const lines = bugs.map((b) => {
         const l = b.lineage;
         return `• ${b.id} [${b.status}/${b.severity}] ${b.title}\n    symptom: ${b.symptom}\n    root cause: ${b.root_cause}\n    lineage: introduced=${l.introduced_commit ?? "?"} fixed=${l.fixed_commit ?? "?"} recurrence_of=${l.recurrence_of ?? "—"} → decision=${l.spawned_decision ?? "—"} constraint=${l.spawned_constraint ?? "—"}${provLine(b)}`;
       });
-      return ok(`Bugs related to "${symptom_or_symbol}":\n\n${lines.join("\n")}${fixed ? `\n\n${fixed}` : ""}`);
+      return ok(`Bugs related to "${echo(symptom_or_symbol)}":\n\n${lines.join("\n")}${fixed ? `\n\n${fixed}` : ""}`);
     },
   );
 
@@ -1938,7 +1949,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (view === "dependents") return answerAs("hunch_get_dependents", { symbol: target }, extra);
       type Inv = ReturnType<HunchStore["checkConstraints"]>[number];
       const parts: string[] = [];
-      for (const file of resolveFiles(store, target)) {
+      const known = resolveFiles(store, target);
+      if (!resolveSymbols(store, target).length && !existsSync(resolve(root, known[0]!))) {
+        return ok(`"${target}" is no file here and no indexed symbol, so nothing can be said about what depends on it. Check the name, or run hunch index if it is new.`);
+      }
+      for (const file of known) {
         const blast = store.blastRadiusFiles(file);
         const directIds = new Set(store.checkConstraints(file).map((c) => c.id));
         const near = new Map<string, { c: Inv; via: string }>();
@@ -2175,7 +2190,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       };
       const asOf = as_of ? asOfDate(as_of, root) : undefined;
       if (as_of && !asOf) return invalid(`Could not resolve as_of "${as_of}" to a commit.`);
-      const ctx = store.assembleContext(target, budget_tokens ?? 1500, { asOf });
+      const { ctx, hits } = store.contextFor(target, budget_tokens ?? 1500, { asOf });
       // Both extras below cost brief tokens (and, for DNA/recent-tasks selection, extra
       // latency) — opt-in only via `include`, omitted from the default brief.
       let dnaSupplement: ReturnType<typeof projectDnaDeliverySupplement> = null;
@@ -2207,50 +2222,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         profile: profile ?? "builder",
         supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...(asOf ? [] : conventionSupplements(store.recs("conventions")))],
       };
-      // Task-phrase input ("improve retrieval ranking") resolves no file/symbol and
-      // used to return an empty brief while the graph held the answer — fall back to
-      // FTS so the assistant always leaves with the closest matches, not a shrug.
-      const empty =
-        !ctx.constraints.length &&
-        !ctx.decisions.length &&
-        !ctx.bugs.length &&
-        !ctx.blast_radius.length &&
-        !ctx.findings.length &&
-        !ctx.landscape?.resources.length &&
-        !ctx.landscape?.relationships.length;
-      if (empty && !asOf) {
-        const hits = store.rankedSearch(target, 8);
-        if (hits.length) {
-          const resolved = hits.map((hit) => ({ hit, record: store.resolve(hit.ref)?.record }));
-          const fallback = {
-            ...ctx,
-            constraints: resolved.filter(({ hit, record }) => hit.kind === "constraints" && !!record).map(({ record }) => record) as typeof ctx.constraints,
-            decisions: resolved.filter(({ hit, record }) => hit.kind === "decisions" && !!record).map(({ record }) => record) as typeof ctx.decisions,
-            bugs: resolved.filter(({ hit, record }) => hit.kind === "bugs" && !!record).map(({ record }) => record) as typeof ctx.bugs,
-            findings: resolved.filter(({ hit, record }) => hit.kind === "findings" && !!record).map(({ record }) => record) as typeof ctx.findings,
-          };
-          const envelope = buildDeliveryEnvelope(fallback, {
-            ...options,
-            supplements: [
-              ...(dnaSupplement ? [dnaSupplement] : []),
-              ...stateGrounding,
-              ...recentTasks,
-              ...teamThinking,
-              ...hits
-              // State hits are delivered through the State section above, not as raw search lines.
-              .filter((hit) => !["constraints", "decisions", "bugs", "findings"].includes(hit.kind) && !teamThinking.some((t) => t.id === hit.ref) && !isStateKind(hit.kind))
-              .map((hit, index) => ({
-                id: hit.ref,
-                kind: `search-${hit.kind}`,
-                text: `${hit.ref} — ${hit.title}: ${hit.snippet}`,
-                priority: 100 - index,
-              })),
-            ],
-          });
-          return deliver(envelope);
-        }
-      }
-      const envelope = buildDeliveryEnvelope(ctx, options);
+      // State hits are delivered through the State section above, not as raw search lines.
+      const searched = hits
+        .filter((hit) => !["constraints", "decisions", "bugs", "findings"].includes(hit.kind) && !teamThinking.some((t) => t.id === hit.ref) && !isStateKind(hit.kind))
+        .map((hit, index) => ({ id: hit.ref, kind: `search-${hit.kind}`, text: `${hit.ref} — ${hit.title}: ${hit.snippet}`, priority: 100 - index }));
+      const envelope = buildDeliveryEnvelope(ctx, hits.length
+        ? { ...options, supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...searched] }
+        : options);
       return deliver(envelope);
     },
   );
@@ -2627,7 +2605,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const sup = d.superseded_by ? ` (superseded by ${d.superseded_by})` : "";
         return `  • ${d.id} [${d.status}] (${window})${sup}\n      ${d.title}`;
       });
-      return ok(`Decision timeline for "${target}" (newest first):\n${lines.join("\n")}`);
+      return ok(`Decision timeline for "${target}" (newest first):\n${lines.slice(0, TIMELINE_CAP).join("\n")}${more(lines.length, TIMELINE_CAP, "narrow the target")}`);
     },
   );
 
@@ -2673,7 +2651,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       }
       if (live.length === 0) {
         const waiting = decs.filter((d) => sameTopic(d.topic, topic) && d.status === "proposed" && elsewhere(d));
-        return ok(`No current decision for topic "${topic}". ${waiting.length ? `Not in force here: ${waiting.map((d) => `${d.id} ${d.title}: ${d.decision}`).join("; ")}` : "(Un-anchored, or never captured.)"}`);
+        return ok(`No current decision for topic "${topic}". ${waiting.length ? `Not in force here: ${waiting.map((d) => `${d.id} ${d.title}: ${d.decision}`).join("; ")}` : "(Un-anchored, or never captured.)"}${unreadable(store)}`);
       }
       if (live.length > 1) {
         const list = live.map((d) => `${d.id} ("${d.title}")`).join(", ");

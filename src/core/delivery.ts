@@ -439,6 +439,7 @@ function renderHypothesis(hypothesis: Omit<DeliveryHypothesis, "rank">, provenan
   return lines.join("\n  ");
 }
 
+const ENOUGH_SHARED_TERMS = 6;
 function decisionAbstention(
   decision: Decision,
   query: QueryProfile,
@@ -468,7 +469,9 @@ function decisionAbstention(
   const evidenceOverlap = [...query.evidenceTerms].filter((term) => recordTerms.has(term)).length;
   const allOverlap = [...query.allTerms].filter((term) => recordTerms.has(term)).length;
   const requiredEvidence = Math.max(1, Math.ceil(query.evidenceTerms.size * 0.4));
-  if (evidenceOverlap < requiredEvidence || allOverlap / Math.max(1, query.allTerms.size) < 0.2) {
+  // A share of the words means nothing for a pasted log of hundreds: there, enough shared words do.
+  const enough = evidenceOverlap >= ENOUGH_SHARED_TERMS;
+  if (!enough && (evidenceOverlap < requiredEvidence || allOverlap / Math.max(1, query.allTerms.size) < 0.2)) {
     return {
       reason: "low-relevance",
       detail: `weak task-evidence match (${evidenceOverlap}/${query.evidenceTerms.size} symptom terms; ${allOverlap}/${query.allTerms.size} total terms) for confidence ${confidence.toFixed(2)}`,
@@ -1031,7 +1034,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     || (ctx.landscape?.omitted.length ?? 0) > 0
     || (options.supplements?.length ?? 0) > 0;
   if (!hasAnything) {
-    const empty = `# Hunch context for "${ctx.target}"\n\n(No recorded constraints/decisions/bugs for this target yet — Hunch is still learning it.)\n`;
+    const empty = `# Hunch context for "${clipHeadline(ctx.target, 200)}"\n\n(No recorded constraints/decisions/bugs for this target yet — Hunch is still learning it.)\n`;
     const text = fitText(empty, cap);
     return finalizeDeliveryEnvelope({
       schema_version: DELIVERY_ENVELOPE_SCHEMA_VERSION,
@@ -1145,7 +1148,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   const recordCandidates = profileBoundedEligible.filter((candidate) => candidate.ref);
   const structuralCandidates = profileBoundedEligible.filter((candidate) => !candidate.ref);
   const lines = [
-    `# Hunch context for "${ctx.target}"`,
+    `# Hunch context for "${clipHeadline(ctx.target, 200)}"`,
     "",
     query.taskPhrase
       ? `## 🧠 ${profile === "builder" ? "Bounded" : `${profile[0]!.toUpperCase()}${profile.slice(1)}-bounded`} memory (Invariants · max ${MAX_ACTIONABLE_HYPOTHESES} decision hypotheses · Bugs · Known findings)`

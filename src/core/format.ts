@@ -37,6 +37,7 @@ export function formatStructure(v: StructureView): string {
     // A real working-tree file with zero indexed symbols is a different answer from
     // an unknown path — never tell the user a file we just stat'd doesn't exist.
     if (v.realFile) return `"${v.target}" is a real file, but the index holds no symbols for it — nothing to outline. Run hunch index if the repo changed, or hunch_why for its recorded decisions and invariants.`;
+    if (v.elsewhere) return `"${v.target}" is indexed but not in this working tree: it is on another branch or was deleted. Run hunch index to refresh the index.`;
     return `Nothing indexed matches "${v.target}" — not a known file, directory, or symbol. Run hunch index if the repo changed, or hunch_query for fuzzy search.`;
   }
   if (v.kind === "repo") {

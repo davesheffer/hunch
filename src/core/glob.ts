@@ -15,6 +15,8 @@ function segToRe(seg: string): string {
     .replace(/\?/g, "[^/]");
 }
 
+export const MAX_PATH_CHARS = 4096;
+
 /** Compiled globs: one hook tests a path against some hundred scopes, several times over. */
 const compiled = new Map<string, RegExp>();
 function globToRegExp(glob: string): RegExp {
@@ -61,6 +63,8 @@ function compileGlob(glob: string): RegExp {
 /** Does a concrete path match a glob? Also returns true when the glob is a bare
  *  directory prefix of the path (so "src/auth" matches "src/auth/x.ts"). */
 export function pathMatchesGlob(path: string, glob: string): boolean {
+  // No path is this long: a pasted log given as a target would not even compile as a pattern.
+  if (glob.length > MAX_PATH_CHARS) return false;
   const p = norm(path);
   const g = norm(glob);
   if (g === p) return true;

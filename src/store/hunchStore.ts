@@ -33,7 +33,7 @@ import {
   sameGitPublication,
   scopedLastChangeDates,
 } from "../extractors/git.js";
-import { pathMatchesGlob, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
+import { MAX_PATH_CHARS, pathMatchesGlob, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
 import { cochangeFor } from "../core/cochange.js";
 import { withServedDatabase } from "../core/served.js";
 import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectTaskSlots, type RankingContext, type RankingQuery, type RankingWeights, type SlotOptions, type TaskSelection } from "../core/taskRanking.js";
@@ -44,7 +44,7 @@ import { isFixSubject, laterFixes, laterRewrites, repairedIds } from "../core/re
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
-import { UNDECIDED_TITLE } from "../core/thoughts.js";
+import { UNDECIDED_TITLE, threadsOf } from "../core/thoughts.js";
 import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
 import { toldDecisions } from "../extractors/landing.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffStatus } from "../extractors/diff.js";
@@ -604,6 +604,11 @@ export class HunchStore {
     return target;
   }
 
+  /** Decision files that loaded as nothing (merge conflict markers, broken JSON). */
+  unreadableDecisionFiles(): string[] {
+    return [this.json, this.privateJson].flatMap((store) => store?.unreadableRecordFiles("decisions") ?? []);
+  }
+
   /** Whether the overlay holds a file for this id, even one its loader skipped. */
   hasPrivateRecordFile(kind: EntityKind, id: string): boolean {
     return !!this.privateJson?.hasRecordFile(kind, id);
@@ -1127,8 +1132,10 @@ export class HunchStore {
     if (doing.has("thoughts")) {
       // Searchable for as long as it exists; the title says what it is wherever a hit is shown.
       const thoughts = this.allRecs("thoughts");
+      // The state of the question, not of one person's entry: a teammate may have settled it.
+      const stateOf = new Map(threadsOf(thoughts).flatMap((thread) => thread.entries.map((e) => [e.id, thread.state] as const)));
       for (const t of thoughts) {
-        fts(t.id, "thoughts", `${UNDECIDED_TITLE[t.state]}: ${t.question}`,
+        fts(t.id, "thoughts", `${UNDECIDED_TITLE[stateOf.get(t.id) ?? t.state]}: ${t.question}`,
           `${t.considering} ${t.leaning ?? ""} ${t.ruled_out.map((r) => `${r.option} ${r.reason}`).join(" ")} ${t.files.join(" ")} ${t.who} ${t.settled_by ?? ""}`);
       }
       counts.thoughts = thoughts.length;
@@ -1236,7 +1243,7 @@ export class HunchStore {
    *  go through hybridSearch/searchScoped, where rerankByPriors applies.
    *  Falls back to LIKE if the query has no FTS-tokenizable terms. */
   search(query: string, limit = 12, allowedIds?: readonly string[]): SearchHit[] {
-    const match = toFtsQuery(query);
+    const match = this.ftsMatch(query);
     // No FTS-tokenizable terms (e.g. a CJK-only query) — degrade to LIKE rather
     // than silently returning nothing (the documented fallback).
     if (!match) return this.likeSearch(query, limit, undefined, allowedIds);
@@ -1249,6 +1256,20 @@ export class HunchStore {
     } catch {
       // Malformed FTS expression — degrade to a LIKE scan over titles/bodies.
       return this.likeSearch(query, limit, undefined, allowedIds);
+    }
+  }
+
+  /** The MATCH expression for a free-text query. A pasted log has thousands of words, more than
+   *  FTS5 takes: the rarest ones any record uses say what it is about. */
+  private ftsMatch(query: string): string | null {
+    const terms = searchTerms(query);
+    if (terms.length <= MAX_SEARCH_TERMS) return toFtsQuery(terms);
+    try {
+      const uses = this.db.prepare(`SELECT count(*) c FROM (SELECT 1 FROM search WHERE search MATCH ? LIMIT 1000)`);
+      const used = terms.slice(0, MAX_COUNTED_TERMS).map((term) => ({ term, n: (uses.get(`"${term}"`) as { c: number }).c })).filter((t) => t.n);
+      return toFtsQuery(used.sort((a, b) => a.n - b.n).slice(0, MAX_SEARCH_TERMS).map((t) => t.term));
+    } catch {
+      return toFtsQuery(terms.slice(0, MAX_SEARCH_TERMS));
     }
   }
 
@@ -1641,7 +1662,7 @@ export class HunchStore {
   /** Fast relevance ranking for task-phrase context fallback: FTS + bounded graph priors, no model. */
   rankedSearch(query: string, limit = 12, opts: RankedSearchOpts = {}): SearchHit[] {
     return this.rerankByPriors(
-      this.search(query, Math.max(limit, 24)),
+      relevantHits(this.search(query, Math.max(limit, 24))),
       limit,
       query,
       opts.freshnessRoot ?? this.paths.root,
@@ -1692,13 +1713,13 @@ export class HunchStore {
   async hybridSearch(query: string, limit = 12, opts: HybridSearchOpts = {}): Promise<SearchHit[]> {
     // Explicit `embedder: null` forces pure FTS-only (no semantic, no graph) — the
     // documented escape hatch and the lean-fallback regression guard.
-    if (opts.embedder === null) return this.search(query, limit);
+    if (opts.embedder === null) return relevantHits(this.search(query, limit));
     const embedder = opts.embedder !== undefined ? opts.embedder : await selectEmbedder();
     // graphWeight override lets the eval harness A/B the graph stream (0 = off) on one
     // store without re-loading the module const; defaults to the configured weight.
     const gw = opts.graphWeight ?? RRF_W_GRAPH;
 
-    const fts = this.search(query, Math.max(limit, 50));
+    const fts = relevantHits(this.search(query, Math.max(limit, 50)));
     let sem: SearchHit[] = [];
     if (embedder && this.semanticReady(embedder)) {
       try {
@@ -1757,7 +1778,7 @@ export class HunchStore {
   /** FTS bm25 over a single kind (the `kind` column is UNINDEXED, so a plain `=`
    *  constraint composes with MATCH). Empty when the query has no FTS-able terms. */
   private scopedFts(query: string, kind: string, limit: number): SearchHit[] {
-    const match = toFtsQuery(query);
+    const match = this.ftsMatch(query);
     if (!match) return this.likeSearch(query, limit, kind);
     try {
       const rows = this.db.prepare(
@@ -1935,6 +1956,11 @@ export class HunchStore {
       || isRepoFile(this.paths.root, t);
   }
 
+  private isFolder(t: string): boolean {
+    if (!t || t.length > MAX_PATH_CHARS || t.startsWith(".") || isAbsolute(t) || t.split("/").includes("..")) return false;
+    try { return statSync(join(this.paths.root, t)).isDirectory(); } catch { return false; }
+  }
+
   /** All decisions/bugs/constraints/symbols/components touching a file path or
    *  symbol name (hunch_why). Pass `{ asOf }` (an ISO instant) to TIME-TRAVEL:
    *  return only decisions/constraints whose valid-time window contained that
@@ -1981,8 +2007,10 @@ export class HunchStore {
     const fileSet = new Set(matchedSymbols.map((s) => s.file));
     const isPath = target.includes("/") || target.includes(".");
 
+    // A folder is explained by what is recorded about the files in it.
+    const inFolder = this.isFolder(target) ? `${target.replace(/\/+$/, "")}/` : null;
     const fileMatch = (files: string[]) =>
-      files.some((f) => f === target || (isPath && suffixMatch(f)) || fileSet.has(f));
+      files.some((f) => f === target || (isPath && suffixMatch(f)) || fileSet.has(f) || (inFolder !== null && f.startsWith(inFolder)));
 
     return {
       target,
@@ -2206,11 +2234,19 @@ export class HunchStore {
    *  its outline; a symbol name -> exact definition site(s) with one-hop neighbors.
    *  Deterministic, read-only, straight from the derived index. */
   structure(target?: string): StructureView {
+    // The index may come from another branch: only files that are here now have a shape here.
+    const seen = new Map<string, boolean>();
+    const here = (file: string): boolean => {
+      let is = seen.get(file);
+      if (is === undefined) seen.set(file, is = existsSync(join(this.paths.root, file)));
+      return is;
+    };
     if (!target || !target.trim()) {
       const components = this.allRecs("components").map((c) => ({ id: c.id, name: c.name, responsibility: c.responsibility, paths: c.paths }));
       const rows = this.db.prepare(`SELECT file, count(*) AS n FROM symbols GROUP BY file`).all() as Array<{ file: string; n: number }>;
       const dirs = new Map<string, { files: number; symbols: number }>();
       for (const r of rows) {
+        if (!here(r.file)) continue;
         const dir = r.file.includes("/") ? r.file.slice(0, r.file.lastIndexOf("/")) : ".";
         const e = dirs.get(dir) ?? { files: 0, symbols: 0 };
         e.files++; e.symbols += r.n;
@@ -2229,6 +2265,7 @@ export class HunchStore {
     const fileRows = this.db.prepare(
       `SELECT id, name, kind, loc, fan_in, fan_out FROM symbols WHERE file = ? ORDER BY fan_in DESC, name`,
     ).all(t) as Array<{ id: string; name: string; kind: string; loc: number; fan_in: number; fan_out: number }>;
+    if (fileRows.length && !here(t)) return { kind: "none", target: t, elsewhere: true };
     // Only the SUFFIX fallback is gated, and by `isRepoFile` rather than the wider
     // `isKnownPath`: the exact-path tier above has already run, so the only case
     // left is a real on-disk file with zero symbols, whose outline must not come
@@ -2244,7 +2281,7 @@ export class HunchStore {
       ? t
       : isRepoFile(this.paths.root, t)
         ? []
-        : (this.db.prepare(`SELECT DISTINCT file FROM symbols WHERE file LIKE ?`).all(`%/${t}`) as Array<{ file: string }>).map((r) => r.file);
+        : (this.db.prepare(`SELECT DISTINCT file FROM symbols WHERE file LIKE ?`).all(`%/${t}`) as Array<{ file: string }>).map((r) => r.file).filter(here);
     const file = typeof fileHit === "string" ? fileHit : fileHit.length === 1 ? fileHit[0]! : null;
     if (file) {
       const syms = fileRows.length ? fileRows : this.db.prepare(
@@ -2257,9 +2294,9 @@ export class HunchStore {
       };
     }
     // DIRECTORY: any indexed file under the prefix
-    const dirFiles = this.db.prepare(
+    const dirFiles = (this.db.prepare(
       `SELECT file, name, kind, fan_in FROM symbols WHERE file LIKE ? ORDER BY file, fan_in DESC`,
-    ).all(`${t}/%`) as Array<{ file: string; name: string; kind: string; fan_in: number }>;
+    ).all(`${t}/%`) as Array<{ file: string; name: string; kind: string; fan_in: number }>).filter((r) => here(r.file));
     if (dirFiles.length) {
       const byFile = new Map<string, Array<{ name: string; kind: string; fan_in: number }>>();
       for (const r of dirFiles) {
@@ -2270,9 +2307,9 @@ export class HunchStore {
       return { kind: "dir", dir: t, files: [...byFile.entries()].map(([f, symbols]) => ({ file: f, symbols })) };
     }
     // SYMBOL: exact name
-    const named = this.db.prepare(
-      `SELECT id, name, kind, file, fan_in, fan_out FROM symbols WHERE name = ? LIMIT 10`,
-    ).all(t) as Array<{ id: string; name: string; kind: string; file: string; fan_in: number; fan_out: number }>;
+    const named = (this.db.prepare(
+      `SELECT id, name, kind, file, fan_in, fan_out FROM symbols WHERE name = ?`,
+    ).all(t) as Array<{ id: string; name: string; kind: string; file: string; fan_in: number; fan_out: number }>).filter((r) => here(r.file)).slice(0, 10);
     if (named.length) {
       return {
         kind: "symbol",
@@ -2959,13 +2996,15 @@ export class HunchStore {
         if (!prev || d.depth < prev.depth) blast.set(d.id, d); // keep the MIN depth across start symbols
       }
     }
-    const bugs = w.bugs.length ? w.bugs : this.bugLineage(target, opts.canRead);
+    // A path is not a description: its parts ("src", "ts") as search words borrow other files' bugs.
+    const bugs = w.bugs.length || this.isPathTarget(target) ? w.bugs : this.bugLineage(target, opts.canRead);
 
     const ctx: AssembledContext = {
       target,
       constraints: w.constraints.sort((a, b) => sev(b.severity) - sev(a.severity)),
       decisions: w.decisions.sort((a, b) => (b.provenance.confidence ?? 0) - (a.provenance.confidence ?? 0)),
       bugs,
+      ...(bugs !== w.bugs && bugs.length ? { bugs_by_text: true } : {}),
       blast_radius: [...blast.values()].sort((a, b) => a.depth - b.depth).slice(0, 12),
       components: w.components,
       findings: this.liveFindingsFor(target).filter(opts.canRead ?? (() => true)).slice(0, 8),
@@ -2977,6 +3016,36 @@ export class HunchStore {
     };
     return ctx;
   }
+
+  /** assembleContext, or for a phrase that names no file or symbol here the closest graph
+   *  matches (`hits`). Whether to search is decided by what the target NAMES: a past bug that
+   *  shares a word with the phrase must not stand in for every decision and rule about it. */
+  contextFor(target: string, budget = 1500, opts: { asOf?: string } = {}): { ctx: AssembledContext; hits: SearchHit[]; named: boolean } {
+    const ctx = this.assembleContext(target, budget, opts);
+    const named = !!(ctx.constraints.length || ctx.decisions.length || (ctx.bugs.length && !ctx.bugs_by_text) || ctx.blast_radius.length
+      || ctx.findings.length || ctx.landscape?.resources.length || ctx.landscape?.relationships.length);
+    if (named || opts.asOf || this.isPathTarget(ctx.target)) return { ctx, hits: [], named };
+    const hits = this.rankedSearch(target, 8);
+    if (!hits.length) return { ctx, hits, named };
+    const found = (kind: string): unknown[] => hits.filter((h) => h.kind === kind).map((h) => this.resolve(h.ref)?.record).filter(Boolean);
+    return {
+      hits,
+      named,
+      ctx: {
+        ...ctx,
+        constraints: found("constraints") as Constraint[],
+        decisions: found("decisions") as Decision[],
+        bugs: found("bugs") as Bug[],
+        findings: found("findings") as Finding[],
+      },
+    };
+  }
+
+  /** Whether `target` names a place in the repository, on record or not, rather than text to search for. */
+  private isPathTarget(target: string): boolean {
+    if (target.length > MAX_PATH_CHARS || /\s/.test(target)) return false;
+    return this.isKnownPath(target) || (target.includes("/") && (/\.[a-z0-9]{1,8}$/i.test(target) || existsSync(join(this.paths.root, target))));
+  }
 }
 
 /** The graph-served repo shape (hunch_structure) — orient without grep rounds. */
@@ -2987,7 +3056,8 @@ export type StructureView =
   | { kind: "symbol"; matches: Array<{ id: string; name: string; kind: string; file: string; fan_in: number; fan_out: number; callers: string[]; callees: string[] }> }
   /** `realFile`: the target IS a regular file in the working tree, it just has no
    *  indexed symbols — a different answer from "no such path" (#334). */
-  | { kind: "none"; target: string; realFile?: boolean };
+  /** `elsewhere`: indexed, but not in this working tree (another branch, or deleted). */
+  | { kind: "none"; target: string; realFile?: boolean; elsewhere?: boolean };
 
 export interface StaleRecord {
   kind: string;
@@ -3045,6 +3115,8 @@ export interface AssembledContext {
   constraints: Constraint[];
   decisions: Decision[];
   bugs: Bug[];
+  /** The bugs share words with the target; none is anchored to it. */
+  bugs_by_text?: boolean;
   blast_radius: Array<{ id: string; depth: number; via: string }>;
   components: Component[];
   findings: Finding[];
@@ -3287,12 +3359,37 @@ function blobToVec(buf: Uint8Array, dim: number): Float32Array {
   return new Float32Array(ab);
 }
 
-/** Turn a free-text question into a tolerant FTS5 MATCH expression: split on
- *  non-word chars, OR the terms with prefix matching. Returns null if empty. */
-function toFtsQuery(q: string): string | null {
-  // Unicode word chars so accented/non-Latin terms still tokenize for FTS.
-  const terms = q.toLowerCase().match(/[\p{L}\p{N}_]+/gu);
-  if (!terms || terms.length === 0) return null;
-  // quote each term and add prefix '*' for partial matches; OR them so recall is high
-  return terms.map((t) => `"${t}"*`).join(" OR ");
+/** A record matching less than a third as well as the best one shares a chance word with the
+ *  query. Memory and code are measured apart (a symbol is one short title, which bm25 favours);
+ *  state records are not cut, their score already carries a penalty for age. */
+const RELEVANCE_FLOOR = 1 / 3;
+function relevantHits(hits: SearchHit[]): SearchHit[] {
+  const best = { memory: 0, code: 0 };
+  const group = (h: SearchHit): "memory" | "code" => MEMORY_KINDS.has(h.kind) || h.kind === "findings" ? "memory" : "code";
+  for (const h of hits) best[group(h)] = Math.min(best[group(h)], h.score);
+  return hits.filter((h) => isStateKind(h.kind) || h.score <= best[group(h)] * RELEVANCE_FLOOR);
 }
+
+const MAX_SEARCH_TERMS = 64;
+const MAX_COUNTED_TERMS = 5_000;
+
+/** Search words as a tolerant FTS5 MATCH expression, or null for none. */
+function toFtsQuery(terms: readonly string[]): string | null {
+  if (!terms.length) return null;
+  // Quoted, and OR-ed so recall is high. A prefix match is for partial words: on a word of up
+  // to three letters it finds a different one ("to" -> token, total).
+  return terms.map((t) => [...t].length > 3 ? `"${t}"*` : `"${t}"`).join(" OR ");
+}
+
+/** The words of a query worth looking up, once each: sentence words ("the", "should") are in
+ *  every record and say nothing about the subject. A query of only such words keeps them. */
+function searchTerms(q: string): string[] {
+  // Unicode word chars so accented/non-Latin terms still tokenize for FTS.
+  const terms = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
+  const telling = terms.filter((t) => !SENTENCE_WORDS.has(t));
+  return telling.length ? telling : terms;
+}
+const SENTENCE_WORDS: ReadonlySet<string> = new Set((
+  "a an and are as at be been but by can could did do does for from had has have how i if in into is it its me my not of on or our "
+  + "s should so t that the their them then there these they this those to us was we were what when where which who why will with would you your"
+).split(" "));
