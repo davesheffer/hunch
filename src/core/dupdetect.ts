@@ -129,3 +129,32 @@ export function draftDuplicateOf(draft: Decision, existing: readonly Decision[])
   }
   return best;
 }
+
+/** Words that say what a record is about, in any script. */
+function subjectTerms(d: Pick<Decision, "title" | "decision" | "alternatives_rejected">): Set<string> {
+  const out = new Set<string>();
+  for (const m of `${d.title} ${d.decision} ${d.alternatives_rejected.join(" ")}`.toLowerCase().matchAll(/[\p{L}\p{N}_]{4,}/gu)) if (!STOP.has(m[0])) out.add(m[0]);
+  return out;
+}
+
+/** A record over more files than this is about the repository, not about these files. */
+const MAX_REPLACE_FILES = 12;
+const REPLACE_SIMILARITY = 0.16;
+
+/** Live decisions the one just recorded may replace, closest first: they share a file and speak
+ *  of the same things. Only asked about, never acted on. */
+export function mayReplace(rec: Decision, live: readonly Decision[], max = 2): Decision[] {
+  const files = fileSet(rec.related_files);
+  if (rec.status !== "accepted" || rec.superseded_by || rec.valid_to || !files.size || files.size > MAX_REPLACE_FILES) return [];
+  const terms = subjectTerms(rec);
+  const scored: Array<{ d: Decision; score: number }> = [];
+  for (const d of live) {
+    if (d.id === rec.id || d.id === rec.supersedes || d.status !== "accepted" || d.superseded_by || d.valid_to) continue;
+    if (rec.topic && d.topic && rec.topic !== d.topic) continue; // a person split them already
+    const theirs = fileSet(d.related_files);
+    if (!theirs.size || theirs.size > MAX_REPLACE_FILES || ![...theirs].some((f) => files.has(f))) continue;
+    const score = jaccard(terms, subjectTerms(d));
+    if (score >= REPLACE_SIMILARITY) scored.push({ d, score });
+  }
+  return scored.sort((a, b) => b.score - a.score || a.d.id.localeCompare(b.d.id)).slice(0, max).map((s) => s.d);
+}

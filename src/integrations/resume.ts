@@ -4,6 +4,7 @@ import { injectionMode, sessionFiles } from "../core/hookcache.js";
 import { resumeBrief } from "../core/resumeBrief.js";
 import { branchWork, checkedOutBranch, isDeployBranch } from "../extractors/git.js";
 import { resolveDefaultBranch } from "../extractors/workspaces.js";
+import { heldBack } from "./statedReasons.js";
 import type { HunchStore } from "../store/hunchStore.js";
 
 /** The brief for this session's first prompt on a branch, or null. Said once per session and
@@ -24,7 +25,8 @@ export function resumeForSession(openStore: () => HunchStore, root: string, sess
   // Coming back to a feature needs the whole story, so a private overlay is read as well,
   // marked as private. `hunch switches resume_private off` leaves it out.
   const read = <K extends "decisions" | "findings" | "bugs">(kind: K) => (include.private ? store.recs(kind) : store.advisoryRecs(kind));
-  const decisions = read("decisions"), findings = read("findings"), bugs = read("bugs");
+  const recorded = read("decisions"), quiet = heldBack(root, recorded);
+  const decisions = recorded.filter((d) => !quiet.has(d.id)), findings = read("findings"), bugs = read("bugs");
   const privateIds = store.unified || !include.private ? undefined : new Set((["decisions", "findings", "bugs"] as const).flatMap((k) => store.recsInHome(k, "private").map((r) => r.id)));
   return resumeBrief({
     branch, ...work, now,

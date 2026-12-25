@@ -8,10 +8,11 @@
  * and `proposed` until confirmed — advisory and cheap to discard.
  */
 import type { HunchStore } from "../store/hunchStore.js";
-import { commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath } from "../extractors/git.js";
-import { isFixSubject, mainOrigins, repairEvidence } from "../core/repairs.js";
+import { commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
+import { isFixSubject, mainOrigins, repairEvidence, rewriteEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
+import { UNSTATED, diffSaysWhy, messageSaysWhy } from "../core/statedReason.js";
 import { selectProvider, selectEnsemble, selectVerifier, verifyDecisionSafe, DeterministicProvider, UnusableOutputError, type SynthProvider, type DecisionDraft, type BugDraft, type CommitInput, type FailureInput } from "./provider.js";
 import { chatFor, forgetChat, type ChatContext } from "../core/chatNotes.js";
 import { hookSwitch } from "../core/hookSwitches.js";
@@ -174,7 +175,7 @@ export async function syncCommit(
   let chat: ChatContext | null = null;
   if (!localOnly && hookSwitch("chat_notes", root).value === true && meta.sha === headSha(root)) chat = chatFor(root, substantiveFiles, currentBranch(root) ?? "");
   const wantVerify = !localOnly && !!(opts.verify || opts.deep);
-  const provider = localOnly
+  let provider = localOnly
     ? new DeterministicProvider()
     : opts.deep
     ? (await selectEnsemble({ root, samples: opts.samples })) ?? await selectProvider({ root })
@@ -191,6 +192,9 @@ export async function syncCommit(
     if (pr) input.pr = pr;
   }
   if (chat && provider.name !== "deterministic") input.chat = chat.text;
+  // Nobody said why: a model could only retell the diff, and the draft isn't shown unasked.
+  const saysWhy = !!input.pr || messageSaysWhy(meta) || diffSaysWhy(diff);
+  if (!saysWhy && !chat && !opts.force && !opts.deep && !wantVerify && provider.name !== "deterministic") provider = new DeterministicProvider();
   let draft = await draftDecisionSafe(provider, input);
   // The Critic pass: audit the draft against the commit, PRUNE unsupported alternatives
   // (BEFORE they scaffold tripwires below) and consequences, and lower confidence on weak
@@ -232,8 +236,13 @@ export async function syncCommit(
   const patchTag = patchId ? [`${PATCH_ID_PREFIX}${patchId}`] : [];
 
   // A fix names the decisions whose code it corrected, so the next reader of those sees it.
-  const repairs = isFixSubject(meta.subject)
-    ? repairEvidence(fixedOrigins(meta.sha, root), home === "private" ? store.recs("decisions") : store.json.loadAll("decisions"), id) : [];
+  // One that replaces most of what an earlier commit wrote says so too.
+  const origins = fixedOrigins(meta.sha, root);
+  const earlier = origins.length ? (home === "private" ? store.recs("decisions") : store.json.loadAll("decisions")) : [];
+  const repairs = [
+    ...(isFixSubject(meta.subject) ? repairEvidence(origins, earlier, id) : []),
+    ...rewriteEvidence(origins, earlier, id, (sha) => linesWritten(sha, root)),
+  ];
 
   const components = store.json.loadAll("components");
   const relatedComponents = components
@@ -290,7 +299,7 @@ export async function syncCommit(
     provenance: {
       source: draft.source,
       confidence: draft.confidence,
-      evidence: [`commit:${meta.shortSha}`, synthEvidence, ...branchTag, ...substantiveFiles.slice(0, 8), ...patchTag, ...repairs],
+      evidence: [`commit:${meta.shortSha}`, synthEvidence, ...branchTag, ...substantiveFiles.slice(0, 8), ...patchTag, ...(saysWhy || (input.chat && !draft.fellBackTo) ? [] : [UNSTATED]), ...repairs],
       last_verified: new Date().toISOString(), // when the Hunch last re-derived this
     },
     date: meta.date, // the commit date

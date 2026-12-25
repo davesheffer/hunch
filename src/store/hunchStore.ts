@@ -37,7 +37,7 @@ import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectT
 import { resolveTaskRankingMode } from "../core/taskRankingMode.js";
 import { currentForTopic, isInForce, isLive, liveForTopic } from "../core/topics.js";
 import { supersedesEdge } from "../core/edges.js";
-import { laterFixes } from "../core/repairs.js";
+import { laterFixes, laterRewrites } from "../core/repairs.js";
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
@@ -1816,7 +1816,7 @@ export class HunchStore {
         if (!d || !inWindow(d.valid_from, d.valid_to, asOf)) break;
         // Stored status, as the path view prints it; asOf only hides neighbours not yet in effect.
         const shown: Decision = { ...d, supersedes: visible(d.supersedes), superseded_by: visible(d.superseded_by) };
-        record = { kind: "decision", record: shown, chain: supersessionChain(shown, decs), fixes: (laterFixes([...decs.values()]).get(d.id) ?? []).map((f) => ({ id: f.id, status: f.status, title: f.title })) };
+        record = { kind: "decision", record: shown, chain: supersessionChain(shown, decs), fixes: links(laterFixes([...decs.values()]).get(d.id)), rewrites: links(laterRewrites([...decs.values()]).get(d.id)) };
         break;
       }
       case "con": {
@@ -2918,6 +2918,7 @@ function inWindow(valid_from: string | undefined, valid_to: string | null | unde
   if (valid_to != null && asOf >= valid_to) return false;
   return true;
 }
+const links = (list: readonly Decision[] = []): WhyChainLink[] => list.map((d) => ({ id: d.id, status: d.status, title: d.title }));
 /** A decision's supersedes/superseded_by chain over `decs` (the readable, already
  *  in-effect decisions), oldest first, cycle-guarded. `d` is the record as shown. */
 function supersessionChain(d: Decision, decs: ReadonlyMap<string, Decision>): WhyChainLink[] {
