@@ -24,7 +24,7 @@ import { dirname, extname, isAbsolute, join, posix, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { inflateRawSync } from "node:zlib";
 import { z } from "zod";
-import { writeFileAtomic } from "./io.js";
+import { admitMemoryWrite, writeFileAtomic } from "./io.js";
 import { fileSha, readLocks, writeLocks } from "./locks.js";
 import { HUNCH_DIR, isRepoFile, realpathNorm, safeRepoScope } from "./paths.js";
 import type { Component, Constraint, Decision, Edge } from "./types.js";
@@ -584,6 +584,7 @@ export function moveDraftsToOverlay(root: string, overlay: string): number {
       locks = locks.filter((l) => l.path !== draftPath(draft.source));
       if (approved) locks = locks.map((l) => (l.path === draft.source ? { ...l, note: externalAnswersNote(draft) } : l));
     }
+    admitMemoryWrite(join(root, draftPath(draft.source)));
     rmSync(join(root, draftPath(draft.source)), { force: true });
   }
   if (!reg.corrupt && locks.length !== reg.locks.length) writeLocks(root, locks);

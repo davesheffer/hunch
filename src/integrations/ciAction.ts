@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../core/io.js";
+import { NOT_CHECKED } from "./keepOut.js";
 import { HUNCH_PACKAGE_NAME, HUNCH_PACKAGE_SPEC } from "../core/version.js";
 
 // `\${{ … }}` keeps GitHub Actions expressions literal inside this template
@@ -76,6 +77,10 @@ jobs:
           hunch check --base "origin/\${{ github.base_ref }}" --strict --format markdown --public-only --comment hunch-comment.md > hunch-report.md
           echo "exit=$?" >> "$GITHUB_OUTPUT"
           set -e
+          # Not every rule was here to check: say it on the pull request, but let it pass.
+          if grep -qxF '> ${NOT_CHECKED}' hunch-report.md; then
+            echo "::warning title=Hunch::This project keeps its memory in another repository. Rules kept there were not checked."
+          fi
           # The full report in the run's own log and summary, so a red check says why.
           sed 's/^/| /' hunch-report.md
           cat hunch-report.md >> "$GITHUB_STEP_SUMMARY"

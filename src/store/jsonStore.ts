@@ -24,7 +24,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { HunchPaths } from "../core/paths.js";
 import { ENTITY_KINDS, SCHEMAS, type EntityKind, type EntityFor } from "../core/types.js";
 import { BASELINE_VERSION, hasPendingMigration, migrateRaw, SCHEMA_VERSION } from "../core/migrate.js";
-import { noteFileWrite, writeFileAtomic, writeFileAtomicIfAbsent } from "../core/io.js";
+import { admitMemoryWrite, noteFileWrite, writeFileAtomic, writeFileAtomicIfAbsent } from "../core/io.js";
 import { readStoreArtifact } from "../core/storeArtifact.js";
 import { createdAfterLock, heldLockNonces, judgeSameHostOwner, processStartedAt, selfStartToken, startTokenOf } from "../core/procstart.js";
 
@@ -546,6 +546,7 @@ export class JsonStore {
   private removeContainedFile(directory: SafeDirectory, file: string, maxBytes: number): boolean {
     const lexical = this.assertFileBelongsTo(directory, file);
     if (!this.validateExistingFile(directory, lexical, maxBytes)) return false;
+    admitMemoryWrite(lexical);
     rmSync(lexical);
     noteFileWrite(lexical);
     this.safeDirectory(directory.lexical, false);

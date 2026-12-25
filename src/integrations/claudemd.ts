@@ -126,7 +126,7 @@ export function withGroundingRenderMemo<T>(store: HunchStore, fn: () => T): T {
 
 /** Judged by committed files only, so every clone writes the same sentence whether or not it can
  *  reach that memory. */
-function memoryKeptElsewhere(root: string): boolean {
+export function memoryKeptElsewhere(root: string): boolean {
   return existsSync(join(root, ".hunch", "team.json")) || memoryPolicy(readConfig(hunchPaths(root))).home === "overlay";
 }
 

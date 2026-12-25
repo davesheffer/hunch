@@ -1,5 +1,5 @@
 /** Durable file writes for the Hunch. */
-import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, openSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve, isAbsolute } from "node:path";
 
 let counter = 0;
@@ -43,6 +43,40 @@ export function takeCaptureWrites(underDir: string): string[] {
   }
   return taken;
 }
+
+/** Every memory folder a store of this process opened, and who may refuse a change in it: one
+ *  answer per clone that uses the folder (store/privateGate.ts). Both atomic writers and
+ *  JsonStore's removal ask here, so no command, tool or hook can write around it. */
+const memoryHomes = new Map<string, Map<string, (rel: string) => string | null>>();
+
+export function guardMemoryHome(dir: string, clone: string, refusal: (rel: string) => string | null): void {
+  let real = resolve(dir);
+  try { real = realpathSync(dir); } catch { /* not created yet */ }
+  for (const path of new Set([resolve(dir), real])) {
+    const known = memoryHomes.get(path);
+    if (known) known.set(clone, refusal); else memoryHomes.set(path, new Map([[clone, refusal]]));
+  }
+}
+
+/** Why `file` may not change now, or null. */
+export function memoryWriteRefusal(file: string): string | null {
+  if (!memoryHomes.size) return null;
+  const path = resolve(file);
+  for (let dir = path; ; dir = dirname(dir)) {
+    const asked = memoryHomes.get(dir);
+    if (asked) {
+      const rel = relative(dir, path).replace(/\\/g, "/");
+      for (const refusal of asked.values()) { const why = refusal(rel); if (why) return why; }
+    }
+    if (dirname(dir) === dir) return null;
+  }
+}
+
+export function admitMemoryWrite(file: string): void {
+  const why = memoryWriteRefusal(file);
+  if (why) throw new Error(why);
+}
+
 const renameRetryDelaysMs = [10, 20, 40, 80] as const;
 const renameRetryWaiter = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
 
@@ -65,6 +99,7 @@ const renameRetryWaiter = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_
  * temporary file.
  */
 export function writeFileAtomic(file: string, data: string | Uint8Array): void {
+  admitMemoryWrite(file);
   const tmp = `${file}.tmp${process.pid}.${counter++}`;
   let mode: number | undefined;
   try {
@@ -116,6 +151,7 @@ function isRenameContention(error: unknown): boolean {
  * hard link publishes the fully written temp inode with create-if-absent
  * semantics, so concurrent lifecycle writers can never be overwritten. */
 export function writeFileAtomicIfAbsent(file: string, data: string): boolean {
+  admitMemoryWrite(file);
   const tmp = `${file}.tmp${process.pid}.${counter++}`;
   // An occupied temp path is an error, not evidence that the target exists.
   // Only enter the publication/cleanup block once we own the temporary file.

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { MEMLOG_FORMAT } from "../core/memorylog.js";
 import { HUNCH_COMMIT_SUBJECT, HUNCH_MANAGED_FILES, configListingFromZ } from "../core/taskTouched.js";
 import { boundedExecFileSync } from "../core/boundedSpawn.js";
-import { writeFileAtomic } from "../core/io.js";
+import { memoryWriteRefusal, writeFileAtomic } from "../core/io.js";
 import { hunchAttributesAreSafe, hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { safeRepoScope } from "../core/paths.js";
@@ -944,6 +944,8 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
   // before staging even one byte. Public `.hunch/` commits intentionally use
   // push:false and are allowed to resolve to the enclosing project repository.
   if (opts.push !== false) {
+    // Working privately (store/privateGate.ts): nothing leaves this machine.
+    if (memoryWriteRefusal(join(hunchDir, "decisions", "x.json"))) return null;
     if (unsafeOverlayPublication(hunchDir, opts.protectedRepoRoot)) {
       console.error(`hunch: refusing to auto-commit private memory at "${hunchDir}" — it is not a standalone Git repository distinct from the protected code repository. Nothing was staged, committed, or pushed. (Run \`hunch private\` or \`hunch shared --repo <url>\` to create a dedicated overlay repository.)`);
       return null;
@@ -1077,7 +1079,10 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
     // unstable tree, and it is exactly what `git reset -- .` used to clean up as a
     // side effect of the abort path these artifacts no longer take.
     if (staged.derived.length) run(["reset", "-q", "--", ...staged.derived]);
-    let memoryPaths = staged.memory;
+    // A record nobody can read never replaces a good one; `hunch status` names it.
+    const broken = staged.memory.filter((path) => unreadableRecordFile(join(hunchDir, path)));
+    for (let index = 0; index < broken.length; index += 128) run(["reset", "-q", "--", ...broken.slice(index, index + 128)]);
+    let memoryPaths = broken.length ? staged.memory.filter((path) => !broken.includes(path)) : staged.memory;
     if (memoryPaths.length === 0) return null;
     // Held captures (a state write under an active capture hold) are decided from what git
     // ACTUALLY staged, under this lock; any doubt commits everything, as base.
@@ -1507,6 +1512,16 @@ function stagedMemoryPaths(
   return { memory: [...new Set(memoryPaths)], derived: [...new Set(derivedPaths)] };
 }
 
+/** Whether this record file holds something that is not JSON (cut short, conflict markers). Empty
+ *  is a merge tombstone. The code graph is rebuilt, never restored, so it isn't read here. */
+export function unreadableRecordFile(file: string): boolean {
+  if (!file.endsWith(".json") || /[\\/](?:symbols|edges)[\\/][^\\/]+$/.test(file)) return false;
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return false; }
+  if (!text.trim()) return false;
+  try { JSON.parse(text); return false; } catch { return true; }
+}
+
 /** Clone-local / DERIVED artifacts that legitimately sit inside a `.hunch` store but
  *  are never memory records: the SQLite index, temp files, and the strict hook's
  *  append-only catch-log. A store carrying one of these is a NORMAL store, not a
@@ -1654,12 +1669,15 @@ function committableOverlayJsonPaths(hunchDir: string): string[] | null {
  *  and replace it with a higher-confidence remote record. */
 function hunchWorktreeClean(hunchDir: string, env: NodeJS.ProcessEnv): boolean {
   try {
-    return execFileSync("git", ["-C", hunchDir, "status", "--porcelain=v1", "--untracked-files=all", "--", "."], {
+    const changed = execFileSync("git", ["-C", hunchDir, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       env,
       timeout: pullLocalGitTimeoutMs(),
-    }).trim() === "";
+    }).split("\0").filter(Boolean);
+    // One unreadable record is left out of every commit; it must not stop everyone else's from
+    // coming and going. Git itself refuses a merge that would touch that file.
+    return changed.every((line) => /^(?: M|\?\?) /.test(line) && unreadableRecordFile(join(dirname(hunchDir), line.slice(3))));
   } catch (error) {
     notePullGitError(error);
     return false;
@@ -2504,6 +2522,7 @@ export function syncExistingHunch(
   timeoutMs = CAPTURE_REMOTE_TIMEOUT_MS,
   remote?: HunchRemoteContract,
 ): "pushed" | "current" | "failed" {
+  if (memoryWriteRefusal(join(hunchDir, "decisions", "x.json"))) return "failed"; // working privately: nothing is sent
   if (unsafeOverlayPublication(hunchDir, protectedRepoRoot) || !contractReady(remote)) return "failed";
   const lock = join(hunchDir, ".hunch-commit.lock");
   if (acquireCommitLock(lock).state !== "acquired") return "failed";

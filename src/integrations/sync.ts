@@ -43,7 +43,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { HunchStore, Privacy } from "../store/hunchStore.js";
 import type { EntityKind } from "../core/types.js";
 import { holdsEveryWrite, readAutoCommitPolicy } from "../core/config.js";
-import { checkedOutBranch, commitRepairStatus, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
+import { checkedOutBranch, commitRepairStatus, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, unreadableRecordFile, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
 import { createdAfterLock, ownerInstance, selfStartToken } from "../core/procstart.js";
 import { takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
@@ -63,6 +63,9 @@ export function flushMemoryHome(
   message: string,
   remoteOverride?: HunchRemoteContract,
 ): "pushed" | "committed" | "held" | null {
+  // A change to one's own records has nothing to commit, and its message may carry the reason.
+  const named = message.split("\n", 1)[0]!.match(/\b(?:dec|bug|con|fnd|rb|tht)_\w+/g);
+  if (named?.length && named.every((id) => store.isPersonalId(id))) return null;
   if (home === "private") {
     if (!store.privateAutoCommit || !store.privateDir) return null;
     return commitAndPushHunch(store.privateDir, message, {
@@ -238,7 +241,7 @@ export function recordHeldCaptures(publicHunchDir: string): Set<string> | null {
         // pre-commit fold stages exactly these and nothing the user changed since. A deletion
         // is never held: the default commit path refuses to commit one (no-deletion backstop).
         const all: Record<string, string> = {};
-        for (const path of changed.all) { const hash = heldHashOf(publicHunchDir, path); if (hash !== "deleted") all[path] = hash; }
+        for (const path of changed.all) { const hash = heldHashOf(publicHunchDir, path); if (hash !== "deleted" && !unreadableRecordFile(join(publicHunchDir, path))) all[path] = hash; }
         writeHeldCaptures(publicHunchDir, all);
         return;
       }

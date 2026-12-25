@@ -211,6 +211,9 @@ export function ownRuleFiles(root: string): string[] {
   return readdirSync(dir).filter((f) => f.endsWith(".md") && (readText(join(dir, f)) ?? "").includes(MARKER));
 }
 
+/** Everything Claude Code can load by itself from here. */
+export const ruleFilesText = (root: string): string => ownRuleFiles(root).map((f) => readText(join(root, RULE_FILES_DIR, f)) ?? "").join("\n");
+
 /** Ids of the given rules that stand, as worded now, in a rule file on disk. */
 export function rulesInFiles(root: string, constraints: readonly Constraint[]): Set<string> {
   const found = new Set<string>();

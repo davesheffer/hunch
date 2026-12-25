@@ -1,6 +1,6 @@
 import { hooksLeftBehind } from "../integrations/health.js";
 import { conventionSupplements } from '../core/conventionDelivery.js';
-import { type HldDraft, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, canonicalSource as hldCanonicalSource, grillingProtocol as hldGrillingProtocol, importHld, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft } from "../core/hld.js";
+import { type HldDraft, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, canonicalSource as hldCanonicalSource, grillingProtocol as hldGrillingProtocol, importHld, reimportBlock as hldReimportBlock, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft } from "../core/hld.js";
 import { fieldCitationText } from "../core/fieldProvenance.js";
 import { canonicalJson } from "../constitution/canonical.js";
 import { siblingGrounding } from "../core/siblingfix.js";
@@ -26,6 +26,7 @@ import { effectiveForbids } from "../core/constraintmatch.js";
 import { readConfig } from "../core/config.js";
 import { canonicalRootPath, resolveActiveRoot } from "./roots.js";
 import { HunchStore } from "../store/hunchStore.js";
+import { allDesigns, designHome } from "../store/designHome.js";
 import { KEPT_HERE, privateNote } from "../store/personalHome.js";
 import { StateRefusal, SubscribeResponseSchema, capabilities, partitionOf, readState, recordsState, stateHomeFor, subscribeState, writeState } from "../store/stateBinding.js";
 import { captureState, captureBatchState } from "../store/stateCapture.js";
@@ -2438,14 +2439,15 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     },
     async ({ action, file, question_id, answer, skip }): Promise<ToolResult> => {
       try {
-        const overlay = store.memoryOverlayDir;
-        const save = (d: HldDraft): void => { writeHldDraft(root, d, overlay); if (overlay) flushCapture(store, hunchPaths(root).hunch, true, "hunch: design answers"); };
-        if (action === "status" && !file) {
-          const drafts = listHldDrafts(root, overlay);
-          if (!drafts.length) return ok("No HLD drafts. Import one with hunch_hld(action:\"import\", file).");
-          return ok(drafts.map((d) => `${d.source} [${hldApprovalState(root, d, overlay) === "unverified" ? "approval unverified" : hldApprovalState(root, d, overlay)}] ${hldOpenCount(d)}/${d.questions.length} open`).join("\n"));
-        }
         const source = file ? hldCanonicalSource(root, repoRelativeTarget(file, root)) : null;
+        const { dir: overlay, own } = source ? designHome(store, root, source) : { dir: store.memoryOverlayDir, own: false };
+        const kept = own ? `${KEPT_NOTE}\n` : "";
+        const save = (d: HldDraft): void => { writeHldDraft(root, d, overlay); if (overlay && !own) flushCapture(store, hunchPaths(root).hunch, true, "hunch: design answers"); };
+        if (action === "status" && !file) {
+          const drafts = allDesigns(store, root);
+          if (!drafts.length) return ok("No HLD drafts. Import one with hunch_hld(action:\"import\", file).");
+          return ok(drafts.map(({ draft: d, home }) => `${d.source} [${hldApprovalState(root, d, home) === "unverified" ? "approval unverified" : hldApprovalState(root, d, home)}] ${hldOpenCount(d)}/${d.questions.length} open`).join("\n"));
+        }
         if (!source) return invalid("give file: a repo-relative HLD file outside .hunch/");
         if (action === "import") {
           // agents never reopen: any approval or lock refuses (matched on kind, not message text)
@@ -2455,7 +2457,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           const { draft, carried, parsed } = importHld(root, source, overlay ? store.recs("components") : store.json.loadAll("components"), { overlay });
           save(draft);
           const unread = parsed.warnings.length ? `Diagram lines Hunch could not read (tell the human):\n${parsed.warnings.map((w) => `- ${w}`).join("\n")}\n\n` : "";
-          return ok(`${unread}${carried ? `${carried} earlier answer(s) carried over.\n` : ""}${hldGrillingProtocol(draft)}`);
+          return ok(`${kept.trimStart()}${unread}${carried ? `${carried} earlier answer(s) carried over.\n` : ""}${hldGrillingProtocol(draft)}`);
         }
         if (action === "answer") {
           if (!question_id) return invalid("answer needs question_id");
@@ -2471,7 +2473,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (hldSourceSha(root, source) !== draft.source_sha256) return refused(`${source} changed since it was imported; re-import it first (hunch_hld action:"import").`);
         const next = answerHldQuestion(draft, question_id, { text: answer, skip: !!skip, via: "agent" });
         save(next);
-        return ok(`Recorded ${question_id}.\n\n${hldGrillingProtocol(next)}`);
+        return ok(`Recorded ${question_id}.${kept}\n\n${hldGrillingProtocol(next)}`);
       } catch (e) {
         const message = (e as Error).message;
         return /approved, locked|approved and locked/.test(message) ? refused(message) : invalid(message);

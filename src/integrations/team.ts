@@ -15,7 +15,7 @@ import { machineFile } from "../core/machine.js";
 import { hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { hunchPaths, hunchPathsForDir } from "../core/paths.js";
 import { canonicalRemoteUrl, checkoutCommonDir, gitNullDevice, mainWorktreeRoot, pullRemoteTimeoutMs, sameFilesystemEntry, sameRemoteUrl, type HunchRemoteContract } from "../extractors/git.js";
-import { HunchStore } from "../store/hunchStore.js";
+import { HunchStore, MemoryUnavailable } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { ensureSharedOverlayPointer } from "./worktree.js";
 import { writeRepoProfileOrWarn } from "../core/repoProfile.js";
@@ -902,9 +902,15 @@ export function ensureTeamOverlay(root: string): string | null {
     if (process.env.HUNCH_PRIVATE_DIR?.trim()) return null; // explicit env wins
     const team = readTeamConfig(root);
     if (!team) return null;
-    const probe = new HunchStore(hunchPaths(root));
-    const configured = probe.privateDir;
-    probe.close();
+    let configured: string | undefined;
+    try {
+      const probe = new HunchStore(hunchPaths(root));
+      configured = probe.privateDir;
+      probe.close();
+    } catch (error) {
+      // Its folder is gone: fetch it again below. Any other refusal stands.
+      if (!(error instanceof MemoryUnavailable) || existsSync(error.dir)) throw error;
+    }
     if (configured && existsSync(configured)) {
       // Upgrade/repair clone-local capabilities on every startup. Older shared
       // overlays predate the merge-driver/runtime-ignore installation; treating

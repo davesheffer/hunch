@@ -133,6 +133,12 @@ export function privateHome(store: HunchStore, dirOverride?: string): WikiHome |
   };
 }
 
+/** Whether the pages a manifest speaks of are on this machine. The overlay carries the manifest to
+ *  teammates but never the pages: without them there is nothing here to go stale. */
+export function wikiIsHere(home: WikiHome, manifest: WikiManifest | null): boolean {
+  return !manifest || home.kind === "public" || existsSync(join(home.pagesRoot, manifest.dir));
+}
+
 // ---------------------------------------------------------------------------
 // Pack: the deterministic graph inputs one page is rendered from. Everything in
 // here (and ONLY what is in here) participates in the freshness hash.
@@ -927,7 +933,8 @@ export function computeWikiDrift(store: HunchStore, root: string): DriftFinding[
   const findings: DriftFinding[] = [];
   const homes = [publicHome(root), privateHome(store)].filter((h): h is WikiHome => h !== null);
   for (const home of homes) {
-    if (!readWikiManifestAt(home.manifestPath)) continue; // not adopted → silent
+    const manifest = readWikiManifestAt(home.manifestPath);
+    if (!manifest || !wikiIsHere(home, manifest)) continue; // not adopted, or made elsewhere → silent
     const status = wikiStatus(store, home, root);
     const where = home.kind === "private" ? " (private overlay wiki)" : "";
     const heal = `hunch wiki --heal${home.kind === "private" ? " --private" : ""}`;
