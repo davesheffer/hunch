@@ -139,6 +139,9 @@ export interface FragileNode {
 /** Test sources by common layout and name, any language. */
 const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|spec|specs|e2e|fixtures?)\/|[._-](?:test|spec)s?\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
 
+/** Why a capture marked private is refused when memory is shared. */
+export const PRIVATE_IN_TEAM = "this repository's memory is shared with the team, so a record marked private would be sent to everyone who has it. Nothing was written. Leave out private to share it, or keep it out of Hunch.";
+
 export class HunchStore {
   readonly json: JsonStore;
   /** Optional PRIVATE overlay (HUNCH_PRIVATE_DIR) — a second store in a repo the
@@ -339,6 +342,13 @@ export class HunchStore {
   private unreadablePolicyRefusal(kind: string | null): string {
     return `Refused: ${this.memoryPolicyProblem}, so the memory policy cannot be read and ${kind ?? "this capture"} has no known home; nothing was written. ` +
       "Fix .hunch/config.json (`hunch doctor` names the problem), or capture with private: true to write to the overlay.";
+  }
+
+  /** With shared team memory the overlay IS the team's store and is pushed, so "private" has no
+   *  home there. Every capture entry point that takes a person's or agent's `private` asks this
+   *  first. `captureHome(true)` stays usable by the code that only means "the overlay". */
+  refusePrivateInTeam(asked: boolean | undefined): void {
+    if (asked && this.unified) throw new Error(`Refused: ${PRIVATE_IN_TEAM}`);
   }
 
   /** Where a capture belongs: an explicit private:true always goes to the overlay

@@ -24,7 +24,7 @@ import { PolicyRepository } from "../constitution/repository.js";
 import { effectiveForbids } from "../core/constraintmatch.js";
 import { readConfig } from "../core/config.js";
 import { canonicalRootPath, resolveActiveRoot } from "./roots.js";
-import { HunchStore } from "../store/hunchStore.js";
+import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { StateRefusal, SubscribeResponseSchema, capabilities, partitionOf, readState, recordsState, stateHomeFor, subscribeState, writeState } from "../store/stateBinding.js";
 import { captureState, captureBatchState } from "../store/stateCapture.js";
 import { CaptureRequestSchema, CaptureBatchRequestSchema, CaptureBatchResultSchema, STATE_CAPTURE_VERSION, STATE_CAPTURE_BATCH_VERSION } from "../core/stateContract.js";
@@ -2639,7 +2639,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           status: z.enum(["proposed", "accepted", "rejected", "superseded"]).optional(),
           commit: z.string().optional(),
           supersedes: z.string().optional().describe("id of a decision this replaces — closes its valid-time window (invalidate, don't delete)"),
-          private: z.boolean().optional().describe("store in the private overlay, not the repo"),
+          private: z.boolean().optional().describe("store in the private overlay, not the repo; refused when memory is shared with a team"),
         }),
         capture_token: z.string().optional().describe("token from hunch_capture_decision: this write follows an interview. Not a signature; the client may still ask the human to confirm."),
         task_id: saveTaskIdField,
@@ -2668,6 +2668,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // Preserve the ADR lineage from the SAME home this write will use. A private
         // re-record must retain its own optional fields, but must never inherit a
         // same-id public record (and vice versa).
+        if (decision.private && store.unified) return refused(PRIVATE_IN_TEAM);
         const home = store.captureHome(!!decision.private, "decisions");
         const existing = home === "private" ? store.getPrivateRec("decisions", id) : store.json.get("decisions", id);
         // A commit-keyed id intentionally lets a human capture upgrade the machine draft
@@ -2913,7 +2914,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         type: z.enum(["security", "performance", "correctness", "architecture", "compliance"]).optional(),
         rationale: z.string().optional().describe("Why it must hold."),
         source_decision: z.string().optional().describe("id of a decision this correction derives from."),
-        private: z.boolean().optional().describe("store in the private overlay, not the repo; enforced locally, never in a public PR comment"),
+        private: z.boolean().optional().describe("store in the private overlay, not the repo; refused when memory is shared with a team; enforced locally, never in a public PR comment"),
         capture_token: z.string().optional().describe("token from hunch_capture_decision. Either way the rule is agent testimony, capped at 'warning' until a person confirms it."),
         supersedes: z.array(z.string()).max(16).optional().describe("con_* ids of earlier rules this correction REVERSES. Each is challenged but stays enforced until a person runs `hunch replace <old> <new>`. Only agent-recorded rules; a person retires a confirmed one (`hunch retire-constraint <id>`). A bad id refuses the whole write."),
         task_id: saveTaskIdField,
@@ -2955,6 +2956,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const requested = buildCorrectionConstraint({ ...input, knownDeps, root, vouched: true }, now);
         // Private corrections go to the overlay (enforced locally via the merged read,
         // never rendered into the public CI comment, which is public-only by construction).
+        if (input.private && store.unified) return refused(PRIVATE_IN_TEAM);
         const home = store.captureHome(!!input.private, "constraints");
         if (home === "public" && requested.source_decision && !store.json.get("decisions", requested.source_decision)) {
           const location = store.getPrivateRec("decisions", requested.source_decision) ? "exists only in the private overlay" : "does not exist in the public home";
@@ -3261,7 +3263,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           violates_constraint: z.string().optional().describe("con_* this finding is a known violation of"),
           spawned_decision: z.string().optional().describe("dec_* recorded in response"),
           resolved_commit: z.string().optional().describe("the commit that fixed it (with triage:'resolved')"),
-          private: z.boolean().optional().describe("store in the private overlay, not the repo"),
+          private: z.boolean().optional().describe("store in the private overlay, not the repo; refused when memory is shared with a team"),
         }),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
@@ -3275,6 +3277,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const findingMisroute = misrouteGuard(root, `finding "${finding.title.slice(0, 60)}"`, guardEvidence(root, finding.affected_files ?? []));
         if (findingMisroute) return findingMisroute;
         const id = findingId(finding.title);
+        if (finding.private && store.unified) return refused(PRIVATE_IN_TEAM);
         const home = store.captureHome(!!finding.private, "findings");
         const existing = home === "private" ? store.getPrivateRec("findings", id) : store.json.get("findings", id);
         const now = new Date().toISOString();
