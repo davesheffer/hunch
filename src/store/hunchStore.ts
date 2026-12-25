@@ -2810,8 +2810,10 @@ export class HunchStore {
     const defined = this.db.prepare(`SELECT 1 FROM symbols WHERE name = ? LIMIT 1`);
     for (const d of this.told(this.allRecs("decisions"))) {
       if (!isInForce(d)) continue;
-      // Only what this very file lost, and only while no code has it back. An older record doesn't say which file.
-      const names = (d.retired.by_file?.[file] ?? []).filter((name) => !defined.get(name));
+      // Only what this very file lost, and only while no code has it back. A record without that detail says it only when
+      // it is about one file.
+      const lost = d.retired.by_file ? d.retired.by_file[file] : d.related_files.length === 1 && d.related_files[0] === file ? [...d.retired.symbols, ...d.retired.deps] : undefined;
+      const names = (lost ?? []).filter((name) => !defined.get(name));
       if (!names.length) continue;
       out.push({ decision: d.id, title: d.title, symbols: names.filter((n) => !d.retired.deps.includes(n)), deps: names.filter((n) => d.retired.deps.includes(n)), files: d.related_files.length });
     }

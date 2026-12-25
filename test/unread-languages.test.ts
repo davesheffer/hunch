@@ -127,6 +127,10 @@ test("a removed name is told only at the file it left, and only when no code has
   const told = (file: string) => store.retiredForFile(file).flatMap((n) => n.symbols);
   assert.deepEqual(told("src/a.py"), ["old_total"]);
   assert.deepEqual(told("src/b.py"), [], "`moved` still stands in c.py, and `old_total` was never here");
+  const [d] = store.recs("decisions").filter((x) => x.retired.by_file);
+  store.json.put("decisions", { ...d!, retired: { symbols: d!.retired.symbols, deps: [] } });
+  store.reindex();
+  assert.deepEqual([told("src/a.py"), told("src/b.py")], [[], []], "an older record about two files doesn't say which one lost it");
 });
 
 test("a commit that only moves version numbers is not remembered; a changed setting is", async (t) => {
