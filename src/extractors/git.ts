@@ -147,16 +147,21 @@ function gitRawSafe(args: string[], cwd: string, maxBuffer = 64 * 1024 * 1024): 
 }
 
 function gitSafeIsolated(args: string[], cwd: string, maxBuffer = 64 * 1024 * 1024): string {
-  try {
-    return execFileSync("git", args, {
-      cwd, encoding: "utf8", maxBuffer,
-      stdio: ["ignore", "pipe", "ignore"],
-      env: foreignRepoEnv(process.env),
-    }).trim();
-  } catch { return ""; }
+  return (gitRawSafeIsolated(args, cwd, maxBuffer) ?? "").trim();
 }
 
+/** Answers of one proof that asks the same repository the same thing several times. Set only
+ *  while that (synchronous) proof runs, so the next proof asks git again. */
+let proofAnswers: Map<string, string | null> | null = null;
+
 function gitRawSafeIsolated(args: string[], cwd: string, maxBuffer = 64 * 1024 * 1024): string | null {
+  if (!proofAnswers) return askGitIsolated(args, cwd, maxBuffer);
+  const key = [cwd, ...args].join("\0");
+  if (!proofAnswers.has(key)) proofAnswers.set(key, askGitIsolated(args, cwd, maxBuffer));
+  return proofAnswers.get(key)!;
+}
+
+function askGitIsolated(args: string[], cwd: string, maxBuffer: number): string | null {
   try {
     return execFileSync("git", args, {
       cwd, encoding: "utf8", maxBuffer,
@@ -525,6 +530,12 @@ function gitRemoteIdentities(cwd: string, direction: "fetch" | "push" | "any" = 
  * the same configured remote repository. Separate clones of one remote are a
  * single publication boundary even though their local common dirs differ. */
 export function sameGitPublication(left: string, right: string): boolean {
+  if (proofAnswers) return provesSamePublication(left, right);
+  proofAnswers = new Map();
+  try { return provesSamePublication(left, right); } finally { proofAnswers = null; }
+}
+
+function provesSamePublication(left: string, right: string): boolean {
   if (sameGitRepository(left, right)) return true;
   // A clone of the code repository with its origin removed still carries the
   // same commit objects. Treat shared history as one publication boundary; a
@@ -2352,6 +2363,9 @@ export interface PullHunchOptions {
    *  machine, from the same remote and ref) instead of asking the network again. Only for
    *  reads that may be a moment behind; never for a strict check or a write. */
   reuseWithinMs?: number;
+  /** Past that, for a last good pull younger than `withinMs`: when `refresh` says that a
+   *  pull is under way in another process, answer from the local clone instead of waiting. */
+  serveStale?: { withinMs: number; refresh: (gitDir: string) => boolean };
 }
 
 /** Where a clone notes its last pull: inside its own .git, so it is never committed. */
@@ -2375,11 +2389,18 @@ function recentPull(remote: HunchRemoteContract, withinMs: number): HunchPullSta
     return note.status === "updated" ? "current" : note.status!;
   } catch { return null; }
 }
+/** When this clone last matched the remote: a failed try since then doesn't make it younger. */
+function lastGoodPullAt(remote: HunchRemoteContract): number {
+  try {
+    const note = JSON.parse(readFileSync(lastPullFile(remote)!, "utf8")) as { key?: string; goodAt?: number };
+    return note.key === pullKey(remote) && typeof note.goodAt === "number" ? note.goodAt : 0;
+  } catch { return 0; }
+}
 function notePull(remote: HunchRemoteContract, status: HunchPullStatus): void {
   if (!REUSABLE_PULLS.includes(status)) return;
   try {
-    const file = lastPullFile(remote);
-    if (file) writeFileAtomic(file, JSON.stringify({ key: pullKey(remote), at: Date.now(), status }));
+    const file = lastPullFile(remote), at = Date.now();
+    if (file) writeFileAtomic(file, JSON.stringify({ key: pullKey(remote), at, status, goodAt: status === "failed" ? lastGoodPullAt(remote) : at }));
   } catch { /* the next read asks the network */ }
 }
 
@@ -2399,6 +2420,8 @@ export function pullHunchStatusDetailed(hunchDir: string, opts: PullHunchOptions
   if (opts.remote && opts.reuseWithinMs) {
     const status = recentPull(opts.remote, opts.reuseWithinMs);
     if (status) return { status };
+    const age = Date.now() - lastGoodPullAt(opts.remote);
+    if (opts.serveStale && age >= 0 && age < opts.serveStale.withinMs && opts.serveStale.refresh(join(opts.remote.urlCwd, ".git"))) return { status: "current" };
   }
   const result = pullHunchNow(hunchDir, opts);
   if (opts.remote) notePull(opts.remote, result.status);

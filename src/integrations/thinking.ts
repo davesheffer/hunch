@@ -2,12 +2,17 @@
  * Reads and writes the thinking of src/core/thoughts.ts for one checkout: who is writing, which
  * store it belongs to, and the thread it joins.
  */
+import { existsSync } from "node:fs";
 import { hostname } from "node:os";
+import { join } from "node:path";
 import { withoutSecrets } from "../core/chatNotes.js";
 import { thoughtId } from "../core/ids.js";
+import type { DeliverySupplement } from "../core/delivery.js";
+import { noteOpened, unopened } from "../core/hookcache.js";
+import { liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { loadOrCreateMachine } from "../core/machine.js";
-import { personName, questionKey, threadFor, threadLine, threadsOf, threadTouches, thoughtAfter, type Thread, type ThoughtInput } from "../core/thoughts.js";
-import type { Decision, Thought } from "../core/types.js";
+import { NEWS_KEY, newsText, personName, questionKey, teamNews, threadFor, threadLine, threadsOf, threadTouches, thoughtAfter, type Thread, type ThoughtInput } from "../core/thoughts.js";
+import type { Decision, Finding, Thought } from "../core/types.js";
 import { currentBranch, gitCommonDir, gitUserName } from "../extractors/git.js";
 import type { HunchStore, Privacy } from "../store/hunchStore.js";
 
@@ -81,6 +86,43 @@ export function thinkingBehind(store: HunchStore, decisionId: string): string[] 
   const led = threads(store).filter((t) => t.entries.some((e) => e.settled_by === decisionId));
   return led.length ? ["thinking that led here:", ...led.map((t) => `  • ${threadLine(t, Date.now())}`)] : [];
 }
+
+/** What teammates are weighing or just found on these files, or on what the prompt is about:
+ *  each thing once per session, null when there is nothing new. */
+export function newsForSession(store: HunchStore, root: string, session: string | undefined, about: { files?: readonly string[]; prompt?: string }): string | null {
+  if (!session) return null;
+  const all = store.recs("thoughts"), found = store.recs("findings").filter((f) => f.recorded_by);
+  if (!all.length && !found.length) return null;
+  const own = me(root);
+  const threadList = threadsOf(all);
+  const there = (p: string): boolean => existsSync(join(root, p));
+  let matched: Set<string> | undefined, files = about.files ?? [];
+  if (about.prompt) {
+    files = promptPaths(about.prompt, root).filter(there);
+    // Scored among everything else recorded, by the rules that pick records for a prompt.
+    const asFindings = threadList.filter((t) => t.state === "open").map((t): Finding => ({
+      id: t.entries[0]!.id, title: t.question, observation: t.entries.map((e) => `${e.considering} ${e.leaning ?? ""}`).join(" "), evidence: [], method: null,
+      severity: "medium", triage: "open", affected_files: t.entries.flatMap((e) => e.files), affected_symbols: [], violates_constraint: null, spawned_decision: null,
+      observed_at: t.entries[0]!.updated_at, resolved_commit: null, provenance: t.entries[0]!.provenance,
+    }));
+    matched = new Set(selectForTask(liveSelectionRecords({
+      decisions: store.recs("decisions"), bugs: store.recs("bugs"), constraints: store.recs("constraints"), findings: [...store.recs("findings"), ...asFindings],
+    }), about.prompt, { root, pathExists: there }).qualifying);
+    // A prompt that names its files is about those: a shared word doesn't bring in what others
+    // think about other files.
+    if (files.length) for (const r of [...all, ...found]) if (("files" in r ? r.files : r.affected_files).length) matched.delete(r.id);
+  }
+  const items = teamNews({ threads: threadList, findings: found, files, me: own, now: Date.now(), ...(matched ? { matched } : {}) });
+  const untold = new Set(unopened(session, NEWS_KEY, items.map((i) => i.key)));
+  const { text, keys } = newsText(items.filter((i) => untold.has(i.key)));
+  // Not told unless it can be remembered as told: silence beats saying it on every edit.
+  return text && noteOpened(session, NEWS_KEY, keys) ? text : null;
+}
+
+/** For hosts without hooks: teammates' open thinking on this target, inside a context answer. */
+export const thinkingSupplements = (store: HunchStore, root: string, target: string): DeliverySupplement[] =>
+  teamNews({ threads: threads(store), findings: [], files: [target], me: me(root), now: Date.now() }).slice(0, 3)
+    .map(({ line }, i) => ({ id: /tht_[0-9a-f]+/.exec(line)?.[0] ?? "thinking", kind: "undecided-thinking", text: line, priority: 90 - i }));
 
 /** Threads for a scope (a path or glob), newest first; every thread without one. */
 export function threadsForScope(store: HunchStore, scope: string | undefined, all: boolean): Thread[] {

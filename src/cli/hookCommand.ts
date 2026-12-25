@@ -59,6 +59,7 @@ import type { Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
 import { privateNote } from "../store/personalHome.js";
 import { PRIVATE_SESSION_LINE } from "./workCommand.js";
+import { newsForSession } from "../integrations/thinking.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import { refusedLifecycleCommand } from "../core/lifecycleShellGuard.js";
 import { worktreeOverlapWarning } from "../extractors/siblingWorktrees.js";
@@ -404,6 +405,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           }
           if (reply) parts.push(reply.context);
         }
+        // In a team, what others saved since the last session belongs to this one: its first
+        // prompt waits for the news, later ones take what is there.
+        if (!store && !process.env.HUNCH_PRIVATE_DIR?.trim() && existsSync(join(paths.hunch, "team.json"))) {
+          try { store = openTeamStore(root, { reuseRecentPull: true, waitForNews: injectionMode(evt.session_id, "team-pull", "1") === "full" }).store; }
+          catch { /* the local reads below go on */ }
+        }
         // Scored at most once per prompt; the report below reuses it.
         const promptProvider = provider;
         let scored: { selection: TaskSelection | null } | undefined;
@@ -459,6 +466,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           if (!reply && !evt.agent_id && hookSwitch("resume", root).value === true && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
             const brief = resumeForSession(() => (store ??= new HunchStore(paths)), root, evt.session_id, { chat: hookSwitch("chat_notes", root).value === true, private: hookSwitch("resume_private", root).value === true });
             if (brief) parts.push(brief);
+          }
+        } catch { /* the work goes on without it */ }
+        // What teammates are weighing, or just found, about this very task.
+        try {
+          if (!reply && !evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
+            const news = newsForSession(store ??= new HunchStore(paths), root, evt.session_id, { prompt: stripHostBlocks(evt.prompt ?? "") });
+            if (news) parts.push(news);
           }
         } catch { /* the work goes on without it */ }
         // A stretch of talk ended and none of it was saved: ask once, in this turn. Not beside a
@@ -839,7 +853,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const overlap = await worktreeOverlapNote(root, evt, targets.map((t) => t.target));
       // Rules these very lines break come first: the ranked slice below may not list them.
       const broken = targets.map((t) => brokenRuleNote(store!, t.target, t.lines));
-      const text = [...broken, ...signed, overlap, grounded?.text].filter(Boolean).join("\n\n");
+      let news: string | null = null;
+      try { news = evt.agent_id ? null : newsForSession(store, root, evt.session_id, { files: targets.map((t) => t.target) }); } catch { /* the edit goes on without it */ }
+      const text = [...broken, ...signed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
       const recalled = grounded?.mode === "full" ? grounded.recalled ?? undefined : undefined;
       if (!text) { // no noise on files Hunch hasn't learned yet
         if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));

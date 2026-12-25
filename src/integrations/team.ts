@@ -5,6 +5,7 @@
  * fresh clone / a new teammate / a headless agent can auto-wire without being told.
  * Written ONLY by `hunch shared --repo <url>` — `hunch private` never publishes its URL.
  */
+import { memoized, recall, remember } from "../core/hookMemo.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -371,7 +372,11 @@ function boundProvenRoute(root: string, overlayRoot: string): ReturnType<typeof 
  * Applicable local or global URL rewrite rules are rejected, so the exact URLs
  * captured from local config remain the URLs handed to Git at the network seam. */
 export function overlayMatchesTeamRemote(root: string, overlayRoot: string): boolean {
-  return safeOverlayTree(overlayRoot) && !!boundProvenRoute(root, overlayRoot);
+  // One hook event asks this twice in a row; the contract made next proves the route anew.
+  if (recall<boolean>("team-route", root, overlayRoot)) return true;
+  const matches = safeOverlayTree(overlayRoot) && !!boundProvenRoute(root, overlayRoot);
+  if (matches) remember("team-route", root, overlayRoot, true);
+  return matches;
 }
 
 /** Snapshot the effective URLs after proving the committed pointer, local
@@ -772,7 +777,7 @@ export function teamTrustFile(): string {
 
 function teamTrustKey(root: string): string {
   // Anchored through checkoutCommonDir so a `.git` file cannot borrow another checkout's key.
-  const common = checkoutCommonDir(root);
+  const common = memoized("checkout-common", root, "", () => checkoutCommonDir(root));
   return realpathSync(common && basename(common) === ".git" ? dirname(common) : root);
 }
 

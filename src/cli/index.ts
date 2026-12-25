@@ -232,7 +232,7 @@ import { repairDecisionReference } from "../core/refrepair.js";
 import { resolveInvocation, dim, synthesisStatusLines, maybeWarnOllamaContext } from "./invocation.js";
 import { formatUpdateNotice, isNewerVersion, scheduleUpdateCheck, shouldCheckForUpdate } from "../core/updatecheck.js";
 import { runHookCommand } from "./hookCommand.js";
-import { openTeamStore, clearTrackedStore, trackedStore, type TeamStoreOptions } from "./teamStore.js";
+import { openTeamStore, clearTrackedStore, trackedStore, type TeamStoreOptions, teamRefresh } from "./teamStore.js";
 import { markerFor } from "./optOutGate.js";
 
 takePersonToken(); // hold the token in memory and keep it out of every child process environment
@@ -315,7 +315,7 @@ registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
 // (`hook` silently: its stdout is the agent's context). The merge drivers still
 // run: a leftover driver that exits without writing %A would let git drop `theirs`.
 const OPT_OUT_ALLOWED = new Set(["uninstall", "doctor", "help", "merge-driver", "merge-driver-grounding"]);
-const OPT_OUT_QUIET = new Set(["hook", "sync", "check", "grounding", "repair-provenance", "workspaces", "sibling-warm"]);
+const OPT_OUT_QUIET = new Set(["hook", "sync", "check", "grounding", "repair-provenance", "workspaces", "sibling-warm", "team-refresh"]);
 /** Locations a command writes to (#488), keyed by command path: an opted-out repository
  *  must never receive them, so their repository is gated IN ADDITION to the cwd's.
  *  `base` is what the command itself resolves a relative value against: the cwd's
@@ -6383,6 +6383,12 @@ program
     // The HEAD inventory already supplies the candidates; indexed names only add.
     try { warmSiblingCache(findRoot(), file, []); } catch { /* silent */ }
   });
+
+// Internal: the detached worker an edit hook spawns when its last team pull is over a minute old.
+program
+  .command("team-refresh", { hidden: true })
+  .description("Internal: pull the shared team memory once (background worker; silent, always exits 0).")
+  .action(() => { teamRefresh(findRoot()); });
 
 program
   .command("hook")
