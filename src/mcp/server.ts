@@ -2302,7 +2302,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Recent activity + the roadmap (the hot view)",
       description:
-        "What just happened and what is next, straight from the graph: the last N decisions, the ROADMAP, and any inline human question such as an imported ADR awaiting explicit approve/decline. Call at session start to orient, or before planning. Same data as the wiki's now.md. Public store only.",
+        "What just happened and what is next, straight from the graph: the last N decisions, the ROADMAP, and any inline human question. Call at session start to orient, or before planning. Same data as the wiki's now.md. Public store only.",
       inputSchema: {
         recent_limit: z.number().optional().describe("How many recent decisions to include (default 5)."),
         roadmap_limit: z.number().optional().describe("How many roadmap entries to include (default 2); the rest are counted."),
@@ -2409,7 +2409,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Decisions the human must make now (ask inline, not a queue)",
       description:
-        "Decisions only the human can make, so you ASK THE USER before acting: topic conflicts (>1 live decision per topic), premise-stale decisions (the recorded reason no longer holds; authority is unchanged until the human re-attests, supersedes, or retires), one imported ADR at a time awaiting approve/decline, a queued commit-provenance repair (`hunch repair-provenance --apply`, never applied unattended), and Constitution policies awaiting review or activation. Normally empty. Never decide an entry for the user — silence is never approval.",
+        "Decisions only the human can make, so you ASK THE USER before acting: topic conflicts (>1 live decision per topic), premise-stale decisions (the recorded reason no longer holds; authority is unchanged until the human re-attests, supersedes, or retires), a queued commit-provenance repair (`hunch repair-provenance --apply`, never applied unattended), and Constitution policies awaiting review or activation. Normally empty. Never decide an entry for the user — silence is never approval.",
       inputSchema: {},
     },
     async (): Promise<ToolResult> => {
@@ -2503,7 +2503,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Apply the human's exact imported-ADR answer",
       description:
-        "Use ONLY after the human explicitly answers the currently surfaced imported-ADR question with approve or decline, in this conversation. Never infer approval from silence, continued work, an earlier generic sign-off, or the ADR file's own status. The source and review hashes bind the answer to the exact bytes and mapped meaning shown. Approve grants human-confirmed authority; decline records review but keeps the ADR advisory.",
+        "Use ONLY after the human explicitly answers the imported-ADR question that `hunch review` prints (with both hashes) with approve or decline, in this conversation. Never infer approval from silence, continued work, an earlier generic sign-off, or the ADR file's own status. The source and review hashes bind the answer to the exact bytes and mapped meaning shown. Approve grants human-confirmed authority; decline records review but keeps the ADR advisory.",
       inputSchema: {
         decision_id: z.string().regex(/^dec_[A-Za-z0-9_-]+$/),
         expected_source_hash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
@@ -2560,7 +2560,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ? `${decision_id} is now human-confirmed authority for ${expected_source_hash}.`
           : `${decision_id} was reviewed for ${expected_source_hash} and remains advisory.`;
         const next = remaining.length
-          ? ` ${remaining.length} imported live ADR(s) remain; call hunch_escalations and ask the next question separately.`
+          ? ` ${remaining.length} imported live ADR(s) work as unsigned advice (hunch signoff --all).`
           : " No imported ADR review questions remain.";
         return ok(`✓ ${outcome}${flushNote(flush, home, store.mode, hunchPaths(root).hunch)}${next}${groundingSkipNote(root)}`);
       } catch (error) {

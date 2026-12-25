@@ -703,3 +703,25 @@ test("the strict pre-commit guard re-installs idempotently", t => {
   assert.equal(installPreCommitHook(f.root, hookInvocation, true).action, "unchanged");
   assert.match(readFileSync(join(f.root, ".git", "hooks", "pre-commit"), "utf8"), /check --staged --strict \|\| exit/);
 });
+
+test("a record made by hand leaves the generated docs as they are; an outdated rule list is named", t => {
+  const f = fixture(t);
+  const cliRun = (...args: string[]): string => { const r = spawnSync(process.execPath, [tsx, cli, ...args], { cwd: f.root, env: baseEnv, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stderr; };
+  const store = new HunchStore(hunchPaths(f.root));
+  try { updateClaudeMd(f.root, store); } finally { store.close(); }
+  mkdirSync(join(f.root, "src"));
+  writeFileSync(join(f.root, "src", "a.ts"), "export const a = 1;\n");
+  git(f.root, "add", "-A");
+  assert.equal(userCommit(f.root).status, 0);
+  const said = cliRun("new", "decision", "--title", "T", "--text", "t", "--file", "src/a.ts");
+  assert.doesNotMatch(said, /grounding/, "a count is no reason to speak");
+  const ruleSaid = cliRun("record-constraint", "Never import lodash", "--scope", "src/**", "--severity", "blocking");
+  writeFileSync(join(f.root, "src", "a.ts"), "export const a = 2;\n");
+  git(f.root, "add", "src");
+  assert.equal(userCommit(f.root).status, 0);
+  assert.ok(f.lastFiles().some((p) => p.startsWith(".hunch/decisions/")) && !f.lastFiles().includes("CLAUDE.md"));
+  assert.equal(git(f.root, "status", "--porcelain", "--untracked-files=no"), "", "nothing generated is left behind");
+  assert.match(ruleSaid, /CLAUDE\.md no longer matches the memory; `hunch grounding --refresh`/);
+  cliRun("grounding", "--refresh");
+  assert.match(readFileSync(join(f.root, "CLAUDE.md"), "utf8"), /Never import lodash/);
+});

@@ -23,8 +23,9 @@ export interface ResolvedInvocation {
   installed: boolean;
 }
 
-/** Faint (dim) ANSI styling. */
+/** Faint (dim) ANSI styling, only on a terminal and without NO_COLOR (no-color.org). */
 export function dim(s: string): string {
+  if (!process.stdout.isTTY || process.env.NO_COLOR) return s;
   return `\x1b[2m${s}\x1b[0m`;
 }
 

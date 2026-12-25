@@ -10,7 +10,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
-import { amendsTags, revertsTags, unmergedTag } from "../extractors/landing.js";
+import { amendsTags, followRebase, revertsTags, unmergedTag } from "../extractors/landing.js";
 import { isInstallCommit, branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, filesNaming, headsAt, notebookChange, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
 import { isFixSubject, mainOrigins, repairEvidence, rewriteEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
@@ -172,6 +172,21 @@ export async function syncCommit(
     if (carrier) return { status: "skipped", reason: `already recorded on branch ${carrier}` };
   }
 
+  // Record the commit's `git patch-id --stable` at capture time. A rebase or
+  // merge queue rewrites the SHA but keeps the patch-id, and once the original
+  // commit object is gone (branch deleted + gc, or a fresh CI clone that never
+  // fetched it) the patch-id can no longer be recomputed — so repair-provenance
+  // would lose its strong match signal and fall back to file overlap. Rides in
+  // evidence like `commit:` (no schema change, con_947c578b2c).
+  // A shallow clone diffs a boundary commit against the empty tree: wrong id, so record none.
+  const patchId = isCompleteRepo(root) ? commitPatchIds([meta.sha], root).get(meta.sha) : undefined;
+  if (patchId && !opts.force) {
+    const moved = followRebase(store, root, meta.sha, patchId, opts.from ? opts.from.branch : currentBranch(root) ?? "");
+    const reason = moved && `already recorded as ${moved.decision.id}, before a rebase gave the commit a new id`;
+    // "written" when the record now names the new commit: the caller sends it on.
+    if (moved && reason) return moved.changed ? { status: "written", reason, decision: moved.decision, provider: "deterministic" } : { status: "skipped", reason, decision: moved.decision };
+  }
+
   // Duplicate-factory gate (deterministic, pre-LLM): the human recorded this
   // choice via MCP minutes-to-days ago (commit: null, different id), and now the
   // post-commit hook would re-draft the same content under a commit-keyed id —
@@ -269,14 +284,6 @@ export async function syncCommit(
   const branch = opts.from ? opts.from.branch : currentBranch(root);
   const branchTag = branch ? [`branch:${branch}`, ...(opts.from ? unmergedTag(root, branch) : [])] : [];
   const replaces = [...(opts.from ? amendsTags(root, meta.sha) : []), ...revertsTags(meta.body)];
-  // Record the commit's `git patch-id --stable` at capture time. A rebase or
-  // merge queue rewrites the SHA but keeps the patch-id, and once the original
-  // commit object is gone (branch deleted + gc, or a fresh CI clone that never
-  // fetched it) the patch-id can no longer be recomputed — so repair-provenance
-  // would lose its strong match signal and fall back to file overlap. Rides in
-  // evidence like `commit:` (no schema change, con_947c578b2c).
-  // A shallow clone diffs a boundary commit against the empty tree: wrong id, so record none.
-  const patchId = isCompleteRepo(root) ? commitPatchIds([meta.sha], root).get(meta.sha) : undefined;
   const patchTag = patchId ? [`${PATCH_ID_PREFIX}${patchId}`] : [];
 
   // A fix names the decisions whose code it corrected, so the next reader of those sees it.

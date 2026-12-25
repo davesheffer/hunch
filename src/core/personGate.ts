@@ -11,6 +11,9 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 
+/** A person-only action refused for want of a person (docs/person-actions.md). */
+export const EXIT_PERSON_REQUIRED = 4;
+
 export interface PersonIO {
   stdinIsTTY?: boolean;
   stdoutIsTTY?: boolean;

@@ -1,7 +1,7 @@
 /** `hunch work`: whether this clone works privately, and sharing one private record on purpose.
  *  Anyone may turn private on. Turning it off, or sharing a record, is a person's act. */
 import type { Command } from "commander";
-import { requirePerson } from "../core/personGate.js";
+import { EXIT_PERSON_REQUIRED, requirePerson } from "../core/personGate.js";
 import { findRoot, hunchPaths } from "../core/paths.js";
 import { captureConflicts } from "../core/topics.js";
 import type { Decision, EntityKind } from "../core/types.js";
@@ -53,7 +53,7 @@ export function registerWorkCommand(program: Command): void {
     .argument("[id]", "with share: the private record to share")
     .action(async (action: string | undefined, id: string | undefined) => {
       const root = findRoot();
-      const fail = (m: string): void => { console.error(`✗ ${m}`); process.exitCode = 1; };
+      const fail = (m: string, code = 1): void => { console.error(`✗ ${m}`); process.exitCode = code; };
       let store: HunchStore | null = null;
       try {
         if (action === "private") {
@@ -65,7 +65,7 @@ export function registerWorkCommand(program: Command): void {
           store = new HunchStore(hunchPaths(root));
           if (!store.workingPrivately) return void console.log("✓ Already shared.");
           const person = await requirePerson("share new records again", "shared");
-          if (!person.ok) return fail(person.message);
+          if (!person.ok) return fail(person.message, EXIT_PERSON_REQUIRED);
           stopWorkingPrivately(root);
           const n = kept(store).length;
           console.log(`✓ New records are shared again. Nothing you recorded privately was published${n ? `: ${n} record${n === 1 ? " stays" : "s stay"} on this machine.\n  Share one on purpose: hunch work share <id>   (hunch work lists them)` : "."}`);
@@ -75,7 +75,7 @@ export function registerWorkCommand(program: Command): void {
         if (action === "share") {
           if (!id) return fail("name the record: hunch work share <id>");
           const person = await requirePerson("share a private record", id);
-          if (!person.ok) return fail(person.message);
+          if (!person.ok) return fail(person.message, EXIT_PERSON_REQUIRED);
           return void console.log(share(store, root, id));
         }
         if (action !== undefined) return fail("use: hunch work [private | shared | share <id>]");

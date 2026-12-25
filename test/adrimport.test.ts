@@ -457,3 +457,12 @@ test("an accepted MADR 2 ADR is pending review and can be approved (#664)", () =
   });
   assert.deepEqual(pendingImportedAdrReviews([approved]), []);
 });
+
+test("the header's Date is read as adr-tools and MADR 2 write it; a placeholder or a line in the body is not", () => {
+  const date = (head: string, tail = ""): string | null => parseAdrMarkdown(`# 1. Use Postgres\n\n${head}\n\n## Status\n\nAccepted\n${tail}`, "docs/adr/0001-use-postgres.md")!.date;
+  assert.equal(date("Date: 2025-01-02"), "2025-01-02");
+  assert.equal(date("* **Date:** 2025-01-02"), "2025-01-02");
+  assert.equal(date("Date: YYYY-MM-DD"), null);
+  assert.equal(date("Date: 2025-02-31"), null);
+  assert.equal(date("", "\nDate: 2025-01-02\n"), null);
+});

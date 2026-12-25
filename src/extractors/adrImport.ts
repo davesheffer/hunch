@@ -205,20 +205,28 @@ function adrRefNumbers(text: string): number[] {
   return [...out];
 }
 
-/** MADR 2.x and many hand-written ADRs keep metadata as a bullet list between
- * the `#` title and the first section heading (`- Status: accepted`,
- * `* **Status:** accepted`). Read the status from that header block only, so a
- * "Status:" bullet deeper in the body is never mistaken for metadata. */
-function headerBulletStatus(body: string): string | undefined {
+/** MADR 2.x, adr-tools and many hand-written ADRs keep metadata between the `#` title and the first
+ * section heading, as a bullet (`- Status: accepted`, `* **Status:** accepted`) or, as adr-tools
+ * writes the date, a plain `Date: 2025-01-02` line. Read from that header block only, so the same
+ * words deeper in the body are never mistaken for metadata. */
+function headerField(body: string, key: "status" | "date"): string | undefined {
   const lines = body.split(/\r?\n/);
   const title = lines.findIndex((l) => /^#\s+/.test(l));
+  const field = new RegExp(`^\\s*(?:[-*+]\\s+)?[*_]{0,2}${key}[*_]{0,2}\\s*:\\s*[*_]{0,2}\\s*(.+?)\\s*$`, "i");
   for (let i = title + 1; i < lines.length; i++) {
     const line = lines[i]!;
     if (/^#{1,6}\s/.test(line)) break;
-    const m = /^\s*[-*+]\s+[*_]{0,2}status[*_]{0,2}\s*:\s*[*_]{0,2}\s*(.+?)\s*$/i.exec(line);
+    const m = field.exec(line);
     if (m) return m[1]!.replace(/[*_]+$/, "").trim() || undefined;
   }
   return undefined;
+}
+
+/** A real calendar date, or null: a template's `YYYY-MM-DD` placeholder dates nothing. */
+function isoDate(value: string | null | undefined): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/.exec(value?.trim() ?? "");
+  const at = m ? Date.parse(`${m[1]}T00:00:00Z`) : NaN;
+  return m && !Number.isNaN(at) && new Date(at).toISOString().startsWith(m[1]!) && !Number.isNaN(Date.parse(value!)) ? value!.trim() : null;
 }
 
 function mapStatus(raw: string): ParsedAdr["status"] {
@@ -261,10 +269,10 @@ export function parseAdrMarkdown(text: string, relPath: string): ParsedAdr | nul
   const statusRaw =
     frontmatterField(fm, "status") ??
     statusSection.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] ??
-    headerBulletStatus(body) ??
+    headerField(body, "status") ??
     "";
   const status = mapStatus(statusRaw);
-  const date = frontmatterField(fm, "date");
+  const date = isoDate(frontmatterField(fm, "date")) ?? isoDate(headerField(body, "date"));
 
   // Cross-links live in the status phrase(s) and frontmatter supersede fields.
   const statusText = `${statusRaw}\n${statusSection}`;
@@ -324,6 +332,7 @@ export function mapAdrCorpus(sources: AdrSource[]): AdrImportResult {
   const warnings: string[] = [];
   const parsed: ParsedAdr[] = [];
   for (const src of sources) {
+    if (!src.text.trim() || src.text.includes("\0")) { warnings.push(`${src.relPath}: ${src.text.trim() ? "not a text file" : "empty"} — skipped`); continue; }
     const p = parseAdrMarkdown(src.text, src.relPath);
     if (!p) {
       if (!isAdrCorpusTemplate(src.relPath)) {

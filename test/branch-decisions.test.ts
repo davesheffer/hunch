@@ -159,6 +159,64 @@ test("a squash-merged branch keeps its decisions, adds none, and asks nobody", a
   assert.deepEqual(readPendingRepairs(r.root), []);
 });
 
+for (const carried of [false, true]) test(`a squash another hook settled first is still recorded once (records ${carried ? "in the branch" : "not committed"})`, async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const one = await r.capture(r.commit("one"), "feature");
+  if (carried) { r.git("add", ".hunch/decisions"); r.commit("two"); }
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: one and two (#1)");
+  const sha = r.git("rev-parse", "HEAD");
+  // git runs the post-merge hook for `merge --squash`; in the background it can finish after the commit.
+  r.open((s) => settleLandings(s, r.root));
+  const hook = spawnSync(process.execPath, hunchCliArgs("sync", "--from-hook", "--commit"), { cwd: r.root, env: { ...env, HUNCH_COMMIT: sha, HUNCH_COMMIT_BRANCH: "main" }, encoding: "utf8" });
+  assert.match(hook.stdout, /this commit is branch feature, squashed/);
+  assert.ok(r.told().every((d) => d.title !== "feat: one and two (#1)"), one.decision!.id);
+});
+
+test("a commit that a pull --rebase gave a new id keeps its one record", async (t) => {
+  const r = repo(t);
+  const first = await r.capture(r.commit("pay"), "main");
+  // What a teammate pushed meanwhile, and the local commit on top of it.
+  r.git("checkout", "-q", "--detach", "HEAD~1");
+  r.commit("other");
+  const theirs = r.git("rev-parse", "HEAD");
+  r.git("checkout", "-q", "main");
+  r.git("rebase", "-q", theirs);
+  const sha = r.git("rev-parse", "HEAD");
+  const again = await r.capture(sha, "main");
+  assert.equal(again.decision!.id, first.decision!.id);
+  assert.deepEqual(r.told().map((d) => d.status), ["accepted"]);
+  assert.ok(sha.startsWith(r.told()[0]!.commit!), "and it names the commit that exists");
+  // The same change made again on top of its own revert is new history, not a rebase.
+  r.git("revert", "--no-edit", "HEAD");
+  r.git("revert", "--no-edit", "HEAD");
+  assert.notEqual((await r.capture(r.git("rev-parse", "HEAD"), "main")).decision!.id, first.decision!.id);
+});
+
+for (const late of ["the author's record", "the merger's draft"]) test(`a squash merged without the author's records ends with one record (${late} arrives last)`, async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const own = (await r.capture(r.commit("one"), "feature")).decision!;
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: one, squashed (#1)");
+  const file = (id: string): string => join(r.root, ".hunch", "decisions", `${id}.json`);
+  const authors = readFileSync(file(own.id), "utf8");
+  r.open((s) => s.deleteWhereItLives("decisions", own.id));
+  const draft = (await r.capture(r.git("rev-parse", "HEAD"), "main")).decision!;
+  assert.notEqual(draft.id, own.id);
+  const drafts = readFileSync(file(draft.id), "utf8");
+  if (late === "the merger's draft") { r.open((s) => s.deleteWhereItLives("decisions", draft.id)); writeFileSync(file(own.id), authors); r.open((s) => settleLandings(s, r.root)); writeFileSync(file(draft.id), drafts); }
+  else writeFileSync(file(own.id), authors);
+  r.open((s) => settleLandings(s, r.root));
+  const byId = new Map(r.told().map((d) => [d.id, d]));
+  assert.equal(byId.get(own.id)!.status, "accepted");
+  assert.equal(byId.get(draft.id)!.status, "superseded");
+  assert.equal(byId.get(draft.id)!.superseded_by, own.id);
+});
+
 test("a decision whose record came in with the squash is settled, not asked about", async (t) => {
   const r = repo(t);
   r.git("checkout", "-qb", "feature");
