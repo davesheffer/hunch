@@ -1068,5 +1068,15 @@
         "title": "chat notes: a draft reads them only when switched on, never for a private capture, and then they are gone"
       }
     ]
+  },
+  "HUNCH_RESUME": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to turn off the brief on the first prompt of a session that picks up a branch",
+    "tests": [
+      {
+        "file": "test/resume.test.ts",
+        "title": "resume: the hook briefs a new session once per branch, and not about its own work (HUNCH_RESUME)"
+      }
+    ]
   }
 }

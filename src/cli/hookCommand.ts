@@ -47,6 +47,7 @@ import { pathMatchesGlob } from "../core/glob.js";
 import { SIBLING_HEADING, functionBodyHash, siblingGrounding } from "../core/siblingfix.js";
 import { isReadOnlyCommand } from "../core/readOnlyCommand.js";
 import { noteChat } from "../core/chatNotes.js";
+import { resumeForSession } from "../integrations/resume.js";
 import { shownFiles } from "../core/shownFiles.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { observedCheck } from "../core/observedCheck.js";
@@ -448,6 +449,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const ask = await promptEscalations(root, store, provider, evt);
           if (ask) parts.push(ask);
         } catch { /* escalations stay listed by `hunch escalations` */ }
+        // Picking up a branch an earlier session worked on: what was settled there, once.
+        try {
+          if (!reply && !evt.agent_id && hookSwitch("resume", root).value === true && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
+            const brief = resumeForSession(() => (store ??= new HunchStore(paths)), root, evt.session_id, hookSwitch("chat_notes", root).value === true);
+            if (brief) parts.push(brief);
+          }
+        } catch { /* the work goes on without it */ }
         // Pipeline turn bookkeeping (fresh block budget) + the one nag that must
         // repeat: edits from an earlier turn still unverified.
         if (evt.session_id && pipelineEnabled()) {

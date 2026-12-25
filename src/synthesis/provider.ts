@@ -1408,7 +1408,7 @@ ${input.chat.replaceAll("<<<BEGIN CHAT>>>", "[BEGIN CHAT]").replaceAll("<<<END C
 <<<END CHAT>>>
 CHAT RULES:
 - Take the reason, the exact values and the turned-down options for THIS commit from what PERSON says. Something ASSISTANT proposed counts only when PERSON accepted it; something PERSON turned down goes in alternatives_rejected with the reason they gave.
-- A later PERSON message overrides an earlier one. Leave out what stayed undecided, requests about how to do or report the work, and talk about anything this commit does not touch.
+- A later PERSON message overrides an earlier one. If something about this commit's subject was left undecided or put off until later, add one consequence that starts with "Open:" and says what; never write it as decided. Leave out requests about how to do or report the work, and talk about anything this commit does not touch.
 - Write in English. Never copy a person's or customer's name, contact details, or a credential.`;
 }
 

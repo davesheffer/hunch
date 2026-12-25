@@ -101,6 +101,12 @@ export function chatFor(root: string, files: readonly string[], branch: string, 
   return kept.length ? { text: kept.join("\n\n"), entries: kept.length, sessions: used, until: now } : null;
 }
 
+/** The last two things said on `branch` in the session before this one that no commit has used. */
+export function lastChat(root: string, branch: string, session: string, now = Date.now()): Array<Pick<ChatEntry, "asked" | "said">> {
+  const earlier = readChat(root).filter((e) => e.at <= now && now - e.at < MAX_AGE_MS && e.branch === branch && e.session !== session);
+  return earlier.filter((e) => e.session === earlier.at(-1)!.session).slice(-2).map(({ asked, said }) => ({ asked, said }));
+}
+
 /** Drop what a draft has read, and whatever is too old to explain a commit. */
 export function forgetChat(root: string, read: Pick<ChatContext, "sessions" | "until"> | null, now = Date.now()): void {
   try {
