@@ -237,10 +237,10 @@ test("buildCheckReport surfaces a confirmed veto end-to-end → BLOCK verdict + 
     assert.equal(reportFailsStrict(report), true);
 
     const txt = renderText(report);
-    assert.match(txt, /you rejected:/);
+    assert.match(txt, /rejected: extension queries/);
     assert.match(txt, /dec_49916d02c9/);
     const md = renderMarkdown(report);
-    assert.match(md, /Reverses a decision you rejected/);
+    assert.match(md, /Brings back an approach this project decided against/);
   } finally {
     cleanup();
   }
