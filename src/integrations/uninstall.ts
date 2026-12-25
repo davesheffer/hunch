@@ -12,6 +12,7 @@
  *
  * `.hunch/` holds the engineering memory, so it stays unless `--purge`.
  */
+import { personalDir } from "../store/personalHome.js";
 import { existsSync, lstatSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -430,7 +431,7 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
         p.refused.push({ path: ".gitignore", reason: (e as Error).message });
       }
     }
-    if (existsSync(hunchDir)) p.steps.push({ path: ".hunch/", kind: "delete", note: "engineering memory, config and derived index (--purge)", run: () => rmSync(hunchDir, { recursive: true, force: true }) });
+    if (existsSync(hunchDir)) p.steps.push({ path: ".hunch/", kind: "delete", note: `engineering memory, config and derived index (--purge)${!common && existsSync(join(personalDir(root), ".hunch")) ? ", including the records you kept private on this machine" : ""}`, run: () => rmSync(hunchDir, { recursive: true, force: true }) });
     const cache = join(root, ".hunch-cache");
     if (existsSync(cache)) p.steps.push({ path: ".hunch-cache/", kind: "delete", note: "derived cache", run: () => rmSync(cache, { recursive: true, force: true }) });
     if (common) {
@@ -438,6 +439,9 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
         if (existsSync(file)) p.steps.push({ path: p.rel(file), kind: "delete", note: "this clone's Hunch pointer in the git dir", run: () => rmSync(file, { force: true }) });
       }
     }
+  }
+  if (common && existsSync(join(personalDir(root), ".hunch"))) {
+    p.steps.push({ path: p.rel(personalDir(root)), kind: "keep", note: "records you kept private on this machine (hunch work); no other copy exists, delete it yourself if you don't want them" });
   }
   for (const dir of overlays) {
     p.steps.push({ path: p.rel(dir), kind: "keep", note: "a private/shared overlay clone: its own repository with memory that may not be pushed; never deleted here" });

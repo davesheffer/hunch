@@ -107,13 +107,13 @@ export function compileDecisionPolicy(
   decisionId: string,
   opts: CompilePolicyOptions = {},
 ): { policy: PolicySpec; private: boolean; source: Decision } {
-  const source = store.getRec("decisions", decisionId);
+  const source = store.sharedRec("decisions", decisionId);
   if (!source) throw new Error(`decision ${decisionId} not found`);
   // A private source always taints its compiled artifact. `--private` can
   // promote a public source into the overlay, but an omitted/false CLI flag
   // must never declassify a same-id private overlay record into the public
   // repository.
-  const isPrivate = !!opts.private || !!store.getPrivateRec("decisions", decisionId);
+  const isPrivate = !!opts.private || !!store.overlayRec("decisions", decisionId);
   return compileDecisionRecord(store, source, isPrivate, { through: opts.through, now: opts.now });
 }
 

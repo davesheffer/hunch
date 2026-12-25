@@ -163,6 +163,10 @@ export function taskRecordHome(store: HunchStore, record: TaskRecord): TaskRecor
   return "public";
 }
 
+/** Whether it names something this person keeps to themselves (store/personalHome.ts). */
+const namesPersonal = (store: HunchStore, record: TaskRecord): boolean =>
+  [...record.saved, ...record.lessons].some((r) => (ENTITY_KINDS as readonly string[]).includes(r.kind) && store.isPersonal(r.kind as EntityKind, r.record_id));
+
 /** Older records this one verified over: same file, a shared record, and this
  * task's last check passed with no rule violated. Superseded records stay in
  * the graph (append-only) but are never delivered; the newer line carries the
@@ -216,19 +220,32 @@ export function persistTaskRecord(root: string, store: HunchStore, taskId: strin
   const workingTree = !sessionsOverlap(root, reports[0]!.task.session_key, window.from, window.to, reports.map((r) => r.task.task_id));
   let built = taskRecordFromReports(reports, gitTouchedFiles(root, window.from, window.to, { workingTree, facts }));
   if (!built) return null;
-  let inPrivate = store.hasPrivate ? store.getPrivateRec("tasks", built.id) : undefined;
+  let inPrivate = store.getPrivateRec("tasks", built.id);
   let inPublic = store.json.get("tasks", built.id);
   // A record never changes home. If the episode's record already lives in the
   // public store and this prompt brought private-only memory into it, the
   // episode splits here: this prompt keeps its own record instead of naming
   // private memory in a public one.
-  if (inPublic && !inPrivate && taskRecordHome(store, built) === "private" && built.id !== taskId) {
+  // The same holds for a record the team has and something this person keeps to themselves.
+  const nowPersonal = (r: TaskRecord): boolean => store.keepsPersonal("tasks") || namesPersonal(store, r);
+  const held = !!(inPublic || inPrivate) && !store.isPersonal("tasks", built.id);
+  if (built.id !== taskId && ((held && nowPersonal(built)) || (inPublic && !inPrivate && taskRecordHome(store, built) === "private"))) {
     built = taskRecordFromReports([own], gitTouchedFiles(root, own.task.started_at, own.task.finished_at, { workingTree, facts }));
     if (!built) return null;
-    inPrivate = store.hasPrivate ? store.getPrivateRec("tasks", built.id) : undefined;
+    inPrivate = store.getPrivateRec("tasks", built.id);
     inPublic = store.json.get("tasks", built.id);
   }
-  const record: TaskRecord = { ...built, supersedes: computeSupersedes(built, store.recs("tasks")) };
+  const personal = store.isPersonal("tasks", built.id) || nowPersonal(built);
+  const record: TaskRecord = { ...built, supersedes: computeSupersedes(built, personal ? store.allRecs("tasks") : store.recs("tasks")) };
+  if (personal) {
+    const earlier = inPrivate ?? inPublic;
+    // Shared already, and private now: the shared revision stays as everyone last saw it.
+    if (earlier && (earlier.report_hash === record.report_hash || !store.isPersonal("tasks", built.id))) return { record: earlier, home: inPrivate ? "private" : "public", flushed: null, changed: false };
+    const before = store.sourceStamp();
+    const kept = store.keepPersonal("tasks", record);
+    store.reindexTask(kept.id, before);
+    return { record: kept, home: "private", flushed: null, changed: true };
+  }
   const home: TaskRecordHome = inPrivate ? "private" : inPublic ? "public" : taskRecordHome(store, record);
   const existing = home === "private" ? inPrivate : inPublic;
   if (existing && existing.report_hash === record.report_hash) return { record: existing, home, flushed: null, changed: false };
@@ -272,7 +289,7 @@ export function mergeDurableTaskSummaries(store: HunchStore, summaries: TaskSumm
   const homes = new Map<string, TaskRecordHome>();
   const records = new Map<string, TaskRecord>();
   for (const r of store.recsInHome("tasks", "public")) { homes.set(r.id, "public"); records.set(r.id, r); }
-  if (store.hasPrivate) for (const r of store.recsInHome("tasks", "private")) { homes.set(r.id, "private"); records.set(r.id, r); }
+  for (const r of [...store.recsInHome("tasks", "private"), ...store.personalRecs("tasks")]) { homes.set(r.id, "private"); records.set(r.id, r); }
   const seen = new Set<string>();
   const merged: TaskSummary[] = summaries.map((s) => {
     seen.add(s.task.task_id);

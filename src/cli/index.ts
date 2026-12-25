@@ -89,6 +89,7 @@ import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
 import { gitFootprint, makeIndexLocal, refreshLocalIndex, useNextCommit } from "../integrations/gitFootprint.js";
 import { registerMilestoneCommand } from "./milestoneCommand.js";
 import { footprintAdvice, registerQuietCommand } from "./quietCommand.js";
+import { registerWorkCommand, workLine } from "./workCommand.js";
 import { registerThoughtsCommand } from "./thoughtsCommand.js";
 import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
@@ -269,6 +270,7 @@ registerUiCommands(program);
 registerStateCommands(program);
 registerUpdateCommand(program);
 registerQuietCommand(program);
+registerWorkCommand(program);
 registerMilestoneCommand(program);
 registerSignoffCommand(program);
 registerThoughtsCommand(program, storeFor);
@@ -302,7 +304,7 @@ registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
     throw new Error("review repository does not match this checkout's remotes");
   }
   store.refusePrivateInTeam(privateOnly);
-  if (privateOnly !== undefined && store.captureHome(!!privateOnly, "constraints") === "private" && !store.privateDir) {
+  if (privateOnly !== undefined && store.captureHome(!!privateOnly, "constraints") === "private" && !store.privateDir && !store.keepsPersonal("constraints")) {
     throw new Error("--private requires a configured private overlay");
   }
   // A public artifact must never be model-derived from private overlay statements.
@@ -1016,7 +1018,7 @@ program
     // must agree with captureHome so all writers home records identically.
     const toOverlay = !!(opts.private || opts.overlay || store.unified);
     // The hook may still carry --private from an earlier split overlay; there it means "the overlay".
-    if (opts.private && !opts.fromHook && store.unified) { store.close(); return quietFail(PRIVATE_IN_TEAM); }
+    if (opts.private && !opts.fromHook && store.refusesPrivate) { store.close(); return quietFail(PRIVATE_IN_TEAM); }
     if (toOverlay && !store.hasPrivate) { store.close(); return opts.quiet ? undefined : fail("--private/--overlay needs HUNCH_PRIVATE_DIR set to an overlay store"); }
     store.json.ensureDirs();
     // next-commit: the user's commit may have taken held files with it; drop them first.
@@ -1174,7 +1176,7 @@ program
     // The home syncCommit wrote, not the flag: a memory policy can home decisions in the
     // overlay without --private, and a public commit there would land nothing but grounding.
     const writtenPublic = written.filter((x) => x.home !== "private");
-    const writtenPrivate = written.filter((x) => x.home === "private");
+    const writtenPrivate = written.filter((x) => x.home === "private" && !store.keepsPersonal("decisions")); // kept on this machine: nothing to push
     const publicCapture = writtenPublic.length > 0;
     const privateCapture = writtenPrivate.length > 0;
     const publicNeedsFlush = publicCapture || graphRefreshed || publicRepairTouched;
@@ -2359,9 +2361,11 @@ workspacesCmd
       // tracked the graph, leaves none on disk.
       if (!opts.dryRun) { try { refreshLocalIndex(store, root); } catch { /* the ledger does not depend on it */ } }
       const out = recordWorkspaceSnapshot(store, root, { fetch: opts.fetch, dryRun: opts.dryRun });
-      if (out.status !== "off" && (opts.dryRun || opts.json)) console.log(JSON.stringify(out.record, null, 2));
+      if (out.status !== "off" && out.status !== "private" && (opts.dryRun || opts.json)) console.log(JSON.stringify(out.record, null, 2));
       if (opts.quiet || out.status === "dry-run") return;
       switch (out.status) {
+        case "private":
+          return console.log("Working privately (hunch work): this machine's branches stay on it, nothing recorded.");
         case "off":
           return console.log("workspaces.publish is \"off\" in .hunch/config.json — nothing recorded.");
         case "no-home":
@@ -2685,8 +2689,8 @@ program
     }
     // Capture mode.
     if (!range || !opts.task) { store.close(); return fail("capture needs a <range> and --task (or use --find <query> to look up)"); }
-    if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
-    if (opts.private && store.unified) { store.close(); return fail(PRIVATE_IN_TEAM); }
+    if (opts.private && !store.readsPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && store.refusesPrivate) { store.close(); return fail(PRIVATE_IN_TEAM); }
     const [base, head = "HEAD"] = range.split("..");
     if (!base || !revExists(base, root)) { store.close(); return fail(`base ref "${base ?? ""}" not found (range: ${range})`); }
     // Hunch's own capture commits and store/grounding files are bookkeeping, not steps (#425).
@@ -2731,8 +2735,8 @@ program
   .option("--private", "write captured records into the private overlay (HUNCH_PRIVATE_DIR)")
   .action(async (opts: { private?: boolean }) => {
     const { store, root } = storeFor();
-    if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
-    if (opts.private && store.unified) { store.close(); return fail(PRIVATE_IN_TEAM); }
+    if (opts.private && !store.readsPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && store.refusesPrivate) { store.close(); return fail(PRIVATE_IN_TEAM); }
     const intents = extractInlineIntent(root);
     // Rules from comments enforce only when a person ran this; otherwise they land as unapproved drafts.
     const byPerson = intents.some((i) => i.kind !== "why") ? (await requirePerson("capture rules from comments", "capture-comments")).ok : false;
@@ -2824,8 +2828,8 @@ program
   .action(async (pathArg: string | undefined, opts: { dryRun?: boolean; check?: boolean; acceptChanges?: boolean; private?: boolean; propose?: boolean; proposals?: boolean; accept?: string; expect?: string; drop?: string }) => {
     const { store, root } = storeFor();
     try {
-      if (opts.private && !store.hasPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
-      if (opts.private && store.unified) return fail(PRIVATE_IN_TEAM);
+      if (opts.private && !store.readsPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
+      if (opts.private && store.refusesPrivate) return fail(PRIVATE_IN_TEAM);
       const modes = [opts.propose, opts.proposals, opts.accept, opts.drop, opts.check].filter(Boolean).length;
       if (modes > 1) return fail("choose one of --propose, --proposals, --accept, --drop, --check");
       if (opts.propose && opts.dryRun) return fail("--dry-run cannot be combined with --propose: drafting still bills your subscription, and proposals never apply until you --accept them");
@@ -4599,8 +4603,8 @@ program
   .option("--private", "keep the bug and its failure text in the private overlay; uses deterministic local synthesis")
   .action(async (opts: { test: string; message: string; private?: boolean }) => {
     const { store, root } = storeFor();
-    if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
-    if (opts.private && store.unified) { store.close(); return fail(PRIVATE_IN_TEAM); }
+    if (opts.private && !store.readsPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && store.refusesPrivate) { store.close(); return fail(PRIVATE_IN_TEAM); }
     store.json.ensureDirs();
     const r = await recordFailure(store, root, { test: opts.test, message: opts.message }, { private: opts.private, byPerson: personTokenVerified() });
     store.reindex();
@@ -4968,7 +4972,7 @@ program
         return;
       }
 
-      if (opts.private && store.unified) return fail(PRIVATE_IN_TEAM);
+      if (opts.private && store.refusesPrivate) return fail(PRIVATE_IN_TEAM);
       store.json.ensureDirs();
       let created = 0, updated = 0;
       for (let index = 0; index < decisions.length; index++) {
@@ -5078,8 +5082,8 @@ program
     const SEV = ["advisory", "warning", "blocking"];
     if (!SEV.includes(opts.severity)) return fail(`--severity must be one of: ${SEV.join(", ")}`);
     const { store, root } = storeFor();
-    if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
-    if (opts.private && store.unified) { store.close(); return fail(PRIVATE_IN_TEAM); }
+    if (opts.private && !store.readsPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && store.refusesPrivate) { store.close(); return fail(PRIVATE_IN_TEAM); }
     const home = store.captureHome(!!opts.private, "constraints");
     if (opts.sourceDecision) {
       const source = home === "private"
@@ -5172,8 +5176,8 @@ program
   .option("--private", "keep captured test failures in the private overlay and use deterministic local synthesis")
   .action(async (cmd: string[], opts: { dryRun?: boolean; private?: boolean }) => {
     const { store, root } = storeFor();
-    if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
-    if (opts.private && store.unified) { store.close(); return fail(PRIVATE_IN_TEAM); }
+    if (opts.private && !store.readsPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && store.refusesPrivate) { store.close(); return fail(PRIVATE_IN_TEAM); }
     store.json.ensureDirs();
     // Run as a shell string (not argv) so the npm/test-runner shim resolves on
     // Windows and avoids Node's DEP0190 args+shell warning — same lesson as the
@@ -5765,7 +5769,7 @@ program
       root,
       symbols: store.recs("symbols"),
       components: store.recs("components"),
-      decisionCorpus: store.told(),
+      decisionCorpus: store.told(store.allRecs("decisions")),
       historical: !!asOf,
       profile: opts.profile as DeliveryProfile,
       supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks],
@@ -6035,7 +6039,7 @@ program
     if (opts.status && !["draft", "active", "challenged", "retired"].includes(opts.status)) return fail("--status must be one of: draft, active, challenged, retired");
     const { store } = storeFor();
     try {
-      const views = store.recs("constraints").map((c) => ruleView(store, c)).filter((v) => !opts.status || v.status === opts.status);
+      const views = store.allRecs("constraints").map((c) => ruleView(store, c)).filter((v) => !opts.status || v.status === opts.status);
       if (opts.json) { console.log(JSON.stringify(views)); return; }
       if (!views.length) { console.log("no rules"); return; }
       for (const v of views) console.log(`${v.id}  ${v.status.padEnd(10)} ${v.severity.padEnd(9)} ${v.scope.join(",")}  ${v.statement}`);
@@ -6182,7 +6186,7 @@ program
 // ---- switches (hook-overhead switches) ------------------------------------
 program
   .command("switches")
-  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private; loop and chat_notes default off) in .hunch/config.json; env vars override.")
+  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge; loop and chat_notes default off) in .hunch/config.json; env vars override.")
   .argument("[name]", HOOK_SWITCH_NAMES.join(" | "))
   .argument("[value]", "on | off | default (lean_grounding also: preserve)")
   .option("--json", "print every switch with its value and source as JSON")
@@ -6285,6 +6289,8 @@ program
     };
     console.log(`\nHunch — enforcement status (${basename(root)})\n`);
     console.log(`  ${reportActivity(root)}\n`);
+    const work = workLine(store, root);
+    if (work) console.log(`  ${work}`);
     console.log(`  firmness: ${firmness}   ← ${fnote[firmness] ?? ""}\n`);
     console.log(`  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant`);
     if (blocking.length) {
@@ -6328,9 +6334,9 @@ program
   .action((opts: { json?: boolean; since: string; private?: boolean }) => {
     const { store, root } = storeFor();
     try {
-      if (opts.private && !store.hasPrivate) return fail("--private needs a configured private/shared overlay");
+      if (opts.private && !store.readsPrivate) return fail("--private needs a configured private/shared overlay");
       const load = <K extends "decisions" | "constraints" | "bugs" | "components" | "runbooks">(kind: K) =>
-        opts.private ? store.recs(kind) : store.json.loadAll(kind);
+        opts.private ? store.allRecs(kind) : store.json.loadAll(kind);
       const events = readEvents(hunchPaths(root));
       if (opts.private && store.privateDir) events.push(...readEvents(hunchPathsForDir(store.privateDir)));
       const since = parseStatsSince(opts.since);
@@ -6486,8 +6492,8 @@ program
   .action((opts: { dryRun?: boolean; private?: boolean }) => {
     const { store, root } = storeFor();
     try {
-      if (opts.private && !store.hasPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
-      const all = opts.private ? store.recs("decisions") : store.json.loadAll("decisions");
+      if (opts.private && !store.readsPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
+      const all = opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions");
       const drafts = all.filter(isReviewDraft);
       if (!drafts.length) { console.log("✓ No un-vouched drafts — the graph is already fully auto-trusted."); return; }
       if (opts.dryRun) {
@@ -6539,12 +6545,12 @@ program
     if (opts.unconfirm && !opts.confirm && !await gatePerson("take back a countersign", opts.unconfirm)) return;
     const { store, root } = storeFor();
     const minGrounded = Number.isFinite(Number(opts.minGrounded)) ? Number(opts.minGrounded) : READY_MIN_GROUNDED;
-    if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && !store.readsPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
     const actionCount = [opts.accept, opts.reject, opts.confirm, opts.confirmFile, opts.unconfirm, opts.approveImport, opts.declineImport, opts.acceptVerified, opts.rejectDuplicates].filter(Boolean).length;
     if (actionCount > 1) { store.close(); return fail("choose exactly one review action at a time"); }
     if (opts.severity && !opts.confirm && !opts.unconfirm) { store.close(); return fail("--severity applies only with --confirm or --unconfirm on a correction"); }
     if (opts.json && actionCount && !opts.confirm && !opts.unconfirm) { store.close(); return fail("--json applies only with --confirm or --unconfirm, or with no action"); }
-    const decisions = () => opts.private ? store.recs("decisions") : store.json.loadAll("decisions");
+    const decisions = () => opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions");
     let publicGroundingChanged = false;
     const touchedHomes = new Set<MemoryHome>();
     if (opts.approveImport || opts.declineImport) {
@@ -6802,10 +6808,10 @@ program
   .action(async (opts: { apply?: boolean; minGrounded?: string; minRejectConfidence?: string; llm?: boolean; private?: boolean }) => {
     const { store, root } = storeFor();
     try {
-      if (opts.private && !store.hasPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
+      if (opts.private && !store.readsPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
       const minGrounded = Number.isFinite(Number(opts.minGrounded)) ? Number(opts.minGrounded) : READY_MIN_GROUNDED;
       const minRejectConfidence = Number.isFinite(Number(opts.minRejectConfidence)) ? Number(opts.minRejectConfidence) : 0.7;
-      const all = opts.private ? store.recs("decisions") : store.json.loadAll("decisions");
+      const all = opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions");
       // Same draft set `hunch review` / `hunch status` triage.
       const drafts = all.filter(isReviewDraft);
       if (!drafts.length) { console.log("✓ No drafts to auto-review."); return; }
@@ -7633,7 +7639,7 @@ program
     const { store } = storeFor();
     try {
       const live = (f: Finding): boolean => f.triage === "open" || f.triage === "accepted-risk" || f.triage === "scheduled";
-      const list = (scope ? store.liveFindingsFor(scope) : store.recs("findings").filter(opts.all ? () => true : live))
+      const list = (scope ? store.liveFindingsFor(scope) : store.allRecs("findings").filter(opts.all ? () => true : live))
         .filter(opts.all ? () => true : live);
       if (!list.length) {
         console.log(`No ${opts.all ? "" : "live "}findings${scope ? ` for "${scope}"` : ""}. Record one after an audit: /audit (or hunch_record_finding via MCP).`);
@@ -7855,8 +7861,8 @@ program
   .action((opts: { private?: boolean; recent: string }) => {
     const { store } = storeFor();
     try {
-      if (opts.private && !store.hasPrivate) return fail("no private overlay configured — run `hunch private` (or `hunch shared`) first.");
-      const decisions = store.told(opts.private ? undefined : store.json.loadAll("decisions"));
+      if (opts.private && !store.readsPrivate) return fail("no private overlay configured — run `hunch private` (or `hunch shared`) first.");
+      const decisions = store.told(opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions"));
       const { recent, roadmap, pendingReview } = nowData(decisions, Number(opts.recent) || 10);
       console.log(`🔥 Recent (${recent.length})${opts.private ? " — union incl. private overlay; do not paste publicly" : ""}:`);
       for (const r of recent) console.log(`  ${r.date}  [${r.status}] ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
@@ -7867,7 +7873,7 @@ program
       // Task-record ranking: evaluated automatically on every task write; the kill rule applies itself.
       try { console.log(`\n📊 ${rankingStatusLine(resolveTaskRankingMode(store.publicRoot, store))}`); } catch { /* no task records or no cache dir: nothing to say */ }
       // Workspace ledger, from stored records only (no git) so the hot view stays fast.
-      const ws = workspaceSummaryLine(opts.private ? store.recs("workspaces") : store.json.loadAll("workspaces"), workspacesConfig(readConfig(hunchPaths(store.publicRoot))));
+      const ws = workspaceSummaryLine(opts.private ? store.allRecs("workspaces") : store.json.loadAll("workspaces"), workspacesConfig(readConfig(hunchPaths(store.publicRoot))));
       if (ws) console.log(`\n${ws}`);
     } finally {
       store.close();
@@ -7988,7 +7994,7 @@ program
     const { store, root } = storeFor();
     try {
       if (opts.from === opts.to) return fail("--from and --to must be different paths");
-      if (opts.private && !store.hasPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
+      if (opts.private && !store.readsPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
       // `getRec` is deliberately overlay-first. An explicit --private prevents a
       // same-id public record from being silently amended instead of private memory.
       const d = opts.private ? store.getPrivateRec("decisions", id) : store.getRec("decisions", id);
@@ -8125,6 +8131,8 @@ program
     if (integrations.harnesses.length > 0 && integrationHealthFails(integrations)) process.exitCode = 1;
     const { store, root } = storeFor();
     console.log(`Hunch root: ${root}`);
+    const work = workLine(store, root);
+    if (work) console.log(work);
     console.log(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : ""}`);
     // post-commit and post-merge are the two hooks every setup path installs; a repo
     // initialized before post-merge existed never got it and had no way to notice.

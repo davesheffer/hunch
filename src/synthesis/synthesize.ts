@@ -125,6 +125,9 @@ export async function syncCommit(
   // overwrite a human-confirmed overlay decision.
   const home = opts.home ?? store.captureHome(!!opts.private, "decisions");
   const existing = home === "private" ? store.getPrivateRec("decisions", id) : store.json.get("decisions", id);
+  if (!store.keepsPersonal("decisions") && store.isPersonal("decisions", id)) {
+    return { status: "skipped", reason: `captured while working privately; it stays on this machine until shared (hunch work share ${id})` };
+  }
   // Never clobber a human-confirmed decision with a low-confidence auto-draft —
   // even under --force. Skip BEFORE synthesizing so we never pay for a draft we'd
   // throw away (the old order drafted first, then discarded it here).
@@ -182,7 +185,7 @@ export async function syncCommit(
   // never send a sensitive diff to any LLM provider just to create a draft.
   // Shared mode remains an explicit team policy and keeps its existing provider
   // behavior unless the caller asked for a private capture.
-  const localOnly = opts.localOnly ?? !!opts.private;
+  const localOnly = store.keepsPersonal("decisions") || (opts.localOnly ?? !!opts.private);
   // Only the newest commit: the chat on file is about what was just done, not about old history.
   let chat: ChatContext | null = null;
   if (!localOnly && hookSwitch("chat_notes", root).value === true && (opts.from || meta.sha === headSha(root))) chat = chatFor(root, substantiveFiles, opts.from ? opts.from.branch : currentBranch(root) ?? "");
@@ -435,8 +438,10 @@ export async function recordFailure(
     putBugInHome(store, bug, home);
   }
   const componentHome = store.captureHome(!!opts.private, "components");
-  raiseFragility(store, affectedFiles, componentHome);
-  touched.add(componentHome);
+  if (!store.keepsPersonal("bugs")) { // the component record is everyone's
+    raiseFragility(store, affectedFiles, componentHome);
+    touched.add(componentHome);
+  }
 
   return { status: "written", bug, constraint, constraintKept, provider: actualProvider, touchedHomes: [...touched] };
 }
@@ -679,7 +684,7 @@ function findRecurrence(store: HunchStore, text: string, excludeId: string, home
   if (want.size === 0) return undefined;
   let best: Bug | undefined;
   let bestScore = 0;
-  for (const b of store.recsInHome("bugs", home)) {
+  for (const b of [...store.recsInHome("bugs", home), ...(store.keepsPersonal("bugs") ? store.personalRecs("bugs") : [])]) {
     if (b.id === excludeId) continue;
     // symmetric with the query side (which now also includes root_cause)
     const have = salientTerms(`${b.title} ${b.symptom} ${b.root_cause}`);

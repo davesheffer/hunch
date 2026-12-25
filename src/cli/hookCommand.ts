@@ -13,9 +13,10 @@ import { looksLikeCorrection, CORRECTION_NUDGE, CORRECTION_WATCH, stripHostBlock
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
 import { HunchStore, type AssembledContext } from "../store/hunchStore.js";
-import { currentBranch, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir } from "../extractors/git.js";
+import { currentBranch, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
+import { saveNudge, talkEndedUnsaved } from "../core/saveNudge.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
 import { buildDeliveryEnvelope, deliveryDedupeInput } from "../core/delivery.js";
@@ -57,6 +58,8 @@ import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, veto
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
 import type { Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
+import { privateNote } from "../store/personalHome.js";
+import { PRIVATE_SESSION_LINE } from "./workCommand.js";
 import { newsForSession } from "../integrations/thinking.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import { refusedLifecycleCommand } from "../core/lifecycleShellGuard.js";
@@ -219,7 +222,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             // The store opens only once the output parses as a failing test report.
             recall = recallFailures(evt.tool_outcome.output, () => {
               const opened = openStore();
-              return stale ? [] : opened.recs("bugs");
+              return stale ? [] : opened.allRecs("bugs");
             }, seen);
           } catch { recall = { text: "", bugs: [] }; }
         }
@@ -473,6 +476,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             if (news) parts.push(news);
           }
         } catch { /* the work goes on without it */ }
+        // A stretch of talk ended and none of it was saved: ask once, in this turn. Not beside a
+        // correction or a sign-off answer, which already ask for a record.
+        if (!reply && !isCorrection && !evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
+          const nudge = unsavedTalk(evt.session_id, root, evt.prompt ?? "", () => (store ??= new HunchStore(paths)));
+          if (nudge) parts.push(nudge);
+        }
         // Pipeline turn bookkeeping (fresh block budget) + the one nag that must
         // repeat: edits from an earlier turn still unverified.
         if (evt.session_id && pipelineEnabled()) {
@@ -626,6 +635,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           controllerBrief = executionObligationBrief(state);
         }
         const s = new HunchStore(paths);
+        // Said whatever else there is to say: that the clone works privately, and that the talk
+        // which was just compacted or resumed was never saved.
+        const host = provider;
+        const lead = [s.workingPrivately ? PRIVATE_SESSION_LINE : "",
+          evt.source === "compact" || evt.source === "resume" ? unsavedTalk(evt.session_id, root, null, () => s) : ""].filter(Boolean).join("\n\n");
+        const emitStart = (text: string): void => emitContext(host, "SessionStart", [lead, text].filter(Boolean).join("\n\n"));
         try {
           if (provider === "claude") {
             try { syncRuleFiles(root, s.advisoryRecs("constraints"), fileHistory(root, s)); }
@@ -653,7 +668,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
               for (const f of sessionFiles(evt.session_id)) for (const c of s.checkConstraints(f)) scoped.add(c.id);
               const shownRules = s.advisoryRecs("constraints");
               const shownIds = new Set(shownRules.map((c) => c.id));
-              compactRules = postCompactRules(shownRules, scoped, undefined, s.recsInHome("constraints", "private").filter((c) => !shownIds.has(c.id)));
+              compactRules = postCompactRules(shownRules, scoped, undefined, [...s.recsInHome("constraints", "private"), ...s.personalRecs("constraints")].filter((c) => !shownIds.has(c.id)));
             } catch { /* orientation still goes out; edit grounding re-delivers in full */ }
           }
           // Quiet mode (default on; hookSwitches.ts quiet_empty): no live constraint, bug or finding and nothing to
@@ -670,7 +685,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             && !s.advisoryRecs("findings").some((f) => f.triage === "open")) {
             const quietStart = [compactRules, loopEnabled(root) ? PIPELINE_LOOP : "", controllerBrief].filter(Boolean).join("\n\n");
             // With the pipeline on, the integration warning still goes out on its own.
-            if (quietStart || pipelineEnabled()) emitContext(provider, "SessionStart", quietStart);
+            if (quietStart || pipelineEnabled() || lead) emitStart(quietStart);
             return;
           }
           if (!decisions.length && !actionableEsc.length) {
@@ -678,9 +693,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             // integration warning, the opt-in loop and the obligations brief go out. A queued commit-repair escalation
             // (checked against the full store) is enough reason NOT to bail here
             // even when the visible decisions list is empty.
-            if (pipelineEnabled() || compactRules) {
+            if (pipelineEnabled() || compactRules || lead) {
               const freshStart = [compactRules, pipelineEnabled() && loopEnabled(root) ? PIPELINE_LOOP : "", controllerBrief].filter(Boolean).join("\n\n");
-              emitContext(provider, "SessionStart", freshStart);
+              emitStart(freshStart);
             }
             return;
           }
@@ -701,7 +716,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // repeatedly in one conversation. Deduplicate it just like edit
           // grounding so it remains an orientation, not a context flood.
           if (provider === "antigravity" && injectionMode(evt.session_id, "orientation", orientation) === "delta") return;
-          emitContext(provider, "SessionStart", orientation);
+          emitStart(orientation);
         } finally {
           s.close();
         }
@@ -1002,7 +1017,7 @@ const TASK_SELECTION_GISTS = 2;
  *  private decision's repair stays answerable by id. */
 async function actionableEscalationsWithAnchors(root: string, store: HunchStore): Promise<{ actionable: Escalation[]; anchors: Map<string, readonly string[]> }> {
   const decisions = store.advisoryRecs("decisions");
-  const all = store.told();
+  const all = store.told(store.allRecs("decisions"));
   const anchors = new Map<string, readonly string[]>(all.map((d) => [d.id, d.related_files] as const));
   const escalations = pendingEscalations(decisions);
   escalations.push(...premiseEscalations(decisions, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
@@ -1048,13 +1063,13 @@ function scorePromptSelection(root: string, store: HunchStore, provider: HookPro
   // A relay continuation, compaction summary, interrupt or hand-back names no task: select nothing.
   if (nonTaskPromptReason(evt.prompt)) return { qualifying: [], top: [] };
   // Host-injected blocks (reminders, browser instructions) are not the task the human named.
-  const decisions = store.told();
+  const decisions = store.told(store.allRecs("decisions"));
   const quiet = heldBack(root, decisions);
   return selectForTask(liveSelectionRecords({
     decisions: quiet.size ? decisions.filter((d) => !quiet.has(d.id)) : decisions,
-    bugs: store.recs("bugs"),
-    constraints: store.recs("constraints"),
-    findings: store.recs("findings"),
+    bugs: store.allRecs("bugs"),
+    constraints: store.allRecs("constraints"),
+    findings: store.allRecs("findings"),
   }), stripHostBlocks(evt.prompt ?? ""), { root, pathExists: (p) => existsSync(join(root, p)) });
 }
 
@@ -1112,12 +1127,12 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
     const store = openStore ?? new HunchStore(hunchPaths(root));
     const ctx = {
       target: PROMPT_DELIVERY_TARGET,
-      constraints: store.recs("constraints").filter((r) => ids.has(r.id)),
-      decisions: store.told().filter((r) => ids.has(r.id)),
-      bugs: store.recs("bugs").filter((r) => ids.has(r.id)),
+      constraints: store.allRecs("constraints").filter((r) => ids.has(r.id)),
+      decisions: store.told(store.allRecs("decisions")).filter((r) => ids.has(r.id)),
+      bugs: store.allRecs("bugs").filter((r) => ids.has(r.id)),
       blast_radius: [],
       components: [],
-      findings: store.recs("findings").filter((r) => ids.has(r.id)),
+      findings: store.allRecs("findings").filter((r) => ids.has(r.id)),
       budget_tokens: 1500,
     };
     const envelope = buildDeliveryEnvelope(ctx, {
@@ -1125,7 +1140,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
       root,
       symbols: store.recs("symbols"),
       components: store.recs("components"),
-      decisionCorpus: store.told(),
+      decisionCorpus: store.told(store.allRecs("decisions")),
       supplements: [],
       taskSelected: ids,
       // A prompt receipt must not spawn git (hook-budget): reachability is checked at edit-time grounding.
@@ -1240,7 +1255,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   let docGround = "";
   if (/\.(md|mdx)$/i.test(target)) {
     try {
-      docGround = renderDocGrounding(parseDocAnchors(readFileSync(abs, "utf8")), store.told());
+      docGround = renderDocGrounding(parseDocAnchors(readFileSync(abs, "utf8")), store.told(store.allRecs("decisions")));
     } catch { /* unreadable / not yet created — no doc grounding */ }
   }
   // A task whose prompt was scored (promptTaskSelection) gets the file's
@@ -1325,7 +1340,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     root,
     symbols: store.recs("symbols"),
     components: store.recs("components"),
-    decisionCorpus: store.told(),
+    decisionCorpus: store.told(store.allRecs("decisions")),
     supplements,
     ...(selected ? { taskSelected: selected } : {}),
   };
@@ -1453,6 +1468,18 @@ function editTargets(root: string, input: HunchToolInput | undefined): Array<{ a
   return [...byTarget.values()];
 }
 
+/** The request to save a finished stretch of talk (core/saveNudge.ts), or "" for silence. */
+function unsavedTalk(session: string | undefined, root: string, text: string | null, openStore: () => HunchStore): string {
+  try {
+    if (hookSwitch("save_nudge", root).value !== true || !talkEndedUnsaved(session, root, text, () => headCommitTime(root))) return "";
+    const store = openStore();
+    return saveNudge(store.workingPrivately ? "this machine only (working privately)"
+      : store.unified ? "the team's shared memory"
+        : store.captureHome(false, "decisions") === "private" ? "the memory repository kept beside this one"
+          : "this repository's .hunch/, which everyone who has the repository can read");
+  } catch { return ""; }
+}
+
 function emitContext(
   provider: HookProvider,
   event: "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit" | "SessionStart" | "SubagentStart",
@@ -1468,6 +1495,7 @@ function emitContext(
     if (warning) text = text ? `${warning}\n\n${text}` : warning;
     if (!text) return;
   }
+  try { text = [text, privateNote(findRoot(), text)].filter(Boolean).join("\n\n"); } catch { /* the grounding goes out as it is */ }
   const output = contextHookOutput(provider, event, text);
   if (output) process.stdout.write(JSON.stringify(provider === "claude" && systemMessage ? { ...output, systemMessage } : output));
 }

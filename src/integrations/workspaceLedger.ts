@@ -71,6 +71,8 @@ export function workspaceLedgerView(store: HunchStore, root: string, opts: { fet
 
 export type SnapshotOutcome =
   | { status: "off" }
+  /** Working privately: branch names and paths stay on this machine. */
+  | { status: "private" }
   | { status: "dry-run"; record: Workspace }
   | { status: "no-home"; record: Workspace }
   | { status: "unchanged"; record: Workspace; previous: Workspace }
@@ -92,6 +94,7 @@ export type SnapshotOutcome =
 export function recordWorkspaceSnapshot(store: HunchStore, root: string, opts: { fetch?: boolean; dryRun?: boolean; live?: Workspace } = {}): SnapshotOutcome {
   const config = workspacesConfig(readConfig(hunchPaths(root)));
   if (config.publish === "off") return { status: "off" };
+  if (store.workingPrivately) return { status: "private" };
   const machine = loadOrCreateMachine();
   // A caller that already took a live snapshot (a ledger read) publishes THAT observation
   // rather than paying for a second pass over git.
@@ -130,7 +133,7 @@ export function recordWorkspaceSnapshot(store: HunchStore, root: string, opts: {
  *  write nothing. */
 export function snapshotHasHome(store: HunchStore, root: string): boolean {
   const config = workspacesConfig(readConfig(hunchPaths(root)));
-  return config.publish !== "off" && (store.hasPrivate || config.publish_public);
+  return config.publish !== "off" && !store.workingPrivately && (store.hasPrivate || config.publish_public);
 }
 
 // ---- rendering (shared by the CLI and the MCP tool) -----------------------------------------

@@ -193,6 +193,8 @@ Profiles retain their revision, sources, confidence, and freshness.
 
 - Repository use is local-first and needs no hosted Hunch account. Shared memory uses Git access; the optional state server uses configured identities and grants.
 - `hunch private --repo <url>` keeps sensitive project reasoning in a private overlay. Public exports and CI should use public-only views.
+- `hunch work private` keeps everything new on this machine until you run `hunch work shared`. Nothing written meanwhile is published; `hunch work share <id>` shares one record.
+- After a long discussion that reached no commit, Hunch asks the assistant once to save a short summary. `hunch switches save_nudge off` turns that off.
 - Drafting can use a selected coding-assistant subscription, a local endpoint, or the deterministic fallback. Public metered endpoints require explicit opt-in. [Synthesis and billing](https://www.hunchmemory.com/docs#synthesis).
 - Agents keep responsibility for external actions and connector permissions. A stored record does not authorize an email, deployment, or CRM change.
 - npm and editor releases use separate publication gates with package integrity and provenance checks.

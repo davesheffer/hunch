@@ -4336,3 +4336,8 @@ export function branchCarrying(sha: string, path: string, cwd: string): string |
     return at < 0 ? null : refs[at]!.replace(/^refs\/(?:heads|remotes)\//, "");
   } catch { return null; }
 }
+
+/** When HEAD was committed, in ms; 0 with no commit. */
+export function headCommitTime(cwd: string): number {
+  return (Number(gitSafe(["log", "-1", "--format=%ct"], cwd)) || 0) * 1000;
+}

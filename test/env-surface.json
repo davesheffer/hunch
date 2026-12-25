@@ -1118,5 +1118,15 @@
         "title": "each commit is captured for itself and its branch, however fast HEAD moves on"
       }
     ]
+  },
+  "HUNCH_SAVE_NUDGE": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to turn off the request to save a long stretch of talk from which nothing was recorded",
+    "tests": [
+      {
+        "file": "test/save-nudge.test.ts",
+        "title": "the hook asks once, after a long unsaved talk, and the switch turns it off (HUNCH_SAVE_NUDGE)"
+      }
+    ]
   }
 }

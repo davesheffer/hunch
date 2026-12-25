@@ -14,7 +14,7 @@ import { loadOrCreateMachine } from "../core/machine.js";
 import { NEWS_KEY, newsText, personName, questionKey, teamNews, threadFor, threadLine, threadsOf, threadTouches, thoughtAfter, type Thread, type ThoughtInput } from "../core/thoughts.js";
 import type { Decision, Finding, Thought } from "../core/types.js";
 import { currentBranch, gitCommonDir, gitUserName } from "../extractors/git.js";
-import type { HunchStore } from "../store/hunchStore.js";
+import type { HunchStore, Privacy } from "../store/hunchStore.js";
 
 /** The name teammates see, or "" when Git has none (an email is never used). */
 export const me = (root: string): string => personName(gitUserName(root));
@@ -27,22 +27,23 @@ function cloneKey(root: string): string {
 }
 
 /** Records of one home only: a public record must not carry the words of a private thread. */
-const homeRecs = (store: HunchStore, home: "public" | "private"): Thought[] =>
-  home === "public" ? store.json.loadAll("thoughts") : store.recs("thoughts");
+const homeRecs = (store: HunchStore, home: "public" | "private", isPrivate: Privacy): Thought[] =>
+  isPrivate === "personal" ? store.allRecs("thoughts") : home === "public" ? store.json.loadAll("thoughts") : store.recs("thoughts");
 
-export const threads = (store: HunchStore): Thread[] => threadsOf(store.recs("thoughts"));
+export const threads = (store: HunchStore): Thread[] => threadsOf(store.allRecs("thoughts"));
 
-export interface Recorded { thought: Thought; thread: Thread; home: "public" | "private"; isPrivate: boolean; existed: boolean }
+export interface Recorded { thought: Thought; thread: Thread; home: "public" | "private"; isPrivate: Privacy; existed: boolean }
 interface Facts { id: string; question: string; who: string; branch: string | null; now: string }
 
 /** Save this person's view of a question. Refuses a tht_* id nobody has. */
-export function recordThought(store: HunchStore, root: string, input: ThoughtInput, isPrivate = false): Recorded {
+export function recordThought(store: HunchStore, root: string, input: ThoughtInput, isPrivate: Privacy = false): Recorded {
   return write(store, root, input.question, isPrivate, (prior, facts) => thoughtAfter(prior, input, facts));
 }
 
-function write(store: HunchStore, root: string, ref: string, isPrivate: boolean, next: (prior: Thought | undefined, facts: Facts) => Thought): Recorded {
+function write(store: HunchStore, root: string, ref: string, asked: Privacy, next: (prior: Thought | undefined, facts: Facts) => Thought): Recorded {
+  const isPrivate: Privacy = store.keepsPersonal("thoughts", asked) ? "personal" : asked;
   const home = store.captureHome(isPrivate, "thoughts");
-  const joined = threadFor(threadsOf(homeRecs(store, home)), ref);
+  const joined = threadFor(threadsOf(homeRecs(store, home, isPrivate)), ref);
   if (!joined && /^tht_[0-9a-f]+$/.test(ref.trim())) throw new Error(`no thinking ${ref.trim()} here; pass the question in words to start it`);
   const question = joined?.question ?? withoutSecrets(ref).replace(/\s+/g, " ").trim().slice(0, 200);
   const key = questionKey(question);
@@ -51,7 +52,7 @@ function write(store: HunchStore, root: string, ref: string, isPrivate: boolean,
   const id = thoughtId(key, who, `${cloneKey(root)}${isPrivate ? "\0private" : ""}`);
   const prior = home === "private" ? store.getPrivateRec("thoughts", id) : store.json.get("thoughts", id);
   const thought = store.putCapture("thoughts", next(prior, { id, question, who, branch: currentBranch(root) || null, now: new Date().toISOString() }), isPrivate);
-  const thread = threadsOf([...homeRecs(store, home).filter((t) => t.id !== id), thought]).find((t) => t.key === key)!;
+  const thread = threadsOf([...homeRecs(store, home, isPrivate).filter((t) => t.id !== id), thought]).find((t) => t.key === key)!;
   return { thought, thread, home, isPrivate, existed: !!prior };
 }
 
@@ -62,8 +63,10 @@ export function settleThought(store: HunchStore, root: string, ref: string, deci
   if (!thread) throw new Error(`no thinking "${ref}" to settle`);
   const isPublic = thread.entries.some((e) => !!store.json.get("thoughts", e.id));
   const named = !isPublic || store.json.get("decisions", decisionId) ? decisionId : null;
-  // In a split setup, thinking kept in the overlay is settled there too.
-  const isPrivate = !isPublic && !store.unified && store.captureHome(false, "thoughts") === "public";
+  // In a split setup, thinking kept in the overlay is settled there too. What one person keeps
+  // to themselves, the question or the answer, settles only there.
+  const own = store.isPersonal("decisions", decisionId) || thread.entries.every((e) => store.isPersonal("thoughts", e.id));
+  const isPrivate: Privacy = own ? "personal" : !isPublic && !store.unified && store.captureHome(false, "thoughts") === "public";
   return write(store, root, thread.question, isPrivate, (prior, facts) => ({
     ...thoughtAfter(prior, { question: thread.question }, facts), state: "settled", settled_by: named,
   }));

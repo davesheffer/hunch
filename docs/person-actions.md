@@ -30,6 +30,8 @@ Challenging a rule (`hunch challenge <id>`) is open to agents: it only flags a r
 1. **Terminal confirmation.** In an interactive terminal (stdin and stdout are both a TTY) the CLI asks you to type the rule id: `Type con_x to confirm: <action>`. Anything else refuses. `hunch person-token init` once, with the token set as `HUNCH_PERSON_TOKEN` in your own shell, saves typing ids.
 2. **Person token.** A trusted tool, such as the Nuryel control plane, sends the token in the `HUNCH_PERSON_TOKEN` environment variable. The CLI compares its sha256 with the hash in `~/.hunch/person-token.json` (constant-time). If `HUNCH_PERSON_TOKEN` is set and the check fails for any reason (no file, symlink, not a regular file, unreadable, wrong token) the action is refused and the CLI does not fall back to a terminal prompt.
 
+`hunch work shared` (stop working privately) and `hunch work share <id>` (share one private record) take the same confirmation; the word to type is `shared` or the id. An agent can turn private on, never off.
+
 3. **Sign-off.** You answer an open question about one record, in your chat or in a terminal. This works only for sign-off. It does not unlock the commands above.
 
 ## Sign-off

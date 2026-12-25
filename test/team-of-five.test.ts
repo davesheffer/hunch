@@ -27,8 +27,8 @@ test("each hears once what others are weighing on their files, with names, and n
       mcp(dan, [["hunch_record_finding", { finding: { title: "Refunds round the wrong way", observation: "2.675 became 2.67", affected_files: ["src/pay.ts"], evidence: ["node -e"] } }]]),
     ]);
     for (const [r] of said) assert.match(r!, /pushed to the shared team store/);
-    const [refused] = await mcp(eli, [think("Leaving the vendor?", { private: true })]);
-    assert.match(refused!, /Nothing was written/);
+    const [kept] = await mcp(eli, [think("Leaving the vendor?", { private: true })]);
+    assert.match(kept!, /kept on this machine only/);
     assert.ok(!sharedHistory(team).includes("Leaving the vendor"));
 
     for (const m of team.members) later(m);
