@@ -782,6 +782,16 @@
       }
     ]
   },
+  "NO_COLOR": {
+    "class": "platform",
+    "purpose": "Conventional opt-out for colour codes in terminal output (no-color.org)",
+    "tests": [
+      {
+        "file": "test/cli-answers.test.ts",
+        "title": "dim text is for a terminal without NO_COLOR"
+      }
+    ]
+  },
   "NO_PROXY": {
     "class": "network-passthrough",
     "purpose": "Proxy bypass forwarded to isolated npm dependency snapshots",

@@ -64,6 +64,7 @@ export function mintToken(): string {
 }
 
 export function readServeConfig(file: string): ServeConfig & { file: string } {
+  if (!existsSync(file)) throw new Error(`no serve config at ${file}. Create one with \`hunch serve init --partition <kind:id> --root <dir> --principal <id>\`, or name yours with --config`);
   const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
   const config = ServeConfigSchema.parse(raw);
   const base = dirname(resolve(file));

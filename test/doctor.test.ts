@@ -17,7 +17,8 @@ function resolution(
 const st = (name: string, subscription: string | null, available = true): ProviderStatus =>
   ({ name, label: name, subscription, available }) as ProviderStatus;
 
-const DIM = (s: string) => `\x1b[2m${s}\x1b[0m`;
+// Test output is not a terminal, where text stays plain (no colour codes in pipes or CI logs).
+const DIM = (s: string) => s;
 
 test("synthesisStatusLines: subscription CLI names the subscription", () => {
   const r = resolution("claude-cli", "single-available", [st("claude-cli", "Claude subscription")]);

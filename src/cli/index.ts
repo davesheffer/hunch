@@ -17,7 +17,7 @@ import { z } from "zod";
 import "./preflight.js"; // MUST stay the first import — Node-version gate before node:sqlite loads
 import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
-import { join, relative, dirname, basename, resolve, isAbsolute, sep } from "node:path";
+import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
@@ -75,7 +75,7 @@ import { writeTeamConfig, migrateCommand, unconnectedTeam, UNCONNECTED_LINE, ens
 import { runbookId, decisionId } from "../core/ids.js";
 import { deriveForbids, effectiveForbids } from "../core/constraintmatch.js";
 import type { Runbook } from "../core/types.js";
-import { requirePerson, personTokenVerified, personTokenHome, initPersonToken, takePersonToken } from "../core/personGate.js";
+import { EXIT_PERSON_REQUIRED, requirePerson, personTokenVerified, personTokenHome, initPersonToken, takePersonToken } from "../core/personGate.js";
 import { appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
 import { extractInlineIntent } from "../extractors/comments.js";
 import { parseDocRules, planDocRules, docRulePlanIsDirty, withoutMarkedRules, recordedDocRuleKey, recordedDocRuleSource, recordedDocRuleHash, docRuleHash, type DocRule, type DocRuleIssue } from "../extractors/docRules.js";
@@ -111,7 +111,7 @@ import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
 import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, writeKeepingCounts, takeGroundingSkipNotice, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
 import { refreshGroundingAfterMove, type GroundingMoveRefresh } from "../integrations/movedRecords.js";
 import { healClaudeConfigCaseSplit } from "../integrations/claudeConfig.js";
-import { formatContext, formatSearchHit, formatStructure } from "../core/format.js";
+import { formatContext, ruleStateTag, formatSearchHit, formatStructure } from "../core/format.js";
 import { isStateKind, renderStateLine, stateSupplements, type StateRecord } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
@@ -230,7 +230,7 @@ import { scopePath } from "../core/stateContract.js";
 import { movePublicMemoryToPrivate } from "../store/privateMigrate.js";
 import { ENTITY_KINDS } from "../core/types.js";
 import { formatWhyRecord } from "../core/whyRecord.js";
-import { reviewJson, whyJson } from "./jsonViews.js";
+import { isPrivateHere, reviewJson, whyJson } from "./jsonViews.js";
 import { planCompaction } from "../store/compact.js";
 import { repairDecisionReference } from "../core/refrepair.js";
 import { resolveInvocation, dim, synthesisStatusLines, maybeWarnOllamaContext } from "./invocation.js";
@@ -248,6 +248,13 @@ program.option("--initiator <name>", "bind agent launches to the originating CLI
     // First, before any later preAction hook can exit (the opt-out gate).
     recordCliTrace(actionCommand);
     const options = actionCommand.optsWithGlobals();
+    // A mistyped number is refused by name; falling back to a default would answer another question.
+    for (const o of actionCommand.options) {
+      const value: unknown = options[o.attributeName()];
+      if (typeof value === "string" && /<(?:n|count|days|seconds|limit|rate|fraction)>$/.test(o.flags) && !(value.trim() && Number(value) >= 0 && Number.isFinite(Number(value)))) {
+        throw new Error(`${o.long} must be a number, 0 or more (got "${value}")`);
+      }
+    }
     // One CLI invocation has one origin. MCP uses request-local AsyncLocalStorage instead.
     if (options.initiator) process.env.HUNCH_INITIATOR = normalizeInitiator(options.initiator);
     else if (actionCommand.name() === "hook") {
@@ -1001,6 +1008,7 @@ program
       max = /^\d+$/.test(opts.max) ? Number(opts.max) : NaN;
       if (!Number.isInteger(max) || max < 1 || max > 500) return quietFail(`--max must be a positive integer up to 500 (got "${opts.max}")`);
     }
+    if (sha && !opts.fromHook && isGitRepo(findRoot()) && !revExists(sha, findRoot())) return quietFail(`no commit "${sha}" in this repository`);
     // Range mode resolves its commits BEFORE opening the store, so a rejected range
     // never scaffolds .hunch/ in an uninitialised repo.
     let rangeShas: { shas: string[]; total: number } | null = null;
@@ -2389,21 +2397,23 @@ workspacesCmd
       // tracked the graph, leaves none on disk.
       if (!opts.dryRun) { try { refreshLocalIndex(store, root); } catch { /* the ledger does not depend on it */ } }
       const out = recordWorkspaceSnapshot(store, root, { fetch: opts.fetch, dryRun: opts.dryRun });
-      if (out.status !== "off" && out.status !== "private" && (opts.dryRun || opts.json)) console.log(JSON.stringify(out.record, null, 2));
+      const record = out.status === "off" || out.status === "private" ? null : out.record;
+      if (opts.json || (opts.dryRun && record)) console.log(JSON.stringify(record, null, 2));
+      const say = opts.json ? console.error : console.log; // with --json, stdout is the record alone
       if (opts.quiet || out.status === "dry-run") return;
       switch (out.status) {
         case "private":
-          return console.log("Working privately (hunch work): this machine's branches stay on it, nothing recorded.");
+          return say("Working privately (hunch work): this machine's branches stay on it, nothing recorded.");
         case "off":
-          return console.log("workspaces.publish is \"off\" in .hunch/config.json — nothing recorded.");
+          return say("workspaces.publish is \"off\" in .hunch/config.json — nothing recorded.");
         case "no-home":
-          console.log("No memory overlay is configured, so this machine's record is not written (queries read this machine live).");
-          console.log("  · run `hunch private` or `hunch shared --repo <url>` to sync workspaces across machines");
-          return console.log("  · or set .hunch/config.json {\"workspaces\":{\"publish_public\":true}} to commit it into this repo's .hunch/");
+          say("No memory overlay is configured, so this machine's record is not written (queries read this machine live).");
+          say("  · run `hunch private` or `hunch shared --repo <url>` to sync workspaces across machines");
+          return say("  · or set .hunch/config.json {\"workspaces\":{\"publish_public\":true}} to commit it into this repo's .hunch/");
         case "unchanged":
-          return console.log(`✓ unchanged since ${out.previous.observed_at} (${out.record.id}) — nothing written`);
+          return say(`✓ unchanged since ${out.previous.observed_at} (${out.record.id}) — nothing written`);
         case "deferred":
-          return console.log(out.reason === "detached-head"
+          return say(out.reason === "detached-head"
             ? "deferred: HEAD is detached — the next checkout or ledger read records this machine"
             : "deferred: a git operation is in progress — the next checkout or ledger read records this machine");
         case "collision":
@@ -2412,7 +2422,7 @@ workspacesCmd
           // never stages a deletion), so the recipe here is the manual git removal.
           return fail(`not written: ${out.reason}\n  the stale copy lives in this repo's .hunch/ — remove it by hand, then snapshot again:\n${publicWorkspaceRemovalRecipe(out.record.id, out.record.machine.label)}`);
         case "written":
-          return console.log(`✓ recorded ${out.record.worktrees.length} worktree(s), ${out.record.branches.length} branch(es) as ${out.record.machine.label} (${out.record.id}, publish=${out.record.publish}) → ${out.home === "private" ? "overlay" : "public .hunch/"}${out.flushed ? `, ${out.flushed}` : ""}`);
+          return say(`✓ recorded ${out.record.worktrees.length} worktree(s), ${out.record.branches.length} branch(es) as ${out.record.machine.label} (${out.record.id}, publish=${out.record.publish}) → ${out.home === "private" ? "overlay" : "public .hunch/"}${out.flushed ? `, ${out.flushed}` : ""}`);
       }
     } finally {
       store.close();
@@ -2569,7 +2579,7 @@ program
       console.log(`No matches for "${q}".`);
     } else {
       console.log(`Top matches for "${q}"${how}:\n`);
-      for (const h of hits) console.log(formatSearchHit(h, isStateKind(h.kind) || h.kind === "decisions" ? store.resolve(h.ref)?.record : undefined));
+      for (const h of hits) console.log(formatSearchHit(h, isStateKind(h.kind) || h.kind === "decisions" || h.kind === "constraints" ? store.resolve(h.ref)?.record : undefined, isPrivateHere(store, h.ref)));
     }
     store.close();
   });
@@ -3351,6 +3361,8 @@ policyCmd
   .action((id: string) => {
     const { store, root } = storeFor();
     try {
+      // Asked first: an unknown id must not index, commit, or create a .hunch/ folder.
+      if (!new ConstitutionService(store, root).repository.homeOfPolicy(id)) return fail(`no policy ${id}`);
       indexRepo(store, root, { churn: false, requireClean: true, requireComplete: true });
       store.reindex();
       // The selected policy may be private. Keep its identifier in the exact
@@ -4500,6 +4512,8 @@ program
     const { store, root } = storeFor();
     if (!isGitRepo(root)) { store.close(); return fail("compare needs a git repo"); }
     if (!revExists(opts.base, root)) { store.close(); return fail(`base ref "${opts.base}" not found (pass --base <ref>)`); }
+    const unknown = candidates.filter((ref) => !revExists(ref, root));
+    if (unknown.length) { store.close(); return fail(`no branch or commit named ${unknown.map((ref) => `"${ref}"`).join(", ")}`); }
     store.reindex();
     const ranked = compareCandidates(store, root, opts.base, candidates);
     const icon = (v: string) => (v === "pass" ? "✅" : v === "warn" ? "⚠️ " : "⛔");
@@ -4573,13 +4587,15 @@ program
     const shown = new Set([...w.decisions, ...w.constraints].map((r) => r.id));
     if (opts.json) {
       const stale = new Set((await staleBatched(store, root, shown)).map((x) => x.id));
-      console.log(JSON.stringify(whyJson(target, w, stale), null, 2));
+      console.log(JSON.stringify(whyJson(target, w, stale, (id) => isPrivateHere(store, id)), null, 2));
       store.close();
       return;
     }
+    const priv = (id: string) => (isPrivateHere(store, id) ? " (private)" : "");
     if (w.byId?.record) {
       if (asOf) console.log(`Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n`);
-      console.log([...formatWhyRecord(w.byId), ...(w.byId.record.kind === "decision" && !asOf ? thinkingBehind(store, w.byId.id) : [])].join("\n"));
+      const [head = "", ...rest] = formatWhyRecord(w.byId);
+      console.log([head + priv(w.byId.id), ...rest, ...(w.byId.record.kind === "decision" && !asOf ? thinkingBehind(store, w.byId.id) : [])].join("\n"));
       store.close();
       return;
     }
@@ -4588,15 +4604,15 @@ program
     console.log(asOf ? `Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n` : `Why "${target}":\n`);
     if (w.decisions.length) {
       console.log("DECISIONS:");
-      for (const d of w.decisions) console.log(`  • ${d.id} [${d.status}]${drift(d.id)} ${d.title}\n      ${d.decision} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
+      for (const d of w.decisions) console.log(`  • ${d.id} [${d.status}]${priv(d.id)}${drift(d.id)} ${d.title}\n      ${d.decision} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
     }
     if (w.constraints.length) {
       console.log("CONSTRAINTS (must not break):");
-      for (const c of w.constraints) console.log(`  • ${c.id} [${c.severity}]${drift(c.id)} ${c.statement}`);
+      for (const c of w.constraints) console.log(`  • ${c.id} [${c.severity}${ruleStateTag(c)}]${priv(c.id)}${drift(c.id)} ${c.statement}`);
     }
     if (w.bugs.length) {
       console.log("BUG HISTORY:");
-      for (const b of w.bugs) console.log(`  • ${b.id} [${b.status}] ${b.title} — ${b.root_cause}`);
+      for (const b of w.bugs) console.log(`  • ${b.id} [${b.status}]${priv(b.id)} ${b.title} — ${b.root_cause}`);
     }
     if (!w.decisions.length && !w.constraints.length && !w.bugs.length) {
       console.log(w.byId ? formatWhyRecord(w.byId).join("\n") : "(No recorded decisions/bugs/constraints yet. Try `hunch backfill` or make a commit.)");
@@ -4978,7 +4994,7 @@ program
     const { store, root } = storeFor();
     try {
       const dir = dirArg
-        ? toPosixTarget(dirArg)
+        ? repoRelativeTarget(dirArg, root)
         : ADR_DIR_CANDIDATES.find((c) => existsSync(join(root, c)) && readdirSync(join(root, c)).some((f) => ADR_FILE_RE.test(f)));
       if (!dir || !existsSync(join(root, dir))) {
         return fail(dirArg ? `ADR directory not found: ${dirArg}` : `no ADR corpus found (probed: ${ADR_DIR_CANDIDATES.join(", ")})`);
@@ -4997,6 +5013,7 @@ program
       });
       const { decisions, warnings } = mapAdrCorpus(sources);
       for (const w of warnings) console.log(`  ⚠ ${w}`);
+      if (!decisions.length) return fail(`nothing to import from ${dir}`);
 
       // Fail-safe topic anchoring: an import must never create a SECOND live
       // decision on a topic the graph already anchors — drop the anchor, keep
@@ -5039,15 +5056,7 @@ program
       console.log(`✓ imported ${decisions.length} ADR(s) from ${dir} (${created} new, ${updated} updated; ${live} live, ${decisions.length - live} historical)${opts.private ? " [private overlay]" : ""}`);
       const pending = pendingImportedAdrReviews(decisions);
       if (pending.length) {
-        const first = pending[0]!;
-        const sourceHash = importedAdrSourceHash(first)!;
-        const reviewHash = importedAdrReviewHash(first);
-        console.log(`\n⚖ HUMAN REVIEW  ${pending.length} imported live ADR(s) are advisory until you answer.`);
-        console.log(`  “${first.title}” (${first.id})`);
-        console.log("  Approve it as human-confirmed project authority, or decline and keep it advisory?");
-        console.log(`  Approve: hunch review --approve-import ${first.id} --expected-source-hash ${sourceHash} --expected-review-hash ${reviewHash} --reviewed-by <you>`);
-        console.log(`  Decline: hunch review --decline-import ${first.id} --expected-source-hash ${sourceHash} --expected-review-hash ${reviewHash} --reviewed-by <you>`);
-        console.log("  Your coding assistant will also ask this inline in the next Hunch session; silence never approves it.");
+        console.log(`  ${pending.length} of them work as unsigned advice. To sign any: hunch signoff --all, or hunch review`);
       }
       if (flush === "pushed") console.log("  ↳ private memory committed + pushed");
       if (flush === "held") console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
@@ -5065,7 +5074,8 @@ program
   .action((dirArg: string, opts: { dryRun?: boolean }) => {
     const { store, root } = storeFor();
     try {
-      const dir = toPosixTarget(dirArg);
+      const dir = safeRepoScope(posix.normalize(repoRelativeTarget(dirArg, root)).replace(/\/$/, ""));
+      if (!dir || dir === "." || isHunchPath(dir)) return fail(`cannot export to ${dirArg}: give a directory inside this repository, outside .hunch/`);
       // PUBLIC store only — an exported artifact is committable, so overlay
       // records must never reach it (one-way privacy boundary).
       const decisions = store.json.loadAll("decisions");
@@ -5240,6 +5250,13 @@ program
     });
     const output = `${run.stdout ?? ""}\n${run.stderr ?? ""}`;
     const report = parseTestReport(output);
+
+    // The shell could not start the command, or the script it runs: no test ran, so there is no bug to record.
+    if (!report.recognized && (run.error || run.status === 126 || run.status === 127 || run.status === 9009)) {
+      store.close();
+      const why = run.error?.message ?? (run.stderr ?? "").trim().split("\n").at(-1);
+      return fail(`could not run "${cmdStr}"${why ? `: ${why}` : ""}. Nothing was recorded.`);
+    }
 
     if (opts.dryRun) {
       const willFallback = !report.recognized && run.status !== 0;
@@ -6162,7 +6179,7 @@ program
 
 program
   .command("new")
-  .description("Add one memory record by hand (decision, constraint or finding); auto-committed as one capture. It lands unconfirmed — sign it with `hunch review --confirm <id>`.")
+  .description("Add one memory record by hand (decision, constraint or finding); auto-committed as one capture. A decision or rule lands unconfirmed — sign it with `hunch review --confirm <id>`.")
   .argument("<kind>", `what to add: ${NEW_KINDS.join(" | ")}`)
   .option("--title <text>", "title (decision, finding)")
   .option("--text <text>", "the decision / statement / observation")
@@ -6208,7 +6225,8 @@ program
         return;
       }
       if (kind === "constraint" && !byPerson) console.log(`  ↳ recorded as a DRAFT (agent_recorded): a person must approve it with "hunch review --confirm ${after.id}" before it is enforced.`);
-      console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
+      if (kind === "finding") console.log(`✓ added finding ${after.id}`); // an observation: nobody signs it
+      else console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
       if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
     } finally {
       store.close();
@@ -6330,7 +6348,6 @@ program
     const precise = blocking.filter((c) => !!effectiveForbids(c));
     const scopeOnly = blocking.filter((c) => !effectiveForbids(c));
     const drafts = store.inUseRecs("decisions").filter(isReviewDraft);
-    const importedReviews = pendingImportedAdrReviews(store.inUseRecs("decisions"));
     const { ready, scrutiny } = partitionReview(drafts, READY_MIN_GROUNDED);
     const stale = (await staleBatched(store, root)).filter((s) => s.kind === "constraint");
 
@@ -6355,9 +6372,6 @@ program
     if (ready.length || scrutiny.length) {
       console.log(`\n  ⏳ TO CONFIRM   ${ready.length} ready · ${scrutiny.length} need scrutiny   → hunch review${ready.length ? " --accept-verified" : ""}`);
     }
-    if (importedReviews.length) {
-      console.log(`\n  ⚖ ADR REVIEW   ${importedReviews.length} imported live ADR(s) need an approve/decline answer   → hunch review`);
-    }
     if (stale.length) {
       console.log(`\n  ♻ STALE        ${stale.length} rule(s) whose guarded code moved since last verified   → re-confirm to keep the teeth`);
     }
@@ -6374,7 +6388,7 @@ program
 // ---- hook (multi-agent lifecycle hook handler) ----------------------------
 function parseStatsSince(value: string): { ms: number; label: string } {
   const match = /^(\d+)\s*([mhdw])$/.exec(value.trim());
-  if (!match) return { ms: 7 * 864e5, label: "7d" };
+  if (!match) throw new Error(`--since takes a number and a unit, like 7d, 24h or 2w (got "${value}")`);
   const units = { m: 6e4, h: 36e5, d: 864e5, w: 7 * 864e5 } as const;
   const unit = match[2] as keyof typeof units;
   return { ms: Number(match[1]) * units[unit], label: `${match[1]}${unit}` };
@@ -7062,7 +7076,7 @@ program
 // ---- escalations (the inline "ask the human" surface) ---------------------
 program
   .command("escalations")
-  .description("The decisions a human must make now — ask them inline in the prompt, never queued in the background. Captured memory auto-trusts on landing, so this lists only what the graph cannot resolve itself: topic conflicts, premise-stale decisions, one exact imported ADR at a time, a queued commit-provenance repair awaiting `--apply`, Constitution candidates awaiting review, and proposed policies whose activation is a human call. Normally empty; exits non-zero when any are open so an assistant or CI knows to raise them.")
+  .description("The decisions a human must make now — ask them inline in the prompt, never queued in the background. Captured memory auto-trusts on landing, so this lists only what the graph cannot resolve itself: topic conflicts, premise-stale decisions, a queued commit-provenance repair awaiting `--apply`, Constitution candidates awaiting review, and proposed policies whose activation is a human call. Normally empty; exits non-zero when any are open so an assistant or CI knows to raise them.")
   .option("--json", "emit the escalation entries as JSON (the VS Code panel's data source)")
   .action(async (opts: { json?: boolean }) => {
     const { store, root } = storeFor();
@@ -7234,6 +7248,7 @@ program
     const { store, root } = storeFor();
     try {
       if (!isGitRepo(root)) return fail("repair needs a git repo.");
+      if (sha && !revExists(sha, root)) return fail(`no commit "${sha}" in this repository`);
       const res = runRepair(store, root, sha ?? headSha(root), !!opts.apply);
       if (!res) { console.log("✓ Nothing to repair — the commit renamed nothing that memory binds exactly."); return; }
       const total = res.plan.rewrites.length + res.policyRewrites.length;
@@ -7715,7 +7730,7 @@ program
       }
       for (const f of list) {
         const links = [f.violates_constraint ? `violates ${f.violates_constraint}` : "", f.method ? `re-verify via ${f.method}` : "", f.resolved_commit ? `fixed in ${f.resolved_commit.slice(0, 9)}` : ""].filter(Boolean).join(" · ");
-        console.log(`• [${f.triage}/${f.severity}] ${f.title} (${f.id}, observed ${f.observed_at.slice(0, 10)})`);
+        console.log(`• [${f.triage}/${f.severity}] ${f.title} (${f.id}, observed ${f.observed_at.slice(0, 10)}${isPrivateHere(store, f.id) ? ", private" : ""})`);
         console.log(`    ${f.observation}`);
         console.log(`    concerns: ${[...f.affected_files, ...f.affected_symbols].join(", ") || "(unscoped)"}${links ? `\n    ${links}` : ""}`);
       }
@@ -8514,8 +8529,6 @@ function keepLifecycle(prev: Constraint | undefined): Partial<Constraint> {
   if (prev.source_run !== undefined) keep.source_run = prev.source_run;
   return keep;
 }
-/** Exit code for a refused person-only action (not a usage error, not a failed check). */
-const EXIT_PERSON_REQUIRED = 4;
 /** Gate a person-only action inside the CLI; call BEFORE any store mutation. False means refused (exit 4). */
 async function gatePerson(action: string, ruleId: string): Promise<boolean> {
   const r = await requirePerson(action, ruleId);

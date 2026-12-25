@@ -3,6 +3,7 @@
  *  provenance so the agent can weight it. Shared by the CLI and the MCP tool. */
 import type { AssembledContext, SearchHit, StructureView } from "../store/hunchStore.js";
 import { buildDeliveryEnvelope, type DeliveryOptions } from "./delivery.js";
+import type { Constraint } from "./types.js";
 import { isStateKind, renderStateLine, type StateRecord } from "./stateDelivery.js";
 
 export function formatContext(ctx: AssembledContext, options: DeliveryOptions = {}): string {
@@ -15,14 +16,21 @@ export function formatContext(ctx: AssembledContext, options: DeliveryOptions = 
  *  with the record id on the detail line, so both readers say the same thing. A decision that
  *  is no longer accepted says so in its tag (`[decisions · superseded → dec_new]`), so a
  *  reader never takes a history hit for the current rule. */
-export function formatSearchHit(hit: SearchHit, record: unknown): string {
+export function formatSearchHit(hit: SearchHit, record: unknown, isPrivate = false): string {
+  const mark = isPrivate ? " (private)" : "";
   if (isStateKind(hit.kind) && record) {
-    return `• ${renderStateLine(hit.kind, record as StateRecord)}\n    ${hit.ref}`;
+    return `• ${renderStateLine(hit.kind, record as StateRecord)}\n    ${hit.ref}${mark}`;
   }
-  return `• [${hit.kind}${decisionStatusTag(hit.kind, record)}] ${hit.ref} — ${hit.title}\n    ${hit.snippet}`;
+  return `• [${hit.kind}${decisionStatusTag(hit.kind, record)}] ${hit.ref}${mark} — ${hit.title}\n    ${hit.snippet}`;
+}
+
+/** "" for a rule in force; a draft enforces nothing, so a reader has to be told. */
+export function ruleStateTag(c: Pick<Constraint, "status" | "challenge">): string {
+  return c.status === "draft" ? " · draft, not in force" : c.status === "retired" ? " · retired" : c.challenge ? " · challenged" : "";
 }
 
 function decisionStatusTag(kind: string, record: unknown): string {
+  if (kind === "constraints" && record) return ruleStateTag(record as Constraint);
   if (kind !== "decisions" || !record) return "";
   const { status, superseded_by, valid_to } = record as { status?: string; superseded_by?: string | null; valid_to?: string | null };
   if (superseded_by) return ` · superseded → ${superseded_by}`;
