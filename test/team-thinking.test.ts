@@ -83,3 +83,16 @@ test("public code with a separate memory repository keeps thinking out of the co
     assert.ok(!cli(m, ["check", "--working", "--format", "markdown"]).includes("zebra-discount"));
   } finally { cleanupDir(base); }
 });
+
+test("a teammate's finding about a file that isn't here yet arrives with the prompt and when the file is created", async () => {
+  const team = makeTeam(["Ana", "Ben"]);
+  const [ana, ben] = team.members as [typeof team.members[0], typeof team.members[0]];
+  try {
+    await mcp(ana, [["hunch_record_finding", { finding: { title: "Finance counts days in Amsterdam time", observation: "Orders after 23:00 UTC belong to the next day.", affected_files: ["src/totals.ts"], evidence: ["Compared 31 days"] } }]]);
+    cli(ben, ["thoughts"]);
+    const hook = (session_id: string, hook_event_name: string, more: Record<string, unknown>): string => execFileSync(process.execPath, hunchCliArgs("hook"), { cwd: ben.root, env: { ...ben.env, HUNCH_HOOK_DAEMON: "0" }, encoding: "utf8", input: JSON.stringify({ hook_event_name, session_id, cwd: ben.root, ...more }) });
+    const create = { tool_name: "Write", tool_use_id: "t1", tool_input: { file_path: join(ben.root, "src/totals.ts"), content: "export {};\n" } };
+    assert.match(hook("one", "PreToolUse", create), /Orders after 23:00 UTC/);
+    assert.match(hook("two", "UserPromptSubmit", { prompt: "Add src/totals.ts with daily totals per day for finance", prompt_id: "1" }), /Hunch memory for this task: fnd_\w+ — «Finance counts days in Amsterdam time\. Orders after 23:00 UTC/);
+  } finally { cleanupDir(team.base); }
+});

@@ -154,6 +154,8 @@ export interface DeliveryOptions {
    *  selected decision has passed relevance against the task text, so it is not
    *  withheld for lacking task context; the confidence floor still applies. */
   taskSelected?: ReadonlySet<string>;
+  /** The target is a file about to be created: a record naming it is not out of date. */
+  creating?: boolean;
   /** Injectable for deterministic tests. Omit to use the local Git graph. */
   commitReachability?: (commit: string) => CommitReachability;
 }
@@ -523,6 +525,8 @@ function anchorResolves(anchor: string, target: string, options: DeliveryOptions
   const normalized = toPosixTarget(anchor);
   if (!isSafeDeliveryAnchor(normalized)) return false;
   const hasGlob = /[*?]/.test(normalized);
+  // A teammate may have learned it on a branch where the file already exists.
+  if (options.creating && normalized === toPosixTarget(target)) return true;
   if (!hasGlob && options.root && existsSync(join(options.root, normalized))) return true;
   if (hasGlob && options.root && existsSync(join(options.root, toPosixTarget(target))) && pathMatchesGlob(target, normalized)) return true;
   if (!hasGlob && pathsRelated(normalized, target) && options.root && existsSync(join(options.root, toPosixTarget(target)))) return true;

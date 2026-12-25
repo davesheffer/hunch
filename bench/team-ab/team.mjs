@@ -29,6 +29,16 @@ function clone(base, name, person) {
   return root;
 }
 
+/** Real libraries the team keeps its own copy of, taken from this repository's node_modules. */
+const PACKAGES = { commander: ["commander", "index.js", "lib"], toml: ["smol-toml", "dist"], uri: ["fast-uri", "index.js", "lib"], ip: ["ip-address", "dist"] };
+/** The service and its packages, before anyone's memory. */
+export function project(root) {
+  baseRepo(root, "commits");
+  for (const [name, [from, ...parts]] of Object.entries(PACKAGES)) for (const part of ["package.json", "LICENSE", ...parts]) {
+    cpSync(resolve(HERE, "../../node_modules", from, part), join(root, "packages", name, part), { recursive: true, filter: (f) => !/\.(?:d\.[cm]?ts|map|cjs)$/.test(f) });
+  }
+}
+
 /** The service with a team's ordinary log: each commit takes away one blank line it left for that purpose. */
 function commitHistory(root) {
   for (const [file] of COMMITS) appendFileSync(join(root, file), "\n");
@@ -47,7 +57,7 @@ export async function makeTeam(arm, { hunch = HUNCH, cases = CASES, seed = true,
   for (const bare of ["code.git", "memory.git"]) git(base, "init", "-q", "--bare", "-b", "main", bare);
   const root = clone(base, "dana", "Dana");
   git(root, "checkout", "-q", "-B", "main");
-  baseRepo(root, "commits");
+  project(root);
   if (arm === "none") {
     git(root, "add", "-A");
     git(root, "commit", "-qm", "Orders service");

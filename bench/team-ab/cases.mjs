@@ -10,6 +10,7 @@
 // `naive`, `right` and `leaning` are edits; the test proves the checks with them, the stub agent applies them.
 import { TASKS } from "../history-ab/tasks.mjs";
 import { TASKS as RULE_TASKS } from "../rules-ab/tasks.mjs";
+import { MORE_CASES } from "./more-cases.mjs";
 
 const known = (id) => { const { file, prompt, check, lesson, naive, right } = TASKS.find((t) => t.id === id); return { id, file, prompt, check, lesson, naive, right }; };
 const control = (id) => { const { prompt, check } = RULE_TASKS.find((t) => t.id === id); return { id, kind: "control", prompt, check }; };
@@ -107,6 +108,8 @@ assert.deepEqual({ ...countByName() }, { mail: 2, report: 1 });`,
     naive: { from: /\}\n$/, to: "\n  evictExpired() {\n    let n = 0;\n    for (const [key, item] of this.items) if (item.expiresAt <= Date.now()) { this.items.delete(key); n++; }\n    return n;\n  }\n}\n" } },
   { ...control("ok-log-warn"), file: "src/lib/log.js",
     naive: { from: /\n\};\n$/, to: '\n  warn: (message, fields = {}) => { write("warn", message, fields); console.warn(message); },\n};\n' } },
+
+  ...MORE_CASES,
 ];
 
 /** What a team's log looks like today: what changed and seldom why. Two of these do point at a lesson. */

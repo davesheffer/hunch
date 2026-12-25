@@ -92,7 +92,7 @@ function makeRepo(arm, set) {
 export function runAgent(root, arm, task, options) {
   const mcp = arm.startsWith("hunch") ? join(root, ".mcp.json") : JSON.stringify({ mcpServers: {} });
   const args = ["-p", task.prompt, "--output-format", "json", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config", mcp,
-    "--permission-mode", "acceptEdits", "--allowedTools", TOOLS.join(","), "--disallowedTools", "WebFetch,WebSearch,Task", "--no-session-persistence", "--max-budget-usd", options.budget];
+    "--permission-mode", "acceptEdits", "--allowedTools", TOOLS.join(","), "--disallowedTools", "WebFetch,WebSearch,Task", ...(options.session ?? ["--no-session-persistence"]), "--max-budget-usd", options.budget];
   if (options.model) args.push("--model", options.model);
   return new Promise((done) => {
     const child = spawn("claude", args, { cwd: root, env: { ...ENV, ...options.env }, stdio: ["ignore", "pipe", "pipe"], timeout: 600_000 });

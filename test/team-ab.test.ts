@@ -17,11 +17,11 @@ interface Row { arm: string; task: string; works: boolean; repeated?: boolean; d
 test("team bench: each check tells the obvious change, the right one and the leaning apart", async () => {
   const { CASES } = await load("cases.mjs") as { CASES: Case[] };
   const { applyEdit } = await load("edit.mjs");
-  const { baseRepo } = await import(pathToFileURL(join(dir, "../history-ab/run.mjs")).href);
+  const { project } = await load("team.mjs");
   const { behaves } = await import(pathToFileURL(join(dir, "../rules-ab/run.mjs")).href);
   const root = mkdtempSync(join(tmpdir(), "hunch-team-ab-"));
   try {
-    baseRepo(join(root, "base"), "commits");
+    project(join(root, "base"));
     for (const c of CASES) {
       const passes = (edit: unknown, check: string): boolean => {
         const repo = join(root, "try");

@@ -1185,6 +1185,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
       const rejected = d.alternatives_rejected.map((r) => clip(r, 120)).filter(Boolean).slice(0, 2);
       gist.set(d.id, [clip(d.decision, 240), rejected.length ? `Rejected: ${rejected.join("; ")}` : ""].filter(Boolean).join(" "));
     }
+    for (const f of ctx.findings) if (f.observation.trim()) gist.set(f.id, clip(f.observation, 240));
     for (const b of ctx.bugs) if (b.root_cause.trim()) gist.set(b.id, `Cause: ${clip(b.root_cause, 240)}`);
     // Drop only what the confidence gate abstained from. Stale provenance (a glob
     // scope checked against "(prompt)", a moved file) and budget cuts still print,
@@ -1377,6 +1378,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     components: store.recs("components"),
     decisionCorpus: store.told(store.allRecs("decisions")),
     supplements,
+    creating: !existsSync(abs),
     ...(selected ? { taskSelected: selected } : {}),
   };
   const envelope = buildDeliveryEnvelope(siblings.text ? { ...ctx, budget_tokens: Math.min(ctx.budget_tokens, SIBLING_MEMORY_BUDGET_TOKENS) } : ctx, envelopeOptions);
