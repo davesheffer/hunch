@@ -94,7 +94,7 @@ test("non-strict never fails regardless of severity", () => {
     strictBlockers: 1,
   });
   assert.equal(reportFailsStrict(r), false);
-  assert.match(renderText(r), /Advisory/);
+  assert.match(renderText(r), /Nothing is blocked here/);
 });
 
 test("a broken rule names the file and the line that breaks it, apart from rules that only cover a file", () => {

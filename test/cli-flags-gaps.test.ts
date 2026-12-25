@@ -55,13 +55,13 @@ test("veto --staged, --commit and --format each check their own file set and kee
     git(f, "add", "src/b.ts");
     const staged = hunch(f, "veto", "--staged");
     assert.equal(staged.status, 0, staged.out);
-    assert.match(staged.out, /1 changed file\(s\) reverse no decision/);
+    assert.match(staged.out, /1 changed file\(s\) bring back no rejected approach/);
     const commit = hunch(f, "veto", "--commit", "HEAD");
     assert.equal(commit.status, 0, commit.out);
-    assert.match(commit.out, /1 changed file\(s\) reverse no decision/);
+    assert.match(commit.out, /1 changed file\(s\) bring back no rejected approach/);
     const markdown = hunch(f, "veto", "--commit", "HEAD", "--format", "markdown");
     assert.equal(markdown.status, 0, markdown.out);
-    assert.match(markdown.out, /reverse no decision/);
+    assert.match(markdown.out, /bring(s)? back no rejected approach/i);
   } finally {
     cleanupDir(f.sandbox);
   }

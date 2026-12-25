@@ -274,7 +274,8 @@ export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "
       if (/\s/.test(n) || !unlistedName(n, !!quoted, served.trim() === raw || (found.length > 0 && served.split(LIST).every((p) => !/\s/.test(p.trim()))))) continue;
       const low = n.toLowerCase().replace(/(?<=\w)\.js$/, "");
       if (chosen.words.has(low) || chosen.words.has(n.toLowerCase()) || [...chosen.words].some((w) => low.length > 3 && w.includes(low))) continue;
-      if (/^[a-z][\w]*[A-Z]\w*$|^[A-Z]\w*[a-z]\w*[A-Z]\w*$/.test(n) && quoted) { if (areas.length) { symbols.add(n); areas.forEach((a) => scope.add(a)); } continue; }
+      // `fetchHelper` and `convert_to_local_time` are identifiers, not packages.
+      if (quoted && /^[a-z]\w*[A-Z]\w*$|^[A-Z]\w*[a-z]\w*[A-Z]\w*$|^\w+_\w+_\w+$/.test(n)) { if (areas.length) { symbols.add(n); areas.forEach((a) => scope.add(a)); } continue; }
       deps.add(`pkg:${low}`);
     }
   }
