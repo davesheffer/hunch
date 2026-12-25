@@ -23,7 +23,7 @@ const devinBase = { session_id: "s1", prompt_id: "p1" };
 const agBase = { conversationId: "c1", rootConversationId: "c1", workspacePaths: ["/r"], cwd: "/r", transcriptPath: "/t", artifactDirectoryPath: "/a", modelName: "gemini", lastUserInput: "Fix the failing unit test" };
 const codexBase = { session_id: "s1", turn_id: "t1", transcript_path: null, cwd: "/r", model: "gpt", permission_mode: "default" };
 
-interface Case { event: HunchHookEvent; tool?: string; file?: string; adds?: string; command?: string; status?: string; output?: string; prompt?: string; agent?: string; files?: string[]; interrupted?: true }
+interface Case { event: HunchHookEvent; tool?: string; file?: string; adds?: string; command?: string; status?: string; output?: string; prompt?: string; agent?: string; files?: string[]; interrupted?: true running?: true; }
 const CASES: Array<[HookProvider, string, Record<string, unknown>, Case | null]> = [
   // Codex
   ["codex", "patch about to run", { ...codexBase, hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_use_id: "u1", tool_input: { command: PATCH } }, { event: "PreToolUse", tool: "Edit", file: "src/a.ts", files: ["src/a.ts", "src/b.ts"] }],
@@ -67,7 +67,8 @@ const CASES: Array<[HookProvider, string, Record<string, unknown>, Case | null]>
   ["antigravity", "file about to be written", { ...agBase, hookEventName: "PreToolUse", stepIdx: 4, toolCall: { id: "u", name: "write_file", args: { Path: "/r/src/a.ts", Content: "x" } } }, { event: "PreToolUse", tool: "Write", file: "/r/src/a.ts", adds: "x" }],
   ["antigravity", "command done", { ...agBase, hookEventName: "PostToolUse", stepIdx: 5, toolCall: { id: "u", name: "run_command", args: { CommandLine: "npm test", WaitMsBeforeAsync: 5000 } }, result: "Command exited with code 0.\n\nCommand output:\nok\n", error: "" }, { event: "PostToolUse", tool: "Bash", command: "npm test", status: "success" }],
   ["antigravity", "command failed", { ...agBase, hookEventName: "PostToolUse", stepIdx: 5, toolCall: { id: "u", name: "run_command", args: { CommandLine: "npm test" } }, result: "Command exited with code 1.\n\nCommand output:\nno\n", error: "" }, { event: "PostToolUse", tool: "Bash", status: "failure" }],
-  ["antigravity", "command still running", { ...agBase, hookEventName: "PostToolUse", stepIdx: 5, toolCall: { id: "u", name: "run_command", args: { CommandLine: "npm test" } }, result: "Background command started", error: "" }, { event: "PostToolUse", tool: "Bash", status: "unknown" }],
+  ["antigravity", "command still running", { ...agBase, hookEventName: "PostToolUse", stepIdx: 5, toolCall: { id: "u", name: "run_command", args: { CommandLine: "npm test" } }, result: "Background command started", error: "" }, { event: "PostToolUse", tool: "Bash", status: "unknown", running: true }],
+  ["antigravity", "command, a version that sends no result", { ...agBase, hookEventName: "PostToolUse", stepIdx: 5, toolCall: { id: "u", name: "run_command", args: { CommandLine: "npm test" } }, error: "" }, { event: "PostToolUse", tool: "Bash", command: "npm test", status: "unknown" }],
   ["antigravity", "stop", { ...agBase, hookEventName: "Stop", executionNum: 0, terminationReason: "NO_TOOL_CALL", error: "", fullyIdle: true }, { event: "Stop" }],
   ["antigravity", "stop after the user canceled", { ...agBase, hookEventName: "Stop", executionNum: 0, terminationReason: "USER_CANCELED", error: "", fullyIdle: true }, { event: "Stop", interrupted: true }],
   // Never an error, whatever arrives
@@ -88,6 +89,7 @@ for (const [provider, what, payload, want] of CASES) {
     if (want.files) assert.deepEqual(got?.tool_input?.patch_files?.map((f) => f.path), want.files, where);
     if (want.command) assert.equal(got?.tool_input?.command, want.command, where);
     if (want.status) assert.equal(got?.tool_outcome?.status, want.status, where);
+    assert.equal(got?.tool_outcome?.running, want.running, where);
     if (want.output) assert.equal(got?.tool_outcome?.output, want.output, where);
     if (want.prompt) assert.equal(got?.prompt, want.prompt, where);
     if (want.agent) assert.equal(got?.agent_id, want.agent, where);

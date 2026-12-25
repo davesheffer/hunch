@@ -332,6 +332,8 @@ function copilotOutcome(raw: JsonObject, shell: boolean): HunchToolOutcome {
 function antigravityOutcome(input: JsonObject, shell: boolean): HunchToolOutcome {
   const error = str(input.error), output = toolOutput(error ?? input.result ?? "");
   if (error) return { status: "failure", output };
+  // Versions before the field existed: nothing is known, least of all that it still runs.
+  if (input.result === undefined) return { status: "unknown", output };
   if (!shell) return { status: "success", output };
   const code = /^Command exited with code (-?\d+)/.exec(output)?.[1];
   return code === undefined ? { status: "unknown", output, running: true } : { status: code === "0" ? "success" : "failure", output };
