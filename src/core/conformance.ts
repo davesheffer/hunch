@@ -23,6 +23,8 @@ export interface ConformanceResult {
   object?: string;
   satisfied: boolean;
   detail: string;
+  /** Nobody signed it yet: shown, never fails a check. */
+  draft?: true;
 }
 
 export type ConformanceGraph = { symbols: HunchSymbol[]; edges: Edge[] };
@@ -136,7 +138,7 @@ export function checkConformance(
   const out: ConformanceResult[] = [];
   for (const d of load("decisions")) {
     if (!isInForce(d)) continue; // in-force only — a REJECTED intent is not an intent
-    for (const p of d.conformance ?? []) out.push(evalPredicate(graph, d, p));
+    for (const p of d.conformance ?? []) out.push({ ...evalPredicate(graph, d, p), ...(d.status === "proposed" ? { draft: true as const } : {}) });
   }
   return out;
 }

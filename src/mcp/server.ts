@@ -38,13 +38,14 @@ import { decisionId, findingId } from "../core/ids.js";
 import { buildCorrectionConstraint } from "../core/correction.js";
 import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
+import { givenTripwires, keptTripwires, watchNote } from "../core/tripwires.js";
 import { refreshExistingGrounding, takeGroundingSkipNotice } from "../integrations/providers.js";
 import { leanGroundingEnabled } from "../integrations/claudemd.js";
 import { notIndexed } from "../extractors/unread.js";
 import { localWorktreeChanges, scanWorktreesAsync } from "../extractors/siblingWorktrees.js";
 import { workspaceLedgerView, localChangeRows, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
 import { workspacesConfig } from "../core/config.js";
-import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, rangeFiles, rangeGateDiff, commitFiles, commitGateDiff, stagedFiles, stagedGateDiff, workingFiles, workingGateDiff, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
+import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, readGate, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
 import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
@@ -99,7 +100,7 @@ import { NOT_UPGRADABLE_REASON, isUpgradableCorrection } from "../constitution/c
 import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { G2_RUNBOOK_CATEGORIES } from "../constitution/g2.js";
 import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
-import { renderMarkdown, renderImpact, verdict } from "../core/checkreport.js";
+import { renderMarkdown, reportIsClean, renderImpact, verdict } from "../core/checkreport.js";
 import { nowData, wikiStatus, publicHome, readWikiManifestAt } from "../wiki/wiki.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/indexer.js";
@@ -2701,6 +2702,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           decision: z.string().optional(),
           consequences: z.array(z.string()).optional(),
           alternatives_rejected: z.array(z.string()).optional(),
+          comeback: z.array(z.string()).optional().describe('per rejected alternative, in the same order: what in code or config would bring it back, e.g. "npm:moment npm:moment-timezone", "image:redis", "symbol:localStorage in src/auth", "pattern:^export default in src/ui"; "" if nothing would'),
           related_files: z.array(z.string()).optional(),
           related_components: z.array(z.string()).optional(),
           topic: z.string().optional().describe("one topic per decision; lets Hunch catch docs that drift from it"),
@@ -2874,6 +2876,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ])] },
           date: now,
         };
+        // What would bring a rejected option back: given in this call, signed, or given before for
+        // an option that is still rejected. The rest is read from the words when it is needed.
+        const given = givenTripwires(decision.comeback, rec);
+        rec.rejected_tripwires = keptTripwires(existing ?? undefined, given.tripwires, rec.alternatives_rejected);
         // Where this write will actually land (see captureHome). Resolved BEFORE the
         // uniqueness guard: in unified ("shared") mode home is the overlay even when
         // private:false, so the guard must key its incumbent lookup on HOME, not on
@@ -3034,7 +3040,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const onFile = store.getRec("decisions", id) ?? rec;
         const restsOn = JSON.stringify({ kind: "record", id, record_hash: stateHash(onFile), scope: partitionOf(store) });
         const chainNote = kept ? "" : `\n\nrests_on ref (for a nuryel receipt that implements this decision): ${restsOn}`;
-        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${settledNote}${replaceNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
+        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${watchNote(rec, given.problems)}${settledNote}${replaceNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record decision: ${(e as Error).message}`);
       }
@@ -3239,7 +3245,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ? `\n\nSame scope: ${sameScope.length} other active rule(s) on ${rec.scope.join(", ")}: ` +
             sameScope.slice(0, SAME_SCOPE_SHOWN).map((c) => `${c.id} ("${c.statement.slice(0, 80)}")`).join("; ") +
             (sameScope.length > SAME_SCOPE_SHOWN ? `; +${sameScope.length - SAME_SCOPE_SHOWN} more` : "") +
-            `. If this correction REVERSES one, re-record it with supersedes:["<id>"] so the reversed rule is retired instead of served beside this one.`
+            `. If this correction REVERSES one, re-record it with supersedes:["<id>"] so a person is asked to replace the reversed rule instead of both being served.`
           : "";
         if (existing?.status === "retired") {
           return ok(`Recorded ${rec.id} as a draft; a person approves it with \`hunch review --confirm ${rec.id}\`.${where}${dest}${retiredNote}${reviewNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
@@ -3881,12 +3887,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if ([base, commit, working].filter(Boolean).length > 1) return invalid("Pass at most one of base/commit/working (omit all to check staged changes).");
         if (base && !revExists(base, root)) return invalid(`base ref "${base}" does not resolve (in CI, fetch the base branch first).`);
         if (commit && !revExists(commit, root)) return invalid(`commit "${commit}" does not resolve.`);
-        const files = commit ? commitFiles(commit, root) : base ? rangeFiles(base, root) : working ? workingFiles(root) : stagedFiles(root);
+        const { files, gate } = readGate({ commit, base, working }, root);
         const scope = commit ? `commit ${commit}` : base ? `${base}..HEAD` : working ? "working changes" : "staged changes";
-        if (!files.length) return ok(`VERDICT: ✅ PASS — no changed files in ${scope}.`);
-        const gate = commit ? commitGateDiff(commit, root) : base ? rangeGateDiff(base, root) : working ? workingGateDiff(root) : stagedGateDiff(root);
         const freshAt = checkFreshnessRevision({ base, commit }, root);
         const report = store.buildCheckReport(files, gate.diff, { strict: true, lastChange: (f) => lastChangeDate(f, root, freshAt), diffStatus: gate });
+        if (!files.length && reportIsClean(report)) return ok(`VERDICT: ✅ PASS — no changed files in ${scope}.`);
         const v = verdict(report);
         const head = v === "block"
           ? "VERDICT: ⛔ BLOCK — a recorded guard requires review; inspect the cited scope and evidence below before merge."
@@ -3932,10 +3937,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if ([base, commit, working].filter(Boolean).length > 1) return invalid("Pass at most one of base/commit/working (omit all for staged changes).");
         if (base && !revExists(base, root)) return invalid(`base ref "${base}" does not resolve (in CI, fetch the base branch first).`);
         if (commit && !revExists(commit, root)) return invalid(`commit "${commit}" does not resolve.`);
-        const files = commit ? commitFiles(commit, root) : base ? rangeFiles(base, root) : working ? workingFiles(root) : stagedFiles(root);
+        const { files, gate } = readGate({ commit, base, working }, root);
         const scope = commit ? `commit ${commit}` : base ? `${base}..HEAD` : working ? "working changes" : "staged changes";
         if (!files.length) return ok(`No changed files in ${scope}.`);
-        const gate = commit ? commitGateDiff(commit, root) : base ? rangeGateDiff(base, root) : working ? workingGateDiff(root) : stagedGateDiff(root);
         return ok(renderImpact(store.prImpact(files, gate.diff, gate), scope));
       } catch (e) {
         return err(`Failed to compute impact: ${(e as Error).message}`);

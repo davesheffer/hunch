@@ -188,9 +188,9 @@ test("review accept, duplicate rejection, and verified batch update each pump th
     });
     assert.equal(vetoBackfill.status, 0, `${vetoBackfill.stdout}${vetoBackfill.stderr}`);
     const backfilled = JSON.parse(readFileSync(join(fixture.root, `.hunch/decisions/${acceptedAnchor.id}.json`), "utf8")) as Decision;
-    assert.ok(backfilled.rejected_tripwires.length > 0);
+    assert.deepEqual(backfilled.rejected_tripwires, [], "the check is read from the record, so nothing is written");
     const afterVeto = git(fixture.root, "rev-parse", "HEAD");
-    assert.notEqual(afterVeto, afterRepairRef, "veto backfill pumps its exact mutation home");
+    assert.equal(afterVeto, afterRepairRef, "veto backfill only lists");
 
     const supersede = spawnSync(process.execPath, [tsx, cli, "supersede", acceptedAnchor.id, "--by", acceptedById.id], {
       cwd: fixture.root,
@@ -252,7 +252,7 @@ test("public veto backfill never overwrites an identically-named private decisio
     });
     assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
     const updatedPublic = JSON.parse(readFileSync(join(fixture.root, `.hunch/decisions/${id}.json`), "utf8")) as Decision;
-    assert.ok(updatedPublic.rejected_tripwires.length > 0);
+    assert.deepEqual(updatedPublic.rejected_tripwires, [], "the list writes nothing");
     assert.equal(readFileSync(privatePath, "utf8"), privateBefore, "public selection cannot rewrite private collision bytes");
     assert.equal(git(overlay, "rev-parse", "HEAD"), privateHead, "the private home is neither written nor pumped");
   } finally {

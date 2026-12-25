@@ -198,6 +198,38 @@ export function parseApplyPatch(patch: string): HunchPatchFile[] {
   return files;
 }
 
+/** The text of `path` once `patch` is applied to `current`, with the lines the patch takes out;
+ *  `after` null when a hunk does not fit the file. */
+export function applyPatchTo(patch: string, path: string, current: string): { after: string | null; removed: string[] } {
+  const removed: string[] = [];
+  const hunks: Array<{ was: string[]; now: string[] }> = [];
+  let mine = false, add = false;
+  for (const line of patch.split(/\r?\n/)) {
+    const header = PATCH_HEADER.exec(line);
+    if (header) { mine = header[2] === path; if (mine) add = header[1] === "Add"; continue; }
+    if (!mine || line.startsWith("*** ")) continue;
+    if (line.startsWith("@@") || !hunks.length) hunks.push({ was: [], now: [] });
+    if (line.startsWith("@@")) continue;
+    const hunk = hunks.at(-1)!, body = line.slice(1);
+    if (!line.startsWith("+")) hunk.was.push(body);
+    if (!line.startsWith("-")) hunk.now.push(body);
+    else removed.push(body);
+  }
+  if (add) return { after: hunks.flatMap((h) => h.now).join("\n"), removed };
+  const text = current.split(/\r?\n/);
+  let from = 0;
+  for (const { was, now } of hunks) {
+    const fits = (at: number, same: (a: string, b: string) => boolean): boolean => was.every((l, i) => at + i < text.length && same(text[at + i]!, l));
+    const find = (same: (a: string, b: string) => boolean): number => { for (let at = from; at + was.length <= text.length; at++) if (fits(at, same)) return at; return -1; };
+    let at = was.length ? find((a, b) => a === b) : text.length;
+    if (at < 0) at = find((a, b) => a.trim() === b.trim());
+    if (at < 0) return { after: null, removed };
+    text.splice(at, was.length, ...now);
+    from = at + now.length;
+  }
+  return { after: text.join("\n"), removed };
+}
+
 /** Codex edits files through `apply_patch` and hands hooks the patch text as `command`
  * (`*** Update File: path`). Every touched file is listed in `patch_files` so the
  * pre-edit gate runs per file; the first path stays `file_path` and the whole patch

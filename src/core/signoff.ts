@@ -24,6 +24,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ConstraintSchema, DecisionSchema, type Constraint, type Decision } from "./types.js";
+import { armTripwires, tripwiresOf, watchLines } from "./tripwires.js";
 import { countersignConstraint, countersignDecision, isAgentTestimony } from "./countersign.js";
 import { effectiveForbids } from "./constraintmatch.js";
 import { stripHostBlocks, stripQuotedText, WANTS_BLOCKING } from "./correction.js";
@@ -245,6 +246,11 @@ export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined
     line("Replaced by", d.superseded_by);
     line("Covers", d.related_files.join(", "));
     line("If applied", d.status === "proposed" && item.reason === "unsigned-decision" ? "it is signed as planned work; it stays planned until it ships." : "it is signed as how this project works. Signing a decision never blocks an edit by itself.");
+    if (d.alternatives_rejected.length && !CLOSED.has(item.reason) && item.reason !== "imported-adr") {
+      const watched = tripwiresOf(d);
+      line("Hunch notices", watched.length ? watchLines(d).join(" | ") : "nothing: none of the rejected options can be checked automatically");
+      if (watched.some((tw) => !isHumanConfirmed(tw.provenance.source))) line("To block these", "say \"apply as blocking\". A plain apply keeps them a warning");
+    }
   }
   // Memory is drafted from commits and PR text: say so when it talks to an agent.
   const hits = now.kind === "constraint" ? [...scanInstructionLike(now.record.statement, "statement"), ...scanInstructionLike(now.record.rationale, "rationale")] : scanDecision(now.record);
@@ -373,6 +379,8 @@ export function touchesBlocking(item: SignoffItem, rev?: Revision | null): boole
   return item.record.severity === "blocking" || rev?.severity === "blocking" || item.twin?.severity === "blocking";
 }
 
+const CLOSED: ReadonlySet<SignoffReason> = new Set(["closed-rule", "closed-decision"]);
+
 /** What an everyday word means for one step, or why it is unclear. `null`: leave it alone. */
 export function spokenVerdict(verb: SpokenVerb, item: SignoffItem, proposed: PlanStep["verdict"], rev?: Revision | null): Outcome<PlanStep["verdict"] | null> {
   const id = item.record.id;
@@ -443,7 +451,7 @@ const withWords = <T extends Constraint | Decision>(record: T, said: string | un
 export function resolveVerdict(item: SignoffItem, answer: Answer, rev: Revision | null | undefined, now: string): Outcome<SignoffRecord> {
   const { verdict } = answer;
   if (verdict === "change") return refuse("change writes nothing");
-  if (answer.severity && item.kind !== "constraint") return refuse("only a rule has a strength");
+  if (answer.severity && item.kind !== "constraint" && (answer.severity !== "blocking" || verdict !== "apply" || CLOSED.has(item.reason) || item.reason === "imported-adr")) return refuse("only a rule has a strength");
   if (verdict === "apply") {
     const drafted = revised(item, rev);
     if (!drafted.ok) return drafted;
@@ -458,7 +466,8 @@ export function resolveVerdict(item: SignoffItem, answer: Answer, rev: Revision 
       } } };
     }
     if (item.reason === "imported-adr") return adr(rec.record, "approve", now);
-    const signed = withWords(countersignDecision(rec.record, now), answer.said, now);
+    if (answer.severity && !tripwiresOf(rec.record).length) return refuse("nothing this decision rejected can be checked automatically, so it can't block; apply it without \"as blocking\"");
+    const signed = withWords(countersignDecision(answer.severity ? armTripwires(rec.record, now) : rec.record, now), answer.said, now);
     if (item.reason === "closed-decision") return { ok: true, value: { kind: "decision", record: { ...signed, status: "accepted", valid_to: null, superseded_by: null } } };
     return { ok: true, value: { kind: "decision", record: item.reason === "draft-decision" ? { ...signed, status: "accepted" } : signed } };
   }
@@ -497,7 +506,7 @@ export function outcomeLine(rec: SignoffRecord, verdict: Verdict): string {
   const says = rec.kind === "constraint" ? rec.record.statement : rec.record.title;
   const text = says.length > 220 ? `${says.slice(0, 219)}…` : says;
   const did = rec.kind === "decision" && verdict === "discard" && isImportedAdrDecision(rec.record) ? "kept as advice, not signed"
-    : verdict === "apply" ? (rec.kind === "constraint" ? `applied as ${rec.record.severity}` : "applied")
+    : verdict === "apply" ? (rec.kind === "constraint" ? `applied as ${rec.record.severity}` : `applied${rec.kind === "decision" && rec.record.rejected_tripwires.some((tw) => isHumanConfirmed(tw.provenance.source)) ? ", and a change that brings a rejected option back is now blocked" : ""}`)
       : verdict === "discard" ? "discarded" : "archived";
   return `${rec.record.id} ${did}: "${text}"`;
 }

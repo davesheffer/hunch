@@ -215,6 +215,8 @@ export interface PipelineState {
   shellWritten?: string[];
   /** A check still running when last seen, and the edits it can speak for. */
   running?: { command: string; generation: number };
+  /** Files a shell command committed with a broken rule, and where HEAD stood before. */
+  committedHits?: Array<{ file: string; base: string }>;
   /** `<decision>:<file>` Veto hits already logged to events.log THIS turn. */
   vetoLogged?: string[];
   /** Pre-edit evidence denials THIS turn; bounded separately from Stop. */
@@ -1424,6 +1426,7 @@ export function loopEnabled(root?: string): boolean {
 /** Load session state; on ANY problem return a fresh state (never throw). */
 /** Session shell-written paths kept for the Stop-time Veto. */
 export const MAX_SHELL_WRITTEN = 500;
+export const MAX_COMMITTED_HITS = 20;
 
 export function loadPipelineState(sessionId: string): PipelineState {
   try {
@@ -1435,6 +1438,7 @@ export function loadPipelineState(sessionId: string): PipelineState {
     state.probeBlocks = Number.isSafeInteger(raw.probeBlocks) && raw.probeBlocks! >= 0 ? raw.probeBlocks! : 0;
     state.vetoBlocks = Number.isSafeInteger(raw.vetoBlocks) && raw.vetoBlocks! >= 0 ? raw.vetoBlocks! : 0;
     state.running = typeof raw.running?.command === "string" && Number.isSafeInteger(raw.running.generation) ? raw.running : undefined;
+    state.committedHits = (Array.isArray(raw.committedHits) ? raw.committedHits : []).filter((h) => typeof h?.file === "string" && /^[0-9a-f]+$/.test(h?.base)).slice(-MAX_COMMITTED_HITS);
     state.shellWritten = (Array.isArray(raw.shellWritten) ? raw.shellWritten : []).filter((f): f is string => typeof f === "string").slice(-MAX_SHELL_WRITTEN);
     state.blockStreak = raw.blockStreak && typeof raw.blockStreak === "object" && typeof raw.blockStreak.key === "string"
       && Number.isSafeInteger(raw.blockStreak.count) && raw.blockStreak.count > 0

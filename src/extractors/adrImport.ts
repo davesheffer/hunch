@@ -82,6 +82,8 @@ export interface ParsedAdr {
   consequences: string[];
   consideredOptions: string[];
   chosenOption: string | null;
+  /** The options section names only what was not taken. */
+  alternativesOnly: boolean;
   sourceHash: string;
   /** ADR numbers this one supersedes / is superseded by (from status text + links) */
   supersedesNumbers: number[];
@@ -290,7 +292,10 @@ export function parseAdrMarkdown(text: string, relPath: string): ParsedAdr | nul
   if (fmSupersedes) supersedesNumbers.push(...adrRefNumbers(fmSupersedes));
 
   const decisionOutcome = sectionOf(secs, "Decision Outcome", "Decision");
-  const chosenMatch = /chosen option:\s*["“]?([^"”\n,]+)["”]?/i.exec(decisionOutcome);
+  const chosen = /chosen (?:option|alternative|solution)(?:\s+is)?\s*:?\s*(.+)/i.exec(stripMdLinks(decisionOutcome.replace(/\*\*|__/g, "")))?.[1];
+  const chosenOption = (chosen && (/^["“'‘`](.+?)["”'’`](?=[\s.,;:)]|$)/.exec(chosen)?.[1] ?? chosen.split(/,|;|\.(?:\s|$)|\s(?:because|since|as|due to)\s/i)[0]))?.trim() || null;
+  // "Alternatives considered" names what was not taken; "Considered Options" holds the choice too.
+  const alternativesOnly = !sectionOf(secs, "Considered Options") && !!sectionOf(secs, "Alternatives Considered");
   const consideredOptions = alternativeItems(sectionOf(secs, "Considered Options", "Alternatives Considered", "Options"));
 
   // "### Consequences" nests inside Decision Outcome in MADR; Nygard has it top-level.
@@ -312,11 +317,44 @@ export function parseAdrMarkdown(text: string, relPath: string): ParsedAdr | nul
     decision: stripMdLinks(decisionOutcome.replace(/###\s+Consequences[\s\S]*$/i, "")).trim(),
     consequences: consequenceItems(consequencesText),
     consideredOptions,
-    chosenOption: chosenMatch ? chosenMatch[1]!.trim() : null,
+    chosenOption,
+    alternativesOnly,
     sourceHash: createHash("sha256").update(text).digest("hex"),
     supersedesNumbers: [...new Set(supersedesNumbers)],
     supersededByNumbers: [...new Set(supersededByNumbers)],
   };
+}
+
+const plainOption = (s: string): string => stripMdLinks(s).replace(/[*_`"'“”‘’]/g, "").replace(/^\s*(?:(?:option|alternative|solution)\s*)?(?:\d+|[a-z])\s*[.:)\-–—]\s+/i, "").replace(/\s*\((?:chosen|selected|accepted)\)\s*$/i, "").replace(/\s+/g, " ").replace(/[\s.,;:!]+$/, "").trim().toLowerCase();
+const tagOf = (s: string): string => /^\s*[*_"'“]*(?:(?:option|alternative|solution)\s*)?(\d+|[a-z])\s*(?:[.:)\-–—]\s|["'”*_]*\s*[.,]?\s*$)/i.exec(stripMdLinks(s))?.[1]?.toLowerCase() ?? "";
+const startsWithWord = (long: string, short: string): boolean => short.length > 1 && long.startsWith(short) && !/^\w/.test(long.slice(short.length));
+
+/** The considered options without the one that was chosen, however it is written there: quoted,
+ *  linked, numbered, shortened. Null when the document doesn't tell which one that is: calling
+ *  the choice rejected would be worse than knowing nothing. */
+function rejectedOptions(p: ParsedAdr): string[] | null {
+  const all = p.consideredOptions;
+  if (!all.length) return [];
+  const names = all.map(plainOption), chosen = p.chosenOption ? plainOption(p.chosenOption) : "", tag = p.chosenOption ? tagOf(p.chosenOption) : "";
+  const without = (hit: (name: string, i: number) => boolean): string[] | null => (names.some(hit) ? all.filter((_, i) => !hit(names[i]!, i)) : null);
+  const outcome = plainOption(p.decision.split(/\.\s|\n/)[0] ?? "");
+  const only = (hit: (name: string) => boolean): string[] | null => (names.filter(hit).length === 1 ? without(hit) : null);
+  return (chosen ? without((n) => n === chosen) ?? only((n) => startsWithWord(n, chosen) || startsWithWord(chosen, n)) : null)
+    ?? (tag ? without((_, i) => tagOf(all[i]!) === tag) : null)
+    ?? (p.alternativesOnly ? all : null)
+    ?? only((n) => n.length > 1 && ` ${outcome} `.replace(/[^\p{L}\p{N}]+/gu, " ").includes(` ${n.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `))
+    ?? nearest(names, chosen, without)
+    ?? without((_, i) => /\((?:chosen|selected|accepted)\)\s*$/i.test(all[i]!));
+}
+
+/** The one option that shares most of its words with the choice, when no other comes close. */
+function nearest(names: readonly string[], chosen: string, without: (hit: (name: string, i: number) => boolean) => string[] | null): string[] | null {
+  const words = (s: string): Set<string> => new Set(s.match(/[\p{L}\p{N}]{2,}/gu) ?? []);
+  const want = words(chosen);
+  if (!want.size) return null;
+  const score = names.map((n) => { const w = words(n), both = [...w].filter((x) => want.has(x)).length; return both / Math.min(w.size || 1, want.size); });
+  const best = Math.max(...score), at = score.indexOf(best);
+  return best >= 0.6 && score.every((x, i) => i === at || x <= best - 0.3) ? without((_, i) => i === at) : null;
 }
 
 export function adrDecisionId(relPath: string): string {
@@ -375,9 +413,8 @@ export function mapAdrCorpus(sources: AdrSource[]): AdrImportResult {
     const effectiveDate = p.date ?? sourceDate ?? UNDATED_ADR_DATE;
     const successorSourceDate = successor ? (sourceByPath.get(successor.relPath)?.sourceDate || null) : null;
     const validTo = superseded ? (successor?.date ?? successorSourceDate ?? p.date ?? sourceDate) : null;
-    const alternatives = p.consideredOptions.filter(
-      (o) => !p.chosenOption || o.toLowerCase() !== p.chosenOption.toLowerCase(),
-    );
+    const alternatives = rejectedOptions(p);
+    if (!alternatives) warnings.push(`${p.relPath}: it doesn't say which considered option was chosen, so none is recorded as rejected`);
     return {
       id: adrDecisionId(p.relPath),
       title: p.title,
@@ -386,7 +423,7 @@ export function mapAdrCorpus(sources: AdrSource[]): AdrImportResult {
       context: p.context,
       decision: p.decision || p.title,
       consequences: p.consequences,
-      alternatives_rejected: alternatives,
+      alternatives_rejected: alternatives ?? [],
       rejected_tripwires: [],
       related_components: [],
       related_files: [p.relPath],

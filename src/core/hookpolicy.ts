@@ -2,11 +2,13 @@
  *  blocking rule a person signed? Extracted from the CLI so it is unit-testable against a
  *  real HunchStore, and so the model-facing refusal text lives in one audited
  *  place. */
-import type { HunchStore } from "../store/hunchStore.js";
+import type { HunchStore, VetoHit } from "../store/hunchStore.js";
+import { comebackLine } from "./comeback.js";
 import type { Constraint } from "./types.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { quoteRecord } from "./injectionScan.js";
-import { effectiveForbids, matchForbids, importedDeps } from "./constraintmatch.js";
+import { effectiveForbids, type ForbidMatch } from "./constraintmatch.js";
+import { editContent, type EditedFile } from "./changeContent.js";
 
 export interface BlockingHit {
   /** Refusal text fed back to the model as the deny reason. Deliberately states
@@ -32,20 +34,23 @@ function enforceable(c: Constraint): boolean {
   return c.severity === "blocking" && c.status !== "draft" && isHumanConfirmed(c.provenance.source);
 }
 
+/** What `edit` breaks of rule `c`, or null. */
+function broken(content: ReturnType<typeof editContent>, file: string, c: Constraint): ForbidMatch | null {
+  const forbids = effectiveForbids(c);
+  return forbids ? content.judge(forbids, c.scope, [file]).broken[0]?.match ?? null : null;
+}
+
 /** Return a BlockingHit if the proposed edit of `file` BREAKS a signed blocking rule, else
- *  null. `proposedAddedLines` are the lines the edit would add; only a rule with a content
- *  check (`forbids`, or a legacy `match`) can be broken by them (dec_e0a36efbf5). Touching a
+ *  null. `edit` is the lines it would add, with the whole file on both sides when known; only
+ *  a rule with a content check (`forbids`, or a legacy `match`) can be broken (dec_e0a36efbf5). Touching a
  *  file a rule covers is not breaking it: a rule without a content check used to refuse
  *  every edit of its file, and of every file near it, harmless ones included. Those rules
  *  now reach the agent as signedRuleNote, before the edit. */
-export function blockingInScope(store: HunchStore, file: string, proposedAddedLines: string[] = []): BlockingHit | null {
-  const addedDeps = importedDeps(proposedAddedLines); // parse imports out of the proposed edit
+export function blockingInScope(store: HunchStore, file: string, edit: string[] | EditedFile = []): BlockingHit | null {
+  const content = editContent(file, edit);
   for (const c of store.checkConstraints(file)) {
     if (!enforceable(c)) continue;
-    const forbids = effectiveForbids(c);
-    // No content check: Hunch can't tell a breaking edit from a harmless one (signedRuleNote).
-    if (!forbids) continue;
-    const m = matchForbids(forbids, addedDeps, proposedAddedLines);
+    const m = broken(content, file, c);
     if (!m) continue;
     return {
       reason: `Hunch: this edit of ${file} breaks a BLOCKING invariant — "${c.statement}" (${c.id}; ${m.evidence.join(", ")}). Do not proceed unless this change is meant to modify that invariant; otherwise preserve it.`,
@@ -66,19 +71,14 @@ const MAX_BROKEN_NAMED = 5;
  *  or non-blocking rule, or any rule where the gate is off. The ranked memory slice lists only
  *  a few unsigned rules, so on a file many rules cover the broken one was often left out.
  *  A note, never a refusal. Empty when no such rule is broken. */
-export function brokenRuleNote(store: HunchStore, file: string, proposedAddedLines: string[]): string {
-  if (!proposedAddedLines.length) return "";
-  const deps = importedDeps(proposedAddedLines);
-  const broken = store.checkConstraints(file).flatMap((c) => {
-    const forbids = effectiveForbids(c);
-    const m = forbids && matchForbids(forbids, deps, proposedAddedLines);
-    return m ? [{ c, m }] : [];
-  });
-  if (!broken.length) return "";
+export function brokenRuleNote(store: HunchStore, file: string, edit: string[] | EditedFile): string {
+  const content = editContent(file, edit);
+  const hits = store.checkConstraints(file).flatMap((c) => { const m = broken(content, file, c); return m ? [{ c, m }] : []; });
+  if (!hits.length) return "";
   return [
-    `Hunch: lines in this edit of ${file} break ${broken.length === 1 ? "a recorded rule" : `${broken.length} recorded rules`}. The edit is not refused; fix the lines, or tell the user why they should stay.`,
-    ...broken.slice(0, MAX_BROKEN_NAMED).map(({ c, m }) => `- ${quoteRecord(c.statement, 360)} (${c.id}, ${c.status === "draft" ? "draft " : ""}${c.severity}; ${m.evidence.join(", ")})`),
-    ...(broken.length > MAX_BROKEN_NAMED ? [`- and ${broken.length - MAX_BROKEN_NAMED} more: hunch_check_constraints("${file}")`] : []),
+    `Hunch: lines in this edit of ${file} break ${hits.length === 1 ? "a recorded rule" : `${hits.length} recorded rules`}. The edit is not refused; fix the lines, or tell the user why they should stay.`,
+    ...hits.slice(0, MAX_BROKEN_NAMED).map(({ c, m }) => `- ${quoteRecord(c.statement, 360)} (${c.id}, ${c.status === "draft" ? "draft " : ""}${c.severity}; ${m.evidence.join(", ")})`),
+    ...(hits.length > MAX_BROKEN_NAMED ? [`- and ${hits.length - MAX_BROKEN_NAMED} more: hunch_check_constraints("${file}")`] : []),
   ].join("\n");
 }
 
@@ -96,24 +96,21 @@ export function signedRuleNote(store: HunchStore, file: string, shown = ""): str
   ].join("\n");
 }
 
-/** Do `lines`, already written to `file` outside the edit tools, break a
+/** Does `edit`, already written to `file` outside the edit tools, break a
  *  CONTENT-MATCHED blocking invariant? Only content matchers apply: the write is a
  *  fact, and a scope-only invariant cannot tell a breaking write from a harmless one
  *  (that file still gets the scope grounding). The shell-write counterpart of the
  *  pre-edit gate, judged by shellveto.ts on the lines a file gained against HEAD, so
  *  a violation already committed is never blamed on the write. Like the Veto's text,
  *  the reason names the invariant and never a way around it. */
-export function constraintInLines(store: HunchStore, file: string, lines: string[], only: (c: Constraint) => boolean = () => true): BlockingHit | null {
-  if (!lines.length) return null;
-  let deps: Set<string> | undefined;
+export function constraintInLines(store: HunchStore, file: string, edit: string[] | EditedFile, only: (c: Constraint) => boolean = () => true, committed = false): BlockingHit | null {
+  const content = editContent(file, edit);
   for (const c of store.checkConstraints(file)) {
     if (!enforceable(c) || !only(c)) continue;
-    const forbids = effectiveForbids(c);
-    if (!forbids) continue;
-    const m = matchForbids(forbids, (deps ??= importedDeps(lines)), lines);
+    const m = broken(content, file, c);
     if (!m) continue;
     return {
-      reason: `Hunch: ${file} now has uncommitted lines that break a BLOCKING invariant — "${c.statement}" (${c.id}; ${m.evidence.join(", ")}). Remove them unless this change is meant to modify that invariant; if you did not add them, ask the user.`,
+      reason: `Hunch: ${file} now has ${committed ? "" : "uncommitted "}lines that break a BLOCKING invariant — "${c.statement}" (${c.id}; ${m.evidence.join(", ")}). Remove them unless this change is meant to modify that invariant; if you did not add them, ask the user.`,
       event: { kind: "constraint", constraint: c.id },
     };
   }
@@ -160,15 +157,25 @@ export function editedText(current: string | null, input: EditInput | undefined)
   return text;
 }
 
-/** The lines an edit really adds: whole lines of the resulting file that weren't there
- *  before. A fragment ("dayjs" → "moment") is judged by the line it lands in, and a line the
- *  file already had is never blamed on this edit. */
-export function addedByEdit(current: string | null, input: EditInput | undefined): string[] {
+/** What an edit really changes: the lines of the resulting file that weren't there before, with
+ *  the file on both sides. A fragment ("dayjs" → "moment") is judged by the line it lands in. A
+ *  host that sends only the new text leaves the file unknown; then a line the file already holds
+ *  counts as kept, since nothing says it was added. */
+export function editChange(current: string | null, input: EditInput | undefined): EditedFile {
+  const had = (current ?? "").split(/\r?\n/);
   const after = editedText(current, input);
-  if (after === null) return proposedEditLines(input);
-  const had = new Map<string, number>();
-  for (const l of (current ?? "").split(/\r?\n/)) had.set(l, (had.get(l) ?? 0) + 1);
-  return after.split(/\r?\n/).filter((l) => { const n = had.get(l) ?? 0; if (n) had.set(l, n - 1); return !n; });
+  if (after === null) return { added: proposedEditLines(input), removed: had };
+  return { ...lineChange(had, after.split(/\r?\n/)), before: current ?? "", after };
+}
+
+/** The lines `now` has and `was` hasn't, and the other way round, each occurrence counted. */
+export function lineChange(was: readonly string[], now: readonly string[]): { added: string[]; removed: string[] } {
+  const only = (a: readonly string[], b: readonly string[]): string[] => {
+    const n = new Map<string, number>();
+    for (const l of b) n.set(l, (n.get(l) ?? 0) + 1);
+    return a.filter((l) => { const left = n.get(l) ?? 0; if (left) n.set(l, left - 1); return !left; });
+  };
+  return { added: only(now, was), removed: only(was, now) };
 }
 
 const RECORD_FILE = /^\.hunch\/(?:constraints|decisions)\/[^/]+\.json$/;
@@ -190,15 +197,19 @@ export function signatureEditReason(target: string, current: string | null, inpu
   return was === undefined || JSON.stringify(was) === JSON.stringify(next) ? null : deny;
 }
 
-export function vetoInScope(store: HunchStore, file: string, proposedAddedLines: string[]): BlockingHit | null {
-  const hit = store.vetoForFileEdit(file, proposedAddedLines).find((v) => v.blocks);
-  if (!hit) return null;
+export function vetoInScope(store: HunchStore, file: string, edit: string[] | EditedFile): BlockingHit | null {
+  const hit = store.vetoForFileEdit(file, edit).find((v) => v.blocks);
+  return hit ? vetoDenial(file, hit) : null;
+}
+/** The refusal for an edit that brings back what a person decided to keep out. */
+export function vetoDenial(file: string, hit: VetoHit): BlockingHit {
+  const found = hit.evidence.filter((e) => !hit.files.includes(e));
   return {
-    reason: `Hunch: editing ${file} would REVERSE decision ${hit.decision} — you rejected "${hit.alternative}" and chose "${hit.chosen}". Do not re-introduce the rejected approach; preserve the chosen design.`,
+    reason: `Hunch stopped this edit. ${comebackLine(hit, file, true)}`,
     event: { kind: "veto", decision: hit.decision },
     detail: {
       statement: `decision ${hit.decision} rejected "${hit.alternative}" and chose "${hit.chosen}"`,
-      matched: hit.evidence.length ? `the proposed lines (${hit.evidence.join(", ")})` : `the proposed lines re-introduce the rejected approach`,
+      matched: found.length ? `the proposed lines (${found.join(", ")})` : `the proposed lines bring the rejected approach back`,
     },
   };
 }

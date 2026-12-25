@@ -8,7 +8,7 @@
  */
 import type { HunchStore } from "../store/hunchStore.js";
 import { verdict } from "./checkreport.js";
-import { revExists, rangeFiles, rangeGateDiff } from "../extractors/git.js";
+import { revExists, readGate } from "../extractors/git.js";
 
 export interface CandidateResult {
   ref: string;
@@ -33,9 +33,10 @@ export function compareCandidates(store: HunchStore, root: string, base: string,
   const results = candidates.map((ref): CandidateResult => {
     const zero = { ref, verdict: "block" as const, blocking: 0, direct: 0, near: 0, vetoes: 0, redundant: 0, files: 0 };
     if (!revExists(ref, root)) return { ...zero, error: `ref "${ref}" not found` };
-    const files = rangeFiles(base, root, ref);
-    if (!files.length) return { ...zero, verdict: "pass", error: `no changes vs ${base}` };
-    const gate = rangeGateDiff(base, root, ref);
+    let read: ReturnType<typeof readGate>;
+    try { read = readGate({ base, head: ref }, root); } catch (e) { return { ...zero, error: (e as Error).message }; }
+    const { files, gate } = read;
+    if (!files.length && !gate.rules?.length) return { ...zero, verdict: "pass", error: `no changes vs ${base}` };
     const r = store.buildCheckReport(files, gate.diff, { strict: true, diffStatus: gate });
     return {
       ref,

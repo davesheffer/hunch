@@ -1,6 +1,7 @@
 /** Minimal, segment-aware glob matching for constraint `scope` / component
  *  `paths` (e.g. "src/auth/**"). Supports **, *, and ? with correct path-segment
- *  semantics (`**` spans separators; `*`/`?` stay within one segment). No dep. */
+ *  semantics (`**` spans separators; `*`/`?` stay within one segment) and {a,b}
+ *  alternatives. No dep. */
 
 /** Normalize a path/glob: backslashes -> '/', strip a leading './'. */
 function norm(p: string): string {
@@ -60,13 +61,44 @@ function compileGlob(glob: string): RegExp {
   return new RegExp("^" + re + "$");
 }
 
+const expanded = new Map<string, string[]>();
+/** The globs `{a,b}` stands for. Braces without a comma are plain characters, as in a shell. */
+export function expandBraces(glob: string): string[] {
+  if (!glob.includes("{")) return [glob];
+  const known = expanded.get(glob);
+  if (known) return known;
+  let out = [glob];
+  for (;;) {
+    const next = out.flatMap((g) => {
+      const m = /\{([^{}]*,[^{}]*)\}/.exec(g);
+      return m ? m[1]!.split(",").map((alt) => g.slice(0, m.index) + alt + g.slice(m.index + m[0].length)) : [g];
+    });
+    if (next.length > 1_000) { out = [glob]; break; } // a scope nobody wrote by hand
+    if (next.length === out.length && next.every((g, i) => g === out[i])) break;
+    out = next;
+  }
+  if (expanded.size >= 5_000) expanded.clear();
+  expanded.set(glob, out);
+  return out;
+}
+/** Whether a glob's braces don't pair up. */
+export function braceProblem(glob: string): boolean {
+  let depth = 0;
+  for (const ch of glob) { if (ch === "{") depth++; else if (ch === "}" && --depth < 0) return true; }
+  return depth !== 0;
+}
+
 /** Does a concrete path match a glob? Also returns true when the glob is a bare
  *  directory prefix of the path (so "src/auth" matches "src/auth/x.ts"). */
 export function pathMatchesGlob(path: string, glob: string): boolean {
   // No path is this long: a pasted log given as a target would not even compile as a pattern.
   if (glob.length > MAX_PATH_CHARS) return false;
   const p = norm(path);
-  const g = norm(glob);
+  if (norm(glob) === p) return true;
+  return expandBraces(norm(glob)).some((g) => matches(p, g));
+}
+
+function matches(p: string, g: string): boolean {
   if (g === p) return true;
   if (globToRegExp(g).test(p)) return true;
   // bare-prefix convenience: "src/auth" ~ "src/auth/**"

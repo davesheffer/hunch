@@ -97,7 +97,7 @@ test("#426: a human-confirmed veto blocks the same in --staged, --commit and --b
     git(root, PR, "add", FILE);
     const staged = hunch(root, "check", "--staged", "--strict");
     assert.equal(staged.status, 1, staged.out);
-    assert.match(staged.out, /dec_per_account rejected this approach \(human-confirmed\)/);
+    assert.match(staged.out, /\(dec_per_account\) blocks this/);
 
     git(root, PR, "checkout", "-qb", "pr");
     git(root, PR, "commit", "-qm", "per-ip limiter");
@@ -105,11 +105,11 @@ test("#426: a human-confirmed veto blocks the same in --staged, --commit and --b
       const run = hunch(root, ...args);
       assert.equal(run.status, 1, `${args.join(" ")} must block like --staged:\n${run.out}`);
       assert.match(run.out, /dec_per_account/);
-      assert.doesNotMatch(run.out, /advisory/i, `${args.join(" ")} must not downgrade the veto:\n${run.out}`);
+      assert.doesNotMatch(run.out, /advisory|\(a warning\)/i, `${args.join(" ")} must not downgrade the veto:\n${run.out}`);
     }
     const md = hunch(root, "check", "--base", "main", "--strict", "--format", "markdown");
     assert.equal(md.status, 1, md.out);
-    assert.match(md.out, /`dec_per_account` rejected this approach \*\*\(human-confirmed\)\*\*/);
+    assert.match(md.out, /\(`dec_per_account`\) \*\*blocks this\*\*/);
   } finally { cleanup(); }
 });
 
