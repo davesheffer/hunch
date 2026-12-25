@@ -1,0 +1,33 @@
+name: shop
+
+services:
+  api:
+    build: services/api
+    ports: ["8080:8080"]
+    environment: &settings
+      DATABASE_URL: postgres://shop:shop@db:5432/shop
+      QUEUE_URL: redis://queue:6379
+      SMTP_URL: smtp://mail:1025
+    depends_on: [db, queue, mail]
+
+  worker:
+    build: services/worker
+    environment: *settings
+    depends_on: [db, queue, mail]
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shop
+    volumes: ["db:/var/lib/postgresql/data"]
+
+  queue:
+    image: redis:7
+
+  mail:
+    image: axllent/mailpit:v1.27
+
+volumes:
+  db:
