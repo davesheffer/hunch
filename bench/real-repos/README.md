@@ -52,6 +52,22 @@ The same command goes on where it stopped. `--only`, `--arms` and `--repeat` nar
 
 ## Results
 
+### After cutting what the hooks say, on projects not used for it
+
+What the first round showed was changed in Hunch as general rules: no advice to look things up when the memory arrives by itself, no callers or headers at an edit, no "missing fix" from cleanups and features, and the tests that changed with a file are named when it is opened. Then nine tasks from three other projects, Axios, Stylelint and Mocha, chosen by the same rule. The money limit left three unfinished; six were done in both arms:
+
+| | Code and history | Hunch |
+| --- | --- | --- |
+| Passes the project's tests | 3 of 6 | 4 of 6 |
+| Dollars per task | 0.595 | **0.449** |
+| Turns per task | 11.0 | **8.0** |
+| Seconds per task | 271 | 102 |
+
+- **Cost.** Hunch was cheaper on all six tasks, by 23% on the typical one (95% range 7 to 37%, over six tasks). In the first round it was 6% dearer, but on other tasks, so the two rounds don't measure the change itself.
+- **Time.** Faster on five of six. The averages are carried by a few long test runs.
+- **Accuracy.** One task apart: chance could do that.
+- **Two sessions were thrown out and run again.** Axios keeps `.claude/` out of git, so a clone had Hunch's tools but not its hooks. Without hooks the two cost $0.67 and $0.62 and called Hunch's tools four times each. A person who clones such a project runs `hunch init` once, and the bench now does the same. Hunch now says so when it happens.
+
 ### First round
 
 25 December 2026, on the code that became 2.2.0, with Claude Code's default model: twelve tasks, three each from Fastify, Undici, ESLint and webpack, once per arm. The 24 finished sessions cost $14.00, and learning from 203 commits $0.47. Six earlier sessions were cut off by a time limit that was too short, and were run again.
