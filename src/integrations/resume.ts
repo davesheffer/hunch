@@ -1,10 +1,11 @@
 /** Gathers what core/resumeBrief.ts says when a session picks up a branch it didn't start. */
 import { lastChat } from "../core/chatNotes.js";
-import { injectionMode, sessionFiles } from "../core/hookcache.js";
-import { resumeBrief } from "../core/resumeBrief.js";
+import { injectionMode, noteOpened, sessionFiles } from "../core/hookcache.js";
+import { branchThinking, resumeBrief } from "../core/resumeBrief.js";
 import { branchWork, checkedOutBranch, isDeployBranch } from "../extractors/git.js";
 import { resolveDefaultBranch } from "../extractors/workspaces.js";
 import { heldBack } from "./statedReasons.js";
+import { NEWS_KEY, threadsOf } from "../core/thoughts.js";
 import type { HunchStore } from "../store/hunchStore.js";
 
 /** The brief for this session's first prompt on a branch, or null. Said once per session and
@@ -24,13 +25,17 @@ export function resumeForSession(openStore: () => HunchStore, root: string, sess
   const store = openStore();
   // Coming back to a feature needs the whole story, so a private overlay is read as well,
   // marked as private. `hunch switches resume_private off` leaves it out.
-  const read = <K extends "decisions" | "findings" | "bugs">(kind: K) => (include.private ? store.recs(kind) : store.advisoryRecs(kind));
+  const read = <K extends "decisions" | "findings" | "bugs" | "thoughts">(kind: K) => (include.private ? store.recs(kind) : store.advisoryRecs(kind));
   const recorded = read("decisions"), quiet = heldBack(root, recorded);
   const decisions = recorded.filter((d) => !quiet.has(d.id)), findings = read("findings"), bugs = read("bugs");
-  const privateIds = store.unified || !include.private ? undefined : new Set((["decisions", "findings", "bugs"] as const).flatMap((k) => store.recsInHome(k, "private").map((r) => r.id)));
-  return resumeBrief({
-    branch, ...work, now,
+  const privateIds = store.unified || !include.private ? undefined : new Set((["decisions", "findings", "bugs", "thoughts"] as const).flatMap((k) => store.recsInHome(k, "private").map((r) => r.id)));
+  const thinking = threadsOf(read("thoughts"));
+  const brief = resumeBrief({
+    branch, ...work, now, thinking,
     decisions, findings, bugs, ...(privateIds ? { privateIds } : {}),
     chat: include.chat ? lastChat(root, branch, session, now) : [],
   });
+  // Said here, so the team's news doesn't say it again.
+  if (brief) noteOpened(session, NEWS_KEY, branchThinking({ branch, files: work.files, thinking }).map((t) => t.key));
+  return brief;
 }

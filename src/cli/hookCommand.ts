@@ -57,6 +57,7 @@ import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, veto
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
 import type { Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
+import { newsForSession } from "../integrations/thinking.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import { refusedLifecycleCommand } from "../core/lifecycleShellGuard.js";
 import { worktreeOverlapWarning } from "../extractors/siblingWorktrees.js";
@@ -132,7 +133,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           let ids = [...new Set([...(evt.tool_outcome?.output ?? "").matchAll(CHECK_RESULT_LINE_ID)].map((m) => m[1]!))].slice(0, 20);
           if (ids.length) {
             // A repo-wide scope (`**`) matches every file: its being listed says nothing about this task.
-            const opened = openTeamStore(root);
+            const opened = openTeamStore(root, { reuseRecentPull: true });
             try {
               const scopes = new Map(opened.store.advisoryRecs("constraints").map((c) => [c.id, c.scope] as const));
               ids = ids.filter((id) => { const sc = scopes.get(id); return !sc || !sc.length || !sc.every(isRepoWideScope); });
@@ -152,7 +153,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // One team pull per event: a failed open is not retried by the recall below.
           if (openFailed) throw new Error("store unavailable");
           openFailed = true;
-          const opened = openTeamStore(root, { requireFreshTeamMemory: firmness === "strict" });
+          const opened = openTeamStore(root, { requireFreshTeamMemory: firmness === "strict", reuseRecentPull: true });
           openFailed = false;
           // Same rule as the pre-edit path: strict never grounds from stale team rules.
           stale = !!(firmness === "strict" && opened.teamPullStatus && !teamPullIsFresh(opened.teamPullStatus));
@@ -354,7 +355,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // Before the close: a host-inferred application lands on the still-open task.
           const taskId = hookReportTaskId(root, provider, evt);
           if (taskId && evt.transcript_path && groundingDeliveries(readTaskReport(root, taskId).deliveries).length) {
-            store ??= openTeamStore(root).store;
+            store ??= openTeamStore(root, { reuseRecentPull: true }).store;
             const s = store;
             inferApplications(root, taskId, { decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs"), constraints: s.advisoryRecs("constraints"), findings: s.advisoryRecs("findings") }, evt.transcript_path, evt.last_assistant_message);
           }
@@ -401,6 +402,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             reply = { context: `Hunch sign-off: NOT recorded (${why}). Tell the user.`, notice: `Hunch: not recorded (${why}).` };
           }
           if (reply) parts.push(reply.context);
+        }
+        // In a team, what others saved since the last session belongs to this one: its first
+        // prompt waits for the news, later ones take what is there.
+        if (!store && !process.env.HUNCH_PRIVATE_DIR?.trim() && existsSync(join(paths.hunch, "team.json"))) {
+          try { store = openTeamStore(root, { reuseRecentPull: true, waitForNews: injectionMode(evt.session_id, "team-pull", "1") === "full" }).store; }
+          catch { /* the local reads below go on */ }
         }
         // Scored at most once per prompt; the report below reuses it.
         const promptProvider = provider;
@@ -457,6 +464,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           if (!reply && !evt.agent_id && hookSwitch("resume", root).value === true && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
             const brief = resumeForSession(() => (store ??= new HunchStore(paths)), root, evt.session_id, { chat: hookSwitch("chat_notes", root).value === true, private: hookSwitch("resume_private", root).value === true });
             if (brief) parts.push(brief);
+          }
+        } catch { /* the work goes on without it */ }
+        // What teammates are weighing, or just found, about this very task.
+        try {
+          if (!reply && !evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
+            const news = newsForSession(store ??= new HunchStore(paths), root, evt.session_id, { prompt: stripHostBlocks(evt.prompt ?? "") });
+            if (news) parts.push(news);
           }
         } catch { /* the work goes on without it */ }
         // Pipeline turn bookkeeping (fresh block budget) + the one nag that must
@@ -760,7 +774,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // and MCP consumer. Any unavailable/mismatched team route falls through to
       // the outer fail-open catch: one "grounding unavailable" line, never a deny,
       // never grounding from public/stale memory (dec_77d99014e0).
-      const opened = openTeamStore(root, { requireFreshTeamMemory: firmness === "strict" });
+      const opened = openTeamStore(root, { requireFreshTeamMemory: firmness === "strict", reuseRecentPull: true });
       store = opened.store;
       if (firmness === "strict" && opened.teamPullStatus && !teamPullIsFresh(opened.teamPullStatus)) {
         // A strict deny is only trustworthy when it includes the latest team
@@ -827,7 +841,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const overlap = await worktreeOverlapNote(root, evt, targets.map((t) => t.target));
       // Rules these very lines break come first: the ranked slice below may not list them.
       const broken = targets.map((t) => brokenRuleNote(store!, t.target, t.lines));
-      const text = [...broken, ...signed, overlap, grounded?.text].filter(Boolean).join("\n\n");
+      let news: string | null = null;
+      try { news = evt.agent_id ? null : newsForSession(store, root, evt.session_id, { files: targets.map((t) => t.target) }); } catch { /* the edit goes on without it */ }
+      const text = [...broken, ...signed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
       const recalled = grounded?.mode === "full" ? grounded.recalled ?? undefined : undefined;
       if (!text) { // no noise on files Hunch hasn't learned yet
         if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));

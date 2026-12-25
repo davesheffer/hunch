@@ -529,9 +529,31 @@ export const FindingSchema = z.object({
   spawned_decision: z.string().nullable().default(null).describe("dec_* recorded in response to this finding"),
   observed_at: z.string().describe("ISO instant the observation was made — the anchor (findings have no commit)"),
   resolved_commit: z.string().nullable().default(null).describe("the commit that fixed it (set when triage becomes resolved)"),
+  recorded_by: z.string().optional().describe("Git user name of whoever recorded it, kept only in a separate memory store"),
   provenance: ProvenanceSchema,
 });
 export type Finding = z.infer<typeof FindingSchema>;
+
+/** Thinking that is not decided yet: one person's view of one question, on one clone. People
+ * who think about the same question each have their own record, so two of them writing at once
+ * never touch the same file; src/core/thoughts.ts reads them together as one thread. It is
+ * never a rule or a decision, and every surface says so. */
+export const ThoughtSchema = z.object({
+  id: z.string().describe("tht_*"),
+  question: z.string().describe("what is being worked out; the same question joins the same thread"),
+  considering: z.string().default("").describe("what is being weighed right now"),
+  leaning: z.string().nullable().default(null).describe("the direction so far, if any"),
+  ruled_out: z.array(z.object({ option: z.string(), reason: z.string().default("") })).default([]),
+  files: z.array(z.string()).default([]).describe("paths or globs the thinking is about"),
+  who: z.string().default("").describe("Git user name; never an email"),
+  branch: z.string().nullable().default(null),
+  state: z.enum(["open", "settled", "dropped"]).default("open"),
+  settled_by: z.string().nullable().default(null).describe("dec_* that answered the question"),
+  started_at: z.string(),
+  updated_at: z.string(),
+  provenance: ProvenanceSchema,
+});
+export type Thought = z.infer<typeof ThoughtSchema>;
 
 /** A finished agent task as durable graph memory: what Hunch delivered, what the
  * agent says it applied, what it saved and checked, and which files it touched.
@@ -722,7 +744,7 @@ export function landscapeDriftCandidateFinding(value: unknown): Finding {
 export const ENTITY_KINDS = [
   "components", "resources", "edges", "symbols", "decisions", "bugs", "constraints", "runbooks", "findings",
   "receipts", "commitments", "derived", "entities", "relationships", "conventions", "tasks",
-  "workspaces",
+  "workspaces", "thoughts",
 ] as const;
 export type EntityKind = (typeof ENTITY_KINDS)[number];
 
@@ -744,6 +766,7 @@ export const SCHEMAS = {
   relationships: StateRelationshipSchema,
   tasks: TaskRecordSchema,
   workspaces: WorkspaceSchema,
+  thoughts: ThoughtSchema,
 } as const;
 
 export type EntityFor = {
@@ -764,6 +787,7 @@ export type EntityFor = {
   relationships: StateRelationship;
   tasks: TaskRecord;
   workspaces: Workspace;
+  thoughts: Thought;
 };
 
 /** Default provenance helper for deterministic (extracted) records. */

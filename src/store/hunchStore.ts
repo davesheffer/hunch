@@ -10,6 +10,7 @@
  *   - bugLineage():     bugs matching a symptom/symbol + their lineage
  *   - fragility():      ranked fragility report with evidence
  */
+import { memoized } from "../core/hookMemo.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, type HunchPaths } from "../core/paths.js";
@@ -41,6 +42,7 @@ import { isFixSubject, laterFixes, laterRewrites, repairedIds } from "../core/re
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
+import { UNDECIDED_TITLE } from "../core/thoughts.js";
 import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffStatus } from "../extractors/diff.js";
 import type { CheckReport, CheckDirect, CausalWhy, ImpactReport } from "../core/checkreport.js";
@@ -139,6 +141,12 @@ export interface FragileNode {
 
 /** Test sources by common layout and name, any language. */
 const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|spec|specs|e2e|fixtures?)\/|[._-](?:test|spec)s?\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
+
+/** Why a capture marked private is refused when memory is shared. */
+export const PRIVATE_IN_TEAM = "this repository's memory is shared with the team, so a record marked private would be sent to everyone who has it. Nothing was written. Leave out private to share it, or keep it out of Hunch.";
+
+const sharesPublication = (overlay: string, code: string): boolean =>
+  memoized("publication", code, overlay, () => sameGitPublication(overlay, code));
 
 export class HunchStore {
   readonly json: JsonStore;
@@ -254,14 +262,15 @@ export class HunchStore {
       const publicRoot = canonical(this.paths.root);
       const nestedBoundary = pathIsWithin(resolve(candidate), resolve(this.paths.root))
         || pathIsWithin(publicationProbe, publicRoot);
-      const distinctNestedRoot = nestedBoundary ? gitWorktreeRoot(publicationProbe) : null;
+      const distinctNestedRoot = nestedBoundary ? memoized("worktree-root", publicationProbe, "", () => gitWorktreeRoot(publicationProbe)) : null;
       if (
         canonical(candidate) === canonical(this.paths.hunch) ||
-        (nestedBoundary && (!distinctNestedRoot || sameGitPublication(distinctNestedRoot, this.paths.root))) ||
+        (nestedBoundary && (!distinctNestedRoot || sharesPublication(distinctNestedRoot, this.paths.root))) ||
         // If these paths are identical, the nested-boundary clause just ran
         // this exact proof. Different probe paths still need their own check;
-        // no result is retained across store opens or publication operations.
-        (distinctNestedRoot !== publicationProbe && sameGitPublication(publicationProbe, this.paths.root))
+        // the answer is kept only between the store opens of one hook event, which
+        // follow each other at once; a publication operation always asks again.
+        (distinctNestedRoot !== publicationProbe && sharesPublication(publicationProbe, this.paths.root))
       ) {
         throw new Error(
           `Unsafe private overlay "${candidate}" shares the public code repository's local or remote publication boundary. ` +
@@ -340,6 +349,13 @@ export class HunchStore {
   private unreadablePolicyRefusal(kind: string | null): string {
     return `Refused: ${this.memoryPolicyProblem}, so the memory policy cannot be read and ${kind ?? "this capture"} has no known home; nothing was written. ` +
       "Fix .hunch/config.json (`hunch doctor` names the problem), or capture with private: true to write to the overlay.";
+  }
+
+  /** With shared team memory the overlay IS the team's store and is pushed, so "private" has no
+   *  home there. Every capture entry point that takes a person's or agent's `private` asks this
+   *  first. `captureHome(true)` stays usable by the code that only means "the overlay". */
+  refusePrivateInTeam(asked: boolean | undefined): void {
+    if (asked && this.unified) throw new Error(`Refused: ${PRIVATE_IN_TEAM}`);
   }
 
   /** Where a capture belongs: an explicit private:true always goes to the overlay
@@ -551,7 +567,7 @@ export class HunchStore {
     const pointerPossible = !candidates || candidates.some((dir) => {
       try { lstatSync(join(dir, "hunch", "local.json")); return true; } catch { return false; }
     });
-    const common = pointerPossible ? checkoutCommonDir(this.paths.root) : "";
+    const common = pointerPossible ? memoized("checkout-common", this.paths.root, "", () => checkoutCommonDir(this.paths.root)) : "";
     // A skipped probe is not "no common dir": the machine-profile lookup must probe itself.
     this.resolvedCommonDir = pointerPossible ? common : undefined;
     let registered: { privateDir?: string; autoCommit?: boolean; mode?: "private" | "shared" } = {};
@@ -930,6 +946,16 @@ export class HunchStore {
           `${f.observation} ${f.evidence.join(" ")} ${f.affected_files.join(" ")} ${f.affected_symbols.join(" ")} ${f.triage}`);
       }
       counts.findings = fnds.length;
+    }
+
+    if (doing.has("thoughts")) {
+      // Searchable for as long as it exists; the title says what it is wherever a hit is shown.
+      const thoughts = this.recs("thoughts");
+      for (const t of thoughts) {
+        fts(t.id, "thoughts", `${UNDECIDED_TITLE[t.state]}: ${t.question}`,
+          `${t.considering} ${t.leaning ?? ""} ${t.ruled_out.map((r) => `${r.option} ${r.reason}`).join(" ")} ${t.files.join(" ")} ${t.who} ${t.settled_by ?? ""}`);
+      }
+      counts.thoughts = thoughts.length;
     }
 
     if (doing.has("tasks")) {

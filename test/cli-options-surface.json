@@ -4293,5 +4293,21 @@
         "title": "worktree --no-share skips the shared overlay pointer that the default registers; --branch creates the named branch"
       }
     ]
+  },
+  "thoughts --all": {
+    "tests": [
+      {
+        "file": "test/team-thinking.test.ts",
+        "title": "two people think about one question at once, a third reads both, and a decision settles it"
+      }
+    ]
+  },
+  "thoughts --json": {
+    "tests": [
+      {
+        "file": "test/team-thinking.test.ts",
+        "title": "two people think about one question at once, a third reads both, and a decision settles it"
+      }
+    ]
   }
 }
