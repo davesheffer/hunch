@@ -216,13 +216,16 @@ export function withdrawPolicy(policy: PolicySpec, actor: string, reason: string
   };
 }
 
+/** A candidate can be dropped too: one that never gets its proof would otherwise be asked about forever. */
+const RETIRABLE: ReadonlySet<PolicySpec["state"]> = new Set(["compiled", "validating", "proposed", "active_advisory", "active_blocking"]);
+
 /** Permanent retirement: the rule is deliberately DONE — it stops surfacing
  *  anywhere (active rules, escalations) but its full history and audit trail stay
  *  (supersede-never-erase, HC-08). Closes the valid-time window. */
 export function retirePolicy(policy: PolicySpec, actor: string, reason: string, at: string): PolicySpec {
   requireHuman(actor);
-  if (policy.state !== "active_advisory" && policy.state !== "active_blocking" && policy.state !== "proposed") {
-    throw new Error(`policy ${policy.id} is ${policy.state}; only an active or proposed policy can be retired`);
+  if (!RETIRABLE.has(policy.state)) {
+    throw new Error(`policy ${policy.id} is ${policy.state}; only a candidate, proposed or active policy can be retired`);
   }
   return {
     ...policy,

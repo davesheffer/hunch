@@ -321,7 +321,7 @@ test("Gate G1: decision -> must-pass-through policy -> P3 proof -> human block -
     assert.equal(retired.authority, null);
     assert.equal(retired.audit.at(-1)!.action, "retired");
     assert.throws(() => service.retire(active.id, "human:test-owner", "again", { now: "2026-07-10T10:07:00.000Z" }),
-      /only an active or proposed policy can be retired/, "retired is terminal");
+      /only a candidate, proposed or active policy can be retired/, "retired is terminal");
     writeFileSync(join(root, ".hunch/plans", `${plan.id}.json`), JSON.stringify({ ...plan, budgets: { ...plan.budgets, max_commits: 99 } }, null, 2));
     assert.throws(() => service.repository.listPlans({ publicOnly: true }), /content hash mismatch/, "hand-edited plan cannot retain trusted identity");
   } finally {

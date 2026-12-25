@@ -220,6 +220,8 @@ export interface PolicyLite {
   last_action?: string | null;
 }
 
+const dropPolicy = (id: string): string => `hunch policy retire ${id} --actor human:<you> --reason "..."`;
+
 /** The Constitution's genuine human moments (§59.5.3), framed as inline questions:
  *  a candidate awaiting review, and a proposed policy whose next step (prove, or
  *  accept/reject) is a human call. Machine conclusions never appear here as
@@ -248,7 +250,7 @@ export function policyEscalations(policies: readonly PolicyLite[]): Escalation[]
         decisionIds: [p.id],
         question: `Candidate rule "${clip(p.statement)}" (${p.id}) awaits your review — keep it moving or reject it?`,
         detail: `state ${p.state} · authority none · not yet proved`,
-        resolution: `hunch policy prove ${p.id} — then accept/reject; or hunch policy reject ${p.id} --reason "..."`,
+        resolution: `hunch policy prove ${p.id} — then accept it; to drop it: ${dropPolicy(p.id)}`,
       });
     } else if (p.state === "proposed") {
       if (p.activation_gate?.status === "blocked") {
@@ -271,7 +273,7 @@ export function policyEscalations(policies: readonly PolicyLite[]): Escalation[]
           : `Proposed rule "${clip(p.statement)}" (${p.id}) has no current proof — prove it, then decide.`,
         detail: `state proposed · ${p.proof ? `proof ${p.proof}` : "no proof"} · authority none`,
         resolution: p.proof
-          ? `inspect: hunch policy card ${p.id} — then hunch policy accept ${p.id} --advisory|--blocking --actor human:<you>, or reject`
+          ? `inspect: hunch policy card ${p.id} — then hunch policy accept ${p.id} --advisory|--blocking --actor human:<you>; to reject it: ${dropPolicy(p.id)}`
           : `hunch policy prove ${p.id}`,
       });
     }
