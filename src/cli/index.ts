@@ -123,9 +123,6 @@ import { isStateKind, renderStateLine, stateSupplements, type StateRecord } from
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
 import { rankingStatusLine, resolveTaskRankingMode } from "../core/taskRankingMode.js";
-import { diagnoseIssueCorrectionStage, formatCorrectionStageDiagnostic } from "../core/correctionStage.js";
-import { compileVerifiedEvidenceMap, formatVerifiedEvidenceMap } from "../core/evidenceMap.js";
-import { collectCorrectionStageSources } from "../extractors/correctionSources.js";
 import { buildDeliveryEnvelope, deliveryDedupeInput, DELIVERY_PROFILES, type DeliveryProfile } from "../core/delivery.js";
 import { deriveChangeIdentity } from "../core/changeIdentity.js";
 import { deriveChangeProof } from "../core/changeProof.js";
@@ -5837,64 +5834,6 @@ program
       console.log('  "Hunch Guard" a required status check in branch protection to enforce on merge.');
     } else {
       console.log(`· ${rel(root, r.path)} already exists — left untouched. Delete it to regenerate.`);
-    }
-  });
-
-// ---- shortlist (experimental correction-stage diagnostic) -----------------
-program
-  .command("shortlist")
-  .description("Experimental repository-adaptive diagnostic: preserve a flat top five, add file-anchored semantic clusters, and emit an efficiency-tested advisory inspection plan capped at eleven. --evidence is annotation-only; no exact-owner claim.")
-  .argument("<issue...>", "issue report or reproduction prose")
-  .option("--limit <n>", "candidate count (1-5)", "5")
-  .option("--evidence <receipt>", "verified-evidence JSON receipt path, or - for stdin")
-  .option("--json", "emit the diagnostic as JSON")
-  .action((issueParts: string[], opts: { limit: string; evidence?: string; json?: boolean }) => {
-    const issue = issueParts.join(" ").trim();
-    if (!issue) return fail("issue text must not be empty");
-    const rawLimit = Number(opts.limit);
-    if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 5) return fail("--limit must be an integer from 1 to 5");
-    const root = findRoot();
-    try {
-      let evidence: unknown = undefined;
-      if (opts.evidence) {
-        const raw = opts.evidence === "-" ? readFileSync(0, "utf8") : readFileSync(resolve(opts.evidence), "utf8");
-        if (Buffer.byteLength(raw, "utf8") > 1_000_000) return fail("evidence receipt exceeds the 1 MB safety limit");
-        evidence = JSON.parse(raw) as unknown;
-      }
-      const collection = collectCorrectionStageSources(root, issue);
-      const diagnostic = diagnoseIssueCorrectionStage(issue, collection.sources, rawLimit, evidence);
-      if (opts.json) {
-        console.log(JSON.stringify({
-          ...diagnostic,
-          scan: {
-            files_read: collection.files_read,
-            bytes_read: collection.bytes_read,
-            files_skipped: collection.files_skipped,
-          },
-        }, null, 2));
-      } else {
-        console.log(formatCorrectionStageDiagnostic(diagnostic));
-        console.log(`Scan: ${collection.files_read} source file(s), ${collection.files_skipped} skipped by safety/budget limits.`);
-      }
-    } catch (error) {
-      fail(`could not build the correction-stage shortlist: ${(error as Error).message}`);
-    }
-  });
-
-// ---- evidence-map (compile supplied behavioral receipts) ------------------
-program
-  .command("evidence-map")
-  .description("Compile authenticated probe/execution/intervention receipts into a read-only evidence map. Runs no code and never claims an exact owner.")
-  .argument("<receipt>", "JSON receipt path, or - to read stdin")
-  .option("--json", "emit the evidence map as JSON")
-  .action((receiptFile: string, opts: { json?: boolean }) => {
-    try {
-      const raw = receiptFile === "-" ? readFileSync(0, "utf8") : readFileSync(resolve(receiptFile), "utf8");
-      if (Buffer.byteLength(raw, "utf8") > 1_000_000) return fail("evidence receipt exceeds the 1 MB safety limit");
-      const map = compileVerifiedEvidenceMap(JSON.parse(raw) as unknown);
-      console.log(opts.json ? JSON.stringify(map, null, 2) : formatVerifiedEvidenceMap(map));
-    } catch (error) {
-      fail(`could not compile the verified evidence map: ${(error as Error).message}`);
     }
   });
 

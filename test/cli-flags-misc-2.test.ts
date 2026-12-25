@@ -12,8 +12,8 @@ import { findingId } from "../src/core/ids.js";
 import type { Decision, Finding } from "../src/core/types.js";
 
 /** Black-box coverage for a second batch of miscellaneous CLI flags (init setup
- *  switches, task-report lesson paging/export, grounding --force, shortlist
- *  --evidence, wiki prose opt-ins, findings --all, path --max-depth, footprint
+ *  switches, task-report lesson paging/export, grounding --force,
+ *  wiki prose opt-ins, findings --all, path --max-depth, footprint
  *  --target, impact --working, check --blast, import-adr --private, runbook
  *  --semantic). Every run is on a temp repo with the deterministic provider and no
  *  embedder; no model or network is reached. */
@@ -196,19 +196,6 @@ test("grounding --force is ignored without --refresh and accepted with it", () =
     assert.ok(existsSync(claude), "init wrote CLAUDE.md");
     ok(hunch(f, {}, "grounding", "--refresh", "--force"), "grounding --refresh --force");
     assert.match(readFileSync(claude, "utf8"), /HUNCH:START/);
-  } finally {
-    cleanupDir(f.sandbox);
-  }
-});
-
-test("shortlist --evidence validates the receipt before diagnosing; without it no optimization runs", () => {
-  const f = makeRepo("shortlist", { files: CHAIN });
-  try {
-    const plain = ok(hunch(f, {}, "shortlist", "c returns the wrong number"), "shortlist");
-    assert.match(plain, /Optimization: no verified evidence receipt supplied/);
-    const bad = join(f.sandbox, "receipt.json");
-    writeFileSync(bad, JSON.stringify({ version: 1 }));
-    refused(hunch(f, {}, "shortlist", "c returns the wrong number", "--evidence", bad), /invalid verified-evidence receipt/, "shortlist --evidence with an invalid receipt");
   } finally {
     cleanupDir(f.sandbox);
   }

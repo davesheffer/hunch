@@ -302,8 +302,8 @@
   "evidence-map": {
     "tests": [
       {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:evidence-map: compiles an authenticated receipt to JSON and refuses an invalid one"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
       }
     ]
   },
@@ -1322,8 +1322,8 @@
   "shortlist": {
     "tests": [
       {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
       }
     ]
   },

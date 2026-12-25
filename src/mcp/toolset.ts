@@ -27,7 +27,7 @@ export const MCP_TOOL_GROUPS = {
   /** Research, audit and sealed-proof tools outside the everyday loop; opt-in only. */
   analysis: [
     "hunch_project_dna", "hunch_project_dna_delta", "hunch_project_match", "hunch_change_proof",
-    "hunch_change_identity", "hunch_shortlist", "hunch_evidence_map", "hunch_wiki_status",
+    "hunch_change_identity", "hunch_wiki_status",
   ],
 } as const;
 /** Names answered by a view of another tool. Each name in the list costs a host tokens on every

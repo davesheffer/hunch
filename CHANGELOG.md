@@ -159,6 +159,7 @@ Run `hunch update` in each repository to get the new wording and hooks.
 These were hardly useful, and every install carried them. A removed command says so for this one version. Your stored records and settings still load.
 
 - **`hunch ui`,** the memory page in the browser. Use `hunch query`, `hunch why` and `hunch review`, or the VS Code extension.
+- **`hunch shortlist` and `hunch evidence-map`,** two experiments, with their assistant tools `hunch_shortlist` and `hunch_evidence_map`.
 
 ## 2.1.0 — 2026-12-24
 

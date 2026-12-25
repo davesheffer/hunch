@@ -1140,14 +1140,6 @@
       }
     ]
   },
-  "evidence-map --json": {
-    "tests": [
-      {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:evidence-map: compiles an authenticated receipt to JSON and refuses an invalid one"
-      }
-    ]
-  },
   "experiment create --actor": {
     "tests": [
       {
@@ -3457,30 +3449,6 @@
       {
         "file": "test/team-final-closure.test.ts",
         "title": "a truly empty shared remote boots on the first unified capture and auto-joins a second actor"
-      }
-    ]
-  },
-  "shortlist --evidence": {
-    "tests": [
-      {
-        "file": "test/cli-flags-misc-2.test.ts",
-        "title": "shortlist --evidence validates the receipt"
-      }
-    ]
-  },
-  "shortlist --json": {
-    "tests": [
-      {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit"
-      }
-    ]
-  },
-  "shortlist --limit": {
-    "tests": [
-      {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit"
       }
     ]
   },

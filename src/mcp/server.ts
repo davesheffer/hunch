@@ -53,16 +53,6 @@ import { ANSWER_CHARS, fitLines, formatSearchHit, formatStructure } from "../cor
 import { isStateKind, stateSupplements } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
-import { diagnoseIssueCorrectionStage, formatCorrectionStageDiagnostic } from "../core/correctionStage.js";
-import {
-  compileVerifiedEvidenceMap,
-  EvidenceExecutionSchema,
-  EvidenceInterventionSchema,
-  EvidenceProbeSchema,
-  formatVerifiedEvidenceMap,
-  VerifiedEvidenceReceiptSchema,
-} from "../core/evidenceMap.js";
-import { collectCorrectionStageSources } from "../extractors/correctionSources.js";
 import {
   buildDeliveryEnvelope,
   ACCEPTED_DELIVERY_PROFILE_POLICIES,
@@ -2251,55 +2241,6 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         ? { ...options, supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...searched] }
         : options);
       return deliver(envelope);
-    },
-  );
-
-  // -- hunch_shortlist (bounded correction-stage diagnostic) ----------------
-  server.registerTool(
-    "hunch_shortlist",
-    {
-      title: "Shortlist the likely correction stage and declarations",
-      description:
-        "Experimental, deterministic, read-only diagnostic for a schema/validation issue or reproduction: a flat top five, a hierarchical inspection view, and an advisory progressive inspection queue (max eleven declarations) with receipts. Same-claim evidence is annotated, never reorders. It never claims an exact implementation owner or per-case confidence and does not edit, gate, or capture memory.",
-      inputSchema: {
-        issue: z.string().min(1).max(100_000).describe("Issue report or reproduction prose, including observed and expected behavior when available."),
-        limit: z.number().int().min(1).max(5).optional().describe("Candidate count, capped at five (default 5)."),
-        evidence: VerifiedEvidenceReceiptSchema.optional().describe("Optional verified evidence for this exact issue claim. It is reported and attached to candidates but cannot change ranking."),
-        cwd: cwdHintField,
-      },
-    },
-    async ({ issue, limit, evidence }): Promise<ToolResult> => {
-      try {
-        const collection = collectCorrectionStageSources(root, issue);
-        const diagnostic = diagnoseIssueCorrectionStage(issue, collection.sources, limit ?? 5, evidence);
-        return ok(`${formatCorrectionStageDiagnostic(diagnostic)}\nScan: ${collection.files_read} source file(s), ${collection.files_skipped} skipped by safety/budget limits.`);
-      } catch (error) {
-        return err(`Could not build the correction-stage shortlist: ${(error as Error).message}`);
-      }
-    },
-  );
-
-  // -- hunch_evidence_map (verified behavioral receipt compiler) ------------
-  server.registerTool(
-    "hunch_evidence_map",
-    {
-      title: "Compile a verified behavioral evidence map",
-      description:
-        "Compile supplied red-target/green-control, execution, and intervention observations into a bounded read-only evidence map. Useful for bugs, regressions, design invariants, and any other testable behavior. This tool executes no code, mutates nothing, and never converts behavioral influence into an exact correction-owner claim.",
-      inputSchema: {
-        version: z.literal(1).describe("Receipt schema version; currently 1."),
-        claim: z.string().trim().min(1).max(100_000).describe("The behavior or invariant being tested."),
-        probe: EvidenceProbeSchema,
-        execution: z.array(EvidenceExecutionSchema).max(500).optional(),
-        interventions: z.array(EvidenceInterventionSchema).max(500).optional(),
-      },
-    },
-    async (receipt): Promise<ToolResult> => {
-      try {
-        return ok(formatVerifiedEvidenceMap(compileVerifiedEvidenceMap(receipt)));
-      } catch (error) {
-        return err(`Could not compile the verified evidence map: ${(error as Error).message}`);
-      }
     },
   );
 
