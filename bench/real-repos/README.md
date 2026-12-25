@@ -52,14 +52,21 @@ The same command goes on where it stopped. `--only`, `--arms` and `--repeat` nar
 
 ## Results
 
-### First round, incomplete
+### First round
 
-25 December 2026, twelve tasks from Fastify, Undici, ESLint and webpack. Six of nineteen sessions were cut off by a time limit of ten minutes, which was too short for Undici's tests, and five were not started. They are not counted. Both arms finished six tasks:
+25 December 2026, on the code that became 2.2.0, with Claude Code's default model: twelve tasks, three each from Fastify, Undici, ESLint and webpack, once per arm. The 24 finished sessions cost $14.00, and learning from 203 commits $0.47. Six earlier sessions were cut off by a time limit that was too short, and were run again.
 
 | | Code and history | Hunch |
 | --- | --- | --- |
-| Passes the project's tests | 3 of 6 | 2 of 6 |
-| Dollars per task | 0.49 | 0.50 |
-| Seconds per task | 157 | 127 |
+| Passes the project's tests | 8 of 12 | 7 of 12 |
+| Dollars per task | 0.575 | 0.591 |
+| Turns per task | 9.3 | 10.3 |
+| Seconds per task | 272 | 342 |
 
-Too few to say anything about accuracy. In the one task that differs, both changes work; the project's test wants the error to mark the key only, and Hunch's arm marked the whole property. Nobody looked outside. Learning from 15 to 20 commits cost about 4 cents per task.
+- **Accuracy: no difference shown.** Eleven of twelve tasks came out the same. In the twelfth both changes work; the project's test wants the error to mark the key only, and Hunch's arm marked the whole property. Four tasks failed in both arms. A dozen tasks can't show a small difference.
+- **Cost: about 3% more in total**, 6% on the typical task. Learning adds about 4 cents per task here, because each task got a memory of its own; a team learns a commit once.
+- **Time: no conclusion.** Hunch was faster on seven of twelve tasks. The average is decided by whether an assistant chose to run Undici's slow tests.
+- **Where the extra cost is.** In seven tasks the assistant also called Hunch's tools, though its hooks deliver the records by themselves. Those seven cost $4.21 against $3.67 without Hunch, dearer every time. The five where it didn't cost $2.89 against $3.23, cheaper four times. That is a pattern in twelve tasks, not a proof: the tasks differ too.
+- **Nobody looked outside.** One command was flagged; it was an edit that contained a web address.
+
+So on ordinary changes in well-kept projects, whose history and tests already tell a lot, Hunch neither helped nor hurt measurably. `../team-ab` measures the other case: something the team knows that neither code nor history says.
