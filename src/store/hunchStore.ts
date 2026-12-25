@@ -14,8 +14,8 @@ import { isTestFile } from "../core/testFiles.js";
 import { isReadBug } from "../core/unreadBug.js";
 import { memoized } from "../core/hookMemo.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, type HunchPaths } from "../core/paths.js";
+import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, samePlace, type HunchPaths } from "../core/paths.js";
 import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extractors/unread.js";
 import { retireRecord } from "../core/lifecycle.js";
 import { ENTITY_KINDS, type Component, type Constraint, type Bug, type Decision, type Symbol, type Edge, type Finding, type RejectedTripwire, type EntityKind, type EntityFor, type TaskRecord } from "../core/types.js";
@@ -109,7 +109,7 @@ function nearestExistingDirectory(path: string): string {
   let current = resolve(path);
   while (true) {
     try {
-      if (statSync(current).isDirectory()) return realpathSync(current);
+      if (statSync(current).isDirectory()) return samePlace(current);
     } catch { /* keep walking to an existing ancestor */ }
     const parent = dirname(current);
     if (parent === current) return current;
@@ -252,29 +252,25 @@ export class HunchStore {
           ? "machine-profile"
           : null;
     if (resolvedEnvironmentDir && configuredDir) {
-      const canonical = (path: string): string => {
-        try { return realpathSync(path); } catch { return resolve(path); }
-      };
       const comparable = (path: string): string =>
-        process.platform === "win32" ? canonical(path).toLowerCase() : canonical(path);
+        process.platform === "win32" ? samePlace(path).toLowerCase() : samePlace(path);
       if (comparable(resolvedEnvironmentDir) !== comparable(configuredDir)) {
         this.overlayOverride = {
-          configuredDir: canonical(configuredDir),
-          environmentDir: canonical(resolvedEnvironmentDir),
+          configuredDir: samePlace(configuredDir),
+          environmentDir: samePlace(resolvedEnvironmentDir),
         };
       }
     }
     if (priv) {
       const candidate = resolve(this.paths.root, priv);
-      const canonical = (path: string): string => { try { return realpathSync(path); } catch { return resolve(path); } };
-      const privateRoot = dirname(canonical(candidate));
+      const privateRoot = dirname(samePlace(candidate));
       const publicationProbe = nearestExistingDirectory(privateRoot);
-      const publicRoot = canonical(this.paths.root);
+      const publicRoot = samePlace(this.paths.root);
       const nestedBoundary = pathIsWithin(resolve(candidate), resolve(this.paths.root))
         || pathIsWithin(publicationProbe, publicRoot);
       const distinctNestedRoot = nestedBoundary ? memoized("worktree-root", publicationProbe, "", () => gitWorktreeRoot(publicationProbe)) : null;
       if (
-        canonical(candidate) === canonical(this.paths.hunch) ||
+        samePlace(candidate) === samePlace(this.paths.hunch) ||
         (nestedBoundary && (!distinctNestedRoot || sharesPublication(distinctNestedRoot, this.paths.root))) ||
         // If these paths are identical, the nested-boundary clause just ran
         // this exact proof. Different probe paths still need their own check;

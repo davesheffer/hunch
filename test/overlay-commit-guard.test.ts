@@ -668,9 +668,9 @@ test("hunch private accepts a final-component symlink to a distinct overlay and 
     });
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 
-    assert.equal(realpathSync(execFileSync("git", ["-C", physicalRoot, "rev-parse", "--show-toplevel"], {
+    assert.equal(realpathSync.native(execFileSync("git", ["-C", physicalRoot, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
-    }).trim()), realpathSync(physicalRoot), "the physical overlay root was initialized as the repository");
+    }).trim()), realpathSync.native(physicalRoot), "the physical overlay root was initialized as the repository");
     assert.ok(existsSync(join(physicalRoot, ".git")));
     assert.ok(existsSync(join(physicalRoot, ".gitattributes")), "merge attributes live with the physical overlay");
     assert.match(execFileSync("git", ["-C", physicalRoot, "config", "--get", "merge.hunch.driver"], {

@@ -118,7 +118,7 @@ test("worktreeOverlapWarning: names the sibling worktree and branch on a hit, nu
     const line = await worktreeOverlapWarning(f.main, ["src/app.ts"], { now, ttlMs: 0 });
     assert.ok(line, "a sibling's uncommitted change to the same file warns");
     assert.match(line!, /worktree overlap/);
-    assert.ok(line!.includes(f.wt), "names the sibling worktree path");
+    assert.ok(slash(line!).includes(slash(f.wt)), "names the sibling worktree path");
     assert.match(line!, /branch feat/);
     assert.match(line!, /advisory/);
     assert.equal(await worktreeOverlapWarning(f.main, ["src/other.ts"], { now, ttlMs: 0 }), null, "a file the sibling did not touch: nothing");
@@ -174,7 +174,7 @@ test("pre-edit hook: one advisory line for a file a sibling worktree is changing
     const parsed = JSON.parse(hit) as { hookSpecificOutput?: { additionalContext?: string; permissionDecision?: string } };
     const context = parsed.hookSpecificOutput?.additionalContext ?? "";
     assert.match(context, /worktree overlap/);
-    assert.ok(context.includes(f.wt));
+    assert.ok(slash(context).includes(slash(f.wt)));
     assert.match(context, /branch feat/);
     assert.notEqual(parsed.hookSpecificOutput?.permissionDecision, "deny", "advisory only, never a deny");
     assert.equal(runHook(f.main, session, "src/app.ts"), "", "the same overlap is said once per session");

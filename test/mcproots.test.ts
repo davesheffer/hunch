@@ -23,7 +23,8 @@ function repo(prefix = "hunch-roots-"): string {
   // canonicalRootPath() realpaths every root (issue #54), so the fixture must be
   // canonical too: on macOS tmpdir() is the /var -> /private/var symlink, and a raw
   // path would compare unequal to the resolved root the server legitimately returns.
-  const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
+  // Native: only that turns a Windows short name (RUNNER~1) into the name Git prints.
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
   git(root, "init", "-q");
   git(root, "config", "user.email", "mcp-roots@example.invalid");
   git(root, "config", "user.name", "MCP Roots Test");
@@ -351,7 +352,7 @@ test("a native prompt hook supplies the exact cwd that re-homes a stale MCP sess
   const cwdLiteral = /cwd:\s*("(?:\\.|[^"])*")/.exec(hookText)?.[1];
   assert.ok(cwdLiteral, `the native instruction must carry a machine-copyable cwd: ${hookText}`);
   const routedCwd = JSON.parse(cwdLiteral) as string;
-  assert.equal(routedCwd, realpathSync(fixture.worktree), "the hook routes by canonical physical worktree");
+  assert.equal(routedCwd, realpathSync.native(fixture.worktree), "the hook routes by canonical physical worktree");
 
   const control = buildServerWithRootControl(fixture.root);
   const client = new Client({ name: "native-hook-cwd-test", version: "0.0.0" });

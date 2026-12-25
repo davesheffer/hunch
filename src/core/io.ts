@@ -107,6 +107,22 @@ function renameWithContentionRetry(from: string, to: string): void {
   }
 }
 
+/** Release a lock folder this process owns. Windows refuses to remove a folder while a waiter
+ *  (or a virus scanner) has a file in it open for a moment. Giving up there would leave a lock
+ *  whose owner is alive, so nobody could take it over until this process ends. */
+export function removeLockDir(lock: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rmSync(lock, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      const delayMs = renameRetryDelaysMs[attempt];
+      if (delayMs === undefined || !(isRenameContention(error) || (error as NodeJS.ErrnoException).code === "ENOTEMPTY")) throw error;
+      Atomics.wait(renameRetryWaiter, 0, 0, delayMs);
+    }
+  }
+}
+
 function isRenameContention(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code;
   return code === "EPERM" || code === "EBUSY" || code === "EACCES";

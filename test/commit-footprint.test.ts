@@ -28,7 +28,7 @@ const signed = (id: string, over: Partial<Constraint> = {}): Constraint => mkCon
 } as Partial<Constraint>);
 
 function repo(t: TestContext, rules: Constraint[]): { root: string; store: HunchStore } {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-footprint-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "hunch-footprint-")));
   mkdirSync(join(root, "src"));
   writeFileSync(join(root, "src", "a.ts"), "export const a = 1;\n");
   git(root, "init", "-q", "-b", "main");
@@ -101,7 +101,7 @@ test("the agent reads each signed rule once, in full", (t) => {
 });
 
 test("a copied worktree folder never commits onto the original's branch; a real worktree still commits", (t) => {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "hunch-copied-wt-")));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "hunch-copied-wt-")));
   t.after(() => cleanupDir(base));
   const main = join(base, "main");
   mkdirSync(main);

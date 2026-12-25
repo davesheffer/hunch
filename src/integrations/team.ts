@@ -13,7 +13,7 @@ import { boundedSpawnSync } from "../core/boundedSpawn.js";
 import { writeFileAtomic } from "../core/io.js";
 import { machineFile } from "../core/machine.js";
 import { hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
-import { hunchPaths, hunchPathsForDir } from "../core/paths.js";
+import { hunchPaths, hunchPathsForDir, samePlace } from "../core/paths.js";
 import { canonicalRemoteUrl, checkoutCommonDir, gitNullDevice, mainWorktreeRoot, pullRemoteTimeoutMs, sameFilesystemEntry, sameRemoteUrl, type HunchRemoteContract } from "../extractors/git.js";
 import { HunchStore } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
@@ -784,7 +784,15 @@ export function teamTrustFile(): string {
 function teamTrustKey(root: string): string {
   // Anchored through checkoutCommonDir so a `.git` file cannot borrow another checkout's key.
   const common = memoized("checkout-common", root, "", () => checkoutCommonDir(root));
-  return realpathSync(common && basename(common) === ".git" ? dirname(common) : root);
+  return samePlace(common && basename(common) === ".git" ? dirname(common) : root);
+}
+
+/** The key this checkout's consent is stored under. An earlier version kept the letter case the
+ *  shell or editor used (`c:\` or `C:\`); consent given under it still counts for that folder. */
+function trustedKey(stores: TeamTrustFile["stores"], root: string): string {
+  const key = teamTrustKey(root), same = key.toLowerCase();
+  if (Object.hasOwn(stores, key)) return key;
+  return Object.keys(stores).find((k) => k.toLowerCase() === same && sameFilesystemEntry(k, key)) ?? key;
 }
 
 /** The parsed consent file. Absent → empty; unreadable or malformed → null, which
@@ -809,7 +817,8 @@ function readTeamTrust(file: string): TeamTrustFile | null {
 
 export function isTeamStoreTrusted(root: string, team: TeamConfig): boolean {
   try {
-    const entry = readTeamTrust(teamTrustFile())?.stores[teamTrustKey(root)];
+    const stores = readTeamTrust(teamTrustFile())?.stores;
+    const entry = stores?.[trustedKey(stores, root)];
     return !!entry && typeof entry.shared_repo === "string" && entry.shared_repo === team.shared_repo;
   } catch {
     return false;
@@ -829,7 +838,7 @@ export function trustTeamStore(root: string, team: TeamConfig): () => void {
   if (!current) throw new Error(`refusing to overwrite unreadable team trust file: ${file}`);
   // readTeamTrust proved the file is absent or a plain, bounded, parseable file.
   const fileExistedBefore = existsSync(file);
-  const key = teamTrustKey(root);
+  const key = trustedKey(current.stores, root);
   const priorEntry = current.stores[key];
   current.stores[key] = { shared_repo: sharedRepo, trusted_at: new Date().toISOString() };
   mkdirSync(dirname(file), { recursive: true });

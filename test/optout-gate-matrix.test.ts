@@ -85,6 +85,7 @@ const EXPECTED: Record<string, Kind> = {
   "mcp --root": "root",
   "footprint --target": "input",
   "verify --map": "output",
+  "check --comment": "output",
   "wiki --dir": "confined",
   "repair-ref --from": "input",
   "repair-ref --to": "input",

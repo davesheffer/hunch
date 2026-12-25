@@ -30,7 +30,7 @@ function repo(prefix = "hunch-misroute-"): string {
   // canonicalRootPath() realpaths every root, so the fixture must be canonical
   // too: on macOS tmpdir() is the /var -> /private/var symlink, and a raw path
   // would compare unequal to the resolved root the server legitimately returns.
-  const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
   git(root, "init", "-q");
   git(root, "config", "user.email", "mcp-misroute@example.invalid");
   git(root, "config", "user.name", "MCP Misroute Test");

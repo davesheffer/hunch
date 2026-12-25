@@ -81,6 +81,9 @@ The agent knows before it writes.
 - **What was decided on a branch isn't told as the team's decision until it is merged.** Teammates see "on branch X, not merged yet", and what it would replace still holds for them. On your own branch your own decisions are told in full. After the branch is deleted without a merge they go quiet and can still be found. A reverted commit's decision is no longer current. Older records are told as before.
 - **A squash merge no longer leaves questions.** Hunch asked a person to approve a new commit id for each decision on the branch, and recorded the squash commit as one more. It now settles this itself when the evidence is exact: the same diff, or a record that came in with the squash. A match by file names alone is still asked.
 - **`git commit --amend` leaves one decision, not two.** The commit that adds Hunch to a repository is no longer recorded as a decision.
+- **Windows and macOS: one folder with two spellings is one folder.** An editor may say `c:\shop` where Git says `C:/shop`. Hunch could then take your own worktree for somebody else's and warn you about your own changes, or ask again whether you trust the team's memory.
+- **Offline team memory still opens when its path goes through a link,** as temporary folders on macOS do. Hunch took it for another repository and refused to start.
+- **Windows: two processes saving at the same moment no longer block each other.** A lock could stay behind after a save, and the next one failed with "timed out acquiring".
 
 Run `hunch update` in each repository to get the new wording and hooks.
 

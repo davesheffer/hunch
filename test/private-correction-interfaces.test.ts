@@ -126,9 +126,9 @@ function privateFixture(label: string, autoCommit = false): {
   configured.reindex();
   configured.close();
 
-  assert.equal(realpathSync(git(root, "rev-parse", "--show-toplevel")), realpathSync(root));
-  assert.equal(realpathSync(git(overlayRoot, "rev-parse", "--show-toplevel")), realpathSync(overlayRoot));
-  assert.notEqual(realpathSync(root), realpathSync(overlayRoot));
+  assert.equal(realpathSync.native(git(root, "rev-parse", "--show-toplevel")), realpathSync.native(root));
+  assert.equal(realpathSync.native(git(overlayRoot, "rev-parse", "--show-toplevel")), realpathSync.native(overlayRoot));
+  assert.notEqual(realpathSync.native(root), realpathSync.native(overlayRoot));
   assert.match(relative(root, privateRoot), /^\.\.(?:[\\/]|$)/, "private home is outside the public repository");
 
   return {

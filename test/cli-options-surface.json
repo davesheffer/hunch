@@ -231,6 +231,14 @@
       }
     ]
   },
+  "check --comment": {
+    "tests": [
+      {
+        "file": "test/cli-flags-misc-2.test.ts",
+        "title": "check --comment writes only what somebody must act on, and needs --public-only"
+      }
+    ]
+  },
   "check --commit": {
     "tests": [
       {
