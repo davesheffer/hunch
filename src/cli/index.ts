@@ -6949,13 +6949,15 @@ program
     } else {
       const allDecisions = decisions();
       const imported = pendingImportedAdrReviews(allDecisions);
-      const drafts = allDecisions.filter(isReviewDraft);
+      // As they stand in this checkout: what was reverted or never merged waits for nobody.
+      const told = new Map(store.told(allDecisions).map((d) => [d.id, d]));
+      const drafts = allDecisions.filter((d) => isReviewDraft(d) && told.get(d.id)!.status === "proposed").map((d) => ({ ...d, title: told.get(d.id)!.title }));
       const { ready, scrutiny } = partitionReview(drafts, minGrounded);
+      const draftRules = (opts.private ? store.allRecs("constraints") : store.recs("constraints")).filter((c) => c.status === "draft");
       if (opts.json) {
-        const draftRules = store.recs("constraints").filter((c) => c.status === "draft");
         console.log(JSON.stringify(reviewJson({ imported, ready, scrutiny, rules: draftRules, minGrounded }), null, 2));
       } else if (!ready.length && !scrutiny.length && !imported.length) {
-        console.log("✓ No drafts awaiting review — captured memory auto-trusts (advisory) the moment it lands.");
+        console.log(`✓ No ${draftRules.length ? "decision " : ""}drafts awaiting review — captured memory auto-trusts (advisory) the moment it lands.`);
       } else {
         if (imported.length) {
           const d = imported[0]!;
@@ -6980,13 +6982,14 @@ program
           let dupCount = 0;
           for (const it of scrutiny) {
             printReviewItem(it);
-            const m = draftDuplicateOf(it.d, all);
+            const m = draftDuplicateOf(all.find((d) => d.id === it.d.id) ?? it.d, all);
             if (m) { dupCount++; console.log(`      ⚠ likely DUPLICATE of ${m.of.id} — "${m.of.title}" (${Math.round(m.score * 100)}%)`); }
           }
           if (dupCount) console.log(`\n   Batch-reject the ${dupCount} duplicate(s): hunch review --reject-duplicates`);
         }
         console.log(`\nAccept: hunch review --accept <id>   Reject: hunch review --reject <id>   Confirm (sign, keep status): hunch review --confirm <id>`);
       }
+      if (draftRules.length && !opts.json) console.log(`${draftRules.length} draft rule(s) only warn until you sign them: hunch signoff --all`);
     }
     if (touchedHomes.size) pumpMemoryHomes(store, root, touchedHomes, "hunch: review decision lifecycle");
     store.close();

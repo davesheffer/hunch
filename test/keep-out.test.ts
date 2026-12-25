@@ -66,9 +66,13 @@ test("overlay memory carries the keep-out line once per session, and on every PR
     client = new Client({ name: "keep-out-test", version: "1.0.0" });
     await client.connect(new StdioClientTransport({ command: process.execPath, args: hunchCliArgs("mcp"), cwd: root, env: env as Record<string, string> }));
     const call = async (name: string, args: Record<string, unknown>): Promise<string> => ((await client!.callTool({ name, arguments: args })).content as Array<{ text: string }>).map((c) => c.text).join("\n");
-    assert.doesNotMatch(await call("hunch_why", { target: "con_open" }), LINE);
+    const mine = await call("hunch_why", { target: "con_open" });
+    assert.doesNotMatch(mine, LINE);
+    assert.doesNotMatch(mine, /Private/);
     assert.match(await call("hunch_why", { target: "con_priv_a" }), LINE);
-    assert.doesNotMatch(await call("hunch_why", { target: "con_priv_b" }), LINE);
+    const again = await call("hunch_check_constraints", { scope: "src/open.ts, src/b.ts" });
+    assert.doesNotMatch(again, LINE);
+    assert.match(again, /con_open[\s\S]*\nPrivate, not in this repository's memory: con_priv_b\.$/, "which of them are private is said each time");
     assert.match(await call("hunch_merge_verdict", {}), LINE);
     assert.match(await call("hunch_merge_verdict", {}), LINE);
   } finally {

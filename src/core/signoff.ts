@@ -216,7 +216,7 @@ function pointedQuestion(item: SignoffItem, now: SignoffRecord): string {
 }
 
 /** The whole question in plain text: generated from the record, never from an agent's words. */
-export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined, opts: { dependents?: number; remaining?: number; stops?: boolean } = {}): string {
+export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined, opts: { standing?: string; dependents?: number; remaining?: number; stops?: boolean } = {}): string {
   const applied = revised(item, rev);
   const now = applied.ok ? applied.value : item;
   const L: string[] = [];
@@ -238,6 +238,8 @@ export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined
   } else {
     const d = now.record, was = item.record as Decision;
     line("Decided", `${d.title}${d.decision && d.decision !== d.title ? ` - ${d.decision}` : ""}`);
+    // On another branch, or disputed: `standing` is the title with that said in front.
+    if (opts.standing?.endsWith(` ${was.title}`)) line("Stands", opts.standing.slice(0, -was.title.length));
     if (rev?.text !== undefined || rev?.title !== undefined) line("Before", `${was.title} - ${was.decision}`);
     line("Why", d.context || "no context was recorded");
     if (d.alternatives_rejected.length) line("Rejected", d.alternatives_rejected.join(" | "));
