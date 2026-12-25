@@ -226,6 +226,8 @@ export function repairDecisionCommit(d: Decision, plan: CommitRepairPlan, toPatc
   if (!entry || d.commit !== entry.from) return d;
   const evidence = replaceExact(d.provenance.evidence, `commit:${entry.from}`, `commit:${entry.to}`).values
     .filter((e) => !e.startsWith(PATCH_ID_PREFIX));
+  // The clone the work was done in still needs to know where the branch was (`settleLandings`).
+  if (evidence.some((e) => e.startsWith("unmerged:")) && !evidence.some((e) => e.startsWith("work:"))) evidence.push(`work:${entry.from}`);
   if (toPatchId && evidence.includes(`commit:${entry.to}`)) evidence.push(`${PATCH_ID_PREFIX}${toPatchId}`);
   return {
     ...d,

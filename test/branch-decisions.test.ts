@@ -10,6 +10,7 @@ import { hunchCliArgs } from "./cli-invocation.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { currentForTopic } from "../src/core/topics.js";
+import { repairDecisionCommit } from "../src/core/commitrepair.js";
 import { settleLandings, unmergedTag } from "../src/extractors/landing.js";
 import { syncCommit, type SyncResult } from "../src/synthesis/synthesize.js";
 import { learnRewrites } from "../src/extractors/rewrites.js";
@@ -160,6 +161,27 @@ test("work done in a worktree that is gone is still found in its squash merge", 
   r.open((s) => settleLandings(s, r.root));
   assert.deepEqual(r.told().map((d) => d.status), ["accepted", "accepted", "accepted"]);
   assert.equal(currentForTopic(r.told(), "money")?.id, "dec_talk");
+});
+
+test("a teammate who moves the record of the commit leaves the way to the rest of the branch", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const work = r.commit("pay");
+  const drafted = (await r.capture(work, "feature")).decision!;
+  r.said("dec_talk", "money");
+  r.git("checkout", "-q", "main");
+  r.commit("other");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: pay (#1)");
+  r.git("branch", "-qD", "feature");
+  rmSync(join(r.root, ".git", "logs", "HEAD"));
+  const to = r.git("rev-parse", "--short", "HEAD");
+  r.open((s) => {
+    const d = s.recs("decisions").find((x) => x.id === drafted.id)!;
+    s.putWhereItLives("decisions", repairDecisionCommit(d, { rewrites: [{ id: d.id, from: d.commit!, to, how: "patch-id" } as never], records: [d.id] }));
+    settleLandings(s, r.root);
+  });
+  assert.deepEqual(r.told().map((d) => d.status), ["accepted", "accepted"]);
 });
 
 test("a revert made elsewhere and pulled counts, also of a merge or a pull request", async (t) => {

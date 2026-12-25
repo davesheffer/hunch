@@ -414,7 +414,7 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
     if (kept.asked === asked) return { homes, landed: new Map([...landed, ...(kept.landed ?? [])]) };
   } catch { /* never asked */ }
   const rest = store.recs("decisions").filter((d) => live(d) && tag(d, UNMERGED));
-  const shas = [...new Set(rest.map(shaOf).filter(Boolean))];
+  const shas = [...new Set(rest.flatMap((d) => [shaOf(d), tag(d, WORK)]).filter(Boolean))];
   const { known, outside: open } = shas.length ? outside(shas, refs.mains, root) : { known: new Set<string>(), outside: new Set<string>() };
   const waiting = rest.filter((d) => !shaOf(d) || open.has(shaOf(d)));
   const own = waiting.length ? ownCommits(root) : [];
@@ -424,7 +424,7 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
     // worktree the work was done in, the last commit a record names does.
     const ref = at(`refs/heads/${branch}`) || at(`refs/remotes/origin/${branch}`);
     const seen = own.find((c) => c.branch === branch)?.sha;
-    const named = ref || seen ? [] : mine.map(shaOf).filter((sha) => known.has(sha));
+    const named = ref || seen ? [] : rest.filter((d) => branchOf(d) === branch).map((d) => tag(d, WORK) || shaOf(d)).filter((sha) => known.has(sha));
     const tip = ref || seen || (named.length ? git(["rev-list", "--topo-order", "-n1", ...named, "--"], root).trim() : "");
     if (!tip) continue;
     let landing: BranchLanding | undefined;
