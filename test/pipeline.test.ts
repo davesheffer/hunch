@@ -23,7 +23,7 @@ import {
   executionObligationBrief,
   isProductPath,
   loadPipelineState,
-  onCommand,
+  onBackgroundResult, onCommand,
   NODE_CHECK,
   CHECK_SHAPE,
   TASK_VERIFY_LAUNCHER,
@@ -787,4 +787,49 @@ test("pipeline state follows a TEMP/TMP/TMPDIR change made after import (a hook 
   savePipelineState(id, onPrompt(emptyState()));
   assert.ok(existsSync(join(dir, "hunch-pipeline", `${id}.json`)));
   assert.equal(loadPipelineState(id).turn, 1);
+});
+
+const seen = (status: "success" | "failure" | "unknown", output = "", running?: true) => ({ status, output, ...(running ? { running } : {}) });
+
+test("looking at, staging, moving or installing something is no check", () => {
+  const edited = () => onEdit(emptyState(), "src/core/search.test.ts");
+  for (const cmd of [
+    "cat src/core/search.test.ts", "git add src/core/search.test.ts", "git diff src/core/search.test.ts", "sed -n 1,20p src/core/search.test.ts",
+    "git commit -m 'npm test passes in src/core/search.test.ts'", "grep -n jest package.json", "npm install vitest", "npm i -D jest", "cd src && cat core/search.test.ts | head", "npm test --help",
+  ]) assert.equal(onCommand(edited(), cmd, seen("success", "x")).verifyAfterEdit, false, cmd);
+  for (const cmd of ["cd app && npm test", "git add -A && npm test", "npm install && npm test", "node src/core/search.test.ts", "npx jest | tail -5", "python tools/check.py src/core/search.test.ts"])
+    assert.equal(onCommand(edited(), cmd, seen("success", "x")).verifyAfterEdit, true, cmd);
+});
+
+test("a check whose own summary reports a failure did not pass, whatever the shell says", () => {
+  const edited = () => onEdit(emptyState(), "src/a.ts");
+  assert.equal(onCommand(edited(), "npm test | tail", seen("success", "# pass 2\n# fail 1")).verifyAfterEdit, false);
+  // Codex gives a command's text and no status.
+  assert.equal(onCommand(edited(), "npm test", seen("unknown", "# pass 2\n# fail 1")).verifyAfterEdit, false);
+  assert.equal(onCommand(edited(), "npx tsc --noEmit", seen("unknown", "src/a.ts(1,1): error TS2304: Cannot find name 'x'.")).verifyAfterEdit, false);
+  assert.equal(onCommand(edited(), "npm test", seen("unknown", "# pass 3\n# fail 0")).verifyAfterEdit, true);
+  assert.equal(onCommand(edited(), "npm test", seen("unknown", "")).verifyAfterEdit, true, "no sign of failure: no nagging");
+});
+
+test("a check in the background counts when its result is seen, for the edits before it", () => {
+  const started = () => onCommand(onEdit(emptyState(), "src/a.ts"), "npm test", seen("unknown", "", true));
+  const verdict = stopVerdict(started(), "firm");
+  assert.equal(verdict.block, true);
+  assert.match(verdict.block ? verdict.reason : "", /`npm test` was still running/);
+  const done = (code: number) => `<task-notification>\n<task-id>b1</task-id>\n<status>${code ? "failed" : "completed"}</status>\n<summary>Background command "Run tests" ${code ? "failed with" : "completed"} (exit code ${code})</summary>\n</task-notification>`;
+  assert.equal(onBackgroundResult(started(), done(0)).verifyAfterEdit, true);
+  assert.equal(onCommand(onEdit(emptyState(), "src/a.ts"), "npm test > out.log &", seen("success")).verifyAfterEdit, false);
+  assert.equal(onBackgroundResult(started(), done(1)).verifyAfterEdit, false);
+  assert.equal(onBackgroundResult(started(), "npm test (exit code 0)").verifyAfterEdit, false, "only the host's own notice");
+  assert.equal(onBackgroundResult(onEdit(started(), "src/b.ts"), done(0)).verifyAfterEdit, false, "edited since");
+  assert.equal(onCommand(started(), "tail -20 /tmp/tasks/b1.output", seen("success", "# pass 3\n# fail 0")).verifyAfterEdit, true);
+  assert.equal(onCommand(started(), "tail -20 /tmp/tasks/b1.output", seen("success", "running…")).verifyAfterEdit, false);
+});
+
+test("the gate names only files that no check has covered yet", () => {
+  let st = onEdit(emptyState(), "src/old.ts");
+  st = onCommand(st, "npm test", seen("success"));
+  st = onEdit(onPrompt(st), "src/new.ts");
+  const verdict = stopVerdict(st, "firm");
+  assert.ok(verdict.block && /src\/new\.ts/.test(verdict.reason) && !/src\/old\.ts/.test(verdict.reason));
 });

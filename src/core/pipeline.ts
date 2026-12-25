@@ -27,6 +27,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareCodeUnits } from "./canonicalOrder.js";
+import { observedCheck, shellSegments, summaryResult } from "./observedCheck.js";
 
 export type Firmness = "off" | "advisory" | "firm" | "strict";
 
@@ -212,6 +213,8 @@ export interface PipelineState {
   /** Absolute POSIX paths this session's shell commands wrote: the only files the
    *  Stop-time shell Veto judges (a human's own uncommitted work never is). */
   shellWritten?: string[];
+  /** A check still running when last seen, and the edits it can speak for. */
+  running?: { command: string; generation: number };
   /** `<decision>:<file>` Veto hits already logged to events.log THIS turn. */
   vetoLogged?: string[];
   /** Pre-edit evidence denials THIS turn; bounded separately from Stop. */
@@ -1070,8 +1073,33 @@ export const NODE_CHECK = new RegExp(NODE_CHECK_SOURCE);
 /** Hunch's own verify launcher: `<launcher> task verify [options] <id> [options] -- <cmd>`. */
 export const TASK_VERIFY_LAUNCHER = /\btask\s+verify(?:\s+(?!--(?:\s|$))\S+)*?\s+--(?:\s|$)/;
 
-/** A shell command ran. After an edit, it counts as verification when it is
- *  verify-shaped for an active domain, a generic runner (`node --test`,
+/** Programs that show, move, store or fetch files: naming a file or a test runner to one checks nothing. */
+const NO_CHECK = /^(?:cat|bat|head|tail|less|more|ls|tree|stat|wc|file|du|grep|egrep|fgrep|rg|ag|find|fd|sed|awk|sort|cut|diff|cmp|echo|printf|tee|cp|mv|rm|ln|mkdir|touch|chmod|chown|cd|pushd|popd|pwd|which|type|export|code|vim?|nano|open|git|gh|curl|wget|(?:npm|pnpm|yarn|bun|pip3?|cargo|go|gem|composer|apt(?:-get)?|brew)\s+(?:i|install|ci|add|remove|uninstall|update|upgrade|view|info|get)|Get-Content|Select-String|Copy-Item|Move-Item|Set-Content)(?:\s|$)/i;
+/** Asking a runner about itself. */
+const ABOUT = /\s(?:--help|-h|--version)(?:\s|$)/;
+/** The parts of a command line that could be a check. */
+function checkingParts(command: string): string[] {
+  const parts = (command.length > 20_000 ? null : shellSegments(command)?.map((s) => s.text)) ?? command.split(/&&|\|\||[;|\n]/);
+  return parts.map((p) => p.trim()).filter((p) => p && !NO_CHECK.test(p.replace(/^(?:sudo\s+|\w+=\S*\s+)+/, "")) && !ABOUT.test(p));
+}
+/** What a finished check's output gives away when the host says nothing of its result. */
+const FAILED_OUTPUT = /\berror TS\d+:|^npm (?:ERR!|error) /m;
+/** `state` once a check passed: every file edited so far is covered. */
+function verified(state: PipelineState): PipelineState {
+  return { ...state, verifyAfterEdit: true, editedFiles: [], domains: {}, running: undefined };
+}
+
+/** The host reports that a background command ended (Claude Code's task notification, its own
+ *  words and not the user's). It speaks for the edits made before the check started. */
+export function onBackgroundResult(state: PipelineState, notice: string | undefined): PipelineState {
+  if (!state.running || !notice || !/^\s*<task-notification>/i.test(notice)) return state;
+  const code = /\(exit code (-?\d+)\)/.exec(notice)?.[1];
+  if (code === undefined) return state;
+  return code === "0" && state.running.generation === state.editGeneration ? verified(state) : { ...state, running: undefined };
+}
+
+/** A shell command ran. After an edit, it counts as verification when it finished
+ *  without failing and is verify-shaped for an active domain, a generic runner (`node --test`,
  *  `node -e` assertions), or names an edited file — a bespoke check on the
  *  thing you changed is verification, and uncredited real checks are how a
  *  gate gets disabled out of annoyance (first live false-negative: an HTML
@@ -1079,14 +1107,14 @@ export const TASK_VERIFY_LAUNCHER = /\btask\s+verify(?:\s+(?!--(?:\s|$))\S+)*?\s
 export function onCommand(
   state: PipelineState,
   command: string,
-  outcome: { status: "success" | "failure" | "unknown"; output: string } = { status: "unknown", output: "" },
+  outcome: { status: "success" | "failure" | "unknown"; output: string; running?: true } = { status: "unknown", output: "" },
   profiles = DEFAULT_PROFILES,
 ): PipelineState {
   const normalizedCommand = command.replace(/\s+/g, " ").trim().toLowerCase();
   const obligations = state.obligations.map((item): TrackedExecutionObligation => {
     const eligible = item.phase === "session"
       || (item.phase === "before-edit" && state.editGeneration === 0)
-      || (item.phase === "after-edit" && state.editedFiles.length > 0);
+      || (item.phase === "after-edit" && state.editGeneration > 0);
     const matched = eligible && item.command_alternatives.some((alternative) =>
       alternative.every((token) => normalizedCommand.includes(token.toLowerCase()))
     );
@@ -1123,18 +1151,25 @@ export function onCommand(
     };
   });
   if (!state.editedFiles.length) return { ...state, obligations };
-  const editedFileNamed = state.editedFiles.some((f) => {
-    const base = f.replace(/\\/g, "/").split("/").pop();
-    return !!base && command.includes(base);
-  });
-  const verifyShaped = verifyPattern(state, profiles).test(command) || NODE_CHECK.test(command) || TASK_VERIFY_LAUNCHER.test(command);
-  if ((verifyShaped || editedFileNamed) && outcome.status !== "failure") return { ...state, obligations, verifyAfterEdit: true };
-  return { ...state, obligations };
+  const parts = checkingParts(command);
+  const names = state.editedFiles.map((f) => f.replace(/\\/g, "/").split("/").pop()).filter((n): n is string => !!n);
+  const editedFileNamed = parts.some((part) => names.some((name) => part.includes(name)));
+  const verifyShaped = TASK_VERIFY_LAUNCHER.test(command) || parts.some((part) => verifyPattern(state, profiles).test(part) || NODE_CHECK.test(part));
+  if (!verifyShaped && !editedFileNamed) {
+    // The output file of a check that ran in the background, read once it was done.
+    const result = state.running?.generation === state.editGeneration ? summaryResult(outcome.output) : null;
+    return result === null ? { ...state, obligations } : result ? verified({ ...state, obligations }) : { ...state, obligations, running: undefined };
+  }
+  if (outcome.running || shellSegments(command)?.some((s) => s.after === "&")) return { ...state, obligations, running: { command: command.slice(0, 120), generation: state.editGeneration } };
+  const check = observedCheck(command, outcome);
+  const passed = check ? check.passed
+    : outcome.status !== "failure" && summaryResult(outcome.output) !== false && !(outcome.status === "unknown" && FAILED_OUTPUT.test(outcome.output));
+  return passed ? verified({ ...state, obligations }) : { ...state, obligations };
 }
 
 /** A verification-class skill ran (/verify, /code-review) — counts as coverage. */
 export function onSkill(state: PipelineState, skill: string): PipelineState {
-  if (/code-review|verify|review/i.test(skill)) return { ...state, verifyAfterEdit: true };
+  if (/code-review|verify|review/i.test(skill)) return verified(state);
   return state;
 }
 
@@ -1351,7 +1386,7 @@ export function stopVerdict(state: PipelineState, firmness: Firmness): { block: 
     block: true,
     state: { ...state, blocks: state.blocks + 1 },
     reason:
-      `Hunch pipeline gate — VERIFY unsatisfied.${genericPending ? ` Product files were edited (${state.editedFiles.slice(-5).join(", ")}) but no verifying command ran afterwards (domain: ${domains}).` : ""}` +
+      `Hunch pipeline gate — VERIFY unsatisfied.${genericPending ? ` Product files were edited (${state.editedFiles.slice(-5).join(", ")}) but ${state.running?.generation === state.editGeneration ? `\`${state.running.command}\` was still running: wait for its result` : "no check has passed since"} (domain: ${domains}).` : ""}` +
       obligationReason.replace("Run command evidence matching the supplied alternatives", "Run a supplied command and obtain its expected result") + ` Do now, in order: ` +
       `(1) run the relevant test/build/typecheck for those files; ` +
       `(2) one honest paragraph attacking your own conclusion — what would make it wrong; ` +
@@ -1396,6 +1431,7 @@ export function loadPipelineState(sessionId: string): PipelineState {
     state.proofReminders = Number.isSafeInteger(raw.proofReminders) && raw.proofReminders! >= 0 ? raw.proofReminders! : 0;
     state.probeBlocks = Number.isSafeInteger(raw.probeBlocks) && raw.probeBlocks! >= 0 ? raw.probeBlocks! : 0;
     state.vetoBlocks = Number.isSafeInteger(raw.vetoBlocks) && raw.vetoBlocks! >= 0 ? raw.vetoBlocks! : 0;
+    state.running = typeof raw.running?.command === "string" && Number.isSafeInteger(raw.running.generation) ? raw.running : undefined;
     state.shellWritten = (Array.isArray(raw.shellWritten) ? raw.shellWritten : []).filter((f): f is string => typeof f === "string").slice(-MAX_SHELL_WRITTEN);
     state.blockStreak = raw.blockStreak && typeof raw.blockStreak === "object" && typeof raw.blockStreak.key === "string"
       && Number.isSafeInteger(raw.blockStreak.count) && raw.blockStreak.count > 0
