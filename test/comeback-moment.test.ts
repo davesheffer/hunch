@@ -1,6 +1,6 @@
 // The moment it is said: at the edit, before a shell command, when a decision is recorded and
 // when a person accepts one. Through the real hook, the real server and the real command line.
-import { cleanupDir, isolatedCliEnv, sharedPersonEnv } from "./fixtures.js";
+import { closeFirst, isolatedCliEnv, sharedPersonEnv, tidyUp } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 Object.assign(process.env, sharedPersonEnv());
 import { test, type TestContext } from "node:test";
@@ -22,16 +22,9 @@ const dec = (over: Partial<Decision> = {}): Decision => DecisionSchema.parse({
   id: "dec_dates", title: "Dates", decision: "date-fns", status: "accepted", date: "2026-02-03T00:00:00Z", related_files: ["src/api/a.ts"],
   alternatives_rejected: ["moment: too big", "Microservices"], provenance: { source: "agent_recorded", confidence: 0.75, evidence: [] }, ...over,
 });
-/** What to close before the folder goes: Windows won't delete a database that is toClose. */
-const toClose = new WeakMap<TestContext, Array<() => unknown>>();
-const tidy = (t: TestContext, root: string): void => {
-  toClose.set(t, []);
-  t.after(async () => { for (const close of toClose.get(t)!.reverse()) await close(); cleanupDir(root); });
-};
-
 function repo(t: TestContext, seed: Decision[], firmness = "advisory") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-moment-")));
-  tidy(t, root);
+  tidyUp(t, root);
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".hunch"));
   mkdirSync(join(root, "src", "ui"), { recursive: true });
@@ -77,7 +70,7 @@ test("recording says what is watched and what can't be, keeps what the assistant
   const server = buildServer(r.root), client = new Client({ name: "comeback", version: "0.0.0" });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(b), client.connect(a)]);
-  toClose.get(t)!.push(async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
+  closeFirst(t, async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
   const record = async (decision: Record<string, unknown>): Promise<string> => {
     const res = await client.callTool({ name: "hunch_record_decision", arguments: { decision: { title: "Dates", decision: "date-fns", related_files: ["src/ui/b.ts"], ...decision } } }) as { isError?: boolean; content: Array<{ text?: string }> };
     const text = res.content.map((c) => c.text ?? "").join("\n");

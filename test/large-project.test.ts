@@ -12,11 +12,11 @@ import { loadNativeTreeSitter } from "../src/extractors/nativeTreeSitter.js";
 import { refreshLocalIndex } from "../src/integrations/gitFootprint.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { JsonStore } from "../src/store/jsonStore.js";
-import { cleanupDir } from "./helpers.js";
+import { closeFirst, tidyUp } from "./fixtures.js";
 
 function project(t: TestContext, files: Record<string, string>, commit = false): string {
   const root = mkdtempSync(join(tmpdir(), "hunch-large-"));
-  t.after(() => cleanupDir(root));
+  tidyUp(t, root);
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(root, path, ".."), { recursive: true });
     writeFileSync(join(root, path), text);
@@ -33,7 +33,7 @@ function project(t: TestContext, files: Record<string, string>, commit = false):
 }
 const open = (t: TestContext, root: string): HunchStore => {
   const store = new HunchStore(hunchPaths(root));
-  t.after(() => store.close());
+  closeFirst(t, () => store.close());
   store.json.ensureDirs();
   return store;
 };

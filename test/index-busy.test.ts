@@ -10,7 +10,7 @@ import { edgeId, symbolId } from "../src/core/ids.js";
 import { ConstraintSchema, extracted, type Edge, type Symbol } from "../src/core/types.js";
 import { attributeCalls, type ParsedFile } from "../src/extractors/parse.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { cleanupDir } from "./helpers.js";
+import { closeFirst, tidyUp } from "./fixtures.js";
 
 const cli = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [
   join(process.cwd(), "node_modules/tsx/dist/cli.mjs"), join(process.cwd(), "src/cli/index.ts"), ...args,
@@ -19,7 +19,7 @@ const cli = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [
 /** A repository with one signed rule against `left-pad` and an index that is behind its records. */
 function guarded(t: TestContext): { root: string; git: (...args: string[]) => string } {
   const root = mkdtempSync(join(tmpdir(), "hunch-busy-"));
-  t.after(() => cleanupDir(root));
+  tidyUp(t, root);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: "pipe" });
   git("init", "-q");
   git("config", "user.name", "Fixture");
@@ -42,7 +42,7 @@ function guarded(t: TestContext): { root: string; git: (...args: string[]) => st
 async function hold(t: TestContext, root: string): Promise<void> {
   const child = spawn(process.execPath, ["-e", `const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(".hunch/hunch.sqlite");d.exec("PRAGMA busy_timeout=5000");d.exec("BEGIN IMMEDIATE");console.log("held");setInterval(()=>{},1000);`], { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
   const gone = new Promise((done) => child.once("exit", done));
-  t.after(async () => { child.kill("SIGKILL"); await gone; });
+  closeFirst(t, async () => { child.kill("SIGKILL"); await gone; });
   await new Promise<void>((ready, reject) => { child.stdout!.once("data", () => ready()); child.once("exit", () => reject(new Error("the holder ended"))); });
 }
 
@@ -73,9 +73,10 @@ test("a commit's decision is recorded while another process holds the index", as
 test("an index that cannot be updated now is updated by the next reader", async (t) => {
   const { root } = guarded(t);
   const holder = spawn(process.execPath, ["-e", `const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(".hunch/hunch.sqlite");d.exec("BEGIN IMMEDIATE");console.log("held");setInterval(()=>{},1000);`], { cwd: root, stdio: ["ignore", "pipe", "ignore"] });
+  closeFirst(t, () => holder.kill("SIGKILL"));
   await new Promise<void>((ready) => holder.stdout!.once("data", () => ready()));
   const store = new HunchStore(hunchPaths(root));
-  t.after(() => store.close());
+  closeFirst(t, () => store.close());
   store.indexWaitMs = 100;
   let busy = 0;
   store.onIndexBusy = () => { busy++; };
@@ -108,7 +109,7 @@ test("temp files of killed writes go, those of a live or recent writer stay", (t
   put("notes.tmp", 48);
   put("index.json", 48);
   const store = new HunchStore(hunchPaths(root));
-  t.after(() => store.close());
+  closeFirst(t, () => store.close());
   assert.equal(store.sweepLeftovers(), 2);
   assert.deepEqual(readdirSync(dir).sort(), ["index.json", "notes.tmp", `index.json.tmp${ended}.2`, `index.json.tmp${process.pid}.3`].sort());
   assert.equal(sweepLeftoverWrites([join(root, "nowhere")]), 0);
@@ -121,9 +122,9 @@ test("temp files of killed writes go, those of a live or recent writer stay", (t
 
 test("dependents of a file with thousands of functions are found in one walk, the same ones", (t) => {
   const root = mkdtempSync(join(tmpdir(), "hunch-many-"));
-  t.after(() => cleanupDir(root));
+  tidyUp(t, root);
   const store = new HunchStore(hunchPaths(root));
-  t.after(() => store.close());
+  closeFirst(t, () => store.close());
   store.json.ensureDirs();
   const COUNT = 6000;
   const symbol = (file: string, name: string): Symbol => ({

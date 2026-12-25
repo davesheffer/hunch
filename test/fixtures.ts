@@ -56,6 +56,17 @@ export function cleanupDir(dir: string): void {
   }
 }
 
+type AfterHook = { after: (fn: () => void | Promise<void>) => void };
+const closers = new WeakMap<AfterHook, Array<() => unknown>>();
+/** Remove `dir` when the test ends, once everything given to `closeFirst` is closed: hooks run in
+ *  the order they were added, and Windows deletes no folder with an open database or a process in it. */
+export function tidyUp(t: AfterHook, dir: string): void {
+  const first = closers.get(t) ?? [];
+  if (!closers.has(t)) closers.set(t, first);
+  t.after(async () => { try { for (const close of first.splice(0).reverse()) await close(); } finally { cleanupDir(dir); } });
+}
+export function closeFirst(t: AfterHook, close: () => unknown): void { closers.get(t)!.push(close); }
+
 /** Record the local consent a teammate gives with `hunch shared --trust`, into the
  *  config dir of `env` (a fixture actor's isolated home), for the team.json at `root`.
  *  An unsafe advertised URL is left untrusted, exactly as the CLI would refuse it. */

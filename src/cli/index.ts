@@ -5454,7 +5454,9 @@ program
     const report = parseTestReport(output);
 
     // The shell could not start the command, or the script it runs: no test ran, so there is no bug to record.
-    if (!report.recognized && (run.error || run.status === 126 || run.status === 127 || run.status === 9009)) {
+    // cmd.exe answers 1 and names the word it did not know, in the language of the system.
+    const unknownToCmd = process.platform === "win32" && run.status === 1 && !run.stdout?.trim() && !!run.stderr?.trimStart().startsWith(`'${cmdStr.split(" ")[0]}' `);
+    if (!report.recognized && (run.error || unknownToCmd || run.status === 126 || run.status === 127 || run.status === 9009)) {
       store.close();
       const why = run.error?.message ?? (run.stderr ?? "").trim().split("\n").at(-1);
       return fail(`could not run "${cmdStr}"${why ? `: ${why}` : ""}. Nothing was recorded.`);
