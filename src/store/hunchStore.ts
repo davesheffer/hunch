@@ -28,6 +28,7 @@ import { RESET_SQL, embedHash } from "./schema.js";
 import { selectEmbedder, type Embedder } from "./embedder.js";
 import { JsonStore } from "./jsonStore.js";
 import { guardHome } from "./privateGate.js";
+import { KeptRecords } from "./keptRecords.js";
 import { isPersonalKind, personalDir, workingPrivately } from "./personalHome.js";
 import { memoryPolicy, memoryPolicyProblem, readConfig, STRUCTURAL_KINDS, type HunchConfig, type MemoryPolicy } from "../core/config.js";
 import { readRepoProfile } from "../core/repoProfile.js";
@@ -254,6 +255,7 @@ export class HunchStore {
     this.publicOnly = !!opts.publicOnly;
     this.suppressPrivate = this.publicOnly;
     this.json = new JsonStore(paths);
+    this.json.attachKept(KeptRecords.open(paths.root, paths.hunch));
     this.personalRoot = personalDir(paths.root);
     guardHome(paths.hunch, this.personalRoot, "code");
     // Private overlay location: env (override, for CI / portability) → else a gitignored

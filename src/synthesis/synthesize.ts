@@ -10,7 +10,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
-import { amendsTags, followRebase, revertsTags, unmergedTag } from "../extractors/landing.js";
+import { amendsTags, copyOfPicked, DETACHED, followRebase, revertsTags, unmergedTag } from "../extractors/landing.js";
 import { branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, filesNaming, headsAt, notebookChange, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
 import { hunchOnlyFiles } from "../integrations/ownFiles.js";
 import { isFixSubject, mainOrigins, repairEvidence, rewriteEvidence } from "../core/repairs.js";
@@ -138,6 +138,9 @@ export async function syncCommit(
   if (commitOnlyRefreshesGrounding(meta.sha, files, root)) {
     return { status: "skipped", reason: "commit only refreshes Hunch-generated grounding (HUNCH:START…END blocks and rules files)" };
   }
+  // Folded into the commit it names by the next `git rebase --autosquash`: no decision of its own.
+  if (/^(?:fixup|squash|amend)! /.test(meta.subject) && !opts.force) return { status: "skipped", reason: `a correction to be folded into another commit: ${meta.subject}` };
+
   const heads = headsAt(meta.sha, files.filter(needsHead).slice(0, 50), root);
   const substantiveFiles = files.filter((f) => !ours.has(f) && isSubstantive(f, heads.get(f)) && !(f.endsWith(".ipynb") && !notebookChange(meta.sha, f, root)));
   if (!substantiveFiles.length) return { status: "skipped", reason: "no file someone wrote changed (only generated, vendored, lock, data or key files)" };
@@ -183,11 +186,18 @@ export async function syncCommit(
   // evidence like `commit:` (no schema change, con_947c578b2c).
   // A shallow clone diffs a boundary commit against the empty tree: wrong id, so record none.
   const patchId = isCompleteRepo(root) ? commitPatchIds([meta.sha], root).get(meta.sha) : undefined;
-  if (patchId && !opts.force) {
+  if (!opts.force) {
     const moved = followRebase(store, root, meta.sha, patchId, opts.from ? opts.from.branch : currentBranch(root) ?? "");
     const reason = moved && `already recorded as ${moved.decision.id}, before a rebase gave the commit a new id`;
     // "written" when the record now names the new commit: the caller sends it on.
     if (moved && reason) return moved.changed ? { status: "written", reason, decision: moved.decision, provider: "deterministic" } : { status: "skipped", reason, decision: moved.decision };
+  }
+
+  const picked = opts.from && patchId && !opts.force ? copyOfPicked(store, root, meta.sha, patchId, opts.from.branch, home) : null;
+  if (picked) {
+    if (home === "private") store.putPrivate("decisions", picked);
+    else store.json.put("decisions", picked);
+    return { status: "written", decision: picked, provider: "deterministic", home };
   }
 
   // Duplicate-factory gate (deterministic, pre-LLM): the human recorded this
@@ -287,7 +297,7 @@ export async function syncCommit(
   // (every worktree/branch writes to the same overlay — this keeps "what was decided on
   // feature-x?" answerable without fragmenting memory per branch). Empty in detached HEAD.
   const branch = opts.from ? opts.from.branch : currentBranch(root);
-  const branchTag = branch ? [`branch:${branch}`, ...(opts.from ? unmergedTag(root, branch) : [])] : [];
+  const branchTag = !branch && opts.from ? [`unmerged:${DETACHED}`] : branch ? [`branch:${branch}`, ...(opts.from ? unmergedTag(root, branch) : [])] : [];
   const replaces = [...(opts.from ? amendsTags(root, meta.sha) : []), ...revertsTags(meta.body)];
   const patchTag = patchId ? [`${PATCH_ID_PREFIX}${patchId}`] : [];
 

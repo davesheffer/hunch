@@ -7,6 +7,7 @@ import { isOwnMeasurement } from "../core/ownMeasurement.js";
 import {
   closeSync,
   constants,
+  existsSync,
   fstatSync,
   lstatSync,
   mkdirSync,
@@ -26,6 +27,7 @@ import type { HunchPaths } from "../core/paths.js";
 import { ENTITY_KINDS, SCHEMAS, type EntityKind, type EntityFor } from "../core/types.js";
 import { BASELINE_VERSION, hasPendingMigration, migrateRaw, SCHEMA_VERSION } from "../core/migrate.js";
 import { admitMemoryWrite, removeLockDir, noteFileWrite, writeFileAtomic, writeFileAtomicIfAbsent } from "../core/io.js";
+import type { KeptEntry, KeptRecords } from "./keptRecords.js";
 import { readStoreArtifact } from "../core/storeArtifact.js";
 import { createdAfterLock, heldLockNonces, judgeSameHostOwner, processStartedAt, selfStartToken, startTokenOf } from "../core/procstart.js";
 
@@ -339,7 +341,7 @@ export class JsonStore {
    *  rmSync, both of which bump the dir mtime — so an OUT-OF-BAND write by another
    *  process self-invalidates on the next read. In-process writes also invalidate
    *  explicitly (exact, independent of mtime granularity). */
-  private cache = new Map<EntityKind, { mtimeMs: number; data: readonly unknown[] }>();
+  private cache = new Map<EntityKind, { mtimeMs: number; kept: string; data: readonly unknown[] }>();
   /** File names the last loadAll of a kind skipped as corrupt or invalid. */
   private skippedNames = new Map<EntityKind, Set<string>>();
 
@@ -362,6 +364,50 @@ export class JsonStore {
     if (!hunchRelative || !pathIsWithin(this.lexicalHunch, this.lexicalRoot)) {
       throw unsafePath(paths.hunch, "the Hunch directory is not a child of its declared store root");
     }
+  }
+
+  private kept: KeptRecords | null = null;
+  /** Copies of the records made in this clone (store/keptRecords.ts): what Git took off the
+   *  checkout along with somebody else's change is still read from them. Public store only. */
+  attachKept(kept: KeptRecords | null): void {
+    this.kept = kept;
+  }
+
+  /** Validated records from the copies, migrated from the version each was written in. */
+  private fromKept<K extends EntityKind>(kind: K, entries: readonly KeptEntry[]): EntityFor[K][] {
+    return entries.flatMap((e) => {
+      try {
+        const r = SCHEMAS[kind].safeParse(this.migrate(kind, JSON.parse(e.text), e.version));
+        return r.success && `${kind}/${(r.data as { id: string }).id}.json` === e.path ? [r.data as EntityFor[K]] : [];
+      } catch { return []; }
+    });
+  }
+
+  /** Copies of records whose file isn't here, whether or not they belong to this checkout. */
+  keptElsewhere<K extends EntityKind>(kind: K): EntityFor[K][] {
+    return this.kept ? this.fromKept(kind, this.kept.all().filter((e) => e.path.startsWith(`${kind}/`) && !existsSync(join(this.paths.hunch, e.path)))) : [];
+  }
+
+  /** Follow what Git brought to the branch each copy belongs to. */
+  refreshKept(): void {
+    this.kept?.refresh(this.schemaVersion());
+  }
+
+  /** Write back the files of these records (`<kind>/<id>.json`); returns those written. */
+  restoreKept(paths: readonly string[]): string[] {
+    const out: string[] = [];
+    for (const [path, entry] of this.kept?.here() ?? []) {
+      if (!paths.includes(path)) continue;
+      const kind = path.split("/")[0] as EntityKind;
+      const [record] = this.fromKept(kind, [entry]);
+      try { if (record && this.create(kind, record)) out.push(path); } catch { /* it is still told from the copy */ }
+    }
+    return out;
+  }
+
+  /** The copies this checkout reads for want of a file. */
+  keptHere(): ReadonlyMap<string, KeptEntry> {
+    return this.kept?.here() ?? new Map();
   }
 
   setWriteGuard(guard: ((kind: EntityKind) => void) | undefined): void {
@@ -683,7 +729,9 @@ export class JsonStore {
       if (!stat) return "missing";
       return `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`;
     };
+    const kept = this.kept?.stamp() ?? "";
     return [
+      ...(kept ? [`kept:${kept}`] : []),
       `manifest:${manifestStamp()}`,
       ...ENTITY_KINDS.map((kind) => {
         const directory = this.safeKindDirectory(kind, false);
@@ -697,8 +745,9 @@ export class JsonStore {
    *  reads. Task files are left out: the directory covers them and each finished turn adds one. */
   kindStamp(kind: EntityKind): string {
     const directory = this.safeKindDirectory(kind, false);
-    if (!directory) return "missing";
-    const hash = createHash("sha256").update(`${directory.stat.mtimeMs}:${directory.stat.ctimeMs}:${directory.stat.size}\n`);
+    const kept = this.kept?.stamp(kind) ?? "";
+    if (!directory) return kept || "missing";
+    const hash = createHash("sha256").update(kept).update(`${directory.stat.mtimeMs}:${directory.stat.ctimeMs}:${directory.stat.size}\n`);
     if (kind !== "tasks") {
       for (const name of readdirSync(directory.canonical).filter((n) => n.endsWith(".json")).sort()) {
         const stat = lstatSync(join(directory.canonical, name), { throwIfNoEntry: false });
@@ -784,9 +833,11 @@ export class JsonStore {
     const directory = this.safeKindDirectory(kind, false);
     const mtimeMs = directory?.stat.mtimeMs ?? 0;
     const hit = this.cache.get(kind);
-    if (hit && hit.mtimeMs === mtimeMs) return hit.data as EntityFor[K][];
+    const kept = this.kept?.stamp(kind) ?? "";
+    if (hit && hit.mtimeMs === mtimeMs && hit.kept === kept) return hit.data as EntityFor[K][];
     const data = this.readAllFromDisk(kind);
-    this.cache.set(kind, { mtimeMs, data });
+    if (kept) data.push(...this.fromKept(kind, this.kept!.records(kind)));
+    this.cache.set(kind, { mtimeMs, kept, data });
     return data;
   }
 
@@ -1041,7 +1092,10 @@ export class JsonStore {
         this.writeIndexFile(directory, f, arr, this.maxBytes(kind));
       });
     } else {
-      this.writeContainedFile(directory, this.fileFor(kind, validated.id), encode(validated), this.maxBytes(kind));
+      const file = this.fileFor(kind, validated.id);
+      const isNew = !!this.kept && !this.lstatOrMissing(file);
+      this.writeContainedFile(directory, file, encode(validated), this.maxBytes(kind));
+      this.kept?.note(kind, validated.id, encode(validated), this.schemaVersion(), isNew);
     }
     this.invalidate(kind);
     return validated;
@@ -1056,6 +1110,7 @@ export class JsonStore {
     this.assertSafeRecordId(validated.id);
     const directory = this.safeKindDirectory(kind, true)!;
     if (!this.writeContainedFile(directory, this.fileFor(kind, validated.id), encode(validated), this.maxBytes(kind), true)) return null;
+    this.kept?.note(kind, validated.id, encode(validated), this.schemaVersion(), true);
     this.invalidate(kind);
     return validated;
   }
@@ -1101,7 +1156,9 @@ export class JsonStore {
       this.writeContainedFile(directory, this.fileFor(kind, id), encode(r), this.maxBytes(kind));
     }
     for (const name of existing) {
-      if (!keep.has(name)) this.removeContainedFile(directory, join(directory.lexical, name), this.maxBytes(kind));
+      if (keep.has(name)) continue;
+      this.removeContainedFile(directory, join(directory.lexical, name), this.maxBytes(kind));
+      this.kept?.forget(kind, name.slice(0, -".json".length));
     }
   }
 
@@ -1164,7 +1221,7 @@ export class JsonStore {
       const text = this.readContainedFile(directory, join(directory.lexical, name), this.maxBytes(kind));
       if (text !== null && text.trim() !== "") count++;
     }
-    return count;
+    return count + (this.kept ? this.fromKept(kind, this.kept.records(kind)).length : 0);
   }
 
   /** Every non-tombstone file rawRecordCount counts, unparsed: the absolute path and
@@ -1256,10 +1313,13 @@ export class JsonStore {
       });
     }
     this.assertSafeRecordId(id);
+    const kept = this.kept?.forget(kind, id) ?? false;
     const directory = this.safeKindDirectory(kind, false);
-    if (!directory) return false;
     const f = this.fileFor(kind, id);
-    if (!this.removeContainedFile(directory, f, this.maxBytes(kind))) return false;
+    if (!directory || !this.removeContainedFile(directory, f, this.maxBytes(kind))) {
+      if (kept) this.invalidate(kind);
+      return kept;
+    }
     this.invalidate(kind);
     return true;
   }
@@ -1269,6 +1329,7 @@ export class JsonStore {
    *  to empty the PUBLIC store after its records have been moved into the private
    *  overlay. Returns the number of files removed. Invalidates the memoized load. */
   dropAll(kind: EntityKind): number {
+    for (const e of this.kept?.records(kind) ?? []) this.kept!.forget(kind, e.path.slice(kind.length + 1, -".json".length));
     const directory = this.safeKindDirectory(kind, false);
     if (!directory) return 0;
     const names = this.jsonFileNames(kind);
@@ -1279,6 +1340,7 @@ export class JsonStore {
     }
     for (const name of names) {
       this.removeContainedFile(directory, join(directory.lexical, name), this.maxBytes(kind));
+      this.kept?.forget(kind, name.slice(0, -".json".length));
     }
     this.invalidate(kind);
     return names.length;

@@ -38,7 +38,7 @@
 import { noteSaved } from "../core/saveNudge.js";
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { HunchStore, Privacy } from "../store/hunchStore.js";
 import type { EntityKind } from "../core/types.js";
@@ -47,6 +47,14 @@ import { checkedOutBranch, commitRepairStatus, commitAndPushHunch, foreignRepoEn
 import { createdAfterLock, ownerInstance, selfStartToken } from "../core/procstart.js";
 import { takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
+import { suggestCommitStyle } from "./commitStyle.js";
+import { hunchPaths } from "../core/paths.js";
+import { branchTip, gitDirs, headOf } from "../extractors/headfile.js";
+import { aboutAny, keptHere, recordFiles } from "../extractors/keptHere.js";
+import { DETACHED, unmergedTag } from "../extractors/landing.js";
+import { currentSha } from "../extractors/rewrites.js";
+import { JsonStore } from "../store/jsonStore.js";
+import { KeptRecords } from "../store/keptRecords.js";
 import { pinSharedRemote, sharedRemoteFor } from "./sharedRoute.js";
 
 export { pinSharedRemote, sharedRemoteFor };
@@ -80,6 +88,7 @@ export function flushMemoryHome(
   if (holdsOnDefaultBranch(publicHunchDir)) return heldOrNothing(publicHunchDir);
   // Not held: whatever captures wrote is swept into this commit, so nothing is left to record.
   takeCaptureWrites(publicHunchDir);
+  restoreForCommit(publicHunchDir);
   const grounding = refreshCommittableGrounding(dirname(publicHunchDir), store);
   return commitAndPushHunch(publicHunchDir, message, { push: false, alsoStage: grounding });
 }
@@ -482,15 +491,95 @@ export interface FoldResult {
   notice?: string;
 }
 
-/** A held decision made on another branch, whose commit this branch doesn't have, stays held: it
- *  goes into a commit there, or here once that work is merged. */
-function madeElsewhere(publicHunchDir: string, relPath: string, branch: string): boolean {
-  if (!/^decisions\/[^/]+\.json$/.test(relPath)) return false;
+/** Which waiting records go into the commit being made. A record belongs to the branch it was made
+ *  on: a commit's decision goes where that commit is; one saved in talk goes into a commit of its
+ *  branch, of a branch that took it in, or into the one that changes what it is about. Where work
+ *  reaches the default branch through pull requests only, no commit is ever made there, so what
+ *  was saved on it goes with the next one. The rest waits. */
+function ridesAlong(publicHunchDir: string, env: NodeJS.ProcessEnv, paths: readonly string[], kept: KeptRecords | null): Set<string> {
+  const root = dirname(publicHunchDir);
+  const head = headOf(root);
+  const text = new Map(paths.map((path) => [path, worktreeBytes(publicHunchDir, path)?.toString("utf8") ?? kept?.read(path)?.text ?? ""]));
+  const once = <T,>(fn: () => T): (() => T) => { let v: { is: T } | undefined; return () => (v ??= { is: fn() }).is; };
+  const tracked = once(() => headOids(publicHunchDir, env, [...paths]));
+  const staged = once(() => (foldGit(root, env, ["diff", "--cached", "--name-only", "--no-renames", "--relative", "-z"])?.toString("utf8") ?? "").split("\0").filter((f) => f && !f.startsWith(".hunch/")));
+  const reviewed = once(() => suggestCommitStyle(root).style === "milestones");
+  const has = (ref: string): boolean => commitRepairStatus(ref, "HEAD", root, { probeMissing: false }) === "current";
+  const rides = (path: string): boolean => {
+    const said = SAID.has(path.split("/")[0]!);
+    let rec: { commit?: unknown; provenance?: { evidence?: unknown } } = {};
+    try { rec = JSON.parse(text.get(path)!) as typeof rec; } catch { return true; }
+    const made = kept?.read(path);
+    if (path.startsWith("decisions/") && typeof rec.commit === "string") {
+      const evidence = Array.isArray(rec.provenance?.evidence) ? rec.provenance.evidence.filter((e): e is string => typeof e === "string") : [];
+      const branch = evidence.find((e) => e.startsWith("branch:"))?.slice(7) ?? (evidence.includes(`unmerged:${DETACHED}`) ? "" : made?.branch);
+      if (branch === undefined || (branch && branch === head.branch)) return true;
+      return commitRepairStatus(currentSha(root, rec.commit), "HEAD", root, { probeMissing: false }) !== "orphaned";
+    }
+    if (!said || !made || made.branch === head.branch || tracked()?.has(path)) return true;
+    if (!made.branch) return has(made.at);
+    const tip = branchTip(root, made.branch);
+    if (!tip || (tip !== made.at && has(tip))) return true;
+    return aboutAny(recordFiles(rec as Parameters<typeof recordFiles>[0]), staged()) || (onlyDefault(root, made.branch) && has(made.at) && reviewed());
+  };
+  const go = new Set(paths.filter(rides));
+  const idOf = (path: string): string => path.slice(path.indexOf("/") + 1, -".json".length);
+  const names = (path: string, other: string): boolean => path !== other && text.get(path)!.includes(`"${idOf(other)}"`);
+  // Nothing that goes may point at a record that stays: a new record brings what it names, and an
+  // edit of a committed one (what a new decision replaces) waits for the record it names.
+  for (let again = go.size < paths.length; again;) {
+    again = false;
+    for (const wait of paths.filter((p) => !go.has(p))) if ([...go].some((p) => !tracked()?.has(p) && names(p, wait))) { go.add(wait); again = true; }
+  }
+  for (const wait of paths.filter((p) => !go.has(p))) for (const p of [...go]) if (tracked()?.has(p) && names(p, wait)) go.delete(p);
+  return go;
+}
+
+const onlyDefault = (root: string, branch: string): boolean => unmergedTag(root, branch).length === 0;
+
+/** The copies of this checkout's records (store/keptRecords.ts), read and written like the store does. */
+function keptStore(publicHunchDir: string): { json: JsonStore; kept: KeptRecords } | null {
+  const paths = hunchPaths(dirname(publicHunchDir));
+  const kept = KeptRecords.open(paths.root, paths.hunch);
+  if (!kept) return null;
+  const json = new JsonStore(paths);
+  json.attachKept(kept);
+  return { json, kept };
+}
+
+/** Write the files of records Git took away with somebody else's change, for Hunch's own commit.
+ *  The ones of another branch, and any git would ignore, stay as they are. */
+function restoreHere(publicHunchDir: string, env: NodeJS.ProcessEnv, store: { json: JsonStore; kept: KeptRecords }): string[] {
+  const missing = [...store.json.keptHere().keys()];
+  if (!missing.length) return [];
+  const ignored = ignoredHeld(publicHunchDir, env, missing);
+  if (!ignored) return [];
+  const go = ridesAlong(publicHunchDir, env, missing.filter((p) => !ignored.has(p)), store.kept);
+  return store.json.restoreKept([...go]);
+}
+
+/** Before a commit Hunch makes itself: what belongs here and lost its file goes in again. */
+function restoreForCommit(publicHunchDir: string): void {
+  try { const store = keptStore(publicHunchDir); if (store) restoreHere(publicHunchDir, foreignRepoEnv(process.env), store); } catch { /* still read from the copies */ }
+}
+
+/** Take waiting records off the disk where they would be in the way, once their copy is safe: in a
+ *  linked worktree, which `git worktree remove` refuses to delete over an untracked file, and on a
+ *  branch that doesn't have Hunch, where `git add -A` would commit them. The store goes on reading
+ *  the copy, and the next commit on their branch carries them. */
+export function stowWaiting(publicHunchDir: string): void {
   try {
-    const d = JSON.parse(readFileSync(join(publicHunchDir, relPath), "utf8")) as { commit?: unknown; provenance?: { evidence?: unknown } };
-    const made = Array.isArray(d.provenance?.evidence) ? d.provenance.evidence.find((e): e is string => typeof e === "string" && e.startsWith("branch:"))?.slice(7) : undefined;
-    return !!made && made !== branch && typeof d.commit === "string" && commitRepairStatus(d.commit, "HEAD", dirname(publicHunchDir), { probeMissing: false }) === "orphaned";
-  } catch { return false; }
+    const root = dirname(publicHunchDir);
+    const dirs = gitDirs(root);
+    const store = keptStore(publicHunchDir);
+    if (!dirs || !store) return;
+    const without = !["manifest.json", "config.json", "team.json"].some((f) => existsSync(join(publicHunchDir, f)));
+    if (!without && (dirs.own === dirs.common || readAutoCommitPolicy(publicHunchDir).kind !== "next-commit")) return;
+    const untracked = [...(hunchDirChangedPaths(publicHunchDir)?.untracked ?? [])].filter((p) => SAID.has(p.split("/")[0]!));
+    const safe = untracked.flatMap((p) => { const e = store.kept.read(p); return e && e.text === worktreeBytes(publicHunchDir, p)?.toString("utf8") ? [e] : []; });
+    const told = without ? null : keptHere(root, publicHunchDir, headOf(root), safe);
+    for (const e of safe) if (!told || told.has(e.path)) rmSync(join(publicHunchDir, e.path), { force: true });
+  } catch { /* they stay where they are */ }
 }
 
 /** The pre-commit fold (`hunch fold-held`): stage the held public .hunch/ files into the
@@ -500,9 +589,11 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
   try {
     if (readAutoCommitPolicy(publicHunchDir).kind !== "next-commit") return none();
     if (process.env.HUNCH_SYNC) return none();
-    if (Object.keys(readHeldCaptures(publicHunchDir)).length === 0) return none();
-    // A merge/rebase/cherry-pick/revert is not "the user's next commit".
-    if (gitHeadUnsettled(dirname(publicHunchDir)) === "git-operation-in-progress") return none();
+    const store = keptStore(publicHunchDir);
+    if (Object.keys(readHeldCaptures(publicHunchDir)).length === 0 && !store?.json.keptHere().size) return none();
+    // A merge/rebase/cherry-pick/revert is not "the user's next commit", and one made with no
+    // branch checked out may never be on any.
+    if (gitHeadUnsettled(dirname(publicHunchDir)) !== null) return none();
     // `git commit <paths>` / `--only` runs the hook on a temp index; staging there would
     // desync the real index.
     const indexFile = process.env.GIT_INDEX_FILE;
@@ -510,8 +601,11 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
     const env = foreignRepoEnv(process.env);
     if (indexFile) env.GIT_INDEX_FILE = isAbsolute(indexFile) ? indexFile : resolve(process.cwd(), indexFile);
     let result = none();
+    let restored: string[] = [];
     const locked = withHeldLock(publicHunchDir, () => {
       let { entries: held, staged: ownStaged } = readHeldFile(publicHunchDir);
+      restored = store ? restoreHere(publicHunchDir, env, store) : [];
+      if (restored.length) writeHeldCaptures(publicHunchDir, held = { ...held, ...Object.fromEntries(restored.map((path) => [path, heldHashOf(publicHunchDir, path)])) });
       const done = settledHeld(publicHunchDir, env, held);
       if (done && done.size > 0) {
         held = Object.fromEntries(Object.entries(held).filter(([path]) => !done.has(path)));
@@ -536,8 +630,8 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
         writeHeldCaptures(publicHunchDir, held);
         paths = Object.keys(held);
       }
-      const branch = checkedOutBranch(dirname(publicHunchDir));
-      if (branch) paths = paths.filter((path) => !madeElsewhere(publicHunchDir, path, branch));
+      const riding = ridesAlong(publicHunchDir, env, paths, store?.kept ?? null);
+      paths = paths.filter((path) => riding.has(path));
       const notice = notices.length ? { notice: notices.join("; ") } : {};
       if (paths.length === 0) { result = { ...none(), ...notice }; return; }
       const head = headOids(publicHunchDir, env, paths);
@@ -605,6 +699,8 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
       writeHeldCaptures(publicHunchDir, held, newStaged);
       result = { staged: paths, reason: null, ...notice };
     });
+    // Not carried after all: back to the copy, so no file is left behind that nobody asked for.
+    for (const path of restored) if (!result.staged.includes(path)) rmSync(join(publicHunchDir, path), { force: true });
     return locked ? result : none("held .hunch/ files not staged: the held list is busy");
   } catch (error) {
     return none(`held .hunch/ files not staged: ${error instanceof Error ? error.message : String(error)}`);
@@ -653,6 +749,7 @@ function flushStore(
   if (holdOnDefaultBranch && holdsOnDefaultBranch(publicHunchDir)) return heldOrNothing(publicHunchDir);
   // Not held: whatever captures wrote is swept into this commit, so nothing is left to record.
   takeCaptureWrites(publicHunchDir);
+  restoreForCommit(publicHunchDir);
   // A public capture changes record counts, so refresh git-clean grounding docs and fold
   // them into the SAME memory commit — otherwise every capture re-stales the committed
   // counts and the release gate's clean-tree check fails on the next CI index.

@@ -71,7 +71,26 @@ function block(invocation: string, opts: { private?: boolean; commit?: boolean; 
     // ship the commit diff to a subscription CLI. Shared overlays are a separate
     // team policy, so only the explicit local-only mode forces deterministic.
     ...(opts.localOnly || keep?.localOnly ? [LOCAL_ONLY_LINE] : []),
-    `  ( ${invocation} sync --from-hook --quiet${priv}${commit} >/dev/null 2>&1 || true ) &`,
+    // A rebase, or a cherry-pick of several commits, runs this hook for each one. The first call
+    // waits for Git to finish (its folder, and the mark in it, go then) and the others do nothing.
+    '  HUNCH_DURING="$(git rev-parse --git-dir 2>/dev/null)"',
+    '  if [ -d "$HUNCH_DURING/rebase-merge" ]; then HUNCH_DURING="$HUNCH_DURING/rebase-merge"',
+    '  elif [ -d "$HUNCH_DURING/rebase-apply" ]; then HUNCH_DURING="$HUNCH_DURING/rebase-apply"',
+    '  elif [ -d "$HUNCH_DURING/sequencer" ]; then HUNCH_DURING="$HUNCH_DURING/sequencer"',
+    '  else HUNCH_DURING=""; fi',
+    '  if [ -z "$HUNCH_DURING" ]; then',
+    `    ( ${invocation} sync --from-hook --quiet${priv}${commit} >/dev/null 2>&1 || true ) &`,
+    '  elif mkdir "$HUNCH_DURING/hunch-waits" 2>/dev/null; then',
+    "    (",
+    "      HUNCH_LEFT=60",
+    '      while [ -d "$HUNCH_DURING" ] && [ "$HUNCH_LEFT" -gt 0 ]; do sleep 1; HUNCH_LEFT=$((HUNCH_LEFT - 1)); done',
+    // Stopped at a conflict: the next commit of the rebase waits again.
+    '      if [ -d "$HUNCH_DURING" ]; then rmdir "$HUNCH_DURING/hunch-waits"; exit 0; fi',
+    '      HUNCH_COMMIT="$(git rev-parse -q --verify HEAD)"',
+    '      HUNCH_COMMIT_BRANCH="$(git symbolic-ref -q --short HEAD)"',
+    `      ${invocation} sync --from-hook --quiet${priv}${commit} || true`,
+    "    ) >/dev/null 2>&1 </dev/null &",
+    "  fi",
     // Deliberately NO workspace-ledger snapshot here (docs/workspace-ledger.md): a commit
     // changes HEAD, not which branches and worktrees exist — post-checkout covers that, and
     // a ledger read publishes a fresh observation when someone actually asks. Snapshotting
@@ -946,15 +965,16 @@ const PRE_END = "# <<< hunch pre-commit <<<";
 export function installPreCommitHook(root: string, invocation: string, strict = false): HookInstall {
   const build: BlockBuilder = (inv, ctx, keep) => {
     const on = strict || keep?.flags.includes("--strict");
+    // One process for both: the check stages the waiting records too, once it lets the commit through.
     const cmd = `${inv} check --staged${on ? " --strict" : ""}`;
-    // auto_commit "next-commit": stage the held .hunch/ files into this commit. The shell checks
+    // auto_commit "next-commit", where the check didn't get to it: stage the held .hunch/ files. The shell checks
     // the mode and the held list itself (hooks run at the worktree root), so no process is spawned
     // in any other mode or with nothing held, and it can never fail the commit.
-    const fold = `if [ -z "$HUNCH_SYNC" ] && [ -f .hunch-cache/held-captures.json ] && grep -q '"next-commit"' .hunch/config.json 2>/dev/null; then ${inv} fold-held --quiet || true; fi`;
+    const fold = `if [ -z "$HUNCH_FOLDED$HUNCH_SYNC" ] && [ -f .hunch-cache/held-captures.json ] && grep -q '"next-commit"' .hunch/config.json 2>/dev/null; then ${inv} fold-held --quiet || true; fi`;
     // git takes the hook's last status as its answer, so a check above that failed without an
     // `exit` still has to stop the commit. `! :` fails without tripping `set -e` mid-file.
     const alone = ctx.checkoutType !== GIT_CONTEXT.checkoutType; // a manager's config runs it by itself
-    return [PRE_MARK, ...(alone ? [] : ["hunch_before=$?"]), `if ${SET_UP_HERE_SH}; then`, on ? `${cmd} || exit $?` : `${cmd} || true`, fold, "fi", ...(alone ? [] : ['[ "$hunch_before" -eq 0 ] || ! :']), PRE_END].join("\n");
+    return [PRE_MARK, ...(alone ? [] : ["hunch_before=$?"]), `if ${SET_UP_HERE_SH}; then`, "export HUNCH_WITH_HELD=1", ...(on ? [`${cmd} || exit $?`, "HUNCH_FOLDED=1"] : [`${cmd} && HUNCH_FOLDED=1 || true`]), "unset HUNCH_WITH_HELD", fold, "fi", ...(alone ? [] : ['[ "$hunch_before" -eq 0 ] || ! :']), PRE_END].join("\n");
   };
   return installManagedBlock(root, "pre-commit", PRE_MARK, PRE_END, build, invocation);
 }
@@ -1060,6 +1080,10 @@ function checkoutBlock(invocation: string, ctx: BlockContext = GIT_CONTEXT): str
     CHECKOUT_MARK,
     `if [ -z "$HUNCH_SYNC" ] && [ "${ctx.checkoutType}" = "1" ] && ${SET_UP_HERE_SH}; then`,
     `  ( HUNCH_SYNC=1 ${invocation} workspaces snapshot --quiet >/dev/null 2>&1 || true ) &`,
+    // A branch without Hunch: records still waiting for a commit would be untracked files there.
+    // Done before git returns, so that the next `git add -A` can't meet them.
+    `elif [ -z "$HUNCH_SYNC" ] && [ "${ctx.checkoutType}" = "1" ] && grep -q '\\.json"' .hunch-cache/held-captures.json 2>/dev/null; then`,
+    `  ${invocation} fold-held --stow >/dev/null 2>&1 || true`,
     "fi",
     CHECKOUT_END,
   ].join("\n");

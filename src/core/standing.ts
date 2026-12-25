@@ -11,7 +11,7 @@ export const REVERTED = "(its commit was reverted) ";
 export const WORK_REVERTED = "(the work it was decided for was reverted) ";
 export const MAYBE_REVERTED = "(work done along with it was reverted: check that it still holds) ";
 const DISPUTED = "(UNRESOLVED, ask the user which stands; also live: ";
-const NOTE = /^(?:\((?:on branch .+?, not merged yet|from branch .+?, never merged|its commit was reverted|the work it was decided for was reverted|work done along with it was reverted: check that it still holds|UNRESOLVED, ask the user which stands; also live: [^)]+)\) )+/;
+const NOTE = /^(?:\((?:(?:on branch .+?|made with no branch checked out.*?), not merged yet|from branch .+?, never merged|its commit was reverted|the work it was decided for was reverted|work done along with it was reverted: check that it still holds|UNRESOLVED, ask the user which stands; also live: [^)]+)\) )+/;
 
 /** The notes in front of a told title, with its trailing space, or "". */
 export const standingNote = (title: string): string => NOTE.exec(title)?.[0] ?? "";

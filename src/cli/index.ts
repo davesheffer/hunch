@@ -41,6 +41,7 @@ import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
 import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
+import { KeptRecords } from "../store/keptRecords.js";
 import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { selectEmbedder } from "../store/embedder.js";
@@ -50,6 +51,7 @@ import { assertCompleteRepoScan, assertNoTotalParseFailure, describeUnreadLangua
 import { isParserLoadError, loadNativeTreeSitter } from "../extractors/nativeTreeSitter.js";
 import { syncCommit, recordFailure, captureTestRun, testCaptureSummary, type SyncResult } from "../synthesis/synthesize.js";
 import { rangeCommits as syncRangeCommits, syncRange } from "../synthesis/syncrange.js";
+import { learnRewrites, madeTogether } from "../extractors/rewrites.js";
 import { recordArrivedIn, settleLandings, trackedRecords } from "../extractors/landing.js";
 import { markCaptured, missedCommits } from "../synthesis/catchup.js";
 import { parseTestReport } from "../extractors/testreport.js";
@@ -98,7 +100,7 @@ import { registerThoughtsCommand } from "./thoughtsCommand.js";
 import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
-import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
+import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
@@ -448,9 +450,9 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
 // repository. The hook files check this themselves (hooks.ts); this covers files written by an
 // earlier release and snippets pasted into a hook manager.
 program.hook("preAction", (_thisCommand, action) => {
-  const opts = action.opts() as { fromHook?: boolean; staged?: boolean };
+  const opts = action.opts() as { fromHook?: boolean; staged?: boolean; stow?: boolean };
   const name = action.parent && action.parent !== program ? `${action.parent.name()} ${action.name()}` : action.name();
-  const byGit = !!opts.fromHook || name === "fold-held"
+  const byGit = !!opts.fromHook || (name === "fold-held" && !opts.stow)
     || (process.env.HUNCH_SYNC === "1" && (name === "grounding" || name === "workspaces snapshot"))
     || (!!process.env.GIT_INDEX_FILE && name === "check" && !!opts.staged);
   if (byGit && !isSetUpHere(findRoot())) process.exit(0);
@@ -1077,15 +1079,21 @@ program
   .command("fold-held")
   .description("Stage the held .hunch/ files into the commit being made (run by the pre-commit hook under auto_commit \"next-commit\"). Never fails a commit.")
   .option("--quiet", "no output on success (a reason for staging nothing still prints)")
-  .action((opts: { quiet?: boolean }) => {
-    try {
-      const folded = foldHeldCaptures(hunchPaths(findRoot()).hunch);
-      if (folded.notice) console.error(`hunch: ${folded.notice}`);
-      if (folded.reason) console.error(`hunch: ${folded.reason}`);
-      else if (folded.staged.length && !opts.quiet) console.log(`hunch: staged ${folded.staged.length} held .hunch/ file(s) into this commit`);
-    } catch { /* a fold never blocks a commit */ }
+  .option("--stow", "instead: take waiting records off a branch that doesn't have Hunch (run by the post-checkout hook)")
+  .action((opts: { quiet?: boolean; stow?: boolean }) => {
+    if (opts.stow) stowWaiting(hunchPaths(findRoot()).hunch);
+    else foldHeld(findRoot(), !!opts.quiet);
     process.exitCode = 0;
   });
+
+function foldHeld(root: string, quiet: boolean): void {
+  try {
+    const folded = foldHeldCaptures(hunchPaths(root).hunch);
+    if (folded.notice) console.error(`hunch: ${folded.notice}`);
+    if (folded.reason) console.error(`hunch: ${folded.reason}`);
+    else if (folded.staged.length && !quiet) console.log(`hunch: staged ${folded.staged.length} held .hunch/ file(s) into this commit`);
+  } catch { /* a fold never blocks a commit */ }
+}
 
 // ---- sync (post-commit hook) ----------------------------------------------
 program
@@ -1145,7 +1153,10 @@ program
     // From a hook on a branch without `.hunch/` (memory is in an overlay): it stays without one.
     if (!opts.fromHook || branchHasHunch(root)) store.json.ensureDirs();
     // next-commit: the user's commit may have taken held files with it; drop them first.
-    if (opts.fromHook) reconcileHeldCaptures(hunchPaths(root).hunch);
+    if (opts.fromHook) {
+      reconcileHeldCaptures(hunchPaths(root).hunch);
+      try { learnRewrites(root); store.json.refreshKept(); } catch { /* the next commit tries again */ }
+    }
     // The hook names the commit it ran for; HEAD may have moved on since (hooks.ts block()).
     const hooked = opts.fromHook && !sha && !!process.env.HUNCH_COMMIT;
     const made = { branch: hooked ? process.env.HUNCH_COMMIT_BRANCH ?? "" : currentBranch(root) };
@@ -1220,6 +1231,7 @@ program
       results = [r];
       if (opts.fromHook) {
         const missed = missedCommits(root).filter((c) => c.sha !== target);
+        for (const picked of madeTogether(root, target)) if (!missed.some((c) => c.sha === picked)) missed.push({ sha: picked, branch: made.branch ?? "", at: 0, amended: null });
         for (const c of missed) {
           try { results.push(await syncCommit(store, root, c.sha, { private: toOverlay, localOnly: true, from: { branch: c.branch } })); } catch { /* the next capture tries again */ }
         }
@@ -1363,6 +1375,7 @@ program
         }
       }
     }
+    if (opts.fromHook) stowWaiting(hunchPaths(root).hunch);
     store.close();
   });
 
@@ -2006,6 +2019,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   let migrateNote = "";
   if (opts.migrate) {
     const pub = new JsonStore(paths);
+    pub.attachKept(KeptRecords.open(root, paths.hunch));
     const priv = new JsonStore(hunchPathsForDir(hunchDir));
     const res = movePublicMemoryToPrivate(pub, priv);
     // The Constitution migration below deletes each public artifact category
@@ -5723,6 +5737,8 @@ program
     if (teamFreshnessFailure) console.error(`error: ${teamFreshnessFailure}`);
     if (teamFreshnessFailure || reportFailsStrict(report) || (!!opts.strict && (semanticIssues.length > 0 || confViolations.length > 0 || constitutionFails))) process.exitCode = 1;
     store.close();
+    // The pre-commit hook asks for both at once: a second process would cost each commit its start.
+    if (process.env.HUNCH_WITH_HELD && !process.env.HUNCH_SYNC && opts.staged && !process.exitCode) foldHeld(root, true);
   });
 
 /** The changed files and their diff, or null after saying why git could not give them. */

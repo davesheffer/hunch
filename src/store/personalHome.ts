@@ -21,7 +21,7 @@ export const isPersonalKind = (kind: EntityKind | null): boolean => !!kind && PE
 const SWITCH = "working-privately.json";
 
 /** The clone's common Git directory, read from the nearest `.git`; null outside Git. */
-function commonDir(root: string): string | null {
+export function commonDir(root: string): string | null {
   for (let dir = resolve(root); ; dir = dirname(dir)) {
     const dotGit = join(dir, ".git");
     try {
