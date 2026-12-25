@@ -78,10 +78,13 @@ test("after private --migrate every new record goes to the overlay, and no rule 
       assert.doesNotMatch(saved, /SHARED store|whole team/);
     } finally { await client.close(); }
 
-    // A repository an older version set up has the ignore block and no policy.
-    const config = JSON.parse(readFileSync(join(root, ".hunch/config.json"), "utf8")) as Record<string, unknown>;
-    delete config.memory;
-    writeFileSync(join(root, ".hunch/config.json"), JSON.stringify(config));
+    // A repository an older version set up has the ignore block and no policy, committed or kept by the clone.
+    for (const file of [".hunch/config.json", ".git/hunch/local.json"]) {
+      const config = JSON.parse(readFileSync(join(root, file), "utf8")) as Record<string, unknown>;
+      assert.ok(config.memory, file);
+      delete config.memory;
+      writeFileSync(join(root, file), JSON.stringify(config));
+    }
     assert.match(cli("doctor").stdout, /set up to publish no memory, but new records/);
   } finally { cleanupDir(base); }
 });
