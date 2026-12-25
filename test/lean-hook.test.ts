@@ -6,6 +6,13 @@ import { analyzeDiff } from "../src/extractors/diff.js";
 import { isFixSubject } from "../src/core/siblingfix.js";
 import { selectForTask } from "../src/core/taskSelection.js";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
+import { hooksLeftBehind } from "../src/integrations/health.js";
+import { mcpInstructions } from "../src/mcp/server.js";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { cleanupDir } from "./fixtures.js";
 import { DecisionSchema, type Decision } from "../src/core/types.js";
 
 const provenance = { source: "human_confirmed" as const, confidence: 0.95, evidence: [] };
@@ -59,4 +66,24 @@ test("retired names: what the code no longer has, not a test's helper and not wh
     removed("test/a.test.js", "function makeCart() {}"), removed("test/b.test.js", 'import x from "sinon";'), removed("lib/d.js", 'import y from "left-pad";'),
   ].join(""));
   assert.deepEqual(retired, { symbols: ["oldTotal"], deps: ["left-pad"] });
+});
+
+test("a checkout whose hooks git left behind says so; one that has them, or whose project never ignored them, doesn't", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-behind-")), home = join(root, "home");
+  t.after(() => cleanupDir(root));
+  execFileSync("git", ["init", "-q", root]);
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  writeFileSync(join(root, ".mcp.json"), '{"mcpServers":{"hunch":{}}}');
+  assert.deepEqual(hooksLeftBehind(root, home), [], "absent, but git would have brought them: left out on purpose");
+  writeFileSync(join(root, ".gitignore"), ".claude/\n");
+  assert.deepEqual(hooksLeftBehind(root, home), [".claude/settings.json"]);
+  const own = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  t.after(() => { for (const [k, v] of Object.entries(own)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  process.env.HOME = process.env.USERPROFILE = home;
+  assert.match(mcpInstructions(root), /Git ignores \.claude\/settings\.json.*`hunch init`/);
+  writeFileSync(join(home, ".claude", "settings.json"), '{"hooks":{"x":"npx hunch hook"}}');
+  assert.deepEqual(hooksLeftBehind(root, home), [], "the user's own settings run it");
+  mkdirSync(join(root, ".claude"));
+  writeFileSync(join(root, ".claude", "settings.json"), "{}");
+  assert.deepEqual(hooksLeftBehind(root, join(root, "nobody")), []);
 });

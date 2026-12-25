@@ -39,7 +39,7 @@ import { registerVerifyCommand } from "./verify.js";
 import { registerSpecSyncCommand } from "./specsyncCommand.js";
 import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
-import { inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
+import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
 import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
@@ -732,6 +732,7 @@ program
       const hookCmd = claudeAgentHookCommand(root, inv, (text) => lines.push({ text, warn: true }));
       const a = installClaudeHooks(root, hookCmd);
       say(`  ✓ Claude Code agent hooks ${a.action} (firmness: ${firmness} — change with \`hunch firmness <level>\`)`);
+      if (gitIgnored(root, [".claude/settings.json"]).length) lines.push({ text: "  ⚠ git ignores .claude/settings.json, so these hooks stay on this checkout: run `hunch init` once in every clone and worktree, or let git track that file", warn: true });
     }
 
     // Multi-assistant compatibility: MCP + grounding + lifecycle adapters share

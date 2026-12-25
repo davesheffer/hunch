@@ -2,9 +2,9 @@
 // Does Hunch help with changes real projects really made? See README.md.
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { ENV, git, runAgent } from "../rules-ab/run.mjs";
@@ -61,6 +61,8 @@ async function runOne(home, { arm, task, round }, options) {
       learned = memory(home, task, options.hunch);
       git(work, "clone", "-q", "--shared", "--no-tags", learned.root, root);
       git(root, "remote", "remove", "origin");
+      // A project may keep .claude/ out of git (axios does); whoever clones it runs `hunch init` once.
+      for (const file of [".claude/settings.json", ".mcp.json"]) if (!existsSync(join(root, file))) { mkdirSync(dirname(join(root, file)), { recursive: true }); cpSync(join(learned.root, file), join(root, file)); }
       execFileSync(process.execPath, [options.hunch, "index"], { cwd: root, env: ENV, stdio: "ignore" });
     } else before(home, task.project, task.base, root);
     install(home, root, git(bare(home, task.project), "log", "-1", "--format=%cI", task.base).trim());
