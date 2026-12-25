@@ -100,7 +100,7 @@ import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/index
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
 import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts } from "../core/topics.js";
 import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
-import { me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
+import { me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, thinkingSupplements, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
 import { formatWhyRecord, more, WHY_CAP, WHY_RECORD_ID } from "../core/whyRecord.js"; // WHY_CAP: per record-type cap in hunch_why
 import { pendingEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, type Escalation } from "../core/escalations.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
@@ -2129,6 +2129,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const recentTasks = (asOf || !include?.includes("recent_tasks"))
         ? []
         : taskSelectionSupplements(store.selectTasksAuto(target, buildTaskRankingQuery(root, task_id ?? null, target)), target);
+      const teamThinking = asOf ? [] : thinkingSupplements(store, root, target);
       const options = {
         root,
         symbols: store.recs("symbols"),
@@ -2136,7 +2137,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         decisionCorpus: store.recs("decisions"),
         historical: !!asOf,
         profile: profile ?? "builder",
-        supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...(asOf ? [] : conventionSupplements(store.recs("conventions")))],
+        supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...(asOf ? [] : conventionSupplements(store.recs("conventions")))],
       };
       // Task-phrase input ("improve retrieval ranking") resolves no file/symbol and
       // used to return an empty brief while the graph held the answer — fall back to
@@ -2166,9 +2167,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
               ...(dnaSupplement ? [dnaSupplement] : []),
               ...stateGrounding,
               ...recentTasks,
+              ...teamThinking,
               ...hits
               // State hits are delivered through the State section above, not as raw search lines.
-              .filter((hit) => !["constraints", "decisions", "bugs", "findings"].includes(hit.kind) && !isStateKind(hit.kind))
+              .filter((hit) => !["constraints", "decisions", "bugs", "findings"].includes(hit.kind) && !teamThinking.some((t) => t.id === hit.ref) && !isStateKind(hit.kind))
               .map((hit, index) => ({
                 id: hit.ref,
                 kind: `search-${hit.kind}`,
