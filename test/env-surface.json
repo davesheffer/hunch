@@ -538,6 +538,16 @@
       }
     ]
   },
+  "HUNCH_TEAM_REFRESH": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to make an edit hook wait for the team memory pull instead of starting a detached one (the test runner sets it)",
+    "tests": [
+      {
+        "file": "test/team-of-five.test.ts",
+        "title": "an edit answers from the local clone while another process pulls, and not for longer than ten minutes"
+      }
+    ]
+  },
   "HUNCH_SIG_MIN_LINES": {
     "class": "hunch-synthesis",
     "purpose": "Churn threshold above which a commit is significant enough for model synthesis (default 12)",

@@ -10,6 +10,7 @@
  *   - bugLineage():     bugs matching a symptom/symbol + their lineage
  *   - fragility():      ranked fragility report with evidence
  */
+import { memoized } from "../core/hookMemo.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, type HunchPaths } from "../core/paths.js";
@@ -144,6 +145,9 @@ const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|spec|specs|e2e|fixtures?)\/|[._-]
 /** Why a capture marked private is refused when memory is shared. */
 export const PRIVATE_IN_TEAM = "this repository's memory is shared with the team, so a record marked private would be sent to everyone who has it. Nothing was written. Leave out private to share it, or keep it out of Hunch.";
 
+const sharesPublication = (overlay: string, code: string): boolean =>
+  memoized("publication", code, overlay, () => sameGitPublication(overlay, code));
+
 export class HunchStore {
   readonly json: JsonStore;
   /** Optional PRIVATE overlay (HUNCH_PRIVATE_DIR) — a second store in a repo the
@@ -258,14 +262,15 @@ export class HunchStore {
       const publicRoot = canonical(this.paths.root);
       const nestedBoundary = pathIsWithin(resolve(candidate), resolve(this.paths.root))
         || pathIsWithin(publicationProbe, publicRoot);
-      const distinctNestedRoot = nestedBoundary ? gitWorktreeRoot(publicationProbe) : null;
+      const distinctNestedRoot = nestedBoundary ? memoized("worktree-root", publicationProbe, "", () => gitWorktreeRoot(publicationProbe)) : null;
       if (
         canonical(candidate) === canonical(this.paths.hunch) ||
-        (nestedBoundary && (!distinctNestedRoot || sameGitPublication(distinctNestedRoot, this.paths.root))) ||
+        (nestedBoundary && (!distinctNestedRoot || sharesPublication(distinctNestedRoot, this.paths.root))) ||
         // If these paths are identical, the nested-boundary clause just ran
         // this exact proof. Different probe paths still need their own check;
-        // no result is retained across store opens or publication operations.
-        (distinctNestedRoot !== publicationProbe && sameGitPublication(publicationProbe, this.paths.root))
+        // the answer is kept only between the store opens of one hook event, which
+        // follow each other at once; a publication operation always asks again.
+        (distinctNestedRoot !== publicationProbe && sharesPublication(publicationProbe, this.paths.root))
       ) {
         throw new Error(
           `Unsafe private overlay "${candidate}" shares the public code repository's local or remote publication boundary. ` +
@@ -568,7 +573,7 @@ export class HunchStore {
     const pointerPossible = !candidates || candidates.some((dir) => {
       try { lstatSync(join(dir, "hunch", "local.json")); return true; } catch { return false; }
     });
-    const common = pointerPossible ? checkoutCommonDir(this.paths.root) : "";
+    const common = pointerPossible ? memoized("checkout-common", this.paths.root, "", () => checkoutCommonDir(this.paths.root)) : "";
     // A skipped probe is not "no common dir": the machine-profile lookup must probe itself.
     this.resolvedCommonDir = pointerPossible ? common : undefined;
     let registered: { privateDir?: string; autoCommit?: boolean; mode?: "private" | "shared" } = {};
