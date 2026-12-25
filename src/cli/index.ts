@@ -2722,7 +2722,11 @@ program
           related_components: [], related_files: [it.file], supersedes: null, superseded_by: null,
           caused_by_bug: null, commit: null, valid_from: prev?.valid_from ?? now, valid_to: null,
           retired: { symbols: [], deps: [] },
-          provenance: { source: "human_confirmed", confidence: 0.9, evidence: ev }, date: prev?.date ?? now,
+          // Anyone, an assistant included, can write a comment: only a person at the terminal signs it.
+          provenance: byPerson || prev?.provenance.source.split("+").includes("human_confirmed")
+            ? { source: "human_confirmed", confidence: 0.9, evidence: ev }
+            : { source: "agent_recorded", confidence: 0.75, evidence: ev },
+          date: prev?.date ?? now,
         };
         store.putCapture("decisions", rec, opts.private);
         dec++;
@@ -5124,7 +5128,7 @@ program
 program
   .command("test")
   .description("Run the test suite; capture failures as Bugs (suspects + recurrence → Constraints), mark passing tests' bugs fixed.")
-  .argument("[cmd...]", "test command to run (default: `npm test`)")
+  .argument("[cmd...]", "test command to run (default: `npm test`); put -- before it when it has options of its own")
   .option("--dry-run", "show what would be captured without writing")
   .option("--private", "keep captured test failures in the private overlay and use deterministic local synthesis")
   .action(async (cmd: string[], opts: { dryRun?: boolean; private?: boolean }) => {

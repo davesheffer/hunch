@@ -427,7 +427,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           parts.push(`${HOOK_REMINDER}\n\n${CORRECTION_NUDGE}`);
         } else if (!quiet && injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER) === "full") parts.push(HOOK_REMINDER);
         if (isCorrection) injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH);
-        else if (!reply && !evt.agent_id && !nonTaskPromptReason(evt.prompt) && sessionFiles(evt.session_id).length && injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH) === "full") parts.push(CORRECTION_WATCH);
+        else if (!reply && !evt.agent_id && !nonTaskPromptReason(evt.prompt) && (sessionFiles(evt.session_id).length || injectionMode(evt.session_id, "had-prompt", "1") === "delta") && injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH) === "full") parts.push(CORRECTION_WATCH);
         // Reporting failure must not suppress the existing correction/policy reminder.
         try {
           const report = startHookReport(root, provider, evt, quiet ? { minimal: true } : undefined);

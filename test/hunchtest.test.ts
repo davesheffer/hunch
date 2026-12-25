@@ -46,6 +46,27 @@ test("captureTestRun resolves an open Bug when its test passes (loop closed)", a
   } finally { cleanup(); }
 });
 
+test("a bug that comes back keeps its history, says so, and raises its guard as a draft", async () => {
+  const { store, root, cleanup } = tempStore();
+  try {
+    const fail = () => captureTestRun(store, root, { report: report({ failures: [{ test: "T", message: "T\nboom" }] }), status: 1, cmd: "x", output: "" });
+    const pass = () => captureTestRun(store, root, { report: report({ passed: ["T"] }), status: 0, cmd: "x", output: "" });
+    const id = (await fail()).results[0]!.bug.id;
+    await pass();
+    const fixed = store.json.get("bugs", id)!;
+    store.json.put("bugs", { ...fixed, root_cause: "cents were rounded twice", lineage: { ...fixed.lineage, fixed_commit: "abc1234", introduced_commit: "def5678" } });
+    const again = await fail();
+    const bug = store.json.get("bugs", id)!;
+    assert.equal(bug.status, "regressed");
+    assert.deepEqual([bug.root_cause, bug.lineage.fixed_commit, bug.lineage.introduced_commit], ["cents were rounded twice", "abc1234", "def5678"]);
+    assert.equal(again.results[0]!.constraint?.status, "draft", "nobody approved it, so it can't block");
+    assert.match(testCaptureSummary(again.results, 0, 1), /1 recurrence/);
+    await fail();
+    assert.equal(store.json.get("bugs", id)!.status, "regressed", "still the same relapse");
+    assert.equal((await pass()).fixed.length, 1, "and it can be fixed again");
+  } finally { cleanup(); }
+});
+
 test("captureTestRun falls back to one coarse Bug on unrecognized failing output", async () => {
   const { store, root, cleanup } = tempStore();
   try {

@@ -37,7 +37,7 @@ import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectT
 import { resolveTaskRankingMode } from "../core/taskRankingMode.js";
 import { currentForTopic, isInForce, isLive, liveForTopic } from "../core/topics.js";
 import { supersedesEdge } from "../core/edges.js";
-import { laterFixes } from "../core/repairs.js";
+import { isFixSubject, laterFixes, repairedIds } from "../core/repairs.js";
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
@@ -2641,6 +2641,15 @@ export class HunchStore {
     // last resort: naive substring over symptom/root_cause
     const q = symptomOrSymbol.toLowerCase();
     return bugs.filter((b) => `${b.title} ${b.symptom} ${b.root_cause}`.toLowerCase().includes(q));
+  }
+
+  /** Decisions captured from fix commits about a symptom or file. Most fixes never pass through
+   *  `hunch test`, so no bug record holds them and a bug lookup alone would say "nothing". */
+  pastFixes(symptomOrFile: string, limit = 5): Decision[] {
+    const fixes = this.recs("decisions").filter((d) => d.status !== "rejected" && (isFixSubject(d.title) || repairedIds(d).length > 0));
+    const direct = fixes.filter((d) => d.related_files.includes(symptomOrFile));
+    const hits = direct.length ? [] : this.search(symptomOrFile, 12, fixes.map((d) => d.id)).filter((h) => h.kind === "decisions").map((h) => h.ref);
+    return (direct.length ? direct : fixes.filter((d) => hits.includes(d.id))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
   }
 
   /** Ranked fragility report (hunch fragile). fragility = weighted churn + bugs + fan-in. */

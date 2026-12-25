@@ -363,30 +363,34 @@ export async function recordFailure(
 
   // Seed the id from the test id (stable), not the LLM title — one bug per test.
   const id = bugId(failure.test);
-  // recurrence = a DIFFERENT prior bug with a similar symptom (not this same one).
-  // Query text mirrors the corpus side (title+symptom+root_cause) for symmetry.
   const home = store.captureHome(!!opts.private, "bugs");
+  // The same test failing after its fix is the plainest recurrence: the record keeps who
+  // brought the bug in, what fixed it then and its cause, and is marked regressed.
+  const known = home === "private" ? store.getPrivateRec("bugs", id) : store.json.get("bugs", id);
+  const cameBack = known?.status === "fixed" || known?.status === "regressed";
+  // Otherwise recurrence = a DIFFERENT prior bug with a similar symptom.
+  // Query text mirrors the corpus side (title+symptom+root_cause) for symmetry.
   const prior = findRecurrence(store, `${draft.title} ${draft.symptom} ${draft.root_cause}`, id, home);
 
   const affectedFiles = [...new Set(suspects.map((s) => s.file))];
   const bug: Bug = {
     id,
-    title: draft.title,
+    title: known?.title ?? draft.title,
     symptom: draft.symptom,
-    root_cause: draft.root_cause,
+    root_cause: known?.root_cause || draft.root_cause,
     severity: draft.severity,
-    status: "open",
+    status: cameBack ? "regressed" : known?.status ?? "open",
     affected_files: affectedFiles,
     affected_symbols: suspects.map((s) => s.id),
     lineage: {
-      introduced_commit: null,
+      introduced_commit: known?.lineage.introduced_commit ?? null,
       detected: failure.test,
-      fixed_commit: null,
-      recurrence_of: prior?.id ?? null,
-      spawned_decision: null,
-      spawned_constraint: null,
+      fixed_commit: known?.lineage.fixed_commit ?? null,
+      recurrence_of: prior?.id ?? known?.lineage.recurrence_of ?? null,
+      spawned_decision: known?.lineage.spawned_decision ?? null,
+      spawned_constraint: known?.lineage.spawned_constraint ?? null,
     },
-    provenance: {
+    provenance: known?.provenance.source.split("+").includes("human_confirmed") ? known.provenance : {
       source: draft.source,
       confidence: draft.confidence,
       evidence: [`test:${failure.test}`, ...affectedFiles.slice(0, 6)],
@@ -401,9 +405,9 @@ export async function recordFailure(
   const touched = new Set<SynthesisHome>([home]);
   let constraint: Constraint | undefined;
   let constraintKept = false;
-  if (shouldPromoteConstraint(draft.severity, bug.root_cause, !!prior)) {
+  if (shouldPromoteConstraint(draft.severity, bug.root_cause, !!prior || cameBack)) {
     const constraintHome = store.captureHome(!!opts.private, "constraints");
-    ({ constraint, kept: constraintKept } = promoteConstraint(store, bug, constraintHome, !!prior, !!opts.byPerson));
+    ({ constraint, kept: constraintKept } = promoteConstraint(store, bug, constraintHome, !!prior || cameBack, !!opts.byPerson));
     touched.add(constraintHome);
     bug.lineage.spawned_constraint = constraint.id;
     putBugInHome(store, bug, home);
@@ -432,11 +436,11 @@ export interface TestRunCapture {
 /** The closing line of `hunch capture-tests`: promoted constraints split into active
  *  rules and drafts still awaiting `hunch review --confirm` (#704). */
 export function testCaptureSummary(
-  results: Array<{ bug: { lineage: { recurrence_of?: string | null } }; constraint?: { status: string } | null; constraintKept?: boolean }>,
+  results: Array<{ bug: { status?: string; lineage: { recurrence_of?: string | null } }; constraint?: { status: string } | null; constraintKept?: boolean }>,
   fixed: number,
   suiteStatus: number | null,
 ): string {
-  const recurrences = results.filter((r) => r.bug.lineage.recurrence_of).length;
+  const recurrences = results.filter((r) => r.bug.lineage.recurrence_of || r.bug.status === "regressed").length;
   const promotedRules = results.filter((r) => r.constraint && !r.constraintKept);
   const drafts = promotedRules.filter((r) => r.constraint!.status === "draft").length;
   const promoted = promotedRules.length
@@ -480,7 +484,7 @@ export async function captureTestRun(
   const home = store.captureHome(!!input.private, "bugs");
   for (const name of report.passed) {
     const b = home === "private" ? store.getPrivateRec("bugs", bugId(name)) : store.json.get("bugs", bugId(name));
-    if (b && b.status === "open") {
+    if (b && (b.status === "open" || b.status === "regressed")) {
       // What the fix replaced says which commit brought the bug in.
       const origin = !b.lineage.introduced_commit && sha && isFixSubject(commitMeta(sha, root)?.subject ?? "") ? mainOrigins(fixedOrigins(sha, root))[0]?.sha : undefined;
       const resolved: Bug = { ...b, status: "fixed", lineage: { ...b.lineage, fixed_commit: sha, ...(origin ? { introduced_commit: origin } : {}) } };

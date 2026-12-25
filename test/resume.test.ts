@@ -42,6 +42,12 @@ test("resume brief: only this branch's live decisions, what was turned down and 
   assert.doesNotMatch(text, /dec_before|dec_other|dec_repo|dec_main|dec_dead|fnd_2|bug_2|Pages load/);
 });
 
+test("resume brief: a decision made before the branch's first commit counts", () => {
+  const early = [dec({ id: "dec_early", title: "Refunds are partial-only", related_files: ["src/refund.ts"], date: new Date(now - 5 * DAY).toISOString() })];
+  assert.equal(resumeBrief(facts({ decisions: early })), null, "without knowing where the branch began");
+  assert.match(resumeBrief(facts({ decisions: early, since: now - 6 * DAY }))!, /Refunds are partial-only/);
+});
+
 test("resume brief: silent with nothing recorded, and bounded with a lot", () => {
   assert.equal(resumeBrief(facts()), null);
   assert.equal(resumeBrief(facts({ commits: [], decisions: [dec({ id: "dec_a", related_files: ["src/refund.ts"] })] })), null);

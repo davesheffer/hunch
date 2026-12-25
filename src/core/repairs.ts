@@ -11,8 +11,13 @@ export const REPAIRS_PREFIX = "repairs:";
 const MIN_SHARE = 0.25;
 const MAX_ORIGINS = 2;
 
-/** A commit whose subject says it repairs something: `fix: …`, `fix(pay): …`, `Hotfix …`. */
+/** "Fix" as teams that don't write English commit messages say it. Most still use `fix:`; a
+ *  word missing here only means the fix isn't linked to the decision it corrected. */
+const FIX_ELSEWHERE = /(?<!\p{L})(?:תיקון|תיקנתי|תוקן|לתקן|تصحيح|إصلاح|исправ\p{L}*|correg\p{L}*|corrig\p{L}*|arregl\p{L}*|behebt|behoben|korrigier\p{L}*)(?!\p{L})|修复|修正|수정/iu;
+
+/** A commit whose subject says it repairs something: `fix: …`, `fix(pay): …`, `Hotfix …`, `תיקון: …`. */
 export const isFixSubject = (subject: string): boolean =>
+  FIX_ELSEWHERE.test(subject) ||
   /^(?:(?:hot|bug)[-_ ]?)?fix(?:es|ed|ing)?\b/i.test(subject.trim()) || /\b(?:hotfix|bugfix|regression)\b/i.test(subject);
 
 export interface FixOrigin { sha: string; lines: number }

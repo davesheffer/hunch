@@ -6,6 +6,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupDir, tempDir } from "./fixtures.js";
 import { fixedOrigins } from "../src/extractors/git.js";
+import { tempStore } from "./helpers.js";
+import { DecisionSchema } from "../src/core/types.js";
 import { isFixSubject, laterFixes, mainOrigins, repairedIds } from "../src/core/repairs.js";
 import { linesForFiles } from "../src/integrations/ruleFiles.js";
 import { HunchStore } from "../src/store/hunchStore.js";
@@ -23,7 +25,7 @@ const commit = (root: string, file: string, text: string, message: string): stri
 };
 
 test("fix subjects are told apart from work that only mentions fixed things", () => {
-  for (const s of ["fix: total", "fix(pay)!: total", "Fixed the total", "hotfix: total", "bugfix total", "Hot-fix the total", "pay: regression in totals"]) assert.ok(isFixSubject(s), s);
+  for (const s of ["תיקון: עיגול הסכום", "исправлен расчёт", "corrige el total", "修复金额", "fix: total", "fix(pay)!: total", "Fixed the total", "hotfix: total", "bugfix total", "Hot-fix the total", "pay: regression in totals"]) assert.ok(isFixSubject(s), s);
   for (const s of ["feat: fixed-width table", "prefix ids", "docs: suffixes", "chore: fixtures"]) assert.ok(!isFixSubject(s), s);
 });
 
@@ -68,4 +70,17 @@ test("capturing a fix links it to the decision, and the decision's file says so 
       assert.match(formatWhyRecord(byId).join("\n"), new RegExp(`later needed a fix:\\n\\s+- ${fix.decision.id}`));
     } finally { store.close(); }
   } finally { cleanupDir(root); }
+});
+
+test("a bug lookup also finds fixes that never went through hunch test", () => {
+  const { store, cleanup } = tempStore();
+  try {
+    const put = (id: string, title: string) => store.json.put("decisions", DecisionSchema.parse({ id, title, decision: title, status: "accepted", date: "2026-12-01", related_files: ["src/pay.ts"], provenance: { source: "agent_recorded", confidence: 0.6, evidence: [] } }));
+    put("dec_fix", "fix: double charge when the bank times out");
+    put("dec_feat", "Charge through the queue");
+    store.reindex();
+    assert.deepEqual(store.pastFixes("src/pay.ts").map((d) => d.id), ["dec_fix"]);
+    assert.deepEqual(store.pastFixes("double charge").map((d) => d.id), ["dec_fix"]);
+    assert.deepEqual(store.pastFixes("nothing like it"), []);
+  } finally { cleanup(); }
 });

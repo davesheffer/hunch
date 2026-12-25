@@ -2926,13 +2926,14 @@ export function checkedOutBranch(cwd: string): string {
 /** What the checked-out branch has that `base` doesn't: its commits, newest first (at most
  *  200), and every file they or uncommitted work changed, memory files aside. Null when the
  *  two share no history. */
-export function branchWork(cwd: string, base: string): { commits: Array<{ sha: string; at: number }>; files: string[] } | null {
+export function branchWork(cwd: string, base: string): { commits: Array<{ sha: string; at: number }>; files: string[]; since?: number } | null {
   const fork = gitSafe(["merge-base", base, "HEAD"], cwd);
   if (!fork) return null;
   const commits = gitSafe(["log", "-n", "200", "--format=%H %ct", `${base}..HEAD`, "--"], cwd).split("\n").filter(Boolean)
     .map((line) => { const [sha, at] = line.split(" "); return { sha: sha!, at: Number(at) * 1000 }; });
   const files = gitSafe(["diff", "--name-only", "-z", "--no-renames", fork, "--", ".", ":(exclude).hunch"], cwd).split("\0").filter(Boolean);
-  return { commits, files };
+  const since = Number(gitSafe(["log", "-1", "--format=%ct", fork, "--"], cwd)) * 1000;
+  return { commits, files, ...(since ? { since } : {}) };
 }
 
 /** Whether `cwd` has its repository's default branch checked out: origin/HEAD's branch

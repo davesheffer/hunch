@@ -1784,12 +1784,15 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     },
     async ({ symptom_or_symbol }): Promise<ToolResult> => {
       const bugs = store.bugLineage(symptom_or_symbol);
-      if (!bugs.length) return ok(`No matching bugs for "${symptom_or_symbol}".`);
+      const fixes = store.pastFixes(symptom_or_symbol)
+        .map((d) => `• ${d.id} ${d.title}${d.commit ? ` (${d.commit.slice(0, 8)})` : ""}${d.context ? `\n    ${d.context.replace(/\s+/g, " ").slice(0, 300)}` : ""}${provLine(d)}`);
+      const fixed = fixes.length ? `Earlier fixes about this:\n\n${fixes.join("\n")}` : "";
+      if (!bugs.length) return ok(fixed || `No matching bugs for "${symptom_or_symbol}".`);
       const lines = bugs.map((b) => {
         const l = b.lineage;
         return `• ${b.id} [${b.status}/${b.severity}] ${b.title}\n    symptom: ${b.symptom}\n    root cause: ${b.root_cause}\n    lineage: introduced=${l.introduced_commit ?? "?"} fixed=${l.fixed_commit ?? "?"} recurrence_of=${l.recurrence_of ?? "—"} → decision=${l.spawned_decision ?? "—"} constraint=${l.spawned_constraint ?? "—"}${provLine(b)}`;
       });
-      return ok(`Bugs related to "${symptom_or_symbol}":\n\n${lines.join("\n")}`);
+      return ok(`Bugs related to "${symptom_or_symbol}":\n\n${lines.join("\n")}${fixed ? `\n\n${fixed}` : ""}`);
     },
   );
 

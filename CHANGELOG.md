@@ -29,6 +29,10 @@ The agent knows before it writes.
 - **Corrections in any language.** Hunch recognised a correction by English phrases only. The assistant, which reads every language, is now told once per session, after its first edit, to save one that should hold next time.
 - **A git command that times out no longer costs an extra 1.5 seconds in some containers.** Hunch waited for processes that were already dead because the container hadn't cleaned them up.
 - **No more report card after every task.** Most prompts ended with a card of up to 17 lines that repeated the rules and closed with "contribution unverified". Hunch now stays silent unless something happened, and then says it in one line: a record was saved, an edit was stopped, a rule is broken, or a check still fails. The full card is one `hunch report` away, and `hunch task presentation full` brings it back.
+- **A bug that comes back keeps its history.** When a test failed again after its fix, Hunch overwrote the bug and forgot the earlier fix. It is now marked as regressed, keeps its cause and the commit that fixed it, and raises a draft rule. A bug lookup also lists earlier fix commits, which never had a bug record of their own.
+- **Picking up a branch includes what was decided before its first commit.**
+- **Fix commits in other languages count.** `תיקון: …`, `исправлено …` or `corrige …` link back to the decision they corrected, like `fix: …`. A correction before the first edit is noticed in any language too.
+- **A `hunch-why` comment is no longer taken as signed.** Anyone can write a comment, an assistant too, so the decision counts as recorded by an agent unless a person at the terminal confirmed it.
 - `hunch task` names a mistyped id or a bad `--limit` in one sentence instead of a JSON dump.
 
 Run `hunch update` in each repository to get the new wording and hooks.

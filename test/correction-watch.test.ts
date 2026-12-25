@@ -28,6 +28,9 @@ test("the correction watch comes with the first prompt after an edit, once, and 
     edit(s1);
     assert.match(prompt(s1, "לא ככה, אף פעם אל תעגל סכומים"), watch);
     assert.doesNotMatch(prompt(s1, "ועכשיו את הקבלה"), watch, "said once");
+    const s3 = randomUUID();
+    prompt(s3, "איך נחשב עמלה?");
+    assert.match(prompt(s3, "לא, תמיד באגורות שלמות"), watch, "a plan can be corrected before any file is touched");
     edit(s2);
     const english = prompt(s2, "no, never use floats for money");
     assert.match(english, /This looks like a correction/);
