@@ -67,6 +67,25 @@ export function readTranscriptFacts(root: string, transcriptPath: string | undef
   return facts;
 }
 
+/** Files a Claude session's file tools handled since its last compaction: Claude Code loaded
+ *  the rule files matching those. Unreadable or unknown gives none. */
+export function filesOpenedByTools(transcriptPath: string): string[] {
+  const raw = readTail(transcriptPath, MAX_TRANSCRIPT_BYTES) ?? "";
+  const files = new Map<string, string>();
+  const done = new Set<string>();
+  for (const line of raw.slice(Math.max(0, raw.lastIndexOf('"compact_boundary"'))).split("\n")) {
+    if (!line.includes('"file_path"') && !line.includes('"tool_result"')) continue;
+    let entry: { type?: string; message?: { content?: unknown } };
+    try { entry = JSON.parse(line); } catch { continue; }
+    if (!Array.isArray(entry.message?.content)) continue;
+    for (const block of entry.message.content as Array<{ type?: string; id?: string; tool_use_id?: string; is_error?: boolean; name?: string; input?: { file_path?: unknown } }>) {
+      if (entry.type === "assistant" && block.type === "tool_use" && block.id && /^(?:Read|Edit|MultiEdit|Write)$/.test(block.name ?? "") && typeof block.input?.file_path === "string") files.set(block.id, block.input.file_path);
+      else if (entry.type === "user" && block.type === "tool_result" && block.tool_use_id && !block.is_error) done.add(block.tool_use_id);
+    }
+  }
+  return [...new Set([...files].filter(([id]) => done.has(id)).map(([, file]) => file))];
+}
+
 function parseTranscript(root: string, raw: string, facts: TranscriptFacts, withText: boolean): void {
   const pending = new Map<string, { at: number; path: string }>();
   for (const line of raw.split("\n")) {

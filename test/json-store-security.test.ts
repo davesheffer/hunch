@@ -8,7 +8,9 @@ import {
   readdirSync,
   rmSync,
   symlinkSync,
+  statSync,
   truncateSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -281,4 +283,32 @@ test("a non-array or corrupt index refuses with advice that can recover that kin
   } finally {
     cleanupDir(root);
   }
+});
+
+test("record text kept between stores follows the file: an edit in place, a replacement and a link all count", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-json-kept-"));
+  t.after(() => cleanupDir(root));
+  const dir = join(root, ".hunch", "decisions");
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, "dec_kept.json");
+  const old = new Date(Date.now() - 60_000);
+  const write = (path: string, marker: string): void => { writeFileSync(path, JSON.stringify(decision("dec_kept", marker))); utimesSync(path, old, old); };
+  const titles = (): string[] => new JsonStore(hunchPaths(root)).loadAll("decisions").map((d) => d.title);
+  write(file, "first");
+  // Old enough to be kept once its change time has settled.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2_600);
+  assert.deepEqual(titles(), ["first"]);
+  const loaded = new JsonStore(hunchPaths(root)).loadAll("decisions");
+  loaded[0]!.title = "changed in memory";
+  assert.deepEqual(titles(), ["first"], "a caller cannot change what the next store reads");
+  const { size } = statSync(file);
+  write(file, "other");
+  assert.equal(statSync(file).size, size, "same size and same modification time");
+  assert.deepEqual(titles(), ["other"]);
+  rmSync(file);
+  assert.deepEqual(titles(), []);
+  if (SYMLINK_SKIP) return;
+  write(join(root, "outside.json"), "stolen");
+  symlinkSync(join(root, "outside.json"), file);
+  assert.deepEqual(titles(), []);
 });

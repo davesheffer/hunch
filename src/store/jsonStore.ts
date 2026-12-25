@@ -276,6 +276,29 @@ function safeFileId(id: string): boolean {
   return /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id) && id !== "." && id !== "..";
 }
 
+/** Text of record files already read by this process. A hook daemon or MCP server opens a new
+ *  store per event, and re-reading some hundred unchanged files took a third of an event's
+ *  time. A file is trusted only while its identity is unchanged; the text is parsed and
+ *  validated again on every load, so no caller can alter what another one sees. */
+const recordTexts = new Map<string, { canonical: string; identity: string; text: string }>();
+let recordTextChars = 0;
+const MAX_RECORD_TEXT_CHARS = 8 * 1024 * 1024;
+const MAX_KEPT_RECORD_CHARS = 1024 * 1024;
+/** Two writes this close can share a timestamp, so a file this fresh is read again. */
+const SETTLED_MS = 2_500;
+const fileIdentity = (s: FileStat): string => `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+function forgetRecordText(file: string): void {
+  recordTextChars -= recordTexts.get(file)?.text.length ?? 0;
+  recordTexts.delete(file);
+}
+function keepRecordText(file: string, canonical: string, stat: FileStat, text: string): void {
+  if (text.length > MAX_KEPT_RECORD_CHARS || Date.now() - Math.max(stat.mtimeMs, stat.ctimeMs) < SETTLED_MS) return;
+  forgetRecordText(file);
+  if (recordTextChars + text.length > MAX_RECORD_TEXT_CHARS) { recordTexts.clear(); recordTextChars = 0; }
+  recordTexts.set(file, { canonical, identity: fileIdentity(stat), text });
+  recordTextChars += text.length;
+}
+
 export class JsonStore {
   private _warnedForward = false;
   /** Memoized validated records per kind. loadAll() is on every read-path method
@@ -458,6 +481,14 @@ export class JsonStore {
    * finite size were checked. Returning null means the file is absent. */
   private readContainedFile(directory: SafeDirectory, file: string, maxBytes: number): string | null {
     const lexical = this.assertFileBelongsTo(directory, file);
+    const known = recordTexts.get(lexical);
+    if (known) {
+      // The same regular, singly-linked file as when it was read through every check below:
+      // `directory` was validated for this load, so a direct child of it cannot have moved.
+      const now = this.lstatOrMissing(lexical);
+      if (now?.isFile() && now.nlink === 1 && now.size <= maxBytes && known.canonical === directory.canonical && known.identity === fileIdentity(now)) return known.text;
+      forgetRecordText(lexical);
+    }
     const before = this.validateExistingFile(directory, lexical, maxBytes);
     if (!before) return null;
     let descriptor: number | undefined;
@@ -483,7 +514,10 @@ export class JsonStore {
         if (read === 0) break;
         offset += read;
       }
-      return bytes.subarray(0, offset).toString("utf8");
+      const text = bytes.subarray(0, offset).toString("utf8");
+      const read = fstatSync(descriptor);
+      if (offset === bytes.length && fileIdentity(read) === fileIdentity(opened)) keepRecordText(lexical, directory.canonical, read, text);
+      return text;
     } finally {
       if (descriptor !== undefined) closeSync(descriptor);
     }

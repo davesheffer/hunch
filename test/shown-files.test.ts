@@ -1,0 +1,101 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { isolatedCliEnv, mkConstraint, tempStore, tsxLoaderUrl } from "./helpers.js";
+import { shownFiles } from "../src/core/shownFiles.js";
+import { BugSchema } from "../src/core/types.js";
+
+function repo(t: { after: (f: () => void) => void }) {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  for (const f of ["src/api/a.js", "src/api/b.js", "src/api/note.md", "src/ui/c d.js", "readme.md"]) {
+    mkdirSync(join(root, f, ".."), { recursive: true });
+    writeFileSync(join(root, f), "export const a = 1;\n");
+  }
+  return { store, root };
+}
+
+test("shown files: what a command prints, and nothing it writes or only searches", (t) => {
+  const { root } = repo(t);
+  const seen = (command: string) => shownFiles(command, root).map((f) => relative(root, f).replace(/\\/g, "/"));
+  assert.deepEqual(seen("cat src/api/a.js; ls src; git log | head -5"), ["src/api/a.js"]);
+  assert.deepEqual(seen("cd src && tail -n +1 api/*.js 2>/dev/null | head -80"), ["src/api/a.js", "src/api/b.js"]);
+  assert.deepEqual(seen("sed -n '1,40p' \"src/ui/c d.js\" && head -n 5 'readme.md'"), ["src/ui/c d.js", "readme.md"]);
+  assert.deepEqual(seen("cat src/api/a.js src/api/a.js missing.js src"), ["src/api/a.js"]);
+  for (const other of ["grep -rn a src/api/a.js", "sed -i s/a/b/ src/api/a.js", "cat src/api/a.js > src/api/b.js", "cat <<'E' > src/api/a.js\nx\nE", "cd $DIR && cat src/api/a.js", "cat $(ls src/api/*)", "node src/api/a.js", ""]) assert.deepEqual(seen(other), [], other);
+});
+
+const run = (root: string, event: Record<string, unknown>, provider = "claude") => {
+  const r = spawnSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "hook", "--provider", provider], {
+    cwd: root, encoding: "utf8", env: isolatedCliEnv({ HUNCH_HOOK_DAEMON: "0", CLAUDE_PROJECT_DIR: root, TMPDIR: join(root, ".."), TEMP: join(root, ".."), TMP: join(root, "..") }),
+    input: JSON.stringify({ session_id: `shown-${root}`, prompt_id: "p1", cwd: root, ...event }),
+  });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout ? String(JSON.parse(r.stdout).hookSpecificOutput?.additionalContext ?? "") : "";
+};
+const shell = (command: string, more: Record<string, unknown> = {}) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command }, tool_response: { stdout: "x", stderr: "" }, ...more });
+
+test("opening a file with a shell command brings its rules and history, each once, and not again after the write", (t) => {
+  const { store, root } = repo(t);
+  mkdirSync(join(root, ".claude"));
+  store.json.put("constraints", mkConstraint({ id: "con_api0000001", statement: "Handlers never call the database", scope: ["src/api/**"], severity: "blocking", rationale: "It locked." }));
+  store.json.put("constraints", mkConstraint({ id: "con_ui00000001", statement: "Views never fetch", scope: ["src/ui/**"], severity: "blocking" }));
+  store.json.put("bugs", BugSchema.parse({ id: "bug_shown00001", title: "Totals drift", root_cause: "Rounded twice", affected_files: ["src/api/a.js"], provenance: { source: "agent", confidence: 0.7, evidence: [] } }));
+  const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...a], { cwd: root });
+  git("init", "-q"); git("add", "-A"); git("commit", "-qm", "x", "--no-verify");
+
+  const first = run(root, shell("cat src/api/a.js"));
+  assert.match(first, /files you just opened/);
+  assert.match(first, /- Handlers never call the database Why: It locked\. \(con_api0000001\)\n- Past bug: Totals drift\. Cause: Rounded twice\. \(bug_shown00001\)/);
+  assert.doesNotMatch(first, /con_ui/);
+  assert.equal(run(root, shell("cat src/api/a.js src/api/b.js")), "", "the same rules are not said twice");
+  assert.match(run(root, shell("cat src/api/b.js", { agent_id: "sub" })), /con_api0000001/, "a subagent has not seen them");
+  assert.match(run(root, shell("cat 'src/ui/c d.js'")), /con_ui00000001/);
+  assert.equal(run(root, shell("cat readme.md")), "");
+
+  const script = shell("python3 change.py");
+  run(root, { ...script, hook_event_name: "PreToolUse", tool_response: undefined });
+  writeFileSync(join(root, "src/api/a.js"), "export const a = 2;\n");
+  assert.doesNotMatch(run(root, script), /con_api0000001|bug_shown00001/, "already told on opening the file");
+  store.json.put("constraints", mkConstraint({ id: "con_api0000002", statement: "Handlers log every refusal", scope: ["src/api/**"], severity: "blocking" }));
+  run(root, { ...script, hook_event_name: "PreToolUse", tool_response: undefined });
+  writeFileSync(join(root, "src/api/b.js"), "export const b = 3;\n");
+  const late = run(root, script);
+  assert.match(late, /con_api0000002/, "a rule recorded since then still arrives");
+  assert.doesNotMatch(late, /con_api0000001/);
+});
+
+test("opening a file with a shell command: long lists are cut and say so, other hosts and rule_files off stay silent", (t) => {
+  const { store, root } = repo(t);
+  mkdirSync(join(root, ".claude"));
+  for (let i = 0; i < 60; i++) store.json.put("constraints", mkConstraint({ id: `con_many${String(i).padStart(6, "0")}`, statement: `Rule ${i} ${"word ".repeat(40).trim()}`, scope: ["src/api/**"], severity: "blocking" }));
+  assert.equal(run(root, shell("cat src/api/a.js"), "vscode"), "");
+  const text = run(root, shell("cat src/api/a.js"));
+  assert.ok(text.length < 6_400, String(text.length));
+  assert.match(text, /- and \d+ more, shown when you edit a file\.$/);
+  writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ hooks: { rule_files: false } }));
+  assert.equal(run(root, shell("cat src/api/b.js")), "");
+});
+
+test("opening a file with a shell command: rules Claude Code loaded with an earlier Read are not repeated, until compaction", (t) => {
+  const { store, root } = repo(t);
+  mkdirSync(join(root, ".claude"));
+  store.json.put("constraints", mkConstraint({ id: "con_api0000001", statement: "Handlers never call the database", scope: ["src/api/**"], severity: "blocking" }));
+  store.json.put("constraints", mkConstraint({ id: "con_ui00000001", statement: "Views never fetch", scope: ["src/ui/**"], severity: "blocking" }));
+  run(root, { hook_event_name: "SessionStart", source: "startup" });
+  const transcript = join(root, "..", "opened.jsonl");
+  const read = (id: string, file: string, failed = false) => [
+    { type: "assistant", message: { content: [{ type: "tool_use", id, name: "Read", input: { file_path: join(root, file) } }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, ...(failed ? { is_error: true } : {}) }] } },
+  ];
+  const save = (...entries: unknown[]) => writeFileSync(transcript, entries.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  const both = shell("cat src/api/a.js 'src/ui/c d.js'", { transcript_path: transcript });
+  save(...read("t1", "src/api/b.js"), ...read("t2", "src/ui/c d.js", true));
+  const text = run(root, both);
+  assert.match(text, /con_ui00000001/, "a failed read loaded nothing");
+  assert.doesNotMatch(text, /con_api0000001/);
+  save(...read("t1", "src/api/b.js"), { type: "system", subtype: "compact_boundary" });
+  assert.match(run(root, { ...both, session_id: `later-${root}` }), /con_api0000001/);
+});

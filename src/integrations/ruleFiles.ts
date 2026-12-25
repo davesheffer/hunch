@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../core/io.js";
+import { pathMatchesGlob } from "../core/glob.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import type { Bug, Constraint, Decision } from "../core/types.js";
 
@@ -47,6 +48,10 @@ export function rulePaths(scope: readonly string[]): string[] | null {
 }
 
 const ruleText = (c: Constraint): string => `${c.severity === "blocking" ? "" : `(${c.severity}) `}${oneLine(c.statement)}`;
+const ruleFileLine = (c: Constraint): string => {
+  const why = oneLine(c.rationale ?? "");
+  return `- ${c.status === "draft" ? "(draft) " : ""}${ruleText(c)}${why ? ` Why: ${why}` : ""} (${c.id})`;
+};
 const fileName = (paths: readonly string[]): string => {
   const slug = paths[0]!.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "all";
   return `${slug}-${createHash("sha256").update(JSON.stringify(paths)).digest("hex").slice(0, 8)}.md`;
@@ -70,8 +75,7 @@ export function planRuleFiles(constraints: readonly Constraint[]): Map<string, s
     let text = `---\npaths:\n${paths.map((p) => `  - ${JSON.stringify(p)}`).join("\n")}\n---\n${MARKER}\n# Rules for these files\n\n`;
     let left = rules.length;
     for (const c of rules) {
-      const why = oneLine(c.rationale ?? "");
-      const line = `- ${c.status === "draft" ? "(draft) " : ""}${ruleText(c)}${why ? ` Why: ${why}` : ""} (${c.id})\n`;
+      const line = `${ruleFileLine(c)}\n`;
       if (text.length + line.length > MAX_CHARS) break;
       text += line;
       left--;
@@ -153,6 +157,19 @@ export function historyInFiles(root: string, target: string, { decisions, bugs }
   for (const d of decisions) if (speaks(d) && lines.has(decisionLine(d))) found.add(d.id);
   for (const b of bugs) if (lines.has(bugLine(b))) found.add(b.id);
   return found;
+}
+
+/** What the rule files say about these files, record id -> line: rules first, strictest first. */
+export function linesForFiles(targets: readonly string[], constraints: readonly Constraint[], { decisions, bugs }: FileHistory): Map<string, string> {
+  const lines = new Map<string, string>();
+  const rules = constraints.filter((c) => c.status !== "retired" && !c.valid_to
+    && (!c.scope.length || targets.some((t) => c.scope.some((g) => pathMatchesGlob(t, g)))));
+  rules.sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0) || (a.id < b.id ? -1 : 1));
+  for (const c of rules) lines.set(c.id, ruleFileLine(c));
+  const about = (files: readonly string[]): boolean => files.some((f) => targets.includes(f.replace(/\\/g, "/").replace(/^\.\//, "")));
+  const history = historyLines({ decisions: decisions.filter((d) => about(d.related_files)), bugs: bugs.filter((b) => about(b.affected_files)) });
+  for (const target of targets) for (const line of history.get(target) ?? []) lines.set(/\(([^()\s]+)\)$/.exec(line)![1]!, line);
+  return lines;
 }
 
 const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;

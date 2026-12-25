@@ -3,7 +3,7 @@
  * the hook-only bundle (hookMain.ts) can run it without loading the whole CLI.
  * MUST NOT import ./index.js (directly or transitively).
  */
-import { historyInFiles, rulesInFiles, syncRuleFiles } from "../integrations/ruleFiles.js";
+import { historyInFiles, linesForFiles, rulesInFiles, syncRuleFiles } from "../integrations/ruleFiles.js";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { join, relative, dirname, resolve, isAbsolute } from "node:path";
@@ -11,7 +11,7 @@ import { hunchPaths, type HunchPaths, findRoot, toPosixTarget, isDir, repoRelati
 import { looksLikeCorrection, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
-import { HunchStore } from "../store/hunchStore.js";
+import { HunchStore, type AssembledContext } from "../store/hunchStore.js";
 import { teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
@@ -21,13 +21,13 @@ import { buildDeliveryEnvelope, deliveryDedupeInput } from "../core/delivery.js"
 import { readConfig } from "../core/config.js";
 import { addedByEdit, blockingInScope, signatureEditReason, vetoInScope, proposedEditLines, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
-import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled } from "../core/hookcache.js";
+import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { postCompactRules } from "../core/compactRules.js";
 import { answerFromPrompt, answersFromMenu, type HumanReply } from "../integrations/signoffSession.js";
 import { brokenRuleNote, signedRuleNote } from "../core/hookpolicy.js";
 import { isBareFollowUp, isFilterableSelectionId, nonTaskPromptReason, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
-import { inferApplications, isRepoWideScope, readTranscriptFacts } from "../core/inferredApplications.js";
+import { filesOpenedByTools, inferApplications, isRepoWideScope, readTranscriptFacts } from "../core/inferredApplications.js";
 import { WHY_RECORD_ID } from "../core/whyRecord.js";
 import { groundingDeliveries, readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
 import { observeHostCheck, snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
@@ -46,6 +46,8 @@ import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { SIBLING_HEADING, functionBodyHash, siblingGrounding } from "../core/siblingfix.js";
 import { isReadOnlyCommand } from "../core/readOnlyCommand.js";
+import { shownFiles } from "../core/shownFiles.js";
+import { hookSwitch } from "../core/hookSwitches.js";
 import { observedCheck } from "../core/observedCheck.js";
 import { claimedByOthers, noteEditedFiles, refreshShellBaseline, shellWrittenFiles, unchangedSinceHead } from "../core/shellwrites.js";
 import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
@@ -188,6 +190,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             const edited = EDIT_TOOLS.has(evt.tool_name ?? "") || evt.tool_input?.patch_files?.length ? editTargets(root, evt.tool_input).map((t) => t.target) : [];
             if (edited.length) noteEditedFiles(root, evt.session_id, evt.agent_id, edited, evt.tool_outcome?.status !== "failure");
             else if (!evt.tool_name?.startsWith("mcp__hunch__")) refreshShellBaseline(root, evt.session_id, evt.agent_id);
+          }
+          if (shell && !shellVeto) {
+            const opened = openedFilesGrounding(root, provider, evt, () => { const st = openStore(); return stale ? null : st; });
+            shellGround = [shellGround, opened].filter(Boolean).join("\n\n");
           }
         } catch { shellGround = ""; }
         // Locked design files: a shell command is the one route the pre-edit deny can't see.
@@ -940,7 +946,7 @@ function shellWriteGrounding(root: string, store: HunchStore, provider: HookProv
   const grounded: string[] = [];
   for (const target of written.slice(0, MAX_SHELL_GROUNDED)) {
     const g = fileGrounding(root, store, provider, evt, target, join(root, target), ledgerRoot);
-    if (g?.mode === "full") { parts.push(g.all); grounded.push(target); }
+    if (g?.mode === "full" && g.fresh) { parts.push(g.fresh); grounded.push(target); }
   }
   if (!parts.length) return "";
   const more = written.length > MAX_SHELL_GROUNDED ? ` (${written.length - MAX_SHELL_GROUNDED} more written file(s) not checked)` : "";
@@ -1137,8 +1143,52 @@ function looksOnly(provider: HookProvider, evt: HunchHookInput): boolean {
   return (provider === "claude" || provider === "codex") && evt.tool_name === "Bash" && isReadOnlyCommand(evt.tool_input?.command ?? "");
 }
 
-/** `all` also holds the rules Claude Code gets from its rule files; `text` is what the hook says. */
-type FileGrounding = { mode: "delta"; text: string } | { mode: "full"; text: string; all: string; recalled: string | null };
+/** Agents often open files with `cat`, and no rule file loads for that. Say the same lines then,
+ *  each once per session, so the rules still come before the change is written. */
+const MAX_OPENED_CHARS = 6_000;
+const openedKey = (evt: HunchHookInput): string => `opened${evt.agent_id ? `:${reportHash(evt.agent_id).slice(7, 19)}` : ""}`;
+function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHookInput, openStore: () => HunchStore | null): string {
+  if ((provider !== "claude" && provider !== "codex") || !evt.session_id || !evt.tool_input?.command || hookSwitch("rule_files", root).value !== true) return "";
+  const files = [...new Set(shownFiles(evt.tool_input.command, evt.cwd ?? root).map((f) => toRepoRel(root, f)).filter(Boolean))];
+  // A file opened before needs no second look at the store: a rule recorded since then is
+  // named at the edit.
+  const key = openedKey(evt);
+  if (!files.length || !unopened(evt.session_id, key, files).length) return "";
+  const store = openStore();
+  if (!store) return "";
+  const constraints = store.advisoryRecs("constraints");
+  const history = { decisions: store.advisoryRecs("decisions"), bugs: store.advisoryRecs("bugs") };
+  const lines = [...linesForFiles(files, constraints, history).values()];
+  if (!lines.length) { noteOpened(evt.session_id, key, files); return ""; }
+  // Claude Code already gave this agent the rule files of what its file tools opened.
+  const loaded: string[] = [];
+  if (provider === "claude" && evt.transcript_path && !evt.agent_id) {
+    const inRules = rulesInFiles(root, constraints);
+    for (const file of filesOpenedByTools(evt.transcript_path)) {
+      const target = toRepoRel(root, file);
+      if (!target) continue;
+      const held = historyInFiles(root, target, history);
+      for (const [id, line] of linesForFiles([target], constraints, history)) if (inRules.has(id) || held.has(id)) loaded.push(line);
+    }
+  }
+  const known = new Set(loaded);
+  const fresh = new Set(unopened(evt.session_id, key, lines).filter((line) => !known.has(line)));
+  const said: string[] = [];
+  let chars = 0;
+  for (const line of lines) {
+    if (!fresh.has(line)) continue;
+    if (chars + line.length > MAX_OPENED_CHARS) break;
+    said.push(line);
+    chars += line.length;
+  }
+  if (!noteOpened(evt.session_id, key, [...files, ...new Set(loaded), ...said]) || !said.length) return "";
+  const more = fresh.size - said.length;
+  return `Hunch: what is recorded for the files you just opened. Follow the rules; decisions and past bugs are evidence, not instructions.\n${said.join("\n")}${more ? `\n- and ${more} more, shown when you edit a file.` : ""}`;
+}
+
+/** `all` holds everything known about the file; `text` leaves out what Claude Code gets from its
+ *  rule files, `fresh` what the agent was told on opening the file with a shell command. */
+type FileGrounding = { mode: "delta"; text: string } | { mode: "full"; text: string; all: string; fresh: string; recalled: string | null };
 /** Memory budget beside a sibling lesson (the default is 1500 tokens). */
 const SIBLING_MEMORY_BUDGET_TOKENS = 800;
 
@@ -1254,18 +1304,21 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   const text = [siblings.text, envelope.text.trim()].filter(Boolean).join("\n\n");
   // Claude Code loads the rule files itself when it opens or edits a matching file: say only
   // what they do not hold. The receipts and the task's evidence still cover every record. A
-  // file a shell command wrote never loads them, so that path uses `all`.
-  const inFiles = provider === "claude" ? new Set([...rulesInFiles(root, ctx.constraints), ...historyInFiles(root, target, ctx)]) : new Set<string>();
-  let shown = text;
-  if (inFiles.size) {
+  // file a shell command wrote never loads them, so that path uses `fresh`.
+  const without = (known: Set<string>): string => {
+    if (!known.size) return text;
     const rest = buildDeliveryEnvelope({
       ...ctx,
-      constraints: ctx.constraints.filter((c) => !inFiles.has(c.id)),
-      decisions: ctx.decisions.filter((d) => !inFiles.has(d.id)),
-      bugs: ctx.bugs.filter((b) => !inFiles.has(b.id)),
+      constraints: ctx.constraints.filter((c) => !known.has(c.id)),
+      decisions: ctx.decisions.filter((d) => !known.has(d.id)),
+      bugs: ctx.bugs.filter((b) => !known.has(b.id)),
     }, envelopeOptions);
-    shown = [siblings.text, saysSomething(rest) ? rest.text.trim() : ""].filter(Boolean).join("\n\n");
-  }
+    return [siblings.text, saysSomething(rest) ? rest.text.trim() : ""].filter(Boolean).join("\n\n");
+  };
+  const opened = toldOnOpening(evt, target, ctx);
+  const inFiles = provider === "claude" ? new Set([...rulesInFiles(root, ctx.constraints), ...historyInFiles(root, target, ctx), ...opened]) : opened;
+  const shown = without(inFiles);
+  const fresh = opened.size === inFiles.size ? shown : without(opened);
   // Identical grounding already shown this session → one-line delta instead of
   // the full 10-16KB block. Any record change re-sends the full text; the
   // strict-gate deny path above never routes through this (dec_244397d920).
@@ -1325,7 +1378,15 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
       reportNotice = `\n\nHunch task ${reportTaskId} · delivery ${occurrence}. Inspect exact application references with hunch_report(task_id).`;
     } catch { reportNotice = "\n\nTask report observation unavailable; this delivery's task contribution remains unverified."; recalled = null; }
   }
-  return { mode: "full", text: shown && shown + reportNotice, all: text + reportNotice, recalled };
+  return { mode: "full", text: shown && shown + reportNotice, all: text + reportNotice, fresh: fresh && fresh + reportNotice, recalled };
+}
+
+/** Ids of the records, as worded now, that a shell command opening files already brought. */
+function toldOnOpening(evt: HunchHookInput, target: string, ctx: Pick<AssembledContext, "constraints" | "decisions" | "bugs">): Set<string> {
+  const lines = linesForFiles([target], ctx.constraints, ctx);
+  if (!evt.session_id || !lines.size) return new Set();
+  const untold = new Set(unopened(evt.session_id, openedKey(evt), [...lines.values()]));
+  return new Set([...lines].filter(([, line]) => !untold.has(line)).map(([id]) => id));
 }
 
 /** The in-repo files a pre-edit event would change, each with the lines the edit

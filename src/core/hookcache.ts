@@ -61,6 +61,42 @@ export function injectionMode(sessionId: string | undefined, key: string, conten
   }
 }
 
+const MAX_OPENED = 1_000;
+const openedMark = (line: string): string => createHash("sha256").update(line).digest("hex").slice(0, 12);
+
+/** What this agent was already told on opening files: one mark per line (a record as worded),
+ *  kept under one key so a long rule list cannot push other keys out. Null without a session
+ *  or a readable map, where nothing can be known to have arrived. */
+function openedMarks(sessionId: string | undefined, key: string): { file: string; map: Record<string, string>; marks: Set<string> } | null {
+  if (!sessionId || process.env.HUNCH_HOOK_DEDUP === "0") return null;
+  const file = join(hookCacheDir(), `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}.json`);
+  let map: Record<string, string> = {};
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) map = raw as Record<string, string>;
+  } catch { /* first injection of the session */ }
+  return { file, map, marks: new Set((typeof map[key] === "string" ? map[key]! : "").split(" ").filter(Boolean)) };
+}
+
+/** The given lines this agent has not been told yet. */
+export function unopened(sessionId: string | undefined, key: string, lines: readonly string[]): string[] {
+  const seen = openedMarks(sessionId, key);
+  return seen ? lines.filter((l) => !seen.marks.has(openedMark(l))) : [...lines];
+}
+
+/** Remember lines as told. False when that failed, so the caller keeps silent rather than repeat. */
+export function noteOpened(sessionId: string | undefined, key: string, lines: readonly string[]): boolean {
+  try {
+    const seen = openedMarks(sessionId, key);
+    if (!seen) return false;
+    mkdirSync(hookCacheDir(), { recursive: true });
+    for (const l of lines) seen.marks.add(openedMark(l));
+    seen.map[key] = [...seen.marks].slice(-MAX_OPENED).join(" ");
+    writeFileSync(seen.file, JSON.stringify(seen.map));
+    return true;
+  } catch { return false; }
+}
+
 /** Forget everything injected into a session. Compaction summarizes injected
  *  grounding out of the agent's context while the dedup map still says
  *  "delivered" — so on PreCompact / SessionStart[source=compact] the map must
