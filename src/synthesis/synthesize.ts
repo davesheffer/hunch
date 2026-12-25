@@ -8,7 +8,8 @@
  * and `proposed` until confirmed — advisory and cheap to discard.
  */
 import type { HunchStore } from "../store/hunchStore.js";
-import { commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding } from "../extractors/git.js";
+import { commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath } from "../extractors/git.js";
+import { isFixSubject, mainOrigins, repairEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
 import { selectProvider, selectEnsemble, selectVerifier, verifyDecisionSafe, DeterministicProvider, UnusableOutputError, type SynthProvider, type DecisionDraft, type BugDraft, type CommitInput, type FailureInput } from "./provider.js";
@@ -91,17 +92,20 @@ export async function syncCommit(
 
   if (isTrivialSubject(meta)) return { status: "skipped", reason: `trivial subject: ${meta.subject}` };
   // Hunch's own store is circular input. This checks the PATH, not the commit-message
-  // wording, and the decision is per path: a human editing AGENTS.md alone, with no
-  // .hunch change, stays eligible.
-  if (meta.files.some((f) => pathMatchesGlob(f, "**/.hunch/**"))) {
-    return { status: "skipped", reason: "commit touches Hunch's own store (.hunch/**), which is circular and never synthesis input" };
+  // wording. Under auto_commit "next-commit" the person's commit also carries held records,
+  // so only a commit of nothing but memory and the docs built from it is skipped; the diff
+  // leaves .hunch/ out either way.
+  const own = (f: string): boolean => pathMatchesGlob(f, "**/.hunch/**");
+  const files = meta.files.filter((f) => !own(f));
+  if (files.length < meta.files.length && files.every(isGroundingPath)) {
+    return { status: "skipped", reason: "commit changes only Hunch's own store (.hunch/**) and its docs, which is circular and never synthesis input" };
   }
-  const substantiveFiles = meta.files.filter(isSubstantive);
+  const substantiveFiles = files.filter(isSubstantive);
   if (!substantiveFiles.length) return { status: "skipped", reason: "no code or markdown files changed" };
   // A grounding refresh is Hunch's own output too (#658): capturing it records a
   // decision about the stats line, and that decision then bumps the count it describes.
   // Only the managed region may differ; a human edit to AGENTS.md's own text stays eligible.
-  if (commitOnlyRefreshesGrounding(meta.sha, meta.files, root)) {
+  if (commitOnlyRefreshesGrounding(meta.sha, files, root)) {
     return { status: "skipped", reason: "commit only refreshes Hunch-generated grounding (HUNCH:START…END blocks and rules files)" };
   }
 
@@ -143,6 +147,12 @@ export async function syncCommit(
       reason: `already covered by ${covered.id} — "${covered.title}" (recorded ${covered.hoursAgo}h ago, claims ${covered.fileOverlapPct}% of this commit's files; --force to draft anyway)`,
     };
   }
+
+  // The same choice, recorded in chat and carried by the very commit that makes it.
+  const carried = new Set(meta.files.filter(own).map((f) => /\.hunch\/decisions\/([^/]+)\.json$/.exec(f)?.[1]));
+  const stated = carried.size ? store.recs("decisions").find((d) => carried.has(d.id) && !d.commit && d.status === "accepted" && !d.valid_to
+    && substantiveFiles.filter((f) => d.related_files.includes(f)).length * 2 >= substantiveFiles.length) : undefined;
+  if (stated && !opts.force) return { status: "skipped", reason: `already covered by ${stated.id}, which this commit carries: "${stated.title}" (--force to draft anyway)` };
 
   const diff = commitDiff(target, root);
   const analysis = analyzeDiff(diff);
@@ -221,6 +231,10 @@ export async function syncCommit(
   const patchId = isCompleteRepo(root) ? commitPatchIds([meta.sha], root).get(meta.sha) : undefined;
   const patchTag = patchId ? [`${PATCH_ID_PREFIX}${patchId}`] : [];
 
+  // A fix names the decisions whose code it corrected, so the next reader of those sees it.
+  const repairs = isFixSubject(meta.subject)
+    ? repairEvidence(fixedOrigins(meta.sha, root), home === "private" ? store.recs("decisions") : store.json.loadAll("decisions"), id) : [];
+
   const components = store.json.loadAll("components");
   const relatedComponents = components
     .filter((c) => substantiveFiles.some((f) => c.paths.some((g) => pathMatchesGlob(f, g))))
@@ -276,7 +290,7 @@ export async function syncCommit(
     provenance: {
       source: draft.source,
       confidence: draft.confidence,
-      evidence: [`commit:${meta.shortSha}`, synthEvidence, ...branchTag, ...substantiveFiles.slice(0, 8), ...patchTag],
+      evidence: [`commit:${meta.shortSha}`, synthEvidence, ...branchTag, ...substantiveFiles.slice(0, 8), ...patchTag, ...repairs],
       last_verified: new Date().toISOString(), // when the Hunch last re-derived this
     },
     date: meta.date, // the commit date
@@ -467,7 +481,9 @@ export async function captureTestRun(
   for (const name of report.passed) {
     const b = home === "private" ? store.getPrivateRec("bugs", bugId(name)) : store.json.get("bugs", bugId(name));
     if (b && b.status === "open") {
-      const resolved: Bug = { ...b, status: "fixed", lineage: { ...b.lineage, fixed_commit: sha } };
+      // What the fix replaced says which commit brought the bug in.
+      const origin = !b.lineage.introduced_commit && sha && isFixSubject(commitMeta(sha, root)?.subject ?? "") ? mainOrigins(fixedOrigins(sha, root))[0]?.sha : undefined;
+      const resolved: Bug = { ...b, status: "fixed", lineage: { ...b.lineage, fixed_commit: sha, ...(origin ? { introduced_commit: origin } : {}) } };
       putBugInHome(store, resolved, home);
       touchedHomes.add(home);
       fixed.push(resolved);

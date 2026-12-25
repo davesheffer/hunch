@@ -18,6 +18,7 @@ import { join } from "node:path";
 import { writeFileAtomic } from "../core/io.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { hookSwitch } from "../core/hookSwitches.js";
+import { laterFixes } from "../core/repairs.js";
 import type { Bug, Constraint, Decision } from "../core/types.js";
 
 export const RULE_FILES_DIR = ".claude/rules/hunch";
@@ -100,23 +101,27 @@ const MAX_HISTORY_FILES = 400;
 const clip = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
 const sentence = (s: string): string => (/[.!?…]$/.test(s) ? s : `${s}.`);
 
-function decisionLine(d: Decision): string {
+type Fixes = ReadonlyMap<string, readonly Decision[]>;
+
+function decisionLine(d: Decision, fixes: Fixes): string {
   const what = oneLine(d.decision) || oneLine(d.title);
   const why = oneLine(d.context);
+  const later = fixes.get(d.id)?.[0];
   const rejected = d.alternatives_rejected.map(oneLine).filter(Boolean).slice(0, 4).map((r) => clip(r, 160));
-  return `- Decided: ${sentence(clip(what, 320))}${why ? ` Why: ${sentence(clip(why, 240))}` : ""}${rejected.length ? ` Rejected: ${sentence(rejected.join("; "))}` : ""} (${d.id})`;
+  return `- Decided: ${sentence(clip(what, 320))}${why ? ` Why: ${sentence(clip(why, 240))}` : ""}${rejected.length ? ` Rejected: ${sentence(rejected.join("; "))}` : ""}${later ? ` Its code later needed a fix: ${sentence(clip(oneLine(later.title), 160))}` : ""} (${d.id})`;
 }
 
 function bugLine(b: Bug): string {
   return `- Past bug: ${sentence(clip(oneLine(b.title), 160))} Cause: ${sentence(clip(oneLine(b.root_cause), 320))} (${b.id})`;
 }
 
-/** Decisions that can stop a mistake: in force, and either one side of a choice or the word on a topic. */
-const speaks = (d: Decision): boolean => d.status === "accepted" && !d.valid_to && !d.superseded_by
-  && (d.alternatives_rejected.length > 0 || Boolean(d.topic));
+/** Decisions that can stop a mistake: in force, and one side of a choice, the word on a topic, or
+ *  the source of a fault that was fixed later. */
+const speaks = (d: Decision, fixes: Fixes): boolean => d.status === "accepted" && !d.valid_to && !d.superseded_by
+  && (d.alternatives_rejected.length > 0 || Boolean(d.topic) || fixes.has(d.id));
 
 /** Repository file -> its history lines, newest decisions first. */
-function historyLines({ decisions, bugs }: FileHistory): Map<string, string[]> {
+function historyLines({ decisions, bugs }: FileHistory, fixes: Fixes = laterFixes(decisions)): Map<string, string[]> {
   const byFile = new Map<string, { decisions: string[]; bugs: string[] }>();
   const add = (files: readonly string[], kind: "decisions" | "bugs", line: string, max: number): void => {
     if (files.length > MAX_FILES_PER_RECORD) return;
@@ -127,7 +132,7 @@ function historyLines({ decisions, bugs }: FileHistory): Map<string, string[]> {
     }
   };
   const newest = <T extends { id: string }>(at: (r: T) => string) => (a: T, b: T): number => at(b).localeCompare(at(a)) || (a.id < b.id ? -1 : 1);
-  for (const d of decisions.filter(speaks).sort(newest((r) => r.date))) add(d.related_files, "decisions", decisionLine(d), MAX_DECISIONS);
+  for (const d of decisions.filter((r) => speaks(r, fixes)).sort(newest((r) => r.date))) add(d.related_files, "decisions", decisionLine(d, fixes), MAX_DECISIONS);
   for (const b of bugs.filter((r) => r.root_cause.trim()).sort(newest(() => ""))) add(b.affected_files, "bugs", bugLine(b), MAX_BUGS);
   return new Map([...byFile].slice(0, MAX_HISTORY_FILES).map(([file, e]) => [file, [...e.decisions, ...e.bugs]]));
 }
@@ -153,8 +158,11 @@ export function historyInFiles(root: string, target: string, { decisions, bugs }
   if (!paths || hookSwitch("rule_files", root).value !== true || isLink(dir)) return found;
   const text = readText(join(dir, historyName(paths)));
   if (!text?.includes(MARKER)) return found;
-  const lines = new Set(text.split("\n"));
-  for (const d of decisions) if (speaks(d) && lines.has(decisionLine(d))) found.add(d.id);
+  // A caller that holds only this file's records may miss a fix made in another file.
+  const base = (line: string): string => line.replace(/ Its code later needed a fix: .*(?= \([^()\s]+\)$)/, "");
+  const lines = new Set(text.split("\n").flatMap((line) => [line, base(line)]));
+  const fixes = laterFixes(decisions);
+  for (const d of decisions) if (lines.has(decisionLine(d, fixes))) found.add(d.id);
   for (const b of bugs) if (lines.has(bugLine(b))) found.add(b.id);
   return found;
 }
@@ -167,7 +175,7 @@ export function linesForFiles(targets: readonly string[], constraints: readonly 
   rules.sort((a, b) => (RANK[b.severity] ?? 0) - (RANK[a.severity] ?? 0) || (a.id < b.id ? -1 : 1));
   for (const c of rules) lines.set(c.id, ruleFileLine(c));
   const about = (files: readonly string[]): boolean => files.some((f) => targets.includes(f.replace(/\\/g, "/").replace(/^\.\//, "")));
-  const history = historyLines({ decisions: decisions.filter((d) => about(d.related_files)), bugs: bugs.filter((b) => about(b.affected_files)) });
+  const history = historyLines({ decisions: decisions.filter((d) => about(d.related_files)), bugs: bugs.filter((b) => about(b.affected_files)) }, laterFixes(decisions));
   for (const target of targets) for (const line of history.get(target) ?? []) lines.set(/\(([^()\s]+)\)$/.exec(line)![1]!, line);
   return lines;
 }

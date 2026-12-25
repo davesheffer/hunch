@@ -93,7 +93,7 @@ import { registerSignoffCommand } from "./signoffCommand.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
-import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
+import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
 import { syncRuleFiles } from "../integrations/ruleFiles.js";
 import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
@@ -1804,6 +1804,9 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     }
     if (isGitRepo(root)) gitUntrackCached(root, HUNCH_MEMORY_DIRS); // stop publishing it
     ignoreHunchMemory(root);
+    // Without a policy a record not marked private still landed in the public store: gitignored,
+    // so it never left this machine, while a rule's text went into the committed AGENTS.md.
+    if (memoryPolicy(readConfig(paths)).home !== "overlay") writeConfig(paths, { memory: { home: "overlay", public_kinds: [] } });
     const gstore = new HunchStore(paths); // public store is empty → grounding shows no memory
     const grounding = regenerateGrounding(root, gstore);
     gstore.close();
@@ -1824,6 +1827,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     migrateNote =
       `  ✓ migrated public memory → overlay (${breakdown}); public store emptied\n` +
       `  ✓ untracked + gitignored the .hunch memory tree — this repo is now CODE-ONLY\n` +
+      "  ✓ every new record goes to the overlay from now on (memory.home in .hunch/config.json, commit it)\n" +
       `  ✓ regenerated ${grounding.length} grounding file(s) (CLAUDE.md, AGENTS.md, …) — no public memory shown\n` +
       (migrationCommit === "pushed"
         ? "  ✓ committed + pushed the private overlay\n"
@@ -1842,8 +1846,10 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   const lead = mode === "private"
     ? `✓ private overlay enabled → ${hunchDir}\n`
     : `✓ shared overlay enabled → ${hunchDir}\n`;
-  const tail = mode === "private"
-    ? "  record sensitive items with private:true (hunch_record_decision / hunch_record_correction)\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
+  const tail = mode === "private" && memoryPolicy(readConfig(paths)).home === "overlay"
+    ? "  every record routes to the overlay; none is written to this repository.\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
+    : mode === "private"
+    ? "  ⚠ only commit captures and records marked private go to the overlay. Any other record is still committed in THIS repository.\n    To keep all of it out of this repository, add --migrate.\n  record sensitive items with private:true (hunch_record_decision / hunch_record_correction)\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
     : "  UNIFIED: every capture (decisions, bugs, constraints, runbooks) routes HERE — one source of truth\n  across branches, worktrees, teammates, and agents. Override per-shell with HUNCH_PRIVATE_DIR if needed.";
   console.log(
     lead +
@@ -8202,6 +8208,9 @@ program
         console.log(NO_OVERLAY_POLICY_LINE);
         process.exitCode = 1;
       }
+    }
+    if (!policyProblem && store.mode === "private" && store.privateDir && store.memoryPolicy.home !== "overlay" && memoryIsUnpublished(root)) {
+      console.log("memory policy: ⚠ this repository was set up to publish no memory, but new records not marked private still land in its .hunch/, which git ignores, so nobody else gets them, and rule text can reach the committed AGENTS.md. Fix: run `hunch private --migrate` with the same directory or --repo as before; it moves them to the overlay and routes new ones there.");
     }
     // The team auto-commit policy (sync.ts publicCommitHold): silent at the default; a bad
     // value warns rather than fails, since it fails closed (holds every public commit).

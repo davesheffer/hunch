@@ -390,6 +390,11 @@ export function describePolicyNotCommitted(p: PolicyNotCommitted): string {
   return `memory policy: ⚠ .hunch/config.json is gitignored (${p.rule.source} line ${p.rule.line}: \`${p.rule.pattern}\`) — ${routes} Commit it: ${fix}.`;
 }
 
+/** Whether `.gitignore` carries Hunch's private-only block: `hunch private --migrate` ran here. */
+export function memoryIsUnpublished(root: string): boolean {
+  try { return !!findBlock(readFileSync(join(root, ".gitignore"), "utf8").split("\n"), MEM_MARK, MEM_END); } catch { return false; }
+}
+
 /** `.gitignore` text with every managed Hunch block removed (markers inclusive),
  *  every other byte kept, for `hunch uninstall --purge` (#449). `damaged` when a
  *  marker line has no matching end line: the block is never guessed at. */
