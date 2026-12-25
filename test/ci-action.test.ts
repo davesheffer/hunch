@@ -48,3 +48,41 @@ test("CI scaffold is idempotent and never clobbers an existing workflow", () => 
     cleanupDir(root);
   }
 });
+
+// The workflow's own comment script, run against a fake GitHub.
+async function commentFrom(yaml: string, run: { exit: string; text?: string; earlier?: string }): Promise<string> {
+  const from = yaml.indexOf("script: |\n", yaml.indexOf("- name: Comment on PR")) + "script: |\n".length;
+  const script = yaml.slice(from, yaml.indexOf("\n\n", from)).replace("${{ steps.guard.outputs.exit }}", run.exit);
+  let did = "silent";
+  const write = (kind: string) => async (a: { body: string }) => { did = `${kind}: ${a.body}`; };
+  const files = { existsSync: () => run.text !== undefined, readFileSync: () => run.text };
+  const github = {
+    paginate: async () => run.earlier ? [{ id: 1, body: run.earlier }] : [],
+    rest: { issues: { listComments: null, createComment: write("create"), updateComment: write("update") } },
+  };
+  const context = { repo: { owner: "o", repo: "r" }, payload: { pull_request: { number: 1 } }, serverUrl: "https://github.com", runId: 7 };
+  const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => (...args: unknown[]) => Promise<void>;
+  await new AsyncFunction("require", "github", "context", "core", script)(() => files, github, context, { warning: (m: string) => { did = `warning: ${m}`; } });
+  return did;
+}
+
+for (const [name, yaml] of [
+  ["the scaffold", ciWorkflowYaml()],
+  ["this repository's guard", readFileSync(new URL("../.github/workflows/hunch-guard.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n")],
+] as const) {
+  test(`${name} comments only when something needs fixing`, async () => {
+    const earlier = "<!-- hunch-guard -->\nan older, longer report";
+    assert.equal(await commentFrom(yaml, { exit: "0", text: "" }), "silent");
+    assert.match(await commentFrom(yaml, { exit: "1", text: "## broken" }), /^create: [\s\S]*## broken[\s\S]*actions\/runs\/7/);
+    assert.match(await commentFrom(yaml, { exit: "0", text: "", earlier }), /^update: [\s\S]*nothing left to fix\.$/);
+    // A check that crashed is never told as settled.
+    for (const exit of ["1", ""]) assert.match(await commentFrom(yaml, { exit, earlier }), /^update: [\s\S]*did not pass[\s\S]*actions\/runs\/7/);
+    assert.match(yaml, /rm -f hunch-comment\.md/);
+    assert.match(yaml, /hunch-report\.md >> "\$GITHUB_STEP_SUMMARY"/);
+  });
+}
+
+test("the scaffold leaves drafts alone until they are ready", () => {
+  assert.match(ciWorkflowYaml(), /types: \[opened, synchronize, reopened, ready_for_review\]/);
+  assert.match(ciWorkflowYaml(), /if: \$\{\{ !github\.event\.pull_request\.draft \}\}/);
+});

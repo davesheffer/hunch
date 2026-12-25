@@ -81,16 +81,16 @@ test("an untouched guard workflow from an earlier release becomes today's", () =
   const f = fixture();
   const guard = ".github/workflows/hunch-guard.yml";
   try {
-    // Undo exactly what this release added, to get the workflow 1.x and 2.0 wrote.
-    const old = ciWorkflowYaml()
+    // What 2.1.0 wrote, and from it what 1.x and 2.0 wrote.
+    const v210 = readFileSync(new URL("./hunch-guard-2.1.0.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n").replaceAll("@0.0.0", `@${OLD}`);
+    const old = v210
       .replace(/\n# A newer push makes[\s\S]*?cancel-in-progress: true\n/, "")
       .replace("`hunch update` advances it.", "Dependabot/Renovate (or a\n        # deliberate hunch-ci refresh) can advance this in a reviewed change.")
       .replace(" --no-audit --no-fund", "")
-      .replace(/          # The full report in[\s\S]*?GITHUB_STEP_SUMMARY"\n/, "")
-      .replaceAll(HUNCH_VERSION, OLD);
+      .replace(/          # The full report in[\s\S]*?GITHUB_STEP_SUMMARY"\n/, "");
     const hash = createHash("sha256").update(old.replaceAll(OLD, "0.0.0")).digest("hex");
     assert.equal(hash, "8f20215262b42466e0615e727ae16ab01c2162c13724e5b379e2e637d36d4be2", "the released text");
-    for (const text of [old, old.replace(/\n/g, "\r\n")]) {
+    for (const text of [v210, old, old.replace(/\n/g, "\r\n")]) {
       f.write(guard, text);
       assert.deepEqual(refreshCiWorkflows(f.root, "9.8.7"), [guard]);
       assert.equal(f.read(guard).replace(/\r\n/g, "\n"), ciWorkflowYaml().replaceAll(HUNCH_VERSION, "9.8.7"));

@@ -83,7 +83,7 @@ import { currentBranch, hunchDirHasChanges, trackedFiles } from "../extractors/g
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
 import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
-import { renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras } from "../core/checkreport.js";
+import { renderComment, renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras } from "../core/checkreport.js";
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
@@ -5319,7 +5319,9 @@ program
   .option("--format <fmt>", "output: text (default) | markdown (a PR comment) | sarif (SARIF 2.1.0 for code scanning)", "text")
   .option("--blast", "also print the dependency blast radius of the changed files")
   .option("--public-only", "exclude the private overlay (HUNCH_PRIVATE_DIR) from the report — use for any output that may be posted publicly (the CI PR comment passes this)")
-  .action((opts: { staged?: boolean; working?: boolean; commit?: string; base?: string; strict?: boolean; format?: string; blast?: boolean; publicOnly?: boolean }) => {
+  .option("--comment <file>", "also write a short pull request comment to <file>: only what somebody has to act on, empty when nothing is wrong (needs --public-only)")
+  .action((opts: { staged?: boolean; working?: boolean; commit?: string; base?: string; strict?: boolean; format?: string; blast?: boolean; publicOnly?: boolean; comment?: string }) => {
+    if (opts.comment !== undefined && !opts.publicOnly) return fail("--comment writes text for a pull request; add --public-only so no private memory gets into it");
     const sources = [opts.commit && "--commit", opts.base && "--base", opts.staged && "--staged", opts.working && "--working"].filter(Boolean);
     if (sources.length > 1) return fail(`pick one of --staged / --working / --commit / --base (got ${sources.join(", ")})`);
     const markdown = opts.format === "markdown";
@@ -5490,7 +5492,7 @@ program
       }
     }
 
-    if (sarif) {
+    if (sarif || opts.comment !== undefined) {
       const extras: SarifExtras = {
         conformance: confViolations.map((c) => {
           const dec = store.json.get("decisions", c.decision);
@@ -5506,7 +5508,8 @@ program
         })),
         scanIssues: semanticIssues.map((s) => ({ path: s.path, detail: s.detail, code: s.code })),
       };
-      console.log(renderSarif(report, HUNCH_VERSION, extras));
+      if (sarif) console.log(renderSarif(report, HUNCH_VERSION, extras));
+      if (opts.comment !== undefined) writeFileSync(opts.comment, renderComment(report, extras));
     }
 
     const constitutionFails = policyResults.some((r) => r.blocks || r.strict_error);

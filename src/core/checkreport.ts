@@ -303,6 +303,51 @@ export function renderMarkdown(r: CheckReport): string {
 }
 
 // ---------------------------------------------------------------------------
+// The pull request comment: only what somebody has to act on
+// ---------------------------------------------------------------------------
+const COMMENT_ITEMS = 8;
+
+/** Empty when nothing is wrong: a rule that merely covers a changed file, a kept policy and a
+ *  dependency of a guarded file stay in the full report. Every reason `--strict` fails for is
+ *  named here, so a red check always comes with a comment. */
+export function renderComment(r: CheckReport, extras: SarifExtras = {}): string {
+  const fix: string[] = [], look: string[] = [];
+  for (const c of r.direct.filter(isBroken)) {
+    const why = c.why?.decision ? `${clip(c.why.decision.title)} (\`${c.why.decision.id}\`)` : clip(c.rationale);
+    (c.strictBlocks ? fix : look).push([
+      `- **${clip(c.statement, 240)}** (\`${c.id}\`)`,
+      ...brokenLines(c).map((l) => `  - ${codeSpan(l.replace(/: \/.*?\/[a-z]* matched: /, ": "))}`),
+      ...(c.unevaluable ? [`  - could not be checked (${c.unevaluable.reason}): ${c.unevaluable.files.slice(0, 5).map(codeSpan).join(", ")}`] : []),
+      ...(why ? [`  - Why: ${why}`] : []),
+    ].join("\n"));
+  }
+  for (const h of r.regressions) {
+    (h.blocking ? fix : look).push(`- Brings back ${codeSpan(h.name)}, which was removed on purpose: ${clip(h.title)} (\`${h.decision}\`)`);
+  }
+  for (const v of r.vetoes) {
+    (v.blocking ? fix : look).push(`- Goes back to an approach that was turned down: ${clip(v.alternative)}\n  - Chosen instead: ${clip(v.chosen)} (\`${v.decision}\`)\n  - Seen in: ${v.evidence.slice(0, 4).map(codeSpan).join(", ")}`);
+  }
+  for (const c of extras.conformance ?? []) {
+    fix.push(`- **${clip(c.title)}** no longer holds (\`${c.decision}\`)\n  - ${clip(c.detail, 240)}${c.why ? `\n  - Why: ${clip(c.why)}` : ""}`);
+  }
+  for (const p of extras.policies ?? []) {
+    if (p.blocks || p.gateError || p.result === "error") fix.push(`- Policy \`${p.id}\`: ${clip(p.explanation, 240)}${p.gateError ? `\n  - ${clip(p.gateError, 240)}` : ""}`);
+    else if (p.result === "violated") look.push(`- Policy \`${p.id}\`: ${clip(p.explanation, 240)}`);
+  }
+  for (const s of extras.scanIssues ?? []) fix.push(`- ${codeSpan(s.path)} could not be read, so nothing in it was checked: ${clip(s.detail, 240)}`);
+  if (!fix.length && !look.length) return "";
+
+  const things = (n: number): string => `${n} thing${n === 1 ? "" : "s"}`;
+  const list = (items: string[]): string[] =>
+    [...items.slice(0, COMMENT_ITEMS), ...(items.length > COMMENT_ITEMS ? [`- …and ${items.length - COMMENT_ITEMS} more in the full report`] : [])];
+  const out = [fix.length ? `## ⛔ Hunch: ${things(fix.length)} to fix before merging` : `## Hunch: ${things(look.length)} worth a look`, ""];
+  if (fix.length) out.push(...list(fix));
+  if (look.length) out.push(...(fix.length ? ["", "### Worth a look"] : []), ...list(look));
+  out.push("", "<sub>From the decisions and rules this project keeps for its people and AI assistants. `hunch why <file>` has the full story.</sub>");
+  return out.join("\n");
+}
+
+// ---------------------------------------------------------------------------
 // SARIF 2.1.0 (GitHub code scanning, IDE problem panes, enterprise dashboards)
 // ---------------------------------------------------------------------------
 

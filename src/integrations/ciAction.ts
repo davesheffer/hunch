@@ -17,11 +17,12 @@ import { HUNCH_PACKAGE_NAME, HUNCH_PACKAGE_SPEC } from "../core/version.js";
 export function ciWorkflowYaml(): string {
   return `# Hunch — CI Constraint Guard. Blocks a PR that breaks a recorded invariant,
 # re-adds deliberately-retired code, or contradicts an in-force decision, and
-# comments with the why (con_/dec_ ids). Make this a required check to enforce.
+# comments with the why (con_/dec_ ids) only when there is something to fix. Make this a required check to enforce.
 name: Hunch Guard
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -34,6 +35,9 @@ concurrency:
 
 jobs:
   hunch-guard:
+    # A draft can't be merged: it is checked once, when it is marked ready. GitHub bills
+    # every run as at least a full minute in a private repository.
+    if: \${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -68,30 +72,35 @@ jobs:
           HUNCH_PRIVATE_DIR: ""
         run: |
           set +e
-          hunch check --base "origin/\${{ github.base_ref }}" --strict --format markdown --public-only > hunch-report.md
+          rm -f hunch-comment.md # never a file the pull request brought along
+          hunch check --base "origin/\${{ github.base_ref }}" --strict --format markdown --public-only --comment hunch-comment.md > hunch-report.md
           echo "exit=$?" >> "$GITHUB_OUTPUT"
           set -e
           # The full report in the run's own log and summary, so a red check says why.
           sed 's/^/| /' hunch-report.md
           cat hunch-report.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Comment on PR
+      - name: Comment on PR, only when something needs fixing
         if: always()
         uses: actions/github-script@v7
         with:
           script: |
             const fs = require('fs');
-            const body = (fs.existsSync('hunch-report.md') ? fs.readFileSync('hunch-report.md', 'utf8') : '').trim();
-            if (!body) { core.info('Hunch: empty report — skipping comment.'); return; }
+            const text = (fs.existsSync('hunch-comment.md') ? fs.readFileSync('hunch-comment.md', 'utf8') : '').trim();
+            const passed = '\${{ steps.guard.outputs.exit }}' === '0';
             const marker = '<!-- hunch-guard -->';
             const { owner, repo } = context.repo;
             const issue_number = context.payload.pull_request.number;
-            const out = marker + '\\n' + body;
+            const report = context.serverUrl + '/' + owner + '/' + repo + '/actions/runs/' + context.runId;
             try {
-              const all = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+              const all = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
               const existing = all.find(c => c.body && c.body.includes(marker));
-              if (existing) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: out });
-              else await github.rest.issues.createComment({ owner, repo, issue_number, body: out });
+              // Nothing wrong: stay silent, and let an earlier comment say that it is settled.
+              if (passed && !text && !existing) return;
+              const says = text || (passed ? '✅ Hunch: nothing left to fix.' : '## ⛔ Hunch: this check did not pass');
+              const body = marker + '\\n' + says + (passed && !text ? '' : '\\n\\n[Full report](' + report + ')');
+              if (!existing) await github.rest.issues.createComment({ owner, repo, issue_number, body });
+              else if (existing.body !== body) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
             } catch (e) {
               core.warning('Hunch: could not post PR comment (fork PR has a read-only token?): ' + e.message);
             }
@@ -128,6 +137,7 @@ const SHIPPED_WORKFLOWS: ReadonlySet<string> = new Set([
   "056725b17061d8d469bedeac287b2d29f8839453f5749fb7ed147509dac759a8",
   "06b140810031cc973b1681240527bfe965f64e4d70ad90c90505ba8735f442b9",
   "cffa54a9b58428f12f1586cf76efe75bdf80efb641b44af63ba86a5b9403c6c0",
+  "807c78e19ca2a23379d11dcf40162de376da12008d030ba5d06764a0e5de75cb",
 ]);
 const WORKFLOWS = ".github/workflows";
 const GUARD_WORKFLOW = `${WORKFLOWS}/hunch-guard.yml`;

@@ -56,27 +56,38 @@ jobs:
           HUNCH_PRIVATE_DIR: ""
         run: |
           set +e
-          hunch check --base "origin/${{ github.base_ref }}" --strict --format markdown --public-only > hunch-report.md
+          rm -f hunch-comment.md # never a file the pull request brought along
+          # The base's published release may predate --comment (2.2.0): it then gets no comment,
+          # and the report stays in the run's summary.
+          comment=()
+          if hunch check --help | grep -q -- '--comment'; then comment=(--comment hunch-comment.md); fi
+          hunch check --base "origin/${{ github.base_ref }}" --strict --format markdown --public-only "${comment[@]}" > hunch-report.md
           echo "exit=$?" >> "$GITHUB_OUTPUT"
           set -e
+          sed 's/^/| /' hunch-report.md
+          cat hunch-report.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Comment on PR
+      - name: Comment on PR, only when something needs fixing
         if: always()
         uses: actions/github-script@v7
         with:
           script: |
             const fs = require('fs');
-            const body = (fs.existsSync('hunch-report.md') ? fs.readFileSync('hunch-report.md', 'utf8') : '').trim();
-            if (!body) { core.info('Hunch: empty report — skipping comment.'); return; }
+            const text = (fs.existsSync('hunch-comment.md') ? fs.readFileSync('hunch-comment.md', 'utf8') : '').trim();
+            const passed = '${{ steps.guard.outputs.exit }}' === '0';
             const marker = '<!-- hunch-guard -->';
             const { owner, repo } = context.repo;
             const issue_number = context.payload.pull_request.number;
-            const out = marker + '\n' + body;
+            const report = context.serverUrl + '/' + owner + '/' + repo + '/actions/runs/' + context.runId;
             try {
-              const all = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+              const all = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
               const existing = all.find(c => c.body && c.body.includes(marker));
-              if (existing) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body: out });
-              else await github.rest.issues.createComment({ owner, repo, issue_number, body: out });
+              // Nothing wrong: stay silent, and let an earlier comment say that it is settled.
+              if (passed && !text && !existing) return;
+              const says = text || (passed ? '✅ Hunch: nothing left to fix.' : '## ⛔ Hunch: this check did not pass');
+              const body = marker + '\n' + says + (passed && !text ? '' : '\n\n[Full report](' + report + ')');
+              if (!existing) await github.rest.issues.createComment({ owner, repo, issue_number, body });
+              else if (existing.body !== body) await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
             } catch (e) {
               core.warning('Hunch: could not post PR comment (fork PR has a read-only token?): ' + e.message);
             }
