@@ -42,6 +42,7 @@ The agent knows before it writes.
 - `--migrate` updates only the assistant files a repository already has, instead of adding Copilot and Windsurf files that made the next `hunch init` set up tools nobody uses. `hunch init` in a clone no longer changes a committed doc just to move its record counts.
 - **Cloning a public repository without access to its memory is quiet.** Every edit, prompt and finished turn used to say that the memory was unavailable, and the MCP server failed to start. The assistant now hears it once per session, the server starts empty, and design locks still hold. After `hunch shared --trust`, Hunch says how many of your earlier commits are not in the memory and how to add them.
 - **A record saved offline reaches the team by itself.** When the memory repository could not be reached, a new record waited on your machine until the next capture, and nothing said so. The next hook now tries again in the background, at most once a minute, and `hunch doctor` and `hunch status` say how much is waiting.
+- After `hunch private --migrate`, a saved record is no longer called shared with "the whole team". When a colleague removes Hunch from a repository, the git hooks still in your clone stop repeating that at every commit; `hunch doctor` lists what is left.
 - `hunch task` names a mistyped id or a bad `--limit` in one sentence instead of a JSON dump.
 
 Run `hunch update` in each repository to get the new wording and hooks.

@@ -412,7 +412,10 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
     marker = markerFor(target);
   }
   if (!marker) return;
-  if (name !== "hook") console.error(optOutMessage(marker));
+  // A colleague removed Hunch and this clone still has its git hooks (git sets GIT_INDEX_FILE for a
+  // commit's hook): the person committing did nothing to be told about. `hunch doctor` lists them.
+  const fromCommit = !!process.env.GIT_INDEX_FILE && OPT_OUT_QUIET.has(name);
+  if (name !== "hook" && !fromCommit) console.error(optOutMessage(marker));
   process.exit(OPT_OUT_QUIET.has(name) ? 0 : 1);
 });
 

@@ -6,6 +6,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { DecisionSchema } from "../src/core/types.js";
@@ -16,7 +18,7 @@ import { setLock } from "../src/core/locks.js";
 import { mergeHunchJson } from "../src/store/merge.js";
 import { buildCorrectionConstraint } from "../src/core/correction.js";
 
-test("after private --migrate every new record goes to the overlay, and no rule text to a committed file", { timeout: 120_000 }, () => {
+test("after private --migrate every new record goes to the overlay, and no rule text to a committed file", { timeout: 180_000 }, async () => {
   const base = tempDir("hunch-pubcode-");
   const root = join(base, "code"), overlay = join(base, "memory", ".hunch");
   const env = { ...isolatedCliEnv(base), XDG_CONFIG_HOME: join(base, "cfg") };
@@ -61,6 +63,15 @@ test("after private --migrate every new record goes to the overlay, and no rule 
     const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
     assert.match(agents, /memory is kept outside this repository/);
     assert.doesNotMatch(agents, /0 decisions/);
+
+    // One person's memory is not called a team's.
+    const client = new Client({ name: "pubcode-test", version: "1.0.0" });
+    try {
+      await client.connect(new StdioClientTransport({ command: process.execPath, args: hunchCliArgs("mcp"), cwd: root, env: env as Record<string, string>, stderr: "ignore" }));
+      const saved = JSON.stringify(await client.callTool({ name: "hunch_record_decision", arguments: { decision: { title: "Round half up", decision: "Always", related_files: ["src/pay.ts"] } } }));
+      assert.match(saved, /your private memory/);
+      assert.doesNotMatch(saved, /SHARED store|whole team/);
+    } finally { await client.close(); }
 
     // A repository an older version set up has the ignore block and no policy.
     const config = JSON.parse(readFileSync(join(root, ".hunch/config.json"), "utf8")) as Record<string, unknown>;

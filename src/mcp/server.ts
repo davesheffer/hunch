@@ -196,6 +196,12 @@ const groundingSkipNote = (root: string): string => {
   return `\n\n⚠ ${notice}`;
 };
 
+/** Where an ordinary record went when memory lives outside the repository: a team's store, or one
+ *  person's (`hunch private --migrate`). */
+const overlayLabel = (store: HunchStore): string => store.unified
+  ? "SHARED store — one source of truth for the whole team"
+  : "your private memory — not in this repository, not shared";
+
 /** Honest auto-commit suffix: reports only what flushCapture ACTUALLY did. A skipped
  *  commit (backstop/lock/nothing staged) says nothing — the record is on disk and the
  *  next flush sweeps it up; claiming "auto-committed" there would be a lie. */
@@ -2920,7 +2926,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const note = decision.commit && !fullSha ? ` (note: commit "${decision.commit}" could not be resolved — recorded as a standalone decision, not linked to a commit)` : "";
         const where = decision.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
-          : home === "private" ? ` [SHARED store — one source of truth for the whole team]${flushed}` : flushed;
+          : home === "private" ? ` [${overlayLabel(store)}]${flushed}` : flushed;
         const dest = destinationNote(destinationRoot(home, store, root));
         // The chain (nuryel.state/1): a `shipped` receipt in an organization drawer rests on
         // this decision by id + the hash ON FILE + this repository's partition. Hand the ref
@@ -3104,7 +3110,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           : "flags violating edits and PRs (advisory)";
         const where = input.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
-          : home === "private" ? ` [SHARED store — one source of truth for the whole team]${flushed}` : flushed;
+          : home === "private" ? ` [${overlayLabel(store)}]${flushed}` : flushed;
         // The Constraint itself is the durable retry queue. Normal `hunch index`
         // and post-commit sync rescan it; no in-process timer can be lost on exit.
         const reviewNote = "\n\nREVIEW PENDING: After the fix is committed, run hunch index; an installed post-commit hook retries this automatically on the fixing commit. Only the supported static ESM import-declaration package projection is eligible, and it remains activation-blocked; the immediate guard is already durable.";
@@ -3383,7 +3389,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         const where = finding.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
-          : home === "private" ? ` [SHARED store — one source of truth for the whole team]${flushed}` : flushed;
+          : home === "private" ? ` [${overlayLabel(store)}]${flushed}` : flushed;
         // Advisory nudges, never gates: an unresolvable constraint link and missing
         // evidence both record fine, but say so.
         const danglingCon = rec.violates_constraint && !store.getRec("constraints", rec.violates_constraint)
