@@ -237,11 +237,18 @@ function followed(decisions: Decision[], root: string): Decision[] {
 /** Written by a capture from the commit alone; nobody has stood behind it yet. */
 const isDraft = (d: Decision): boolean => /^(?:inferred|llm_draft)/.test(d.provenance.source) && !d.provenance.source.includes("human");
 
+/** Two commits of one second: git knows which came first. */
+const olderCommit = (root: string, a: Decision, b: Decision): number => {
+  if (!a.commit || !b.commit || sameCommit(a.commit, b.commit)) return 0;
+  const base = git(["merge-base", a.commit, b.commit], root).trim();
+  return !base ? 0 : sameCommit(base, a.commit) ? -1 : sameCommit(base, b.commit) ? 1 : 0;
+};
+
 /** The same change recorded twice (picked to another branch that was then merged, or captured
  *  while a rebase gave the commit its new id) is one decision: what a person confirmed, else what
  *  somebody recorded, else the older one stands for both. Only a draft or a copy gives way: two
  *  different things decided about one change, or a squash of several, all stay. */
-function onePerChange(told: Decision[], stored: readonly Decision[]): Decision[] {
+function onePerChange(told: Decision[], stored: readonly Decision[], root: string): Decision[] {
   const byPatch = new Map<string, number[]>();
   stored.forEach((d, i) => {
     const patch = live(d) && d.status === "accepted" ? recordedPatchId(d) : null;
@@ -252,7 +259,7 @@ function onePerChange(told: Decision[], stored: readonly Decision[]): Decision[]
   for (const same of byPatch.values()) {
     if (same.length < 2) continue;
     // In force here, so not one that is told as another branch's, or as history.
-    const first = same.map((i) => told[i]!).filter((d) => live(d) && d.status === "accepted").sort((a, b) => weight(b) - weight(a) || a.date.localeCompare(b.date) || a.id.localeCompare(b.id))[0];
+    const first = same.map((i) => told[i]!).filter((d) => live(d) && d.status === "accepted").sort((a, b) => weight(b) - weight(a) || a.date.localeCompare(b.date) || olderCommit(root, a, b) || a.id.localeCompare(b.id))[0];
     if (!first) continue;
     const from = stored.find((d) => d.id === first.id)!;
     for (const i of same) {
@@ -268,7 +275,7 @@ function onePerChange(told: Decision[], stored: readonly Decision[]): Decision[]
  *  current; one whose work was dropped, amended or reverted is history; a decision that such a
  *  one had replaced is current again. For reading only: never write these back. */
 export function toldDecisions(stored: Decision[], root: string, isPublic: (id: string) => boolean): Decision[] {
-  return onePerChange(tell(followed(stored, root), root, isPublic), stored);
+  return onePerChange(tell(followed(stored, root), root, isPublic), stored, root);
 }
 
 function tell(decisions: Decision[], root: string, isPublic: (id: string) => boolean): Decision[] {

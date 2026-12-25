@@ -1158,5 +1158,15 @@
         "title": "the real pre-edit hook injects the lesson even when the graph holds no record for the file"
       }
     ]
+  },
+  "HUNCH_WITH_HELD": {
+    "class": "internal",
+    "purpose": "Set by the pre-commit hook: the check also stages the held records, in one process",
+    "tests": [
+      {
+        "file": "test/next-commit.test.ts",
+        "title": "cli:check --staged stages the held records in the same run only when the pre-commit hook asks it to"
+      }
+    ]
   }
 }

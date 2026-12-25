@@ -52,14 +52,14 @@ test("plain `hunch private` and `hunch shared` work, and a memory folder that is
     const { m, base } = solo();
     try {
       assert.match(cli(m, [command, "--no-hook"]), /overlay enabled/);
-      rmSync(join(m.root, ".hunch-private"), { recursive: true });
+      cleanupDir(join(m.root, ".hunch-private"));
       const said = cli(m, ["doctor"], { status: 1 });
       assert.match(said, /memory is kept in .*\.hunch-private.*that folder is missing/);
       assert.match(said, new RegExp(`hunch ${command}\``));
       assert.doesNotMatch(said, /publication boundary/);
       cli(m, [command, "--no-hook"]);
       cli(m, ["status"]);
-      rmSync(join(m.root, ".hunch-private/.git"), { recursive: true });
+      cleanupDir(join(m.root, ".hunch-private/.git"));
       assert.match(cli(m, ["status"], { status: 1 }), /no longer a Git repository/);
     } finally { cleanupDir(base); }
   }
@@ -69,10 +69,10 @@ test("a team member whose memory folder is gone gets it back with the command Hu
   const team = makeTeam(["Dana", "Eli"]);
   try {
     const eli = team.members[1]!;
-    rmSync(join(eli.root, ".hunch-private"), { recursive: true });
+    cleanupDir(join(eli.root, ".hunch-private"));
     cli(eli, ["shared", "--trust"]);
     assert.ok(existsSync(join(eli.root, ".hunch-private/.hunch")));
-    rmSync(join(eli.root, ".hunch-private"), { recursive: true });
+    cleanupDir(join(eli.root, ".hunch-private"));
     const [said] = await mcp(eli, [["hunch_record_decision", { decision: { title: "Back again", decision: "zebra-back", related_files: ["src/pay.ts"] } }]]);
     assert.ok(sharedHistory(team).includes("zebra-back"), said);
   } finally { cleanupDir(team.base); }

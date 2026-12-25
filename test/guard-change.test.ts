@@ -7,10 +7,11 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { cleanupDir } from "./fixtures.js";
 
 const CLI = resolve("src/cli/index.ts");
-const TSX = resolve("node_modules/tsx/dist/loader.mjs");
+const TSX = pathToFileURL(resolve("node_modules/tsx/dist/loader.mjs")).href;
 
 function repo() {
   const root = mkdtempSync(join(tmpdir(), "hunch-guard-"));

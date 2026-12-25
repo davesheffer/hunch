@@ -108,6 +108,8 @@ export interface HunchHookInput {
   agent_type?: string;
   /** Stop: the user canceled the turn, or it broke off on an error. */
   interrupted?: true;
+  /** SessionStart: this version of the host never sends a prompt. */
+  no_prompts?: true;
   /** Stop: the host's session transcript (JSONL), when it supplies one. */
   transcript_path?: string;
   /** Stop: the host's final assistant message, when it supplies one. */
@@ -520,6 +522,7 @@ function normalizeAntigravityEvent(input: JsonObject): HunchHookInput | null {
     tool_input: toolInput,
     ...(event === "PostToolUse" ? { tool_outcome: antigravityOutcome(input, tool === "Bash") } : {}),
     ...(event === "UserPromptSubmit" && prompt ? { prompt } : {}),
+    ...(event === "SessionStart" && !named ? { no_prompts: true as const } : {}),
     ...(event === "Stop" && why && /CANCEL|ERROR/.test(why) ? { interrupted: true as const } : {}),
   };
 }

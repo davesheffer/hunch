@@ -80,6 +80,11 @@ import { worktreeOverlapWarning } from "../extractors/siblingWorktrees.js";
 // Only a result line `• <id> [` of hunch_check_constraints names a returned record; ids quoted in statement/rationale text do not.
 const CHECK_RESULT_LINE_ID = /^\s*•\s+((?:dec|con|bug|fnd)_[0-9a-f]{10})\s+\[/gm;
 
+/** Whether this project's Antigravity set-up reports what a command did: one made by 2.1 doesn't. */
+const antigravityHasPostTool = (root: string): boolean => {
+  try { return /"PostToolUse"/.test(readFileSync(join(root, ".agents", "hooks.json"), "utf8")); } catch { return false; }
+};
+
 /** Whom this invocation answers, and whether it did (one hook at a time, like hookMemo). */
 let replyTo: { provider: HookProvider; event: HunchHookEvent; session?: string; agent?: string; said: boolean } | null = null;
 const LOOK_TOOLS = /^(?:read|grep|glob|ls|list|find|search|semantic|codebase|file_search|view|open)/i;
@@ -371,7 +376,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const fold = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
           // A host with no post-tool event never says what its shell wrote: judge
           // every file that differs from HEAD instead, as before shell tracking.
-          const tree = !deliversPostToolEvent(provider);
+          const tree = !deliversPostToolEvent(provider) || (provider === "antigravity" && !antigravityHasPostTool(root));
           const here = (f: string): boolean => fold(f).startsWith(fold(`${base}/`));
           let written = tree ? [] : (st.shellWritten ?? []).filter(here).map((f) => f.slice(base.length + 1));
           const commits = tree ? commitsSinceBaseline(root, evt.session_id, evt.agent_id) : null;
@@ -731,7 +736,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // hook asks about the ones a prompt touches; every entry stays pending in
           // `hunch escalations`. A provider with no prompt event would never ask,
           // so its orientation event keeps asking every actionable entry.
-          const actionableEsc = deliversPromptEvent(provider) ? [] : (await actionableEscalationsWithAnchors(paths.root, s)).actionable;
+          const actionableEsc = deliversPromptEvent(provider) && !evt.no_prompts ? [] : (await actionableEscalationsWithAnchors(paths.root, s)).actionable;
           // After compaction (or /clear) the summary may have dropped the rules that
           // can block: re-state them, the session's own files' rules first. Fail-open.
           let compactRules = "";

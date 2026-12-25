@@ -67,11 +67,11 @@ test("opening a file with a shell command brings its rules and history, each onc
   assert.doesNotMatch(late, /con_api0000001/);
 });
 
-test("opening a file with a shell command: long lists are cut and say so, other hosts and rule_files off stay silent", (t) => {
+test("opening a file with a shell command: long lists are cut and say so, a host that can't show it and rule_files off stay silent", (t) => {
   const { store, root } = repo(t);
   mkdirSync(join(root, ".claude"));
   for (let i = 0; i < 60; i++) store.json.put("constraints", mkConstraint({ id: `con_many${String(i).padStart(6, "0")}`, statement: `Rule ${i} ${"word ".repeat(40).trim()}`, scope: ["src/api/**"], severity: "blocking" }));
-  assert.equal(run(root, shell("cat src/api/a.js"), "vscode"), "");
+  assert.equal(run(root, shell("cat src/api/a.js"), "windsurf"), "");
   const text = run(root, shell("cat src/api/a.js"));
   assert.ok(text.length < 6_400, String(text.length));
   assert.match(text, /- and \d+ more, shown when you edit a file\.$/);

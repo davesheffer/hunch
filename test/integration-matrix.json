@@ -471,6 +471,14 @@
           "title": "assemblePack: superseded decisions are history"
         }
       ]
+    },
+    "synthesis->integrations": {
+      "tests": [
+        {
+          "file": "test/hunch-only-commits.test.ts",
+          "title": "install, update and migrate commits make no decision; the person's part of the same files does"
+        }
+      ]
     }
   },
   "externals": {

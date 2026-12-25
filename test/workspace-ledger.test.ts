@@ -107,7 +107,7 @@ test("post-checkout hook: constant argv, HUNCH_SYNC-guarded, branch checkouts on
     assert.equal(first.action, "created");
     const text = readFileSync(join(r, ".git", "hooks", "post-checkout"), "utf8");
     assert.match(text, /^#!\/bin\/sh\n/);
-    assert.match(text, /if \[ -z "\$HUNCH_SYNC" \] && \[ "\$3" = "1" \]; then/);
+    assert.match(text, /if \[ -z "\$HUNCH_SYNC" \] && \[ "\$3" = "1" \] && \{ .*\.hunch\/config\.json.*; then/);
     assert.match(text, /\( HUNCH_SYNC=1 hunch workspaces snapshot --quiet >\/dev\/null 2>&1 \|\| true \) &/);
     assert.equal(hookStatus(r).postCheckout, true);
     assert.equal(installPostCheckoutHook(r, "hunch").action, "unchanged");

@@ -2,7 +2,7 @@ import { cleanupDir } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -358,8 +358,12 @@ test("a cwd holds for its own call: later and parallel calls without one stay at
   await record("home-topic");
   await call("hunch_context", { target: "README.md", cwd: fixture.worktree });
   assert.match(await call("hunch_why", { target: "home-topic", view: "current" }), /home-topic text/);
-  // Tools that only read take the hint too.
-  assert.doesNotMatch(await call("hunch_why", { target: "home-topic", view: "current", cwd: fixture.worktree }), /home-topic text/);
+  // Tools that only read take the hint too: a file that lies in the worktree alone.
+  mkdirSync(join(fixture.worktree, ".hunch", "decisions"), { recursive: true });
+  const kept = JSON.parse(readFileSync(join(fixture.root, ".hunch", "decisions", `${decisionId("manual:home-topic")}.json`), "utf8")) as Record<string, unknown>;
+  writeFileSync(join(fixture.worktree, ".hunch", "decisions", "dec_0000000abc.json"), JSON.stringify({ ...kept, id: "dec_0000000abc", topic: "tree-only", title: "tree-only", decision: "tree-only text" }));
+  assert.match(await call("hunch_why", { target: "tree-only", view: "current", cwd: fixture.worktree }), /tree-only text/);
+  assert.doesNotMatch(await call("hunch_why", { target: "tree-only", view: "current" }), /tree-only text/);
   await record("after-hint");
   assert.deepEqual([at(fixture.root, "after-hint"), at(fixture.worktree, "after-hint")], [true, false]);
 

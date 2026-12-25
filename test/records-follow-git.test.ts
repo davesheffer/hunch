@@ -253,6 +253,11 @@ test("on a branch without Hunch nothing is committed or left behind", async (t) 
   assert.equal(r.live("a").length, 1, "still told on main");
   await r.work("b");
   assert.equal(r.carried().length, 1, "and carried by its next commit");
+  // What the hook runs, by hand: on a branch that has Hunch nothing is put away.
+  await r.work("c");
+  const stow = spawnSync(process.execPath, [join(process.cwd(), "node_modules/tsx/dist/cli.mjs"), join(process.cwd(), "src/cli/index.ts"), "fold-held", "--stow"], { cwd: r.root, env: r.env, encoding: "utf8" });
+  assert.equal(stow.status, 0, stow.stderr);
+  assert.equal(r.live("c").length, 1);
 });
 
 test("the hook waits for a rebase to end and then runs once", async (t) => {

@@ -574,6 +574,11 @@ function initRanHere(root: string): boolean {
   return says("CLAUDE.md", HUNCH_START) || says("AGENTS.md", HUNCH_START) || says(".mcp.json", '"hunch"') || says(".gitattributes", "merge=hunch");
 }
 
+/** Whether this repository commits a memory already, made by another command or a teammate. */
+function memoryInGit(root: string): boolean {
+  try { return execFileSync("git", ["ls-files", "--", ".hunch"], { cwd: root, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }).trim() !== ""; } catch { return false; }
+}
+
 /** What happens to captured memory in Git, as this repository is set right now. */
 function commitHabit(hunchDir: string, autoCommit: boolean, overlay: boolean, awaited = false): string {
   if (!autoCommit) return "auto-commit off, you commit memory yourself";
@@ -620,7 +625,7 @@ program
     // A repository Hunch has never touched starts out of the way: no commits of its own, no
     // derived graph in git. An existing one keeps its behavior (`hunch quiet --apply`). A store some
     // other command made, or an init that was interrupted, is not one.
-    const firstInit = isGitRepo(root) && !initRanHere(root);
+    const firstInit = isGitRepo(root) && !initRanHere(root) && !memoryInGit(root);
     const usesClaude = hasClaudeCode(root); // before init writes .claude/ itself
     // Team auto-discovery FIRST: a committed .hunch/team.json advertises the shared
     // store — a fresh clone wires itself to it before anything reads memory, so every
@@ -750,6 +755,7 @@ program
     // Collected so the linked-worktree note below can say what actually happened
     // to the SHARED hooks dir (issue #316) rather than assuming.
     const installs: HookInstall[] = [];
+    let hookCommit = autoCommit;
     if (isGitRepo(root)) {
       // An overlay this checkout resolves keeps the overlay-routed hook its setup (or the
       // profile restore above) installed: a bare re-run must not downgrade it to public.
@@ -759,7 +765,6 @@ program
       const syncToOverlay = !!(opts.privateSync || opts.sharedSync) || overlayHook;
       // A default is not an explicit request to change the repo-wide hook.
       // Linked init keeps an installed shared block's existing commit choice.
-      let hookCommit = autoCommit;
       if (hookCommit && opts.autoCommit === undefined && isLinkedWorktree(root)) {
         const existingHook = hookReport(root).postCommit;
         if (existingHook.state === "installed") hookCommit = existingHook.flags?.includes("--commit") ?? false;
@@ -795,7 +800,7 @@ program
         sayHook(formatHookInstall(root, "pre-commit constraint guard", p, ` (${strict ? "strict — fails only on a change that breaks a high-confidence blocking invariant" : "advisory — flags invariants in scope or blast radius"})`), `pre-commit guard (${strict ? "strict" : "advisory"})`);
       }
       if (firstInit && readAutoCommitPolicy(paths.hunch).kind === "default") useNextCommit(root, awaited);
-      summary.commits = commitHabit(paths.hunch, autoCommit, syncToOverlay || store.unified, awaited);
+      summary.commits = commitHabit(paths.hunch, hookCommit, syncToOverlay || store.unified, awaited);
       say(`  ✓ ${summary.commits}`);
       for (const line of machineHooksLine(root)) say(line);
     } else {

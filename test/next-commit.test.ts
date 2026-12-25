@@ -725,3 +725,15 @@ test("a record made by hand leaves the generated docs as they are; an outdated r
   cliRun("grounding", "--refresh");
   assert.match(readFileSync(join(f.root, "CLAUDE.md"), "utf8"), /Never import lodash/);
 });
+
+test("cli:check --staged stages the held records in the same run only when the pre-commit hook asks it to", t => {
+  const f = fixture(t, undefined, { hook: false });
+  f.capture("con_w");
+  const check = (extra: NodeJS.ProcessEnv): string => {
+    const r = spawnSync(process.execPath, [tsx, cli, "check", "--staged"], { cwd: f.root, env: { ...baseEnv, ...extra }, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return git(f.root, "diff", "--cached", "--name-only");
+  };
+  assert.equal(check({}), "");
+  assert.match(check({ HUNCH_WITH_HELD: "1" }), /con_w\.json/);
+});

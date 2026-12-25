@@ -46,9 +46,9 @@ function bed() {
     git(root, "commit", "-qm", "feat: a");
     return root;
   };
+  const hunch = (cwd: string, ...args: string[]) => run(cwd, process.execPath, [TSX, CLI, ...args]);
   return {
-    dir, home, ran, git, write, repo, run,
-    hunch: (cwd: string, ...args: string[]) => run(cwd, process.execPath, [TSX, CLI, ...args]),
+    dir, home, ran, git, write, repo, run, hunch,
     /** What the stand-in was started for, once background jobs had time to start. */
     started: (): string => { spawnSync("sleep", ["0.3"]); return existsSync(ran) ? readFileSync(ran, "utf8") : ""; },
     installAll: (root: string): void => {
@@ -219,7 +219,8 @@ test("a plain init keeps the strict guard and auto-commit off, and says which is
     assert.match(again.out, /pre-commit guard \(strict\) \(auto-commit off/);
     assert.match(hook("pre-commit"), /check --staged --strict \|\| exit/);
     assert.doesNotMatch(hook("post-commit"), /--commit /);
-    const back = b.hunch(root, "init", "--no-enforce-strict", "--auto-commit");
+    const { hunch } = b;
+    const back = hunch(root, "init", "--no-enforce-strict", "--auto-commit");
     assert.match(back.out, /pre-commit guard \(advisory\) \(Hunch makes no commits of its own/);
     assert.doesNotMatch(hook("pre-commit"), /--strict/);
     assert.match(hook("post-commit"), /--commit /);

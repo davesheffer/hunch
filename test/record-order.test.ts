@@ -27,14 +27,21 @@ const rule = (n: number, over: Partial<Constraint> = {}): Constraint => Constrai
   rationale: "Because of what happened. ".repeat(4), provenance: { source: "agent_recorded", confidence: 0.75, evidence: [] }, valid_from: `2026-01-01T00:${String(n % 60).padStart(2, "0")}:00.000Z`, ...over,
 });
 
+/** What to close before the folder goes: Windows won't delete a database that is open. */
+const open = new WeakMap<TestContext, Array<() => unknown>>();
+const tidy = (t: TestContext, root: string): void => {
+  open.set(t, []);
+  t.after(async () => { for (const close of open.get(t)!.reverse()) await close(); cleanupDir(root); });
+};
+
 function repo(t: TestContext): { root: string; store: HunchStore } {
   const root = mkdtempSync(join(tmpdir(), "hunch-order-"));
-  t.after(() => cleanupDir(root));
+  tidy(t, root);
   mkdirSync(join(root, "src"));
   writeFileSync(join(root, "src/pay.ts"), "export const pay = () => 1;\n");
   execFileSync("git", ["init", "-q"], { cwd: root });
   const store = new HunchStore(hunchPaths(root));
-  t.after(() => store.close());
+  open.get(t)!.push(() => store.close());
   store.json.ensureDirs();
   return { root, store };
 }
@@ -43,7 +50,7 @@ async function ask(t: TestContext, root: string): Promise<(name: string, args: R
   const client = new Client({ name: "test", version: "1.0.0" });
   const [mine, theirs] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(theirs), client.connect(mine)]);
-  t.after(() => client.close());
+  open.get(t)!.push(async () => { await client.close(); await server.close(); });
   return async (name, args) => ((await client.callTool({ name, arguments: args })).content as Array<{ text: string }>)[0]!.text;
 }
 const named = (text: string): number[] => [...text.matchAll(/Choice (\d+)/g)].map((m) => Number(m[1])).filter((n, i, all) => all.indexOf(n) === i);

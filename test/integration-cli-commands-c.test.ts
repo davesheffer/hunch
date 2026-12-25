@@ -266,7 +266,7 @@ test("cli:serve compact: compacts a served partition's ledger and refuses an uns
   assert.equal(readLedger(hunchDir, scope).events.length, 1);
   assert.match(ok(["serve", "compact", "--partition", "user:cc", "--keep", "5"]), /nothing to compact/);
   refused(["serve", "compact", "--partition", "user:nobody"], /does not serve user\/nobody/);
-  refused(["serve", "compact", "--partition", "user:cc", "--keep", "-1"], /--keep must be a non-negative integer/);
+  refused(["serve", "compact", "--partition", "user:cc", "--keep", "-1"], /--keep must be a number, 0 or more \(got "-1"\)/);
   assert.ok(existsSync(config));
 });
 

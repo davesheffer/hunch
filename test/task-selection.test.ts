@@ -416,9 +416,9 @@ test("e2e: HUNCH_TASK_SELECTION=0 writes no selection and grounds unfiltered", t
   assert.match(text, /dec_task_a/);
   assert.match(text, /dec_other_b/);
   // A selection written while on is ignored once switched off.
-  hook(root, "UserPromptSubmit", { prompt: PROMPT, prompt_id: "p-on" });
+  hook(root, "UserPromptSubmit", { prompt: PROMPT, prompt_id: "p-on", session_id: "session-later" });
   assert.equal(selectionFiles(root).size, 1);
-  const offText = hook(root, "PreToolUse", { prompt_id: "p-on", tool_name: "Edit", tool_input: { file_path: join(root, "src", "hub.ts"), new_string: "y" } }, off).hookSpecificOutput.additionalContext as string;
+  const offText = hook(root, "PreToolUse", { prompt_id: "p-on", session_id: "session-later", tool_name: "Edit", tool_input: { file_path: join(root, "src", "hub.ts"), new_string: "y" } }, off).hookSpecificOutput.additionalContext as string;
   assert.match(offText, /dec_other_b/);
 });
 
