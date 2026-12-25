@@ -103,6 +103,13 @@ export const CORRECTION_NUDGE =
   "becomes an enforced, scoped constraint (held at edit-time and in CI) — not a one-off the next session forgets. " +
   "Use severity:\"blocking\" only when the human said never/must; set applies_to_all:true only if the rule is genuinely repo-wide.";
 
+/** The patterns above read English only, and no list covers every language. The assistant reads
+ *  them all, so it is told once per session what to look for, after its first edit: before
+ *  that there is nothing to correct. */
+export const CORRECTION_WATCH =
+  "From here on, whatever language the user writes in: when a message corrects how the work is done and it should hold next time too, " +
+  "save it with hunch_record_correction({ rule, scope_hint_file }) besides doing it. Not for a one-off change, and don't ask first; say in a few words that you saved it.";
+
 export interface CorrectionInput {
   /** The invariant in the human's words, e.g. "never call the pay-per-token API here". */
   rule: string;

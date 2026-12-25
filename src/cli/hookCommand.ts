@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { join, relative, dirname, resolve, isAbsolute } from "node:path";
 import { hunchPaths, type HunchPaths, findRoot, toPosixTarget, isDir, repoRelativeTarget } from "../core/paths.js";
-import { looksLikeCorrection, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
+import { looksLikeCorrection, CORRECTION_NUDGE, CORRECTION_WATCH, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
 import { HunchStore, type AssembledContext } from "../store/hunchStore.js";
@@ -426,6 +426,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER);
           parts.push(`${HOOK_REMINDER}\n\n${CORRECTION_NUDGE}`);
         } else if (!quiet && injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER) === "full") parts.push(HOOK_REMINDER);
+        if (isCorrection) injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH);
+        else if (!reply && !evt.agent_id && !nonTaskPromptReason(evt.prompt) && sessionFiles(evt.session_id).length && injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH) === "full") parts.push(CORRECTION_WATCH);
         // Reporting failure must not suppress the existing correction/policy reminder.
         try {
           const report = startHookReport(root, provider, evt, quiet ? { minimal: true } : undefined);

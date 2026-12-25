@@ -3211,6 +3211,9 @@ function groundingAuthoredBytes(blob: Buffer): Buffer | null {
 
 const GROUNDING_PATHS = [...FULLY_MANAGED_GROUNDING_PATHS, ...PARTIALLY_MANAGED_GROUNDING_PATHS];
 
+/** A doc Hunch writes to, by its path from the git top-level. */
+export const isGroundingPath = (file: string): boolean => GROUNDING_PATHS.some((g) => file === g || file.endsWith(`/${g}`));
+
 /** Does commit `sha` change only Hunch-generated grounding output (issue #658)?
  * True when every changed path is a fully generated rules file, or a partially
  * managed doc (AGENTS.md, CLAUDE.md, copilot instructions) whose bytes outside the
@@ -3221,7 +3224,7 @@ const GROUNDING_PATHS = [...FULLY_MANAGED_GROUNDING_PATHS, ...PARTIALLY_MANAGED_
  * root, which may be a subdirectory. */
 export function commitOnlyRefreshesGrounding(sha: string, files: readonly string[], root: string): boolean {
   // Cheap screen first: almost every commit has some other path, and must not pay a git spawn.
-  if (!files.length || !files.every((f) => GROUNDING_PATHS.some((g) => f === g || f.endsWith(`/${g}`)))) return false;
+  if (!files.length || !files.every(isGroundingPath)) return false;
   const env = revertGitEnv();
   const prefix = revertGit(["rev-parse", "--show-prefix"], root, env);
   const rel = files.map((f) => (f.startsWith(prefix) ? f.slice(prefix.length) : null));
@@ -3780,6 +3783,42 @@ export function commitGateDiff(sha: string, cwd: string): GateDiff {
 export function commitDiff(sha: string, cwd: string, maxBytes = SYNTHESIS_DIFF_BUDGET): string {
   const out = gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--format=", "--unified=2", "--", ...DIFF_NOISE], cwd);
   return capDiff(out, maxBytes);
+}
+
+const MAX_FIX_FILES = 20;
+const MAX_FIX_RANGES = 60;
+const MAX_FIX_LINES = 400;
+
+/** The commits that wrote the lines `sha` removed or replaced, by line count. Empty for a merge,
+ *  a root commit, a shallow clone, a change too large to say anything, or lines only added. */
+export function fixedOrigins(sha: string, cwd: string): Array<{ sha: string; lines: number }> {
+  if (!isCompleteRepo(cwd) || gitSafe(["rev-list", "--parents", "-n", "1", sha], cwd).split(" ").length !== 2) return [];
+  const diff = gitSafe(["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "-M", "-w", "--unified=0", `${sha}^`, sha, "--", ...DIFF_NOISE], cwd);
+  const ranges = new Map<string, string[]>();
+  let file = "", total = 0, count = 0;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("--- ")) file = line.startsWith("--- a/") ? line.slice(6).replace(/\t$/, "") : "";
+    const m = /^@@ -(\d+)(?:,(\d+))? /.exec(line);
+    if (!m || !file) continue;
+    const n = m[2] === undefined ? 1 : Number(m[2]);
+    if (!n) continue;
+    total += n;
+    count++;
+    ranges.set(file, [...(ranges.get(file) ?? []), `${m[1]},+${n}`]);
+  }
+  if (!total || total > MAX_FIX_LINES || count > MAX_FIX_RANGES || ranges.size > MAX_FIX_FILES) return [];
+  const lines = new Map<string, number>();
+  for (const [path, at] of ranges) {
+    const blame = gitSafe(["blame", "-w", "--line-porcelain", ...at.flatMap((r) => ["-L", r]), `${sha}^`, "--", path], cwd);
+    let from = "";
+    for (const row of blame.split("\n")) {
+      const head = /^([0-9a-f]{40,64}) \d+ \d+/.exec(row);
+      if (head) from = head[1]!;
+      // A blank line or a lone bracket was written by whoever last reformatted.
+      else if (row.startsWith("\t") && /[\p{L}\p{N}]/u.test(row)) lines.set(from, (lines.get(from) ?? 0) + 1);
+    }
+  }
+  return [...lines].map(([origin, n]) => ({ sha: origin, lines: n })).sort((a, b) => b.lines - a.lines);
 }
 
 /** Number of commits touching a file in the last `days` (churn). */
