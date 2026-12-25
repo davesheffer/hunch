@@ -13,7 +13,12 @@ export function trackedStore(): HunchStore | null { return openStore; }
 /** Forget the tracked store once its caller has closed it. */
 export function clearTrackedStore(): void { openStore = null; }
 
-export type TeamStoreOptions = { requireFreshTeamMemory?: boolean };
+export type TeamStoreOptions = {
+  requireFreshTeamMemory?: boolean;
+  /** An ordinary read may use what a pull of the last minute brought (hooks run on every edit). */
+  reuseRecentPull?: boolean;
+};
+const REUSE_PULL_MS = 60_000;
 
 export function openTeamStore(root: string, opts: TeamStoreOptions = {}): {
   store: HunchStore;
@@ -68,6 +73,7 @@ export function openTeamStore(root: string, opts: TeamStoreOptions = {}): {
     pinSharedRemote(store, remote);
     ({ status: pullStatus, detail: pullDetail } = pullHunchStatusDetailed(store.privateDir, {
       remote,
+      ...(opts.reuseRecentPull && !opts.requireFreshTeamMemory ? { reuseWithinMs: REUSE_PULL_MS } : {}),
     }));
     // The route may be coherently rewritten while the bounded pull is blocked.
     // No handler — including an ordinary non-strict read — may run after the

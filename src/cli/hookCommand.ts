@@ -131,7 +131,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           let ids = [...new Set([...(evt.tool_outcome?.output ?? "").matchAll(CHECK_RESULT_LINE_ID)].map((m) => m[1]!))].slice(0, 20);
           if (ids.length) {
             // A repo-wide scope (`**`) matches every file: its being listed says nothing about this task.
-            const opened = openTeamStore(root);
+            const opened = openTeamStore(root, { reuseRecentPull: true });
             try {
               const scopes = new Map(opened.store.advisoryRecs("constraints").map((c) => [c.id, c.scope] as const));
               ids = ids.filter((id) => { const sc = scopes.get(id); return !sc || !sc.length || !sc.every(isRepoWideScope); });
@@ -151,7 +151,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // One team pull per event: a failed open is not retried by the recall below.
           if (openFailed) throw new Error("store unavailable");
           openFailed = true;
-          const opened = openTeamStore(root, { requireFreshTeamMemory: firmness === "strict" });
+          const opened = openTeamStore(root, { requireFreshTeamMemory: firmness === "strict", reuseRecentPull: true });
           openFailed = false;
           // Same rule as the pre-edit path: strict never grounds from stale team rules.
           stale = !!(firmness === "strict" && opened.teamPullStatus && !teamPullIsFresh(opened.teamPullStatus));
@@ -353,7 +353,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // Before the close: a host-inferred application lands on the still-open task.
           const taskId = hookReportTaskId(root, provider, evt);
           if (taskId && evt.transcript_path && groundingDeliveries(readTaskReport(root, taskId).deliveries).length) {
-            store ??= openTeamStore(root).store;
+            store ??= openTeamStore(root, { reuseRecentPull: true }).store;
             const s = store;
             inferApplications(root, taskId, { decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs"), constraints: s.advisoryRecs("constraints"), findings: s.advisoryRecs("findings") }, evt.transcript_path, evt.last_assistant_message);
           }
@@ -755,7 +755,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // and MCP consumer. Any unavailable/mismatched team route falls through to
       // the outer fail-open catch: one "grounding unavailable" line, never a deny,
       // never grounding from public/stale memory (dec_77d99014e0).
-      const opened = openTeamStore(root, { requireFreshTeamMemory: firmness === "strict" });
+      const opened = openTeamStore(root, { requireFreshTeamMemory: firmness === "strict", reuseRecentPull: true });
       store = opened.store;
       if (firmness === "strict" && opened.teamPullStatus && !teamPullIsFresh(opened.teamPullStatus)) {
         // A strict deny is only trustworthy when it includes the latest team

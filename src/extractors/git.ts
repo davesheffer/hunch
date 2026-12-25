@@ -2318,6 +2318,39 @@ export interface PullHunchOptions {
   remote?: HunchRemoteContract;
   /** Setup-only convergence for an existing standalone memory repository. */
   allowUnrelatedHistories?: boolean;
+  /** Take the answer of a pull that finished within this many ms (by any process on this
+   *  machine, from the same remote and ref) instead of asking the network again. Only for
+   *  reads that may be a moment behind; never for a strict check or a write. */
+  reuseWithinMs?: number;
+}
+
+/** Where a clone notes its last pull: inside its own .git, so it is never committed. */
+function lastPullFile(remote: HunchRemoteContract): string | null {
+  try {
+    const gitDir = join(remote.urlCwd, ".git");
+    return lstatSync(gitDir).isDirectory() ? join(gitDir, "hunch-last-pull.json") : null;
+  } catch { return null; }
+}
+const pullKey = (remote: HunchRemoteContract): string =>
+  createHash("sha256").update(JSON.stringify([remote.fetchUrl, remote.pushUrl, remote.ref])).digest("hex");
+const REUSABLE_PULLS: readonly HunchPullStatus[] = ["updated", "current", "empty", "failed"];
+
+function recentPull(remote: HunchRemoteContract, withinMs: number): HunchPullStatus | null {
+  try {
+    const file = lastPullFile(remote);
+    if (!file) return null;
+    const note = JSON.parse(readFileSync(file, "utf8")) as { key?: string; at?: number; status?: HunchPullStatus };
+    const age = Date.now() - (note.at ?? 0);
+    if (note.key !== pullKey(remote) || !(age >= 0 && age < withinMs) || !REUSABLE_PULLS.includes(note.status!)) return null;
+    return note.status === "updated" ? "current" : note.status!;
+  } catch { return null; }
+}
+function notePull(remote: HunchRemoteContract, status: HunchPullStatus): void {
+  if (!REUSABLE_PULLS.includes(status)) return;
+  try {
+    const file = lastPullFile(remote);
+    if (file) writeFileAtomic(file, JSON.stringify({ key: pullKey(remote), at: Date.now(), status }));
+  } catch { /* the next read asks the network */ }
 }
 
 export function pullHunchStatus(hunchDir: string, opts: PullHunchOptions = {}): HunchPullStatus {
@@ -2333,6 +2366,16 @@ export interface HunchPullResult {
 /** pullHunchStatus plus a diagnosable reason for a "failed" pull. The remote budget is
  *  the caller's (default 5s) unless HUNCH_PULL_GIT_TIMEOUT_MS overrides it. */
 export function pullHunchStatusDetailed(hunchDir: string, opts: PullHunchOptions = {}): HunchPullResult {
+  if (opts.remote && opts.reuseWithinMs) {
+    const status = recentPull(opts.remote, opts.reuseWithinMs);
+    if (status) return { status };
+  }
+  const result = pullHunchNow(hunchDir, opts);
+  if (opts.remote) notePull(opts.remote, result.status);
+  return result;
+}
+
+function pullHunchNow(hunchDir: string, opts: PullHunchOptions): HunchPullResult {
   const env = foreignRepoEnv({
     ...process.env,
     ...opts.env,
