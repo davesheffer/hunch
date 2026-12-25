@@ -138,14 +138,14 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
   task.command("prune").description("Delete local report history for tasks closed more than the retention period ago")
     .option("--days <days>", "retention period in days", "90")
     .action((opts: { days: string }) => console.log(`Removed ${pruneReportHistory(findRoot(), Number(opts.days))} expired task report(s).`));
-  task.command("presentation <mode>").description("Enable or disable automatic contribution cards; observations and memory remain available")
+  task.command("presentation <mode>").description("What Hunch shows when a prompt is done: on (one line, only when it saved a record, stopped an edit, or a rule or check fails; the default), full (the whole card) or off")
     .action((mode: string) => {
-      if (mode !== "on" && mode !== "off") throw new Error("presentation must be on or off");
+      if (mode !== "on" && mode !== "full" && mode !== "off") throw new Error("presentation must be on, full or off");
       const root = findRoot(), directory = assertReportPath(root, ".hunch"), file = assertReportPath(root, ".hunch", "local.json");
       const existing: unknown = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
       if (!existing || typeof existing !== "object" || Array.isArray(existing)) throw new Error("local.json must be an object; refusing to replace it");
       mkdirSync(directory, { recursive: true });
-      writeFileAtomic(file, JSON.stringify({ ...existing, reportPresentation: mode === "on" }, null, 2) + "\n");
+      writeFileAtomic(file, JSON.stringify({ ...existing, reportPresentation: mode === "full" ? "full" : mode === "on" }, null, 2) + "\n");
       console.log(`Automatic contribution cards ${mode}; task evidence remains available with hunch report.`);
     });
   task.command("verify <id> <command...>").description("Explicitly run a verification command and retain its result/hash, never raw output; use -- before the command")

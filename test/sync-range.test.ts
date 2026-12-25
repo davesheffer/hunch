@@ -640,7 +640,7 @@ test("sync --range rejects --samples without --synthesize", () => {
 test("sync --range prints the heuristic-draft warning when synthesis falls back", () => {
   const { root, base } = fixture();
   try {
-    commitFile(root, "feat: fallback feature");
+    commitFile(root, "feat: fallback feature\n\nWe keep the old path because the new service times out.");
     const fake = fakeProvider(root);
     const r = runCliEnv(root, fake.env, "sync", "--range", `${base}..HEAD`, "--synthesize", "--no-commit");
     assert.equal(r.status, 0, r.stderr);

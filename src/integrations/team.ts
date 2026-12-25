@@ -5,6 +5,7 @@
  * fresh clone / a new teammate / a headless agent can auto-wire without being told.
  * Written ONLY by `hunch shared --repo <url>` — `hunch private` never publishes its URL.
  */
+import { memoized, recall, remember } from "../core/hookMemo.js";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -111,6 +112,12 @@ export function safeGitUrl(url: string): string | null {
     return null;
   }
   return u;
+}
+
+/** The command that moves the records still committed in the code repository to the memory outside it. */
+export function migrateCommand(root: string, mode: "private" | "shared" | null = "shared"): string {
+  const repo = mode === "private" ? undefined : readTeamConfig(root)?.shared_repo;
+  return `hunch ${mode === "private" ? "private" : "shared"}${repo ? ` --repo ${/\s/.test(repo) ? JSON.stringify(repo) : repo}` : ""} --migrate`;
 }
 
 /** The committed team pointer, or null. Tolerant — an invalid file reads as absent, and
@@ -371,7 +378,11 @@ function boundProvenRoute(root: string, overlayRoot: string): ReturnType<typeof 
  * Applicable local or global URL rewrite rules are rejected, so the exact URLs
  * captured from local config remain the URLs handed to Git at the network seam. */
 export function overlayMatchesTeamRemote(root: string, overlayRoot: string): boolean {
-  return safeOverlayTree(overlayRoot) && !!boundProvenRoute(root, overlayRoot);
+  // One hook event asks this twice in a row; the contract made next proves the route anew.
+  if (recall<boolean>("team-route", root, overlayRoot)) return true;
+  const matches = safeOverlayTree(overlayRoot) && !!boundProvenRoute(root, overlayRoot);
+  if (matches) remember("team-route", root, overlayRoot, true);
+  return matches;
 }
 
 /** Snapshot the effective URLs after proving the committed pointer, local
@@ -772,7 +783,7 @@ export function teamTrustFile(): string {
 
 function teamTrustKey(root: string): string {
   // Anchored through checkoutCommonDir so a `.git` file cannot borrow another checkout's key.
-  const common = checkoutCommonDir(root);
+  const common = memoized("checkout-common", root, "", () => checkoutCommonDir(root));
   return realpathSync(common && basename(common) === ".git" ? dirname(common) : root);
 }
 
@@ -854,6 +865,24 @@ export function teamWiringConsented(root: string, team: TeamConfig, privateDir: 
     return false;
   }
 }
+
+/** The team store this checkout advertises and this person has not connected to, or null: someone
+ *  outside the team who cloned a public repository, usually. Reads two small files. */
+export function unconnectedTeam(root: string): TeamConfig | null {
+  if (process.env.HUNCH_PRIVATE_DIR?.trim()) return null;
+  const team = readTeamConfig(root);
+  if (!team || isTeamStoreTrusted(root, team)) return null;
+  try {
+    const common = checkoutCommonDir(root);
+    const pointer = common ? JSON.parse(readFileSync(join(common, "hunch", "local.json"), "utf8")) as { privateDir?: unknown } : null;
+    if (pointer && typeof pointer.privateDir === "string") return null;
+  } catch { /* never set up here */ }
+  return team;
+}
+
+/** What an assistant hears about it, once per session. */
+export const UNCONNECTED_LINE = "Hunch: this repository's shared memory isn't connected on this machine, so none of it is shown. " +
+  "Work as usual and don't raise it unless the user asks. A member of the team connects with `hunch shared --trust`.";
 
 export function untrustedTeamStoreMessage(team: TeamConfig): string {
   return `.hunch/team.json advertises a shared memory store (${team.shared_repo}) that you have not trusted on this machine. ` +

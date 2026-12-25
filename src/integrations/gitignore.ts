@@ -66,6 +66,7 @@ const MEM_ENTRIES = [
   ".hunch/resources/",
   ".hunch/conventions/",
   ".hunch/workspaces/",
+  ".hunch/thoughts/",
   ".hunch/evidence/",
   ".hunch/corpora/",
   ".hunch/policies/",
@@ -78,6 +79,8 @@ const MEM_ENTRIES = [
   ".hunch/runbooks/",
   ".hunch/findings/",
   ".hunch/tasks/",
+  // imported designs with a person's answers (core/hld.ts); .hunch/locks.json stays: CI checks it
+  ".hunch/hld/",
   // nuryel.state/1 record kinds (state facets)
   ".hunch/receipts/",
   ".hunch/commitments/",
@@ -387,6 +390,11 @@ export function describePolicyNotCommitted(p: PolicyNotCommitted): string {
     ? "add it anyway with `git add -f .hunch/config.json` (a `!` line cannot re-include a file inside an ignored directory)"
     : "re-include it with `!.hunch/config.json`";
   return `memory policy: ⚠ .hunch/config.json is gitignored (${p.rule.source} line ${p.rule.line}: \`${p.rule.pattern}\`) — ${routes} Commit it: ${fix}.`;
+}
+
+/** Whether `.gitignore` carries Hunch's private-only block: `hunch private --migrate` ran here. */
+export function memoryIsUnpublished(root: string): boolean {
+  try { return !!findBlock(readFileSync(join(root, ".gitignore"), "utf8").split("\n"), MEM_MARK, MEM_END); } catch { return false; }
 }
 
 /** `.gitignore` text with every managed Hunch block removed (markers inclusive),

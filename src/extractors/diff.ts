@@ -30,6 +30,8 @@ export interface DiffAnalysis {
   changedSymbols: SymbolChange[]; // appeared on both sides of the SAME file
   addedDeps: string[]; // new external (non-relative) imports
   removedDeps: string[];
+  /** Names and packages the code no longer has, tests left out: a test's own helper says nothing. */
+  retired: { symbols: string[]; deps: string[] };
   addedLines: number; // substantive files only (code + prose, per isSubstantive)
   removedLines: number;
   /** Added line bodies (content after the `+`) per file, for EVERY file, not only
@@ -54,6 +56,7 @@ const DECL_PATTERNS: Array<{ kind: SymbolChange["kind"]; re: RegExp }> = [
   // Python class header, and the first match wins.
   { kind: "function", re: /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/ },
 ];
+import { TEST_FILE } from "../core/testFiles.js";
 import { languageFor, isSubstantive } from "./languages.js";
 
 const IMPORT_RE = /^\s*import\s+(?:[^'"]*from\s+)?['"]([^'"]+)['"]/;
@@ -250,7 +253,7 @@ export function analyzeDiff(diff: string): DiffAnalysis {
   const filesRenamed: RenamePair[] = [];
   const perFile = new Map<string, FileDecls>();
   const addedImports = new Set<string>();
-  const removedImports = new Set<string>();
+  const removedImports = new Set<string>(), codeImports = new Set<string>();
   const addedLinesBy = new Map<string, string[]>();
   let addedLines = 0;
   let removedLines = 0;
@@ -345,7 +348,7 @@ export function analyzeDiff(diff: string): DiffAnalysis {
         const decl = declOf(body);
         if (decl) declsFor(curFile)!.removed.set(decl.name, decl);
         const spec = importOf(body);
-        if (spec && !spec.startsWith(".")) removedImports.add(spec);
+        if (spec && !spec.startsWith(".")) { removedImports.add(spec); if (!TEST_FILE.test(curFile)) codeImports.add(spec); }
       }
     }
   }
@@ -354,13 +357,17 @@ export function analyzeDiff(diff: string): DiffAnalysis {
   const addedSymbols: SymbolChange[] = [];
   const removedSymbols: SymbolChange[] = [];
   const changedSymbols: SymbolChange[] = [];
-  for (const { added, removed } of perFile.values()) {
+  const retiredSymbols: string[] = [];
+  for (const [file, { added, removed }] of perFile) {
     for (const [name, sc] of added) {
       if (removed.has(name)) changedSymbols.push(sc);
       else addedSymbols.push(sc);
     }
     for (const [name, sc] of removed) {
-      if (!added.has(name)) removedSymbols.push(sc);
+      if (!added.has(name)) {
+        removedSymbols.push(sc);
+        if (!TEST_FILE.test(file)) retiredSymbols.push(name);
+      }
     }
   }
 
@@ -375,6 +382,8 @@ export function analyzeDiff(diff: string): DiffAnalysis {
     changedSymbols,
     addedDeps: [...addedImports].filter((d) => !removedImports.has(d)),
     removedDeps: [...removedImports].filter((d) => !addedImports.has(d)),
+    // A name that turns up in another file moved; it was not taken out.
+    retired: { symbols: [...new Set(retiredSymbols)].filter((name) => !addedSymbols.some((a) => a.name === name)), deps: [...codeImports].filter((d) => !addedImports.has(d)) },
     addedLines,
     removedLines,
     addedLinesByFile: addedLinesBy,

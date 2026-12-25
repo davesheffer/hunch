@@ -54,6 +54,8 @@ One run per task, 20 tasks per arm. Hunch ran with unsigned rules, so it could w
 
 Path-scoped files kept every rule for the least money. Hunch's rule files alone did not lower its cost; removing the wrapper and the repeated rules did, by $0.016 a task (standard error 0.002). Hunch still costs $0.017 more than path-scoped files (standard error 0.004). It now warns about a broken line in 1 of the 14 tempting tasks, down from 4.
 
+A fourth run followed the change that shows a file's rules when a shell command opens it. The agent had the rules before its first write in 19 of 20 tasks, up from 15. Nothing else moved: 0 of 14 broken, 20 of 20 working, 5.9 turns, 13 seconds, $0.121. In the one miss the agent opened the file in a longer command and got no notice.
+
 ## Limits
 
 - The repository, the rules and the tasks were written by Hunch's makers.

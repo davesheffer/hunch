@@ -19,6 +19,7 @@
  * session-start orientation all share one source of truth.
  */
 import type { Decision } from "./types.js";
+import type { Provenance } from "./provenance.js";
 import { topicCollisions } from "./topics.js";
 import { liveRewrites, deadRewrites, commitRepairReviewHash, firstFor, type CommitRewrite } from "./commitrepair.js";
 import { importedAdrReviewHash, importedAdrSourceHash, pendingImportedAdrReviews } from "./importReview.js";
@@ -31,7 +32,8 @@ export type EscalationKind =
   | "policy-proposal"
   | "policy-repaired"
   | "premise-stale"
-  | "commit-repair-pending";
+  | "commit-repair-pending"
+  | "edit-conflict";
 
 export interface Escalation {
   kind: EscalationKind;
@@ -120,6 +122,25 @@ export function pendingEscalations(decisions: readonly Decision[]): Escalation[]
     });
   }
   return out;
+}
+
+/** Two people rewrote the same words of one record before syncing: the merge kept one text and put
+ *  the other in `provenance.other_edits`. Which one stands is a person's call. */
+export function editConflictEscalations(records: ReadonlyArray<{ id: string; title?: string; statement?: string; provenance: Provenance }>): Escalation[] {
+  const clip = (value: string): string => (value.length > 240 ? `${value.slice(0, 239).trimEnd()}…` : value).replace(/\s+/g, " ");
+  return records.flatMap((r) => {
+    const others = r.provenance.other_edits ?? [];
+    if (!others.length) return [];
+    const now = r as unknown as Record<string, unknown>;
+    return [{
+      kind: "edit-conflict" as const,
+      topic: r.id,
+      decisionIds: [r.id],
+      question: `Two people changed “${clip(r.title ?? r.statement ?? r.id).slice(0, 90)}” (${r.id}) at the same time. Which wording stands?`,
+      detail: others.map((o) => `${o.field}: now “${clip(String(now[o.field] ?? ""))}” / the other “${clip(o.text)}”`).join("  ·  "),
+      resolution: `keep the current one: hunch edit ${r.id} --keep-current. Take the other, or a mix: hunch edit ${r.id} --text|--title|--context|--rationale "<text>"`,
+    }];
+  });
 }
 
 /** A commit-provenance repair the post-merge hook queued but never applied is a human

@@ -8,10 +8,15 @@
  * and `proposed` until confirmed — advisory and cheap to discard.
  */
 import type { HunchStore } from "../store/hunchStore.js";
-import { commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding } from "../extractors/git.js";
+import { amendsTags, revertsTags, unmergedTag } from "../extractors/landing.js";
+import { isInstallCommit, branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
+import { isFixSubject, mainOrigins, repairEvidence, rewriteEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
+import { UNSTATED, diffSaysWhy, messageSaysWhy } from "../core/statedReason.js";
 import { selectProvider, selectEnsemble, selectVerifier, verifyDecisionSafe, DeterministicProvider, UnusableOutputError, type SynthProvider, type DecisionDraft, type BugDraft, type CommitInput, type FailureInput } from "./provider.js";
+import { chatFor, forgetChat, type ChatContext } from "../core/chatNotes.js";
+import { hookSwitch } from "../core/hookSwitches.js";
 import { decisionId, bugId, constraintId } from "../core/ids.js";
 import { commitCoveredBy } from "../core/dupdetect.js";
 import { pathMatchesGlob } from "../core/glob.js";
@@ -78,6 +83,10 @@ export async function syncCommit(
   sha?: string,
   opts: {
     force?: boolean; private?: boolean; home?: "public" | "private"; localOnly?: boolean; deep?: boolean; verify?: boolean; samples?: number;
+    /** The commit comes from the post-commit hook, which noted the branch it was made on (""
+     *  when detached): HEAD may be elsewhere by now, and a branch that already carries this
+     *  commit's record must not meet a second, untracked copy of it. */
+    from?: { branch: string };
     /** Injectable for tests; defaults to the `gh`-backed lookup. */
     prContext?: (root: string, commit: { sha: string; subject: string }, opts?: { thread?: boolean }) => Promise<PrContext | null>;
   } = {},
@@ -89,19 +98,24 @@ export async function syncCommit(
 
   if (isTrivialSubject(meta)) return { status: "skipped", reason: `trivial subject: ${meta.subject}` };
   // Hunch's own store is circular input. This checks the PATH, not the commit-message
-  // wording, and the decision is per path: a human editing AGENTS.md alone, with no
-  // .hunch change, stays eligible.
-  if (meta.files.some((f) => pathMatchesGlob(f, "**/.hunch/**"))) {
-    return { status: "skipped", reason: "commit touches Hunch's own store (.hunch/**), which is circular and never synthesis input" };
+  // wording. Under auto_commit "next-commit" the person's commit also carries held records,
+  // so only a commit of nothing but memory and the docs built from it is skipped; the diff
+  // leaves .hunch/ out either way.
+  const own = (f: string): boolean => pathMatchesGlob(f, "**/.hunch/**");
+  const files = meta.files.filter((f) => !own(f));
+  if (files.length < meta.files.length && files.every(isGroundingPath)) {
+    return { status: "skipped", reason: "commit changes only Hunch's own store (.hunch/**) and its docs, which is circular and never synthesis input" };
   }
-  const substantiveFiles = meta.files.filter(isSubstantive);
+  const substantiveFiles = files.filter(isSubstantive);
   if (!substantiveFiles.length) return { status: "skipped", reason: "no code or markdown files changed" };
   // A grounding refresh is Hunch's own output too (#658): capturing it records a
   // decision about the stats line, and that decision then bumps the count it describes.
   // Only the managed region may differ; a human edit to AGENTS.md's own text stays eligible.
-  if (commitOnlyRefreshesGrounding(meta.sha, meta.files, root)) {
+  if (commitOnlyRefreshesGrounding(meta.sha, files, root)) {
     return { status: "skipped", reason: "commit only refreshes Hunch-generated grounding (HUNCH:START…END blocks and rules files)" };
   }
+
+  if (isInstallCommit(meta.sha, meta.files, root)) return { status: "skipped", reason: "commit only sets Hunch up" };
 
   // Seed the id from the COMMIT (stable across runs), not the LLM-generated title
   // (which varies) — so re-syncing a commit updates rather than dupes.
@@ -111,6 +125,9 @@ export async function syncCommit(
   // overwrite a human-confirmed overlay decision.
   const home = opts.home ?? store.captureHome(!!opts.private, "decisions");
   const existing = home === "private" ? store.getPrivateRec("decisions", id) : store.json.get("decisions", id);
+  if (!store.keepsPersonal("decisions") && store.isPersonal("decisions", id)) {
+    return { status: "skipped", reason: `captured while working privately; it stays on this machine until shared (hunch work share ${id})` };
+  }
   // Never clobber a human-confirmed decision with a low-confidence auto-draft —
   // even under --force. Skip BEFORE synthesizing so we never pay for a draft we'd
   // throw away (the old order drafted first, then discarded it here).
@@ -128,6 +145,11 @@ export async function syncCommit(
     };
   }
 
+  if (opts.from && home === "public") {
+    const carrier = branchCarrying(meta.sha, `.hunch/decisions/${id}.json`, root);
+    if (carrier) return { status: "skipped", reason: `already recorded on branch ${carrier}` };
+  }
+
   // Duplicate-factory gate (deterministic, pre-LLM): the human recorded this
   // choice via MCP minutes-to-days ago (commit: null, different id), and now the
   // post-commit hook would re-draft the same content under a commit-keyed id —
@@ -141,6 +163,12 @@ export async function syncCommit(
       reason: `already covered by ${covered.id} — "${covered.title}" (recorded ${covered.hoursAgo}h ago, claims ${covered.fileOverlapPct}% of this commit's files; --force to draft anyway)`,
     };
   }
+
+  // The same choice, recorded in chat and carried by the very commit that makes it.
+  const carried = new Set(meta.files.filter(own).map((f) => /\.hunch\/decisions\/([^/]+)\.json$/.exec(f)?.[1]));
+  const stated = carried.size ? store.recs("decisions").find((d) => carried.has(d.id) && !d.commit && d.status === "accepted" && !d.valid_to
+    && substantiveFiles.filter((f) => d.related_files.includes(f)).length * 2 >= substantiveFiles.length) : undefined;
+  if (stated && !opts.force) return { status: "skipped", reason: `already covered by ${stated.id}, which this commit carries: "${stated.title}" (--force to draft anyway)` };
 
   const diff = commitDiff(target, root);
   const analysis = analyzeDiff(diff);
@@ -157,13 +185,16 @@ export async function syncCommit(
   // never send a sensitive diff to any LLM provider just to create a draft.
   // Shared mode remains an explicit team policy and keeps its existing provider
   // behavior unless the caller asked for a private capture.
-  const localOnly = opts.localOnly ?? !!opts.private;
+  const localOnly = store.keepsPersonal("decisions") || (opts.localOnly ?? !!opts.private);
+  // Only the newest commit: the chat on file is about what was just done, not about old history.
+  let chat: ChatContext | null = null;
+  if (!localOnly && hookSwitch("chat_notes", root).value === true && (opts.from || meta.sha === headSha(root))) chat = chatFor(root, substantiveFiles, opts.from ? opts.from.branch : currentBranch(root) ?? "");
   const wantVerify = !localOnly && !!(opts.verify || opts.deep);
-  const provider = localOnly
+  let provider = localOnly
     ? new DeterministicProvider()
     : opts.deep
     ? (await selectEnsemble({ root, samples: opts.samples })) ?? await selectProvider({ root })
-    : opts.force || wantVerify || isSignificant(meta, analysis, substantiveFiles)
+    : opts.force || wantVerify || chat || isSignificant(meta, analysis, substantiveFiles)
       ? await selectProvider({ root })
       : new DeterministicProvider();
   const input: CommitInput = { subject: meta.subject, body: meta.body, files: substantiveFiles, diff, analysis };
@@ -175,6 +206,10 @@ export async function syncCommit(
     const pr = await (opts.prContext ?? prContextFor)(root, { sha: meta.sha, subject: meta.subject }, { thread: wantVerify });
     if (pr) input.pr = pr;
   }
+  if (chat && provider.name !== "deterministic") input.chat = chat.text;
+  // Nobody said why: a model could only retell the diff, and the draft isn't shown unasked.
+  const saysWhy = !!input.pr || messageSaysWhy(meta) || diffSaysWhy(diff);
+  if (!saysWhy && !chat && !opts.force && !opts.deep && !wantVerify && provider.name !== "deterministic") provider = new DeterministicProvider();
   let draft = await draftDecisionSafe(provider, input);
   // The Critic pass: audit the draft against the commit, PRUNE unsupported alternatives
   // (BEFORE they scaffold tripwires below) and consequences, and lower confidence on weak
@@ -190,6 +225,7 @@ export async function syncCommit(
   // (no schema change → respects forward-migration invariant con_947c578b2c).
   const synthBits: string[] = [`provider=${actualProvider}`];
   if (input.pr) synthBits.push(`pr=#${input.pr.number}${input.pr.thread ? "+thread" : ""}`);
+  if (input.chat && !draft.fellBackTo) synthBits.push(`chat=${chat!.entries}`);
   if (draft.fallbackKind) synthBits.push(`fallback=${draft.fallbackKind}`);
   if (draft.samples) synthBits.push(`samples=${draft.samples}`);
   if (draft.agreement != null) synthBits.push(`agreement=${draft.agreement}`);
@@ -202,8 +238,9 @@ export async function syncCommit(
   // Tag the capturing branch so branch-scoped work stays FILTERABLE in the one shared store
   // (every worktree/branch writes to the same overlay — this keeps "what was decided on
   // feature-x?" answerable without fragmenting memory per branch). Empty in detached HEAD.
-  const branch = currentBranch(root);
-  const branchTag = branch ? [`branch:${branch}`] : [];
+  const branch = opts.from ? opts.from.branch : currentBranch(root);
+  const branchTag = branch ? [`branch:${branch}`, ...(opts.from ? unmergedTag(root, branch) : [])] : [];
+  const replaces = [...(opts.from ? amendsTags(root, meta.sha) : []), ...revertsTags(meta.body)];
   // Record the commit's `git patch-id --stable` at capture time. A rebase or
   // merge queue rewrites the SHA but keeps the patch-id, and once the original
   // commit object is gone (branch deleted + gc, or a fresh CI clone that never
@@ -213,6 +250,15 @@ export async function syncCommit(
   // A shallow clone diffs a boundary commit against the empty tree: wrong id, so record none.
   const patchId = isCompleteRepo(root) ? commitPatchIds([meta.sha], root).get(meta.sha) : undefined;
   const patchTag = patchId ? [`${PATCH_ID_PREFIX}${patchId}`] : [];
+
+  // A fix names the decisions whose code it corrected, so the next reader of those sees it.
+  // One that replaces most of what an earlier commit wrote says so too.
+  const origins = fixedOrigins(meta.sha, root);
+  const earlier = origins.length ? (home === "private" ? store.recs("decisions") : store.json.loadAll("decisions")) : [];
+  const repairs = [
+    ...(isFixSubject(meta.subject) ? repairEvidence(origins, earlier, id) : []),
+    ...rewriteEvidence(origins, earlier, id, (sha) => linesWritten(sha, root)),
+  ];
 
   const components = store.json.loadAll("components");
   const relatedComponents = components
@@ -265,11 +311,11 @@ export async function syncCommit(
     valid_to: existing?.valid_to ?? null,
     // What this commit DELETED — the Regression Guard later matches a re-adding
     // diff against this (recompute from the fresh analysis, even on --force).
-    retired: { symbols: analysis.removedSymbols.map((s) => s.name), deps: analysis.removedDeps },
+    retired: analysis.retired,
     provenance: {
       source: draft.source,
       confidence: draft.confidence,
-      evidence: [`commit:${meta.shortSha}`, synthEvidence, ...branchTag, ...substantiveFiles.slice(0, 8), ...patchTag],
+      evidence: [`commit:${meta.shortSha}`, synthEvidence, ...branchTag, ...substantiveFiles.slice(0, 8), ...patchTag, ...(saysWhy || (input.chat && !draft.fellBackTo) ? [] : [UNSTATED]), ...repairs, ...replaces],
       last_verified: new Date().toISOString(), // when the Hunch last re-derived this
     },
     date: meta.date, // the commit date
@@ -286,6 +332,7 @@ export async function syncCommit(
   // which read as an accidental bypass and invited exactly that wrong fix.
   if (home === "private") store.putPrivate("decisions", decision);
   else store.json.put("decisions", decision);
+  if (input.chat && !draft.fellBackTo) forgetChat(root, chat);
   return { status: "written", decision, provider: actualProvider, home, ...(draft.fallbackReason ? { fallbackReason: draft.fallbackReason } : {}) };
 }
 
@@ -341,30 +388,34 @@ export async function recordFailure(
 
   // Seed the id from the test id (stable), not the LLM title — one bug per test.
   const id = bugId(failure.test);
-  // recurrence = a DIFFERENT prior bug with a similar symptom (not this same one).
-  // Query text mirrors the corpus side (title+symptom+root_cause) for symmetry.
   const home = store.captureHome(!!opts.private, "bugs");
+  // The same test failing after its fix is the plainest recurrence: the record keeps who
+  // brought the bug in, what fixed it then and its cause, and is marked regressed.
+  const known = home === "private" ? store.getPrivateRec("bugs", id) : store.json.get("bugs", id);
+  const cameBack = known?.status === "fixed" || known?.status === "regressed";
+  // Otherwise recurrence = a DIFFERENT prior bug with a similar symptom.
+  // Query text mirrors the corpus side (title+symptom+root_cause) for symmetry.
   const prior = findRecurrence(store, `${draft.title} ${draft.symptom} ${draft.root_cause}`, id, home);
 
   const affectedFiles = [...new Set(suspects.map((s) => s.file))];
   const bug: Bug = {
     id,
-    title: draft.title,
+    title: known?.title ?? draft.title,
     symptom: draft.symptom,
-    root_cause: draft.root_cause,
+    root_cause: known?.root_cause || draft.root_cause,
     severity: draft.severity,
-    status: "open",
+    status: cameBack ? "regressed" : known?.status ?? "open",
     affected_files: affectedFiles,
     affected_symbols: suspects.map((s) => s.id),
     lineage: {
-      introduced_commit: null,
+      introduced_commit: known?.lineage.introduced_commit ?? null,
       detected: failure.test,
-      fixed_commit: null,
-      recurrence_of: prior?.id ?? null,
-      spawned_decision: null,
-      spawned_constraint: null,
+      fixed_commit: known?.lineage.fixed_commit ?? null,
+      recurrence_of: prior?.id ?? known?.lineage.recurrence_of ?? null,
+      spawned_decision: known?.lineage.spawned_decision ?? null,
+      spawned_constraint: known?.lineage.spawned_constraint ?? null,
     },
-    provenance: {
+    provenance: known?.provenance.source.split("+").includes("human_confirmed") ? known.provenance : {
       source: draft.source,
       confidence: draft.confidence,
       evidence: [`test:${failure.test}`, ...affectedFiles.slice(0, 6)],
@@ -379,16 +430,18 @@ export async function recordFailure(
   const touched = new Set<SynthesisHome>([home]);
   let constraint: Constraint | undefined;
   let constraintKept = false;
-  if (shouldPromoteConstraint(draft.severity, bug.root_cause, !!prior)) {
+  if (shouldPromoteConstraint(draft.severity, bug.root_cause, !!prior || cameBack)) {
     const constraintHome = store.captureHome(!!opts.private, "constraints");
-    ({ constraint, kept: constraintKept } = promoteConstraint(store, bug, constraintHome, !!prior, !!opts.byPerson));
+    ({ constraint, kept: constraintKept } = promoteConstraint(store, bug, constraintHome, !!prior || cameBack, !!opts.byPerson));
     touched.add(constraintHome);
     bug.lineage.spawned_constraint = constraint.id;
     putBugInHome(store, bug, home);
   }
   const componentHome = store.captureHome(!!opts.private, "components");
-  raiseFragility(store, affectedFiles, componentHome);
-  touched.add(componentHome);
+  if (!store.keepsPersonal("bugs")) { // the component record is everyone's
+    raiseFragility(store, affectedFiles, componentHome);
+    touched.add(componentHome);
+  }
 
   return { status: "written", bug, constraint, constraintKept, provider: actualProvider, touchedHomes: [...touched] };
 }
@@ -410,11 +463,11 @@ export interface TestRunCapture {
 /** The closing line of `hunch capture-tests`: promoted constraints split into active
  *  rules and drafts still awaiting `hunch review --confirm` (#704). */
 export function testCaptureSummary(
-  results: Array<{ bug: { lineage: { recurrence_of?: string | null } }; constraint?: { status: string } | null; constraintKept?: boolean }>,
+  results: Array<{ bug: { status?: string; lineage: { recurrence_of?: string | null } }; constraint?: { status: string } | null; constraintKept?: boolean }>,
   fixed: number,
   suiteStatus: number | null,
 ): string {
-  const recurrences = results.filter((r) => r.bug.lineage.recurrence_of).length;
+  const recurrences = results.filter((r) => r.bug.lineage.recurrence_of || r.bug.status === "regressed").length;
   const promotedRules = results.filter((r) => r.constraint && !r.constraintKept);
   const drafts = promotedRules.filter((r) => r.constraint!.status === "draft").length;
   const promoted = promotedRules.length
@@ -458,8 +511,10 @@ export async function captureTestRun(
   const home = store.captureHome(!!input.private, "bugs");
   for (const name of report.passed) {
     const b = home === "private" ? store.getPrivateRec("bugs", bugId(name)) : store.json.get("bugs", bugId(name));
-    if (b && b.status === "open") {
-      const resolved: Bug = { ...b, status: "fixed", lineage: { ...b.lineage, fixed_commit: sha } };
+    if (b && (b.status === "open" || b.status === "regressed")) {
+      // What the fix replaced says which commit brought the bug in.
+      const origin = !b.lineage.introduced_commit && sha && isFixSubject(commitMeta(sha, root)?.subject ?? "") ? mainOrigins(fixedOrigins(sha, root))[0]?.sha : undefined;
+      const resolved: Bug = { ...b, status: "fixed", lineage: { ...b.lineage, fixed_commit: sha, ...(origin ? { introduced_commit: origin } : {}) } };
       putBugInHome(store, resolved, home);
       touchedHomes.add(home);
       fixed.push(resolved);
@@ -629,7 +684,7 @@ function findRecurrence(store: HunchStore, text: string, excludeId: string, home
   if (want.size === 0) return undefined;
   let best: Bug | undefined;
   let bestScore = 0;
-  for (const b of store.recsInHome("bugs", home)) {
+  for (const b of [...store.recsInHome("bugs", home), ...(store.keepsPersonal("bugs") ? store.personalRecs("bugs") : [])]) {
     if (b.id === excludeId) continue;
     // symmetric with the query side (which now also includes root_cause)
     const have = salientTerms(`${b.title} ${b.symptom} ${b.root_cause}`);

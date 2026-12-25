@@ -15,7 +15,18 @@ function segToRe(seg: string): string {
     .replace(/\?/g, "[^/]");
 }
 
+/** Compiled globs: one hook tests a path against some hundred scopes, several times over. */
+const compiled = new Map<string, RegExp>();
 function globToRegExp(glob: string): RegExp {
+  const known = compiled.get(glob);
+  if (known) return known;
+  if (compiled.size >= 5_000) compiled.clear();
+  const re = compileGlob(glob);
+  compiled.set(glob, re);
+  return re;
+}
+
+function compileGlob(glob: string): RegExp {
   // Collapse runs of consecutive "**" segments so "**/**", "a/**/**/b" etc.
   // behave like a single globstar (avoids a spurious leading slash / no-match).
   const segs = glob.split("/").filter((s, i, a) => !(s === "**" && a[i - 1] === "**"));

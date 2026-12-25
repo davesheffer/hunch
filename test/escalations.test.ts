@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pendingEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, summarizeEscalations, escalationHeadline, relevantEscalations, type Escalation, type PolicyLite } from "../src/core/escalations.js";
+import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, summarizeEscalations, escalationHeadline, relevantEscalations, type Escalation, type PolicyLite } from "../src/core/escalations.js";
 import type { Decision } from "../src/core/types.js";
 
 const D = (over: Partial<Decision> & { id: string }): Decision => ({
@@ -384,4 +384,18 @@ test("relevantEscalations anchors policies by scope, matches globs, and ignores 
   assert.equal(pick("which escalations are open?").length, 3, "prose still asks them all");
   // a selection id (top or qualifying, unioned by the caller) counts
   assert.deepEqual(pick("go", [], ["dec_o"]), ["other"]);
+});
+
+test("two people rewrote one record at once: one question carrying both texts, gone once settled", async () => {
+  const { editRecord } = await import("../src/core/memoryEdit.js");
+  const clash = D({ id: "dec_a" });
+  clash.provenance = { ...clash.provenance, other_edits: [{ field: "decision", text: "30 minutes" }] };
+  const [e, ...rest] = editConflictEscalations([clash, D({ id: "dec_b" })]);
+  assert.equal(rest.length, 0);
+  assert.match(e!.detail, /did a thing.*30 minutes/);
+  for (const change of [{ keepCurrent: true }, { text: "10 minutes" }]) {
+    const r = editRecord("decision", clash, change, "2026-01-01T00:00:00Z");
+    assert.ok(r.ok && r.changed);
+    assert.deepEqual(editConflictEscalations([r.record as typeof clash]), []);
+  }
 });

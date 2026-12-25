@@ -393,6 +393,7 @@ test("each record of a two-task Stop, and the card, see the tree the previous fl
     store.json.ensureDirs();
     store.json.put("decisions", decision("dec_one", "first choice"));
     writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ task_records: "shared" })); // records that commit
+    writeFileSync(join(root, ".hunch", "local.json"), JSON.stringify({ reportPresentation: "full" }));
     updateClaudeMd(root, store); writeAgentsMd(root, store);
     run(root, "add", "-A");
     run(root, "commit", "-qm", "baseline");

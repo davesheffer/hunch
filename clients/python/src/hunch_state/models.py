@@ -58,11 +58,17 @@ ActionReceiptVisibility = TypedDict("ActionReceiptVisibility", {
     "writers": Required[list[str]],
 }, total=False)
 
+ActionReceiptProvenanceOtherEditsItem = TypedDict("ActionReceiptProvenanceOtherEditsItem", {
+    "field": Required[str],
+    "text": Required[str],
+}, total=False)
+
 ActionReceiptProvenance = TypedDict("ActionReceiptProvenance", {
     "source": Required[str],
     "confidence": Required[float],
     "evidence": Required[list[str]],
     "last_verified": str,
+    "other_edits": list[ActionReceiptProvenanceOtherEditsItem],
 }, total=False)
 
 ActionReceipt = TypedDict("ActionReceipt", {

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 rules-ab-results.jsonl
+team-ab-results.jsonl
 *.log
 .vercel/
 

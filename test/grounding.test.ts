@@ -23,7 +23,8 @@ test("grounding tool signatures match the real MCP param names (no agent-mislead
   t.after(cleanup);
   const md = renderHunchSection(store);
 
-  assert.match(md, /hunch_context\(target, task_id\)/, "context retains its target and carries explicit task correlation");
+  assert.match(md, /hunch_context\(target, title\)/, "without a hook, one call opens the task and brings its memory");
+  assert.match(md, /no lookup first/, "with a hook the memory arrives by itself");
   assert.match(md, /hunch_query\(query\)/, "hunch_query param is `query`, not `question`");
   assert.match(md, /`hunch_why\(symptom, view: "bugs"\)`/, "past bugs are found from the symptom");
   assert.match(md, /hunch_runbook\(task\)/, "hunch_runbook is advertised so agents can discover it");

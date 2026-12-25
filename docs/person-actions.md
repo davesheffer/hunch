@@ -30,6 +30,8 @@ Challenging a rule (`hunch challenge <id>`) is open to agents: it only flags a r
 1. **Terminal confirmation.** In an interactive terminal (stdin and stdout are both a TTY) the CLI asks you to type the rule id: `Type con_x to confirm: <action>`. Anything else refuses. `hunch person-token init` once, with the token set as `HUNCH_PERSON_TOKEN` in your own shell, saves typing ids.
 2. **Person token.** A trusted tool, such as the Nuryel control plane, sends the token in the `HUNCH_PERSON_TOKEN` environment variable. The CLI compares its sha256 with the hash in `~/.hunch/person-token.json` (constant-time). If `HUNCH_PERSON_TOKEN` is set and the check fails for any reason (no file, symlink, not a regular file, unreadable, wrong token) the action is refused and the CLI does not fall back to a terminal prompt.
 
+`hunch work shared` (stop working privately) and `hunch work share <id>` (share one private record) take the same confirmation; the word to type is `shared` or the id. An agent can turn private on, never off.
+
 3. **Sign-off.** You answer an open question about one record, in your chat or in a terminal. This works only for sign-off. It does not unlock the commands above.
 
 ## Sign-off
@@ -62,6 +64,25 @@ Applying a decision that replaces another one closes the old one. If a different
 
 Signing a decision does not arm blocking tripwires for the alternatives it rejected. `hunch review --accept` does that for a draft.
 
+### In everyday words
+
+Decisions and rules that only remind don't need the exact words. Right after the plan or question, you can type or dictate, in English or Hebrew:
+
+- `yes`, `keep both`, `keep the first, drop the second`, `the first yes, the second no`, `drop rule 2 and keep the rest`
+- `כן`, `תשאיר את הראשון ותמחק את השני`, `תשאיר הכל חוץ מהשני`
+
+"Keep" applies a step and "drop" discards it. "No" and "leave" change nothing, and so does not naming a step. Every word has to be understood. `keep the first if CI passes`, `keep both?` and `yes I think so` record nothing. So does an answer that could mean two things, such as "keep it" about a signed rule that was just reworded.
+
+**A blocking rule always takes one more step.** This also covers a rule that would become blocking or stop being blocking. Everyday words don't settle it: Hunch records the rest, then asks about the blocking part alone. Tap the menu, or say exactly `apply`.
+
+Your words are kept on the record. `undo that` works while the last message is still about what you signed. `undo sign-off` always works.
+
+Hunch reads your chat messages. It can't tell dictated text from typed text, or who was speaking. Words from a separate voice call reach the assistant as an unconfirmed record, so they never count.
+
+### What Hunch asks you about
+
+Only a blocking rule, or one an agent asked to make blocking. Decisions and reminders do the same with or without a signature, so they wait quietly: `hunch signoff --all` lists them. A rule recorded before 2.2.0 doesn't show that an agent asked for blocking, so it is listed there too.
+
 ### Exact wording
 
 Upper or lower case doesn't matter. One final `.` or `!` is fine, and so is bold typed with `*`. The id may also come first: `con_x apply`. The whole message has to match one of these forms. Parts in brackets are optional:
@@ -71,7 +92,7 @@ Upper or lower case doesn't matter. One final `.` or `!` is fine, and so is bold
 - `change [it] [<id>] [<what to change>]`, or `reword`
 - `apply but <condition>` counts as `change`: nothing is written until you see the new version
 
-So `apply`, `yes, apply it`, `apply con_x as warning` and `discard: we dropped that service` are answers. `yes`, `ok`, `keep it`, `apply?`, `please apply` and `discard the draft` are not.
+So `apply`, `yes, apply it`, `apply con_x as warning` and `discard: we dropped that service` are answers. `ok`, `apply?` and `discard the draft` are not. `yes` and `keep it` count only as [everyday words](#in-everyday-words).
 
 `undo sign-off` puts back what the last answer changed, unless it changed since. `undo my last sign-off` works too.
 

@@ -353,6 +353,20 @@ test("cli:edit --rationale on a constraint; wrong-kind flags and unknown ids are
   } finally { cleanupDir(root); }
 });
 
+test("cli:edit --keep-current drops the text another person wrote at the same time", () => {
+  const root = fixtureRepo();
+  try {
+    const file = join(root, ".hunch", "decisions", "dec_acc.json");
+    const rec = JSON.parse(readFileSync(file, "utf8")) as Decision;
+    writeFileSync(file, JSON.stringify({ ...rec, provenance: { ...rec.provenance, other_edits: [{ field: "decision", text: "the other wording" }] } }));
+    const run = spawnSync(process.execPath, hunchCliArgs("edit", "dec_acc", "--keep-current"), { cwd: root, encoding: "utf8", env: cliEnv() });
+    assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+    const kept = read<Decision>(root, "decisions", "dec_acc");
+    assert.equal(kept.decision, rec.decision);
+    assert.equal(kept.provenance.other_edits, undefined);
+  } finally { cleanupDir(root); }
+});
+
 test("cli:edit with an unchanged value exits 0 without a write or commit (--json changed:false)", () => {
   const root = fixtureRepo();
   try {

@@ -103,8 +103,8 @@ export function createProofPlan(
   const readDecision = (id: string) => opts.publicOnly
     ? store.json.get("decisions", id)
     : opts.privateOnly
-      ? store.getPrivateRec("decisions", id)
-      : store.getRec("decisions", id);
+      ? store.overlayRec("decisions", id)
+      : store.sharedRec("decisions", id);
   const decision = [...policy.legacy_refs, ...policy.evidence]
     .filter((ref) => ref.startsWith("dec_"))
     .map(readDecision)

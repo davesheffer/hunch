@@ -17,7 +17,7 @@ test("self-heal: refreshExistingGrounding rewrites a stale grounding doc, idempo
   updateClaudeMd(root, store); // create a correct CLAUDE.md
   // simulate grounding written by an OLD generator (the param-name bug)
   writeFileSync(claude, readFileSync(claude, "utf8")
-    .replace("hunch_context(target, task_id)", "hunch_context(target_or_task)")
+    .replace("hunch_context(target, title)", "hunch_context(target_or_task)")
     .replace("hunch_query(query)", "hunch_query(question)"));
   assert.match(readFileSync(claude, "utf8"), /hunch_context\(target_or_task\)/);
   assert.match(readFileSync(claude, "utf8"), /hunch_query\(question\)/);
@@ -25,7 +25,7 @@ test("self-heal: refreshExistingGrounding rewrites a stale grounding doc, idempo
   const changed = refreshExistingGrounding(root, store);
   assert.deepEqual(changed, ["CLAUDE.md"], "the stale doc was healed");
   assert.doesNotMatch(readFileSync(claude, "utf8"), /hunch_context\(target_or_task\)/);
-  assert.match(readFileSync(claude, "utf8"), /hunch_context\(target, task_id\)/);
+  assert.match(readFileSync(claude, "utf8"), /hunch_context\(target, title\)/);
   assert.doesNotMatch(readFileSync(claude, "utf8"), /hunch_query\(question\)/);
   assert.match(readFileSync(claude, "utf8"), /hunch_query\(query\)/);
 

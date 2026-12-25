@@ -304,7 +304,7 @@ export class ConstitutionService {
     }
     for (const [category, runbookId] of Object.entries(plan.runbooks)) {
       const publicDuplicate = this.store.recsInHome("runbooks", "public").some((runbook) => runbook.id === runbookId);
-      if (!this.store.getPrivateRec("runbooks", runbookId) || publicDuplicate) {
+      if (!this.store.overlayRec("runbooks", runbookId) || publicDuplicate) {
         throw new Error(`G2 ${category} runbook ${runbookId} must exist in the configured private overlay`);
       }
     }
@@ -319,7 +319,7 @@ export class ConstitutionService {
     notes: string,
     opts: { now?: string; supersedes?: string | null } = {},
   ): RunbookRehearsal {
-    const runbook = this.store.getPrivateRec("runbooks", runbookId);
+    const runbook = this.store.overlayRec("runbooks", runbookId);
     if (!runbook) throw new Error(`private runbook ${runbookId} not found`);
     const receipt = compileRunbookRehearsal({
       runbook_id: runbookId,
@@ -987,7 +987,7 @@ export class ConstitutionService {
     if (!manifest) throw new Error("No current private G2 plan; operational drill cannot bind an exact runbook");
     if (!G2_RUNBOOK_CATEGORIES.includes(category)) throw new Error(`unknown G2 operational drill category ${category}`);
     const runbookId = manifest.runbooks[category];
-    const runbook = this.store.getPrivateRec("runbooks", runbookId);
+    const runbook = this.store.overlayRec("runbooks", runbookId);
     const publicDuplicate = this.store.recsInHome("runbooks", "public").some((candidate) => candidate.id === runbookId);
     if (!runbook || publicDuplicate) throw new Error(`G2 ${category} runbook ${runbookId} is not in one exact private-only home`);
     return executeG2OperationalDrill(this.root, manifest, runbook, category);

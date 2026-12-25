@@ -10,8 +10,10 @@
  *   - bugLineage():     bugs matching a symptom/symbol + their lineage
  *   - fragility():      ranked fragility report with evidence
  */
+import { TEST_FILE } from "../core/testFiles.js";
+import { memoized } from "../core/hookMemo.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
-import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, type HunchPaths } from "../core/paths.js";
 import { retireRecord } from "../core/lifecycle.js";
 import { ENTITY_KINDS, type Component, type Constraint, type Bug, type Decision, type Symbol, type Edge, type Finding, type RejectedTripwire, type EntityKind, type EntityFor, type TaskRecord } from "../core/types.js";
@@ -19,6 +21,7 @@ import { openDb, withIndexLock, withTx, type DB } from "./db.js";
 import { RESET_SQL, embedHash } from "./schema.js";
 import { selectEmbedder, type Embedder } from "./embedder.js";
 import { JsonStore } from "./jsonStore.js";
+import { isPersonalKind, personalDir, workingPrivately } from "./personalHome.js";
 import { memoryPolicy, memoryPolicyProblem, readConfig, STRUCTURAL_KINDS, type MemoryPolicy } from "../core/config.js";
 import { readRepoProfile } from "../core/repoProfile.js";
 import {
@@ -37,10 +40,13 @@ import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectT
 import { resolveTaskRankingMode } from "../core/taskRankingMode.js";
 import { currentForTopic, isInForce, isLive, liveForTopic } from "../core/topics.js";
 import { supersedesEdge } from "../core/edges.js";
+import { isFixSubject, laterFixes, laterRewrites, repairedIds } from "../core/repairs.js";
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
+import { UNDECIDED_TITLE } from "../core/thoughts.js";
 import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
+import { toldDecisions } from "../extractors/landing.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffStatus } from "../extractors/diff.js";
 import type { CheckReport, CheckDirect, CausalWhy, ImpactReport } from "../core/checkreport.js";
 import {
@@ -136,14 +142,24 @@ export interface FragileNode {
   evidence: string[];
 }
 
-/** Test sources by common layout and name, any language. */
-const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|spec|specs|e2e|fixtures?)\/|[._-](?:test|spec)s?\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
+/** Why a capture marked private is refused when memory is shared. */
+/** "personal" asks for this machine only (personalHome.ts); true is the overlay. */
+export type Privacy = boolean | "personal";
+
+export const PRIVATE_IN_TEAM = "this repository's memory is shared with the team, so a record marked private would be sent to everyone who has it. Nothing was written. Leave out private to share it. To keep everything you record on this machine instead: `hunch work private`.";
+
+const sharesPublication = (overlay: string, code: string): boolean =>
+  memoized("publication", code, overlay, () => sameGitPublication(overlay, code));
 
 export class HunchStore {
   readonly json: JsonStore;
   /** Optional PRIVATE overlay (HUNCH_PRIVATE_DIR) — a second store in a repo the
    *  user controls. Unioned into reads via recs(); never written by public paths. */
   private readonly privateJson?: JsonStore;
+  /** This person's own records on this machine (personalHome.ts). Read next to the other homes,
+   *  never committed, pushed or rendered into anything shared. */
+  private readonly personalRoot: string;
+  private personalStore?: JsonStore;
   /** The resolved private-overlay hunch dir (from env or .hunch/local.json), or undefined
    *  when no overlay is configured. Surfaced so `hunch doctor` reflects the true state. */
   readonly privateDir?: string;
@@ -201,6 +217,7 @@ export class HunchStore {
 
   constructor(private readonly paths: HunchPaths) {
     this.json = new JsonStore(paths);
+    this.personalRoot = personalDir(paths.root);
     // Private overlay location: env (override, for CI / portability) → else a gitignored
     // local config (.hunch/local.json) so `hunch private` enables it with NO env var, and
     // the MCP server / hook pick it up automatically. Relative paths resolve from root.
@@ -253,14 +270,15 @@ export class HunchStore {
       const publicRoot = canonical(this.paths.root);
       const nestedBoundary = pathIsWithin(resolve(candidate), resolve(this.paths.root))
         || pathIsWithin(publicationProbe, publicRoot);
-      const distinctNestedRoot = nestedBoundary ? gitWorktreeRoot(publicationProbe) : null;
+      const distinctNestedRoot = nestedBoundary ? memoized("worktree-root", publicationProbe, "", () => gitWorktreeRoot(publicationProbe)) : null;
       if (
         canonical(candidate) === canonical(this.paths.hunch) ||
-        (nestedBoundary && (!distinctNestedRoot || sameGitPublication(distinctNestedRoot, this.paths.root))) ||
+        (nestedBoundary && (!distinctNestedRoot || sharesPublication(distinctNestedRoot, this.paths.root))) ||
         // If these paths are identical, the nested-boundary clause just ran
         // this exact proof. Different probe paths still need their own check;
-        // no result is retained across store opens or publication operations.
-        (distinctNestedRoot !== publicationProbe && sameGitPublication(publicationProbe, this.paths.root))
+        // the answer is kept only between the store opens of one hook event, which
+        // follow each other at once; a publication operation always asks again.
+        (distinctNestedRoot !== publicationProbe && sharesPublication(publicationProbe, this.paths.root))
       ) {
         throw new Error(
           `Unsafe private overlay "${candidate}" shares the public code repository's local or remote publication boundary. ` +
@@ -341,13 +359,21 @@ export class HunchStore {
       "Fix .hunch/config.json (`hunch doctor` names the problem), or capture with private: true to write to the overlay.";
   }
 
+  /** With shared team memory the overlay IS the team's store and is pushed, so "private" has no
+   *  home there. Every capture entry point that takes a person's or agent's `private` asks this
+   *  first. `captureHome(true)` stays usable by the code that only means "the overlay". */
+  refusePrivateInTeam(asked: boolean | undefined): void {
+    if (asked && this.refusesPrivate) throw new Error(`Refused: ${PRIVATE_IN_TEAM}`);
+  }
+
   /** Where a capture belongs: an explicit private:true always goes to the overlay
    *  (putPrivate throws rather than silently landing public when none is configured);
    *  otherwise the overlay in unified ("shared") mode, else the public store. ONE home
    *  per record — the single-source-of-truth contract. `kind` is what the caller writes
    *  (a memory policy homes kinds differently); null names a whole-partition home, such
    *  as a state ledger, which follows the policy's home. */
-  captureHome(isPrivate: boolean, kind: EntityKind | null): "private" | "public" {
+  captureHome(isPrivate: Privacy, kind: EntityKind | null): "private" | "public" {
+    if (this.keepsPersonal(kind, isPrivate)) return "private";
     if (isPrivate) return "private";
     if (this.memoryPolicyProblem) {
       // Index output keeps the mode's home: shared mode homes it in the overlay.
@@ -369,38 +395,51 @@ export class HunchStore {
     return this.unified ? "private" : "public";
   }
 
+  /** The overlay's `.hunch` folder when decisions are kept there, else null: where files that hold
+   *  a person's words but are not records (design answers) belong. */
+  get memoryOverlayDir(): string | null {
+    return this.privateDir && this.captureHome(false, "decisions") === "private" ? this.privateDir : null;
+  }
+
   /** Write a capture to its ONE home (see captureHome). Every capture path — MCP tools,
    *  post-commit synthesis, inline intents, record-constraint/conform, runbooks — funnels
    *  through here so all modes, branches, worktrees, teams, and agents agree on where
    *  memory lives. */
-  putCapture<K extends EntityKind>(kind: K, record: EntityFor[K], isPrivate = false): EntityFor[K] {
-    const home = this.admitCapture(kind, record, isPrivate);
-    return home === "private" ? this.putPrivate(kind, record) : this.json.put(kind, record);
+  putCapture<K extends EntityKind>(kind: K, record: EntityFor[K], isPrivate: Privacy = false): EntityFor[K] {
+    this.admitCapture(kind, record, isPrivate);
+    const target = this.captureStore(kind, isPrivate);
+    target.ensureDirs();
+    return target.put(kind, record);
   }
 
   /** putCapture for a record that must not exist yet: null when its file appeared first. */
   createCapture<K extends EntityKind>(kind: K, record: EntityFor[K]): EntityFor[K] | null {
-    const home = this.admitCapture(kind, record, false);
-    const target = home === "private" ? this.privateJson : this.json;
-    if (!target) {
-      throw new Error("No private store configured — set HUNCH_PRIVATE_DIR to a directory Hunch can write sensitive records into.");
-    }
+    this.admitCapture(kind, record, false);
+    const target = this.captureStore(kind, false);
     target.ensureDirs();
     return target.create(kind, record);
   }
 
-  private admitCapture<K extends EntityKind>(kind: K, record: EntityFor[K], isPrivate: boolean): "public" | "private" {
+  private admitCapture<K extends EntityKind>(kind: K, record: EntityFor[K], isPrivate: Privacy): "public" | "private" {
     const home = this.captureHome(isPrivate, kind);
     const id = (record as { id: string }).id;
     const lookup = (json: JsonStore | undefined) => kind === "derived" || kind === "receipts" || kind === "commitments"
       ? json?.getDirect(kind, id) : json?.get(kind, id);
-    const targetHasRecord = !!lookup(home === "private" ? this.privateJson : this.json);
-    const otherHasRecord = !!lookup(home === "private" ? this.json : this.privateJson);
+    const target = this.captureStore(kind, isPrivate);
+    const targetHasRecord = !!lookup(target);
+    const personal = this.personalJson();
+    const otherHasRecord = [this.json, this.privateJson, personal].some((json) => json !== target && !!lookup(json));
     // Legacy repositories can already contain twins, so an idempotent update in
     // the selected home remains possible. A new capture must never CREATE that
     // ambiguous state: merged/private-first reads would make later writers and
     // public renderers disagree about which record is real.
     if (!targetHasRecord && otherHasRecord) {
+      if (target === personal) {
+        throw new Error(`Refused: ${kind} ${id} is already recorded for everyone, so a private version of it would change what the team sees. Nothing was written. Record what is new under another title.`);
+      }
+      if (lookup(personal)) {
+        throw new Error(`Refused: ${kind} ${id} is private and stays on this machine. Nothing was written. Its owner can share it: hunch work share ${id}`);
+      }
       if (home === "private" && this.memoryPolicy.home === "overlay" && !isPrivate) {
         throw new Error(`Refused: ${kind} ${id} lives in the public store but the memory policy homes ${kind} in the overlay; move it first (hunch memory-policy migrate)`);
       }
@@ -420,10 +459,7 @@ export class HunchStore {
    */
   replaceCaptures<K extends EntityKind>(kind: K, records: EntityFor[K][], isPrivate = false): void {
     const home = this.captureHome(isPrivate, kind);
-    const target = home === "private" ? this.privateJson : this.json;
-    if (!target) {
-      throw new Error("No private store configured — set HUNCH_PRIVATE_DIR to a directory Hunch can write sensitive records into.");
-    }
+    const target = this.captureStore(kind, isPrivate);
 
     const targetIds = new Set(target.loadAll(kind).map((record) => (record as { id: string }).id));
     const other = home === "private" ? this.json : this.privateJson;
@@ -444,14 +480,120 @@ export class HunchStore {
 
   /** Read a record by id from wherever it lives (private overlay wins on collision). */
   getRec<K extends EntityKind>(kind: K, id: string): EntityFor[K] | undefined {
-    return this.privateJson?.get(kind, id) ?? this.json.get(kind, id);
+    return this.getPrivateRec(kind, id) ?? this.json.get(kind, id);
   }
 
   /** Read a record only from the configured private overlay. Callers that must
    *  preserve privacy boundaries (for example, an explicit `--private` repair)
    *  should use this instead of overlay-first `getRec`. */
   getPrivateRec<K extends EntityKind>(kind: K, id: string): EntityFor[K] | undefined {
+    return this.personalJson()?.get(kind, id) ?? this.privateJson?.get(kind, id);
+  }
+
+  /** The personal home's store, once something was kept there or the switch is on. */
+  private personalJson(): JsonStore | undefined {
+    if (!this.personalStore && existsSync(this.personalRoot)) this.personalStore = new JsonStore(hunchPathsForDir(join(this.personalRoot, ".hunch")));
+    return this.personalStore;
+  }
+
+  /** Whether this clone is working privately now. Read each time: a long-lived server must
+   *  follow a switch thrown in another process at once. */
+  get workingPrivately(): boolean {
+    return workingPrivately(this.personalRoot);
+  }
+
+  /** Whether a new record of this kind stays on this machine. */
+  keepsPersonal(kind: EntityKind | null, isPrivate: Privacy = false): boolean {
+    return isPersonalKind(kind) && (isPrivate === "personal" || this.workingPrivately);
+  }
+
+  /** What a person's or an agent's "private" means here. Where the team shares the memory, only
+   *  this machine is private; elsewhere it is the overlay. */
+  privacy(asked: boolean | undefined): Privacy {
+    return asked && this.unified ? "personal" : !!asked;
+  }
+
+  private openPersonal(): JsonStore {
+    mkdirSync(join(this.personalRoot, ".hunch"), { recursive: true, mode: 0o700 });
+    return this.personalJson()!;
+  }
+
+  isPersonal(kind: EntityKind, id: string): boolean {
+    return !!this.personalJson()?.get(kind, id);
+  }
+
+  /** Whether an id of any kind is one of this person's own records. */
+  isPersonalId(id: string): boolean {
+    const personal = this.personalJson();
+    return !!personal && ENTITY_KINDS.some((kind) => isPersonalKind(kind) && !!personal.get(kind, id));
+  }
+
+  personalRecs<K extends EntityKind>(kind: K): EntityFor[K][] {
+    return this.personalJson()?.loadAll(kind) ?? [];
+  }
+
+  /** `recs` and this person's own records: for answers to them, never for anything others read. */
+  allRecs<K extends EntityKind>(kind: K): EntityFor[K][] {
+    return this.union(kind, true);
+  }
+
+  /** The overlay's copy only, never this person's own. */
+  overlayRec<K extends EntityKind>(kind: K, id: string): EntityFor[K] | undefined {
     return this.privateJson?.get(kind, id);
+  }
+
+  /** `getRec` without this person's own records. */
+  sharedRec<K extends EntityKind>(kind: K, id: string): EntityFor[K] | undefined {
+    return this.privateJson?.get(kind, id) ?? this.json.get(kind, id);
+  }
+
+  /** The record a write to `home` would meet or may close: working privately, only one's own. */
+  recBeside<K extends EntityKind>(kind: K, id: string, home: "public" | "private", isPrivate: Privacy = false): EntityFor[K] | undefined {
+    if (home === "public") return this.json.get(kind, id);
+    return this.keepsPersonal(kind, isPrivate) ? this.personalJson()?.get(kind, id) : this.privateJson?.get(kind, id);
+  }
+
+  /** Keep a record on this machine whatever the switch says: it names something private. */
+  keepPersonal<K extends EntityKind>(kind: K, record: EntityFor[K]): EntityFor[K] {
+    const personal = this.openPersonal();
+    personal.ensureDirs();
+    return personal.put(kind, record);
+  }
+
+  /** Memory everyone has takes no "private" record, except while this clone works privately. */
+  get refusesPrivate(): boolean {
+    return this.unified && !this.workingPrivately;
+  }
+
+  /** The records a new one must agree with: someone working privately can differ from the team,
+   *  and what they kept to themselves neither blocks nor shows in a shared record. */
+  peerRecs<K extends EntityKind>(kind: K, isPrivate: Privacy = false): EntityFor[K][] {
+    return this.keepsPersonal(kind, isPrivate) ? this.personalRecs(kind) : this.recs(kind);
+  }
+
+  /** Move one record from the personal home to where a shared capture goes now. The caller has
+   *  asked the person. Returns the home it reached. */
+  sharePersonal<K extends EntityKind>(kind: K, id: string): { record: EntityFor[K]; home: "public" | "private" } {
+    if (this.workingPrivately) throw new Error("you are still working privately; run `hunch work shared` first");
+    const personal = this.personalJson();
+    const record = personal?.get(kind, id);
+    if (!personal || !record) throw new Error(`no private record ${id} on this machine`);
+    const home = this.captureHome(false, kind);
+    const target = this.captureStore(kind, false);
+    if (target.get(kind, id) || this.json.get(kind, id) || this.privateJson?.get(kind, id)) throw new Error(`${id} is already shared`);
+    target.ensureDirs();
+    target.put(kind, record);
+    personal.delete(kind, id);
+    return { record, home };
+  }
+
+  private captureStore(kind: EntityKind, isPrivate: Privacy): JsonStore {
+    const target = this.captureHome(isPrivate, kind) === "public" ? this.json
+      : this.keepsPersonal(kind, isPrivate) ? this.openPersonal() : this.privateJson;
+    if (!target) {
+      throw new Error("No private store configured — set HUNCH_PRIVATE_DIR to a directory Hunch can write sensitive records into.");
+    }
+    return target;
   }
 
   /** Whether the overlay holds a file for this id, even one its loader skipped. */
@@ -473,7 +615,7 @@ export class HunchStore {
    *  a record that exists nowhere yet. */
   putWhereItLives<K extends EntityKind>(kind: K, record: EntityFor[K]): EntityFor[K] {
     const id = (record as { id: string }).id;
-    if (this.privateJson?.get(kind, id)) return this.putPrivate(kind, record);
+    if (this.getPrivateRec(kind, id)) return this.putPrivate(kind, record);
     if (this.json.get(kind, id)) return this.json.put(kind, record);
     return this.putCapture(kind, record);
   }
@@ -482,6 +624,7 @@ export class HunchStore {
    * uses this so rejecting a private draft cannot silently leave it behind or
    * accidentally target a public record with the same id. */
   deleteWhereItLives<K extends EntityKind>(kind: K, id: string): boolean {
+    if (this.isPersonal(kind, id)) return this.personalJson()!.delete(kind, id);
     if (this.privateJson?.get(kind, id)) return this.privateJson.delete(kind, id);
     return this.json.delete(kind, id);
   }
@@ -550,7 +693,7 @@ export class HunchStore {
     const pointerPossible = !candidates || candidates.some((dir) => {
       try { lstatSync(join(dir, "hunch", "local.json")); return true; } catch { return false; }
     });
-    const common = pointerPossible ? checkoutCommonDir(this.paths.root) : "";
+    const common = pointerPossible ? memoized("checkout-common", this.paths.root, "", () => checkoutCommonDir(this.paths.root)) : "";
     // A skipped probe is not "no common dir": the machine-profile lookup must probe itself.
     this.resolvedCommonDir = pointerPossible ? common : undefined;
     let registered: { privateDir?: string; autoCommit?: boolean; mode?: "private" | "shared" } = {};
@@ -618,11 +761,16 @@ export class HunchStore {
   /** Merged read: public ∪ private overlay (private wins on id collision). Every
    *  QUERY / REINDEX path uses this so MCP + the guards see private memory. Public-
    *  artifact writers keep using this.json.loadAll (public-only) so a private record
-   *  can never reach a committed file — see dec_d7bad4ccb7. */
+   *  can never reach a committed file — see dec_d7bad4ccb7. What a person keeps to themselves
+   *  (personalHome.ts) is left out: `allRecs` adds it. */
   recs<K extends EntityKind>(kind: K): EntityFor[K][] {
+    return this.union(kind, false);
+  }
+
+  private union<K extends EntityKind>(kind: K, withPersonal: boolean): EntityFor[K][] {
     const pub = this.json.loadAll(kind);
-    const priv = this.suppressPrivate ? undefined : this.privateJson?.loadAll(kind);
-    if (!priv?.length) return pub;
+    const priv = this.suppressPrivate ? [] : [...(this.privateJson?.loadAll(kind) ?? []), ...(withPersonal ? this.personalRecs(kind) : [])];
+    if (!priv.length) return pub;
     const byId = new Map<string, EntityFor[K]>();
     for (const r of pub) byId.set((r as { id: string }).id, r);
     for (const r of priv) byId.set((r as { id: string }).id, r);
@@ -645,6 +793,19 @@ export class HunchStore {
     return this.unified ? this.recs(kind) : this.json.loadAll(kind);
   }
 
+  /** Decisions as they should be told in this checkout (see extractors/landing.ts). For reading
+   *  only: anything that writes a decision back starts from `recs`. */
+  told(decisions: Decision[] = this.recs("decisions")): Decision[] {
+    return !decisions.length ? decisions : toldDecisions(decisions, this.paths.root, (id) => !this.privateJson?.get("decisions", id));
+  }
+
+  /** The records of the memory this repository works from: the overlay too when that is where its
+   *  decisions live (shared, or `hunch private --migrate`). An overlay beside a public store is
+   *  opted into, so it stays out here. For what a person or their assistant reads, never for files. */
+  inUseRecs<K extends EntityKind>(kind: K): EntityFor[K][] {
+    return this.memoryOverlayDir ? this.recs(kind) : this.advisoryRecs(kind);
+  }
+
   /** Records from exactly one storage home (no public/private union). Capture
    * paths use this for identity/lineage checks so a private record can never
    * inherit or disclose relationships from an identically-shaped public record. */
@@ -657,6 +818,11 @@ export class HunchStore {
     return !!this.privateJson;
   }
 
+  /** Whether any private home, the overlay or this person's own, can hold a record. */
+  get readsPrivate(): boolean {
+    return this.hasPrivate || !!this.personalJson();
+  }
+
   /** Public project root protected from private-overlay commit/push operations. */
   get publicRoot(): string {
     return this.paths.root;
@@ -666,6 +832,13 @@ export class HunchStore {
    *  HUNCH_PRIVATE_DIR is configured, so a "private" write can never silently land
    *  in the public `.hunch/`. */
   putPrivate<K extends EntityKind>(kind: K, record: EntityFor[K]): EntityFor[K] {
+    const id = (record as { id: string }).id;
+    // An update stays where the record lives; a new one follows the switch.
+    if (this.isPersonal(kind, id) || (this.keepsPersonal(kind) && !this.privateJson?.get(kind, id))) {
+      const personal = this.openPersonal();
+      personal.ensureDirs();
+      return personal.put(kind, record);
+    }
     if (!this.privateJson) {
       throw new Error("No private store configured — set HUNCH_PRIVATE_DIR to a directory Hunch can write sensitive records into.");
     }
@@ -687,7 +860,7 @@ export class HunchStore {
    *  SQLite/FTS is derived state; long-lived consumers compare this marker with
    *  the marker captured only after a successful rebuild. */
   sourceStamp(): string {
-    return `${this.json.changeStamp()}::${this.privateJson?.changeStamp() ?? "no-overlay"}`;
+    return `${this.json.changeStamp()}::${this.privateJson?.changeStamp() ?? "no-overlay"}::${this.personalJson()?.changeStamp() ?? "none"}`;
   }
 
   /** Rebuild from fresh disk reads after an out-of-process Git pull or capture.
@@ -696,6 +869,7 @@ export class HunchStore {
   reindexFresh(): { counts: Record<string, number> } {
     this.json.clearCache();
     this.privateJson?.clearCache();
+    this.personalJson()?.clearCache();
     return this.reindex();
   }
 
@@ -726,11 +900,11 @@ export class HunchStore {
   private indexMarks(): IndexMarks {
     const manifest = (stamp: string | undefined) => stamp?.split("|")[0] ?? "no-overlay";
     const source = this.sourceStamp();
-    const [pub, priv] = source.split("::");
+    const [pub, priv, own] = source.split("::");
     const kinds: Record<string, string> = {};
-    for (const kind of ENTITY_KINDS) kinds[kind] = `${this.json.kindStamp(kind)}/${this.privateJson?.kindStamp(kind) ?? ""}`;
+    for (const kind of ENTITY_KINDS) kinds[kind] = `${this.json.kindStamp(kind)}/${this.privateJson?.kindStamp(kind) ?? ""}/${this.personalJson()?.kindStamp(kind) ?? ""}`;
     // Another Hunch version may index the same records differently, so its rows are never reused.
-    return { base: `${HUNCH_VERSION}:${manifest(pub)}:${manifest(priv)}:${this.suppressPrivate ? "public-only" : "all"}`, source, kinds };
+    return { base: `${HUNCH_VERSION}:${manifest(pub)}:${manifest(priv)}:${manifest(own)}:${this.suppressPrivate ? "public-only" : "all"}`, source, kinds };
   }
 
   /** Records this process read before another one changed them must be read again, even when
@@ -741,6 +915,7 @@ export class HunchStore {
       if (seen && seen.base === marks.base && seen.kinds[kind] === marks.kinds[kind]) continue;
       this.json.clearCache(kind);
       this.privateJson?.clearCache(kind);
+      this.personalJson()?.clearCache(kind);
     }
     this.seenMarks = marks;
   }
@@ -792,7 +967,7 @@ export class HunchStore {
     };
 
     if (doing.has("components")) {
-      const comps = this.recs("components");
+      const comps = this.allRecs("components");
       const insComp = db.prepare(
         `INSERT INTO components VALUES (@id,@kind,@name,@responsibility,@paths,@status,@owners,@fragility,@ps,@pc,@pe,@created_at,@updated_at)`,
       );
@@ -809,7 +984,7 @@ export class HunchStore {
     }
 
     if (doing.has("resources")) {
-      const resources = this.recs("resources");
+      const resources = this.allRecs("resources");
       const insResource = db.prepare(
         `INSERT INTO resources VALUES (@id,@schema,@kind,@name,@scope,@locator,@lifecycle,@criticality,@contract_version,@currentness,@metadata,@ps,@pc,@pe,@created_at,@updated_at)`,
       );
@@ -829,7 +1004,7 @@ export class HunchStore {
     }
 
     if (doing.has("edges")) {
-      const edges = this.recs("edges");
+      const edges = this.allRecs("edges");
       const insEdge = db.prepare(`INSERT INTO edges VALUES (@id,@from,@to,@type,@reason,@strength,@ps,@pc,@pe)`);
       const insResourceRelationship = db.prepare(
         `INSERT INTO resource_relationships VALUES (@id,@schema,@from,@to,@type,@reason,@strength,@currentness,@environment,@criticality,@contract_version,@metadata,@ps,@pc,@pe)`,
@@ -851,7 +1026,7 @@ export class HunchStore {
     }
 
     if (doing.has("symbols")) {
-      const syms = this.recs("symbols");
+      const syms = this.allRecs("symbols");
       const insSym = db.prepare(
         `INSERT INTO symbols VALUES (@id,@file,@name,@kind,@sh,@calls,@called_by,@loc,@churn,@bug,@fanin,@fanout,@last)`,
       );
@@ -866,8 +1041,8 @@ export class HunchStore {
     }
 
     if (doing.has("decisions")) {
-      const compNames = new Map(this.recs("components").map((c) => [c.id, c.name]));
-      const decs = this.recs("decisions");
+      const compNames = new Map(this.allRecs("components").map((c) => [c.id, c.name]));
+      const decs = this.allRecs("decisions");
       const insDec = db.prepare(
         `INSERT INTO decisions VALUES (@id,@title,@status,@context,@decision,@cons,@alts,@rc,@rf,@sup,@cbb,@commit,@ps,@pc,@pe,@date)`,
       );
@@ -883,7 +1058,7 @@ export class HunchStore {
     }
 
     if (doing.has("bugs")) {
-      const bugs = this.recs("bugs");
+      const bugs = this.allRecs("bugs");
       const insBug = db.prepare(
         `INSERT INTO bugs VALUES (@id,@title,@symptom,@rc,@sev,@status,@af,@as,@lin,@ps,@pc,@pe)`,
       );
@@ -897,7 +1072,7 @@ export class HunchStore {
     }
 
     if (doing.has("constraints")) {
-      const cons = this.recs("constraints");
+      const cons = this.allRecs("constraints");
       const insCon = db.prepare(
         `INSERT INTO constraints VALUES (@id,@type,@statement,@scope,@sev,@enf,@rat,@sd,@viol,@ps,@pc,@pe)`,
       );
@@ -913,7 +1088,7 @@ export class HunchStore {
     if (doing.has("runbooks")) {
       // Runbooks (roadmap #5): advisory "how" records — no dedicated SQL table, they
       // ride the unified `search` FTS so they retrieve through the same FTS+graph path.
-      const runbooks = this.recs("runbooks");
+      const runbooks = this.allRecs("runbooks");
       for (const r of runbooks) {
         fts(r.id, "runbooks", r.task, `${r.trigger.join(" ")} ${r.steps.join(" ")} ${r.gotchas.join(" ")} ${r.outcome} ${r.files.join(" ")}`);
       }
@@ -923,7 +1098,7 @@ export class HunchStore {
     if (doing.has("findings")) {
       // Findings (observations — audited, no diff): advisory records, same
       // FTS-only ride as runbooks (dec_d32af7b821) — no dedicated SQL table.
-      const fnds = this.recs("findings");
+      const fnds = this.allRecs("findings");
       for (const f of fnds) {
         fts(f.id, "findings", f.title,
           `${f.observation} ${f.evidence.join(" ")} ${f.affected_files.join(" ")} ${f.affected_symbols.join(" ")} ${f.triage}`);
@@ -931,11 +1106,21 @@ export class HunchStore {
       counts.findings = fnds.length;
     }
 
+    if (doing.has("thoughts")) {
+      // Searchable for as long as it exists; the title says what it is wherever a hit is shown.
+      const thoughts = this.allRecs("thoughts");
+      for (const t of thoughts) {
+        fts(t.id, "thoughts", `${UNDECIDED_TITLE[t.state]}: ${t.question}`,
+          `${t.considering} ${t.leaning ?? ""} ${t.ruled_out.map((r) => `${r.option} ${r.reason}`).join(" ")} ${t.files.join(" ")} ${t.who} ${t.settled_by ?? ""}`);
+      }
+      counts.thoughts = thoughts.length;
+    }
+
     if (doing.has("tasks")) {
       // Tasks (finished agent work as graph memory): same FTS-only ride. Title +
       // the lesson/save/application record ids and touched files, so "what did
       // an agent do around X" and a record id both hit.
-      const tasks = this.recs("tasks");
+      const tasks = this.allRecs("tasks");
       for (const t of tasks) fts(t.id, "tasks", t.title, taskSearchBody(t));
       counts.tasks = tasks.length;
     }
@@ -948,7 +1133,7 @@ export class HunchStore {
     // query time (demoteHistoricalState / priorMeta), never dropped.
     for (const kind of STATE_KINDS) {
       if (!doing.has(kind)) continue;
-      const records = this.recs(kind) as StateRecord[];
+      const records = this.allRecs(kind) as StateRecord[];
       for (const record of records) {
         const doc = stateSearchDoc(kind, record);
         fts((record as { id: string }).id, kind, doc.title, doc.body);
@@ -985,7 +1170,7 @@ export class HunchStore {
       this.reindexIfMoved();
       return;
     }
-    const priv = this.suppressPrivate ? undefined : this.privateJson?.get("tasks", id);
+    const priv = this.suppressPrivate ? undefined : this.getPrivateRec("tasks", id);
     const rec = (priv ?? this.json.get("tasks", id)) as TaskRecord | undefined;
     withTx(db, () => {
       db.prepare(`DELETE FROM search WHERE ref = ? AND kind = 'tasks'`).run(id);
@@ -1076,7 +1261,7 @@ export class HunchStore {
   /** Liveness + clock for a state hit (null for every non-state kind). */
   private stateMeta(ref: string, kind: string): { live: boolean; label: string; at: string; provenance: string } | null {
     if (!isStateKind(kind)) return null;
-    const record = (this.recs(kind) as StateRecord[]).find((r) => (r as { id: string }).id === ref);
+    const record = (this.allRecs(kind) as StateRecord[]).find((r) => (r as { id: string }).id === ref);
     if (!record) return null;
     const { live, label } = stateLiveness(kind, record);
     return { live, label, at: stateObservedAt(kind, record), provenance: (record as { provenance: { source: string } }).provenance.source };
@@ -1095,7 +1280,7 @@ export class HunchStore {
     if (!needle) return empty;
     const tokens = needle.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [];
     const pick = <K extends "derived" | "commitments" | "receipts">(kind: K): StateHit<K>[] => {
-      const records = this.recs(kind) as StateRecord[];
+      const records = this.allRecs(kind) as StateRecord[];
       if (!records.length) return [];
       const scoreByRef = new Map<string, number>();
       for (const hit of this.stateFts(tokens, kind, Math.max(STATE_SLICE_CAPS[kind] * 8, 24))) scoreByRef.set(hit.ref, hit.score);
@@ -1280,7 +1465,7 @@ export class HunchStore {
     if (!hits.length) return hits; // a SINGLE hit still runs — topic-chain promotion must fire for the lone stale match
     const now = Date.now();
     const q = query?.toLowerCase();
-    const decisionsById = new Map(this.recs("decisions").map((decision) => [decision.id, decision]));
+    const decisionsById = new Map(this.told(this.allRecs("decisions")).map((decision) => [decision.id, decision]));
     // Successor promotion: for every superseded decision in the pool whose live
     // successor (its topic's current decision, or the open end of its superseded_by
     // chain) is NOT already in the pool, inject the successor — the reader asked about
@@ -1293,7 +1478,7 @@ export class HunchStore {
       if (h.kind !== "decisions") continue;
       const d = decisionsById.get(h.ref);
       if (!d || !(d.status === "superseded" || d.superseded_by)) continue;
-      const succ = liveSuccessor(d, decisionsById, this.recs("decisions"));
+      const succ = liveSuccessor(d, decisionsById, this.told(this.allRecs("decisions")));
       const cur = succ?.decision;
       if (!succ || !cur || cur.id === h.ref) continue;
       successorOf.set(h.ref, cur.id);
@@ -1449,7 +1634,7 @@ export class HunchStore {
    *  and (runbooks) trigger phrases. null = structural ref, neutral prior. */
   private priorMeta(ref: string, kind: string): { dead: boolean; provenance: string; at?: string; triggers?: string[] } | null {
     if (kind === "decisions") {
-      const d = this.recs("decisions").find((x) => x.id === ref);
+      const d = this.told(this.allRecs("decisions")).find((x) => x.id === ref);
       if (!d) return null;
       return {
         dead: d.status === "superseded" || d.status === "rejected" || !!d.superseded_by || !!d.valid_to,
@@ -1458,17 +1643,17 @@ export class HunchStore {
       };
     }
     if (kind === "runbooks") {
-      const r = this.recs("runbooks").find((x) => x.id === ref);
+      const r = this.allRecs("runbooks").find((x) => x.id === ref);
       if (!r) return null;
       return { dead: !!r.valid_to, provenance: r.provenance.source, at: r.valid_from ?? r.date, triggers: r.trigger.map((x) => x.toLowerCase()) };
     }
     if (kind === "constraints") {
-      const c = this.recs("constraints").find((x) => x.id === ref);
+      const c = this.allRecs("constraints").find((x) => x.id === ref);
       if (!c) return null;
       return { dead: c.status === "retired" || !!c.valid_to, provenance: c.provenance.source, at: c.valid_from };
     }
     if (kind === "bugs") {
-      const b = this.recs("bugs").find((x) => x.id === ref);
+      const b = this.allRecs("bugs").find((x) => x.id === ref);
       if (!b) return null;
       // A fixed bug is not "dead" — lineage is the point of keeping it findable.
       return { dead: false, provenance: b.provenance.source };
@@ -1726,8 +1911,8 @@ export class HunchStore {
    *  that has already narrowed the graph (why()'s `canRead` visibility filter) ask
    *  the question over exactly the records it may see, rather than all of them. */
   isKnownPath(t: string, graph?: { symbols: readonly Symbol[]; components: readonly Component[] }): boolean {
-    const symbols = graph?.symbols ?? this.recs("symbols");
-    const components = graph?.components ?? this.recs("components");
+    const symbols = graph?.symbols ?? this.allRecs("symbols");
+    const components = graph?.components ?? this.allRecs("components");
     return isIndexedPath(t, symbols.map((s) => s.file), components.map((c) => c.paths))
       || isRepoFile(this.paths.root, t);
   }
@@ -1750,11 +1935,11 @@ export class HunchStore {
     // in force at `asOf` (issue #493); anything else resolves as before.
     const byId = lookup && (WHY_GENERATED_ID.test(target) || (opts.asOf && this.whyRecord(target, opts.canRead).record))
       ? lookup : undefined;
-    const decisions = this.recs("decisions").filter(opts.canRead ?? (() => true));
-    const bugs = this.recs("bugs").filter(opts.canRead ?? (() => true));
-    const constraints = this.recs("constraints").filter(opts.canRead ?? (() => true));
-    const symbols = this.recs("symbols").filter(opts.canRead ?? (() => true));
-    const components = this.recs("components").filter(opts.canRead ?? (() => true));
+    const decisions = this.told(this.allRecs("decisions")).filter(opts.canRead ?? (() => true));
+    const bugs = this.allRecs("bugs").filter(opts.canRead ?? (() => true));
+    const constraints = this.allRecs("constraints").filter(opts.canRead ?? (() => true));
+    const symbols = this.allRecs("symbols").filter(opts.canRead ?? (() => true));
+    const components = this.allRecs("components").filter(opts.canRead ?? (() => true));
     const asOf = opts.asOf;
 
     // pathsRelated, not bare endsWith: "scenario.ts".endsWith("io.ts") is true,
@@ -1803,9 +1988,9 @@ export class HunchStore {
    *  Neighbour ids the caller may not read are never printed. */
   private whyRecord(id: string, canRead: (record: unknown) => boolean = () => true, asOf?: string): WhyById {
     const find = <K extends "decisions" | "constraints" | "bugs" | "findings" | "components">(kind: K) =>
-      this.recs(kind).find((r) => (r as { id: string }).id === id && canRead(r));
+      this.allRecs(kind).find((r) => (r as { id: string }).id === id && canRead(r));
     // Decisions the caller may read that had taken effect by `asOf` (all when no asOf).
-    const decs = new Map(this.recs("decisions").filter((x) => canRead(x) && inWindow(x.valid_from, null, asOf)).map((x) => [x.id, x]));
+    const decs = new Map(this.told(this.allRecs("decisions")).filter((x) => canRead(x) && inWindow(x.valid_from, null, asOf)).map((x) => [x.id, x]));
     const visible = (ref: string | null) => (ref && decs.has(ref) ? ref : null);
     const existed = (instant: string) => !asOf || instant <= asOf;
     let record: WhyRecord | null = null;
@@ -1815,7 +2000,7 @@ export class HunchStore {
         if (!d || !inWindow(d.valid_from, d.valid_to, asOf)) break;
         // Stored status, as the path view prints it; asOf only hides neighbours not yet in effect.
         const shown: Decision = { ...d, supersedes: visible(d.supersedes), superseded_by: visible(d.superseded_by) };
-        record = { kind: "decision", record: shown, chain: supersessionChain(shown, decs) };
+        record = { kind: "decision", record: shown, chain: supersessionChain(shown, decs), fixes: links(laterFixes([...decs.values()]).get(d.id)), rewrites: links(laterRewrites([...decs.values()]).get(d.id)) };
         break;
       }
       case "con": {
@@ -1965,7 +2150,7 @@ export class HunchStore {
    *  `isKnownPath`. */
   resolveNodeIds(target: string): string[] {
     const t = repoRelativeTarget(target, this.paths.root);
-    const sym = matchSymbolsTiered(t, this.recs("symbols"), isRepoFile(this.paths.root, t)).slice(0, 20);
+    const sym = matchSymbolsTiered(t, this.allRecs("symbols"), isRepoFile(this.paths.root, t)).slice(0, 20);
     if (sym.length) return sym.map((r) => r.id);
     const cmp = this.db.prepare(`SELECT id FROM components WHERE id = ? OR name = ? LIMIT 5`).all(t, t) as Array<{ id: string }>;
     return cmp.map((r) => r.id);
@@ -2004,7 +2189,7 @@ export class HunchStore {
    *  Deterministic, read-only, straight from the derived index. */
   structure(target?: string): StructureView {
     if (!target || !target.trim()) {
-      const components = this.recs("components").map((c) => ({ id: c.id, name: c.name, responsibility: c.responsibility, paths: c.paths }));
+      const components = this.allRecs("components").map((c) => ({ id: c.id, name: c.name, responsibility: c.responsibility, paths: c.paths }));
       const rows = this.db.prepare(`SELECT file, count(*) AS n FROM symbols GROUP BY file`).all() as Array<{ file: string; n: number }>;
       const dirs = new Map<string, { files: number; symbols: number }>();
       for (const r of rows) {
@@ -2098,7 +2283,7 @@ export class HunchStore {
     // Scopes are repo-relative; an absolute target matched nothing even when a
     // blocking rule applied (issue #296).
     scope = repoRelativeTarget(scope, this.paths.root);
-    const all = this.recs("constraints");
+    const all = this.allRecs("constraints");
     const asOf = opts.asOf;
     return all
       .filter((c) => c.scope.some((g) => pathMatchesGlob(scope, g) || pathMatchesGlob(g, scope) || g === scope))
@@ -2117,7 +2302,7 @@ export class HunchStore {
     const t = repoRelativeTarget(scope, this.paths.root);
     const indexed = this.isKnownPath(t);
     const live = (f: Finding): boolean => f.triage === "open" || f.triage === "accepted-risk" || f.triage === "scheduled";
-    return this.recs("findings")
+    return this.allRecs("findings")
       .filter(live)
       .filter((f) =>
         f.affected_files.some((af) => pathMatchesGlob(t, af) || pathMatchesGlob(af, t) || (!indexed && pathsRelated(toPosixTarget(af), t)))
@@ -2132,7 +2317,7 @@ export class HunchStore {
     // Same normalization + known-path suffix guard as liveFindingsFor/why() (issue #299).
     const t = repoRelativeTarget(scope, this.paths.root);
     const indexed = this.isKnownPath(t);
-    return this.recs("tasks")
+    return this.allRecs("tasks")
       .filter((r) => r.files.some((f) => pathMatchesGlob(t, f) || pathMatchesGlob(f, t) || (!indexed && pathsRelated(toPosixTarget(f), t))))
       .sort((a, b) => b.finished_at.localeCompare(a.finished_at) || a.id.localeCompare(b.id))
       .slice(0, Math.max(1, limit));
@@ -2147,7 +2332,7 @@ export class HunchStore {
     const out = new Map<string, TaskRecord>();
     for (const r of this.tasksFor(t, 200)) out.set(r.id, r);
     if (ctx.dependents.size || ctx.cochange.size || query.recordIds.size) {
-      for (const r of this.recs("tasks")) {
+      for (const r of this.allRecs("tasks")) {
         if (out.has(r.id)) continue;
         const files = r.files.map(normalizePath);
         if (files.some((f) => ctx.dependents.has(f) || ctx.cochange.has(f))) { out.set(r.id, r); continue; }
@@ -2163,7 +2348,7 @@ export class HunchStore {
   /** Every task id some later record verified over. */
   supersededTaskIds(): Set<string> {
     const out = new Set<string>();
-    for (const r of this.recs("tasks")) for (const id of r.supersedes) out.add(id);
+    for (const r of this.allRecs("tasks")) for (const id of r.supersedes) out.add(id);
     return out;
   }
 
@@ -2199,13 +2384,13 @@ export class HunchStore {
     const t = normalizePath(toPosixTarget(target));
     const dependents = new Set<string>();
     try {
-      const symbolFile = new Map(this.recs("symbols").map((s) => [s.id, normalizePath(s.file)]));
+      const symbolFile = new Map(this.allRecs("symbols").map((s) => [s.id, normalizePath(s.file)]));
       for (const sym of this.why(t).symbols) {
         for (const d of this.getDependents(sym.id)) { const f = symbolFile.get(d.id); if (f && f !== t) dependents.add(f); }
       }
     } catch { /* no symbol graph: the dependents term is simply absent */ }
     const cochange = /[./]/.test(t) && !/\s/.test(t) ? cochangeFor(this.paths.root, t) : new Map();
-    const tasks = this.recs("tasks");
+    const tasks = this.allRecs("tasks");
     const df = new Map<string, number>();
     for (const r of tasks) for (const id of recordIdsOf(r)) df.set(id, (df.get(id) ?? 0) + 1);
     const n = Math.max(1, tasks.length);
@@ -2245,7 +2430,7 @@ export class HunchStore {
     if (!c) return out;
     const dec = c.source_decision ? get("decisions", c.source_decision) : null;
     if (dec) out.decision = { id: dec.id, title: dec.title, decision: dec.decision };
-    const bugs = this.suppressPrivate ? this.json.loadAll("bugs") : this.recs("bugs");
+    const bugs = this.suppressPrivate ? this.json.loadAll("bugs") : this.allRecs("bugs");
     // Deterministic when several bugs link one constraint (the verdict claims to be
     // deterministic): highest severity first, then lowest id — never filesystem order.
     const SEV: Record<string, number> = { critical: 3, high: 2, medium: 1, low: 0 };
@@ -2418,7 +2603,7 @@ export class HunchStore {
       const word = new RegExp(`^(?=\\S)(?:[^\\s=(]+\\s+)+[*&]?${name.replace(/\$/g, "\\$")}(?![\\w$])`);
       return [...opts.addedLines].some(([file, lines]) => !TEST_FILE.test(file) && lines.some((l) => word.test(l)));
     };
-    const symbols = this.recs("symbols");
+    const symbols = this.allRecs("symbols");
     const out: Array<{ name: string; kind: string; existingFile: string }> = [];
     const seen = new Set<string>();
     for (const sc of added) {
@@ -2468,7 +2653,7 @@ export class HunchStore {
    *  each look in only one store, so a cross-store supersede silently no-ops and would
    *  leave two live decisions on one topic. Returns undefined if absent (or no overlay). */
   decisionInStore(id: string, priv: boolean): Decision | undefined {
-    const store = priv ? this.privateJson : this.json;
+    const store = !priv ? this.json : this.keepsPersonal("decisions") ? this.personalJson() : this.privateJson;
     return store?.get("decisions", id);
   }
 
@@ -2478,9 +2663,10 @@ export class HunchStore {
    *  committed public store. Returns null if no private store is configured or the old
    *  record isn't in it. */
   supersedePrivate(oldId: string, by: Decision): Decision | null {
-    if (!this.privateJson) return null;
-    this.privateJson.ensureDirs();
-    return this.supersedeIn(this.privateJson, oldId, by);
+    const target = this.isPersonal("decisions", by.id) ? this.personalJson() : this.privateJson;
+    if (!target) return null;
+    target.ensureDirs();
+    return this.supersedeIn(target, oldId, by);
   }
 
   /** Shared body for supersede / supersedePrivate against a specific store. */
@@ -2510,10 +2696,10 @@ export class HunchStore {
     if (!addedSyms.size && !addedDeps.size) return [];
     const fileRelevant = (related: string[]) =>
       related.some((f) => files.some((x) => pathsRelated(x, f)));
-    const decisions = this.recs("decisions");
+    const decisions = this.told(this.allRecs("decisions"));
     // decisions tied to an active blocking constraint via source_decision
     const blockingDec = new Set(
-      this.recs("constraints")
+      this.allRecs("constraints")
         .filter((c) => c.severity === "blocking" && c.status === "active" && c.source_decision)
         .map((c) => c.source_decision as string),
     );
@@ -2551,7 +2737,7 @@ export class HunchStore {
     const addedDeps = new Set(an.addedDeps);
     const out: VetoHit[] = [];
     const seen = new Set<string>(); // dedup: one hit per decision+alternative
-    for (const d of this.recs("decisions")) {
+    for (const d of this.told(this.allRecs("decisions"))) {
       if (!isInForce(d)) continue; // in-force only (excludes rejected + window-closed)
       const tripwires = d.rejected_tripwires ?? [];
       if (!tripwires.length) continue;
@@ -2617,18 +2803,18 @@ export class HunchStore {
    *  available at edit time, so this surfaces the risk as context, not a block. */
   retiredForFile(file: string): RetiredNote[] {
     const out: RetiredNote[] = [];
-    for (const d of this.recs("decisions")) {
+    for (const d of this.told(this.allRecs("decisions"))) {
       if (!isInForce(d)) continue;
       if (!d.retired.symbols.length && !d.retired.deps.length) continue;
       if (!d.related_files.some((f) => pathsRelated(f, file))) continue;
-      out.push({ decision: d.id, title: d.title, symbols: d.retired.symbols, deps: d.retired.deps });
+      out.push({ decision: d.id, title: d.title, symbols: d.retired.symbols, deps: d.retired.deps, files: d.related_files.length });
     }
     return out;
   }
 
   /** Bugs matching a symptom (FTS over bugs) or a symbol, with lineage (hunch_bug_lineage). */
   bugLineage(symptomOrSymbol: string, canRead?: (record: unknown) => boolean): Bug[] {
-    const bugs = this.recs("bugs").filter(canRead ?? (() => true));
+    const bugs = this.allRecs("bugs").filter(canRead ?? (() => true));
     const direct = bugs.filter(
       (b) => b.affected_symbols.includes(symptomOrSymbol) || b.affected_files.includes(symptomOrSymbol),
     );
@@ -2642,10 +2828,19 @@ export class HunchStore {
     return bugs.filter((b) => `${b.title} ${b.symptom} ${b.root_cause}`.toLowerCase().includes(q));
   }
 
+  /** Decisions captured from fix commits about a symptom or file. Most fixes never pass through
+   *  `hunch test`, so no bug record holds them and a bug lookup alone would say "nothing". */
+  pastFixes(symptomOrFile: string, limit = 5): Decision[] {
+    const fixes = this.told().filter((d) => d.status !== "rejected" && (isFixSubject(d.title) || repairedIds(d).length > 0));
+    const direct = fixes.filter((d) => d.related_files.includes(symptomOrFile));
+    const hits = direct.length ? [] : this.search(symptomOrFile, 12, fixes.map((d) => d.id)).filter((h) => h.kind === "decisions").map((h) => h.ref);
+    return (direct.length ? direct : fixes.filter((d) => hits.includes(d.id))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
+  }
+
   /** Ranked fragility report (hunch fragile). fragility = weighted churn + bugs + fan-in. */
   fragility(limit = 15): FragileNode[] {
-    const syms = this.recs("symbols");
-    const bugs = this.recs("bugs");
+    const syms = this.allRecs("symbols");
+    const bugs = this.allRecs("bugs");
     // bug counts per symbol from actual bug records (authoritative over stale metric)
     const bugBySym = new Map<string, number>();
     for (const b of bugs) for (const s of b.affected_symbols) bugBySym.set(s, (bugBySym.get(s) ?? 0) + 1);
@@ -2683,22 +2878,22 @@ export class HunchStore {
    *  edges file (the code graph: tens of MB on a large repo) is not loaded at
    *  all. The pre-edit hook calls this on every edit. */
   private landscapeFor(target: string, canRead: (record: unknown) => boolean = () => true) {
-    const resources = this.recs("resources").filter(canRead);
-    return selectReviewedLandscape(resources, resources.length ? this.recs("edges").filter(canRead) : [], target);
+    const resources = this.allRecs("resources").filter(canRead);
+    return selectReviewedLandscape(resources, resources.length ? this.allRecs("edges").filter(canRead) : [], target);
   }
 
   /** All edges (for graph export). */
   allEdges(): Edge[] {
-    return this.recs("edges");
+    return this.allRecs("edges");
   }
 
   /** Every file `staleness()` would ask `lastChange` about (for concurrent prefetch). */
   stalenessFiles(only?: ReadonlySet<string>): string[] {
     const asked = (id: string): boolean => !only || only.has(id);
     const all = new Set<string>();
-    for (const d of this.recs("decisions")) if (asked(d.id) && d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
-    for (const c of this.recs("constraints")) if (asked(c.id) && c.provenance.last_verified) c.scope.forEach((f) => all.add(f));
-    for (const f of this.recs("findings")) if (asked(f.id) && f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
+    for (const d of this.allRecs("decisions")) if (asked(d.id) && d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
+    for (const c of this.allRecs("constraints")) if (asked(c.id) && c.provenance.last_verified) c.scope.forEach((f) => all.add(f));
+    for (const f of this.allRecs("findings")) if (asked(f.id) && f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
     return [...all];
   }
 
@@ -2720,11 +2915,11 @@ export class HunchStore {
       }
       if (newest) out.push({ kind, id, last_verified: verified, changed_at: newest, files: files.slice(0, 8) });
     };
-    for (const d of this.recs("decisions")) check("decision", d.id, d.related_files, d.provenance.last_verified);
-    for (const c of this.recs("constraints")) check("constraint", c.id, c.scope, c.provenance.last_verified);
+    for (const d of this.allRecs("decisions")) check("decision", d.id, d.related_files, d.provenance.last_verified);
+    for (const c of this.allRecs("constraints")) check("constraint", c.id, c.scope, c.provenance.last_verified);
     // A LIVE finding whose affected files changed after it was observed/verified may
     // be silently fixed (or worse) — flag for re-verification (re-run its method).
-    for (const f of this.recs("findings")) {
+    for (const f of this.allRecs("findings")) {
       if (f.triage === "resolved" || f.triage === "stale") continue;
       check("finding", f.id, f.affected_files, f.provenance.last_verified ?? f.observed_at);
     }
@@ -2823,6 +3018,8 @@ export interface RetiredNote {
   title: string;
   symbols: string[];
   deps: string[];
+  /** How many files that change touched. */
+  files: number;
 }
 
 export interface AssembledContext {
@@ -2917,6 +3114,7 @@ function inWindow(valid_from: string | undefined, valid_to: string | null | unde
   if (valid_to != null && asOf >= valid_to) return false;
   return true;
 }
+const links = (list: readonly Decision[] = []): WhyChainLink[] => list.map((d) => ({ id: d.id, status: d.status, title: d.title }));
 /** A decision's supersedes/superseded_by chain over `decs` (the readable, already
  *  in-effect decisions), oldest first, cycle-guarded. `d` is the record as shown. */
 function supersessionChain(d: Decision, decs: ReadonlyMap<string, Decision>): WhyChainLink[] {

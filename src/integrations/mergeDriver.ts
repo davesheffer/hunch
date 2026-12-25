@@ -65,11 +65,16 @@ export function installMergeDriver(root: string, invShell: string): { action: st
   const driver = `${shell} merge-driver "%O" "%A" "%B" "%P"`;
   const groundingDriver = `${shell} merge-driver-grounding "%O" "%A" "%B" "%P"`;
   const env = targetRepositoryEnv();
+  const wanted = [
+    ["merge.hunch.name", "hunch structured JSON merge"], ["merge.hunch.driver", driver],
+    ["merge.hunch-grounding.name", "hunch grounding-counts merge"], ["merge.hunch-grounding.driver", groundingDriver],
+  ] as const;
+  // Every team read comes through here, so what is already set is not written again.
+  let set = "";
+  try { set = execFileSync("git", ["config", "--local", "--null", "--get-regexp", "^merge\\.hunch"], { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { /* none set yet */ }
+  const have = set.split("\0").filter(Boolean);
   try {
-    execFileSync("git", ["config", "merge.hunch.name", "hunch structured JSON merge"], { cwd: root, env });
-    execFileSync("git", ["config", "merge.hunch.driver", driver], { cwd: root, env });
-    execFileSync("git", ["config", "merge.hunch-grounding.name", "hunch grounding-counts merge"], { cwd: root, env });
-    execFileSync("git", ["config", "merge.hunch-grounding.driver", groundingDriver], { cwd: root, env });
+    for (const [key, value] of wanted) if (have.filter((h) => h.startsWith(`${key}\n`)).join() !== `${key}\n${value}`) execFileSync("git", ["config", key, value], { cwd: root, env });
   } catch {
     return { action: `${attrAction} .gitattributes — but \`git config\` failed (not a git repo?)` };
   }

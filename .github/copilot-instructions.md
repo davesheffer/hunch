@@ -1,16 +1,16 @@
 # Copilot instructions
 
 <!-- HUNCH:START — auto-generated, do not edit by hand -->
-<!-- hunch:template 10 -->
+<!-- hunch:template 12 -->
 ## 🧠 Hunch (Engineering Memory)
 
-This repo has **Hunch**, a graph of *why* the code is the way it is. It holds **0 decisions, 0 bugs, 32 constraints, 21 components, 3 policies**. Use the `hunch_*` MCP tools by moment:
+This repo has **Hunch**, a graph of *why* the code is the way it is. This repository holds **0 decisions, 0 bugs, 32 constraints, 22 components, 3 policies**; the rest of the memory is kept outside it, where the `hunch_*` tools read it. Use the `hunch_*` MCP tools by moment:
 
-- **Start:** reuse the task ID the prompt hook printed. Each file's rules then arrive by themselves when you work on it, so a small change needs no lookup; for a larger change call `hunch_context(target, task_id)` once first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.
+- **Start:** reuse the task ID the prompt hook printed. Each file's rules, decisions and past bugs then arrive by themselves when you work on it: no lookup first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.
 - **Design:** `hunch_why(target)` (includes what was rejected), `hunch_why(topic, view: "current")`, `hunch_why(symptom, view: "bugs")`, `hunch_compare(candidates)`, `hunch_query(query)`.
 - **Edit:** `hunch_check_constraints(scope)`, `hunch_blast_radius(target)`, `hunch_findings(scope?)`.
 - **Merge:** `hunch_merge_verdict(base?)`, with views `impact` and `conformance`. Policy review: `hunch_policy(view, policy_id?)`, `hunch_policy_plan(policy_id)`; only a human activates a policy.
-- **Record:** `hunch_capture_decision` → `hunch_record_decision`; `hunch_record_correction` turns a human correction into an enforced rule; `hunch_record_finding` keeps an observation with evidence. Pass the task_id.
+- **Record:** `hunch_capture_decision` → `hunch_record_decision`; `hunch_record_correction` turns a human correction into an enforced rule; `hunch_record_finding` keeps an observation with evidence, or `thinking` the user has not decided yet. Pass the task_id.
 - **Finish:** when a `task verify` command was printed, run checks through it; otherwise run them as usual. When the prompt hook said the stop hook closes the task, you are done; otherwise, or for a task you started, call `hunch_task(action: "finish", task_id)` and show its card verbatim. Its `applications` schema carries the claim rules.
 - To update Hunch, run `hunch update` from the repo root.
 

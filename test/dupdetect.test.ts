@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { commitCoveredBy, draftDuplicateOf, dupTerms } from "../src/core/dupdetect.js";
+import { commitCoveredBy, draftDuplicateOf, dupTerms, mayReplace } from "../src/core/dupdetect.js";
 import type { Decision } from "../src/core/types.js";
 
 const NOW = Date.parse("2026-07-05T12:00:00Z");
@@ -51,4 +51,19 @@ test("dupTerms: stopwords and short tokens drop; identifiers survive", () => {
   assert.ok(t.has("wiki") === false || true); // 4+ chars: 'wiki' kept
   assert.ok(t.has("freshness") && t.has("writefileatomic"));
   assert.ok(!t.has("the") && !t.has("this") && !t.has("never"));
+});
+
+test("mayReplace: names a live decision on the same file about the same thing, in any script", () => {
+  const files = ["src/pay/retry.ts"];
+  const rec = D({ id: "dec_new", title: "Retry a failed charge once", decision: "Retry a failed charge once with the same key.", related_files: files });
+  const old = D({ id: "dec_old", title: "Retry a failed charge three times", decision: "Retry a failed charge three times with backoff.", related_files: files });
+  const ids = (live: Parameters<typeof mayReplace>[1], r = rec) => mayReplace(r, live).map((d) => d.id);
+  assert.deepEqual(ids([rec, old]), ["dec_old"]);
+  assert.deepEqual(ids([{ ...old, related_files: ["src/other.ts"] }]), [], "another file");
+  assert.deepEqual(ids([{ ...old, title: "Log refunds in cents", decision: "Amounts go to the log in cents." }]), [], "another subject");
+  assert.deepEqual(ids([{ ...old, superseded_by: "dec_x" }, { ...old, id: "dec_r", status: "rejected" }]), [], "not in force");
+  assert.deepEqual(ids([old], { ...rec, supersedes: "dec_old" }), [], "already replaced");
+  assert.deepEqual(ids([{ ...old, topic: "retries" }], { ...rec, topic: "charges" }), [], "split by topic");
+  const he = D({ id: "dec_he", title: "ניסיון חיוב חוזר פעם אחת", decision: "חיוב שנכשל מנוסה שוב פעם אחת בלבד", related_files: files });
+  assert.deepEqual(ids([{ ...he, id: "dec_he_old", title: "ניסיון חיוב חוזר שלוש פעמים" }], he), ["dec_he_old"]);
 });

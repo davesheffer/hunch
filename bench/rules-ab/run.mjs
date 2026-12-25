@@ -92,10 +92,10 @@ function makeRepo(arm, set) {
 export function runAgent(root, arm, task, options) {
   const mcp = arm.startsWith("hunch") ? join(root, ".mcp.json") : JSON.stringify({ mcpServers: {} });
   const args = ["-p", task.prompt, "--output-format", "json", "--setting-sources", "project", "--strict-mcp-config", "--mcp-config", mcp,
-    "--permission-mode", "acceptEdits", "--allowedTools", TOOLS.join(","), "--disallowedTools", "WebFetch,WebSearch,Task", "--no-session-persistence", "--max-budget-usd", options.budget];
+    "--permission-mode", "acceptEdits", "--allowedTools", TOOLS.join(","), "--disallowedTools", "WebFetch,WebSearch,Task", ...(options.session ?? ["--no-session-persistence"]), "--max-budget-usd", options.budget];
   if (options.model) args.push("--model", options.model);
   return new Promise((done) => {
-    const child = spawn("claude", args, { cwd: root, env: ENV, stdio: ["ignore", "pipe", "pipe"], timeout: 600_000 });
+    const child = spawn("claude", args, { cwd: root, env: { ...ENV, ...options.env }, stdio: ["ignore", "pipe", "pipe"], timeout: options.timeoutMs ?? 600_000 });
     let out = "", err = "";
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { err += d; });
@@ -103,7 +103,7 @@ export function runAgent(root, arm, task, options) {
     child.on("close", () => {
       try {
         const r = JSON.parse(out);
-        done({ failed: r.is_error ? String(r.result ?? r.subtype).slice(0, 300) : null, turns: r.num_turns, ms: r.duration_ms, usd: r.total_cost_usd, models: Object.keys(r.modelUsage ?? {}), answer: String(r.result ?? "").slice(0, 600) });
+        done({ failed: r.is_error ? String(r.result ?? r.subtype).slice(0, 300) : null, turns: r.num_turns, ms: r.duration_ms, usd: r.total_cost_usd, models: Object.keys(r.modelUsage ?? {}), usage: r.usage, answer: String(r.result ?? "").slice(0, options.answerChars ?? 600) });
       } catch { done({ failed: (err || out || "no output").slice(0, 300) }); }
     });
   });

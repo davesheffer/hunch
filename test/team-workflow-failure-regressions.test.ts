@@ -254,9 +254,8 @@ test("strict CLI checks fail closed when committed team memory cannot be cloned"
     assert.match(text, /team|shared|memory|overlay/i, "the failure must identify the unavailable team-memory boundary");
     const mcp = runCli(code, "mcp");
     const mcpText = output(mcp);
-    assert.equal(mcp.status, 1, mcpText);
-    assert.match(mcpText, /team|shared|memory|overlay/i,
-      "MCP must refuse the same unavailable team-memory boundary before serving tools");
+    assert.equal(mcp.status, 0, "someone without access gets a server that offers nothing, not a failed one");
+    assert.match(mcpText, /shared memory isn't connected on this machine, so none of it is shown/);
     assert.doesNotMatch(mcpText, /serving Hunch/, "MCP never starts on the public fallback graph");
     assert.deepEqual(jsonSnapshot(code.root), publicJsonBefore, "a failed strict read never creates public JSON memory");
     assert.equal(existsSync(join(code.root, ".hunch/local.json")), false, "no false public/shared pointer is installed");

@@ -1,0 +1,255 @@
+/**
+ * Where the work behind a decision is now. A decision made on a branch says so
+ * (`unmerged:<branch>` in its evidence); whether that work has reached the reader is asked of
+ * git each time, so an ordinary merge needs no write to the record. Only what git can't tell
+ * later (a squash merge, a branch that is deleted) is written down, by `settleLandings`.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { decisionId } from "../core/ids.js";
+import { writeFileAtomic } from "../core/io.js";
+import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
+import type { Decision } from "../core/types.js";
+import type { HunchStore } from "../store/hunchStore.js";
+import { branchesContaining, commitPatchIds, isCompleteRepo, ownCommits } from "./git.js";
+import { initiatorChildEnv } from "../synthesis/initiator.js";
+import { branchLanding, type BranchLanding } from "./workspaces.js";
+
+const UNMERGED = "unmerged:", DROPPED = "dropped:", WORK = "work:", LANDED = "landed:", AMENDS = "amends:", REVERTS = "reverts:";
+const MARK = /^(?:unmerged|dropped|amends|reverts):/;
+const tag = (d: Decision, prefix: string): string => d.provenance.evidence.find((e) => e.startsWith(prefix))?.slice(prefix.length) ?? "";
+const branchOf = (d: Decision): string => tag(d, UNMERGED) || tag(d, DROPPED);
+const shaOf = (d: Decision): string => d.commit ?? tag(d, WORK);
+const live = (d: Decision): boolean => d.status !== "rejected" && d.status !== "superseded" && !d.superseded_by && !d.valid_to;
+const sameCommit = (a: string, b: string): boolean => a.length >= 7 && b.length >= 7 && (a.startsWith(b) || b.startsWith(a));
+
+/** Evidence for a decision made on `branch` ("" when unknown), or nothing on the default one. */
+export function unmergedTag(root: string, branch: string): string[] {
+  if (!branch) return [];
+  const { main } = readRefs(root);
+  return main && main !== branch ? [`${UNMERGED}${branch}`] : [];
+}
+export const amendsTags = (root: string, sha: string): string[] => {
+  const own = ownCommits(root);
+  const out: string[] = [];
+  for (let at = own.find((c) => c.sha === sha)?.amended; at && out.length < 20; at = own.find((c) => c.sha === at)?.amended) {
+    if (branchesContaining(at, root).length) break; // still some branch's commit
+    out.push(`${AMENDS}${at}`);
+  }
+  return out;
+};
+export const revertsTags = (body: string): string[] =>
+  [...body.matchAll(/\bThis reverts commit ([0-9a-f]{40,64})\b/g)].map((m) => `${REVERTS}${m[1]}`);
+
+function git(args: string[], cwd: string, input?: string): string {
+  try {
+    return execFileSync("git", args, { cwd, env: initiatorChildEnv(), encoding: "utf8", input: input ?? "", stdio: ["pipe", "pipe", "ignore"], timeout: 10_000, maxBuffer: 64 * 1024 * 1024 });
+  } catch { return ""; }
+}
+
+/** Record files git has in its index. */
+export const trackedRecords = (root: string, ids: readonly string[]): Set<string> =>
+  new Set(ids.length ? git(["ls-files", "-z", "--", ".hunch/decisions"], root).split("\0").map((f) => /([^/]+)\.json$/.exec(f)?.[1] ?? "") : []);
+
+interface Refs { current: string; main: string; mains: string[]; branches: Set<string>; key: string }
+/** The checked-out branch, the default branch's name and refs, and every branch there is. */
+function readRefs(root: string): Refs {
+  const raw = git(["for-each-ref", "--format=%(refname)%09%(objectname)%09%(symref)%09%(HEAD)", "refs/heads", "refs/remotes"], root);
+  const branches = new Set<string>(), full = new Set<string>();
+  let current = "", main = "";
+  for (const line of raw.split("\n")) {
+    const [ref = "", , symref = "", head] = line.split("\t");
+    if (!ref) continue;
+    full.add(ref);
+    if (head === "*") current = ref.slice("refs/heads/".length);
+    if (ref === "refs/remotes/origin/HEAD") main = symref.replace(/^refs\/remotes\/origin\//, "");
+    else branches.add(ref.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, ""));
+  }
+  main ||= ["main", "master"].find((n) => full.has(`refs/remotes/origin/${n}`)) ?? ["main", "master"].find((n) => full.has(`refs/heads/${n}`)) ?? "";
+  return { current, main, mains: main ? [`refs/remotes/origin/${main}`, `refs/heads/${main}`].filter((r) => full.has(r)) : [], branches, key: raw };
+}
+
+/** Of `shas`, those this repository has, and of those, the ones none of `refs` contains. */
+function outside(shas: readonly string[], refs: readonly string[], root: string): { known: Set<string>; outside: Set<string> } {
+  const rows = git(["cat-file", "--batch-check=%(objectname) %(objecttype)"], root, shas.map((s) => `${s}^{commit}\n`).join("")).split("\n");
+  const full = new Map(shas.flatMap((s, i) => (rows[i]?.endsWith(" commit") ? [[s, rows[i]!.split(" ")[0]!] as const] : [])));
+  const listed = new Set(full.size ? git(["rev-list", "--stdin"], root, [...full.values(), "--not", ...refs].join("\n") + "\n").split("\n") : []);
+  return { known: new Set(full.keys()), outside: new Set([...full].filter(([, f]) => listed.has(f)).map(([s]) => s)) };
+}
+
+/** The commit that brought a record's file into this branch: proof, for a squash merge, of where
+ *  the work it describes went. */
+export const recordArrivedIn = (root: string, id: string): string =>
+  git(["log", "-1", "--diff-filter=A", "--format=%H", "--", `.hunch/decisions/${id}.json`], root).trim();
+
+let last: { key: string; states: Map<string, "unmerged" | "dropped"> } | null = null;
+
+/** The marked decisions whose work isn't here: still on another branch, or left behind. */
+function away(decisions: readonly Decision[], root: string, isPublic: (id: string) => boolean): Map<string, "unmerged" | "dropped"> {
+  const marked = decisions.filter((d) => branchOf(d) && live(d));
+  if (!marked.length) return new Map();
+  const refs = readRefs(root);
+  const head = refs.current ? "" : git(["rev-parse", "HEAD"], root);
+  // A committed record came with the branch or the merge that brought it.
+  const tracked = trackedRecords(root, marked.map((d) => d.id).filter(isPublic));
+  const key = [root, refs.key, head, ...marked.map((d) => `${d.id} ${branchOf(d)} ${shaOf(d)} ${tag(d, DROPPED)} ${tracked.has(d.id)}`)].join("\n");
+  if (last?.key === key) return last.states;
+  const states = new Map<string, "unmerged" | "dropped">();
+  const open = marked.filter((d) => branchOf(d) !== refs.current && branchOf(d) !== refs.main && !tracked.has(d.id));
+  const shas = [...new Set(open.map(shaOf).filter(Boolean))];
+  const here = shas.length ? outside(shas, ["HEAD", ...refs.mains], root) : null;
+  for (const d of open) {
+    const sha = shaOf(d);
+    if (sha && here!.known.has(sha) && !here!.outside.has(sha)) continue;
+    states.set(d.id, tag(d, DROPPED) ? "dropped" : "unmerged");
+  }
+  last = { key, states };
+  return states;
+}
+
+/** The commit checked out, read from git's files because every hook asks; "" when they can't say. */
+function headOf(root: string): string {
+  try {
+    const dot = join(root, ".git");
+    let dir = dot;
+    try { dir = resolve(root, /^gitdir: (.+)$/m.exec(readFileSync(dot, "utf8"))![1]!.trim()); } catch { /* a plain checkout */ }
+    const head = readFileSync(join(dir, "HEAD"), "utf8").trim();
+    if (!head.startsWith("ref: ")) return head;
+    let common = dir;
+    try { common = resolve(dir, readFileSync(join(dir, "commondir"), "utf8").trim()); } catch { /* the main checkout */ }
+    return readFileSync(join(common, head.slice(5)), "utf8").trim();
+  } catch { return git(["rev-parse", "--verify", "-q", "HEAD"], root).trim(); }
+}
+
+interface Revert { by: string; at: string; undid: string[] }
+let reverted: { root: string; head: string; undone: Map<string, string> } | null = null;
+
+/** Commits undone by a revert this checkout has, whoever made it: a revert pressed on GitHub and
+ *  pulled leaves no record here. Commit -> when. Only commits new since the last look are read. */
+function undoneHere(root: string): Map<string, string> {
+  const head = headOf(root);
+  if (!/^[0-9a-f]{40,64}$/.test(head)) return new Map();
+  if (reverted?.root === root && reverted.head === head) return reverted.undone;
+  const file = join(root, ".hunch-cache", "reverts.json");
+  let seen: { head: string; reverts: Revert[] } | null = null;
+  try { seen = JSON.parse(readFileSync(file, "utf8")) as { head: string; reverts: Revert[] }; if (!Array.isArray(seen.reverts)) seen = null; } catch { /* first look */ }
+  if (seen && seen.head !== head) {
+    const from = seen.head;
+    if (git(["merge-base", from, head], root).trim() !== from) seen = null; // another branch: look again from the start
+  }
+  let reverts = seen?.reverts ?? [];
+  if (seen?.head !== head) {
+    const found = git(["log", "-E", "--grep=^This reverts commit [0-9a-f]{40}", "--grep=^Reverts [^ ]*#[0-9]+$", ...(seen ? [] : ["--since=2 years ago"]), "--format=%H%x1f%cI%x1f%B%x1e", seen ? `${seen.head}..${head}` : head], root)
+      .split("\x1e").flatMap((row): Revert[] => {
+        const [by = "", at = "", body = ""] = row.trim().split("\x1f");
+        if (!by) return [];
+        const named = revertsTags(body).map((t) => t.slice(REVERTS.length));
+        const pr = named.length ? undefined : /^Reverts \S*#(\d+)\s*$/m.exec(body)?.[1];
+        if (pr) named.push(...git(["log", "-1", "-E", `--grep=\\(#${pr}\\)$`, `--grep=^Merge pull request #${pr} from `, "--format=%H", `${by}^`], root).split("\n").filter(Boolean));
+        // Undoing a merge undoes every commit it brought.
+        return [{ by, at, undid: named.flatMap((sha) => [sha, ...git(["rev-list", "-n", "1000", `${sha}^1..${sha}^2`], root).split("\n").filter(Boolean)]) }];
+      });
+    reverts = [...found, ...reverts];
+    try { mkdirSync(dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify({ head, reverts })); } catch { /* looked up again next time */ }
+  }
+  const undone = new Map<string, string>();
+  // Newest first, so a revert that was itself undone is known to be before its turn comes.
+  for (const r of reverts) if (!undone.has(r.by)) for (const sha of r.undid) if (!undone.has(sha)) undone.set(sha, r.at);
+  reverted = { root, head, undone };
+  return undone;
+}
+
+/** Decisions as they should be told here. One whose work is on another branch says so and isn't
+ *  current; one whose work was dropped, amended or reverted is history; a decision that such a
+ *  one had replaced is current again. For reading only: never write these back. */
+export function toldDecisions(decisions: Decision[], root: string, isPublic: (id: string) => boolean): Decision[] {
+  const undone = decisions.some((d) => d.commit) ? undoneHere(root) : new Map<string, string>();
+  if (!undone.size && !decisions.some((d) => d.provenance.evidence.some((e) => MARK.test(e)))) return decisions;
+  const states = away(decisions, root, isPublic);
+  const closers = decisions.filter((d) => live(d) && !states.has(d.id)).flatMap((by) => by.provenance.evidence.flatMap((e) => {
+    const amended = e.startsWith(AMENDS);
+    if (!amended && !e.startsWith(REVERTS)) return [];
+    const sha = e.slice(e.indexOf(":") + 1);
+    return decisions.filter((d) => d.id !== by.id && (amended ? d.id === decisionId(sha) && !d.provenance.source.includes("human_confirmed") : !!d.commit && sameCommit(sha, d.commit))).map((d) => ({ by, d }));
+  }));
+  // A revert that was itself reverted closes nothing.
+  const closerOf = (id: string, seen: readonly string[] = []): Decision | undefined =>
+    seen.includes(id) ? undefined : closers.find(({ by, d }) => d.id === id && !closerOf(by.id, [...seen, id]))?.by;
+  return decisions.map((d) => {
+    const by = closers.length ? closerOf(d.id) : undefined;
+    if (by && live(d)) return { ...d, status: "superseded", superseded_by: by.id, valid_to: by.valid_from ?? by.date };
+    const at = undone.size && d.commit && live(d) ? [...undone].find(([sha]) => sameCommit(sha, d.commit!))?.[1] : undefined;
+    if (at) return { ...d, status: "superseded", title: `(its commit was reverted) ${d.title}`, valid_to: at };
+    const state = states.get(d.id);
+    if (state) return { ...d, status: state === "unmerged" ? "proposed" : "rejected", title: state === "unmerged" ? `(on branch ${branchOf(d)}, not merged yet) ${d.title}` : `(from branch ${branchOf(d)}, never merged) ${d.title}` };
+    return d.superseded_by && states.has(d.superseded_by) ? { ...d, status: "accepted", superseded_by: null, valid_to: null } : d;
+  });
+}
+
+/** Write down what git won't be able to tell later, on records no branch carries yet (a changed
+ *  committed file would stand in the way of the next checkout). Exact evidence only: the
+ *  branch's own diff on the default branch, or this worktree's log of an amend. Returns the
+ *  homes written to and the commits that brought a branch in. */
+export function settleLandings(store: HunchStore, root: string, made?: { sha: string; branch: string }): { homes: Set<"public" | "private">; landed: Map<string, string> } {
+  const homes = new Set<"public" | "private">(), landed = new Map<string, string>();
+  const all = store.recs("decisions").filter(live);
+  const marked = all.filter(branchOf);
+  const amended = made ? amendsTags(root, made.sha).map((t) => t.slice(AMENDS.length)) : [];
+  if (!marked.length && !amended.length) return { homes, landed };
+  const inPublic = (d: Decision): boolean => !store.getPrivateRec("decisions", d.id);
+  const tracked = trackedRecords(root, all.filter(inPublic).map((d) => d.id));
+  const put = (d: Decision, drop: RegExp, add: string[], commit = d.commit): void => {
+    if (inPublic(d) && tracked.has(d.id)) return;
+    store.putWhereItLives("decisions", { ...d, commit, provenance: { ...d.provenance, evidence: [...d.provenance.evidence.filter((e) => !drop.test(e)), ...add] } });
+    homes.add(inPublic(d) ? "public" : "private");
+  };
+  const moved = (d: Decision, to: string, drop: string, add: string[]): void => {
+    const patch = isCompleteRepo(root) ? commitPatchIds([to], root).get(to) : undefined;
+    const on = d.commit ? to.slice(0, d.commit.length) : null;
+    put(d, new RegExp(`^(?:${drop}${on ? `commit:|${PATCH_ID_PREFIX}|` : ""}work:)`), [...add, ...(on ? [`commit:${on}`, ...(patch ? [`${PATCH_ID_PREFIX}${patch}`] : [])] : [])], on);
+  };
+  // Linked by hand to a commit that was then amended. The commit's own draft is replaced instead.
+  for (const d of all) {
+    const from = d.commit && amended.find((sha) => sameCommit(sha, d.commit!));
+    if (from && (d.id !== decisionId(from) || d.provenance.source.includes("human_confirmed"))) moved(d, made!.sha, "", []);
+  }
+  if (made?.branch) for (const d of marked) if (tag(d, UNMERGED) === made.branch && !shaOf(d)) put(d, /^work:/, [`${WORK}${made.sha}`]);
+
+  const refs = readRefs(root);
+  const at = (ref: string): string => git(["rev-parse", "--verify", "-q", ref], root).trim();
+  const heads = refs.mains.map(at);
+  const file = join(root, ".hunch-cache", "landings.json");
+  const asked = JSON.stringify([heads, [...refs.branches].sort(), store.recs("decisions").filter((d) => live(d) && tag(d, UNMERGED)).map((d) => `${d.id} ${shaOf(d)}`).sort()]);
+  try { if (readFileSync(file, "utf8") === asked) return { homes, landed }; } catch { /* never asked */ }
+  const rest = store.recs("decisions").filter((d) => live(d) && tag(d, UNMERGED));
+  const shas = [...new Set(rest.map(shaOf).filter(Boolean))];
+  const open = shas.length ? outside(shas, refs.mains, root).outside : new Set<string>();
+  const waiting = rest.filter((d) => !shaOf(d) || open.has(shaOf(d)));
+  const own = waiting.length ? ownCommits(root) : [];
+  for (const branch of [...new Set(waiting.map(branchOf))].slice(0, 20)) {
+    const mine = waiting.filter((d) => branchOf(d) === branch);
+    // Deleted already: this worktree's log still knows where it ended.
+    const ref = at(`refs/heads/${branch}`) || at(`refs/remotes/origin/${branch}`);
+    const tip = ref || own.find((c) => c.branch === branch)?.sha;
+    if (!tip) continue;
+    let landing: BranchLanding | undefined;
+    for (const [i, head] of heads.entries()) {
+      landing = branchLanding(root, branch, tip, undefined, { name: refs.main, ref: refs.mains[i]!, head });
+      if (landing.verdict.status === "merged") break;
+    }
+    if (landing?.verdict.status !== "merged") {
+      // Deleted here, by the one who worked on it, and never merged.
+      if (!ref && landing?.verdict.status === "unmerged" && !branchesContaining(tip, root).length) for (const d of mine) put(d, /^unmerged:/, [`${DROPPED}${branch}`]);
+      continue;
+    }
+    for (const d of mine) {
+      const to = landing.squash ?? [...(landing.rebase ?? [])].find(([from]) => sameCommit(from, shaOf(d)))?.[1];
+      if (!to) continue;
+      if (landing.squash) landed.set(branch, to);
+      moved(d, to, "unmerged:|", [`${LANDED}${branch}`]);
+    }
+  }
+  try { mkdirSync(dirname(file), { recursive: true }); writeFileAtomic(file, asked); } catch { /* asked again next time */ }
+  return { homes, landed };
+}

@@ -6,9 +6,9 @@ import type { HookProvider, HunchHookInput } from "./agenthook.js";
 import { findRoot } from "./paths.js";
 import { canonicalReportRoot } from "./taskReportPaths.js";
 import { isCredentialFreeText } from "./types.js";
-import { INFERRED_CONSULT_ACTION, aliasReportTask, inferConsultedClaims, continuationLinks, finishReportTask, isEmptyTaskReport, latestSessionTask, readTaskReport, recordReportRefusal, reportHash, reportPresentationEnabled, reportTaskExists, resolveReportTask, settleSessionTasks, startReportTask, type TaskLinks } from "./taskReport.js";
+import { INFERRED_CONSULT_ACTION, aliasReportTask, inferConsultedClaims, continuationLinks, finishReportTask, isEmptyTaskReport, latestSessionTask, readTaskReport, recordReportRefusal, reportHash, reportPresentation, reportTaskExists, resolveReportTask, settleSessionTasks, startReportTask, type TaskLinks } from "./taskReport.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, currentSource } from "./taskReportEvidence.js";
-import { renderTaskReport } from "./taskReportRender.js";
+import { renderTaskNotice, renderTaskReport } from "./taskReportRender.js";
 import { verificationLauncher } from "./verifyLauncher.js";
 import { injectionMode } from "./hookcache.js";
 
@@ -180,7 +180,7 @@ function sessionTaskInstruction(task: { task_id: string; title: string }, cwdLit
  * its own finish sentence. */
 export function taskInstruction(task: { task_id: string; title: string }, cwdLiteral: string, provider: HookProvider, launcher: () => { shell: string; note?: string } = verificationLauncher, form: "full" | "compact" | "minimal" = "full"): string {
   if (HOST_CLOSES_TASK.has(provider) && HOST_REPORTS_CHECKS.has(provider)) {
-    return `Hunch task for this prompt: ${task.task_id} (cwd: ${cwdLiteral}). Pass both to hunch_context and captures, never an earlier ID. It records your test runs and closes by itself.`
+    return `Hunch task for this prompt: ${task.task_id} (cwd: ${cwdLiteral}). Pass both when you record something, never an earlier ID. It records your test runs and closes by itself: no finish call.`
       + (form === "full" ? " Run the tests that cover your change; the full suite is CI's job." : "");
   }
   const head = `Hunch opened this prompt's report: ${task.task_id}. Reuse this exact ID; never open another. Pass task_id and cwd: ${cwdLiteral} to hunch_context and captures.`;
@@ -258,22 +258,25 @@ export function closeHookTask(root: string, provider: HookProvider, event: Hunch
 
 export { INFERRED_CONSULT_ACTION };
 
-/** A presentation notice never denies Stop or injects another model turn.
+/** One line when something happened (renderTaskNotice), or the card with `hunch task presentation full`.
+ * A presentation notice never denies Stop or injects another model turn.
  * A prompt with no observation at all prints nothing: the empty task row stays
  * in the ledger (hunch task list, the VS Code Contribution view) so "never
  * touched Hunch" remains countable without a five-line notice per prompt. */
 export function stopHookReport(root: string, provider: HookProvider, event: HunchHookInput, source?: (dir?: string) => string | null): { systemMessage: string } | null {
-  if (!reportPresentationEnabled(root)) return null;
+  const mode = reportPresentation(root);
+  if (mode === "off") return null;
   const id = identity(root, provider, event);
   if (!id) return null;
-  if (id === "legacy") return { systemMessage: "Hunch hook active. This host version does not provide an exact prompt identifier, so contribution for this response is unverified. Explicit task reports remain available with hunch report." };
+  if (id === "legacy") return mode === "on" ? null : { systemMessage: "Hunch hook active. This host version does not provide an exact prompt identifier, so contribution for this response is unverified. Explicit task reports remain available with hunch report." };
   try {
     const report = readTaskReport(root, id, source ?? currentSource(root));
     if (isEmptyTaskReport(report)) return null;
     // The HTML evidence view is a rendering of the local ledger, generated on
     // demand (`hunch report <id> --html`, or a click in the VS Code view). The
     // graph record is the durable memory; no file is written per prompt.
-    return { systemMessage: renderTaskReport(report) };
+    const text = mode === "full" ? renderTaskReport(report) : renderTaskNotice(report);
+    return text ? { systemMessage: text } : null;
   } catch {
     return { systemMessage: `Hunch report unavailable for ${id}. Contribution is unverified; inspect with hunch report ${id}.` };
   }

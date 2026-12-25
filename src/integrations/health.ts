@@ -2,6 +2,7 @@
  * evidence that a host delivered context or enforced a decision. */
 import { existsSync, readFileSync, lstatSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { parseJsonc } from "../core/jsonc.js";
@@ -333,6 +334,26 @@ export function machineLocalIntegrationFiles(root: string): string[] {
   const r = spawnSync("git", ["check-ignore", "--", ...files], { cwd: root, encoding: "utf8", windowsHide: true });
   if (r.error || (r.status !== 0 && r.status !== 1)) return [];
   return (r.stdout ?? "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+}
+
+/** Hook files that stayed behind: the project's tool server reached this checkout, but git ignores
+ *  the host's hook settings, so a clone or worktree has none and no memory arrives by itself.
+ *  Settings of the user's own that already run Hunch count as present. */
+export function hooksLeftBehind(root: string, home = homedir()): string[] {
+  const absent = (["claude", "codex", "cursor"] as const).filter((name) => {
+    const { mcp, hooks } = HARNESSES[name];
+    const says = (file: string): boolean => { try { return /hunch/i.test(readFileSync(file, "utf8")); } catch { return false; } };
+    return says(join(root, mcp)) && !existsSync(join(root, hooks))
+      && ![join(home, hooks), ...(name === "claude" ? [join(root, ".claude", "settings.local.json")] : [])].some(says);
+  }).map((name) => HARNESSES[name].hooks as string);
+  return gitIgnored(root, absent);
+}
+
+/** Those of the files that git ignores here; [] when git can't say. */
+export function gitIgnored(root: string, files: readonly string[]): string[] {
+  if (!files.length) return [];
+  const r = spawnSync("git", ["check-ignore", "--", ...files], { cwd: root, encoding: "utf8", windowsHide: true });
+  return r.status === 0 ? r.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
 }
 
 /** Repair exact published pins and the known misplaced MCP hook subcommand.

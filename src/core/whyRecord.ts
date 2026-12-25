@@ -2,6 +2,7 @@
  *  `hunch_why("dec_…")`, so why() must resolve a record id, not only a path/symbol.
  *  The lookup lives in HunchStore.why(); this module holds the id shape and the one
  *  renderer the MCP tool and the CLI share, so the two surfaces cannot drift apart. */
+import { repairedIds } from "./repairs.js";
 import type { Bug, Component, Constraint, Decision, Finding } from "./types.js";
 
 /** Targets why() tries as a record id first. Generated ids are `<prefix>_<hex>`
@@ -15,7 +16,7 @@ export const WHY_GENERATED_ID = /^(dec|con|bug|cmp|fnd)_[0-9a-f]{6,}$/;
 export interface WhyChainLink { id: string; status: string; title: string }
 
 export type WhyRecord =
-  | { kind: "decision"; record: Decision; chain: WhyChainLink[] }
+  | { kind: "decision"; record: Decision; chain: WhyChainLink[]; fixes?: WhyChainLink[]; rewrites?: WhyChainLink[] }
   | { kind: "constraint"; record: Constraint }
   | { kind: "bug"; record: Bug }
   | { kind: "finding"; record: Finding }
@@ -62,6 +63,10 @@ export function formatWhyRecord(byId: WhyById): string[] {
       if (d.context) out.push(`  context: ${clip(d.context)}`);
       out.push(...list("rejected alternatives", d.alternatives_rejected), ...list("consequences", d.consequences));
       out.push(...files("files", d.related_files));
+      const repaired = repairedIds(d);
+      if (repaired.length) out.push(`  fixes code from: ${repaired.join(", ")}`);
+      out.push(...list("later needed a fix", (hit.fixes ?? []).map((f) => `${f.id} ${f.title}`)));
+      out.push(...list("code rewritten since", (hit.rewrites ?? []).map((f) => `${f.id} ${f.title}`)));
       if (d.supersedes) out.push(`  supersedes: ${d.supersedes}`);
       if (d.superseded_by) out.push(`  superseded by: ${d.superseded_by}`);
       if (hit.chain.length > 1) {
@@ -111,6 +116,7 @@ export function formatWhyRecord(byId: WhyById): string[] {
     }
   }
   const p = hit.record.provenance;
+  for (const o of p.other_edits ?? []) out.push(`  ⚠ someone else changed ${o.field} at the same time (unsettled, ask the user which stands): ${clip(o.text)}`);
   out.push(`  provenance: ${p.source}, confidence ${p.confidence}`);
   return out;
 }

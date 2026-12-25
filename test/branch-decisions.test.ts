@@ -1,0 +1,202 @@
+/** What was decided on a branch is told as that until it is merged; amended, reverted and
+ *  squash-merged work leaves one current record and no question. Real repositories. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { cleanupDir, tempDir } from "./fixtures.js";
+import { hunchCliArgs } from "./cli-invocation.js";
+import { HunchStore } from "../src/store/hunchStore.js";
+import { hunchPaths } from "../src/core/paths.js";
+import { currentForTopic } from "../src/core/topics.js";
+import { settleLandings, unmergedTag } from "../src/extractors/landing.js";
+import { syncCommit, type SyncResult } from "../src/synthesis/synthesize.js";
+import { readPendingRepairs } from "../src/core/repairqueue.js";
+import type { Decision } from "../src/core/types.js";
+
+const env: NodeJS.ProcessEnv = { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.test", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.test", HUNCH_PRIVATE_DIR: "", HUNCH_SYNTH_PROVIDER: "deterministic" };
+delete env.HUNCH_SYNC;
+
+function repo(t: { after: (f: () => void) => void }) {
+  const root = tempDir("hunch-branch-dec-");
+  t.after(() => cleanupDir(root));
+  const git = (...args: string[]): string => execFileSync("git", ["-C", root, ...args], { env, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  mkdirSync(join(root, ".hunch"));
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, ".gitignore"), ".hunch-cache/\n.hunch/local.json\n.hunch/*.sqlite*\n.hunch/pending*\n");
+  writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ auto_commit: "next-commit" }));
+  git("add", "-A");
+  git("commit", "-qm", "init");
+  const open = <T>(use: (s: HunchStore) => T): T => { const s = new HunchStore(hunchPaths(root)); try { s.json.ensureDirs(); return use(s); } finally { s.close(); } };
+  const commit = (name: string, message = `feat: add ${name}`): string => {
+    mkdirSync(join(root, "src"), { recursive: true });
+    writeFileSync(join(root, "src", `${name}.ts`), `export const ${name} = () => "${message}";\n`);
+    git("add", "src");
+    git("commit", "-qm", message);
+    return git("rev-parse", "HEAD");
+  };
+  const capture = async (sha: string, branch: string): Promise<SyncResult> => {
+    const s = new HunchStore(hunchPaths(root));
+    try { s.json.ensureDirs(); settleLandings(s, root, { sha, branch }); return await syncCommit(s, root, sha, { localOnly: true, from: { branch } }); } finally { s.close(); }
+  };
+  /** A decision saved in talk on the checked-out branch. */
+  const said = (id: string, topic: string, over: Partial<Decision> = {}): Decision => open((s) => s.json.put("decisions", {
+    id, title: `${id} title`, topic, status: "accepted", context: "c", decision: "d", consequences: [], alternatives_rejected: [], rejected_tripwires: [], premises: [],
+    related_components: [], related_files: ["src/pay.ts"], supersedes: null, superseded_by: null, caused_by_bug: null, commit: null, valid_from: "2026-01-01T00:00:00.000Z", valid_to: null,
+    retired: { symbols: [], deps: [] }, provenance: { source: "agent_recorded", confidence: 0.75, evidence: ["src/pay.ts", ...unmergedTag(root, git("branch", "--show-current"))] }, date: "2026-01-01T00:00:00.000Z", ...over,
+  } as Decision));
+  const told = (id?: string): Decision[] => open((s) => s.told().filter((d) => !id || d.id === id));
+  return { root, git, open, commit, capture, said, told };
+}
+
+test("a decision made on a branch is current there, and only named as that branch's elsewhere", async (t) => {
+  const r = repo(t);
+  r.said("dec_main", "queue");
+  r.git("checkout", "-qb", "exp");
+  r.said("dec_exp", "money");
+  r.open((s) => s.supersede("dec_main", { ...s.json.get("decisions", "dec_exp")! }));
+  assert.equal(currentForTopic(r.told(), "money")?.id, "dec_exp", "told in full on its own branch");
+  assert.equal(r.told("dec_main")[0]!.status, "superseded");
+  const sha = r.commit("pay");
+  await r.capture(sha, "exp");
+  r.git("checkout", "-q", "main");
+  assert.equal(currentForTopic(r.told(), "money"), null);
+  assert.match(r.told("dec_exp")[0]!.title, /^\(on branch exp, not merged yet\) /);
+  assert.equal(currentForTopic(r.told(), "queue")?.id, "dec_main", "what it replaces still holds here");
+  assert.equal(r.open((s) => s.recs("decisions").find((d) => d.id === "dec_exp")!.status), "accepted", "the record itself says what was decided");
+  const why = spawnSync(process.execPath, hunchCliArgs("why", "src/pay.ts"), { cwd: r.root, env, encoding: "utf8" });
+  assert.match(why.stdout, /\[proposed\] \(on branch exp, not merged yet\) dec_exp title/);
+  r.git("merge", "-q", "--no-ff", "--no-edit", "exp");
+  assert.equal(currentForTopic(r.told(), "money")?.id, "dec_exp", "merged: it is the team's");
+  assert.equal(r.told("dec_main")[0]!.status, "superseded");
+});
+
+test("a decision made on the default branch, and an older record without a branch, are told as always", (t) => {
+  const r = repo(t);
+  r.said("dec_a", "a");
+  r.git("checkout", "-qb", "other");
+  r.said("dec_old", "b", { provenance: { source: "agent_recorded", confidence: 0.75, evidence: ["branch:gone"] } });
+  r.git("checkout", "-q", "main");
+  assert.deepEqual(r.told().map((d) => [d.id, d.status, d.title]), [["dec_a", "accepted", "dec_a title"], ["dec_old", "accepted", "dec_old title"]]);
+});
+
+test("a branch deleted without a merge goes quiet, and its decision can still be found", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "exp");
+  r.said("dec_exp", "money");
+  await r.capture(r.commit("pay"), "exp");
+  r.git("checkout", "-q", "main");
+  r.git("branch", "-qD", "exp");
+  await r.capture(r.commit("other"), "main");
+  const [d] = r.told("dec_exp");
+  assert.equal(d!.status, "rejected");
+  assert.match(d!.title, /^\(from branch exp, never merged\) /);
+});
+
+test("a reverted commit's decision isn't current, until the revert is reverted", async (t) => {
+  const r = repo(t);
+  const added = await r.capture(r.commit("kafka"), "main");
+  r.git("revert", "--no-edit", "HEAD");
+  const undone = await r.capture(r.git("rev-parse", "HEAD"), "main");
+  assert.equal(undone.status, "written");
+  assert.equal(r.told(added.decision!.id)[0]!.status, "superseded");
+  r.git("revert", "--no-edit", "HEAD");
+  await r.capture(r.git("rev-parse", "HEAD"), "main");
+  assert.equal(r.told(added.decision!.id)[0]!.status, "accepted");
+  assert.equal(r.told(undone.decision!.id)[0]!.status, "superseded");
+});
+
+test("a revert made elsewhere and pulled counts, also of a merge or a pull request", async (t) => {
+  const r = repo(t);
+  const status = (id: string): string => r.told(id)[0]!.status;
+  const direct = (await r.capture(r.commit("kafka"), "main")).decision!.id;
+  const squashed = (await r.capture(r.commit("redis", "feat: add redis (#12)"), "main")).decision!.id;
+  r.git("checkout", "-qb", "feature");
+  const merged = (await r.capture(r.commit("queue"), "feature")).decision!.id;
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--no-ff", "--no-edit", "feature");
+  assert.deepEqual([direct, squashed, merged].map(status), ["accepted", "accepted", "accepted"]);
+  r.git("revert", "--no-edit", "-m", "1", "HEAD");
+  r.git("commit", "-q", "--allow-empty", "-m", "Revert \"feat: add redis\" (#13)\n\nReverts acme/app#12");
+  assert.deepEqual([direct, squashed, merged].map(status), ["accepted", "superseded", "superseded"]);
+  assert.match(r.told(merged)[0]!.title, /^\(its commit was reverted\) /);
+  r.git("revert", "--no-edit", "HEAD~1");
+  assert.equal(status(merged), "accepted", "the revert was undone");
+  r.git("checkout", "-q", "HEAD~2");
+  assert.equal(status(squashed), "accepted", "not reverted at this commit");
+});
+
+test("an amended commit leaves one current decision", async (t) => {
+  const r = repo(t);
+  const first = await r.capture(r.commit("pay", "feat: first version"), "main");
+  r.said("dec_linked", "money", { commit: first.decision!.commit });
+  r.git("commit", "-q", "--amend", "-m", "feat: middle version");
+  r.git("commit", "-q", "--amend", "-m", "feat: final version");
+  const sha = r.git("rev-parse", "HEAD");
+  const last = await r.capture(sha, "main");
+  assert.deepEqual(r.told().filter((d) => d.status === "accepted").map((d) => d.id).sort(), [last.decision!.id, "dec_linked"].sort());
+  assert.ok(sha.startsWith(r.told("dec_linked")[0]!.commit!), "a decision linked to the old commit follows it");
+});
+
+test("a squash-merged branch keeps its decisions, adds none, and asks nobody", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const one = await r.capture(r.commit("one"), "feature"), two = await r.capture(r.commit("two"), "feature");
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: one and two (#1)");
+  r.git("branch", "-qD", "feature");
+  const sha = r.git("rev-parse", "HEAD");
+  const hook = spawnSync(process.execPath, hunchCliArgs("sync", "--from-hook", "--commit"), { cwd: r.root, env: { ...env, HUNCH_COMMIT: sha, HUNCH_COMMIT_BRANCH: "main" }, encoding: "utf8" });
+  assert.match(hook.stdout, /this commit is branch feature, squashed/);
+  const all = r.told();
+  assert.deepEqual(all.map((d) => d.id).sort(), [one.decision!.id, two.decision!.id].sort());
+  for (const d of all) { assert.equal(d.status, "accepted"); assert.ok(sha.startsWith(d.commit!)); }
+  const merge = spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--from-hook", "--quiet", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
+  assert.equal(merge.status, 0, merge.stderr);
+  assert.deepEqual(readPendingRepairs(r.root), []);
+});
+
+test("a decision whose record came in with the squash is settled, not asked about", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const one = await r.capture(r.commit("one"), "feature");
+  r.git("add", ".hunch/decisions"); // what the pre-commit hook does
+  r.commit("two");
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: one and two (#1)");
+  r.git("branch", "-qD", "feature");
+  const run = spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--from-hook", "--quiet", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(readPendingRepairs(r.root), []);
+  assert.equal(r.told(one.decision!.id)[0]!.status, "accepted");
+  assert.equal(r.git("status", "--porcelain", "--untracked-files=no"), "", "a committed record is not touched");
+});
+
+test("a match by file names alone is still a question", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const d = await r.capture(r.commit("one"), "feature");
+  r.git("checkout", "-q", "main");
+  r.commit("one", "feat: something else in the same file");
+  r.git("branch", "-qD", "feature");
+  spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--from-hook", "--quiet", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
+  assert.deepEqual(readPendingRepairs(r.root).map((x) => x.id), [d.decision!.id]);
+  assert.equal(r.open((s) => s.recs("decisions")[0]!.commit), d.decision!.commit, "nothing written");
+});
+
+test("the commit that adds Hunch is no decision", async (t) => {
+  const r = repo(t);
+  r.git("rm", "-q", "--cached", ".hunch/config.json");
+  r.git("commit", "-qm", "before");
+  writeFileSync(join(r.root, "CLAUDE.md"), "# Notes from Hunch\n");
+  writeFileSync(join(r.root, ".mcp.json"), "{}\n");
+  r.git("add", "CLAUDE.md", ".mcp.json", ".hunch/config.json");
+  r.git("commit", "-qm", "chore: add hunch");
+  assert.match((await r.capture(r.git("rev-parse", "HEAD"), "main")).reason ?? "", /only sets Hunch up/);
+  assert.equal(existsSync(join(r.root, ".hunch", "decisions")) && r.told().length > 0, false);
+  assert.ok(readFileSync(join(r.root, "CLAUDE.md"), "utf8"));
+});

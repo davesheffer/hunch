@@ -99,7 +99,8 @@ test("lean-grounding: the lean block carries the variant stamp after the templat
   assert.match(lean, /<!-- hunch:template \d+ -->\n<!-- hunch:variant lean -->\n/);
   assert.equal(groundingVariant(lean), "lean");
   assert.equal(groundingVariant(full), "full");
-  assert.match(lean, /hunch_context\(target, task_id\)/);
+  assert.match(lean, /hunch_context\(target, title\)/, "without a hook, one call opens the task and brings its memory");
+  assert.match(lean, /no lookup first/, "with a hook the memory arrives by itself");
   assert.match(lean, /hunch_check_constraints/);
   assert.equal(lean.split("\n").filter((l) => l.startsWith("If a prompt hook opened a task,")).length, 1);
   assert.doesNotMatch(lean, /claude|cursor|codex|windsurf|copilot/i);

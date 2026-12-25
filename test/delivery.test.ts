@@ -599,3 +599,15 @@ test("closing reminder: the item cap still holds and the reminder stays inside t
   assert.ok(tight.accounted_chars <= 140 * 4, "the reminder only spends leftover budget");
   assert.equal(tight.blocking_overflow, false);
 });
+
+test("two live decisions on one topic: neither is listed as accepted, and the reminder asks instead of stating one", () => {
+  const pair = ["dec_a", "dec_b"].map((id) => ({ ...fixtureDecision(id, "src/x.ts"), topic: "auth.ttl", title: `Token TTL is ${id}` }));
+  const other = fixtureDecision("dec_c", "src/x.ts", "settled", { ...provenance, confidence: 0.6 });
+  const { text } = buildDeliveryEnvelope(context({ decisions: [...pair, other] as never }), { decisionCorpus: [...pair, other] as never, commitReachability: () => "reachable" });
+  assert.match(text, /dec_a \| decision\/UNRESOLVED/);
+  assert.match(text, /dec_b \| decision\/UNRESOLVED/);
+  assert.match(text, /dec_c \| decision\/accepted/);
+  const last = text.trimEnd().split("\n").find((l) => l.startsWith(CLOSING_REMINDER_PREFIX))!;
+  assert.match(last, /auth\.ttl.*ask the human/);
+  assert.doesNotMatch(last, /Token TTL is/);
+});

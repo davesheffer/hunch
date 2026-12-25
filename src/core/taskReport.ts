@@ -882,10 +882,15 @@ export function pruneReportHistory(root: string, olderThanDays = 90): number {
     return expired.length;
   }));
 }
-export function reportPresentationEnabled(root: string): boolean {
-  try { return JSON.parse(readFileSync(join(root, ".hunch", "local.json"), "utf8")).reportPresentation !== false; }
-  catch { return true; }
+/** What a finished prompt shows: one line when something happened ("on"), the whole card, or nothing. */
+export type ReportPresentation = "on" | "full" | "off";
+export function reportPresentation(root: string): ReportPresentation {
+  try {
+    const mode: unknown = (JSON.parse(readFileSync(join(root, ".hunch", "local.json"), "utf8")) as { reportPresentation?: unknown }).reportPresentation;
+    return mode === false ? "off" : mode === "full" ? "full" : "on";
+  } catch { return "on"; }
 }
+export const reportPresentationEnabled = (root: string): boolean => reportPresentation(root) !== "off";
 /** What a reader compares evidence snapshots against: the report root's current source
  *  hash, or a resolver that also hashes another worktree a check ran in. A plain hash
  *  never vouches for a check that ran elsewhere. */

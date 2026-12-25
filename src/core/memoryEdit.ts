@@ -51,10 +51,15 @@ function stamp<R extends MemoryRecord>(rec: R, patch: Partial<R>, now: string): 
 
 // ---- edit ------------------------------------------------------------------
 
-export interface EditChange { title?: string; text?: string; context?: string; rationale?: string }
+export interface EditChange { title?: string; text?: string; context?: string; rationale?: string; keepCurrent?: boolean }
 
 export function editRecord(kind: MemoryKind, rec: MemoryRecord, change: EditChange, now: string): EditResult {
   const given = (["title", "text", "context", "rationale"] as const).filter((k) => change[k] !== undefined);
+  const others = rec.provenance.other_edits ?? [];
+  if (change.keepCurrent) {
+    if (given.length) return refuse("--keep-current keeps the text as it is — leave out --title, --text, --context and --rationale");
+    return { ok: true, record: withoutOtherEdits(rec, () => true), changed: others.length > 0 };
+  }
   if (!given.length) return refuse("nothing to edit — pass at least one of --title, --text, --context, --rationale");
   for (const k of ["title", "text"] as const) {
     if (change[k] !== undefined && !change[k]!.trim()) return refuse(`--${k} can't be empty`);
@@ -76,8 +81,15 @@ export function editRecord(kind: MemoryKind, rec: MemoryRecord, change: EditChan
   const before = rec as unknown as Record<string, unknown>;
   patch = Object.fromEntries(Object.entries(patch).filter(([k, v]) => before[k] !== v));
   if (!Object.keys(patch).length) return { ok: true, record: rec, changed: false };
-  const next = stamp(rec, patch as Partial<MemoryRecord>, now);
+  const next = withoutOtherEdits(stamp(rec, patch as Partial<MemoryRecord>, now), (field) => field in patch);
   return { ok: true, record: kind === "decision" || kind === "constraint" ? unsign(next, "rationale" in patch) : next, changed: true };
+}
+
+/** Settle a merge's leftover wording (store/merge.ts) for the fields that were just decided. */
+function withoutOtherEdits<R extends MemoryRecord>(rec: R, settled: (field: string) => boolean): R {
+  const { other_edits: others = [], ...provenance } = rec.provenance;
+  const left = others.filter((o) => !settled(o.field));
+  return { ...rec, provenance: left.length ? { ...provenance, other_edits: left } : provenance };
 }
 
 /** Testimony confidence — the tier an un-vouched correction lands at (correction.ts). */

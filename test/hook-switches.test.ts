@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, utimesSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { tempStore, tsxLoaderUrl } from "./helpers.js";
+import { cleanupDir } from "./fixtures.js";
 import { hookConfigProblems, hookSwitch, parseHookSwitch } from "../src/core/hookSwitches.js";
 import { loopEnabled, quietEmptyEnabled } from "../src/core/pipeline.js";
 import { leanGroundingEnabled, resolveGroundingVariant, renderHunchSection, renderHunchSectionAs, updateClaudeMd } from "../src/integrations/claudemd.js";
@@ -11,7 +13,7 @@ import { hookDaemonEnabled } from "../src/cli/hookDaemon.js";
 import { groundingVariant } from "../src/core/groundingLag.js";
 import { MCP_INSTRUCTIONS, MCP_INSTRUCTIONS_LEAN, mcpInstructions } from "../src/mcp/server.js";
 
-const NAMES = ["HUNCH_LEAN_GROUNDING", "HUNCH_QUIET_EMPTY", "HUNCH_HOOK_DAEMON", "HUNCH_LOOP", "HUNCH_RULE_FILES"] as const;
+const NAMES = ["HUNCH_LEAN_GROUNDING", "HUNCH_QUIET_EMPTY", "HUNCH_HOOK_DAEMON", "HUNCH_LOOP", "HUNCH_RULE_FILES", "HUNCH_CHAT_NOTES", "HUNCH_RESUME", "HUNCH_RESUME_PRIVATE", "HUNCH_SAVE_NUDGE"] as const;
 
 /** Run with the switch env vars cleared, then set from `env`; restored after. */
 function withEnv<T>(env: Partial<Record<(typeof NAMES)[number], string>>, fn: () => T): T {
@@ -164,7 +166,7 @@ test("hunch switches: shows sources, sets and resets a switch in .hunch/config.j
   for (const n of NAMES) delete env[n];
   const run = (...args: string[]) => execFileSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "switches", ...args], { cwd: root, env, encoding: "utf8" });
   const shown = JSON.parse(run("--json")) as { switches: { name: string; value: unknown; source: string }[] };
-  assert.deepEqual(shown.switches.map((s) => [s.name, s.value, s.source]), [["lean_grounding", true, "default"], ["quiet_empty", true, "default"], ["daemon", true, "default"], ["loop", false, "default"], ["rule_files", true, "default"]]);
+  assert.deepEqual(shown.switches.map((s) => [s.name, s.value, s.source]), [["lean_grounding", true, "default"], ["quiet_empty", true, "default"], ["daemon", true, "default"], ["loop", false, "default"], ["rule_files", true, "default"], ["chat_notes", false, "default"], ["resume", true, "default"], ["resume_private", true, "default"], ["save_nudge", true, "default"]]);
   run("daemon", "off");
   run("lean_grounding", "preserve");
   let cfg = JSON.parse(readFileSync(join(root, ".hunch", "config.json"), "utf8"));
@@ -258,4 +260,23 @@ test("hook switches: a config that yields no switches says why", (t) => {
   at('{"hooks":{"Daemon":false}}');
   const out = execFileSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "switches"], { cwd: root, env, encoding: "utf8" });
   assert.match(out, /hooks\.Daemon is not a switch; did you mean hooks\.daemon/);
+});
+
+test("hooks say and write nothing in a repository that never set up Hunch", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-none-"));
+  t.after(() => cleanupDir(root));
+  execFileSync("git", ["init", "-q", root]);
+  writeFileSync(join(root, "a.ts"), "export const a = 1;\n");
+  const hook = (event: Record<string, unknown>): string => execFileSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "hook", "--provider", "claude"], {
+    cwd: root, encoding: "utf8", env: { ...process.env, HUNCH_PRIVATE_DIR: "", HUNCH_HOOK_DAEMON: "0" }, input: JSON.stringify({ session_id: `none-${process.pid}`, cwd: root, ...event }),
+  });
+  const file_path = join(root, "a.ts");
+  const said = [
+    hook({ hook_event_name: "SessionStart", source: "startup" }),
+    hook({ hook_event_name: "UserPromptSubmit", prompt_id: "p1", prompt: "No, that's wrong. Never round payments again." }),
+    hook({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path, old_string: "1", new_string: "2" } }),
+    hook({ hook_event_name: "Stop" }),
+  ];
+  assert.deepEqual(said, ["", "", "", ""]);
+  assert.deepEqual(readdirSync(root).sort(), [".git", "a.ts"]);
 });

@@ -33,13 +33,17 @@ const CORRECTION_PATTERNS: RegExp[] = [
   /\b(not like that|don['’]?t do (that|this)( again)?|stop doing (that|this))\b/i,
 ];
 
+/** Kept on a rule an agent asked to block. Only a person can grant that, so the rule is a
+ *  warning until then, and sign-off raises it (core/signoff.ts). */
+export const WANTS_BLOCKING = "requested-severity:blocking";
+
 /** Host-generated blocks a prompt can carry: a background task's completion
  *  (`<task-notification>`, which also wraps a subagent's hand-back report),
  *  injected context (`<system-reminder>`, hook output) and the browser
  *  extension's standing instructions (`<browser_instruction>`). Their words are not the
  *  human's, so "never use X" quoted from a constraint is not a correction. A tag
  *  left unclosed drops only the rest of its own line, never the human's text below. */
-const HOST_TAGS = "task-notification|system-reminder|local-command-stdout|local-command-stderr|command-message|command-name|command-args|browser_instruction|agent-message";
+const HOST_TAGS = "task-notification|system-reminder|local-command-stdout|local-command-stderr|command-message|command-name|command-args|browser_instruction|agent-message|voice-call-talk";
 const HOST_BLOCK = new RegExp(`<(${HOST_TAGS})(?:\\s[^>]*)?>[\\s\\S]*?<\\/\\1>`, "gi");
 const HOST_OPEN_LINE = new RegExp(`<(?:${HOST_TAGS})(?:\\s[^>]*)?>[^\\n]*`, "gi");
 
@@ -98,6 +102,13 @@ export const CORRECTION_NUDGE =
   "call hunch_record_correction({ rule, scope_hint_file, severity, applies_to_all }) so it " +
   "becomes an enforced, scoped constraint (held at edit-time and in CI) — not a one-off the next session forgets. " +
   "Use severity:\"blocking\" only when the human said never/must; set applies_to_all:true only if the rule is genuinely repo-wide.";
+
+/** The patterns above read English only, and no list covers every language. The assistant reads
+ *  them all, so it is told once per session what to look for, after its first edit: before
+ *  that there is nothing to correct. */
+export const CORRECTION_WATCH =
+  "From here on, whatever language the user writes in: when a message corrects how the work is done and it should hold next time too, " +
+  "save it with hunch_record_correction({ rule, scope_hint_file }) besides doing it. Not for a one-off change, and don't ask first; say in a few words that you saved it.";
 
 export interface CorrectionInput {
   /** The invariant in the human's words, e.g. "never call the pay-per-token API here". */
@@ -196,7 +207,8 @@ export function buildCorrectionConstraint(input: CorrectionInput, now: string): 
   // authority to DENY.
   // Fails closed: an omitted flag is testimony, never a signature.
   const vouched = input.vouched === true;
-  if (!vouched && severity === "blocking") severity = "warning";
+  const wanted = !vouched && severity === "blocking";
+  if (wanted) severity = "warning";
 
   return {
     id: constraintId(rule),
@@ -223,6 +235,6 @@ export function buildCorrectionConstraint(input: CorrectionInput, now: string): 
     // for an un-token'd write — advisory, real, and honest about who wrote it.
     provenance: vouched
       ? { source: "human_confirmed", confidence: 1, evidence: [], last_verified: now }
-      : { source: "agent_recorded", confidence: 0.75, evidence: [], last_verified: now },
+      : { source: "agent_recorded", confidence: 0.75, evidence: wanted ? [WANTS_BLOCKING] : [], last_verified: now },
   } as Constraint;
 }

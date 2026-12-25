@@ -992,6 +992,8 @@ Handlers never read the database directly; go through the repository layer.</pre
         <tbody>
           <tr><td><code>private</code></td><td>Enable a <a class="link" href="#private">private memory overlay</a>. <code>--repo &lt;url&gt;</code>, <code>--migrate</code>.</td></tr>
           <tr><td><code>shared</code></td><td>Enable a <a class="link" href="#team">shared memory repo</a>. <code>--repo &lt;url&gt;</code>, <code>--trust</code>, <code>--sync</code>.</td></tr>
+          <tr><td><code>work</code></td><td><a class="link" href="#team">Work privately</a>: <code>work private</code>, <code>work shared</code>, <code>work share &lt;id&gt;</code>.</td></tr>
+          <tr><td><code>thoughts</code></td><td>What people are still weighing, not decided. <code>--all</code> adds settled questions.</td></tr>
           <tr><td><code>memory-policy</code></td><td>The committed <a class="link" href="#memory-home">memory home policy</a>: <code>memory-policy status</code>, <code>memory-policy check</code>, <code>memory-policy migrate</code>.</td></tr>
           <tr><td><code>worktree</code></td><td>Create a git worktree already wired into Hunch. <code>-b &lt;name&gt;</code> for a new branch.</td></tr>
           <tr><td><code>workspaces</code></td><td>This repository’s worktrees and branches across machines.</td></tr>
@@ -1178,6 +1180,13 @@ Handlers never read the database directly; go through the repository layer.</pre
       <p>After the pointer commit lands, each teammate installs the same Hunch version, pulls, and runs <code>hunch init</code>. Hunch validates <code>.hunch/team.json</code>, creates an ignored <code>.hunch-private/</code> clone, and merges the local path and preferences into ignored <code>.hunch/local.json</code>. An unparseable local config is never overwritten.</p>
       <p><strong>Always pumping.</strong> CLI operations attempt a bounded pull at startup; long-lived MCP servers refresh at tool-request boundaries. Captures commit and synchronize the memory-only repository by default, concurrent JSON records merge by identity, and a failed push stays local for <code>hunch shared --sync</code> to retry.</p>
       <p><strong>Authority stays fail-closed.</strong> Captures become advisory memory immediately. Blocking policy authority still requires an explicit audited human action, and public receipts should use <code>--public-only</code> so the shared graph never appears on a public surface.</p>
+      <h3>Thinking, findings and decisions</h3>
+      <p>The assistant saves three kinds of memory as you work. <strong>Thinking</strong> is what you are still weighing: the question, which way you lean and what you ruled out. It is always shown as “being considered, not agreed”. A <strong>finding</strong> is something you discovered. A <strong>decision</strong> is what was agreed, and it links back to the thinking that led to it. Each carries the Git name of the person, never an email. When a teammate works on the same files or topic, their assistant hears it once per session. Only a rule that a person approved can block a change. See open thinking with <code>hunch thoughts</code>.</p>
+      <h3>Work privately for a while</h3>
+      <div class="code" data-lang="bash"><div class="code-head"><span class="lbl">terminal</span><button class="copy">Copy</button></div><pre><span class="k">hunch</span> work private        <span class="c"># everything new stays on this machine</span>
+<span class="k">hunch</span> work share &lt;id&gt;     <span class="c"># share one record on purpose</span>
+<span class="k">hunch</span> work shared         <span class="c"># back to the default; publishes nothing by itself</span></pre></div>
+      <p>Shared is the default. Private records live inside Git’s own folder, so no commit or push can carry them, and every worktree of the clone can read them. Your assistant labels them private.</p>
       <h3>Pause or roll back without deleting memory</h3>
       <div class="code" data-lang="bash"><div class="code-head"><span class="lbl">terminal</span><button class="copy">Copy</button></div><pre><span class="k">hunch</span> firmness off
 <span class="k">hunch</span> shared --repo git@github.com:acme/project-hunch-memory.git --no-auto-commit

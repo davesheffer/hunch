@@ -38,7 +38,7 @@ To give a rule a content check, say what breaking it looks like in a sign-off se
 | List rules | anyone | `hunch rules [--json]` |
 | Show one rule | anyone | `hunch rule show <id> [--json]` |
 
-Sign-off takes any rule: `hunch signoff` walks through the ones that wait for a person (Drafts, challenged rules and rules nobody signed), and `hunch signoff <id>` or a sentence to your assistant brings up any other, signed or retired.
+Sign-off takes any rule: `hunch signoff` walks through the blocking ones that wait for a person (Drafts, challenged rules and rules nobody signed; `--all` adds the rest), and `hunch signoff <id>` or a sentence to your assistant brings up any other, signed or retired.
 
 A reason is recorded with every challenge, clear, replace and retire made by command. At sign-off your reason is optional (`discard: <why>`), and a cleared challenge is logged as "kept at sign-off".
 

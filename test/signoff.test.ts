@@ -18,7 +18,8 @@ import { mkConstraint } from "./helpers.js";
 import { DecisionSchema, type Constraint, type Decision } from "../src/core/types.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { askCode, askLine, loadSignoff, parseAnswer, parsePlanAnswer, planLine, signoffQueue, revised } from "../src/core/signoff.js";
+import { buildCorrectionConstraint } from "../src/core/correction.js";
+import { askCode, askLine, isNeeded, signoffBrief, loadSignoff, parseAnswer, parsePlanAnswer, planLine, signoffQueue, revised } from "../src/core/signoff.js";
 import { findMemory, isPrivateRecord, openPlan, openSignoff, settlePlan, settleSignoff, undoSignoff } from "../src/integrations/signoffSession.js";
 import { buildServer } from "../src/mcp/server.js";
 import { refusedLifecycleCommand } from "../src/core/lifecycleShellGuard.js";
@@ -86,6 +87,13 @@ test("the queue puts rules that change behaviour first and leaves plain advice o
     decisions: [dec({ id: "dec_a" }), dec({ id: "dec_old", status: "superseded" }), dec({ id: "dec_auto", provenance: prov("llm_draft") })],
   });
   assert.deepEqual(q.map((i) => i.record.id), ["con_ch", "con_b", "con_w", "dec_a"]);
+  // Only what blocks, or was asked to, needs a person.
+  assert.deepEqual(q.filter(isNeeded).map((i) => i.record.id), ["con_ch", "con_b"]);
+  const asked = buildCorrectionConstraint({ rule: "never import moment", severity: "blocking", scope_hint_file: "src/a.ts" });
+  assert.equal(asked.severity, "warning");
+  const [item] = signoffQueue({ constraints: [asked], decisions: [] });
+  assert.ok(isNeeded(item!));
+  assert.match(signoffBrief(item!, null), /Asked for: blocking\. .*"apply as blocking"/);
 });
 
 test("'apply' in chat signs the rule the assistant was asking about, and tells the person what was stored", (t) => {
@@ -538,4 +546,57 @@ test("cli:challenge names a public copy that a terminal command left unchanged",
   const r = spawnSync(process.execPath, hunchCliArgs("challenge", "con_two", "--reason", "too strict"), { cwd: root, env: { ...env, HUNCH_PRIVATE_DIR: process.env.HUNCH_PRIVATE_DIR }, encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /Only the private copy of con_two changed/);
+});
+
+const signedBy = prov("human_confirmed");
+test("everyday words settle reminders, and a blocking rule is asked once more", (t) => {
+  const r = repo(t, (s) => {
+    s.json.put("constraints", rule({ id: "con_warn", statement: "use pnpm", severity: "warning" }));
+    s.json.put("constraints", rule({ id: "con_old", statement: "use yarn", severity: "warning" }));
+    s.json.put("constraints", rule({ id: "con_block" }));
+  });
+  const lay = (...ids: string[]) => { const s = r.store(); try { const p = openPlan(s, r.root, ids.map((id) => ({ id, verdict: "apply" as const }))); assert.ok(p.ok, JSON.stringify(p)); return p.value; } finally { s.close(); } };
+  const p = lay("con_warn", "con_old", "con_block");
+  assert.match(p.aloud, /Number 1: use pnpm\. This only reminds\..*Number 3: never import moment\. This is a blocking rule, with no check yet/);
+  const line = planLine(p.hash);
+  for (const no of ["keep the first if CI passes", "yes I think so", "keep both"]) says(r.root, no, line);
+  says(r.root, "yes", "Shall I fix the login page?");
+  says(r.root, "yes", line, { agent_id: "sub1" });
+  says(r.root, "<voice-call-talk>yes</voice-call-talk>", line);
+  assert.equal(r.con("con_warn").status, "draft");
+  const mixed = says(r.root, "Keep the first and the third, drop the second.", line);
+  assert.match(mixed.notice, /con_warn applied as warning[\s\S]*con_old discarded[\s\S]*blocking rule still needs one tap/);
+  assert.deepEqual([r.con("con_warn").status, r.con("con_old").status, r.con("con_block").status], ["active", "retired", "draft"]);
+  assert.match(r.con("con_warn").provenance.evidence.join(), /said at sign-off .*Keep the first and the third/);
+  // Loose words never settle the blocking part, however often they are said.
+  const again = planLine(loadSignoff(r.root).plan!.hash);
+  assert.match(says(r.root, "yes", again).notice, /still needs one tap/);
+  assert.equal(r.con("con_block").status, "draft");
+  const question = `Shall this block? plan (${askCode(loadSignoff(r.root).plan!.hash)})`;
+  hook(r.root, { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_input: { questions: [{ question, options: [{ label: "Apply" }, { label: "Change" }] }] }, tool_response: { answers: { [question]: "Apply" } } });
+  assert.equal(r.con("con_block").status, "active");
+  // "Undo that" is about the sign-off only right after it.
+  says(r.root, "undo that", "I renamed the button.");
+  assert.equal(r.con("con_block").status, "active");
+  says(r.root, "undo that", "Recorded: con_block applied.");
+  assert.equal(r.con("con_block").status, "draft");
+});
+
+test("everyday words about one record: Hebrew works, unclear or blocking ones record nothing", (t) => {
+  const r = repo(t, (s) => {
+    s.json.put("constraints", rule({ id: "con_warn", statement: "use pnpm", severity: "warning" }));
+    s.json.put("constraints", rule({ id: "con_block" }));
+    s.json.put("constraints", rule({ id: "con_live", statement: "log errors", severity: "warning", status: "active", provenance: signedBy }));
+  });
+  open(r.root, "con_block");
+  assert.match(says(r.root, "keep it", ask(r.root, "con_block")).notice, /needs one tap or the exact word/);
+  assert.equal(r.con("con_block").status, "draft");
+  open(r.root, "con_live");
+  assert.match(says(r.root, "drop it", ask(r.root, "con_live")).notice, /signed before/);
+  const s = r.store(); try { assert.ok(openSignoff(s, r.root, { id: "con_live", revision: { severity: "blocking" } }).ok); } finally { s.close(); }
+  assert.match(says(r.root, "yes", ask(r.root, "con_live")).notice, /blocking rule/);
+  assert.deepEqual([r.con("con_live").status, r.con("con_live").severity], ["active", "warning"]);
+  open(r.root, "con_warn");
+  assert.match(says(r.root, "כן, תשאיר אותו", ask(r.root, "con_warn")).notice, /con_warn applied as warning/);
+  assert.equal(r.con("con_warn").status, "active");
 });

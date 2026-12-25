@@ -538,6 +538,16 @@
       }
     ]
   },
+  "HUNCH_TEAM_REFRESH": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to make an edit hook wait for the team memory pull instead of starting a detached one (the test runner sets it)",
+    "tests": [
+      {
+        "file": "test/team-of-five.test.ts",
+        "title": "an edit answers from the local clone while another process pulls, and not for longer than ten minutes"
+      }
+    ]
+  },
   "HUNCH_SIG_MIN_LINES": {
     "class": "hunch-synthesis",
     "purpose": "Churn threshold above which a commit is significant enough for model synthesis (default 12)",
@@ -1056,6 +1066,66 @@
       {
         "file": "test/rule-files.test.ts",
         "title": "rule files: the switch turns them off and removes them (HUNCH_RULE_FILES)"
+      }
+    ]
+  },
+  "HUNCH_CHAT_NOTES": {
+    "class": "hunch-config",
+    "purpose": "Opt in to keeping chat on this machine until the next commit's decision has read it (default off)",
+    "tests": [
+      {
+        "file": "test/chat-notes.test.ts",
+        "title": "chat notes: a draft reads them only when switched on, never for a private capture, and then they are gone"
+      }
+    ]
+  },
+  "HUNCH_RESUME": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to turn off the brief on the first prompt of a session that picks up a branch",
+    "tests": [
+      {
+        "file": "test/resume.test.ts",
+        "title": "resume: the hook briefs a new session once per branch, and not about its own work (HUNCH_RESUME)"
+      }
+    ]
+  },
+  "HUNCH_RESUME_PRIVATE": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to leave private overlay records out of the brief on picking up a branch",
+    "tests": [
+      {
+        "file": "test/resume.test.ts",
+        "title": "resume: private decisions are in the brief, marked, unless switched off (HUNCH_RESUME_PRIVATE)"
+      }
+    ]
+  },
+  "HUNCH_COMMIT": {
+    "class": "hunch-config",
+    "purpose": "Set by Hunch's post-commit hook: the commit it ran for, read before the capture goes to the background",
+    "tests": [
+      {
+        "file": "test/capture-moved-head.test.ts",
+        "title": "each commit is captured for itself and its branch, however fast HEAD moves on"
+      }
+    ]
+  },
+  "HUNCH_COMMIT_BRANCH": {
+    "class": "hunch-config",
+    "purpose": "Set by Hunch's post-commit hook: the branch that commit was made on, empty when detached",
+    "tests": [
+      {
+        "file": "test/capture-moved-head.test.ts",
+        "title": "each commit is captured for itself and its branch, however fast HEAD moves on"
+      }
+    ]
+  },
+  "HUNCH_SAVE_NUDGE": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to turn off the request to save a long stretch of talk from which nothing was recorded",
+    "tests": [
+      {
+        "file": "test/save-nudge.test.ts",
+        "title": "the hook asks once, after a long unsaved talk, and the switch turns it off (HUNCH_SAVE_NUDGE)"
       }
     ]
   }

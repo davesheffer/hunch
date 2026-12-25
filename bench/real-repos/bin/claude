@@ -1,0 +1,11 @@
+#!/usr/bin/env node
+// Stands in front of Claude Code while Hunch learns from commits, only to note what each call cost.
+import { spawnSync } from "node:child_process";
+import { appendFileSync, readFileSync } from "node:fs";
+const r = spawnSync(process.env.REAL_CLAUDE, process.argv.slice(2), { input: process.stdin.isTTY ? "" : readFileSync(0), maxBuffer: 1 << 28 });
+let usd = 0;
+try { usd = JSON.parse(r.stdout).total_cost_usd ?? 0; } catch { /* not a priced call, such as --version */ }
+if (usd) appendFileSync(process.env.COST_LOG, `${usd}\n`);
+process.stdout.write(r.stdout ?? "");
+process.stderr.write(r.stderr ?? "");
+process.exitCode = r.status ?? 1;

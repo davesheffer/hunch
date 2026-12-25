@@ -4,7 +4,7 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { availableParallelism, devNull, tmpdir } from "node:os";
 import { isAbsolute, resolve, join, basename, dirname, relative, sep, posix } from "node:path";
-import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync, lstatSync, realpathSync, readFileSync, renameSync, readdirSync, existsSync } from "node:fs";
+import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync, writeFileSync, lstatSync, realpathSync, readFileSync, renameSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { MEMLOG_FORMAT } from "../core/memorylog.js";
 import { HUNCH_COMMIT_SUBJECT, HUNCH_MANAGED_FILES, configListingFromZ } from "../core/taskTouched.js";
@@ -147,16 +147,21 @@ function gitRawSafe(args: string[], cwd: string, maxBuffer = 64 * 1024 * 1024): 
 }
 
 function gitSafeIsolated(args: string[], cwd: string, maxBuffer = 64 * 1024 * 1024): string {
-  try {
-    return execFileSync("git", args, {
-      cwd, encoding: "utf8", maxBuffer,
-      stdio: ["ignore", "pipe", "ignore"],
-      env: foreignRepoEnv(process.env),
-    }).trim();
-  } catch { return ""; }
+  return (gitRawSafeIsolated(args, cwd, maxBuffer) ?? "").trim();
 }
 
+/** Answers of one proof that asks the same repository the same thing several times. Set only
+ *  while that (synchronous) proof runs, so the next proof asks git again. */
+let proofAnswers: Map<string, string | null> | null = null;
+
 function gitRawSafeIsolated(args: string[], cwd: string, maxBuffer = 64 * 1024 * 1024): string | null {
+  if (!proofAnswers) return askGitIsolated(args, cwd, maxBuffer);
+  const key = [cwd, ...args].join("\0");
+  if (!proofAnswers.has(key)) proofAnswers.set(key, askGitIsolated(args, cwd, maxBuffer));
+  return proofAnswers.get(key)!;
+}
+
+function askGitIsolated(args: string[], cwd: string, maxBuffer: number): string | null {
   try {
     return execFileSync("git", args, {
       cwd, encoding: "utf8", maxBuffer,
@@ -525,6 +530,12 @@ function gitRemoteIdentities(cwd: string, direction: "fetch" | "push" | "any" = 
  * the same configured remote repository. Separate clones of one remote are a
  * single publication boundary even though their local common dirs differ. */
 export function sameGitPublication(left: string, right: string): boolean {
+  if (proofAnswers) return provesSamePublication(left, right);
+  proofAnswers = new Map();
+  try { return provesSamePublication(left, right); } finally { proofAnswers = null; }
+}
+
+function provesSamePublication(left: string, right: string): boolean {
   if (sameGitRepository(left, right)) return true;
   // A clone of the code repository with its origin removed still carries the
   // same commit objects. Treat shared history as one publication boundary; a
@@ -1245,11 +1256,11 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
         || mergeRemote(hunchDir, env, CAPTURE_REMOTE_TIMEOUT_MS, opts.remote) === "failed") return "committed";
       // Push tracked (not via run): a no-upstream/offline/rejected push must report
       // "committed", not overclaim "pushed" — the next flush's merge+push retries.
-      // pushWithOneRemoteAdvanceRetry performs the publication and remote-contract
+      // pushAgainWhenBeaten performs the publication and remote-contract
       // proof immediately before its push seam. Repeating the same expensive proof
       // twice here adds no intervening mutation boundary and materially slows large
       // graph refreshes on process-spawn-sensitive platforms such as Windows.
-      if (pushWithOneRemoteAdvanceRetry(hunchDir, env, opts.protectedRepoRoot, CAPTURE_REMOTE_TIMEOUT_MS, opts.remote, opts.observe)) return "pushed";
+      if (pushAgainWhenBeaten(hunchDir, env, opts.protectedRepoRoot, CAPTURE_REMOTE_TIMEOUT_MS, opts.remote, opts.observe)) return "pushed";
     }
     return "committed";
   } finally {
@@ -1985,6 +1996,24 @@ type RemoteMergeStatus = "merged" | "unconfigured" | "failed";
 /** Out-parameter for mergeRemote's failure detail (issue #482). */
 interface RemoteMergeDiagnostics { detail?: HunchPullFailureDetail }
 
+/** Whether this clone's memory was ever on the team's history (merged from it, or pushed to
+ *  it). Two people who save the first records of a new memory repository at once each start a
+ *  history of their own; the one whose push loses may join the other's once. A clone that did
+ *  share history and now meets a different one is a replaced remote: that stays refused. */
+const joinedTeamFile = (overlayRoot: string): string => join(overlayRoot, ".git", "hunch-joined-team");
+function noteJoinedTeam(hunchDir: string): void {
+  try { writeFileSync(joinedTeamFile(dirname(realpathSync(hunchDir))), "", { flag: "wx" }); } catch { /* already noted */ }
+}
+function mayJoinFirstWriter(hunchDir: string, overlayRoot: string, localHead: string, seen: string, fetched: string, env: NodeJS.ProcessEnv): boolean {
+  try { if (!statSync(join(overlayRoot, ".git")).isDirectory() || existsSync(joinedTeamFile(overlayRoot))) return false; } catch { return false; }
+  // `merge-base` exits 1, and only 1, when the two share no commit.
+  const unrelated = (sha: string): boolean => {
+    try { execFileSync("git", ["-C", hunchDir, "merge-base", localHead, sha], { stdio: "ignore", env, timeout: pullLocalGitTimeoutMs() }); return false; }
+    catch (error) { return (error as { status?: number }).status === 1; }
+  };
+  return unrelated(fetched) && (!seen || seen === fetched || unrelated(seen));
+}
+
 function mergeRemote(
   hunchDir: string,
   env: NodeJS.ProcessEnv,
@@ -2059,8 +2088,10 @@ function mergeRemote(
     if (heads.length === 0) return "unconfigured";
     if (heads.length !== 1 || heads[0]!.ref !== contract.ref) return failed("remote-heads", null);
     lastPullGitError = undefined;
+    const seen = localHead ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env) : "";
     fetchedHead = fetchContractRef(hunchDir, contract, env, timeoutMs);
     if (!fetchedHead) return failed("fetch");
+    if (localHead) allowUnrelatedHistories ||= mayJoinFirstWriter(hunchDir, overlayRoot, localHead, seen, fetchedHead, env);
   } else {
     if (!tryGit(["rev-parse", "--abbrev-ref", "@{upstream}"], pullLocalGitTimeoutMs())) return "unconfigured";
     if (!tryGit(["fetch", "--no-tags"])) return failed("fetch");
@@ -2098,6 +2129,7 @@ function mergeRemote(
       ["remote-contract-after-merge", () => contractReady(contract)],
       ["merged-tree-safe", () => overlayGitTreeIsSafe(hunchDir, headShaWithEnv(hunchDir, env), env)],
     ]);
+    if (!bad && contract) noteJoinedTeam(hunchDir);
     return bad ? failed(bad) : "merged";
   }
   const mergeError = lastPullGitError;
@@ -2186,6 +2218,7 @@ function tryPush(hunchDir: string, env: NodeJS.ProcessEnv, timeoutMs: number, co
       : ["-C", hunchDir, "-c", `core.hooksPath=${hooksDir}`, ...observeArgs, "push", ...porcelain];
     const output = runObservedPush(args, contract ? boundedTeamEnv(env) : env, timeoutMs, !!observe);
     if (!contractReady(contract)) return false;
+    if (contract) noteJoinedTeam(hunchDir);
     if (observe && output !== null) observePushResult(hunchDir, contract ? boundedTeamEnv(env) : env, output, observe);
     return true;
   } catch {
@@ -2271,10 +2304,13 @@ function establishEmptyRemoteUpstream(
   }
 }
 
-/** Push once, then retry exactly once only when a bounded pull proves the upstream
- *  advanced during the first push seam. Offline/auth/hook failures with an unchanged
- *  upstream never loop, and every remote mutation re-proves the publication boundary. */
-function pushWithOneRemoteAdvanceRetry(
+/** How often a push that lost to a teammate's is tried again. */
+const PUSH_RETRIES = 6;
+
+/** Push, and try again only when a bounded pull proves that a teammate's push came first.
+ *  Offline/auth/hook failures with an unchanged upstream never loop, and every remote
+ *  mutation re-proves the publication boundary. */
+function pushAgainWhenBeaten(
   hunchDir: string,
   env: NodeJS.ProcessEnv,
   protectedRepoRoot: string,
@@ -2282,20 +2318,57 @@ function pushWithOneRemoteAdvanceRetry(
   contract?: HunchRemoteContract,
   observe?: GitMemoryObserver,
 ): boolean {
-  if (unsafeOverlayPublication(hunchDir, protectedRepoRoot) || !contractReady(contract)) return false;
-  const before = contract
+  const pushed = pushUntilAccepted(hunchDir, env, protectedRepoRoot, timeoutMs, contract, observe);
+  // Under the commit lock, so HEAD is what was pushed.
+  if (pushed) { try { writeFileAtomic(join(dirname(hunchDir), ".git", PUSHED_NOTE), headShaWithEnv(hunchDir, env)); } catch { /* the next check asks git */ } }
+  return pushed;
+}
+
+/** The last commit this clone pushed: inside its own .git, never committed. */
+const PUSHED_NOTE = "hunch-pushed";
+/** Commits of a memory clone its remote does not have yet, as far as this machine knows; 0 when
+ *  it has no remote. `quick` reads files only and answers 1 for "maybe" (hooks ask on every edit). */
+export function unpushedMemory(hunchDir: string, quick = false): number {
+  const git = join(dirname(hunchDir), ".git");
+  const read = (file: string): string => { try { return readFileSync(join(git, file), "utf8").trim(); } catch { return ""; } };
+  if (!/^\s*\[remote /m.test(read("config"))) return 0;
+  const branch = /^ref: (.+)$/.exec(read("HEAD"))?.[1];
+  const known = [read(PUSHED_NOTE), read(TEAM_FETCH_REF), ...(branch ? [read(branch.replace("refs/heads/", "refs/remotes/origin/"))] : [])].filter(Boolean);
+  const head = branch ? read(branch) : "";
+  if (head && known.includes(head)) return 0;
+  if (quick) return head ? 1 : 0; // a packed branch has not moved since it was packed
+  const env = foreignRepoEnv(process.env);
+  const refs = [...known, upstreamSha(hunchDir, env)].filter((sha) => sha && gitSafeWithEnv(["rev-parse", "--verify", "--quiet", `${sha}^{commit}`], hunchDir, env));
+  return Number(gitSafeWithEnv(["rev-list", "--count", "HEAD", ...(refs.length ? ["--not", ...refs] : [])], hunchDir, env)) || 0;
+}
+
+function pushUntilAccepted(
+  hunchDir: string,
+  env: NodeJS.ProcessEnv,
+  protectedRepoRoot: string,
+  timeoutMs: number,
+  contract?: HunchRemoteContract,
+  observe?: GitMemoryObserver,
+): boolean {
+  const safe = (): boolean => !unsafeOverlayPublication(hunchDir, protectedRepoRoot) && contractReady(contract);
+  const remoteHead = (): string => contract
     ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env)
     : upstreamSha(hunchDir, env);
-  if (!before) return establishEmptyRemoteUpstream(hunchDir, env, protectedRepoRoot, timeoutMs, contract, observe);
-  if (tryPush(hunchDir, env, timeoutMs, contract, observe)) return true;
-  if (unsafeOverlayPublication(hunchDir, protectedRepoRoot) || !contractReady(contract)) return false;
-  const merged = mergeRemote(hunchDir, env, timeoutMs, contract);
-  const after = contract
-    ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env)
-    : upstreamSha(hunchDir, env);
-  if (merged !== "merged" || !before || !after || before === after) return false;
-  if (unsafeOverlayPublication(hunchDir, protectedRepoRoot) || !contractReady(contract)) return false;
-  return tryPush(hunchDir, env, timeoutMs, contract, observe);
+  if (!safe()) return false;
+  let before = remoteHead();
+  if (before ? tryPush(hunchDir, env, timeoutMs, contract, observe) : establishEmptyRemoteUpstream(hunchDir, env, protectedRepoRoot, timeoutMs, contract, observe)) return true;
+  if (!before && !contract) return false;
+  for (let attempt = 1; attempt <= PUSH_RETRIES; attempt++) {
+    if (!safe()) return false;
+    const merged = mergeRemote(hunchDir, env, timeoutMs, contract), after = remoteHead();
+    if (merged !== "merged" || !after || before === after) return false;
+    before = after;
+    if (!safe()) return false;
+    if (tryPush(hunchDir, env, timeoutMs, contract, observe)) return true;
+    // Several people pushing at once would meet again at the same moment.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.random() * 200 * attempt);
+  }
+  return false;
 }
 
 /** Best-effort READ-side sync: merge the overlay's remote into the local branch (e.g. on MCP
@@ -2318,6 +2391,49 @@ export interface PullHunchOptions {
   remote?: HunchRemoteContract;
   /** Setup-only convergence for an existing standalone memory repository. */
   allowUnrelatedHistories?: boolean;
+  /** Take the answer of a pull that finished within this many ms (by any process on this
+   *  machine, from the same remote and ref) instead of asking the network again. Only for
+   *  reads that may be a moment behind; never for a strict check or a write. */
+  reuseWithinMs?: number;
+  /** Past that, for a last good pull younger than `withinMs`: when `refresh` says that a
+   *  pull is under way in another process, answer from the local clone instead of waiting. */
+  serveStale?: { withinMs: number; refresh: (gitDir: string) => boolean };
+}
+
+/** Where a clone notes its last pull: inside its own .git, so it is never committed. */
+function lastPullFile(remote: HunchRemoteContract): string | null {
+  try {
+    const gitDir = join(remote.urlCwd, ".git");
+    return lstatSync(gitDir).isDirectory() ? join(gitDir, "hunch-last-pull.json") : null;
+  } catch { return null; }
+}
+const pullKey = (remote: HunchRemoteContract): string =>
+  createHash("sha256").update(JSON.stringify([remote.fetchUrl, remote.pushUrl, remote.ref])).digest("hex");
+const REUSABLE_PULLS: readonly HunchPullStatus[] = ["updated", "current", "empty", "failed"];
+
+function recentPull(remote: HunchRemoteContract, withinMs: number): HunchPullStatus | null {
+  try {
+    const file = lastPullFile(remote);
+    if (!file) return null;
+    const note = JSON.parse(readFileSync(file, "utf8")) as { key?: string; at?: number; status?: HunchPullStatus };
+    const age = Date.now() - (note.at ?? 0);
+    if (note.key !== pullKey(remote) || !(age >= 0 && age < withinMs) || !REUSABLE_PULLS.includes(note.status!)) return null;
+    return note.status === "updated" ? "current" : note.status!;
+  } catch { return null; }
+}
+/** When this clone last matched the remote: a failed try since then doesn't make it younger. */
+function lastGoodPullAt(remote: HunchRemoteContract): number {
+  try {
+    const note = JSON.parse(readFileSync(lastPullFile(remote)!, "utf8")) as { key?: string; goodAt?: number };
+    return note.key === pullKey(remote) && typeof note.goodAt === "number" ? note.goodAt : 0;
+  } catch { return 0; }
+}
+function notePull(remote: HunchRemoteContract, status: HunchPullStatus): void {
+  if (!REUSABLE_PULLS.includes(status)) return;
+  try {
+    const file = lastPullFile(remote), at = Date.now();
+    if (file) writeFileAtomic(file, JSON.stringify({ key: pullKey(remote), at, status, goodAt: status === "failed" ? lastGoodPullAt(remote) : at }));
+  } catch { /* the next read asks the network */ }
 }
 
 export function pullHunchStatus(hunchDir: string, opts: PullHunchOptions = {}): HunchPullStatus {
@@ -2333,6 +2449,18 @@ export interface HunchPullResult {
 /** pullHunchStatus plus a diagnosable reason for a "failed" pull. The remote budget is
  *  the caller's (default 5s) unless HUNCH_PULL_GIT_TIMEOUT_MS overrides it. */
 export function pullHunchStatusDetailed(hunchDir: string, opts: PullHunchOptions = {}): HunchPullResult {
+  if (opts.remote && opts.reuseWithinMs) {
+    const status = recentPull(opts.remote, opts.reuseWithinMs);
+    if (status) return { status };
+    const age = Date.now() - lastGoodPullAt(opts.remote);
+    if (opts.serveStale && age >= 0 && age < opts.serveStale.withinMs && opts.serveStale.refresh(join(opts.remote.urlCwd, ".git"))) return { status: "current" };
+  }
+  const result = pullHunchNow(hunchDir, opts);
+  if (opts.remote) notePull(opts.remote, result.status);
+  return result;
+}
+
+function pullHunchNow(hunchDir: string, opts: PullHunchOptions): HunchPullResult {
   const env = foreignRepoEnv({
     ...process.env,
     ...opts.env,
@@ -2389,7 +2517,7 @@ export function syncExistingHunch(
     const merged = mergeRemote(hunchDir, env, timeoutMs, remote);
     if (merged === "failed" || unsafeOverlayPublication(hunchDir, protectedRepoRoot) || !contractReady(remote)) return "failed";
     if (merged === "unconfigured") {
-      return pushWithOneRemoteAdvanceRetry(hunchDir, env, protectedRepoRoot, timeoutMs, remote) ? "pushed" : "failed";
+      return pushAgainWhenBeaten(hunchDir, env, protectedRepoRoot, timeoutMs, remote) ? "pushed" : "failed";
     }
     const upstream = remote
       ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env)
@@ -2407,7 +2535,7 @@ export function syncExistingHunch(
       return "failed";
     }
     if (!ahead) return "current";
-    return pushWithOneRemoteAdvanceRetry(hunchDir, env, protectedRepoRoot, timeoutMs, remote) ? "pushed" : "failed";
+    return pushAgainWhenBeaten(hunchDir, env, protectedRepoRoot, timeoutMs, remote) ? "pushed" : "failed";
   } finally {
     try { rmSync(lock, { recursive: true, force: true }); } catch { /* released best-effort */ }
   }
@@ -2908,6 +3036,11 @@ export function pathKnownToHistory(root: string, file: string): boolean {
 
 /** Current branch name (e.g. "main", "feat/x"), or "" in detached HEAD / non-repo.
  *  Stamped onto auto-captured decisions so branch-scoped work stays filterable. */
+/** `user.name` as Git would sign a commit here, or "". */
+export function gitUserName(cwd: string): string {
+  return process.env.GIT_AUTHOR_NAME?.trim() || gitSafe(["config", "--get", "user.name"], cwd);
+}
+
 export function currentBranch(cwd: string): string {
   const b = gitSafe(["rev-parse", "--abbrev-ref", "HEAD"], cwd);
   return b === "HEAD" ? "" : b; // detached HEAD reports "HEAD" — treat as no branch
@@ -2921,6 +3054,19 @@ export function currentBranch(cwd: string): string {
 export function checkedOutBranch(cwd: string): string {
   const ref = gitSafeIsolated(["symbolic-ref", "-q", "HEAD"], cwd);
   return ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : "";
+}
+
+/** What the checked-out branch has that `base` doesn't: its commits, newest first (at most
+ *  200), and every file they or uncommitted work changed, memory files aside. Null when the
+ *  two share no history. */
+export function branchWork(cwd: string, base: string): { commits: Array<{ sha: string; at: number }>; files: string[]; since?: number } | null {
+  const fork = gitSafe(["merge-base", base, "HEAD"], cwd);
+  if (!fork) return null;
+  const commits = gitSafe(["log", "-n", "200", "--format=%H %ct", `${base}..HEAD`, "--"], cwd).split("\n").filter(Boolean)
+    .map((line) => { const [sha, at] = line.split(" "); return { sha: sha!, at: Number(at) * 1000 }; });
+  const files = gitSafe(["diff", "--name-only", "-z", "--no-renames", fork, "--", ".", ":(exclude).hunch"], cwd).split("\0").filter(Boolean);
+  const since = Number(gitSafe(["log", "-1", "--format=%ct", fork, "--"], cwd)) * 1000;
+  return { commits, files, ...(since ? { since } : {}) };
 }
 
 /** Whether `cwd` has its repository's default branch checked out: origin/HEAD's branch
@@ -3199,6 +3345,9 @@ function groundingAuthoredBytes(blob: Buffer): Buffer | null {
 
 const GROUNDING_PATHS = [...FULLY_MANAGED_GROUNDING_PATHS, ...PARTIALLY_MANAGED_GROUNDING_PATHS];
 
+/** A doc Hunch writes to, by its path from the git top-level. */
+export const isGroundingPath = (file: string): boolean => GROUNDING_PATHS.some((g) => file === g || file.endsWith(`/${g}`));
+
 /** Does commit `sha` change only Hunch-generated grounding output (issue #658)?
  * True when every changed path is a fully generated rules file, or a partially
  * managed doc (AGENTS.md, CLAUDE.md, copilot instructions) whose bytes outside the
@@ -3209,7 +3358,7 @@ const GROUNDING_PATHS = [...FULLY_MANAGED_GROUNDING_PATHS, ...PARTIALLY_MANAGED_
  * root, which may be a subdirectory. */
 export function commitOnlyRefreshesGrounding(sha: string, files: readonly string[], root: string): boolean {
   // Cheap screen first: almost every commit has some other path, and must not pay a git spawn.
-  if (!files.length || !files.every((f) => GROUNDING_PATHS.some((g) => f === g || f.endsWith(`/${g}`)))) return false;
+  if (!files.length || !files.every(isGroundingPath)) return false;
   const env = revertGitEnv();
   const prefix = revertGit(["rev-parse", "--show-prefix"], root, env);
   const rel = files.map((f) => (f.startsWith(prefix) ? f.slice(prefix.length) : null));
@@ -3371,6 +3520,21 @@ export function commitMeta(sha: string, cwd: string): CommitMeta | null {
   if (!raw) return null;
   const [full = "", short = "", subject = "", body = "", author = "", date = ""] = raw.split("\x1f");
   return { sha: full, shortSha: short, subject, body, author, date, files: commitFiles(sha, cwd) };
+}
+
+/** Subject and body of each commit this clone has, keyed as asked. */
+export function commitMessages(shas: readonly string[], cwd: string): Map<string, { subject: string; body: string }> {
+  const out = new Map<string, { subject: string; body: string }>();
+  const wanted = [...new Set(shas)].filter((s) => /^[0-9a-f]{7,64}$/i.test(s));
+  for (let i = 0; i < wanted.length; i += 200) {
+    const batch = wanted.slice(i, i + 200);
+    const raw = gitSafe(["log", "--no-walk=unsorted", "--ignore-missing", "--no-show-signature", "--format=%H%x1f%s%x1f%b%x1e", ...batch, "--"], cwd);
+    for (const row of raw.split("\x1e")) {
+      const [full = "", subject = "", body = ""] = row.replace(/^\n/, "").split("\x1f");
+      if (full) for (const sha of batch) if (full.startsWith(sha.toLowerCase())) out.set(sha, { subject, body });
+    }
+  }
+  return out;
 }
 
 export interface CommitFileChange {
@@ -3770,6 +3934,54 @@ export function commitDiff(sha: string, cwd: string, maxBytes = SYNTHESIS_DIFF_B
   return capDiff(out, maxBytes);
 }
 
+const MAX_FIX_FILES = 20;
+const MAX_FIX_RANGES = 60;
+const MAX_FIX_LINES = 400;
+
+/** The commits that wrote the lines `sha` removed or replaced, by line count. Empty for a merge,
+ *  a root commit, a shallow clone, a change too large to say anything, or lines only added. */
+export function fixedOrigins(sha: string, cwd: string): Array<{ sha: string; lines: number }> {
+  if (!isCompleteRepo(cwd) || gitSafe(["rev-list", "--parents", "-n", "1", sha], cwd).split(" ").length !== 2) return [];
+  const diff = gitSafe(["-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "-M", "-w", "--unified=0", `${sha}^`, sha, "--", ...DIFF_NOISE], cwd);
+  const ranges = new Map<string, string[]>();
+  let file = "", total = 0, count = 0;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("--- ")) file = line.startsWith("--- a/") ? line.slice(6).replace(/\t$/, "") : "";
+    const m = /^@@ -(\d+)(?:,(\d+))? /.exec(line);
+    if (!m || !file) continue;
+    const n = m[2] === undefined ? 1 : Number(m[2]);
+    if (!n) continue;
+    total += n;
+    count++;
+    ranges.set(file, [...(ranges.get(file) ?? []), `${m[1]},+${n}`]);
+  }
+  if (!total || total > MAX_FIX_LINES || count > MAX_FIX_RANGES || ranges.size > MAX_FIX_FILES) return [];
+  const lines = new Map<string, number>();
+  for (const [path, at] of ranges) {
+    const blame = gitSafe(["blame", "-w", "--line-porcelain", ...at.flatMap((r) => ["-L", r]), `${sha}^`, "--", path], cwd);
+    let from = "";
+    for (const row of blame.split("\n")) {
+      const head = /^([0-9a-f]{40,64}) \d+ \d+/.exec(row);
+      if (head) from = head[1]!;
+      // A blank line or a lone bracket was written by whoever last reformatted.
+      else if (row.startsWith("\t") && /[\p{L}\p{N}]/u.test(row)) lines.set(from, (lines.get(from) ?? 0) + 1);
+    }
+  }
+  return [...lines].map(([origin, n]) => ({ sha: origin, lines: n })).sort((a, b) => b.lines - a.lines);
+}
+
+/** Lines with text that a commit added, counted as fixedOrigins counts them. */
+export function linesWritten(sha: string, cwd: string): number {
+  const diff = gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--no-ext-diff", "-M", "-w", "--unified=0", "--format=", "--", ...DIFF_NOISE], cwd);
+  let n = 0, inHunk = false;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("diff --git ")) inHunk = false;
+    else if (line.startsWith("@@ ")) inHunk = true;
+    else if (inHunk && line.startsWith("+") && /[\p{L}\p{N}]/u.test(line)) n++;
+  }
+  return n;
+}
+
 /** Number of commits touching a file in the last `days` (churn). */
 export function fileChurn(file: string, cwd: string, days = 90): number {
   const out = gitSafe(["log", `--since=${days}.days.ago`, "--oneline", "--", file], cwd);
@@ -4110,4 +4322,54 @@ export function trackedFiles(cwd: string, exts: string[]): string[] {
   const out = gitSafe(["-c", "core.quotePath=false", "ls-files"], cwd);
   const all = out ? out.split("\n").filter(Boolean) : [];
   return all.filter((f) => exts.some((e) => f.endsWith(e)));
+}
+
+const INSTALLED = /^(?:\.hunch\/|\.(?:claude|codex|cursor|vscode|gemini)\/|\.mcp\.json$|(?:AGENTS|CLAUDE|GEMINI)\.md$|\.git(?:ignore|attributes)$|\.github\/(?:workflows\/hunch|copilot-instructions))/;
+
+/** Whether a commit is the one that added Hunch: its config or manifest is new, and nothing but
+ *  the files `hunch init` writes is in it. */
+export function isInstallCommit(sha: string, files: readonly string[], cwd: string): boolean {
+  if (!files.some((f) => /^\.hunch\/(?:config|manifest)\.json$/.test(f)) || !files.every((f) => INSTALLED.test(f))) return false;
+  return /^\.hunch\/(?:config|manifest)\.json$/m.test(gitSafe(["diff-tree", "--root", "-r", "--no-commit-id", "--name-only", "--diff-filter=A", sha], cwd));
+}
+
+/** One commit made in this worktree, as its HEAD log tells it. */
+export interface OwnCommit { sha: string; branch: string; at: number; amended: string | null }
+
+/** The commits made in this worktree (HEAD's reflog), newest first, each with the branch that was
+ *  checked out ("" when detached or not known) and, for an amend, the commit it replaced. */
+export function ownCommits(cwd: string, max = 200): OwnCommit[] {
+  const rows = gitSafe(["log", "-g", `-n${max}`, "--date=unix", "--format=%H%x1f%gd%x1f%gs", "HEAD"], cwd).split("\n").filter(Boolean)
+    .map((row) => { const [sha = "", when = "", what = ""] = row.split("\x1f"); return { sha, at: Number(/@\{(\d+)\}/.exec(when)?.[1] ?? 0) * 1000, what }; });
+  const name = (ref: string): string => (/^[0-9a-f]{40,64}$/.test(ref) ? "" : ref);
+  let branch = checkedOutBranch(cwd);
+  const out: OwnCommit[] = [];
+  rows.forEach((row, i) => {
+    const moved = /^checkout: moving from (\S+) to \S+$/.exec(row.what);
+    if (moved) { branch = name(moved[1]!); return; }
+    if (/^commit(?: \((?:initial|amend|merge)\))?:/.test(row.what)) out.push({ sha: row.sha, branch, at: row.at, amended: row.what.startsWith("commit (amend)") ? rows[i + 1]?.sha ?? null : null });
+  });
+  return out;
+}
+
+/** The local and remote branches that contain `sha`, as full ref names (at most 100). */
+export function branchesContaining(sha: string, cwd: string): string[] {
+  return gitSafe(["for-each-ref", "--contains", sha, "--count=100", "--format=%(refname)", "refs/heads", "refs/remotes"], cwd).split("\n").filter(Boolean);
+}
+
+/** The first branch (local or remote) that contains `sha` and already carries `path` (relative
+ *  to `cwd`), or null. */
+export function branchCarrying(sha: string, path: string, cwd: string): string | null {
+  const refs = branchesContaining(sha, cwd);
+  if (!refs.length) return null;
+  try {
+    const rows = execFileSync("git", ["cat-file", "--batch-check=%(objecttype)"], { cwd, env: initiatorChildEnv(), encoding: "utf8", input: refs.map((r) => `${r}:./${path}\n`).join(""), stdio: ["pipe", "pipe", "ignore"], timeout: 10_000 }).split("\n");
+    const at = refs.findIndex((_, i) => rows[i] === "blob");
+    return at < 0 ? null : refs[at]!.replace(/^refs\/(?:heads|remotes)\//, "");
+  } catch { return null; }
+}
+
+/** When HEAD was committed, in ms; 0 with no commit. */
+export function headCommitTime(cwd: string): number {
+  return (Number(gitSafe(["log", "-1", "--format=%ct"], cwd)) || 0) * 1000;
 }

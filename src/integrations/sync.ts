@@ -35,14 +35,15 @@
  * stages exactly those into the user's own next commit, all or nothing, and the post-commit
  * sync reconciles what that commit took. Grounding docs are never refreshed or staged there.
  */
+import { noteSaved } from "../core/saveNudge.js";
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import type { HunchStore } from "../store/hunchStore.js";
+import type { HunchStore, Privacy } from "../store/hunchStore.js";
 import type { EntityKind } from "../core/types.js";
 import { holdsEveryWrite, readAutoCommitPolicy } from "../core/config.js";
-import { checkedOutBranch, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
+import { checkedOutBranch, commitRepairStatus, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
 import { createdAfterLock, ownerInstance, selfStartToken } from "../core/procstart.js";
 import { takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
@@ -120,7 +121,7 @@ export function flushPrivate(store: HunchStore, message: string): void {
 export function flushCapture(
   store: HunchStore,
   publicHunchDir: string,
-  isPrivate: boolean,
+  isPrivate: Privacy,
   message: string,
   /** Long-lived callers can pin the route snapshot that admitted the write. */
   remoteOverride?: HunchRemoteContract,
@@ -146,7 +147,7 @@ export function flushCapture(
 export function flushStateWrite(
   store: HunchStore,
   publicHunchDir: string,
-  isPrivate: boolean,
+  isPrivate: Privacy,
   message: string,
   remoteOverride?: HunchRemoteContract,
 ): "pushed" | "committed" | null {
@@ -478,6 +479,17 @@ export interface FoldResult {
   notice?: string;
 }
 
+/** A held decision made on another branch, whose commit this branch doesn't have, stays held: it
+ *  goes into a commit there, or here once that work is merged. */
+function madeElsewhere(publicHunchDir: string, relPath: string, branch: string): boolean {
+  if (!/^decisions\/[^/]+\.json$/.test(relPath)) return false;
+  try {
+    const d = JSON.parse(readFileSync(join(publicHunchDir, relPath), "utf8")) as { commit?: unknown; provenance?: { evidence?: unknown } };
+    const made = Array.isArray(d.provenance?.evidence) ? d.provenance.evidence.find((e): e is string => typeof e === "string" && e.startsWith("branch:"))?.slice(7) : undefined;
+    return !!made && made !== branch && typeof d.commit === "string" && commitRepairStatus(d.commit, "HEAD", dirname(publicHunchDir), { probeMissing: false }) === "orphaned";
+  } catch { return false; }
+}
+
 /** The pre-commit fold (`hunch fold-held`): stage the held public .hunch/ files into the
  *  commit being made. All or nothing, and it never throws: any doubt stages nothing. */
 export function foldHeldCaptures(publicHunchDir: string): FoldResult {
@@ -521,6 +533,8 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
         writeHeldCaptures(publicHunchDir, held);
         paths = Object.keys(held);
       }
+      const branch = checkedOutBranch(dirname(publicHunchDir));
+      if (branch) paths = paths.filter((path) => !madeElsewhere(publicHunchDir, path, branch));
       const notice = notices.length ? { notice: notices.join("; ") } : {};
       if (paths.length === 0) { result = { ...none(), ...notice }; return; }
       const head = headOids(publicHunchDir, env, paths);
@@ -594,10 +608,13 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
   }
 }
 
+/** Kinds that hold what someone said or found, as against what Hunch notes by itself. */
+const SAID: ReadonlySet<string> = new Set(["decisions", "findings", "constraints", "bugs", "runbooks", "thoughts"]);
+
 function flushStore(
   store: HunchStore,
   publicHunchDir: string,
-  isPrivate: boolean,
+  isPrivate: Privacy,
   message: string,
   remoteOverride: HunchRemoteContract | undefined,
   observe: GitMemoryObserver | undefined,
@@ -605,6 +622,8 @@ function flushStore(
   kind?: EntityKind,
   facts?: FlushGitFacts,
 ): "pushed" | "committed" | "held" | null {
+  if (kind && SAID.has(kind)) noteSaved(dirname(publicHunchDir));
+  if (store.keepsPersonal(kind ?? null, isPrivate)) return null; // working privately: nothing to commit or push
   // Follow the same routing as HunchStore.captureHome: unified ("shared") mode homes
   // EVERY capture in the overlay, so the flush must go there too — one source of truth.
   if (store.captureHome(isPrivate, kind ?? null) === "private") {

@@ -38,6 +38,12 @@ function hook(root: string, event: string, extra: Record<string, unknown> = {}, 
   return output ? JSON.parse(output) : null;
 }
 
+/** These tests read the whole card; the default shows one line, and only when something happened. */
+function showCard(root: string) {
+  const file = join(root, ".hunch", "local.json");
+  writeFileSync(file, JSON.stringify({ ...(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}), reportPresentation: "full" }));
+}
+
 test("native Stop stays silent for a prompt with no observation, closes the task as a host close, and the empty row stays ledger-only", t => {
   const root = fixture(t);
   const prompt = hook(root, "UserPromptSubmit", { prompt: "PRIVATE_PROMPT_SENTINEL" });
@@ -100,6 +106,7 @@ test("Stop keeps the record of a task with observations, a continuation reopens 
   const [task] = listReportTasks(root);
   const verify = () => execFileSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "task", "verify", task!.task_id, "--json", "--", process.execPath, "-e", "process.exit(0)"], { cwd: root, encoding: "utf8" });
   verify();
+  showCard(root);
   const stop = hook(root, "Stop");
   assert.match(stop.systemMessage, /Checked .*passed/);
   let row = listReportTasks(root)[0]!;
@@ -202,6 +209,7 @@ test("a host notification turn continues the session's latest task instead of op
 
 test("native Stop shows the card as soon as a check is observed, even when the agent never called a tool", t => {
   const root = fixture(t);
+  showCard(root);
   hook(root, "UserPromptSubmit");
   const [task] = listReportTasks(root);
   execFileSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "task", "verify", task!.task_id, "--json", "--", process.execPath, "-e", "process.exit(0)"], { cwd: root, encoding: "utf8" });
@@ -216,6 +224,7 @@ test("native Stop shows the card as soon as a check is observed, even when the a
 test("host identities separate prompts and sessions; old hosts never borrow a recent task", t => {
   const root = fixture(t);
   hook(root, "UserPromptSubmit");
+  showCard(root);
   const first = listReportTasks(root)[0]!;
   hook(root, "UserPromptSubmit");
   assert.equal(listReportTasks(root).length, 1);
@@ -261,6 +270,8 @@ test("native pre-edit injections appear in the exact prompt report; deltas do no
   const repeat = hook(root, "PreToolUse", input);
   assert.equal(repeat.systemMessage, undefined, "a repeat delivery never re-announces the lesson");
   assert.equal(readTaskReport(root, first.task_id).deliveries.length, 1);
+  assert.equal(hook(root, "Stop"), null, "memory that only arrived is not news: the person was told once, at the edit");
+  showCard(root);
   assert.match(hook(root, "Stop").systemMessage, /Recalled.*Preserve existing settings/);
   hook(root, "UserPromptSubmit", { prompt_id: "prompt-b" });
   const second = listReportTasks(root)[0]!;
@@ -288,6 +299,8 @@ test("strict denial is retained in its prompt report without claiming host compl
   assert.equal(report.refusals?.length, 1, "an emitted denial must be visible in the exact task report");
   assert.equal(report.refusals[0]!.record_id, "con_denial_report");
   assert.equal(report.refusals[0]!.outcome, "denial-emitted");
+  assert.equal(hook(root, "Stop").systemMessage, `Hunch: stopped an edit (con_denial_report). Details: hunch report ${task.task_id}`);
+  showCard(root);
   assert.match(hook(root, "Stop").systemMessage, /Denial emitted/);
   // An unidentified prompt must not attach to the most recent task.
   hook(root, "PreToolUse", { ...input, prompt_id: undefined });
@@ -303,6 +316,7 @@ test("Codex hooks open the same per-prompt report from turn_id and never share a
   assert.match(prompt.hookSpecificOutput.additionalContext, new RegExp(task.task_id));
   assert.equal(hook(root, "Stop", { prompt_id: undefined, turn_id: "turn-1" }, "codex"), null, "nothing observed yet: silent");
   execFileSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "task", "verify", task.task_id, "--json", "--", process.execPath, "-e", "process.exit(0)"], { cwd: root, encoding: "utf8" });
+  showCard(root);
   const stop = hook(root, "Stop", { prompt_id: undefined, turn_id: "turn-1" }, "codex").systemMessage;
   assert.match(stop, new RegExp(task.task_id));
   assert.match(stop, /Hunch · Assistant task/);
@@ -459,4 +473,17 @@ test("the default verify budget stays under the 10-minute agent shell cap, and t
   assert.ok(text.includes(`default budget is ${minutes} min`), `hook hint does not state the ${minutes}-minute default: ${text}`);
   const tools = readFileSync(resolve("src/mcp/taskReportTools.ts"), "utf8");
   assert.doesNotMatch(tools, /default budget is \d+ minutes/, "the MCP hint must derive its number from DEFAULT_CHECK_TIMEOUT_MS, not hard-code it");
+});
+
+test("by default a finished prompt says one line, and only when a check still fails", t => {
+  const root = fixture(t);
+  hook(root, "UserPromptSubmit");
+  const [task] = listReportTasks(root);
+  const verify = (code: number) => { try { execFileSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "task", "verify", task!.task_id, "--label", "unit tests", "--", process.execPath, "-e", `process.exit(require("fs").existsSync("ok") ? 0 : ${code})`], { cwd: root, encoding: "utf8", stdio: "pipe" }); } catch { /* the command failed on purpose */ } };
+  verify(1);
+  assert.equal(hook(root, "Stop").systemMessage, `Hunch: still failing: unit tests. Details: hunch report ${task!.task_id}`);
+  writeFileSync(join(root, "ok"), "");
+  verify(1);
+  assert.equal(hook(root, "Stop"), null, "the same check passed later: nothing to say");
+  assert.equal(hook(root, "Stop", { prompt_id: undefined }), null, "a host without prompt ids gets no notice per turn");
 });

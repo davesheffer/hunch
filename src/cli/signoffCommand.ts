@@ -13,7 +13,7 @@ export function registerSignoffCommand(program: Command): void {
   program.command("signoff [id]")
     .description("Think through the rules and decisions waiting for you, one at a time: apply, discard, change or archive. In a chat, ask your assistant for a sign-off session instead.")
     .option("--list", "only list what is waiting")
-    .option("--all", "include decisions agents recorded, which are advice whether or not you sign them")
+    .option("--all", "include decisions and reminders, which work the same whether or not you sign them")
     .option("--json", "with --list: print { needed, optional } as JSON")
     .action(async (id: string | undefined, opts: { list?: boolean; all?: boolean; json?: boolean }) => {
       const root = findRoot();
@@ -30,7 +30,7 @@ export function registerSignoffCommand(program: Command): void {
           const shown = opts.all ? [...needed, ...optional] : needed;
           console.log(needed.length ? `${needed.length} waiting for you:` : "Nothing needs your sign-off.");
           for (const i of shown) console.log(`  ${i.record.id}  ${title(i)}${isNeeded(i) ? "" : "  (optional)"}`);
-          if (optional.length && !opts.all) console.log(`${optional.length} recorded decision(s) are unsigned advice; signing them is optional (--all).`);
+          if (optional.length && !opts.all) console.log(`${optional.length} other record(s) only inform or remind; signing them is optional (--all).`);
           if (!tty && !opts.list) console.log("Answers are read from a terminal or from the user's own chat message, so nothing was asked here.");
           return;
         }

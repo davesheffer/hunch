@@ -1335,6 +1335,14 @@
       }
     ]
   },
+  "team-refresh": {
+    "tests": [
+      {
+        "file": "test/team-of-five.test.ts",
+        "title": "an edit answers from the local clone while another process pulls, and not for longer than ten minutes"
+      }
+    ]
+  },
   "signoff": {
     "tests": [
       {
@@ -1788,6 +1796,22 @@
       {
         "file": "test/hook-managers.test.ts",
         "title": "linked worktree of a temp repo: the shared hooks dir in the common git dir is still a plain install"
+      }
+    ]
+  },
+  "work": {
+    "tests": [
+      {
+        "file": "test/work-privately.test.ts",
+        "title": "working privately in a public repo with no overlay: nothing lands in .hunch/, and every worktree agrees"
+      }
+    ]
+  },
+  "thoughts": {
+    "tests": [
+      {
+        "file": "test/team-thinking.test.ts",
+        "title": "two people think about one question at once, a third reads both, and a decision settles it"
       }
     ]
   }

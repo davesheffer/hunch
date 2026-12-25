@@ -76,7 +76,7 @@ function git(root: string, args: string[], deadline: number, input?: string): Bu
  *  tripwire); an empty scope means any file. None: nothing to check. */
 export function blockingTripwireScopes(store: HunchStore): string[][] {
   const out: string[][] = [];
-  for (const d of store.recs("decisions")) {
+  for (const d of store.allRecs("decisions")) {
     if (!isInForce(d)) continue;
     for (const tw of d.rejected_tripwires ?? []) if (isHumanConfirmed(tw.provenance?.source)) out.push(tw.scope);
   }
@@ -524,7 +524,7 @@ export function vetoForWrittenFiles(store: HunchStore, root: string, files: read
 /** Scopes of the content-matched BLOCKING invariants (forbidden deps, symbols,
  *  patterns): the only ones a write's text can break. */
 export function blockingForbidScopes(store: HunchStore): string[][] {
-  return store.recs("constraints").filter((c) => c.status === "active" && c.severity === "blocking" && !!effectiveForbids(c)).map((c) => c.scope);
+  return store.allRecs("constraints").filter((c) => c.status === "active" && c.severity === "blocking" && !!effectiveForbids(c)).map((c) => c.scope);
 }
 
 /** The first content-matched blocking invariant broken by what `files` gained

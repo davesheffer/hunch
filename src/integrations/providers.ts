@@ -18,6 +18,7 @@
  * and is idempotent, so re-running `hunch init` is safe.
  */
 import { syncRuleFiles } from "./ruleFiles.js";
+import { fileHistory } from "./statedReasons.js";
 import { readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { writeFileAtomic, sameBytesRewriteIsNoop } from "../core/io.js";
 import { homedir } from "node:os";
@@ -540,24 +541,20 @@ export function writeAntigravityHooks(root: string, inv: Invocation): string {
   return writeJson(file, json);
 }
 
-/** Rewrite the auto-maintained Hunch section in EVERY assistant grounding doc
- *  (CLAUDE.md, AGENTS.md, Copilot instructions, Cursor + Windsurf rules) from the
- *  current store — without touching the MCP/provider config files. `hunch private
- *  --migrate` calls this AFTER emptying the public store so the committed public
+/** Rewrite the auto-maintained Hunch section in every assistant grounding doc this
+ *  repository already has (AGENTS.md when it has none) from the current store, without
+ *  touching the MCP/provider config files. `hunch private --migrate` calls this AFTER emptying the public store so the committed public
  *  docs reflect that no engineering memory is published here (renderHunchSection
  *  reads the public store only, so private records never leak into them). */
 export function regenerateGrounding(root: string, store: HunchStore): string[] {
   // FORCED: a block from a newer template would otherwise keep its prose — including
   // its Top-invariants list — so a constraint that just moved to the overlay would stay
   // printed in the committed public doc.
-  const force = { force: true };
-  return [
-    updateClaudeMd(root, store, force),
-    writeAgentsMd(root, store, force),
-    writeCopilotInstructions(root, store, force),
-    writeCursorRule(root, store, force),
-    writeWindsurfRule(root, store, force),
-  ];
+  // Only docs that exist: a file for a tool nobody here uses is noise, and the next
+  // `hunch init` reads it as proof that the tool is used.
+  const targets = groundingTargets(root, store, { force: true });
+  const present = targets.filter(([rel]) => existsSync(join(root, rel)));
+  return (present.length ? present : targets.filter(([rel]) => rel === "AGENTS.md")).map(([, write]) => write());
 }
 
 /** The five grounding docs, repo-relative (POSIX separators, as git prints them). */
@@ -679,13 +676,19 @@ function lowersUntrackedCounts(root: string, current: string, next: string): boo
   return lowered.some((kind) => untracked.has(kind));
 }
 
+function onlyCountsDiffer(current: string, next: string): boolean {
+  const c = parseGroundingCounts(current);
+  const g = parseGroundingCounts(next);
+  return !!c && !!g && normalizeEol(stripCountsMatch(current, c.match)) === normalizeEol(stripCountsMatch(next, g.match));
+}
+
 /** The counts say roughly how big the graph is. A capture that only nudges them is not worth
  *  rewriting five tracked docs: that dirtied every checkout and made branches conflict. True when
  *  nothing but the counts differs, none is ahead of the store, and none grew by more than a tenth. */
 function onlyCountsNudged(current: string, next: string): boolean {
   const c = parseGroundingCounts(current);
   const g = parseGroundingCounts(next);
-  if (!c || !g || normalizeEol(stripCountsMatch(current, c.match)) !== normalizeEol(stripCountsMatch(next, g.match))) return false;
+  if (!c || !g || !onlyCountsDiffer(current, next)) return false;
   return COUNTED_KINDS.every((kind) => g.counts[kind] >= c.counts[kind] && (g.counts[kind] - c.counts[kind]) * 10 <= c.counts[kind])
     && Math.abs(g.counts.findings - c.counts.findings) * 10 <= Math.max(c.counts.findings, g.counts.decisions);
 }
@@ -761,8 +764,14 @@ function committedCarry(root: string, rel: string, store: HunchStore): Grounding
 }
 
 /** Run a setup writer (init, backfill) for doc `rel`: current prose always, but never counts lowered
- *  by an untracked smaller store (#674). Returns the file written. */
-export function writeKeepingCounts(root: string, rel: string, store: HunchStore, write: (opts?: GroundingWriteOptions) => string): string {
+ *  by an untracked smaller store (#674). `exact`: the store just grew, so counts are the point.
+ *  Returns the file written. */
+export function writeKeepingCounts(root: string, rel: string, store: HunchStore, write: (opts?: GroundingWriteOptions) => string, exact = false): string {
+  // A clone setting itself up must not dirty a committed doc only to move its counts: the next
+  // capture or `hunch grounding --refresh` does that.
+  const file = join(root, rel);
+  const plan = exact ? undefined : groundingPlans(root, store).find(([doc]) => doc === rel)?.[1];
+  if (plan && existsSync(file) && onlyCountsDiffer(readFileSync(file, "utf8"), plan()) && gitCleanPaths(root, [rel]).has(rel)) return file;
   const carry = committedCarry(root, rel, store);
   if (!carry) return write();
   noteGroundingSkip(root, store, rel, "counts");
@@ -801,7 +810,7 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
   }
   // Local, self-ignored copies: never in the returned list, which callers may commit.
   if (!opts?.only) {
-    try { syncRuleFiles(root, store.advisoryRecs("constraints")); }
+    try { syncRuleFiles(root, store.advisoryRecs("constraints"), fileHistory(root, store)); }
     catch { /* the edit hook still shows the rules */ }
   }
   return changed;

@@ -92,7 +92,8 @@ function commitFile(root: string, rel: string, body: string, message: string): s
   return git(root, "rev-parse", "HEAD");
 }
 
-function squashFixture() {
+/** `byFileNames`: the squash carries another change too, so only its files match, not its diff. */
+function squashFixture(byFileNames = false) {
   const root = freshRepo("hunch-repair-squash-");
   commitFile(root, "src/base.ts", "export const base = 1;\n", "base");
   git(root, "checkout", "-q", "-b", "feature");
@@ -101,6 +102,7 @@ function squashFixture() {
   git(root, "checkout", "-q", "main");
   const oldRef = commitFile(root, "src/unrelated.ts", "export const unrelated = true;\n", "chore: unrelated change");
   // The squash: the same content lands as a brand-new commit with no link to the original.
+  if (byFileNames) writeFileSync(join(root, "src/more.ts"), "export const more = 1;\n");
   const newRef = commitFile(root, "src/feature.ts", featureBody, "feat: add feature (#1)");
   git(root, "branch", "-q", "-D", "feature");
   storeDecisions(root, [fullDecision("dec_squash_fixture", origCommit, "src/feature.ts")]);
@@ -189,7 +191,7 @@ test("fresh detection replaces only the first duplicate-id queue entry", () => {
 });
 
 test("--from-hook queues the match silently and never auto-commits", () => {
-  const f = squashFixture();
+  const f = squashFixture(true);
   try {
     const before = readFileSync(f.decisionFile, "utf8");
     git(f.root, "update-ref", "ORIG_HEAD", f.oldRef);
@@ -205,8 +207,19 @@ test("--from-hook queues the match silently and never auto-commits", () => {
   } finally { f.cleanup(); }
 });
 
-test("the queue outlives the range: a later --apply works without ORIG_HEAD", () => {
+test("--from-hook asks nothing about a commit whose exact diff was merged, and leaves the committed record alone", () => {
   const f = squashFixture();
+  try {
+    git(f.root, "update-ref", "ORIG_HEAD", f.oldRef);
+    assert.equal(runCli(f.root, "repair-provenance", "--from-hook", "--quiet").status, 0);
+    assert.equal(existsSync(queueFile(f.root)), false);
+    assert.equal(git(f.root, "status", "--porcelain"), "");
+    assert.equal(runCli(f.root, "escalations", "--json").stdout.includes("commit-repair-pending"), false);
+  } finally { f.cleanup(); }
+});
+
+test("the queue outlives the range: a later --apply works without ORIG_HEAD", () => {
+  const f = squashFixture(true);
   try {
     git(f.root, "update-ref", "ORIG_HEAD", f.oldRef);
     assert.equal(runCli(f.root, "repair-provenance", "--from-hook", "--quiet").status, 0);
@@ -219,7 +232,7 @@ test("the queue outlives the range: a later --apply works without ORIG_HEAD", ()
 });
 
 test("escalations --json surfaces a hook-queued match as commit-repair-pending", () => {
-  const f = squashFixture();
+  const f = squashFixture(true);
   try {
     git(f.root, "update-ref", "ORIG_HEAD", f.oldRef);
     assert.equal(runCli(f.root, "repair-provenance", "--from-hook", "--quiet").status, 0);
@@ -1001,7 +1014,7 @@ function laterFeatureCommit(root: string): void {
 }
 
 test("a reviewed apply keeps the target it was reviewed against after a newer commit lands", () => {
-  const f = squashFixture();
+  const f = squashFixture(true);
   try {
     git(f.root, "update-ref", "ORIG_HEAD", f.oldRef);
     assert.equal(runCli(f.root, "repair-provenance", "--from-hook", "--quiet").status, 0);
@@ -1016,7 +1029,7 @@ test("a reviewed apply keeps the target it was reviewed against after a newer co
 
 for (const action of ["apply", "drop"] as const) {
   test(`--${action} with a review hash from before the hook re-proposed the repair is refused untouched`, () => {
-    const f = squashFixture();
+    const f = squashFixture(true);
     try {
       git(f.root, "update-ref", "ORIG_HEAD", f.oldRef);
       assert.equal(runCli(f.root, "repair-provenance", "--from-hook", "--quiet").status, 0);
@@ -1038,7 +1051,7 @@ for (const action of ["apply", "drop"] as const) {
 }
 
 test("re-running a reviewed apply after it already landed says the entry is no longer queued", () => {
-  const f = squashFixture();
+  const f = squashFixture(true);
   try {
     git(f.root, "update-ref", "ORIG_HEAD", f.oldRef);
     assert.equal(runCli(f.root, "repair-provenance", "--from-hook", "--quiet").status, 0);

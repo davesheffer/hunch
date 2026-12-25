@@ -1,0 +1,61 @@
+/**
+ * Which repository files a shell command printed. Agents open files with `cat` and `sed -n`
+ * as often as with a read tool, and no host loads path-scoped rules for those, so the rules
+ * would arrive only once the change is written. A missed file costs nothing: its rules then
+ * arrive at the edit, as before.
+ */
+import { readdirSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { shellSegments } from "./observedCheck.js";
+import { pathMatchesGlob } from "./glob.js";
+
+const PRINTS = new Set(["cat", "head", "tail", "nl", "less", "more", "bat", "sed"]);
+export const MAX_SHOWN_FILES = 12;
+
+/** A segment's words with their quotes removed; null when one holds a variable. */
+function words(text: string): string[] | null {
+  const out: string[] = [];
+  for (const m of text.matchAll(/(?:[^\s'"\\]|\\.|'[^']*'|"(?:\\.|[^"\\])*")+/g)) {
+    if (m[0].includes("$")) return null;
+    out.push(m[0].replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/g, (_, a, b, c) => a ?? b ?? c));
+  }
+  return out;
+}
+
+const isFile = (path: string): boolean => { try { return statSync(path).isFile(); } catch { return false; } };
+
+/** Files a word names: itself, or the matches of a `*` in its last part. */
+function named(cwd: string, word: string): string[] {
+  const path = resolve(cwd, word);
+  if (!word.includes("*")) return isFile(path) ? [path] : [];
+  const dir = dirname(path), pattern = basename(path);
+  if (dir.includes("*")) return [];
+  try { return readdirSync(dir).filter((f) => !f.startsWith(".") && pathMatchesGlob(f, pattern)).map((f) => join(dir, f)).filter(isFile); } catch { return []; }
+}
+
+/** Absolute paths, in the order the command names them. */
+export function shownFiles(command: string, cwd: string): string[] {
+  if (command.length > 4_000 || !/\b(?:cat|head|tail|nl|less|more|bat|sed)\b/.test(command)) return [];
+  const found = new Set<string>();
+  let at = cwd;
+  for (const segment of shellSegments(command) ?? []) {
+    const parts = words(segment.text.replace(/\d?>&\d|&?\d?>>?\s*\/dev\/null(?=\s|$)/g, ""));
+    // An unknown folder makes every later relative path a guess.
+    if (parts?.[0] === "cd" || (!parts && /^cd\s/.test(segment.text))) {
+      if (!parts || parts.length !== 2) break;
+      at = resolve(at, parts[1]!);
+      continue;
+    }
+    // What a redirect or an in-place edit touches is written, not shown.
+    if (!parts || !PRINTS.has(parts[0]!) || /[<>]/.test(segment.text.replace(/'[^']*'|"(?:\\.|[^"\\])*"|\d?>&\d|&?\d?>>?\s*\/dev\/null/g, ""))) continue;
+    if (parts[0] === "sed" && parts[1] !== "-n") continue;
+    for (const word of parts.slice(parts[0] === "sed" ? 3 : 1)) {
+      if (word.startsWith("-")) continue;
+      for (const file of named(at, word)) {
+        found.add(file);
+        if (found.size >= MAX_SHOWN_FILES) return [...found];
+      }
+    }
+  }
+  return [...found];
+}

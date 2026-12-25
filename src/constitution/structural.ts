@@ -524,7 +524,7 @@ function sourceInHome(
   if (opts.publicOnly && opts.privateOnly) throw new Error("choose only one of publicOnly or privateOnly");
   if (opts.privateOnly) {
     if (!store.hasPrivate) throw new Error("private structural inspection needs a configured Hunch private overlay");
-    const source = store.getPrivateRec("decisions", decisionId);
+    const source = store.overlayRec("decisions", decisionId);
     if (!source) throw new Error(`private decision ${decisionId} not found`);
     return { source, private: true };
   }
@@ -533,9 +533,9 @@ function sourceInHome(
     if (!source) throw new Error(`public decision ${decisionId} not found`);
     return { source, private: false };
   }
-  const source = store.getRec("decisions", decisionId);
+  const source = store.sharedRec("decisions", decisionId);
   if (!source) throw new Error(`decision ${decisionId} not found`);
-  return { source, private: !!store.getPrivateRec("decisions", decisionId) };
+  return { source, private: !!store.overlayRec("decisions", decisionId) };
 }
 
 function historyKind(source: Decision, meta: CommitMeta): "revert" | "bug_fix" | "decision" | null {
@@ -648,7 +648,7 @@ export function bootstrapStructuralPolicies(
   const report: BootstrapReport = { scanned: decisions.length, eligible: eligible.length, compiled: [], covered: 0, deferred: 0, uncompilable: 0, conflicted: 0 };
 
   for (const { source, meta, kind } of eligible) {
-    const isPrivate = opts.privateOnly ? true : opts.publicOnly ? false : !!store.getPrivateRec("decisions", source.id);
+    const isPrivate = opts.privateOnly ? true : opts.publicOnly ? false : !!store.overlayRec("decisions", source.id);
     let baseEvent = eventFor(root, source, meta, kind, isPrivate);
     const prior = repository.getEvidence(baseEvent.id, homeView);
     try {

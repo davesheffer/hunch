@@ -11,6 +11,8 @@ import type { HunchStore } from "../store/hunchStore.js";
 import { wikiSummary } from "../wiki/wiki.js";
 import { PolicyRepository } from "../constitution/repository.js";
 import { renderCountsMatch, parseGroundingCounts, groundingTemplate, groundingVariant, GROUNDING_VARIANT_LEAN } from "../core/groundingLag.js";
+import { hunchPaths } from "../core/paths.js";
+import { memoryPolicy, readConfig } from "../core/config.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import type { GroundingCounts } from "../core/groundingLag.js";
 
@@ -22,7 +24,7 @@ const END = HUNCH_END;
 /** Version of the block's PROSE. Bump it whenever renderHunchSection's wording
  *  changes. A block without the stamp is template 1. Skips 3-7: pre-release builds
  *  stamped 4 and 7, so it must stay monotonic across release and pre-release lines. */
-export const GROUNDING_TEMPLATE = 10;
+export const GROUNDING_TEMPLATE = 12;
 /** The pre-edit hook injects each in-scope invariant in full; the always-loaded
  *  list only has to name it (fnd_a65f71f38f, #369). Blocking statements are never
  *  clipped; others are cut at a word boundary within this many chars. */
@@ -122,6 +124,12 @@ export function withGroundingRenderMemo<T>(store: HunchStore, fn: () => T): T {
   try { return fn(); } finally { renderMemo = outer; }
 }
 
+/** Judged by committed files only, so every clone writes the same sentence whether or not it can
+ *  reach that memory. */
+function memoryKeptElsewhere(root: string): boolean {
+  return existsSync(join(root, ".hunch", "team.json")) || memoryPolicy(readConfig(hunchPaths(root))).home === "overlay";
+}
+
 function renderSectionFresh(store: HunchStore, root: string | undefined, variant: "lean" | "full", carry?: GroundingCarry): string {
   const lean = variant === "lean";
   const local = store.json
@@ -149,6 +157,12 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
   // machine. No root (a bare render) keeps the full list.
   const policyTools = !root || counts.policies > 0;
 
+  // A repository that keeps its memory elsewhere must not claim there is none.
+  const holds = !root || !memoryKeptElsewhere(root) ? `It holds ${renderCountsMatch(counts)}.`
+    : Object.entries(counts).some(([kind, n]) => kind !== "components" && n > 0)
+      ? `This repository holds ${renderCountsMatch(counts)}; the rest of the memory is kept outside it, where the \`hunch_*\` tools read it.`
+      : "Its memory is kept outside this repository; the `hunch_*` tools read it from there.";
+
   const lines: string[] = [];
   lines.push(START);
   lines.push(`<!-- hunch:template ${GROUNDING_TEMPLATE} -->`);
@@ -160,8 +174,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
     // instructions, which every MCP client already loads. Same template number on
     // purpose: a variant, not newer prose, so a default render may replace it.
     lines.push(
-      "This repo has **Hunch**, a graph of *why* the code is the way it is. It holds " +
-        `${renderCountsMatch(counts)}. The \`hunch_*\` MCP tools and hooks deliver it; their instructions say when.`,
+      `This repo has **Hunch**, a graph of *why* the code is the way it is. ${holds} The \`hunch_*\` MCP tools and hooks deliver it; their instructions say when.`,
     );
     lines.push("");
     lines.push(LEAN_CONTRACT);
@@ -170,18 +183,17 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
     return lines.join("\n");
   }
   lines.push(
-    "This repo has **Hunch**, a graph of *why* the code is the way it is. It holds " +
-      `${renderCountsMatch(counts)}. Use the \`hunch_*\` MCP tools by moment:`,
+    `This repo has **Hunch**, a graph of *why* the code is the way it is. ${holds} Use the \`hunch_*\` MCP tools by moment:`,
   );
   lines.push("");
-  lines.push("- **Start:** reuse the task ID the prompt hook printed. Each file's rules then arrive by themselves when you work on it, so a small change needs no lookup; for a larger change call `hunch_context(target, task_id)` once first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.");
+  lines.push("- **Start:** reuse the task ID the prompt hook printed. Each file's rules, decisions and past bugs then arrive by themselves when you work on it: no lookup first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.");
   lines.push("- **Design:** `hunch_why(target)` (includes what was rejected), `hunch_why(topic, view: \"current\")`, `hunch_why(symptom, view: \"bugs\")`, `hunch_compare(candidates)`, `hunch_query(query)`.");
   lines.push("- **Edit:** `hunch_check_constraints(scope)`, `hunch_blast_radius(target)`, `hunch_findings(scope?)`.");
   lines.push(
     "- **Merge:** `hunch_merge_verdict(base?)`, with views `impact` and `conformance`." +
       (policyTools ? " Policy review: `hunch_policy(view, policy_id?)`, `hunch_policy_plan(policy_id)`; only a human activates a policy." : ""),
   );
-  lines.push("- **Record:** `hunch_capture_decision` → `hunch_record_decision`; `hunch_record_correction` turns a human correction into an enforced rule; `hunch_record_finding` keeps an observation with evidence. Pass the task_id.");
+  lines.push("- **Record:** `hunch_capture_decision` → `hunch_record_decision`; `hunch_record_correction` turns a human correction into an enforced rule; `hunch_record_finding` keeps an observation with evidence, or `thinking` the user has not decided yet. Pass the task_id.");
   lines.push("- **Finish:** when a `task verify` command was printed, run checks through it; otherwise run them as usual. When the prompt hook said the stop hook closes the task, you are done; otherwise, or for a task you started, call `hunch_task(action: \"finish\", task_id)` and show its card verbatim. Its `applications` schema carries the claim rules.");
   lines.push("- To update Hunch, run `hunch update` from the repo root.");
   const wiki = root ? wikiSummary(root) : null;
@@ -199,7 +211,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
 }
 
 const LEAN_CONTRACT =
-  'If a prompt hook opened a task, each file\'s rules arrive by themselves; a larger change calls `hunch_context(target, task_id)` once first. Only without that hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through a `task verify` command if one was printed.';
+  'If a prompt hook opened a task, each file\'s rules, decisions and past bugs arrive by themselves: no lookup first. Only without that hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through a `task verify` command if one was printed.';
 
 /** Lean variant: the block keeps the counts, one contract line and the Top
  *  invariants. Resolved at call time from HUNCH_LEAN_GROUNDING, then `.hunch/config.json`

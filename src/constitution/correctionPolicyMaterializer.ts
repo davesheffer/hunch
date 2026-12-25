@@ -118,11 +118,11 @@ function exactCorrection(
     return { correction, home: "public", dataClass: "public" };
   }
   if (opts.privateOnly) {
-    const correction = store.getPrivateRec("constraints", id);
+    const correction = store.overlayRec("constraints", id);
     if (!correction) throw new Error(`private correction ${id} not found`);
     return { correction, home: "private", dataClass: "private" };
   }
-  const privateCorrection = store.getPrivateRec("constraints", id);
+  const privateCorrection = store.overlayRec("constraints", id);
   if (privateCorrection) return { correction: privateCorrection, home: "private", dataClass: "private" };
   const correction = store.json.get("constraints", id);
   if (!correction) throw new Error(`correction ${id} not found`);
@@ -359,7 +359,7 @@ function reusableProofPacket(
 function privateOnlySourceDecisionError(store: HunchStore, correction: Constraint, home: Home): string | null {
   const source = correction.source_decision;
   if (home === "public" && source && !store.json.get("decisions", source)) {
-    const location = store.getPrivateRec("decisions", source) ? "private-only" : "missing from the public home";
+    const location = store.overlayRec("decisions", source) ? "private-only" : "missing from the public home";
     return `public correction ${correction.id} references decision ${source}, which is ${location}; refusing to write any public correction-policy artifact`;
   }
   return null;
@@ -378,7 +378,7 @@ function publicationInputError(
   }
   const current = home === "public"
     ? store.json.get("constraints", correction.id)
-    : store.getPrivateRec("constraints", correction.id);
+    : store.overlayRec("constraints", correction.id);
   if (!current || canonicalJson(current) !== canonicalJson(correction)) {
     return { status: "conflicted", reason: `Correction ${correction.id} changed or left its ${home} home while proof was running; the old meaning was not published.` };
   }

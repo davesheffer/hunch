@@ -93,7 +93,7 @@ function privateOnlyRelatedRef(store: HunchStore, repository: PolicyRepository, 
     : ref.startsWith("bug_") ? "bugs"
       : ref.startsWith("con_") ? "constraints"
         : null;
-  return !!kind && !!store.getPrivateRec(kind, ref) && !store.json.get(kind, ref);
+  return !!kind && !!store.overlayRec(kind, ref) && !store.json.get(kind, ref);
 }
 
 function instructionFile(file: string): boolean {
@@ -365,7 +365,7 @@ function exactRecords(store: HunchStore, opts: LocalEvidenceOptions): { constrai
 function isPrivateRecord(store: HunchStore, kind: "constraints" | "bugs", id: string, opts: LocalEvidenceOptions): boolean {
   if (opts.privateOnly) return true;
   if (opts.publicOnly) return false;
-  return !!store.getPrivateRec(kind, id);
+  return !!store.overlayRec(kind, id);
 }
 
 /** Canonical evidence projection for one captured correction. Materializers may
@@ -449,8 +449,8 @@ function bugEvent(
     ? opts.publicOnly
       ? store.json.get("constraints", bug.lineage.spawned_constraint)
       : opts.privateOnly
-        ? store.getPrivateRec("constraints", bug.lineage.spawned_constraint)
-        : store.getRec("constraints", bug.lineage.spawned_constraint)
+        ? store.overlayRec("constraints", bug.lineage.spawned_constraint)
+        : store.sharedRec("constraints", bug.lineage.spawned_constraint)
     : undefined;
   const covered = !!policy || constraint?.status === "active";
   const event = EvidenceEventSchema.parse({

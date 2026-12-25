@@ -77,3 +77,8 @@ export function constraintId(statement: string): string {
 export function findingId(title: string): string {
   return "fnd_" + shortHash(title.trim().toLowerCase());
 }
+
+/** One record per question, person and clone, so two people never write the same file. */
+export function thoughtId(question: string, who: string, clone: string): string {
+  return "tht_" + shortHash(`${question}\0${who.trim().toLowerCase()}\0${clone}`);
+}

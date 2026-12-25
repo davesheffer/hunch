@@ -21,7 +21,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import { toPosixTarget } from "./paths.js";
-import { currentForTopic, isLive } from "./topics.js";
+import { currentForTopic, elsewhere, isLive } from "./topics.js";
 import { evaluatePremises, type PremiseEnv } from "./premises.js";
 import { scanDocAnchors } from "./docanchors.js";
 import { markdownDocs, STALE_MARKER, SRC_REF } from "./docscan.js";
@@ -48,7 +48,7 @@ export interface DriftReport {
 export function computeDrift(store: HunchStore, root: string, deps: { commitResolvable?: (sha: string) => boolean; recordsOnly?: boolean } = {}): DriftReport {
   const { recordsOnly = false } = deps;
   const findings: DriftFinding[] = [];
-  const decisions = store.recs("decisions");
+  const decisions = store.told();
   const byId = new Map(decisions.map((d) => [d.id, d] as const));
   // Files any LIVE decision (any topic) still claims. A file governed by a live decision
   // is NOT orphaned to a stale one — only a file listed solely by superseded decisions is
@@ -81,7 +81,8 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
   for (const d of decisions) {
     // 1. DEAD-REFERENCE — only for in-force decisions; a superseded one referencing
     //    a since-deleted file is legitimate history, not drift.
-    const inForce = d.status !== "superseded" && !d.superseded_by;
+    //    Work that is still on another branch may name files and a commit this checkout lacks.
+    const inForce = d.status !== "superseded" && !d.superseded_by && !elsewhere(d);
     if (inForce) {
       for (const f of d.related_files ?? []) {
         if (!f || f.includes("*")) continue; // skip globs / empties

@@ -181,7 +181,7 @@ export function readState(store: HunchStore, input: unknown, options: StateAcces
     return undefined;
   };
   const conventionView = conventionDelivery(conventions, resolveConventionSource);
-  const ctx = store.assembleContext(target, request.budget_tokens ?? 1500, { canRead: access.canRead });
+  const ctx = store.assembleContext(target, request.budget_tokens ?? 1500, { canRead: (r) => access.canRead(r) && !store.isPersonalId((r as { id: string }).id) });
   const envelope = buildDeliveryEnvelope(ctx, {
     root: store.publicRoot,
     symbols: store.recs("symbols").filter(access.canRead),
@@ -450,7 +450,7 @@ function facetOfId(id: string): StateFacet | null {
 function findRecord(store: HunchStore, id: string): { facet: StateFacet; record: Record<string, unknown> } | null {
   const facets: StateFacet[] = facetOfId(id) ? [facetOfId(id)!] : [...STATE_FACETS];
   for (const facet of facets) {
-    const record = store.getRec(facet as EntityKind, id) as Record<string, unknown> | undefined;
+    const record = store.sharedRec(facet as EntityKind, id) as Record<string, unknown> | undefined;
     if (record) return { facet, record };
   }
   return null;
@@ -485,7 +485,7 @@ function assertRestsOn(store: HunchStore, principal: Principal, scope: Scope, re
 function assertClosedBy(store: HunchStore, principal: Principal, commitment: EntityFor["commitments"]): string | null {
   if (!commitment.closed_by) return null;
   if (commitment.status !== "done") throw new StateRefusal("malformed", `closed_by names a receipt but status is ${commitment.status}: a commitment closed by a receipt is done`);
-  const receipt = store.getRec("receipts", commitment.closed_by) as EntityFor["receipts"] | undefined;
+  const receipt = store.sharedRec("receipts", commitment.closed_by) as EntityFor["receipts"] | undefined;
   const scope = receipt ? recordScope(receipt, partitionOf(store)) : null;
   if (!receipt || !scope || !granted(principal, scope)) {
     throw new StateRefusal("conflict", `closed_by ${commitment.closed_by} is not a receipt on record within the principal's grants: a commitment is closed by an action that happened — write the receipt first, then close with its id`, { incumbent_id: commitment.closed_by, reason: "closed_by receipt absent" });
@@ -547,11 +547,11 @@ function differingFields(a: Record<string, unknown>, b: Record<string, unknown>)
 /** Records the store can close a valid-time window on when superseded. */
 function closeWindow(store: HunchStore, facet: StateFacet, incumbentId: string, byId: string, at: string, isPrivate: boolean): boolean {
   if (facet === "decisions") {
-    const by = store.getRec("decisions", byId);
+    const by = store.sharedRec("decisions", byId);
     if (!by) return false;
     return (isPrivate ? store.supersedePrivate(incumbentId, by) : store.supersede(incumbentId, by)) !== null;
   }
-  const old = store.getRec(facet as EntityKind, incumbentId) as Record<string, unknown> | undefined;
+  const old = store.sharedRec(facet as EntityKind, incumbentId) as Record<string, unknown> | undefined;
   if (!old || !("valid_to" in old)) return false;
   const closed = { ...old, valid_to: old.valid_to ?? at, ...(facet === "derived" ? { state: "stale" } : {}) };
   store.putCapture(facet as EntityKind, closed as EntityFor[EntityKind], isPrivate);
@@ -655,6 +655,7 @@ function writeStateAuthorized(store: HunchStore, input: unknown, opts: WriteOpti
   if (LEGACY_FACETS.has(request.facet) && scopePath(request.scope) !== scopePath(repo)) {
     throw new StateRefusal("unsupported", `${request.facet} records belong to this store's own partition ${scopePath(repo)}; they cannot be written under ${scopePath(request.scope)} — use a partition-scoped facet (conventions, receipts, commitments, derived, entities, relationships) there`);
   }
+  if (store.workingPrivately) throw new StateRefusal("no-partition-home", "this clone is working privately and state records are shared; nothing was written (`hunch work` shows the switch)");
   const { home, hunchDir, isPrivate } = stateHomeFor(store, request.scope);
   // Under a memory policy putCapture routes per kind (constraints stay public) while this
   // partition's ledger lives in one home; a state write keeps record and ledger together.
@@ -666,7 +667,7 @@ function writeStateAuthorized(store: HunchStore, input: unknown, opts: WriteOpti
   const facet = request.facet;
   const getHere = (id: string) => facet === "derived" || facet === "receipts" || facet === "commitments"
     ? store.getStateDirect(facet, id, home)
-    : home === "private" ? store.getPrivateRec(facet as EntityKind, id) : store.json.get(facet as EntityKind, id);
+    : home === "private" ? store.overlayRec(facet as EntityKind, id) : store.json.get(facet as EntityKind, id);
   if (!(ENTITY_KINDS as readonly string[]).includes(facet)) throw new StateRefusal("unsupported", `facet ${facet} is not a store kind`);
   const record = normalizeRecord(facet, request.scope, request.record, request.principal);
   const deny = () => { throw new StateRefusal('outside-grants', 'record unavailable or operation not permitted'); };
@@ -765,7 +766,7 @@ function writeStateAuthorized(store: HunchStore, input: unknown, opts: WriteOpti
     const prior = findRecord(store, seen.record_id)?.record; if (prior && !access.canRead(prior)) deny();
     // Say WHAT differs and what to do: a stable key with a varying payload (a timestamp, new
     // wording) is the trap every writer falls into once; the refusal must teach the way out.
-    const stored = store.getRec(facet as EntityKind, seen.record_id) as Record<string, unknown> | undefined;
+    const stored = store.sharedRec(facet as EntityKind, seen.record_id) as Record<string, unknown> | undefined;
     const differing = stored ? differingFields(stored, record as Record<string, unknown>) : [];
     const where = differing.length ? ` — this payload differs in: ${differing.join(", ")}` : (seen.record_id !== id ? ` — this payload derives a different identity (${id})` : "");
     throw new StateRefusal("idempotency", `idempotency key "${request.idempotency_key}" was already used for ${seen.record_id}${where}. A key names ONE request payload: re-send the original payload to replay it, or use a new key to write this payload (the record keeps its derived id and is updated in place).`, { incumbent_id: seen.record_id, reason: "idempotency key reused with a different payload" });
@@ -828,14 +829,14 @@ function writeStateAuthorized(store: HunchStore, input: unknown, opts: WriteOpti
       return result("replayed");
     }
     if (verdict === "keep-provenance") (record as { provenance: unknown }).provenance = existing!.provenance;
-    if (supersedes && supersedes !== id) guard(store.getRec(facet as EntityKind, supersedes) as Record<string, unknown> | undefined, "supersede");
+    if (supersedes && supersedes !== id) guard(store.sharedRec(facet as EntityKind, supersedes) as Record<string, unknown> | undefined, "supersede");
   }
 
   if (facet === 'conventions') {
     const convention = record as EntityFor['conventions'];
     if (existing && request.expected_version === null) throw new StateRefusal('conflict', 'changing a convention requires expected_version');
     if (supersedes) {
-      const prior = store.getRec('conventions', supersedes);
+      const prior = store.sharedRec('conventions', supersedes);
       if (!prior || prior.key !== convention.key || scopePath(prior.scope) !== scopePath(convention.scope)) throw new StateRefusal('conflict', 'convention supersession must preserve scope and key');
       if (request.expected_version !== stateHash(prior)) throw new StateRefusal('conflict', 'convention supersession requires the predecessor expected_version hash');
     }
@@ -866,7 +867,7 @@ function writeStateAuthorized(store: HunchStore, input: unknown, opts: WriteOpti
   // the loser is told which record is current now, so it can re-read and supersede that one.
   // The writer that closed the incumbent itself (same id, new key) is not a loser.
   if (supersedes && facet !== "decisions") {
-    const incumbent = store.getRec(facet as EntityKind, supersedes) as Record<string, unknown> | undefined;
+    const incumbent = store.sharedRec(facet as EntityKind, supersedes) as Record<string, unknown> | undefined;
     if (incumbent && "valid_to" in incumbent && incumbent.valid_to !== null) {
       const subject = subjectOf(facet, incumbent);
       const open = store.recsInHome(facet as EntityKind, home)
@@ -913,7 +914,7 @@ function writeStateAuthorized(store: HunchStore, input: unknown, opts: WriteOpti
   // An entity leaving service is a `retired` change (a merge names the survivor in the record).
   const retired = (facet === "entities" || facet === "relationships") && (record as EntityFor["entities"]).lifecycle === "retired" && (!existing || existing.lifecycle !== "retired");
   const subject = eventSubjectOf(facet, record);
-  const supersededPrior = supersedes ? store.getRec(facet as EntityKind, supersedes) as Record<string, unknown> | undefined : undefined;
+  const supersededPrior = supersedes ? store.sharedRec(facet as EntityKind, supersedes) as Record<string, unknown> | undefined : undefined;
   const supersededChange = (old: Record<string, unknown>): PendingChange => ({ ...(old.visibility ? { visibility: old.visibility as RecordVisibility } : {}), facet, record_id: String(old.id), record_hash: stateHash(old), change: "superseded", subject: eventSubjectOf(facet, old), invalidates: [], cause });
   const ownChange = (recordHash: string): PendingChange => ({ ...(nextVisibility ? { visibility: nextVisibility } : {}), facet, record_id: id, record_hash: recordHash, change: invalidated ? "invalidated" : retired ? "retired" : existing ? "updated" : "created", subject, invalidates: invalidated && subject ? [subject] : invalidates, cause });
   assertEventsValid(ledger, request.scope, now, [...(supersededPrior ? [supersededChange(supersededPrior)] : []), ownChange(hash)]);
@@ -930,7 +931,7 @@ function writeStateAuthorized(store: HunchStore, input: unknown, opts: WriteOpti
   const changes: PendingChange[] = [];
   if (supersedes) {
     const closed = closeWindow(store, facet, supersedes, id, now, recordPrivate);
-    if (closed) changes.push(supersededChange(store.getRec(facet as EntityKind, supersedes)! as Record<string, unknown>));
+    if (closed) changes.push(supersededChange(store.sharedRec(facet as EntityKind, supersedes)! as Record<string, unknown>));
   }
   changes.push(ownChange(onFileHash));
   appendChanges(hunchDir, request.scope, changes, { key: request.idempotency_key, entry: { record_id: id, record_hash: onFileHash, payload_hash: hash, facet } }, now, opts.ledgerCache?.ledger);
@@ -978,7 +979,7 @@ export function recordsState(store: HunchStore, input: unknown, options: StateAc
   for (const id of new Set(request.ids)) {
     let found: { facet: StateFacet; record: Record<string, unknown> } | null = null;
     for (const facet of STATE_FACETS) {
-      const record = store.getRec(facet as EntityKind, id) as Record<string, unknown> | undefined;
+      const record = store.sharedRec(facet as EntityKind, id) as Record<string, unknown> | undefined;
       if (record) { found = { facet, record }; break; }
     }
     if (!found) { missing.push(id); continue; }

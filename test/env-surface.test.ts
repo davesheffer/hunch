@@ -308,7 +308,7 @@ test("env surface: HUNCH_MAX_PRIOR_SHIFT and HUNCH_PRIOR_SHIFT_SCALE bound how f
   const rank = (dead: boolean, env: Record<string, string>): string => runInChild(`
     const { HunchStore } = await import(${modUrl("src/store/hunchStore.ts")});
     const s = Object.create(HunchStore.prototype);
-    s.recs = () => []; s.staleDecisionIds = () => new Set();
+    s.allRecs = () => []; s.staleDecisionIds = () => new Set();
     s.priorMeta = (ref) => (ref === "h0" ? { dead: ${dead}, provenance: [] } : null);
     const hits = Array.from({ length: 8 }, (_, i) => ({ ref: "h" + i, kind: "symbols", title: "", snippet: "", score: 1 }));
     console.log(JSON.stringify(s.rerankByPriors(hits, 10, undefined, ".").findIndex((h) => h.ref === "h0")));

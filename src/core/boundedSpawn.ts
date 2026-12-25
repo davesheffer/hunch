@@ -57,7 +57,14 @@ process.stdin.on("end", () => {
   const rootGone = () => child.exitCode !== null || child.signalCode !== null;
   const alive = (pid) => {
     if (pid === child.pid) return !rootGone();
-    try { process.kill(pid, 0); return true; } catch (e) { return false; }
+    try { process.kill(pid, 0); } catch (e) { return false; }
+    if (process.platform !== "linux") return true;
+    // A dead process that nothing has reaped yet still answers signal 0. In a container
+    // whose first process doesn't reap orphans, that used to use up the whole grace.
+    try {
+      const stat = require("node:fs").readFileSync("/proc/" + pid + "/stat", "utf8");
+      return stat.slice(stat.lastIndexOf(")") + 2)[0] !== "Z";
+    } catch (e) { return !e || e.code !== "ENOENT" || !require("node:fs").existsSync("/proc/self/stat"); }
   };
   // pid -> ppid for every process: ps, else (Linux without procps, e.g.
   // busybox) /proc/*/stat, else an empty map (only the root gets signalled).

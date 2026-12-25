@@ -59,6 +59,11 @@ function block(invocation: string, opts: { private?: boolean; commit?: boolean; 
     MARK,
     'if [ -z "$HUNCH_SYNC" ]; then',
     "  export HUNCH_SYNC=1",
+    // Named here, before the work goes to the background: by the time it starts, a checkout or
+    // the next commit may have moved HEAD.
+    '  HUNCH_COMMIT="$(git rev-parse -q --verify HEAD 2>/dev/null)"',
+    '  HUNCH_COMMIT_BRANCH="$(git symbolic-ref -q --short HEAD 2>/dev/null)"',
+    "  export HUNCH_COMMIT HUNCH_COMMIT_BRANCH",
     // A split-private capture must not make a storage-private promise and then
     // ship the commit diff to a subscription CLI. Shared overlays are a separate
     // team policy, so only the explicit local-only mode forces deterministic.

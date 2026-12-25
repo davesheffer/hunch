@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, mkdirSync, existsSync, chmodSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { tempStore } from "./helpers.js";
-import { scaffoldProviders, detectAssistants, writeCursorMcp, writeVscodeMcp, writeCodexConfig, writeCodexHooks, writeCursorHooks, writeWindsurfMcp, writeAntigravityWorkspaceMcp, writeAntigravityHooks, writeWindsurfHooks } from "../src/integrations/providers.js";
+import { execFileSync } from "node:child_process";
+import { mkConstraint, tempStore } from "./helpers.js";
+import { scaffoldProviders, writeAgentsMd, writeKeepingCounts, detectAssistants, writeCursorMcp, writeVscodeMcp, writeCodexConfig, writeCodexHooks, writeCursorHooks, writeWindsurfMcp, writeAntigravityWorkspaceMcp, writeAntigravityHooks, writeWindsurfHooks } from "../src/integrations/providers.js";
 import { writeSlashCommands } from "../src/integrations/scaffold.js";
 import { publishedMcpInvocation } from "../src/cli/invocation.js";
 
@@ -36,7 +37,7 @@ test("scaffoldProviders writes MCP config + grounding for every assistant", () =
     assert.match(agents, /Hunch/);
     assert.match(agents, /hunch_check_constraints/);
     assert.match(agents, /hunch_context\(target, title\)` starts the task/);
-    assert.match(agents, /hunch_context\(target, task_id\)/);
+    assert.match(agents, /no lookup first/);
     assert.match(agents, /hunch_task\(action: "finish", task_id\)` and show its card verbatim/);
 
     const copilot = readFileSync(join(root, ".github/copilot-instructions.md"), "utf8");
@@ -534,4 +535,21 @@ test("Windsurf hooks are merged into .devin/hooks.json too (issue #494)", () => 
   } finally {
     cleanup();
   }
+});
+
+test("setting up a clone leaves a committed doc alone when only its counts would move", () => {
+  const { store, root, cleanup } = tempStore();
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.test", ...args], { cwd: root, encoding: "utf8" });
+    const write = (exact?: boolean) => writeKeepingCounts(root, "AGENTS.md", store, (o) => writeAgentsMd(root, store, o), exact);
+    write();
+    git("init", "-q");
+    git("add", "AGENTS.md");
+    git("commit", "-qm", "docs");
+    store.json.put("constraints", { ...mkConstraint({ id: "con_old" }), status: "retired" });
+    write();
+    assert.equal(git("status", "--porcelain", "--", "AGENTS.md"), "");
+    write(true);
+    assert.match(git("status", "--porcelain", "--", "AGENTS.md"), /AGENTS/);
+  } finally { cleanup(); }
 });
