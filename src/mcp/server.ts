@@ -36,6 +36,7 @@ import { decisionId, findingId } from "../core/ids.js";
 import { buildCorrectionConstraint } from "../core/correction.js";
 import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
+import { givenTripwires, keptTripwires, watchNote } from "../core/tripwires.js";
 import { refreshExistingGrounding, takeGroundingSkipNotice } from "../integrations/providers.js";
 import { leanGroundingEnabled } from "../integrations/claudemd.js";
 import { localWorktreeChanges, scanWorktreesAsync } from "../extractors/siblingWorktrees.js";
@@ -2670,6 +2671,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           decision: z.string().optional(),
           consequences: z.array(z.string()).optional(),
           alternatives_rejected: z.array(z.string()).optional(),
+          comeback: z.array(z.string()).optional().describe('per rejected alternative, in the same order: what in code or config would bring it back, e.g. "npm:moment npm:moment-timezone", "image:redis", "symbol:localStorage in src/auth", "pattern:^export default in src/ui"; "" if nothing would'),
           related_files: z.array(z.string()).optional(),
           related_components: z.array(z.string()).optional(),
           topic: z.string().optional().describe("one topic per decision; lets Hunch catch docs that drift from it"),
@@ -2820,6 +2822,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ])] },
           date: now,
         };
+        // What would bring a rejected option back: given in this call, signed, or given before for
+        // an option that is still rejected. The rest is read from the words when it is needed.
+        const given = givenTripwires(decision.comeback, rec);
+        rec.rejected_tripwires = keptTripwires(existing ?? undefined, given.tripwires, rec.alternatives_rejected);
         // Where this write will actually land (see captureHome). Resolved BEFORE the
         // uniqueness guard: in unified ("shared") mode home is the overlay even when
         // private:false, so the guard must key its incumbent lookup on HOME, not on
@@ -2968,7 +2974,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const onFile = store.getRec("decisions", id) ?? rec;
         const restsOn = JSON.stringify({ kind: "record", id, record_hash: stateHash(onFile), scope: partitionOf(store) });
         const chainNote = kept ? "" : `\n\nrests_on ref (for a nuryel receipt that implements this decision): ${restsOn}`;
-        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${settledNote}${replaceNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
+        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${watchNote(rec, given.problems)}${settledNote}${replaceNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record decision: ${(e as Error).message}`);
       }

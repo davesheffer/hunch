@@ -219,7 +219,8 @@ import { G2_RUNBOOK_CATEGORIES, type CompileG2PlanInput } from "../constitution/
 import type { CompileExperimentPreregistrationInput, CompileG3PlanInput } from "../constitution/g3.js";
 import { subscriptionCliVersion } from "../constitution/experimentRunner.js";
 import type { CompileExperimentCaseBankInput } from "../constitution/experiment.js";
-import { draftTripwires, knownRepoDeps } from "../synthesis/tripwires.js";
+import { knownRepoDeps } from "../synthesis/tripwires.js";
+import { armTripwires, isEmpty, tripwiresOf, uncheckable, watchLines } from "../core/tripwires.js";
 import { constraintId } from "../core/ids.js";
 import type { Constraint, Decision, Finding } from "../core/types.js";
 import { readManifest, writeManifest, SCHEMA_VERSION } from "../core/migrate.js";
@@ -5549,11 +5550,11 @@ function gateOrFail(source: GateSource, root: string, store: HunchStore): { file
 // ---- veto (the rejected-alternative class, in isolation) ------------------
 const vetoCmd = program
   .command("veto")
-  .description("Decision Guard: flag changes that REVERSE a decision — re-introducing an approach an in-force decision rejected (the rejected-alternatives class, on its own).")
+  .description("Does this change bring back an approach the project decided against?")
   .option("--staged", "check git staged files (default)")
   .option("--commit <sha>", "check a specific commit's files")
   .option("--base <ref>", "check a PR/branch: files changed vs <ref> (e.g. origin/main)")
-  .option("--strict", "exit non-zero on a human-confirmed, in-force, non-stale veto")
+  .option("--strict", "fail when the approach was ruled out by a person's confirmation")
   .option("--format <fmt>", "output: text (default) | markdown", "text")
   .action((opts: { staged?: boolean; commit?: string; base?: string; strict?: boolean; format?: string }) => {
     const sources = [opts.commit && "--commit", opts.base && "--base", opts.staged && "--staged"].filter(Boolean);
@@ -5584,7 +5585,7 @@ const vetoCmd = program
     const freshAt = checkFreshnessRevision({ base: opts.base, commit: opts.commit }, root);
     const full = store.buildCheckReport(files, gate.diff, { strict: !!opts.strict, lastChange: (f) => lastChangeDate(f, root, freshAt), diffStatus: gate });
     if (!full.vetoes.length) {
-      console.log(`✓ ${files.length} changed file(s) reverse no decision you rejected.`);
+      console.log(`✓ ${files.length} changed file(s) bring back no rejected approach that can be checked.`);
       store.close();
       return;
     }
@@ -5599,31 +5600,20 @@ const vetoCmd = program
 
 vetoCmd
   .command("backfill")
-  .description("Draft machine-checkable tripwires for existing rejected alternatives. Drafts are ADVISORY — confirm with `hunch review --accept <id>` to enable blocking.")
+  .description("List what Hunch watches for: for every rejected alternative, what would bring it back, or that it can't be checked automatically. Nothing is written.")
   .action(() => {
-    const { store, root } = storeFor();
-    const knownDeps = knownRepoDeps(root);
-    let drafted = 0;
-    let touched = 0;
-    for (const d of store.json.loadAll("decisions")) {
-      if (!isInForce(d)) continue;
-      if (!d.alternatives_rejected.length) continue;
-      if ((d.rejected_tripwires?.length ?? 0) > 0) continue; // never clobber existing tripwires
-      const tws = draftTripwires(d.alternatives_rejected, d.related_files, knownDeps);
-      // Selection is explicitly public. Never let an identically-named private
-      // record redirect this public backfill through overlay-first update routing.
-      store.json.put("decisions", { ...d, rejected_tripwires: tws });
-      drafted += tws.length;
-      touched++;
-    }
-    store.reindex();
-    if (touched) pumpMemoryHome(store, root, "public", "hunch: backfill decision tripwires");
-    if (!touched) {
-      console.log("✓ Nothing to backfill — every in-force decision with rejected alternatives already has tripwires.");
-    } else {
-      console.log(`✓ Drafted ${drafted} tripwire(s) across ${touched} decision(s) — all ADVISORY (llm_draft).`);
-      console.log("  They warn but never block until confirmed. Confirm a decision's tripwires:");
-      console.log("  hunch review --accept <decision-id>");
+    const { store } = storeFor();
+    const all = store.told(store.allRecs("decisions")).filter((d) => isInForce(d) && d.alternatives_rejected.length);
+    const options = all.reduce((n, d) => n + d.alternatives_rejected.length, 0), blind = all.reduce((n, d) => n + uncheckable(d).length, 0);
+    if (!all.length) console.log("No decision in force says what was rejected, so there is nothing to watch for.");
+    else {
+      console.log(`Hunch notices when a change brings back ${options - blind} of ${options} rejected alternative(s) in ${all.length} decision(s); ${blind} can't be checked automatically.\n`);
+      for (const d of all) {
+        const blocks = tripwiresOf(d).some((tw) => isHumanConfirmed(tw.provenance.source));
+        console.log(`${d.id}  ${d.title}${blocks ? "  (confirmed by a person: blocks)" : ""}`);
+        for (const l of watchLines(d)) console.log(`   ${l}`);
+      }
+      console.log("\nThese warn. To make one block, a person confirms it: hunch review --accept <decision-id>");
     }
     store.close();
   });
@@ -6236,6 +6226,7 @@ program
       }
       if (kind === "constraint" && !byPerson) console.log(`  ↳ recorded as a DRAFT (agent_recorded): a person must approve it with "hunch review --confirm ${after.id}" before it is enforced.`);
       console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
+      if (kind === "decision") for (const l of watchLines(after as Decision)) console.log(`  watching for ${l}`);
       if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
     } finally {
       store.close();
@@ -6509,10 +6500,6 @@ program
   .action(async (opts: { provider?: string }) => { await runHookCommand(opts); });
 
 // ---- review (curate loop) -------------------------------------------------
-/** Promote a draft to accepted/human-confirmed and CONFIRM its drafted tripwires —
- *  this is how the Veto Guard goes advisory → blocking ("confirm rides hunch review";
- *  dec_a466655539). Returns the new source tag and how many tripwires can now actually
- *  block (non-empty forbids) so bulk enforcement is never silent. */
 function decisionMemoryHome(store: HunchStore, id: string): MemoryHome {
   return store.getPrivateRec("decisions", id) ? "private" : "public";
 }
@@ -6522,23 +6509,15 @@ function putDecisionInHome(store: HunchStore, d: Decision, home: MemoryHome): vo
   else store.json.put("decisions", d);
 }
 
-function acceptDecision(store: HunchStore, d: Decision, home = decisionMemoryHome(store, d.id)): { source: string; armed: number; home: MemoryHome } {
+/** Accept a decision as confirmed by a person. `arm`: the person was shown what would bring a
+ *  rejected approach back, so that blocks from now on; otherwise it goes on as a warning.
+ *  Returns how many of them block, so it is never silent. */
+function acceptDecision(store: HunchStore, d: Decision, home = decisionMemoryHome(store, d.id), arm = false): { source: string; armed: number; home: MemoryHome } {
   const source = d.provenance.source.includes("llm_draft") ? "llm_draft+human_confirmed" : "human_confirmed";
   const now = new Date().toISOString();
-  const confirmedTws = (d.rejected_tripwires ?? []).map((tw) => ({
-    ...tw,
-    provenance: {
-      ...tw.provenance,
-      source: tw.provenance.source.includes("human_confirmed")
-        ? tw.provenance.source
-        : tw.provenance.source.includes("llm_draft")
-          ? "llm_draft+human_confirmed"
-          : "human_confirmed",
-      last_verified: now,
-    },
-  }));
-  putDecisionInHome(store, { ...d, status: "accepted", rejected_tripwires: confirmedTws, provenance: { ...d.provenance, source, confidence: 0.95, last_verified: now } }, home);
-  const armed = confirmedTws.filter((tw) => tw.forbids.deps.length || tw.forbids.symbols.length || tw.forbids.patterns.length).length;
+  const next = arm ? armTripwires(d, now) : d;
+  putDecisionInHome(store, { ...next, status: "accepted", provenance: { ...d.provenance, source, confidence: 0.95, last_verified: now } }, home);
+  const armed = next.rejected_tripwires.filter((tw) => isHumanConfirmed(tw.provenance.source) && !isEmpty(tw.forbids)).length;
   return { source, armed, home };
 }
 
@@ -6607,7 +6586,7 @@ program
 program
   .command("review")
   .description("Answer hash-bound imported-ADR questions, or triage deliberate proposed drafts.")
-  .option("--accept <id>", "promote a decision to accepted/human-confirmed (confirms its tripwires)")
+  .option("--accept <id>", "promote a decision to accepted/human-confirmed (shows, then blocks, what would bring a rejected approach back)")
   .option("--reject <id>", "reject a draft decision with a durable lifecycle tombstone")
   .option("--confirm <id>", "countersign an agent-recorded decision (dec_…) or correction (con_…) as human-confirmed WITHOUT changing its status or content — the human act a capture token alone cannot stand in for")
   .option("--confirm-file <file>", "countersign every dec_/con_ id listed in a file (- reads stdin) with one confirmation; records already signed are skipped, severities are kept")
@@ -6730,7 +6709,7 @@ program
             ? `✓ confirmed decision ${id} as human_confirmed (status ${d.status} unchanged)`
             : `✓ unconfirmed decision ${id}: agent testimony again (status ${d.status} unchanged)`);
           const armed = d.rejected_tripwires.filter((tw) => isHumanConfirmed(tw.provenance.source)).length;
-          if (!signing && armed) console.log(`  ⚠ its ${armed} confirmed tripwire(s) still veto: unconfirming the decision doesn't disarm them.`);
+          if (!signing && armed) console.log(`  ⚠ ${armed} rejected approach(es) a person confirmed are still blocked from coming back: unconfirming the decision doesn't change that.`);
         }
       } else {
         home = opts.private && store.getPrivateRec("constraints", id) ? "private" : "public";
@@ -6754,21 +6733,25 @@ program
       const flush = pumpMemoryHome(store, root, home, `hunch: ${signing ? "confirm" : "unconfirm"} ${id}`);
       if (opts.json) console.log(JSON.stringify({ changed: true, id, kind: d ? "decision" : "constraint", home, before: (d ?? c)!, after, flush }));
     } else if (opts.accept) {
-      if (!await gatePerson("accept a draft", opts.accept)) { store.close(); return; }
       const d = opts.private ? store.getRec("decisions", opts.accept) : store.json.get("decisions", opts.accept);
       if (!d) { store.close(); return fail(`decision ${opts.accept} not found`); }
+      if (d.alternatives_rejected.length && !isImportedAdrDecision(d)) {
+        console.log(`Accepting ${d.id} "${d.title}" also ${tripwiresOf(d).length ? "blocks a change that brings a rejected approach back" : "blocks nothing"}:`);
+        for (const l of watchLines(d)) console.log(`  ${l}`);
+      }
+      if (!await gatePerson("accept a draft", opts.accept)) { store.close(); return; }
       if (isImportedAdrDecision(d)) {
         store.close();
         return fail(`imported ADR ${d.id} requires the hash-bound --approve-import flow shown by hunch review`);
       }
-      const { source, armed, home } = acceptDecision(store, d, opts.private ? decisionMemoryHome(store, d.id) : "public");
+      const { source, armed, home } = acceptDecision(store, d, opts.private ? decisionMemoryHome(store, d.id) : "public", true);
       touchedHomes.add(home);
       store.reindex();
       if (home === "public") {
         publicGroundingChanged = true;
         if (!publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
       }
-      console.log(`✓ accepted ${opts.accept} (now ${source}, confidence 0.95${armed ? `, ${armed} tripwire(s) now blocking` : ""})`);
+      console.log(`✓ accepted ${opts.accept} (now ${source}, confidence 0.95${armed ? `, ${armed} rejected approach(es) now blocked from coming back` : ""})`);
     } else if (opts.reject) {
       if (!await gatePerson("reject a draft", opts.reject)) { store.close(); return; }
       const d = opts.private ? store.getRec("decisions", opts.reject) : store.json.get("decisions", opts.reject);
@@ -6826,7 +6809,7 @@ program
         }
         store.reindex();
         if (publicGroundingChanged && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
-        console.log(`✓ accepted ${ready.length} verified draft(s); ${armedTotal} tripwire(s) now blocking.`);
+        console.log(`✓ accepted ${ready.length} verified draft(s). What they rejected goes on as a warning${armedTotal ? ` (${armedTotal} confirmed before still block)` : ""}; to block it, look at one with hunch review --accept <id>.`);
         for (const it of ready) console.log(`   ${it.d.id}  grounded=${it.synth.grounded ?? "?"}  ${it.d.title}`);
       }
     } else {
@@ -6884,7 +6867,7 @@ function printAutoEntry(e: AutoReviewEntry): void {
 program
   .command("auto-review")
   .description("Harness-driven draft triage: delegate relevance to the coding-assistant CLI, then dedup, auto-confirm the verified+relevant, and reject duplicates/irrelevant with lifecycle tombstones. Dry-run unless --apply; apply is person-only (terminal or person token) and refuses an incomplete requested harness batch.")
-  .option("--apply", "execute the plan (accept/reject) only after a complete requested harness batch; person-only, since accepting confirms drafts and arms blocking tripwires. Without it, print the plan and change nothing.")
+  .option("--apply", "execute the plan (accept/reject) only after a complete requested harness batch; person-only, since accepting confirms drafts. Without it, print the plan and change nothing.")
   .option("--min-grounded <n>", "grounded-ness threshold for the auto-accept gate", String(READY_MIN_GROUNDED))
   .option("--min-reject-confidence <n>", "minimum harness confidence to DELETE an irrelevant draft (else kept for a human)", "0.7")
   .option("--no-llm", "skip the harness judgment (dedup + grounding only — no relevance deletion)")
@@ -6984,7 +6967,7 @@ program
         if (publicAccepted && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
         pumpMemoryHomes(store, root, touchedHomes, "hunch: auto-review decision lifecycle");
       }
-      console.log(`\n✓ auto-review applied: ${accepted} accepted${armedTotal ? ` (${armedTotal} tripwire(s) now blocking)` : ""}, ${rejected} rejected, ${plan.keep.length} kept for review.`);
+      console.log(`\n✓ auto-review applied: ${accepted} accepted${armedTotal ? ` (${armedTotal} rejected approach(es) confirmed before still block)` : ""}, ${rejected} rejected, ${plan.keep.length} kept for review.`);
     } finally {
       store.close();
     }

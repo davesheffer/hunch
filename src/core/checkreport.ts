@@ -43,7 +43,7 @@ export interface CheckDirect {
 export interface CheckNear { id: string; severity: string; statement: string; via: string[]; draft?: true; }
 export interface CheckRegression { kind: string; name: string; decision: string; title: string; reason: string; blocking: boolean; }
 /** A diff re-introducing an approach an in-force decision deliberately REJECTED. */
-export interface CheckVeto { decision: string; title: string; alternative: string; chosen: string; tier: string; evidence: string[]; blocking: boolean; }
+export interface CheckVeto { decision: string; title: string; alternative: string; chosen: string; tier: string; evidence: string[]; blocking: boolean; /** Who decided and when, in words. */ by?: string }
 /** A diff that ADDS a symbol already defined elsewhere in the graph — likely a
  *  re-implementation the local-context-window agent couldn't see. Advisory only. */
 export interface CheckRedundant { name: string; kind: string; existingFile: string; }
@@ -126,7 +126,7 @@ function strictBlockerReasons(r: CheckReport): string[] {
     unevaluable > 0 ? `${unevaluable} blocking invariant(s) that could not be evaluated against the complete diff` : "",
     r.unreadable?.length ? `${r.unreadable.length} unreadable rule file(s)` : "",
     r.regBlocking ? `${r.regBlocking} blocking-linked regression(s)` : "",
-    r.vetoBlocking ? `${r.vetoBlocking} reversed-decision veto(es)` : "",
+    r.vetoBlocking ? `${r.vetoBlocking} rejected approach(es) brought back` : "",
   ].filter(Boolean);
 }
 
@@ -154,6 +154,9 @@ export function capMarkdown(body: string, tail = "", max = MARKDOWN_MAX): string
 export function reportFailsStrict(r: CheckReport): boolean {
   return r.strict && verdict(r) === "block";
 }
+
+/** How to go on when it is meant. */
+const BACK_ON_PURPOSE = "If this is on purpose, record a new decision that supersedes the old one.";
 
 const mark = (s: string): string => (s === "blocking" ? "⛔" : s === "warning" ? "⚠" : "·");
 
@@ -238,10 +241,11 @@ export function renderText(r: CheckReport, alsoFails: readonly string[] = []): s
     }
   }
   if (r.vetoes.length) {
-    out.push(`${r.direct.length || r.near.length || r.regressions.length ? "\n" : ""}Reverses ${r.vetoes.length} decision(s) you rejected:\n`);
+    out.push(`${r.direct.length || r.near.length || r.regressions.length ? "\n" : ""}Brings back ${r.vetoes.length} approach(es) this project decided against:\n`);
     for (const v of r.vetoes) {
-      out.push(`  ${v.blocking ? "⛔" : "⚠"} ${v.decision} rejected this approach${v.blocking ? " (human-confirmed)" : " (advisory)"}\n      you rejected: ${clip(v.alternative)}\n      you chose:    ${clip(v.chosen)}\n      evidence: ${v.evidence.slice(0, 4).join(", ")}`);
+      out.push(`  ${v.blocking ? "⛔" : "⚠"} “${clip(v.title)}” (${v.decision})${v.blocking ? " blocks this" : " (a warning)"}\n      rejected: ${clip(v.alternative)}\n      chosen:   ${clip(v.chosen)}\n      seen in:  ${v.evidence.slice(0, 4).join(", ")}${v.by ? `\n      decided:  ${v.by}` : ""}`);
     }
+    out.push(`\n  ${BACK_ON_PURPOSE}`);
   }
   if (r.redundant.length) {
     out.push(`${r.direct.length || r.near.length || r.regressions.length || r.vetoes.length ? "\n" : ""}Possibly re-implements ${r.redundant.length} symbol(s) that already exist (advisory — review, never blocks):\n`);
@@ -252,9 +256,9 @@ export function renderText(r: CheckReport, alsoFails: readonly string[] = []): s
   if (reportFailsStrict(r) || (r.strict && alsoFails.length)) {
     out.push(`\n✗ ${[...strictBlockerReasons(r), ...alsoFails].join(" + ")} — review before committing.`);
   } else if (r.strict) {
-    out.push(`\nReview these — none are a direct, high-confidence, non-stale blocking invariant, so the commit is NOT blocked.`);
+    out.push(`\nReview these. None of them blocks the commit.`);
   } else {
-    out.push(`\nReview that these invariants still hold. (Advisory — run with --strict to fail on direct, high-confidence, non-stale blocking invariants.)`);
+    out.push(`\nReview that this still holds. (Nothing is blocked here; --strict fails on what a person confirmed as blocking.)`);
   }
   return out.join("\n");
 }
@@ -305,14 +309,14 @@ export function renderMarkdown(r: CheckReport, alsoFails: readonly string[] = []
     out.push("");
   }
   if (r.vetoes.length) {
-    out.push(`### ⛔ Reverses a decision you rejected`);
+    out.push(`### ${r.vetoBlocking ? "⛔" : "⚠"} Brings back an approach this project decided against`);
     for (const v of r.vetoes) {
-      out.push(`- ${v.blocking ? "⛔" : "⚠"} \`${v.decision}\` rejected this approach${v.blocking ? " **(human-confirmed)**" : " _(advisory)_"}`);
-      out.push(`  - you rejected: _${clip(v.alternative)}_`);
-      out.push(`  - you chose: ${clip(v.chosen)}`);
-      out.push(`  - evidence: ${v.evidence.slice(0, 4).map((e) => `\`${e}\``).join(", ")}`);
+      out.push(`- ${v.blocking ? "⛔" : "⚠"} ${clip(v.title)} (\`${v.decision}\`)${v.blocking ? " **blocks this**" : " _(a warning)_"}`);
+      out.push(`  - rejected: _${clip(v.alternative)}_`);
+      out.push(`  - chosen: ${clip(v.chosen)}`);
+      out.push(`  - seen in: ${v.evidence.slice(0, 4).map((e) => `\`${e}\``).join(", ")}${v.by ? `\n  - decided: ${v.by}` : ""}`);
     }
-    out.push("");
+    out.push(BACK_ON_PURPOSE, "");
   }
   if (r.redundant.length) {
     out.push(`### ⟲ Possibly re-implements existing code (advisory)`);
@@ -441,7 +445,7 @@ export function renderSarif(r: CheckReport, version: string, extras: SarifExtras
     add(h.decision, h.blocking ? "error" : "warning", `re-adds ${h.kind} \`${h.name}\` — ${h.decision} deliberately removed it: “${h.title}”. ${h.reason}`, h.title);
   }
   for (const v of r.vetoes) {
-    add(v.decision, v.blocking ? "error" : "warning", `reverses rejected approach: you rejected “${clip(v.alternative)}”; you chose “${clip(v.chosen)}” (${v.decision})`, v.title);
+    add(v.decision, v.blocking ? "error" : "warning", `brings back “${clip(v.alternative)}”, which this project decided against; chosen instead: “${clip(v.chosen)}” (${v.decision})`, v.title);
   }
   for (const x of r.redundant) {
     add("hunch/redundant-symbol", "note", `adds ${x.kind} \`${x.name}\` — already defined in ${x.existingFile}`, "Possibly re-implements an existing symbol", x.existingFile);

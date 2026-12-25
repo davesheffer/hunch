@@ -180,6 +180,7 @@ function listed(words: readonly string[]): Found[] {
 const HOMONYMS = new Set("got debug warp just make black next relay echo chi wire rocket clap puma sequel solid turbo atlas goose ent fx drone chef puppet salt sam lambda helm envoy flux argo consul vault nomad packer spark dask motor less emotion angular compose supervisor heritage agenda standard carbon twig blade pest guard swarm hapi sharp realm expo devise express requests attrs nose tox fly apollo aurora snowflake prefect temporal kong caddy yarn bun uv ava chai enzyme immer reactor dagger wire unicorn oban quartz stimulus astro remix electron rest pony huey viper cobra zap gin fiber iris beam pulsar nats serverless apache maven sinon karma ember mustache pug jade parcel buffalo sass gulp grunt babel nox luigi rq got ky joi moment underscore blade doctrine".split(" "));
 function homonym(words: readonly string[], i: number, n: number): boolean {
   if (n > 1 || !HOMONYMS.has(words[i]!.toLowerCase())) return false;
+  if (i === 0 && words.length > 2 && /^[a-z]{2,}$/.test(words[1]!) && !JOINS.test(words[1]!)) return true; // "Make all names …"
   if (words.length === 1 || i === 0 || JOINS.test(words[i - 1]!)) return false; // the option, or an entry of it, starts with it
   return words[i] === words[i]!.toLowerCase(); // "Vault" and "Got" are names; "vault" may not be
 }
@@ -306,6 +307,7 @@ function unlistedName(n: string, quoted: boolean, alone: boolean): boolean {
   if (/^@[\w-]+\/[\w.-]+$/.test(n) || /^(?:github\.com|golang\.org|gopkg\.in)\//.test(n)) return true;
   if (/^[\w-]+\/[\w-]+$/.test(n)) return quoted || /^[a-z][\w-]*\/[a-z][\w-]*$/.test(n) && !n.split("/").every((p) => PLAIN.has(p)) && n.includes("-");
   if (/^(?:window|document|console|process|os|sys|math|json|object|array|time|system|self|this)\./i.test(n)) return false;
+  if (/^\w+\.\w+$/.test(n) && !/\.(?:js|io|net|ai|dev|py)$/i.test(n)) return false; // user.home
   if (/^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(n)) return true;
   if (quoted) return /^[a-z][a-z0-9]*(?:[-._][a-z0-9]+)*$/.test(n) && (n.includes("-") || !CODEY.has(n));
   // Alone, or shaped like a name (typedi is only a name when nothing else is said).
@@ -421,6 +423,14 @@ export function keptTripwires(before: Told | undefined, given: readonly Rejected
   return [...old, ...given.filter((g) => !old.some((o) => same(o.alternative, g.alternative)))];
 }
 
+/** The record once a person agreed that these block: exactly what they were shown, drafts
+ *  written down as they stood. */
+export function armTripwires<T extends Told>(d: T, now: string): T {
+  return { ...d, rejected_tripwires: tripwiresOf(d).map((tw) => (isHumanConfirmed(tw.provenance.source) ? tw : {
+    ...tw, provenance: { ...tw.provenance, source: tw.provenance.source === "llm_draft" ? "llm_draft+human_confirmed" : "human_confirmed", last_verified: now },
+  })) };
+}
+
 // ---- in words ---------------------------------------------------------------------------
 
 const clip = (s: string, n = 80): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
@@ -443,6 +453,23 @@ export function tripwireWords(tw: RejectedTripwire): string {
   const idioms = [...new Set(tw.forbids.patterns.map((p) => IDIOMS.find((i) => i.patterns?.includes(p))?.words ?? `a line matching /${p}/`))];
   here.push(...idioms);
   return [anywhere, here.length ? `${here.join(" or ")}${scope}` : ""].filter(Boolean).join("; ");
+}
+
+/** What Hunch can and can't notice about a decision, one line per rejected option. */
+export function watchLines(d: Told): string[] {
+  const all = tripwiresOf(d), blind = uncheckable(d);
+  return [...all.map((tw) => `"${clip(tw.alternative)}": ${tripwireWords(tw)}`), ...blind.map((a) => `"${clip(a)}": can't be checked automatically`)];
+}
+/** The same in a sentence or two, for the answer when a decision is recorded. */
+export function watchNote(d: Told, problems: readonly string[] = []): string {
+  if (!d.alternatives_rejected.length) return "";
+  const quoted = (l: readonly string[]): string => `${l.slice(0, 3).map((a) => `"${clip(a, 60)}"`).join(", ")}${l.length > 3 ? ` and ${l.length - 3} more` : ""}`;
+  const seen = tripwiresOf(d), blind = uncheckable(d);
+  return `\n\n${[
+    seen.length ? `Hunch warns when a change brings back ${seen.length === 1 ? `"${clip(seen[0]!.alternative, 60)}" (${tripwireWords(seen[0]!)})` : quoted(seen.map((t) => t.alternative))}.` : "",
+    blind.length ? `Can't be checked automatically: ${quoted(blind)}. If something in code or config would bring it back, record again with \`comeback\`.` : "",
+    problems.length ? `Not used from \`comeback\`: ${problems.join("; ")}.` : "",
+  ].filter(Boolean).join(" ")}`;
 }
 
 /** Does any of these files fall where the tripwire's identifiers and patterns apply? */

@@ -2539,7 +2539,7 @@ export class HunchStore {
       direct: directReport,
       near: [...near.values()].map(({ c, via }) => ({ id: c.id, severity: c.severity ?? "advisory", statement: c.statement, via, ...draftMark(c) })),
       regressions: regHits.map((h) => ({ kind: h.kind, name: h.name, decision: h.decision, title: h.title, reason: h.reason, blocking: h.blocking })),
-      vetoes: vetoes.map((v) => ({ decision: v.decision, title: v.title, alternative: v.alternative, chosen: v.chosen, tier: v.tier, evidence: v.evidence, blocking: v.blocks })),
+      vetoes: vetoes.map((v) => ({ decision: v.decision, title: v.title, alternative: v.alternative, chosen: v.chosen, tier: v.tier, evidence: v.evidence, blocking: v.blocks, by: v.by })),
       redundant,
       strictBlockers: directReport.filter((d) => d.strictBlocks).length,
       regBlocking: regHits.filter((h) => h.blocking).length,

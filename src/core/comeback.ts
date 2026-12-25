@@ -103,8 +103,10 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     const older = tripwire.forbids.deps.filter((n) => !parseSpec(n));
     const forbids = { deps: older, symbols: tripwire.forbids.symbols, patterns: tripwire.forbids.patterns };
     if (!older.length && !forbids.symbols.length && !forbids.patterns.length) continue;
+    // Tools demand their own way of writing in their config files and stories.
+    const shaped = (f: string): boolean => !signed && /\.(?:config|stories)\.\w+$|\.d\.ts$/.test(f);
     const testsToo = tripwire.scope.some((g) => /test|spec/i.test(g));
-    const here = files.filter((f) => inScope(tripwire, f) && !saysNothing(f) && (testsToo || older.length || !TEST_FILE.test(f)));
+    const here = files.filter((f) => inScope(tripwire, f) && !saysNothing(f) && !shaped(f) && (testsToo || older.length || !TEST_FILE.test(f)));
     if (!here.length) continue;
     let { broken } = content.judge(forbids, tripwire.scope, here, true);
     // A draft stays quiet about a file that was written this way already.

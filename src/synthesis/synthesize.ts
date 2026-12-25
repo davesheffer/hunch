@@ -21,7 +21,7 @@ import { hookSwitch } from "../core/hookSwitches.js";
 import { decisionId, bugId, constraintId } from "../core/ids.js";
 import { commitCoveredBy } from "../core/dupdetect.js";
 import { pathMatchesGlob } from "../core/glob.js";
-import { draftTripwires, knownRepoDeps } from "./tripwires.js";
+import { keptTripwires } from "../core/tripwires.js";
 import { prContextFor, type PrContext } from "./prContext.js";
 import type { Decision, Bug, Constraint, Component, Symbol } from "../core/types.js";
 import type { TestReport } from "../extractors/testreport.js";
@@ -295,12 +295,8 @@ export async function syncCommit(
     decision: draft.decision,
     consequences: draft.consequences,
     alternatives_rejected: draft.alternatives_rejected,
-    // Capture-time drafting: scaffold ADVISORY tripwires from the rejected
-    // alternatives (preserve any already-curated ones across re-sync). All llm_draft
-    // → never block until confirmed via `hunch review --accept` (dec_a466655539).
-    rejected_tripwires: existing?.rejected_tripwires?.length
-      ? existing.rejected_tripwires
-      : draftTripwires(draft.alternatives_rejected, substantiveFiles, knownRepoDeps(root)),
+    // What a person signed or an assistant gave stays; the rest is read from the words when needed.
+    rejected_tripwires: keptTripwires(existing ?? undefined, [], draft.alternatives_rejected),
     related_components: relatedComponents,
     related_files: substantiveFiles,
     supersedes: existing?.supersedes ?? null,
