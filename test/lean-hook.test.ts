@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupDir } from "./fixtures.js";
-import { DecisionSchema, type Decision } from "../src/core/types.js";
+import { BugSchema, DecisionSchema, type Decision } from "../src/core/types.js";
 
 const provenance = { source: "human_confirmed" as const, confidence: 0.95, evidence: [] };
 const dec = (id: string, over: Partial<Decision> = {}): Decision =>
@@ -48,6 +48,13 @@ test("a prompt that names a file isn't told of another file's record that shares
   const ids = (prompt: string): string[] => selectForTask(records, prompt, { k: 5 }).top.map((x) => x.id);
   assert.deepEqual(ids("Show the customer name next to the totals in lib/cart.js please"), ["dec_here"]);
   assert.ok(ids("Show the customer name next to the totals everywhere in the shop").includes("dec_elsewhere"));
+});
+
+test("the files in a pasted failure are where it broke: the past bug with that symptom still arrives", () => {
+  const records = { decisions: [], constraints: [], findings: [], bugs: [BugSchema.parse({ severity: "high", status: "fixed", date: "2026-01-01", provenance, ...{ id: "bug_same", title: "Totals crashed on an empty basket", symptom: "Cannot reduce an empty basket", affected_files: ["lib/basket.js"] } })] };
+  const ids = (prompt: string): string[] => selectForTask(records, prompt, { k: 5 }).top.map((x) => x.id);
+  for (const failure of ["TypeError: empty basket\n    at sum (lib/report.js:4:2)\n    at main (lib/app.js:9:1)", 'Traceback (most recent call last):\n  File "lib/report.py", line 4\nValueError: empty basket', "java.lang.IllegalStateException: empty basket\n\tat shop/Report.java", "panic: empty basket\n\tlib/report.go:4"]) assert.deepEqual(ids(failure), ["bug_same"], failure);
+  assert.deepEqual(ids("In lib/report.js print an empty line when the basket is new"), []);
 });
 
 test("a hook's text holds what is known and nothing else", () => {

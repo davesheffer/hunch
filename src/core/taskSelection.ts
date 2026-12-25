@@ -272,6 +272,9 @@ function promptWordText(prompt: string): string {
   return (trace ? lines.filter((line) => !FRAME_LINE.test(line)) : lines).join("\n").replace(/\(node:\d+\)/g, " ");
 }
 
+/** A pasted failure, in any language: `TypeError: ...`, `java.io.IOException: ...`, `Traceback (...`, `panic: ...`. */
+const FAILURE_LINE = /^\s*(?:(?:Uncaught |Caused by: |Exception in thread .*? )?[\w.$:]*(?:Error|Exception)(?: \[\w+\])?:\s|Traceback \(most recent call last\)|panic: |thread '.*' panicked at)/m;
+
 /** English two-letter words a shouted prompt or rule writes in capitals ("DO NOT", "NO"). */
 const TWO_LETTER_WORDS: ReadonlySet<string> = new Set([
   "am", "an", "as", "at", "be", "by", "do", "go", "he", "if", "in", "is", "it", "me", "my", "no", "of", "ok", "on", "or", "so", "to", "up", "us", "we",
@@ -395,6 +398,9 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     if (term.startsWith(ID_PREFIX) && !strong) continue;
     rareTerms.set(term, { weight: strong ? idf * IDENTIFIER_WEIGHT : idf, strong });
   }
+  // The files in a pasted failure say where it broke, not what to work on: a record about
+  // another file, above all the past bug with this very symptom, keeps the normal bar.
+  const namesItsFiles = paths.length > 0 && !FAILURE_LINE.test(promptText ?? "");
   const scored: Scored[] = [];
   for (const { tokens, anchors, ...rest } of candidates) {
     const words = new Set<string>();
@@ -407,7 +413,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     }
     const pathHits = paths.filter((p) => anchors.some((anchor) => pathMatchesGlob(p, anchor))).length;
     // One rare identifier alone qualifies (it counts double); a lone rare word does not.
-    const needed = paths.length && !pathHits && anchors.length && rest.kind !== "constraint" ? MIN_TERMS_ELSEWHERE : MIN_DISTINCT_TERMS;
+    const needed = namesItsFiles && !pathHits && anchors.length && rest.kind !== "constraint" ? MIN_TERMS_ELSEWHERE : MIN_DISTINCT_TERMS;
     const termsQualify = shortPrompt ? identifiers > 0 : words.size + IDENTIFIER_WEIGHT * identifiers >= needed;
     if (pathHits > 0 || termsQualify) scored.push({ ...rest, pathHits, termScore });
   }

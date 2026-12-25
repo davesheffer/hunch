@@ -37,7 +37,7 @@ test("scaffoldProviders writes MCP config + grounding for every assistant", () =
     assert.match(agents, /Hunch/);
     assert.match(agents, /hunch_check_constraints/);
     assert.match(agents, /hunch_context\(target, title\)` starts the task/);
-    assert.match(agents, /hunch_context\(target, task_id\)/);
+    assert.match(agents, /no lookup first/);
     assert.match(agents, /hunch_task\(action: "finish", task_id\)` and show its card verbatim/);
 
     const copilot = readFileSync(join(root, ".github/copilot-instructions.md"), "utf8");
