@@ -400,7 +400,16 @@ export class JsonStore {
       if (!paths.includes(path)) continue;
       const kind = path.split("/")[0] as EntityKind;
       const [record] = this.fromKept(kind, [entry]);
-      try { if (record && this.create(kind, record)) out.push(path); } catch { /* it is still told from the copy */ }
+      if (!record) continue;
+      try {
+        // Byte for byte: another branch may carry the same file, and a difference would conflict.
+        if (entry.version === this.schemaVersion()) {
+          this.writeGuard?.(kind);
+          if (!this.writeContainedFile(this.safeKindDirectory(kind, true)!, join(this.paths.hunch, path), entry.text, this.maxBytes(kind), true)) continue;
+          this.invalidate(kind);
+        } else if (!this.create(kind, record)) continue;
+        out.push(path);
+      } catch { /* it is still told from the copy */ }
     }
     return out;
   }

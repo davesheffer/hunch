@@ -90,6 +90,20 @@ test("a record made on main stays with main when a side branch makes the next co
   assert.deepEqual(r.carried(), [".hunch/decisions/dec_talk.json", ".hunch/findings/fnd_talk.json"]);
 });
 
+test("a record two branches both carry is the same file on both, so merging them is no conflict", async (t) => {
+  const r = repo(t);
+  const base = await r.work("base2");
+  r.git("checkout", "-qb", "feature");
+  await r.work("one"); // carries base2's record, whose commit it has
+  assert.equal(r.carried().length, 1);
+  r.git("checkout", "-q", "main");
+  await r.work("two");
+  assert.equal(r.carried().length, 1);
+  assert.equal(r.live("base2")[0]!.commit, base.slice(0, 7));
+  r.git("merge", "-q", "--no-edit", "feature");
+  assert.equal(r.live("base2").length, 1);
+});
+
 for (const undo of ["revert", "reset"] as const) test(`${undo} of a commit that carried another commit's record leaves that record alone`, async (t) => {
   const r = repo(t);
   await r.work("fee");
