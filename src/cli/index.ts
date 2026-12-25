@@ -46,7 +46,7 @@ import { KeptRecords } from "../store/keptRecords.js";
 import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { selectEmbedder } from "../store/embedder.js";
-import { assertCompleteRepoScan, assertNoTotalParseFailure, describeUnreadLanguages, indexRepo, LanguageUnreadableError, mergeScannedEdges, scanRepo } from "../extractors/indexer.js";
+import { assertCompleteRepoScan, assertParserReads, describeUnreadLanguages, indexRepo, LanguageUnreadableError, mergeScannedEdges, scanRepo } from "../extractors/indexer.js";
 // Importing this module is free (the addon load is a function call, not a
 // top-level side effect); only `doctor` below actually calls the loader.
 import { isParserLoadError, loadNativeTreeSitter } from "../extractors/nativeTreeSitter.js";
@@ -8459,7 +8459,7 @@ program
     // past the isolation guard) is invisible until an index run refuses.
     try {
       loadNativeTreeSitter();
-      assertNoTotalParseFailure(scanRepo(store, root, { churn: false }), store);
+      assertParserReads(store, root);
       console.log(`parser:     native tree-sitter addons load`);
     } catch (e) {
       console.log(`parser:     ⛔ ${(e as Error).message}`);
