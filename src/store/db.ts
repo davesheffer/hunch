@@ -150,11 +150,17 @@ export function openMemoryDb(options: { forcePlainSearch?: boolean } = {}): DB {
 /** How long a rebuild waits for another process's rebuild of the same index. */
 const INDEX_LOCK_WAIT_MS = 30_000;
 
+/** Another process holds the write lock. SQLITE_BUSY (5) / SQLITE_LOCKED (6), extended codes included. */
+export function isLocked(error: unknown): boolean {
+  const code = (error as { errcode?: number } | null)?.errcode;
+  return typeof code === "number" ? (code & 0xff) === 5 || (code & 0xff) === 6 : /database (?:table )?is locked/i.test((error as Error)?.message ?? "");
+}
+
 /** Rebuild work: one transaction that takes the write lock up front. Several agents can share a
  *  checkout, and its index; the lock makes them queue instead of failing with "database is
  *  locked", and lets `fn` see what the previous holder already did. */
-export function withIndexLock<T>(db: DB, fn: () => T): T {
-  db.exec(`PRAGMA busy_timeout = ${INDEX_LOCK_WAIT_MS}`);
+export function withIndexLock<T>(db: DB, fn: () => T, waitMs = INDEX_LOCK_WAIT_MS): T {
+  db.exec(`PRAGMA busy_timeout = ${waitMs}`);
   try {
     return withTx(db, fn, "BEGIN IMMEDIATE");
   } finally {

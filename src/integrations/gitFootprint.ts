@@ -13,9 +13,10 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { styleSetting, suggestCommitStyle, type CommitStyle } from "./commitStyle.js";
 import { indexIsLocal, readAutoCommitPolicy, writeConfig, type AutoCommitPolicy } from "../core/config.js";
+import { graphRetryHeld, noteGraphFailure } from "../core/graphStatus.js";
 import { hunchPaths } from "../core/paths.js";
 import { gitTrackedPaths, gitUntrackCached, isGitRepo, revExists } from "../extractors/git.js";
-import { indexRepo, isExtractorEdge } from "../extractors/indexer.js";
+import { indexRepo, isExtractorEdge, LanguageUnreadableError } from "../extractors/indexer.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { ignoreLocalIndex, LOCAL_INDEX_DIRS } from "./gitignore.js";
 import { hookReport, installPreCommitHook, preCommitFoldMissing, type HookInstall } from "./hooks.js";
@@ -103,12 +104,20 @@ export function applyQuiet(store: HunchStore, root: string, invocation: string, 
 
 /** Rebuild a local graph from HEAD: when it is missing (a fresh clone, a new worktree, or a
  *  merge that removed the once-tracked files), or always with `force` (HEAD moved). A no-op
- *  while the graph is committed. Touches only ignored files. Returns whether it rebuilt. */
+ *  while the graph is committed, and for a day after an attempt failed: that is minutes of work
+ *  in a large project, at every commit. Touches only ignored files. Returns whether it rebuilt. */
 export function refreshLocalIndex(store: HunchStore, root: string, opts: { force?: boolean } = {}): boolean {
   if (!indexIsLocal(hunchPaths(root)) || !isGitRepo(root) || !revExists("HEAD", root)) return false;
   if (!opts.force && LOCAL_INDEX_DIRS.every((dir) => existsSync(join(root, dir, "index.json")))) return false;
+  if (graphRetryHeld(root)) return false;
   store.json.ensureDirs();
-  indexRepo(store, root, { source: { kind: "commit", ref: "HEAD" }, churn: false, graphOnly: true });
+  try {
+    indexRepo(store, root, { source: { kind: "commit", ref: "HEAD" }, churn: false, graphOnly: true });
+  } catch (error) {
+    // A file that does not parse is fixed by the next commit, so that one is tried again.
+    if (!(error instanceof LanguageUnreadableError) && !graphRetryHeld(root)) noteGraphFailure(root, (error as Error).message);
+    throw error;
+  }
   store.reindexIfMoved();
   return true;
 }

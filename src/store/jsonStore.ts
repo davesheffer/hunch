@@ -48,6 +48,36 @@ const SINGLE_FILE: Partial<Record<EntityKind, string>> = {
 
 const encode = (v: unknown): string => JSON.stringify(v, null, 2) + "\n";
 
+/** Records per part of an index file written or read piece by piece. */
+const INDEX_PART_RECORDS = 1000;
+const INDEX_READ_BYTES = 4 * 1024 * 1024;
+
+/** The bytes of `encode(records)` in parts: a large project's index is hundreds of MB, and one
+ *  string of it (plus its copy for the write) was a large share of indexing's memory. Throws
+ *  once the parts pass `maxBytes`, before the last one is written. `valid` checks each record
+ *  as its part is made, so no second copy of all of them is held. */
+function* encodeParts(records: readonly unknown[], file: string, maxBytes: number, valid: (record: unknown) => unknown): Generator<string> {
+  if (!records.length) { yield "[]\n"; return; }
+  let bytes = 0;
+  for (let i = 0; i < records.length; i += INDEX_PART_RECORDS) {
+    const body = JSON.stringify(records.slice(i, i + INDEX_PART_RECORDS).map(valid), null, 2).slice(2, -2);
+    const last = i + INDEX_PART_RECORDS >= records.length;
+    const part = `${i === 0 ? "[\n" : ",\n"}${body}${last ? "\n]\n" : ""}`;
+    bytes += Buffer.byteLength(part);
+    if (bytes > maxBytes) throw new IndexTooLargeError(file, maxBytes);
+    yield part;
+  }
+}
+
+/** The project's graph does not fit the index file: its own error, so callers can finish
+ *  without the graph instead of failing altogether. */
+export class IndexTooLargeError extends Error {
+  constructor(file: string, maxBytes: number) {
+    super(`[hunch] refusing oversized JSON write ${file}: more than ${maxBytes} bytes`);
+    this.name = "IndexTooLargeError";
+  }
+}
+
 // Sleep primitive for the single-file RMW lock's bounded spin (issue #35);
 // same idiom as core/io.ts's rename backoff.
 const RMW_LOCK_WAITER = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
@@ -489,6 +519,27 @@ export class JsonStore {
       if (now?.isFile() && now.nlink === 1 && now.size <= maxBytes && known.canonical === directory.canonical && known.identity === fileIdentity(now)) return known.text;
       forgetRecordText(lexical);
     }
+    return this.withContainedFile(directory, lexical, maxBytes, (descriptor, opened) => {
+      // Read only the byte count that passed fstat. Reading the descriptor to
+      // EOF would let an in-place grow race turn a bounded check into an
+      // unbounded allocation.
+      const bytes = Buffer.allocUnsafe(opened.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const read = readSync(descriptor, bytes, offset, bytes.length - offset, offset);
+        if (read === 0) break;
+        offset += read;
+      }
+      const text = bytes.subarray(0, offset).toString("utf8");
+      const read = fstatSync(descriptor);
+      if (offset === bytes.length && fileIdentity(read) === fileIdentity(opened)) keepRecordText(lexical, directory.canonical, read, text);
+      return text;
+    });
+  }
+
+  /** Open a file whose type, identity, containment and size pass every check, and hand its
+   *  descriptor to `fn`. Null when the file is absent. */
+  private withContainedFile<T>(directory: SafeDirectory, lexical: string, maxBytes: number, fn: (descriptor: number, opened: FileStat) => T): T | null {
     const before = this.validateExistingFile(directory, lexical, maxBytes);
     if (!before) return null;
     let descriptor: number | undefined;
@@ -504,23 +555,44 @@ export class JsonStore {
         || realpathSync(lexical) !== resolve(directory.canonical, relative(directory.lexical, lexical))) {
         throw unsafePath(lexical, "record changed identity or containment while it was opened");
       }
-      // Read only the byte count that passed fstat. Reading the descriptor to
-      // EOF would let an in-place grow race turn a bounded check into an
-      // unbounded allocation.
-      const bytes = Buffer.allocUnsafe(opened.size);
-      let offset = 0;
-      while (offset < bytes.length) {
-        const read = readSync(descriptor, bytes, offset, bytes.length - offset, offset);
-        if (read === 0) break;
-        offset += read;
-      }
-      const text = bytes.subarray(0, offset).toString("utf8");
-      const read = fstatSync(descriptor);
-      if (offset === bytes.length && fileIdentity(read) === fileIdentity(opened)) keepRecordText(lexical, directory.canonical, read, text);
-      return text;
+      return fn(descriptor, opened);
     } finally {
       if (descriptor !== undefined) closeSync(descriptor);
     }
+  }
+
+  /** Hand every raw record of an index file to `each`, reading piece by piece. Records are
+   *  split where the canonical layout ends one (a JSON string holds no raw newline, so the
+   *  line cannot occur inside one). Returns "absent", or "other" when the file is laid out
+   *  differently or does not parse: the caller then reads it whole, and must discard what
+   *  `each` already got. */
+  private eachRawIndexRecord(directory: SafeDirectory, file: string, maxBytes: number, each: (raw: unknown) => void): "read" | "absent" | "other" {
+    const lexical = this.assertFileBelongsTo(directory, file);
+    const boundary = Buffer.from("\n  },\n");
+    const result = this.withContainedFile(directory, lexical, maxBytes, (descriptor, opened): "read" | "other" => {
+      let rest: Buffer = Buffer.alloc(0);
+      let offset = 0;
+      let first = true;
+      while (offset < opened.size) {
+        const chunk = Buffer.allocUnsafe(Math.min(INDEX_READ_BYTES, opened.size - offset));
+        const read = readSync(descriptor, chunk, 0, chunk.length, offset);
+        if (read === 0) return "other";
+        offset += read;
+        rest = Buffer.concat([rest, chunk.subarray(0, read)]);
+        if (first && !rest.subarray(0, 4).equals(Buffer.from("[\n  "))) return "other";
+        const last = offset >= opened.size;
+        const end = last ? rest.length : rest.lastIndexOf(boundary) + boundary.length - 2;
+        if (!last && end < boundary.length) continue;
+        let part: unknown;
+        try { part = JSON.parse(`${first ? "" : "["}${rest.toString("utf8", 0, end)}${last ? "" : "]"}`); } catch { return "other"; }
+        if (!Array.isArray(part)) return "other";
+        for (const raw of part) each(raw);
+        first = false;
+        rest = Buffer.from(rest.subarray(end + (last ? 0 : 1)));
+      }
+      return first ? "other" : "read";
+    });
+    return result ?? "absent";
   }
 
   /** Returns false only for createOnly, when the file already exists and was left alone. */
@@ -530,11 +602,21 @@ export class JsonStore {
     if (bytes > maxBytes) {
       throw new Error(`[hunch] refusing oversized JSON write ${lexical}: ${bytes} bytes exceeds ${maxBytes}`);
     }
+    return this.publishContainedFile(directory, lexical, data, maxBytes, createOnly);
+  }
+
+  /** Write one index file (`encode(records)`, piece by piece). */
+  private writeIndexFile(directory: SafeDirectory, file: string, records: readonly unknown[], maxBytes: number, valid: (record: unknown) => unknown = (r) => r): void {
+    const lexical = this.assertFileBelongsTo(directory, file);
+    this.publishContainedFile(directory, lexical, encodeParts(records, lexical, maxBytes, valid), maxBytes, false);
+  }
+
+  private publishContainedFile(directory: SafeDirectory, lexical: string, data: string | Iterable<string>, maxBytes: number, createOnly: boolean): boolean {
     // Refuse an existing symlink/hardlink/special file rather than relying on
     // rename semantics that differ across platforms.
     this.validateExistingFile(directory, lexical, maxBytes);
     if (!createOnly) writeFileAtomic(lexical, data);
-    else if (!writeFileAtomicIfAbsent(lexical, data)) return false;
+    else if (!writeFileAtomicIfAbsent(lexical, data as string)) return false;
     this.validateExistingFile(directory, lexical, maxBytes);
     // Detect a kind-dir replacement around the atomic rename before reporting
     // success. (Node has no portable openat/renameat API; this closes the static
@@ -713,6 +795,66 @@ export class JsonStore {
     return [...(this.skippedNames.get(kind) ?? [])].map((name) => `${kind}/${name}`);
   }
 
+  /** Whether an index kind's file is large enough that holding all its records at once is worth
+   *  avoiding. Below that, `loadAll` is as cheap and keeps them for the next reader. */
+  isLargeIndex(kind: EntityKind): boolean {
+    const single = SINGLE_FILE[kind];
+    const directory = single ? this.safeKindDirectory(kind, false) : null;
+    return !!directory && !this.cache.has(kind) && (this.lstatOrMissing(join(directory.lexical, single!))?.size ?? 0) > INDEX_READ_BYTES;
+  }
+
+  /** Hand every valid record of an index kind (symbols, edges, ...) to `each` without keeping
+   *  them, for work over a graph too large to hold twice. `restart` means: forget what `each`
+   *  got so far, the file is being read again. */
+  visitIndex<K extends EntityKind>(kind: K, each: (record: EntityFor[K]) => void, restart: () => void): void {
+    const single = SINGLE_FILE[kind];
+    if (!single) throw new Error(`[hunch] visitIndex is for index kinds, not ${kind}`);
+    const directory = this.safeKindDirectory(kind, false);
+    const cached = this.cache.get(kind);
+    if (cached && cached.mtimeMs === (directory?.stat.mtimeMs ?? 0)) {
+      for (const record of cached.data) each(record as EntityFor[K]);
+      return;
+    }
+    const skippedNames = new Set<string>();
+    this.skippedNames.set(kind, skippedNames);
+    if (directory) this.readIndex(kind, directory, single, skippedNames, each, restart);
+  }
+
+  private readIndex<K extends EntityKind>(kind: K, directory: SafeDirectory, single: string, skippedNames: Set<string>, each: (record: EntityFor[K]) => void, restart: () => void): void {
+    const schema = SCHEMAS[kind];
+    const version = this.schemaVersion(); // read the manifest ONCE per load, not per record
+    const file = join(directory.lexical, single);
+    const take = (raw: unknown): void => {
+      const r = schema.safeParse(this.migrate(kind, raw, version));
+      if (r.success) each(r.data as EntityFor[K]);
+      else {
+        skippedNames.add(single);
+        console.warn(`[hunch] skipping invalid ${kind} record: ${r.error.issues[0]?.message}`);
+      }
+    };
+    let arr: unknown;
+    let raised: { error: unknown } | null = null; // by `each` or a migration: not a damaged file
+    try {
+      if ((this.lstatOrMissing(file)?.size ?? 0) > INDEX_READ_BYTES) {
+        if (this.eachRawIndexRecord(directory, file, this.maxBytes(kind), (raw) => {
+          try { take(raw); } catch (error) { raised = { error }; throw error; }
+        }) !== "other") return;
+        restart();
+        skippedNames.clear();
+      }
+      const text = this.readContainedFile(directory, file, this.maxBytes(kind));
+      if (text === null) return;
+      arr = JSON.parse(text);
+    } catch (e) {
+      if (raised) throw e;
+      restart();
+      skippedNames.add(single);
+      console.warn(`[hunch] skipping corrupt ${kind}/${single}: ${(e as Error).message}`);
+      return;
+    }
+    for (const raw of Array.isArray(arr) ? arr : []) take(raw);
+  }
+
   /** Uncached disk read + validate. Invalid records are skipped with a warning
    *  rather than crashing the whole load. */
   private readAllFromDisk<K extends EntityKind>(kind: K): EntityFor[K][] {
@@ -725,25 +867,7 @@ export class JsonStore {
     const version = this.schemaVersion(); // read the manifest ONCE per load, not per record
     const single = SINGLE_FILE[kind];
     if (single) {
-      const f = join(directory.lexical, single);
-      let arr: unknown;
-      try {
-        const text = this.readContainedFile(directory, f, this.maxBytes(kind));
-        if (text === null) return [];
-        arr = JSON.parse(text);
-      } catch (e) {
-        skippedNames.add(single);
-        console.warn(`[hunch] skipping corrupt ${kind}/${single}: ${(e as Error).message}`);
-        return out;
-      }
-      for (const raw of Array.isArray(arr) ? arr : []) {
-        const r = schema.safeParse(this.migrate(kind, raw, version));
-        if (r.success) out.push(r.data as EntityFor[K]);
-        else {
-          skippedNames.add(single);
-          console.warn(`[hunch] skipping invalid ${kind} record: ${r.error.issues[0]?.message}`);
-        }
-      }
+      this.readIndex(kind, directory, single, skippedNames, (record) => out.push(record), () => { out.length = 0; });
       return out;
     }
     // The canonical home of a record is `<id>.json` (see fileFor). A leftover
@@ -902,7 +1026,7 @@ export class JsonStore {
         const arr = this.readRawArray(kind, directory, f).filter((r) => (r as { id?: string })?.id !== validated.id);
         arr.push(validated);
         arr.sort((a, b) => String((a as { id?: string })?.id).localeCompare(String((b as { id?: string })?.id)));
-        this.writeContainedFile(directory, f, encode(arr), this.maxBytes(kind));
+        this.writeIndexFile(directory, f, arr, this.maxBytes(kind));
       });
     } else {
       this.writeContainedFile(directory, this.fileFor(kind, validated.id), encode(validated), this.maxBytes(kind));
@@ -928,25 +1052,25 @@ export class JsonStore {
   replaceAll<K extends EntityKind>(kind: K, records: EntityFor[K][]): void {
     this.writeGuard?.(kind);
     const schema = SCHEMAS[kind];
-    const validated = records.map((r) => schema.parse(r));
     const single = SINGLE_FILE[kind];
-    if (!single) {
-      for (const record of validated) this.assertSafeRecordId(String((record as { id: string }).id));
-    }
-    this.invalidate(kind);
-    const directory = this.safeKindDirectory(kind, true)!;
     if (single) {
+      this.invalidate(kind);
+      const directory = this.safeKindDirectory(kind, true)!;
       // Sorted by id so the index has ONE canonical order — re-indexing after a
       // git merge (which the driver also id-sorts) doesn't churn the whole file.
-      validated.sort((a, b) => String((a as { id: string }).id).localeCompare(String((b as { id: string }).id)));
+      const sorted = [...records].sort((a, b) => String((a as { id: string }).id).localeCompare(String((b as { id: string }).id)));
       // A rebuild is also a read-modify-write boundary from the perspective of
       // concurrent put/delete callers: without the same mutex it can publish
       // over an update that acquired the lock moments earlier (or vice versa).
       this.withSingleFileLock(kind, directory, () => {
-        this.writeContainedFile(directory, this.fileFor(kind, "index"), encode(validated), this.maxBytes(kind));
+        this.writeIndexFile(directory, this.fileFor(kind, "index"), sorted, this.maxBytes(kind), (r) => schema.parse(r));
       });
       return;
     }
+    const validated = records.map((r) => schema.parse(r));
+    for (const record of validated) this.assertSafeRecordId(String((record as { id: string }).id));
+    this.invalidate(kind);
+    const directory = this.safeKindDirectory(kind, true)!;
     // One file per record: preflight EVERY existing JSON file before touching
     // any, so one malicious symlink cannot cause a partially-cleared store.
     const existing = this.jsonFileNames(kind);
@@ -1114,7 +1238,7 @@ export class JsonStore {
         if (!this.validateExistingFile(directory, f, this.maxBytes(kind))) return false;
         const next = arr.filter((r) => (r as { id?: string })?.id !== id);
         if (next.length === arr.length) return false;
-        this.writeContainedFile(directory, f, encode(next), this.maxBytes(kind));
+        this.writeIndexFile(directory, f, next, this.maxBytes(kind));
         this.invalidate(kind);
         return true;
       });
@@ -1195,7 +1319,7 @@ export class JsonStore {
             fail();
           }
         }
-        this.writeContainedFile(directory, f, encode(kept), this.maxBytes(kind));
+        this.writeIndexFile(directory, f, kept, this.maxBytes(kind));
       } else {
         for (const name of this.jsonFileNames(kind)) {
           const p = join(directory.lexical, name);

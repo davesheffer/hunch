@@ -44,7 +44,7 @@ import { publishedStatus, type PublishedStatus } from "../integrations/registry.
 import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { selectEmbedder } from "../store/embedder.js";
-import { assertCompleteRepoScan, assertNoTotalParseFailure, indexRepo, mergeScannedEdges, scanRepo } from "../extractors/indexer.js";
+import { assertCompleteRepoScan, assertNoTotalParseFailure, describeUnreadLanguages, indexRepo, LanguageUnreadableError, mergeScannedEdges, scanRepo } from "../extractors/indexer.js";
 // Importing this module is free (the addon load is a function call, not a
 // top-level side effect); only `doctor` below actually calls the loader.
 import { isParserLoadError, loadNativeTreeSitter } from "../extractors/nativeTreeSitter.js";
@@ -87,6 +87,7 @@ import { renderComment, renderText, renderMarkdown, renderSarif, renderImpact, r
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
+import { graphRetryHeld, noteGraphFailure, withGraphNote } from "../core/graphStatus.js";
 import { gitFootprint, makeIndexLocal, refreshLocalIndex, useNextCommit } from "../integrations/gitFootprint.js";
 import { registerMilestoneCommand } from "./milestoneCommand.js";
 import { footprintAdvice, registerQuietCommand } from "./quietCommand.js";
@@ -111,6 +112,7 @@ import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
 import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, writeKeepingCounts, takeGroundingSkipNotice, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
 import { refreshGroundingAfterMove, type GroundingMoveRefresh } from "../integrations/movedRecords.js";
 import { healClaudeConfigCaseSplit } from "../integrations/claudeConfig.js";
+import { isLocked } from "../store/db.js";
 import { formatContext, formatSearchHit, formatStructure } from "../core/format.js";
 import { isStateKind, renderStateLine, stateSupplements, type StateRecord } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
@@ -459,9 +461,18 @@ async function staleBatched(store: HunchStore, root: string, only?: ReadonlySet<
   return store.staleness(b.lastChange, only);
 }
 
+/** Somebody waits for a commit check, and its rules come from the records, not from the index. */
+const CHECK_INDEX_WAIT_MS = 2_000;
+
 function storeFor(opts: TeamStoreOptions = {}): { store: HunchStore; root: string; teamPullStatus: HunchPullStatus | null; teamPullDetail?: HunchPullFailureDetail } {
   const root = findRoot();
   const { store, teamPullStatus, teamPullDetail } = openTeamStore(root, opts);
+  let said = false;
+  store.onIndexBusy = () => {
+    if (said) return;
+    said = true;
+    console.error("⚠ another Hunch process is using this project's index. Records and rules are read from their files; search and dependents come from the last index and may miss the newest changes.");
+  };
   return { store, root, teamPullStatus, teamPullDetail };
 }
 
@@ -606,15 +617,26 @@ program
 
     if (opts.index !== false) {
       if (isGitRepo(root) && revExists("HEAD", root)) {
-        const res = indexRepo(store, root, { source: { kind: "commit", ref: "HEAD" } });
-        store.reindex();
-        say(`  ✓ indexed committed HEAD (${res.files} files) → ${res.symbols} symbols, ${res.edges} edges, ${res.components} components`);
-        summary.index = `indexed committed HEAD (${res.files} files, ${res.symbols} symbols)`;
-        for (const item of res.coverage) {
-          const reasons = Object.entries(item.reasons).map(([reason, count]) => `${reason}:${count}`).join(", ");
-          say(`    coverage ${item.language}: ${item.eligible} eligible · ${item.parsed} parsed · ${item.skipped} skipped${reasons ? ` (${reasons})` : ""}`);
+        // Without a graph the rest of Hunch still works, so a project that cannot be indexed
+        // gets its hooks and assistants all the same.
+        let res: ReturnType<typeof indexRepo> | null = null;
+        try {
+          res = indexRepo(store, root, { source: { kind: "commit", ref: "HEAD" } });
+        } catch (error) {
+          if (!(error instanceof LanguageUnreadableError) && !graphRetryHeld(root)) noteGraphFailure(root, (error as Error).message);
+          lines.push({ text: `  ⚠ no code graph: ${(error as Error).message.replace(/^the project was not indexed: /, "").replace(/\.$/, "")}. Try again later with \`hunch index\`.`, warn: true });
         }
-        if (res.skipped) say(`  ⚠ ${res.skipped} file(s) could not be parsed (skipped)`);
+        store.reindex();
+        if (res) {
+          say(`  ✓ indexed committed HEAD (${res.files} files) → ${res.symbols} symbols, ${res.edges} edges, ${res.components} components`);
+          summary.index = `indexed committed HEAD (${res.files} files, ${res.symbols} symbols)`;
+          for (const item of res.coverage) {
+            const reasons = Object.entries(item.reasons).map(([reason, count]) => `${reason}:${count}`).join(", ");
+            say(`    coverage ${item.language}: ${item.eligible} eligible · ${item.parsed} parsed · ${item.skipped} skipped${reasons ? ` (${reasons})` : ""}`);
+          }
+          if (res.skipped) say(`  ⚠ ${res.skipped} file(s) could not be parsed (skipped)`);
+          for (const line of describeUnreadLanguages(res)) lines.push({ text: `  ⚠ ${line}`, warn: true });
+        }
       } else {
         // A checkout-derived graph can be swept into a later memory commit by
         // any mutator. With no commit identity there is no safe public source,
@@ -868,6 +890,7 @@ program
     }
     if (healed.length) console.log(`  grounding refreshed: ${healed.join(", ")}`);
     if (res.skipped) console.log(`  ⚠ ${res.skipped} file(s) could not be parsed (skipped)`);
+    for (const line of describeUnreadLanguages(res)) console.log(`  ⚠ ${line}`);
     if (shouldAutoCommit) {
       pumpMemoryHomes(store, root, store.privateDir ? ["public", "private"] : ["public"],
         "hunch: refresh index and correction reviews");
@@ -5352,6 +5375,7 @@ program
     const exactCommit = opts.commit ? revParse(`${opts.commit}^{commit}`, root) : undefined;
     // A checkout with a local graph (CI, a fresh clone) has none yet: without it the blast-radius
     // section would be silently empty.
+    store.indexWaitMs = CHECK_INDEX_WAIT_MS;
     try { refreshLocalIndex(store, root); } catch (error) { console.error(`⚠ code graph not built, so blast radius is missing from this check: ${(error as Error).message}`); }
     store.reindexIfMoved(); // blast radius walks the edge graph — make the index current
     const files = exactCommit ? commitFiles(exactCommit, root)
@@ -5418,7 +5442,7 @@ program
       })
       : emptyReport;
     if (opts.blast && !markdown && !sarif && files.length) {
-      console.log(`Blast radius of ${files.length} changed file(s):`);
+      console.log(withGraphNote(store.graphMissing(), `Blast radius of ${files.length} changed file(s):`));
       for (const f of files) {
         const b = store.blastRadiusFiles(f);
         const list = b.length ? `: ${b.slice(0, 8).map((x) => x.file).join(", ")}${b.length > 8 ? " …" : ""}` : "";
@@ -7599,6 +7623,8 @@ program
       const replay = !ledgerUnreachable && existsSync(ledgerFile(stateHomeFor(store, own).hunchDir, own)) ? verifyReplay(store, own) : null;
       const replayFailing = replay ? replay.divergences.filter((d) => d.kind !== "legacy-drift") : [];
       const replayCount = replay && !replay.ok ? Math.max(1, replayFailing.length) : 0;
+      const noGraph = store.graphMissing();
+      if (noGraph) console.log(`· ${noGraph}`);
       if (!findings.length && collisions.size === 0 && !replayCount) {
         console.log(`✓ No drift — memory is in sync with the code/docs.${replay ? ` Replay OK: ${scopePath(own)} ledger head ${replay.ledger.head_seq}, ${replay.records.verified + replay.records.verified_by_idempotency} record(s) verified.` : ""}`);
         return;
@@ -7737,7 +7763,7 @@ program
       store.reindexIfMoved(); // reflect out-of-band JSON edits before walking the graph
       const A = store.resolveNodeIds(from);
       const B = store.resolveNodeIds(to);
-      if (!A.length) return fail(`"${from}" resolves to no indexed symbol/component (run \`hunch index\`?).`);
+      if (!A.length) return fail(store.graphMissing() ?? `"${from}" resolves to no indexed symbol/component (run \`hunch index\`?).`);
       if (!B.length) return fail(`"${to}" resolves to no indexed symbol/component.`);
       let best: Array<{ id: string; via: string }> | null = null;
       for (const a of A.slice(0, 4)) {
@@ -7768,7 +7794,7 @@ program
     const { store } = storeFor();
     try {
       store.reindexIfMoved(); // reflect out-of-band JSON edits before reading the graph
-      console.log(formatStructure(store.structure(target)));
+      console.log(formatStructure(store.structure(target), store.graphMissing()));
     } finally {
       store.close();
     }
@@ -7795,7 +7821,7 @@ program
         return;
       }
       const gate = opts.commit ? commitGateDiff(opts.commit, root) : base ? rangeGateDiff(base, root) : opts.working ? workingGateDiff(root) : stagedGateDiff(root);
-      console.log(renderImpact(store.prImpact(files, gate.diff, gate), scope));
+      console.log(withGraphNote(store.graphMissing(), renderImpact(store.prImpact(files, gate.diff, gate), scope)));
     } finally {
       store.close();
     }
@@ -8292,7 +8318,7 @@ program
     // past the isolation guard) is invisible until an index run refuses.
     try {
       loadNativeTreeSitter();
-      assertNoTotalParseFailure(scanRepo(store, root, { churn: false }));
+      assertNoTotalParseFailure(scanRepo(store, root, { churn: false }), store);
       console.log(`parser:     native tree-sitter addons load`);
     } catch (e) {
       console.log(`parser:     ⛔ ${(e as Error).message}`);
@@ -8301,6 +8327,8 @@ program
     }
     const c = store.reindex().counts;
     console.log(`hunch:      ${c.symbols} symbols, ${c.edges} edges, ${c.components} components, ${c.decisions} decisions, ${c.bugs} bugs, ${c.constraints} constraints`);
+    const noGraph = store.graphMissing();
+    if (noGraph) console.log(`code graph: ⚠ ${noGraph}`);
     try {
       const policies = new ConstitutionService(store, root).list();
       const active = policies.filter((p) => p.state === "active_advisory" || p.state === "active_blocking").length;
@@ -8555,6 +8583,6 @@ program.parseAsync().catch((e) => {
   }
   // A refused value (a mistyped id, say) reads as its own sentence, not as a JSON dump.
   const issues = e instanceof z.ZodError ? e.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(": ")).join("; ") : "";
-  console.error(`hunch: ${issues || (e instanceof Error ? e.message : String(e))}`);
+  console.error(`hunch: ${isLocked(e) ? "not done: another Hunch process is using this project's index. Try again in a moment" : issues || (e instanceof Error ? e.message : String(e))}`);
   process.exit(1);
 });

@@ -1,6 +1,6 @@
 /** Durable file writes for the Hunch. */
-import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve, isAbsolute } from "node:path";
+import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, openSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve, isAbsolute } from "node:path";
 
 let counter = 0;
 
@@ -63,8 +63,10 @@ const renameRetryWaiter = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_
  * contention persists, fail with the old target untouched; never trade availability
  * for a direct write that an interruption could truncate. Failed writes clean up the
  * temporary file.
+ *
+ * `data` may also be a sequence of parts, for a file too large to hold in memory whole.
  */
-export function writeFileAtomic(file: string, data: string | Uint8Array): void {
+export function writeFileAtomic(file: string, data: string | Uint8Array | Iterable<string>): void {
   const tmp = `${file}.tmp${process.pid}.${counter++}`;
   let mode: number | undefined;
   try {
@@ -137,13 +139,14 @@ export function writeFileAtomicIfAbsent(file: string, data: string): boolean {
 }
 
 /** Write + fsync a fresh temp file (shared by both atomic writers). */
-function writeFileAtomicTmp(tmp: string, data: string | Uint8Array, mode?: number): void {
+function writeFileAtomicTmp(tmp: string, data: string | Uint8Array | Iterable<string>, mode?: number): void {
   // Exclusive creation rejects stale files and links without truncating their
   // contents. If open fails, the path belongs to somebody else: never unlink it.
   const fd = openSync(tmp, "wx", mode ?? 0o666);
   try {
     try {
-      writeFileSync(fd, data);
+      if (typeof data === "string" || data instanceof Uint8Array) writeFileSync(fd, data);
+      else for (const part of data) writeFileSync(fd, part);
       // The replacement inode must retain an existing file's permissions,
       // including private config files that contain credentials.
       if (mode !== undefined) fchmodSync(fd, mode);
@@ -171,6 +174,38 @@ function cleanupTmp(p: string): void {
   } catch (e) {
     console.warn(`[hunch] temp file left behind (its published target keeps nlink=2 until it is removed): ${p} (${(e as Error).message})`);
   }
+}
+
+const LEFTOVER = /\.tmp(\d+)\.\d+$/;
+const HOUR_MS = 60 * 60 * 1000;
+
+function mayBeAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+}
+
+/** Remove the temp files that a killed writeFileAtomic left in these folders; an index leaves one of
+ *  many megabytes. A write touches its file all the time and ends within seconds, so a file is left
+ *  over once it has not changed for an hour and the process in its name is gone. While some process
+ *  has that number it could still be the writer (or, over a network volume, one on another machine
+ *  could), so then only after a day. Best effort. Returns how many went. */
+export function sweepLeftoverWrites(dirs: Iterable<string>, now = Date.now()): number {
+  let removed = 0;
+  for (const dir of dirs) {
+    let names: string[];
+    try { names = readdirSync(dir); } catch { continue; }
+    for (const name of names) {
+      const pid = Number(LEFTOVER.exec(name)?.[1] ?? 0);
+      if (!pid) continue;
+      try {
+        const file = join(dir, name);
+        const stat = lstatSync(file);
+        if (!stat.isFile() || now - stat.mtimeMs < (mayBeAlive(pid) ? 24 : 1) * HOUR_MS) continue;
+        rmSync(file, { force: true });
+        removed++;
+      } catch { /* somebody else has it, or already removed it */ }
+    }
+  }
+  return removed;
 }
 
 /** A rewrite with the same bytes changes nothing anyone reads when the doc is a plain
