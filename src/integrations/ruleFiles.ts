@@ -129,6 +129,16 @@ function bugLine(b: Bug): string {
 const speaks = (d: Decision, fixes: Fixes): boolean => d.status === "accepted" && !d.valid_to && !d.superseded_by
   && (d.alternatives_rejected.length > 0 || Boolean(d.topic) || fixes.has(d.id));
 
+/** Ids of the decisions Hunch learned from a commit that a file's history leaves out: no choice in
+ *  them, or spread over many files. Unasked, an edit does not bring them either. What somebody
+ *  recorded on purpose always counts. */
+export function saysLittle(decisions: readonly Decision[], all: readonly Decision[]): Set<string> {
+  const learned = decisions.filter((d) => !/agent_recorded|human_confirmed/.test(d.provenance.source));
+  if (!learned.length) return new Set();
+  const fixes = laterChanges(all);
+  return new Set(learned.filter((d) => d.related_files.length > MAX_FILES_PER_RECORD || !speaks(d, fixes)).map((d) => d.id));
+}
+
 /** Repository file -> its history lines, newest decisions first. */
 function historyLines({ decisions, bugs, heldBack }: FileHistory, fixes: Fixes = laterChanges(decisions)): Map<string, string[]> {
   const byFile = new Map<string, { decisions: string[]; bugs: string[] }>();

@@ -98,7 +98,7 @@ const MAX_CHANGE_LINES = 12;
  *  half of a two-commit fix (trap-310 v5 carried one commit, missed the other). */
 const MAX_FIX_CHANGE_LINES = 32;
 /** Bumped when the cached lesson shape or the divergence filter changes. */
-const CACHE_VERSION = 10;
+const CACHE_VERSION = 11;
 /** Cached answers kept; past it the least recently written go (pruned on write). */
 const MAX_CACHE_ENTRIES = 256;
 const INVENTORY_FILE = "inventory.json";
@@ -256,6 +256,22 @@ export function isSubstantive(commit: LineLogCommit, file = ""): boolean {
   };
   const norm = (lines: string[]) => (typed ? dropTypeComments(lines) : lines).map((l) => l.replace(/\s+/g, "")).filter(Boolean).sort().join("\n");
   return norm(commit.added) !== norm(commit.removed);
+}
+
+/** Whether this copy still lacks the change: a line the sibling still has from it is not here (a
+ *  declaration may stand within a longer one), or a line it took out of the sibling is. A line the
+ *  sibling itself lost since says nothing. */
+export function stillLacks(commit: Pick<LineLogCommit, "added" | "removed">, target: string, sibling: string): boolean {
+  const lines = (text: readonly string[]): string[] => text.map((l) => l.replace(/\s+/g, "")).filter((l) => /\w/.test(l));
+  const count = (text: string): Map<string, number> => {
+    const n = new Map<string, number>();
+    for (const t of text.match(/\w+|[^\s\w]/g) ?? []) n.set(t, (n.get(t) ?? 0) + 1);
+    return n;
+  };
+  const here = new Set(lines(target.split("\n"))), there = new Set(lines(sibling.split("\n")));
+  const counted = target.split("\n").map(count);
+  const within = (line: string): boolean => { if (!/^\s*(?:const|let|var|import)\b/.test(line)) return here.has(line.replace(/\s+/g, "")); const need = [...count(line)]; return counted.some((l) => need.every(([t, n]) => (l.get(t) ?? 0) >= n)); };
+  return commit.added.some((l) => /\w/.test(l) && there.has(l.replace(/\s+/g, "")) && !within(l)) || lines(commit.removed).some((l) => !there.has(l) && here.has(l));
 }
 
 function gitEnv(): NodeJS.ProcessEnv {
@@ -858,6 +874,7 @@ function computeLessons(
       if (!complete) continue;
       divergent = divergent.filter((c) => !modifiedTarget.has(c.sha));
     }
+    divergent = divergent.filter((c) => stillLacks(c, pair.target.body, pair.sibling.body));
     if (!divergent.some((c) => isFixSubject(c.subject))) continue;
     const commits = divergent.slice(0, MAX_COMMITS_SHOWN).map((c) => ({ sha: c.sha, subject: c.subject, fix: isFixSubject(c.subject), change: changeLines(c.diff, isFixSubject(c.subject)), tests: commitTests(root, c.sha, env, budget) }));
     lessons.push({

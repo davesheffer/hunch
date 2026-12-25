@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testsOf } from "../src/core/testFiles.js";
 import { analyzeDiff } from "../src/extractors/diff.js";
-import { isFixSubject } from "../src/core/siblingfix.js";
+import { isFixSubject, stillLacks } from "../src/core/siblingfix.js";
 import { selectForTask } from "../src/core/taskSelection.js";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
 import { hooksLeftBehind } from "../src/integrations/health.js";
@@ -93,4 +93,15 @@ test("a checkout whose hooks git left behind says so; one that has them, or whos
   mkdirSync(join(root, ".claude"));
   writeFileSync(join(root, ".claude", "settings.json"), "{}");
   assert.deepEqual(hooksLeftBehind(root, join(root, "nobody")), []);
+});
+
+test("a fix this copy already has, or its sibling lost again, is no missing fix", () => {
+  const fix = { added: ["  this.callback = null", "  run(callback, null, err)"], removed: ["  callback(err)"] };
+  const sibling = "function a (err) {\n  this.callback = null\n  run(callback, null, err)\n}";
+  assert.equal(stillLacks(fix, "function b (err) {\n  callback(err)\n}", sibling), true);
+  assert.equal(stillLacks(fix, "function b (err) {\n    this.callback = null\n    run(callback, null, err)\n  close()\n}", sibling), false, "already here");
+  assert.equal(stillLacks(fix, "function b (err) {\n  later(err)\n}", "function a (err) {\n  other(err)\n}"), false, "the sibling moved on");
+  const wider = { added: ["  const { callback, opaque } = this"], removed: ["  const { callback } = this"] };
+  assert.equal(stillLacks(wider, "  const { res, callback, body, opaque } = this", "  const { callback, opaque } = this"), false, "here within a longer line");
+  assert.equal(stillLacks({ added: ["  if (x) stop()"], removed: ["  if (!x) stop()"] }, "  if (!x) stop()", "  if (x) stop()"), true, "a turned condition is still wrong here");
 });

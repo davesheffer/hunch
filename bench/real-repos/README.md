@@ -68,6 +68,23 @@ What the first round showed was changed in Hunch as general rules: no advice to 
 - **Accuracy.** One task apart: chance could do that.
 - **Two sessions were thrown out and run again.** Axios keeps `.claude/` out of git, so a clone had Hunch's tools but not its hooks. Without hooks the two cost $0.67 and $0.62 and called Hunch's tools four times each. A person who clones such a project runs `hunch init` once, and the bench now does the same. Hunch now says so when it happens.
 
+### The first 12 tasks again, with the leaner version
+
+Same tasks and memories, Hunch updated in each project with `hunch init`, $6.75. The runs without Hunch are the ones from the first round.
+
+| 12 tasks | Code and history | Hunch, first round | Hunch, leaner |
+| --- | --- | --- | --- |
+| Passes the project's tests | 8 | 7 | 6 |
+| Dollars per task | 0.575 | 0.591 | 0.562 |
+| Turns per task | 9.3 | 10.3 | 9.4 |
+| Seconds per task | 272 | 342 | 223 |
+
+- **No saving here.** Against no Hunch the typical task cost 4% more (95% range 10% less to 21% more), and only 3 of 12 were cheaper. Against the first round it cost 2% less, which chance explains as well.
+- **All 18 tasks together:** 6% less money on the typical task (range 17% less to 7% more), 10 of 18 pass with Hunch and 11 without. So on ordinary work Hunch costs about the same and passes about as often. The saving on the six unseen tasks did not repeat, and should not be quoted alone.
+- **The two tasks that passed only without Hunch** failed on a choice the request left open (where exactly an error is reported) and on a rare pattern (`[.-.]`). Neither came from something Hunch said.
+- **Why this is the hard case for Hunch.** The memory is learned from commits, which the assistant can read in Git as well. What only people know is not in it; [the team bench](../team-ab/README.md) measures that.
+- **What reading these sessions changed afterwards.** At an edit, records came back that had been left out as too broad when the file was opened. Now they stay out: 53% less text at an edit over these 12 tasks. A "missing fix" is no longer reported when this copy already has it. Neither is measured with paid runs yet.
+
 ### First round
 
 25 December 2026, on the code that became 2.2.0, with Claude Code's default model: twelve tasks, three each from Fastify, Undici, ESLint and webpack, once per arm. The 24 finished sessions cost $14.00, and learning from 203 commits $0.47. Six earlier sessions were cut off by a time limit that was too short, and were run again.

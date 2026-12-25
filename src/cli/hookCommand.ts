@@ -4,7 +4,7 @@
  * MUST NOT import ./index.js (directly or transitively).
  */
 import { testsLine, testsOf } from "../core/testFiles.js";
-import { historyInFiles, linesForFiles, rulesInFiles, syncRuleFiles } from "../integrations/ruleFiles.js";
+import { historyInFiles, linesForFiles, rulesInFiles, saysLittle, syncRuleFiles } from "../integrations/ruleFiles.js";
 import { fileHistory, heldBack } from "../integrations/statedReasons.js";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
@@ -1026,9 +1026,12 @@ const MAX_SHELL_GROUNDED = 3;
 function shellWriteGrounding(root: string, store: HunchStore, provider: HookProvider, evt: HunchHookInput, written: readonly string[], ledgerRoot = root): string {
   const parts: string[] = [];
   const grounded: string[] = [];
+  // Claude Code loaded the rule files of what its file tools opened; nothing in them is new here.
+  const read = new Set(provider === "claude" && evt.transcript_path && !evt.agent_id ? filesOpenedByTools(evt.transcript_path).map((f) => toRepoRel(root, f)) : []);
   for (const target of written.slice(0, MAX_SHELL_GROUNDED)) {
     const g = fileGrounding(root, store, provider, evt, target, join(root, target), ledgerRoot);
-    if (g?.mode === "full" && g.fresh) { parts.push(g.fresh); grounded.push(target); }
+    const said = g?.mode === "full" ? (read.has(target) ? g.text : g.fresh) : "";
+    if (said) { parts.push(said); grounded.push(target); }
   }
   if (!parts.length) return "";
   const more = written.length > MAX_SHELL_GROUNDED ? ` (${written.length - MAX_SHELL_GROUNDED} more written file(s) not checked)` : "";
@@ -1325,12 +1328,16 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   const coversFile = qualifying !== null
     && [...assembled.decisions, ...assembled.bugs, ...assembled.findings].some((r) => qualifying.has(r.id));
   const selected = coversFile ? qualifying : null;
-  const ctx = selected ? {
+  // What the file's history leaves out when the file is opened, an edit leaves out too: sharing a
+  // few words with the prompt is not enough. What the prompt's list named stays.
+  const named = new Set(selection?.top ?? []);
+  const little = assembled.decisions.length && quietEmptyEnabled(root) ? saysLittle(assembled.decisions, store.recs("decisions")) : new Set<string>();
+  const counts = (d: { id: string }): boolean => (!selected || selected.has(d.id)) && (!little.has(d.id) || named.has(d.id));
+  const ctx = {
     ...assembled,
-    decisions: assembled.decisions.filter((d) => selected.has(d.id)),
-    bugs: assembled.bugs.filter((b) => selected.has(b.id)),
-    findings: assembled.findings.filter((f) => selected.has(f.id)),
-  } : assembled;
+    decisions: assembled.decisions.filter(counts),
+    ...(selected ? { bugs: assembled.bugs.filter((b) => selected.has(b.id)), findings: assembled.findings.filter((f) => selected.has(f.id)) } : {}),
+  };
   // Sibling fixes: a same-shaped function elsewhere was fixed and this copy
   // never was — the concrete lesson a scoped constraint cannot carry.
   const siblings = siblingGrounding(root, target, store.recs("symbols"),
