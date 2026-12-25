@@ -164,25 +164,6 @@ export function writeTeamConfig(root: string, cfg: TeamConfig): void {
   );
 }
 
-function localGitConfig(root: string): Map<string, string[]> | null {
-  const result = spawnSync("git", ["-C", root, "config", "--local", "--includes", "--null", "--list"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-    env: boundedTeamGitEnv(),
-  });
-  if (result.status !== 0) return null;
-  const config = new Map<string, string[]>();
-  for (const entry of result.stdout.split("\0").filter(Boolean)) {
-    const newline = entry.indexOf("\n");
-    if (newline < 1) return null;
-    const key = entry.slice(0, newline).toLowerCase();
-    const values = config.get(key) ?? [];
-    values.push(entry.slice(newline + 1));
-    config.set(key, values);
-  }
-  return config;
-}
-
 /** Git environment for every shared-route setup operation. Preserve ordinary
  * credential configuration, but discard inherited repository/object selectors
  * and executable transport/prompt/template overrides from the caller. */
@@ -206,32 +187,34 @@ export function boundedTeamGitEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-/** Return false unless the effective non-system config can be inspected and
- * contains no rewrite whose prefix applies to the exact contract URL.
- * Credential helpers and other harmless global settings remain available; only
- * destination-moving url.*.insteadOf/pushInsteadOf entries are excluded. */
-function effectiveRouteUnrewritten(overlayRoot: string, fetchUrl: string, pushUrl: string): boolean {
+/** The overlay's own config, and whether anything in the effective non-system config (its own or
+ * the user's) rewrites a URL. Null unless Git could read all of it. */
+function overlayConfig(overlayRoot: string): { own: Map<string, string[]>; rewrites: (fetchUrl: string, pushUrl: string) => boolean } | null {
   const result = spawnSync("git", ["-C", overlayRoot, "config", "--includes", "--show-scope", "--null", "--list"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     env: boundedTeamGitEnv(),
   });
-  if (result.status !== 0) return false;
+  if (result.status !== 0) return null;
+  const own = new Map<string, string[]>();
   const fetchPrefixes: string[] = [];
   const pushPrefixes: string[] = [];
   const fields = result.stdout.split("\0").filter(Boolean);
-  if (fields.length % 2 !== 0) return false;
+  if (fields.length % 2 !== 0) return null;
   for (let i = 1; i < fields.length; i += 2) {
     const entry = fields[i]!;
     const newline = entry.indexOf("\n");
-    if (newline < 1) return false;
+    if (newline < 1) return null;
     const key = entry.slice(0, newline).toLowerCase();
     const value = entry.slice(newline + 1);
+    if (fields[i - 1] === "local") own.set(key, [...(own.get(key) ?? []), value]);
     if (/^url\..*\.insteadof$/.test(key)) fetchPrefixes.push(value);
     if (/^url\..*\.pushinsteadof$/.test(key)) pushPrefixes.push(value);
   }
-  return !fetchPrefixes.some((prefix) => prefix && (fetchUrl.startsWith(prefix) || pushUrl.startsWith(prefix)))
-    && !pushPrefixes.some((prefix) => prefix && pushUrl.startsWith(prefix));
+  // Credential helpers and other harmless global settings remain available; only a rewrite
+  // whose prefix applies to the exact contract URL moves the destination.
+  return { own, rewrites: (fetchUrl, pushUrl) => fetchPrefixes.some((prefix) => prefix && (fetchUrl.startsWith(prefix) || pushUrl.startsWith(prefix)))
+    || pushPrefixes.some((prefix) => prefix && pushUrl.startsWith(prefix)) };
 }
 
 function overlayBranch(overlayRoot: string): string | null {
@@ -249,7 +232,8 @@ function provenRouteAgainst(
   teamUrlCwd: string,
   overlayRoot: string,
 ): { fetchUrl: string; pushUrl: string; sharedRef: string } | null {
-  const config = localGitConfig(overlayRoot);
+  const read = overlayConfig(overlayRoot);
+  const config = read?.own;
   const branch = overlayBranch(overlayRoot);
   if (!config || !branch) return null;
   const values = (key: string): string[] | undefined => config.get(key.toLowerCase());
@@ -263,7 +247,7 @@ function provenRouteAgainst(
   if (!safeGitUrl(fetchUrls[0]!) || !safeGitUrl(pushUrls[0]!)
     || !sameRemoteUrl(fetchUrls[0]!, overlayRoot, team.shared_repo, teamUrlCwd)
     || !sameRemoteUrl(pushUrls[0]!, overlayRoot, team.shared_repo, teamUrlCwd)
-    || !effectiveRouteUnrewritten(overlayRoot, fetchUrls[0]!, pushUrls[0]!)) return null;
+    || read!.rewrites(fetchUrls[0]!, pushUrls[0]!)) return null;
 
   const forbiddenKeys = [
     "remote.origin.push",
@@ -706,7 +690,7 @@ export function cloneValidatedTeamOverlay(
     mkdirSync(emptyHooks);
     mkdirSync(emptyTemplate);
     stage = "route-rewrite";
-    if (!effectiveRouteUnrewritten(stagedDest, repo, repo)) {
+    if (overlayConfig(stagedDest)?.rewrites(repo, repo) !== false) {
       reportTeamCloneFailure(stage);
       return null;
     }
