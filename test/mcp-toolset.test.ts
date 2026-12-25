@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildServer } from "../src/mcp/server.js";
-import { MCP_TOOL_GROUPS, parseToolsetSpec, resolveMcpToolset, rootStoresState } from "../src/mcp/toolset.js";
+import { MCP_RARE_TOOLS, MCP_TOOL_GROUPS, parseToolsetSpec, resolveMcpToolset, rootStoresState } from "../src/mcp/toolset.js";
+import { importHld, writeDraft } from "../src/core/hld.js";
 import { tempStore } from "./helpers.js";
 
 const SPECIALIST = [...MCP_TOOL_GROUPS.nuryel, ...MCP_TOOL_GROUPS["constitution-experiments"], ...MCP_TOOL_GROUPS.policy, ...MCP_TOOL_GROUPS.analysis];
@@ -42,7 +43,12 @@ test("an ordinary repository gets the everyday tools only; the specialist groups
     const names = await toolNames(root, {});
     for (const tool of SPECIALIST) assert.ok(!names.includes(tool), `${tool} must not be listed by default`);
     for (const tool of ["hunch_context", "hunch_task", "hunch_why", "hunch_check_constraints", "hunch_record_decision", "hunch_merge_verdict"]) assert.ok(names.includes(tool), tool);
-    assert.ok(names.length >= 20, `everyday set still carries the grounding tools (${names.length})`);
+    assert.deepEqual(names, [
+      "hunch_blast_radius", "hunch_capture_decision", "hunch_challenge", "hunch_check_constraints", "hunch_compare", "hunch_context",
+      "hunch_escalations", "hunch_findings", "hunch_merge_verdict", "hunch_query", "hunch_record_correction", "hunch_record_decision",
+      "hunch_record_finding", "hunch_runbook", "hunch_signoff", "hunch_structure", "hunch_task", "hunch_why", "hunch_workspaces",
+    ]);
+    for (const tool of Object.keys(MCP_RARE_TOOLS)) assert.ok(!names.includes(tool), `${tool} is seldom needed: callable, not listed`);
   } finally { cleanup(); }
 });
 
@@ -96,5 +102,31 @@ test("HUNCH_MCP_TOOLS=all and .hunch/config.json mcp_tools expose specialist gro
     const fromConfig = await toolNames(root, {});
     for (const tool of MCP_TOOL_GROUPS.nuryel) assert.ok(fromConfig.includes(tool), tool);
     for (const tool of MCP_TOOL_GROUPS["constitution-experiments"]) assert.ok(!fromConfig.includes(tool), tool);
+  } finally { cleanup(); }
+});
+
+test("the everyday list stays small: under 3,500 tokens at 4 characters each", async () => {
+  const { root, cleanup } = tempStore();
+  try {
+    const server = buildServer(root);
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    const client = new Client({ name: "toolset-size-test", version: "1" });
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    try {
+      const size = JSON.stringify((await client.listTools()).tools).length / 4;
+      assert.ok(size < 3_500, `the list is ${size} tokens; every session pays for it`);
+      const now = await client.callTool({ name: "hunch_now", arguments: {} });
+      assert.ok(!now.isError, "a tool left out of the list still answers");
+    } finally { await client.close(); await server.close(); }
+  } finally { cleanup(); }
+});
+
+test("the design tool is listed while an imported design waits for the user", async () => {
+  const { root, cleanup } = tempStore();
+  try {
+    assert.ok(!(await toolNames(root, {})).includes("hunch_hld"));
+    writeFileSync(join(root, "design.md"), "# Shop\n\n```mermaid\nflowchart LR\n  api[API] --> db[(Orders)]\n```\n");
+    writeDraft(root, importHld(root, "design.md", []).draft);
+    assert.ok((await toolNames(root, {})).includes("hunch_hld"));
   } finally { cleanup(); }
 });

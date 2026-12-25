@@ -3,29 +3,10 @@ import { SECRET_MATERIAL } from "./publication.js";
 
 /** Paths that look like they hold a secret. Errs toward holding back: the screen names what it held. */
 const SECRET_PATH = /(?:^|\/)(?:\.env[^/]*|\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.hunch-private|[^/]+\.env(?:\.[^/]*)?|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*(?:secret|credential|creds|password|passwd|private[-_.]?key)[^/]*|[^/]*(?:token(?!i[sz]e)|api[-_]?keys?|service[-_]?account)[^/]*\.(?:json|ya?ml|toml|ini|cfg|conf|properties|txt|xml|env)|[^/]*\.(?:pem|key|p12|pfx|jks|keystore|ppk|kdbx|tfstate|tfvars|gpg|asc)(?:\.[^/]*)?)(?:\/|$)/i;
-export const PRIVATE_KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----/;
 
-export const isSecretPath = (path: string): boolean => SECRET_PATH.test(path.replace(/\\/g, "/"));
-export const hasSecret = (text: string): boolean => text.search(SECRET_MATERIAL) >= 0;
-/** A key that names a credential, then `:` or `=`. */
-const CREDENTIAL_KEY = /(?:password|passwd|pwd|secret|token(?!s|i[sz]e|[-_.]?(?:ttl|type|count|limit|len|length|budget|usage|expir|lifetime|age|seconds|minutes|hours))|api[-_]?key|access[-_]?key|private[-_]?key|credential|auth[-_]?key|authorization|bearer)[A-Za-z0-9_.-]*["']?\s*(?::|=>?)\s*/gi;
-/** A value that is only a reference or a blank to fill, not the credential itself. */
-const NOT_A_VALUE = /^(?:\$|\{\{|<|%\(|(?:null|nil|none|true|false)$|~$|\*+$)/i;
+const isSecretPath = (path: string): boolean => SECRET_PATH.test(path.replace(/\\/g, "/"));
 /** Code, where a bare word after `key:` is a variable or a type. Everything else (config, shell, Dockerfile, Makefile, docs, templates) takes a bare value as a value. */
-export const CODE_FILE = /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kts?|scala|cs|fs|swift|c|cc|cpp|h|hpp|m|php|lua|dart|exs?|erl|clj|hs|ml|r|jl|vue|svelte|astro)$/i;
-
-/** A line that sets a credential to a value: `password: hunter2`, `"api_key": "AIza..."`, `token = "x"`. */
-export function setsCredential(line: string, data: boolean): boolean {
-  CREDENTIAL_KEY.lastIndex = 0;
-  for (let m = CREDENTIAL_KEY.exec(line); m; m = CREDENTIAL_KEY.exec(line)) {
-    const rest = line.slice(m.index + m[0].length);
-    // A literal is closed and stands alone: `"Bearer " + token` builds one, `"Invalid token: " + why` is a message.
-    const quoted = /^(?:"([^"]*)"|'([^']*)'|`([^`]*)`)(?!\s*\+)/.exec(rest);
-    const value = quoted ? (quoted[1] ?? quoted[2] ?? quoted[3])! : data ? /^["'`]?([^\s#;,"'`]*)/.exec(rest)![1]! : "";
-    if (value.length >= 3 && !NOT_A_VALUE.test(value) && !value.includes("${")) return true;
-  }
-  return false;
-}
+const CODE_FILE = /\.(?:[cm]?[jt]sx?|py|rb|go|rs|java|kts?|scala|cs|fs|swift|c|cc|cpp|h|hpp|m|php|lua|dart|exs?|erl|clj|hs|ml|r|jl|vue|svelte|astro)$/i;
 
 /** Files that hold nothing but keys, settings with keys in them, or a tool's state: never read for a record. */
 const KEY_FILE = /(?:^|\/)(?:\.env[^/]*|[^/]+\.env(?:\.[^/]*)?|\.npmrc|\.pypirc|\.netrc|\.pgpass|\.htpasswd|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)[^/]*|[^/]*\.(?:pem|key|p12|pfx|jks|keystore|ppk|kdbx|gpg|asc|crt|cer|htpasswd)|[^/]*\.(?:tfstate|tfvars|tfplan)(?:\.[^/]*)?)$|(?:^|\/)\.(?:ssh|aws|azure|gnupg|kube)\//i;

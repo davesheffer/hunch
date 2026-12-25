@@ -47,14 +47,12 @@ import { closeHookTask, hasPromptIdentity, hookReportTaskId, isNotificationPromp
 import { persistTaskRecord } from "../core/taskRecord.js";
 import { recordHookObservation } from "../core/hookObservations.js";
 import { contextHookOutput, contextReach, deliversCommandOutcome, deliversPostToolBlock, deliversPostToolEvent, deliversPromptEvent, denyHookOutput, hookProvider, normalizeHookEvent, postToolBlockOutput, realHookProvider, stopHookOutput, type HookProvider, type HunchHookEvent, type HunchHookInput, type HunchToolInput, applyPatchTo } from "../core/agenthook.js";
-import { MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onBackgroundResult, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, onLessonsDelivered, lessonReminder, unverifiedNag, type PipelineState, MAX_COMMITTED_HITS } from "../core/pipeline.js";
+import { MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onBackgroundResult, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, unverifiedNag, type PipelineState, MAX_COMMITTED_HITS } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
 import { nowData } from "../wiki/wiki.js";
 import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, relevantEscalations, type Escalation } from "../core/escalations.js";
 import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
-import { pathMatchesGlob } from "../core/glob.js";
-import { SIBLING_HEADING, functionBodyHash, siblingGrounding, type SiblingGrounding } from "../core/siblingfix.js";
 import { isReadOnlyCommand } from "../core/readOnlyCommand.js";
 import { noteChat } from "../core/chatNotes.js";
 import { resumeForSession } from "../integrations/resume.js";
@@ -303,7 +301,6 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         if (shellVeto && deliversPostToolBlock(provider)) st = logVeto(paths, st, shellVeto);
         const before = st;
         let activity: Parameters<typeof proofCheckpoint>[2] | null = null;
-        let lessonNote = "";
         if (/^(Edit|Write|MultiEdit)$/.test(evt.tool_name ?? "")) {
           // A Codex apply_patch touches every file it lists (and each Move-to
           // destination); the Stop gate must see all of them, not only the first.
@@ -317,13 +314,6 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const command = String(evt.tool_input?.command ?? "");
           st = onCommand(st, command, evt.tool_outcome);
           activity = { kind: "command", command };
-          // A command that both wrote the file and ran a check just received the
-          // lesson itself; the follow-up waits for the next check.
-          if (!shellGround) {
-            const followUp = lessonReminder(st, command, (l) => functionBodyHash(root, l.file, l.symbol));
-            st = followUp.state;
-            lessonNote = followUp.reminder;
-          }
         } else if (evt.tool_name === "Skill") {
           st = onSkill(st, String(evt.tool_input?.skill ?? ""));
           activity = { kind: "skill" };
@@ -332,7 +322,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const checkpoint = proofCheckpoint(before, st, activity);
           st = checkpoint.state;
           savePipelineState(evt.session_id, st);
-          const post = [shellGround, recall.text, lessonNote, checkpoint.reminder].filter(Boolean).join("\n\n");
+          const post = [shellGround, recall.text, checkpoint.reminder].filter(Boolean).join("\n\n");
           emitPost(provider, postTool, withKeepOut(store, evt.session_id, post), shellVeto, lockBlock);
           return;
         }
@@ -619,7 +609,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const L: string[] = [];
           const served: Array<{ kind: string; record_id: string; token_cost: number }> = [];
           const route = routedCwd && tools
-            ? `Worktree routing: call hunch_context first with cwd: ${JSON.stringify(routedCwd)}, and pass the same cwd to hunch_task, hunch_report, and every Hunch capture/write call in this delegated task.`
+            ? `Worktree routing: call hunch_context first with cwd: ${JSON.stringify(routedCwd)}, and pass the same cwd to hunch_task and every Hunch capture/write call in this delegated task.`
             : null;
           const activeProvider = provider;
           const emitRouteOnly = (): void => { if (route) emitContext(activeProvider, "SubagentStart", route); };
@@ -1117,8 +1107,7 @@ function shellWriteGrounding(root: string, store: HunchStore, provider: HookProv
   }
   if (!parts.length) return "";
   const more = written.length > MAX_SHELL_GROUNDED ? ` (${written.length - MAX_SHELL_GROUNDED} more written file(s) not checked)` : "";
-  const sibling = parts.some((p) => p.startsWith(SIBLING_HEADING)) ? " It starts with a fix a same-shaped function elsewhere received and this file's copy never did: resolve it before you finish." : "";
-  return `Hunch: this shell command wrote ${grounded.join(", ")}${more}. Edits made outside the Edit/Write tools skip the pre-edit grounding, so it arrives now: re-check the change against it before relying on it.${sibling}\n\n${parts.join("\n\n")}`;
+  return `Hunch: this shell command wrote ${grounded.join(", ")}${more}. Edits made outside the Edit/Write tools skip the pre-edit grounding, so it arrives now: re-check the change against it before relying on it.\n\n${parts.join("\n\n")}`;
 }
 
 /** Score the store against this prompt once per task (taskSelection.ts) and keep
@@ -1386,8 +1375,6 @@ function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHo
 /** `all` holds everything known about the file; `text` leaves out what Claude Code gets from its
  *  rule files, `fresh` what the agent was told on opening the file with a shell command. */
 type FileGrounding = { mode: "delta"; text: string; recalled: string | null } | { mode: "full"; text: string; all: string; fresh: string; recalled: string | null };
-/** Memory budget beside a sibling lesson (the default is 1500 tokens). */
-const SIBLING_MEMORY_BUDGET_TOKENS = 800;
 
 /** A change to more files than this says nothing about one of them by the names it took out. */
 const MAX_RETIRED_FILES = 12;
@@ -1401,7 +1388,7 @@ function retiredNames(notes: ReturnType<HunchStore["retiredForFile"]>, abs: stri
 }
 
 /** The advisory grounding for one repo-relative file: the ranked memory slice,
- *  retired code, doc anchors, recent tasks and sibling-fix lessons. `delta` when
+ *  retired code, doc anchors and recent tasks. `delta` when
  *  identical grounding was already served this session, null when Hunch knows
  *  nothing about the file. Serves the pre-edit hook and files a shell command
  *  wrote (which never pass through the edit tools). `ledgerRoot` is where the prompt's
@@ -1464,27 +1451,6 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     decisions: assembled.decisions.filter(counts),
     ...(selected ? { bugs: assembled.bugs.filter((b) => selected.has(b.id)), findings: assembled.findings.filter((f) => selected.has(f.id)) } : {}),
   };
-  // Sibling fixes: a same-shaped function elsewhere was fixed and this copy
-  // never was. Off unless the team asks for it (`sibling_fixes`): most of what it finds does not apply to the copy.
-  const siblings = !hookSwitch("sibling_fixes", root).value ? { text: "", identity: "", lessons: [], callers: new Map() } satisfies SiblingGrounding : siblingGrounding(root, target, store.recs("symbols"),
-    ctx.constraints.filter((c) => c.severity === "blocking" && c.scope.some((g) => pathMatchesGlob(target, g))).map((c) => ({ id: c.id, statement: c.statement })),
-    { cacheOnly: true });
-  // Remember what was delivered, so the first check the agent runs can follow
-  // up if the function is still untouched (pipeline.ts lessonReminder).
-  if (siblings.lessons.length && evt.session_id && pipelineEnabled()) {
-    try {
-      savePipelineState(evt.session_id, onLessonsDelivered(loadPipelineState(evt.session_id), siblings.lessons.map((l) => ({
-        id: `${l.file}:${l.symbol}~${l.siblingFile}:${l.sibling}`,
-        file: l.file,
-        symbol: l.symbol,
-        sibling: l.sibling,
-        siblingFile: l.siblingFile,
-        change: l.commits.map((c) => `${c.sha.slice(0, 8)} ${c.subject}`).join("; "),
-        callers: [...(siblings.callers.get(l.symbol) ?? [])],
-        hash: functionBodyHash(root, l.file, l.symbol),
-      }))));
-    } catch { /* the reminder is a convenience; the lesson itself was delivered */ }
-  }
   // Regression Guard (edit-time grounding): what an in-force decision retired
   // from this file. No diff exists yet, so this is context — "don't re-add X" —
   // not a block; the commit-time `hunch check` does the actual gating.
@@ -1504,8 +1470,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     ctx.landscape?.relationships.length ||
     retired.length ||
     recentTasks.length ||
-    docGround ||
-    siblings.text;
+    docGround;
   if (!hasContent) return null;
   const supplements = [
     ...(retired.length ? [{
@@ -1517,8 +1482,6 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     ...(docGround ? [{ id: "doc-grounding", kind: "doc-grounding", priority: 100, text: docGround }] : []),
     ...recentTasks,
   ];
-  // A sibling lesson is the most specific thing Hunch knows about this edit:
-  // it leads, and the ranked memory gets a smaller budget so it cannot bury it.
   const envelopeOptions: Parameters<typeof buildDeliveryEnvelope>[1] = {
     profile: "builder",
     root,
@@ -1530,16 +1493,13 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     brief: true,
     ...(selected ? { taskSelected: selected } : {}),
   };
-  const envelope = buildDeliveryEnvelope(siblings.text ? { ...ctx, budget_tokens: Math.min(ctx.budget_tokens, SIBLING_MEMORY_BUDGET_TOKENS) } : ctx, envelopeOptions);
+  const envelope = buildDeliveryEnvelope(ctx, envelopeOptions);
   // Quiet mode (default on; hookSwitches.ts quiet_empty): a block with no ranked record, no retired-code or
-  // topic-anchor supplement and no sibling lesson is only a header and structural
-  // lines. Say nothing, and record nothing as served.
+  // topic-anchor supplement is only a header and structural lines. Say nothing, and record nothing as served.
   const saysSomething = (e: typeof envelope): boolean => e.delivered.length > 0
     || e.supplements.some((x) => x.delivered && (x.kind === "retired-code" || x.kind === "doc-grounding" || x.kind === "decision-grounding"));
-  if (quietEmptyEnabled(root) && !siblings.text && !saysSomething(envelope)) return null;
-  // Outside the envelope's budget on purpose: the lesson is a code change, not a
-  // one-line supplement, and memory records must not crowd it out.
-  const text = [siblings.text, envelope.text.trim()].filter(Boolean).join("\n\n");
+  if (quietEmptyEnabled(root) && !saysSomething(envelope)) return null;
+  const text = envelope.text.trim();
   // Claude Code loads the rule files itself when it opens or edits a matching file: say only
   // what they do not hold. The receipts and the task's evidence still cover every record. A
   // file a shell command wrote never loads them, so that path uses `fresh`.
@@ -1551,7 +1511,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
       decisions: ctx.decisions.filter((d) => !known.has(d.id)),
       bugs: ctx.bugs.filter((b) => !known.has(b.id)),
     }, envelopeOptions);
-    return [siblings.text, saysSomething(rest) ? rest.text.trim() : ""].filter(Boolean).join("\n\n");
+    return saysSomething(rest) ? rest.text.trim() : "";
   };
   const opened = toldOnOpening(evt, target, ctx);
   const inFiles = provider === "claude" ? new Set([...rulesInFiles(root, ctx.constraints), ...historyInFiles(root, target, ctx)]) : new Set<string>();
@@ -1600,7 +1560,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   // self-invalidating and re-sent the full block for unchanged records.
   // What a later prompt of the session needs is its own receipt, not the text again: the agent
   // still has it. That prompt's first edit of the file says so in a line; further edits say nothing.
-  const identity = deliveryDedupeInput(envelope, supplements) + (siblings.identity ? `\u0000sibling-fix\u0000${siblings.identity}` : "");
+  const identity = deliveryDedupeInput(envelope, supplements);
   const told = injectionMode(evt.session_id, `pre:${target}${agentKey}`, text, identity) === "delta";
   const firstOfPrompt = injectionMode(evt.session_id, `pre:${target}:${reportTaskId ?? ""}${agentKey}`, text, identity) === "full";
   let reportNotice = "";
@@ -1620,7 +1580,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     return {
       mode: "delta",
       recalled,
-      text: !shown || !firstOfPrompt ? "" : `Hunch grounding for ${target}: unchanged this session (${envelope.delivered.filter((item) => item.kind === "decisions").length} decision(s), ${envelope.delivered.filter((item) => item.kind === "constraints").length} invariant(s)${siblings.identity ? ", sibling-fix lesson" : ""} shown earlier, still current).`,
+      text: !shown || !firstOfPrompt ? "" : `Hunch grounding for ${target}: unchanged this session (${envelope.delivered.filter((item) => item.kind === "decisions").length} decision(s), ${envelope.delivered.filter((item) => item.kind === "constraints").length} invariant(s) shown earlier, still current).`,
     };
   }
   receipts("served");

@@ -509,7 +509,7 @@ export async function runHookDaemon(root: string, handle: HookHandler, idleFor: 
   const served = canonicalRoot(root);
   const pristineEnv: Env = {};
   for (const [name, value] of Object.entries(process.env)) if (value !== undefined) pristineEnv[name] = value;
-  // Workers the handler spawns (sibling-warm) re-run `process.argv[1]` with a hidden
+  // Workers the handler spawns (team-refresh) re-run `process.argv[1]` with a hidden
   // command the hook bundle this daemon runs from does not route: point it at the CLI
   // entry beside the bundle, as in a hook process.
   process.argv[1] = fileURLToPath(new URL("./index.js", import.meta.url));

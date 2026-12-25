@@ -33,7 +33,8 @@ import { registerTaskReportCommands } from "./taskReport.js";
 import { registerStateCommands } from "./state.js";
 import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } from "./serve.js";
 import { readServeConfig } from "../serve/config.js";
-import { registerUiCommands } from "./ui.js";
+import { registerRemovedCommands } from "./removed.js";
+import { shortenHelp } from "./seldomUsed.js";
 import { registerUpdateCommand } from "./update.js";
 import { registerVerifyCommand } from "./verify.js";
 import { registerSpecSyncCommand } from "./specsyncCommand.js";
@@ -123,9 +124,6 @@ import { isStateKind, renderStateLine, stateSupplements, type StateRecord } from
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
 import { rankingStatusLine, resolveTaskRankingMode } from "../core/taskRankingMode.js";
-import { diagnoseIssueCorrectionStage, formatCorrectionStageDiagnostic } from "../core/correctionStage.js";
-import { compileVerifiedEvidenceMap, formatVerifiedEvidenceMap } from "../core/evidenceMap.js";
-import { collectCorrectionStageSources } from "../extractors/correctionSources.js";
 import { buildDeliveryEnvelope, deliveryDedupeInput, DELIVERY_PROFILES, type DeliveryProfile } from "../core/delivery.js";
 import { deriveChangeIdentity } from "../core/changeIdentity.js";
 import { deriveChangeProof } from "../core/changeProof.js";
@@ -174,8 +172,6 @@ import {
   proofCheckpoint,
   savePipelineState,
   stopVerdict,
-  onLessonsDelivered,
-  lessonReminder,
   unverifiedNag,
 } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
@@ -210,7 +206,6 @@ import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { listUnread, notIndexed, unreadLanguages } from "../extractors/unread.js";
-import { SIBLING_HEADING, functionBodyHash, siblingGrounding, warmSiblingCache } from "../core/siblingfix.js";
 import { refreshShellBaseline, shellWrittenFiles } from "../core/shellwrites.js";
 import { compareCandidates } from "../core/compare.js";
 import { compareCodeUnits } from "../core/canonicalOrder.js";
@@ -288,7 +283,7 @@ registerIntegrationCommands(program, () => {
 });
 registerTaskReportCommands(program, () => { const { store, root } = storeFor(); return { store, root }; });
 registerServeCommands(program);
-registerUiCommands(program);
+registerRemovedCommands(program);
 registerStateCommands(program);
 registerUpdateCommand(program);
 registerQuietCommand(program);
@@ -340,7 +335,7 @@ registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
 // (`hook` silently: its stdout is the agent's context). The merge drivers still
 // run: a leftover driver that exits without writing %A would let git drop `theirs`.
 const OPT_OUT_ALLOWED = new Set(["uninstall", "doctor", "help", "merge-driver", "merge-driver-grounding"]);
-const OPT_OUT_QUIET = new Set(["hook", "sync", "check", "grounding", "repair-provenance", "workspaces", "sibling-warm", "team-refresh"]);
+const OPT_OUT_QUIET = new Set(["hook", "sync", "check", "grounding", "repair-provenance", "workspaces", "team-refresh"]);
 /** Locations a command writes to (#488), keyed by command path: an opted-out repository
  *  must never receive them, so their repository is gated IN ADDITION to the cwd's.
  *  `base` is what the command itself resolves a relative value against: the cwd's
@@ -5847,64 +5842,6 @@ program
     }
   });
 
-// ---- shortlist (experimental correction-stage diagnostic) -----------------
-program
-  .command("shortlist")
-  .description("Experimental repository-adaptive diagnostic: preserve a flat top five, add file-anchored semantic clusters, and emit an efficiency-tested advisory inspection plan capped at eleven. --evidence is annotation-only; no exact-owner claim.")
-  .argument("<issue...>", "issue report or reproduction prose")
-  .option("--limit <n>", "candidate count (1-5)", "5")
-  .option("--evidence <receipt>", "verified-evidence JSON receipt path, or - for stdin")
-  .option("--json", "emit the diagnostic as JSON")
-  .action((issueParts: string[], opts: { limit: string; evidence?: string; json?: boolean }) => {
-    const issue = issueParts.join(" ").trim();
-    if (!issue) return fail("issue text must not be empty");
-    const rawLimit = Number(opts.limit);
-    if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 5) return fail("--limit must be an integer from 1 to 5");
-    const root = findRoot();
-    try {
-      let evidence: unknown = undefined;
-      if (opts.evidence) {
-        const raw = opts.evidence === "-" ? readFileSync(0, "utf8") : readFileSync(resolve(opts.evidence), "utf8");
-        if (Buffer.byteLength(raw, "utf8") > 1_000_000) return fail("evidence receipt exceeds the 1 MB safety limit");
-        evidence = JSON.parse(raw) as unknown;
-      }
-      const collection = collectCorrectionStageSources(root, issue);
-      const diagnostic = diagnoseIssueCorrectionStage(issue, collection.sources, rawLimit, evidence);
-      if (opts.json) {
-        console.log(JSON.stringify({
-          ...diagnostic,
-          scan: {
-            files_read: collection.files_read,
-            bytes_read: collection.bytes_read,
-            files_skipped: collection.files_skipped,
-          },
-        }, null, 2));
-      } else {
-        console.log(formatCorrectionStageDiagnostic(diagnostic));
-        console.log(`Scan: ${collection.files_read} source file(s), ${collection.files_skipped} skipped by safety/budget limits.`);
-      }
-    } catch (error) {
-      fail(`could not build the correction-stage shortlist: ${(error as Error).message}`);
-    }
-  });
-
-// ---- evidence-map (compile supplied behavioral receipts) ------------------
-program
-  .command("evidence-map")
-  .description("Compile authenticated probe/execution/intervention receipts into a read-only evidence map. Runs no code and never claims an exact owner.")
-  .argument("<receipt>", "JSON receipt path, or - to read stdin")
-  .option("--json", "emit the evidence map as JSON")
-  .action((receiptFile: string, opts: { json?: boolean }) => {
-    try {
-      const raw = receiptFile === "-" ? readFileSync(0, "utf8") : readFileSync(resolve(receiptFile), "utf8");
-      if (Buffer.byteLength(raw, "utf8") > 1_000_000) return fail("evidence receipt exceeds the 1 MB safety limit");
-      const map = compileVerifiedEvidenceMap(JSON.parse(raw) as unknown);
-      console.log(opts.json ? JSON.stringify(map, null, 2) : formatVerifiedEvidenceMap(map));
-    } catch (error) {
-      fail(`could not compile the verified evidence map: ${(error as Error).message}`);
-    }
-  });
-
 // ---- change-id (squash-stable exact delta identity) -----------------------
 program
   .command("change-id")
@@ -6156,7 +6093,7 @@ const heldByAll = (store: HunchStore, kind: EntityKind, id: string): boolean => 
  *  transform (src/core/memoryEdit.ts), write into the home the record already lives in,
  *  reindex, refresh grounding, and auto-commit as ONE move. The subject is fixed
  *  (`hunch: <verb> <id>`, no user text; `hunch log` files it under "edit"); `--reason`
- *  rides the body only. `--json` prints exactly one object so a UI can undo by issuing
+ *  rides the body only. `--json` prints exactly one object so a tool can undo by issuing
  *  the inverse command from `before`/`after`. */
 async function runMemoryMove(
   verb: "edit" | "link" | "remove" | "restore",
@@ -6463,7 +6400,7 @@ function sayUnread(root: string, say: (line: string) => void): void {
 // ---- switches (hook-overhead switches) ------------------------------------
 program
   .command("switches")
-  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge, sibling_fixes; loop, chat_notes and sibling_fixes default off) in .hunch/config.json; env vars override.")
+  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge; loop and chat_notes default off) in .hunch/config.json; env vars override.")
   .argument("[name]", HOOK_SWITCH_NAMES.join(" | "))
   .argument("[value]", "on | off | default (lean_grounding also: preserve)")
   .option("--json", "print every switch with its value and source as JSON")
@@ -6679,18 +6616,6 @@ program
     }
   });
 
-// Internal: the detached worker the pre-edit hook spawns on a sibling-cache miss.
-program
-  .command("sibling-warm", { hidden: true })
-  .description("Internal: compute and cache sibling-fix lessons for one file (background worker; silent, always exits 0).")
-  .argument("<file>", "repo-relative file")
-  .action((file: string) => {
-    // HEAD alone, no store: storeFor() can pull the team overlay over the
-    // network and take its lock, a side effect an edit hook must never start.
-    // The HEAD inventory already supplies the candidates; indexed names only add.
-    try { warmSiblingCache(findRoot(), file, []); } catch { /* silent */ }
-  });
-
 // Internal: the detached worker an edit hook spawns when its last team pull is over a minute old.
 program
   .command("team-refresh", { hidden: true })
@@ -6884,7 +6809,7 @@ program
       // interview tool was called (inside the agent's channel), so agent-written records
       // land as agent_recorded; this is the out-of-channel human act that signs them.
       // Content and status are untouched: confirming a proposed decision is not shipping it.
-      // --unconfirm takes the signature back (the UI's Undo). It only lowers authority —
+      // --unconfirm takes the signature back again. It only lowers authority —
       // never grants blocking — and `hunch edit` already drops a signature, so it opens
       // no new channel. Each is one move with its own commit, so `--json` can report it.
       const signing = !!opts.confirm;
@@ -8777,6 +8702,7 @@ function fail(msg: string): void {
 // The reader left (`hunch doctor | head -2`): nobody is waiting for the rest, and it is no failure.
 process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code === "EPIPE") process.exit(process.exitCode ?? 0); throw e; });
 
+shortenHelp(program, process.argv.slice(2));
 program.parseAsync().catch((e) => {
   try {
     trackedStore()?.close();

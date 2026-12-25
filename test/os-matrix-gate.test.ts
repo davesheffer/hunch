@@ -18,7 +18,6 @@ const rel = (p: string) => relative(ROOT, p).replace(/\\/g, "/");
 const MAPPING: Record<string, { tests: string[]; via?: RegExp }> = {
   "src/cli/hookCommand.ts": { tests: ["test/shellveto-hook.test.ts"], via: /cli, "hook", "--provider"/ },
   "src/cli/hookDaemon.ts": { tests: ["test/hook-daemon.test.ts"] },
-  "src/cli/ui.ts": { tests: ["test/ui.test.ts"], via: /directCliArgs\("ui"/ },
   "src/cli/update.ts": { tests: ["test/update.test.ts"] },
   "src/cli/verify.ts": { tests: ["test/test-selection.test.ts"], via: /hunchCliArgs\("verify"/ },
   "src/constitution/g2BehaviorDependencies.ts": { tests: ["test/dependency-snapshot-isolation.test.ts"] },

@@ -1140,14 +1140,6 @@
       }
     ]
   },
-  "evidence-map --json": {
-    "tests": [
-      {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:evidence-map: compiles an authenticated receipt to JSON and refuses an invalid one"
-      }
-    ]
-  },
   "experiment create --actor": {
     "tests": [
       {
@@ -3460,30 +3452,6 @@
       }
     ]
   },
-  "shortlist --evidence": {
-    "tests": [
-      {
-        "file": "test/cli-flags-misc-2.test.ts",
-        "title": "shortlist --evidence validates the receipt"
-      }
-    ]
-  },
-  "shortlist --json": {
-    "tests": [
-      {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit"
-      }
-    ]
-  },
-  "shortlist --limit": {
-    "tests": [
-      {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit"
-      }
-    ]
-  },
   "signoff --all": {
     "tests": [
       {
@@ -3981,22 +3949,6 @@
       {
         "file": "test/integration-cli-commands-b.test.ts",
         "title": "cli:embed: degrades with a clear message when no embedder is installed, keyword query still works, and a stub embedder embeds idempotently"
-      }
-    ]
-  },
-  "ui --no-open": {
-    "tests": [
-      {
-        "file": "test/ui.test.ts",
-        "title": "cli:ui: hunch ui --port --no-open prints a keyed loopback link and serves the API with that key only"
-      }
-    ]
-  },
-  "ui --port": {
-    "tests": [
-      {
-        "file": "test/ui.test.ts",
-        "title": "cli:ui: hunch ui --port --no-open prints a keyed loopback link and serves the API with that key only"
       }
     ]
   },

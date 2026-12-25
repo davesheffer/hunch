@@ -1,7 +1,7 @@
 /**
- * Black-box CLI coverage for read-mostly subcommands: `compare`, `evidence-map`, `firmness`,
+ * Black-box CLI coverage for read-mostly subcommands: `compare`, `firmness`,
  * `footprint`, `fragile`, `impact`, `merge-driver-grounding`, `path`, `reconcile-topics`,
- * `serve compact` / `serve revoke`, `shortlist`, `structure`, `task forget` / `prune` /
+ * `serve compact` / `serve revoke`, `structure`, `task forget` / `prune` /
  * `rank-eval`, `timeline`, `workspaces list` and retrieval `eval`.
  * One temp git repo (three source files, a short history, a feature branch) after
  * `hunch init --no-providers` + `hunch index`, seeded with a decision and a constraint.
@@ -114,24 +114,6 @@ test("cli:compare: ranks a candidate branch against main and refuses an unknown 
   refused(["compare", "feat-a", "--base", "nope"], /base ref "nope" not found/);
 });
 
-test("cli:evidence-map: compiles an authenticated receipt to JSON and refuses an invalid one", () => {
-  const receipt = join(f.sandbox, "receipt.json");
-  writeFileSync(receipt, JSON.stringify({
-    version: 1, claim: "Routing preserves the session token.",
-    probe: { target_before: "red", control_before: "green", target_after: "green", control_after: "green" },
-    execution: [{ owner: "src/auth/session.ts::verifySession", target_count: 3, control_count: 0 }],
-    interventions: [{ owner: "src/auth/session.ts::verifySession", mutation_id: "m1", target_after: "green", control_after: "green" }],
-  }));
-  const map = JSON.parse(ok(["evidence-map", receipt, "--json"])) as { level: string; owner_claim: { enabled: boolean }; files: Array<{ path: string }> };
-  assert.equal(map.level, "behavior-sensitive");
-  assert.equal(map.owner_claim.enabled, false);
-  assert.deepEqual(map.files.map((x) => x.path), ["src/auth/session.ts"]);
-  assert.match(ok(["evidence-map", receipt]), /Exact-owner claim: disabled/);
-  const bad = join(f.sandbox, "bad-receipt.json");
-  writeFileSync(bad, JSON.stringify({ version: 2 }));
-  refused(["evidence-map", bad], /could not compile the verified evidence map/);
-});
-
 test("cli:firmness: prints the level as JSON, persists a new level to config, and refuses an unknown level", () => {
   const before = JSON.parse(ok(["firmness", "--json"])) as { firmness: string; levels: string[] };
   assert.deepEqual(before.levels, ["off", "advisory", "firm", "strict"]);
@@ -188,12 +170,6 @@ test("cli:path: finds an import path between two files and refuses an unindexed 
   if (r.status === 0) assert.match(r.stdout, /\d+ hop\(s\):/);
   else assert.match(r.stdout, /No path between/);
   refused(["path", "src/api/routes.ts", "nowhere_symbol_xyz"], /"nowhere_symbol_xyz" resolves to no indexed symbol\/component/);
-});
-
-test("cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit", () => {
-  const diag = JSON.parse(ok(["shortlist", "session", "token", "verification", "fails", "--json"])) as { scan: { files_read: number } };
-  assert.ok(diag.scan.files_read >= 1, JSON.stringify(diag.scan));
-  refused(["shortlist", "session", "--limit", "9"], /--limit must be an integer from 1 to 5/);
 });
 
 test("cli:structure: prints the repo map and a file's shape from the graph", () => {

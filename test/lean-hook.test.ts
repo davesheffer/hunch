@@ -1,9 +1,8 @@
-/** What the hooks say unasked: the right tests with the file, no false "missing fix", no noise around one line. */
+/** What the hooks say unasked: the right tests with the file, no noise around one line. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testsOf } from "../src/core/testFiles.js";
 import { analyzeDiff } from "../src/extractors/diff.js";
-import { isFixSubject, parameterTypes, stillLacks } from "../src/core/siblingfix.js";
 import { selectForTask } from "../src/core/taskSelection.js";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
 import { hooksLeftBehind } from "../src/integrations/health.js";
@@ -31,11 +30,6 @@ test("the tests that changed with a file: its namesake first, then the most freq
   ];
   const found = testsOf([src, "test/order.test.js", "lib/unknown.js"], decisions, (file) => file !== "test/gone.test.js");
   assert.deepEqual([...found], [[src, ["test/cart.test.js", "test/order.test.js"]]]);
-});
-
-test("closing an issue and upkeep are not fixes; a fix is", () => {
-  for (const s of ["Update: new option (fixes #57)", "feat: add x, closes org/repo#5", "Chore: fix lint", "docs: fix typo", "style(ui): fix indent"]) assert.equal(isFixSubject(s), false, s);
-  for (const s of ["fix: crash on empty input", "Fix: false positive (fixes #57)", "Update: fix a false positive", "refactor parser and fix escaping"]) assert.equal(isFixSubject(s), true, s);
 });
 
 test("a prompt that names a file isn't told of another file's record that shares two words", () => {
@@ -93,29 +87,4 @@ test("a checkout whose hooks git left behind says so; one that has them, or whos
   mkdirSync(join(root, ".claude"));
   writeFileSync(join(root, ".claude", "settings.json"), "{}");
   assert.deepEqual(hooksLeftBehind(root, join(root, "nobody")), []);
-});
-
-test("a fix is missing only where the code it replaced still stands", () => {
-  const fn = (name: string, ...lines: string[]) => ({ name, body: `function ${name} (err) {\n${lines.map((l) => `  ${l}`).join("\n")}\n}` });
-  const fix = { hunks: [[" function a (err) {", "-  notifyWaiting(this.callback, err)", "+  const { callback } = this", "+  this.callback = null", "+  notifyWaiting(callback, err)", " }"]] };
-  const sibling = fn("a", "const { callback } = this", "this.callback = null", "notifyWaiting(callback, err)");
-  const lacks = (...lines: string[]) => stillLacks(fix, fn("b", ...lines), sibling);
-  assert.equal(lacks("notifyWaiting(this.callback, err)"), true);
-  assert.equal(lacks("notifyWaiting(", "  this.callback,", "  err,", ");"), true, "however it is laid out");
-  assert.equal(lacks("const { callback } = this;", "this.callback = null;", "notifyWaiting(callback,", "  err);"), false, "already here, formatted differently");
-  assert.equal(lacks("queueMicrotask(() => close(err))"), false, "never had what the fix replaced");
-  assert.equal(stillLacks(fix, fn("b", "notifyWaiting(this.callback, err)"), fn("a", "other(err)")), false, "the sibling moved on");
-  const turned = { hunks: [["   const limit = readLimit(options)", "-  if (!limit) stop()", "+  if (limit) stop()", "   return limit"]] };
-  assert.equal(stillLacks(turned, fn("b", "const limit = readLimit(options)", "if (!limit) stop()", "return limit"), fn("a", "const limit = readLimit(options)", "if (limit) stop()", "return limit")), true, "a turned condition is still wrong here");
-  const guard = { hunks: [["   const raw = readFile(path)", "+  if (raw === null) return emptyConfig()", "   return parseConfig(raw)"]] };
-  const guarded = fn("a", "const raw = readFile(path)", "if (raw === null) return emptyConfig()", "return parseConfig(raw)");
-  assert.equal(stillLacks(guard, fn("b", "const raw = readFile(path)", "return parseConfig(raw)"), guarded), true, "a guard between the same two lines");
-  assert.equal(stillLacks(guard, fn("b", "const raw = await fetchText(url)", "return parseConfig(raw)"), guarded), false, "another place altogether");
-});
-
-test("a copy takes the same things: declared parameter types are compared where a language has them", () => {
-  assert.deepEqual(parameterTypes({ name: "set", body: "func set(value reflect.Value, files []*multipart.FileHeader) error {" }), ["reflect.Value", "[]*multipart.FileHeader"]);
-  assert.deepEqual(parameterTypes({ name: "read", body: "function read(path: string, opts: { a: number } = {}): void {" }), ["string", "{a:number}"]);
-  assert.deepEqual(parameterTypes({ name: "read", body: "public function read(Request $request, $next) {" }), ["Request", ""]);
-  assert.equal(parameterTypes({ name: "read", body: "function read(path, opts) {" }), null);
 });

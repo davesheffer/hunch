@@ -191,7 +191,7 @@ test("verifyDelegatedGateReceipt refuses anything but an authentic partial gate"
 test("verify-platform accepts one green receipt + manifest per shard and rejects a tampered receipt", () => {
   const dir = mkdtempSync(join(tmpdir(), "hunch-test-shard-platform-"));
   try {
-    const tests = ["test/parse.test.ts", "test/io.test.ts", "test/migrate.test.ts", "test/ui.test.ts"];
+    const tests = ["test/parse.test.ts", "test/io.test.ts", "test/migrate.test.ts", "test/embed.test.ts"];
     const put = (path: string, value: unknown) => {
       mkdirSync(join(dir, path, ".."), { recursive: true });
       writeFileSync(join(dir, path), JSON.stringify(value, null, 2) + "\n");

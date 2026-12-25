@@ -21,7 +21,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
-import { MCP_MERGED_TOOLS, MCP_TOOL_GROUPS } from "../src/mcp/toolset.js";
+import { MCP_MERGED_TOOLS, MCP_RARE_TOOLS, MCP_TOOL_GROUPS } from "../src/mcp/toolset.js";
 import { listReportTasks } from "../src/core/taskReport.js";
 
 const PROJECT_ROOT = process.cwd();
@@ -100,15 +100,6 @@ const EXPECTED_PARAMS = [
   "hunch_signoff.optional boolean",
   "hunch_signoff.revision object",
   "hunch_signoff.cwd string",
-  "hunch_shortlist.issue string required",
-  "hunch_shortlist.limit integer",
-  "hunch_shortlist.evidence object",
-  "hunch_shortlist.cwd string",
-  "hunch_evidence_map.version number required",
-  "hunch_evidence_map.claim string required",
-  "hunch_evidence_map.probe object required",
-  "hunch_evidence_map.execution array",
-  "hunch_evidence_map.interventions array",
   "hunch_now.recent_limit number",
   "hunch_now.roadmap_limit number",
   "hunch_workspaces.view string inventory|branches",
@@ -320,8 +311,6 @@ const BASE: Record<string, (c: Ctx) => Args> = {
   hunch_project_dna_delta: () => ({ from_ref: "HEAD~2", to_ref: "HEAD" }),
   hunch_context: () => ({ target: "src/orders.ts" }),
   hunch_signoff: () => ({ action: "list" }),
-  hunch_shortlist: () => ({ issue: "orders list is empty" }),
-  hunch_evidence_map: () => ({ version: 1, claim: "listOrders returns nothing", probe: { target_before: "red", control_before: "green" } }),
   hunch_now: () => ({}),
   hunch_workspaces: () => ({}),
   hunch_escalations: () => ({}),
@@ -449,11 +438,6 @@ const EFFECT: Record<string, Effect> = {
   "hunch_signoff.optional": { v: () => true },
   "hunch_signoff.revision": { without: (c) => ({ action: "revise", id: c.decisionId }), with: (c) => ({ action: "revise", id: c.decisionId, revision: { text: "listOrders sorts by id desc" } }) },
   "hunch_signoff.cwd": cwdEffect,
-  "hunch_shortlist.limit": { v: () => 1 },
-  "hunch_shortlist.evidence": { v: () => ({ version: 1, claim: "orders list is empty", probe: { target_before: "red", control_before: "green" } }) },
-  "hunch_shortlist.cwd": cwdEffect,
-  "hunch_evidence_map.execution": { v: () => [{ owner: "src/orders.ts", target_count: 1, control_count: 0 }] },
-  "hunch_evidence_map.interventions": { v: () => [{ owner: "src/orders.ts", target_after: "green", control_after: "green" }] },
   "hunch_now.recent_limit": { v: () => 0 },
   "hunch_now.roadmap_limit": { none: "the fixture holds no proposed decisions, so the roadmap section is empty at any limit" },
   "hunch_workspaces.view": { v: () => "branches" },
@@ -835,7 +819,7 @@ test("every optional parameter observably changes the result (or is a reasoned n
 test("hidden tool groups: the default toolset hides specialist tools; config mcp_tools exposes exactly its groups", async () => {
   const all = tools.map((t) => t.name);
   const specialist = new Set<string>(Object.values(MCP_TOOL_GROUPS).flat());
-  const core = all.filter((n) => !specialist.has(n) && !(n in MCP_MERGED_TOOLS));
+  const core = all.filter((n) => !specialist.has(n) && !(n in MCP_MERGED_TOOLS) && !(n in MCP_RARE_TOOLS));
   const bare = tempDir("hunch-mcp-params-bare-");
   dirs.push(bare);
   git(bare, "init", "-q", "-b", "main");
@@ -850,7 +834,8 @@ test("hidden tool groups: the default toolset hides specialist tools; config mcp
     assert.deepEqual(def.names, [...core].sort(), "default toolset = core only (no state records, no policies)");
     const hidden = await call("hunch_project_dna", {}, def.client);
     assert.ok(hidden instanceof Error || hidden.isError === true, "a hidden tool is not callable");
-    assert.ok(ok(await call("hunch_now", {}, def.client)), "a core tool is callable");
+    assert.ok(ok(await call("hunch_now", {}, def.client)), "a tool left out of the list is still callable");
+    assert.ok(ok(await call("hunch_findings", {}, def.client)), "a core tool is callable");
   } finally { await def.client.close(); }
   const cfg = await listed("core,analysis");
   try {

@@ -248,7 +248,6 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
     </div>
     <div class="nav-group">
       <h4>Everyday use</h4>
-      <a href="#ui">Memory UI <span class="pill">v1.52</span></a>
       <a href="#memory-verbs">Edit memory from the CLI <span class="pill">v1.52</span></a>
       <a href="#slash">Slash commands</a>
       <a href="#firmness">Firmness levels</a>
@@ -303,9 +302,6 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
         <summary><span class="pill new">New</span>What’s new in 1.52</summary>
         <div class="wn-body">
           <ul>
-            <li><a class="link" href="#ui"><code>hunch ui</code></a> — browse, search and edit memory in a local web UI.</li>
-            <li><a class="link" href="#ui-deliberate">Deliberate</a> — review cards for conflicts, stale links, duplicates and weak memory.</li>
-            <li><a class="link" href="#ui-grill">Grill me and the decision board</a> — an assistant challenges a record from checked evidence.</li>
             <li><a class="link" href="#memory-verbs">Five memory verbs</a> — <code>hunch new</code>, <code>edit</code>, <code>link</code>, <code>remove</code> and <code>restore</code>.</li>
             <li><a class="link" href="#languages">Elixir</a> — <code>.ex</code> and <code>.exs</code> files are indexed with symbol-level dependency edges.</li>
           </ul>
@@ -331,7 +327,7 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
           <div class="code" data-lang="bash"><div class="code-head"><span class="lbl">terminal</span><button class="copy">Copy</button></div><pre><span class="k">hunch</span> why src/auth/session.ts</pre></div>
         </li>
       </ol>
-      <p><strong>Next:</strong> <a class="link" href="#ui">browse memory in the browser</a>, <a class="link" href="#update">check your integration</a>, or press <kbd>/</kbd> to search these docs.</p>
+      <p><strong>Next:</strong> <a class="link" href="#update">check your integration</a>, or press <kbd>/</kbd> to search these docs.</p>
     </section>
 
     <section id="install">
@@ -609,42 +605,9 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
       <p>With a <a class="link" href="#private">private overlay</a>, the public wiki is built from the committed store only — a private record can never reach a committed page, by construction. <code>--private</code> writes the full-graph wiki into the overlay repo instead; nothing lands here.</p>
     </section>
 
-    <section id="ui">
-      <h2>Memory UI — <code>hunch ui</code> <span class="pill new">v1.52</span><a class="anchor" href="#ui">#</a></h2>
-      <p>A local web UI for your repository’s memory. It serves on loopback with a keyed link and opens your browser.</p>
-      <div class="code" data-lang="bash"><div class="code-head"><span class="lbl">terminal</span><button class="copy">Copy</button></div><pre><span class="k">hunch</span> ui              <span class="c"># serve on 127.0.0.1 and open the browser</span>
-<span class="k">hunch</span> ui --no-open    <span class="c"># print the link without opening a browser</span>
-<span class="k">hunch</span> ui --port &lt;n&gt;   <span class="c"># choose the port (default: any free port)</span></pre></div>
-      <p>In the UI you can:</p>
-      <ul>
-        <li><strong>Browse and search</strong> records.</li>
-        <li><strong>Edit, link, remove and restore</strong> them, and <strong>add</strong> new memory.</li>
-        <li><strong>Confirm memory as yours</strong>, with Undo.</li>
-        <li>See the <strong>history</strong> of changes.</li>
-      </ul>
-      <div class="note"><span class="ic">ℹ</span><b>How it stays safe.</b> The server binds <code>127.0.0.1</code> and makes a new access key on every launch. The key rides in the link’s <code>#fragment</code>, which browsers never send to a server. The UI never edits <code>.hunch/</code> directly: every write goes through a <a class="link" href="#memory-verbs">CLI verb</a>. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> to stop it.</div>
-      <h3 id="ui-deliberate">Deliberate — what deserves a person’s judgment</h3>
-      <p>Deliberate proposes review cards for <strong>conflicts</strong>, <strong>stale links</strong>, <strong>duplicates</strong> and <strong>weak memory</strong>, ranked by how many components a change could reach. Open findings, unlinked memory and unconfirmed memory sit on the same page as tabs.</p>
-      <p>It runs no assistant. Only a person’s click changes memory. Deliberate reopens the card you left.</p>
-      <h3 id="ui-grill">Grill me, the decision board, and Think this through</h3>
-      <ul>
-        <li><strong>Grill me on this</strong> asks one question at a time, up to five, then suggests keep, fix wording, remove or replace.</li>
-        <li><strong>The decision board</strong> explains a decision with what it rejected.</li>
-        <li><strong>Think this through</strong>, the button on a memory, asks a thought-through question and shows exactly what would be sent before anything is spent.</li>
-      </ul>
-      <p>These use an assistant, under fixed limits:</p>
-      <ul>
-        <li>Only a <strong>subscription assistant</strong>, with its <strong>tools off</strong>.</li>
-        <li>Code is read from git blobs at HEAD.</li>
-        <li><strong>Secret-looking files and credential lines are withheld</strong> and named on screen.</li>
-        <li>A reply is dropped if it cites evidence that was not sent.</li>
-        <li><strong>Only a person’s click writes memory.</strong></li>
-      </ul>
-    </section>
-
     <section id="memory-verbs">
       <h2>Edit memory from the CLI <span class="pill new">v1.52</span><a class="anchor" href="#memory-verbs">#</a></h2>
-      <p>Five verbs change one record by id. They are what <a class="link" href="#ui"><code>hunch ui</code></a> runs. Each change is auto-committed as one memory move, and <code>--json</code> prints the result.</p>
+      <p>Five verbs change one record by id. Each change is auto-committed as one memory move, and <code>--json</code> prints the result.</p>
       <table class="tbl">
         <thead><tr><th>Verb</th><th>What it does</th></tr></thead>
         <tbody>
@@ -670,7 +633,7 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
       <div class="note tip watch"><span class="ic">▶</span><b>Watch:</b> <a class="link" href="https://www.youtube.com/watch?v=8n71JIqmnwk" target="_blank" rel="noopener">Ep 4 · Stop re-explaining your code</a> (2:21) · <a class="link" href="https://www.youtube.com/playlist?list=PLIXqtdE0LcNI" target="_blank" rel="noopener">full series</a></div>
       <p>The tools your assistant calls. Read tools answer “why”, “what must not break” and “what does this reach”. Write tools persist new memory.</p>
       <h3 id="mcp-core">Everyday tools</h3>
-      <p>Every Hunch MCP server lists these. Names from older releases, such as <code>hunch_bug_lineage</code> or <code>hunch_get_dependents</code>, still answer; they are views of the tools below now, so the list a host loads stays short. <code>HUNCH_MCP_TOOLS=all</code> lists them too.</p>
+      <p>Every Hunch MCP server lists these. Names from older releases, such as <code>hunch_bug_lineage</code> or <code>hunch_get_dependents</code>, still answer; they are views of the tools below now, so the list a host loads stays short. <code>HUNCH_MCP_TOOLS=all</code> lists them too, with every tool’s output schema and value limits.</p>
       <table class="tbl">
         <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
         <tbody>
@@ -679,7 +642,6 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
           <tr><td><code>hunch_structure</code></td><td>The indexed shape of the repo, a directory, a file or a symbol — orient from the graph instead of grep rounds.</td></tr>
           <tr><td><code>hunch_workspaces</code></td><td>Worktrees and branches across machines.</td></tr>
           <tr><td><code>hunch_runbook</code></td><td>The proven steps for a recurring task.</td></tr>
-          <tr><td><code>hunch_now</code></td><td>Recent activity and the roadmap.</td></tr>
           <tr><td><code>hunch_escalations</code></td><td>The decisions a human must make now — asked inline, not queued.</td></tr>
           <tr><td><code>hunch_why</code></td><td>Decisions, bugs and constraints behind a file, symbol or record id, including what was rejected (accepts <code>as_of</code>). Views: <code>current</code> for a topic’s one live decision, <code>timeline</code> for its history, <code>bugs</code> for past bugs like a symptom.</td></tr>
           <tr><td><code>hunch_compare</code></td><td>Rank candidate branches or commits by architectural fit.</td></tr>
@@ -692,10 +654,9 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
           <tr><td><code>hunch_record_decision</code></td><td>Persist a decision. Refuses a second live decision on a topic, and refuses to change a human-confirmed decision unless the human confirms it.</td></tr>
           <tr><td><code>hunch_record_correction</code></td><td>Save a human correction as a scoped rule (see <a class="link" href="#never-twice">Never Twice</a>). <code>supersedes: [con_*]</code> retires the rule it reverses.</td></tr>
           <tr><td><code>hunch_record_finding</code></td><td>Persist an observation with no code change, anchored to a date and evidence.</td></tr>
-          <tr><td><code>hunch_review_imported_adr</code></td><td>Apply the human’s exact answer to an imported-ADR question.</td></tr>
-          <tr><td><code>hunch_report</code></td><td>Inspect the evidence for Hunch’s contribution to a task.</td></tr>
         </tbody>
       </table>
+      <p>Some tools are seldom needed, so they answer when called by name but are left out of the list. Each has a command that does the same: <code>hunch_report</code> (<code>hunch report</code>), <code>hunch_now</code> (<code>hunch now</code>), <code>hunch_policy_plan</code> (<code>hunch policy plan</code>) and <code>hunch_policy_upgrade_correction</code> (<code>hunch policy upgrade-correction</code>). Two join the list while you have something to answer: <code>hunch_hld</code> after <code>hunch import-hld</code>, and <code>hunch_review_imported_adr</code> while an imported ADR waits.</p>
       <h3 id="mcp-groups">Specialist groups</h3>
       <p>Specialist tools are hidden until they are needed, so a host doesn’t pay for their schemas on every session. A hidden tool is not registered at all.</p>
       <table class="tbl">
@@ -703,7 +664,7 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
         <tbody>
           <tr><td><code>policy</code></td><td>The repo holds a policy.</td><td><code>hunch_policy</code> <code>hunch_policy_plan</code> <code>hunch_policy_upgrade_correction</code> — Constitution policy review. Only a human activates a policy.</td></tr>
           <tr><td><code>nuryel</code></td><td>The root stores state records, or the server is pinned with <code>hunch mcp --root &lt;dir&gt;</code>.</td><td><code>nuryel_capabilities</code> <code>nuryel_read</code> <code>nuryel_write</code> <code>nuryel_capture</code> <code>nuryel_capture_batch</code> <code>nuryel_subscribe</code> <code>nuryel_records</code> — the <a class="link" href="#shared-state">state contract</a>.</td></tr>
-          <tr><td><code>analysis</code></td><td>Opt-in only.</td><td><code>hunch_project_dna</code> <code>hunch_project_dna_delta</code> <code>hunch_project_match</code> <code>hunch_change_proof</code> <code>hunch_change_identity</code> <code>hunch_shortlist</code> <code>hunch_evidence_map</code> <code>hunch_wiki_status</code> — research, audit and sealed-proof tools.</td></tr>
+          <tr><td><code>analysis</code></td><td>Opt-in only.</td><td><code>hunch_project_dna</code> <code>hunch_project_dna_delta</code> <code>hunch_project_match</code> <code>hunch_change_proof</code> <code>hunch_change_identity</code> <code>hunch_wiki_status</code> — research, audit and sealed-proof tools.</td></tr>
           <tr><td><code>constitution-experiments</code></td><td>Opt-in only.</td><td><code>hunch_constitution_g2_readiness</code> <code>hunch_constitution_g3_readiness</code> <code>hunch_constitution_g2_shadow_queue</code> <code>hunch_constitution_g2_operational_drill</code> <code>hunch_constitution_g2_candidates</code> <code>hunch_constitution_g2_behavior_candidates</code> <code>hunch_constitution_g2_behavior_replay</code> <code>hunch_constitution_g2_behavior_materialization</code> <code>hunch_constitution_g2_behavior_policy_materialize</code> — experiment track; the CLI remains the primary surface.</td></tr>
         </tbody>
       </table>
@@ -877,7 +838,7 @@ Handlers never read the database directly; go through the repository layer.</pre
 
     <section id="cli">
       <h2>CLI reference<a class="anchor" href="#cli">#</a></h2>
-      <p>Commands grouped by what you are doing. Run <code>hunch &lt;command&gt; --help</code> for every flag, or press <kbd>/</kbd> and type a command name.</p>
+      <p>Commands grouped by what you are doing. Run <code>hunch &lt;command&gt; --help</code> for every flag and <code>hunch help --all</code> for every command, or press <kbd>/</kbd> and type a command name.</p>
       <h3 id="cli-setup">Set up</h3>
       <table class="tbl" data-cli>
         <thead><tr><th>Command</th><th>What it does</th></tr></thead>
@@ -897,7 +858,6 @@ Handlers never read the database directly; go through the repository layer.</pre
       <table class="tbl" data-cli>
         <thead><tr><th>Command</th><th>What it does</th></tr></thead>
         <tbody>
-          <tr><td><code>ui</code></td><td>Open the <a class="link" href="#ui">local web UI</a> for this repository’s memory. <code>--port &lt;n&gt;</code>, <code>--no-open</code>.</td></tr>
           <tr><td><code>why</code></td><td>Explain why a file, symbol or record id is the way it is. <code>--as-of &lt;ref&gt;</code>.</td></tr>
           <tr><td><code>query</code></td><td>Full-text + graph search. <code>--semantic</code> adds embeddings recall.</td></tr>
           <tr><td><code>context</code></td><td>Assemble the minimal relevant slice for a task.</td></tr>
@@ -1044,8 +1004,6 @@ Handlers never read the database directly; go through the repository layer.</pre
           <tr><td><code>HUNCH_AUTO_COMMIT_DEFAULT_BRANCH</code></td><td><code>1</code> restores automatic memory commits on the <a class="link" href="#default-branch">default branch</a>.</td></tr>
           <tr><td><code>HUNCH_TASK_SELECTION</code></td><td><code>0</code> restores the previous, broader prompt-hook delivery instead of task-scored selection.</td></tr>
           <tr><td><code>HUNCH_PARSE_CACHE</code></td><td><code>0</code> parses every file on every scan instead of keeping the answers for unchanged files.</td></tr>
-          <tr><td><code>HUNCH_SIBLING_FIXES</code></td><td><code>1</code> makes the pre-edit hook name a fix that a similar function got and this one did not. Off by default, because most of what it finds does not apply. For a team: <code>hunch switches sibling_fixes on</code>.</td></tr>
-          <tr><td><code>HUNCH_SIBLING_WARM</code></td><td><code>0</code> turns off the background worker that computes sibling-fix lessons for the pre-edit hook.</td></tr>
           <tr><td><code>HUNCH_DEAD_PRIOR_SHIFT</code></td><td>Extra ranking shift that sinks superseded, retired and rejected records in retrieval. Default 2; <code>0</code> restores the old behaviour.</td></tr>
           <tr><td><code>HUNCH_PIPELINE</code></td><td><code>0</code> is the kill switch for the verification pipeline hooks.</td></tr>
           <tr><td><code>HUNCH_COMMIT_GIT_TIMEOUT_MS</code></td><td>Longest one git call inside a memory flush may take. Default 60 s.</td></tr>
@@ -1453,13 +1411,13 @@ Handlers never read the database directly; go through the repository layer.</pre
     {q:"What if a note is wrong, stale, or a false positive?", kw:["wrong","false positive","false positives","false alarm","stale","out of date","outdated","override","dismiss","get past","disagree","intentional","on purpose","nagging","delete a constraint","remove a rule","contradict","contradicts","hallucinated","inaccurate","just wrong","bad advice","edit a note","edit a decision","change a note","fix a note"], a:`You stay in control. Every note carries a <b>confidence</b> — low-confidence auto-guesses stay advisory and never block. Anything wrong you can edit or supersede (the old version stays in history, never lost). Only <b>human-confirmed</b>, high-confidence rules can block, and even those you can dismiss, override, or soften by lowering the firmness level. Stale notes get flagged automatically. → <a href="#provenance">Provenance &amp; confidence</a>`},
     {q:"Is there vendor lock-in? Can I take my memory with me?", kw:["lock in","lock-in","lockin","vendor lock","export","take my memory","take it with me","portable","proprietary","own my data","my data later","leave hunch"], a:`No lock-in. The source of truth is plain JSON in a Git repository you control — the code repo or your dedicated Matrix memory repo. Keep or copy that repository anywhere; removing Hunch integration never requires deleting the memory history. → <a href="#storage">Where it's stored</a>`},
     {q:"It's installed — what do I do day to day?", kw:["day to day","daily","now what","do i do","what do i do","once installed","after install","after init","use it day","my workflow","whats next","installed now"], a:`Work with your assistant normally, ask Hunch about earlier decisions, and save important corrections or findings. Configured hooks help carry memory between tasks. Check the completion card or <code>hunch report</code> to see what was delivered and verified. → <a href="#task-reports">Task reports</a>`},
-    {q:"Where do I see what it remembered?", kw:["see the notes","view notes","read the memory","what it remembered","see what it knows","look at the memory","see the decisions","browse the memory","inspect","read what it","web ui","browser","dashboard","hunch ui"], a:`Ask your assistant ("why is this file built this way?"), or use the terminal: <code>hunch query "..."</code> to search and <code>hunch why &lt;file&gt;</code> to see the decisions, bugs and rules attached to something. Or run <code>hunch ui</code> to browse and search it in your browser. The raw notes are human-readable JSON in the <code>.hunch/</code> folder too. → <a href="#ui">Memory UI</a>`},
+    {q:"Where do I see what it remembered?", kw:["see the notes","view notes","read the memory","what it remembered","see what it knows","look at the memory","see the decisions","browse the memory","inspect","read what it","web ui","browser","dashboard"], a:`Ask your assistant ("why is this file built this way?"), or use the terminal: <code>hunch query "..."</code> to search and <code>hunch why &lt;file&gt;</code> to see the decisions, bugs and rules attached to something. The raw notes are human-readable JSON in the <code>.hunch/</code> folder too. → <a href="#memory-verbs">Edit memory from the CLI</a>`},
     {q:"Is it SOC 2 or GDPR compliant?", kw:["soc 2","soc2","gdpr","hipaa","compliance","compliant","iso 27001","data residency","regulatory"], a:`Hunch does not certify your deployment's regulatory compliance. Storage, Git sharing, served partitions and synthesis-provider settings are choices made in your environment. → <a href="#private">Private memory</a>`},
     {q:"Is the .hunch store encrypted?", kw:["encryption","encrypt","encrypted","at rest","encryption at rest"], a:`The store is plain JSON in your repo, so encryption is whatever your disk or git host already provides (e.g. FileVault, an encrypted volume, your private GitHub). Sensitive notes can also be kept in a separate <b>private</b> repo. → <a href="#private">Private memory</a>`},
     {q:"Is there an audit log of who changed a note?", kw:["audit","audit log","who changed","who added","who wrote","siem","track changes","accountability","change history"], a:`Records retain provenance and committed changes can be inspected with Git history. State write results distinguish local, committed and pushed durability, so a successful local write does not imply a published audit trail. → <a href="#provenance">Provenance</a>`},
     {q:"Does it train an AI model on my code?", kw:["train","training","train a model","train on my code","model training","fine tune","fine-tune","learn to train","used for training"], a:`Hunch does not train or fine-tune models. Optional synthesis and connected assistants use their configured providers; review those providers' data policies for the context you send. → <a href="#synthesis">Synthesis</a>`},
     {q:"Can I use my own or a local LLM?", kw:["custom llm","fine tuned","fine-tuned model","my own model","local llm","local model","ollama","self hosted model","self-hosted","bring my own model"], a:`Yes. Set <code>HUNCH_SYNTH_PROVIDER=openai-compat</code>, a base URL, and a model to use Ollama, vLLM, LM Studio, llama.cpp, or another chat-completions endpoint directly. Local and private-network endpoints need no billing flag; public remotes require <code>HUNCH_SYNTH_ALLOW_METERED=1</code>. → <a href="#synthesis">Synthesis</a>`},
-    {q:"Is there a desktop or phone app?", kw:["desktop app","gui","graphical","is there an app","phone","mobile","ios","android","web app","run on my phone"], a:`Yes, a local one: <code>hunch ui</code> opens a web UI for your repository's memory in your browser, served on your own machine. Hunch also includes a CLI, MCP server, an optional editor companion and local HTML task reports. There is no separate phone app. → <a href="#ui">Memory UI</a>`},
+    {q:"Is there a desktop or phone app?", kw:["desktop app","gui","graphical","is there an app","phone","mobile","ios","android","web app","run on my phone"], a:`No. Hunch is a CLI and an MCP server, with an optional editor companion and local HTML task reports. There is no phone app.`},
     {q:"Who makes Hunch? Is there a company or sales?", kw:["who made","who makes","who built","company","sales","invoice","phone number","contact","maintainer","per seat","seat pricing","subscription to renew","renew","talk to someone","support contact"], a:`Hunch is a source-available project maintained in the linked GitHub repository. Use its issue tracker for product questions and the Security page for sensitive reporting options. The package is licensed under FSL-1.1-ALv2. → <a href="#develop">Project information</a>`},
     {q:"Does it integrate with Jira, Slack or Linear?", kw:["jira","slack","linear","integrate","integration","integrations","webhook","post to slack","post the notes","ticket","asana"], a:`Hunch does not act as a managed connector to those systems. An agent uses its own tools and can record actions, commitments and source references through Hunch's state contract. → <a href="#shared-state">Shared state</a>`},
     {q:"What can't Hunch do? (limitations)", kw:["cant do","can t do","cant","what cant","cannot do","limitation","limitations","drawbacks","downside","downsides","weakness","weaknesses","what it doesnt do","not good at","shortcomings","biggest limitation"], a:`Hunch does not run the agent, independently verify every external action or guarantee that a model uses retrieved memory. Code parsing covers TypeScript, JavaScript, Python, Go, PHP, Elixir, YAML and chart-scoped Helm; memory works with other languages too. Hooks differ by host, and broad organizational impact remains a pilot. → <a href="#overview">Overview</a>`},

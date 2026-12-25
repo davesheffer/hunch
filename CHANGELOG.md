@@ -22,7 +22,6 @@ The agent knows before it writes.
 - **Opening a file names its tests.** From the changes Hunch recorded, the assistant hears which tests changed together with that file, so it doesn't have to look for them or run everything.
 - **Less said, more of it right.** The first edit of a file no longer brings a list of callers, a header around one line, or advice to ask again, and a session no longer starts with one. A prompt that names a file no longer brings records about other files that share two words with it, and weak matches are left out. "Deliberately removed from this file" leaves out names the file still uses and changes across many files.
 - **An edit no longer brings back what opening the file left out.** Decisions learned from a commit that hold no choice, or that spread over many files, stay out unless the prompt's list named them. What somebody recorded on purpose always arrives. A file the assistant opened with its Read tool isn't explained again after a shell command changes it.
-- **The "Fix not carried to this function" warning is off by default.** It told the assistant to carry a fix over to a similar function. We read 119 of these warnings from 21 projects, and at most four were right. It now needs the exact code the fix replaced to still stand in the copy, which leaves almost none. If you want it: `hunch switches sibling_fixes on`.
 - **Work in every language is remembered.** Commits in Rust, Java, C#, Ruby, C and other languages Hunch has no parser for were skipped, so a Rust project remembered little more than its documents. They now count like any other. So do Dockerfiles, Compose, Terraform, Helm, Kubernetes, Ansible, Makefiles, shell scripts, SQL, notebooks (never their output), API definitions, policies and styles. Generated, vendored, lock and data files don't, nor does a commit that only moves version numbers.
 - **No password from such a file reaches a record.** Values that look like credentials are taken out of a change before anything reads it, and key files, `.env` and Terraform state are never read.
 - **Hunch says when it can't read a language.** For a Rust file it answered "0 dependent files", which it couldn't know. It now says the file isn't indexed, in the assistant's tools, `hunch structure`, `hunch impact`, `hunch check` and the pull request comment. `hunch index` lists the languages it can't read and how many files they have.
@@ -150,9 +149,18 @@ Run `hunch update` in each repository to get the new wording and hooks.
 - **The same text isn't repeated within a session.** The decision that fits your prompt came again with every message, and a file's notes with every new prompt. The assistant now gets each once, and again when it changed, after a compaction, or in a new subagent.
 - **Only a check that passed counts as a check.** After an edit, `cat test.ts`, `git add`, `git diff` or a test still running in the background was enough for Hunch to call the change verified. It now waits for a check that ran, finished and passed; one in the background counts once its result is seen. Files that were checked before are no longer listed again.
 - **An edit is told its own file's past bugs only,** not those of a file whose path shares a word with it.
-- **"Fix not carried to this function" sees a fix you haven't committed yet.**
 - **Hunch no longer writes findings about itself into your memory.** A finding titled "Task ranking evaluation verdict changed" was Hunch measuring its own search. Existing ones stay on disk, but are not shown or checked any more; you can delete them.
 - **A damaged local file no longer switches off task reports for good.** Hunch sets it aside and starts a new one.
+- **A shorter tool list for your assistant.** The list a host loads into every session is about 3,500 tokens, down from about 8,400 (3,700 in a repository with policies). Descriptions are shorter, and titles, output schemas and value limits are left out. `hunch_report`, `hunch_now`, `hunch_policy_plan` and `hunch_policy_upgrade_correction` still answer by name but are no longer listed; `hunch_hld` and `hunch_review_imported_adr` are listed only while something waits for your answer. Where your host calls only listed tools, the commands `hunch report`, `hunch now`, `hunch policy plan` and `hunch import-hld` do the same. `HUNCH_MCP_TOOLS=all` lists everything.
+- **`hunch --help` is shorter.** 22 commands that git, CI or a printed message runs, such as `merge-driver` or `repair-provenance`, are no longer in the list. They work as before, and `hunch help --all` lists them.
+
+### Removed
+
+These were hardly useful, and every install carried them. A removed command says so for this one version. Your stored records and settings still load.
+
+- **`hunch ui`,** the memory page in the browser. Use `hunch query`, `hunch why` and `hunch review`, or the VS Code extension.
+- **`hunch shortlist` and `hunch evidence-map`,** two experiments, with their assistant tools `hunch_shortlist` and `hunch_evidence_map`.
+- **The "Fix not carried to this function" warning.** It told the assistant to carry a fix over to a similar function. Of 119 such warnings in 21 projects, at most four were right. `HUNCH_SIBLING_WARM` no longer does anything.
 
 ## 2.1.0 — 2026-12-24
 

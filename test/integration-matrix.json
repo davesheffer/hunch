@@ -84,14 +84,6 @@
         }
       ]
     },
-    "cli->ui": {
-      "tests": [
-        {
-          "file": "test/ui.test.ts",
-          "title": "cli:ui: hunch ui --port --no-open prints a keyed loopback link"
-        }
-      ]
-    },
     "cli->wiki": {
       "tests": [
         {
@@ -151,8 +143,8 @@
     "core->extractors": {
       "tests": [
         {
-          "file": "test/siblingfix.test.ts",
-          "title": "a fix to one copy surfaces on the other copy"
+          "file": "test/failure-recall.test.ts",
+          "title": "a failing test whose own bug was recorded is recalled with its cause and fix"
         }
       ]
     },
@@ -429,38 +421,6 @@
         {
           "file": "test/integration-capture-pipeline.test.ts",
           "title": "synthesis->extractors: the decision's file anchors"
-        }
-      ]
-    },
-    "ui->core": {
-      "tests": [
-        {
-          "file": "test/ui.test.ts",
-          "title": "ui server writes: edit, link and remove run the CLI"
-        }
-      ]
-    },
-    "ui->extractors": {
-      "tests": [
-        {
-          "file": "test/ui.test.ts",
-          "title": "memoryHistory: record commits from both homes"
-        }
-      ]
-    },
-    "ui->store": {
-      "tests": [
-        {
-          "file": "test/ui.test.ts",
-          "title": "ui server: memory list, detail, repo and connections"
-        }
-      ]
-    },
-    "ui->synthesis": {
-      "tests": [
-        {
-          "file": "test/ui.test.ts",
-          "title": "defaultAskRunner: runs the picked CLI under its own account"
         }
       ]
     },

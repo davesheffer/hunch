@@ -83,19 +83,19 @@ export function startTask(root: string, title: string, task_id?: string) {
   const launcher = verificationLauncher();
   // Compact by design (#370): the rules an agent needs to act, and exact
   // identities; scope, title and timestamps stay in `hunch report <id> --json`.
-  return { content: [{ type: "text" as const, text: `Task ${task.task_id} · ${task.state}. Pass task_id to hunch_context and every decision/correction/finding capture (a capture is not proof of a commit or push). To claim an application, copy occurrence_id, record_id and content_hash exactly from hunch_report(task_id) application_references, with the action you took; omit applications you did not make. Before the final response, finish with hunch_task (outcome "interrupted" if cut short) and include its contribution card verbatim, Evidence line and agent-reported label included, unless presentation_enabled is false. Never rerun an expensive check only for reporting; missing evidence stays unverified. Checks, with this exact installation (a global hunch may be stale): ${launcher.shell} task verify ${task.task_id} -- <command> [arguments]${launcher.note} Verify with the tests that cover your change (the files you edited and their tests); the full suite is CI's job. The default budget is ${DEFAULT_CHECK_TIMEOUT_MS / 60_000} minutes; --timeout <seconds> before -- is only for when the whole suite is really needed.` }], structuredContent: { task: { task_id: task.task_id, state: task.state }, verification_argv: [...launcher.argv, "task", "verify", task.task_id, "--"] } };
+  return { content: [{ type: "text" as const, text: `Task ${task.task_id} · ${task.state}. Pass task_id to hunch_context and every decision/correction/finding capture (a capture is not proof of a commit or push). To claim an application, pass {record_id, action} for a lesson this task delivered, or its occurrence_id, record_id and content_hash exactly as delivered (a refused claim returns them as application_references), with the action you took; omit applications you did not make. Before the final response, finish with hunch_task (outcome "interrupted" if cut short) and include its contribution card verbatim, Evidence line and agent-reported label included, unless presentation_enabled is false. Never rerun an expensive check only for reporting; missing evidence stays unverified. Checks, with this exact installation (a global hunch may be stale): ${launcher.shell} task verify ${task.task_id} -- <command> [arguments]${launcher.note} Verify with the tests that cover your change (the files you edited and their tests); the full suite is CI's job. The default budget is ${DEFAULT_CHECK_TIMEOUT_MS / 60_000} minutes; --timeout <seconds> before -- is only for when the whole suite is really needed.` }], structuredContent: { task: { task_id: task.task_id, state: task.state }, verification_argv: [...launcher.argv, "task", "verify", task.task_id, "--"] } };
 }
 
 export function registerTaskReportTools(server: McpServer, getRoot: () => string, getStore: () => HunchStore): void {
   server.registerTool("hunch_task", {
-    title: "Start or finish a task's contribution report",
-    description: "Start once per user task, unless the host's prompt hook already opened one — then reuse its task_id. Pass task_id to hunch_context. Finish before your final response and show the returned contribution card without asking; skip finish only when the prompt hook said the stop hook closes the task. A task you started must always be finished. Finishing never implies verification. Not for storing decisions or claiming tests passed; use the CLI task verify wrapper for command results.",
+    title: "Start or finish a task",
+    description: "Start once per user task, unless the host's prompt hook opened one: reuse its task_id. Finish before your final response and show the returned card; skip that only when the prompt hook said the stop hook closes the task.",
     inputSchema: {
       action: z.enum(["start", "finish"]), task_id: TaskIdSchema.optional(),
       title: z.string().min(1).max(200).optional(),
-      outcome: z.enum(["completed", "interrupted"]).optional().describe("\"interrupted\" when cut short."),
-      applications: z.array(z.union([ReportClaimSchema, BareClaimSchema])).max(20).optional().describe("Only lessons actually applied: {record_id, action}, or occurrence_id, record_id, content_hash copied exactly from hunch_report(task_id) application_references."),
-      cwd: z.string().optional().describe("Actual repository/worktree directory for this task."),
+      outcome: z.enum(["completed", "interrupted"]).optional(),
+      applications: z.array(z.union([ReportClaimSchema, BareClaimSchema])).max(20).optional().describe("only lessons actually applied: {record_id, action}, or exact application_references"),
+      cwd: z.string().optional(),
     },
   }, async ({ action, task_id, title, outcome, applications }) => {
     try {
@@ -153,7 +153,7 @@ Claims    not recorded (not delivered in this task): ${skippedClaims.join(", ")}
       // recovery references there as well; never ask an agent to invent a hash.
       let references: ReturnType<typeof applicationReferences> = [];
       if (task_id) { try { references = applicationReferences(readTaskReport(getRoot(), task_id)); } catch {} }
-      return { isError: true, content: [{ type: "text" as const, text: message }], structuredContent: { error: message, application_references: references, recovery: "For a real application, copy an exact reference and add the action you took. Do not replace receipt prefixes or substitute a scope hash. For full evidence call hunch_report with the exact task ID." } };
+      return { isError: true, content: [{ type: "text" as const, text: message }], structuredContent: { error: message, application_references: references, recovery: "For a real application, copy an exact reference and add the action you took. Do not replace receipt prefixes or substitute a scope hash. Full evidence: hunch report <task_id> --json." } };
     }
   });
   server.registerTool("hunch_report", {

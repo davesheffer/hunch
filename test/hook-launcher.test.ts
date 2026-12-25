@@ -297,7 +297,7 @@ test("the bootstrap hook command runs the launcher or the pinned npx identically
   assert.ok(results.length > 0 && existsSync(f.proj));
 });
 
-test("a CLI loaded through the bootstrap re-spawns itself with clean execArgv (siblingfix/ui spawn shape)", (t) => {
+test("a CLI loaded through the bootstrap re-spawns itself with clean execArgv", (t) => {
   const f = fixture(t);
   f.pkg(join(f.cache, "_npx", "aaa", "node_modules", "hunch-exact"), "9.9.9");
   const r = spawnSync(process.execPath, ["-e", hookBootstrap("9.9.9"), "hook"], { env: f.env, input: "SPAWN", encoding: "utf8", timeout: 30_000 });
