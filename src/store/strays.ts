@@ -192,7 +192,7 @@ function scanKind(store: HunchStore, json: JsonStore, checkout: string, kind: En
       if (!sameRecord(publicCopy, record)) strays.push({ checkout, kind, id, status: "differs", source: sourceOf(id), note: "differs from the repo's public copy" });
       continue;
     }
-    const existing = store.getPrivateRec(kind, id);
+    const existing = store.overlayRec(kind, id);
     if (existing) {
       if (!sameRecord(existing, record)) strays.push({ checkout, kind, id, status: "differs", source: sourceOf(id) });
       continue;
@@ -257,7 +257,7 @@ export function importStrays(store: HunchStore, scan: StrayScan): StrayImport {
     try {
       if (stray.status === "missing" && stray.id !== null) {
         // Re-check absence: the overlay may have changed since the scan.
-        const existing = store.getPrivateRec(stray.kind, stray.id);
+        const existing = store.overlayRec(stray.kind, stray.id);
         let present = !!existing;
         if (!present) {
           try {

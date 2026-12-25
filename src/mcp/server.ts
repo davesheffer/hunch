@@ -24,7 +24,8 @@ import { PolicyRepository } from "../constitution/repository.js";
 import { effectiveForbids } from "../core/constraintmatch.js";
 import { readConfig } from "../core/config.js";
 import { canonicalRootPath, resolveActiveRoot } from "./roots.js";
-import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
+import { HunchStore } from "../store/hunchStore.js";
+import { KEPT_HERE, privateNote } from "../store/personalHome.js";
 import { StateRefusal, SubscribeResponseSchema, capabilities, partitionOf, readState, recordsState, stateHomeFor, subscribeState, writeState } from "../store/stateBinding.js";
 import { captureState, captureBatchState } from "../store/stateCapture.js";
 import { CaptureRequestSchema, CaptureBatchRequestSchema, CaptureBatchResultSchema, STATE_CAPTURE_VERSION, STATE_CAPTURE_BATCH_VERSION } from "../core/stateContract.js";
@@ -247,6 +248,9 @@ const publicHomeNote = (
 /** Self-diagnosing destination suffix for every auto-committing write tool. A capture
  *  silently landing in the wrong repo or branch is only discoverable by auditing git log
  *  by hand, so the destination is ALWAYS shown, whether or not a cwd hint chose it. */
+/** The suffix of a record written while working privately (store/personalHome.ts). */
+const KEPT_NOTE = ` [PRIVATE: ${KEPT_HERE}, not shared with the team]`;
+
 const destinationNote = (destRoot: string): string => {
   const branch = currentBranch(destRoot);
   return ` [captured${branch ? ` on branch ${branch}` : ""} in ${destRoot}]`;
@@ -1659,7 +1663,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (teamAdvertised && !matchesStartupTeamRoute()) {
           return refused("The team-memory route changed while the tool was running. Its startup destination was not published; reconnect Hunch before retrying.");
         }
-        return explicitEmpty(name, args[0], result);
+        const answer = explicitEmpty(name, args[0], result) as ToolResult;
+        const label = privateNote(root, (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n"));
+        return label ? { ...answer, content: [...answer.content, { type: "text" as const, text: label }] } : answer;
       } finally {
         activeRequests--;
         for (const wake of activeRequests ? [] : rootWaiters.splice(0)) wake();
@@ -2584,7 +2590,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       inputSchema: { topic: z.string().describe("the decision anchor, e.g. 'auth-transport'") },
     },
     async ({ topic }): Promise<ToolResult> => {
-      let decs = store.recs("decisions");
+      let decs = store.allRecs("decisions");
       let live = liveForTopic(decs, topic);
       // A prior transient fetch failure may have placed ordinary tool traffic in
       // backoff. That is acceptable for cached positive reads, but an exact topic
@@ -2592,7 +2598,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (live.length === 0 && store.mode === "shared" && store.privateDir) {
         const abstention = confirmSharedMiss(`topic "${topic}" has no current decision`, `topic "${topic}"`);
         if (abstention) return err(abstention);
-        decs = store.recs("decisions");
+        decs = store.allRecs("decisions");
         live = liveForTopic(decs, topic);
       }
       if (live.length === 0) return ok(`No current decision for topic "${topic}". (Un-anchored, or never captured.)`);
@@ -2644,7 +2650,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           commit: z.string().optional(),
           supersedes: z.string().optional().describe("id of a decision this replaces — closes its valid-time window (invalidate, don't delete)"),
           settles: z.string().optional().describe("tht_* id or question of the thinking this decides"),
-          private: z.boolean().optional().describe("store in the private overlay, not the repo; refused when memory is shared with a team"),
+          private: z.boolean().optional().describe("keep it private: in the private overlay, or only on this machine when memory is shared with a team. If the user wants to work privately from now on, run `hunch work private`"),
         }),
         capture_token: z.string().optional().describe("token from hunch_capture_decision: this write follows an interview. Not a signature; the client may still ask the human to confirm."),
         task_id: saveTaskIdField,
@@ -2673,8 +2679,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // Preserve the ADR lineage from the SAME home this write will use. A private
         // re-record must retain its own optional fields, but must never inherit a
         // same-id public record (and vice versa).
-        if (decision.private && store.unified) return refused(PRIVATE_IN_TEAM);
-        const home = store.captureHome(!!decision.private, "decisions");
+        const privacy = store.privacy(decision.private);
+        const home = store.captureHome(privacy, "decisions");
         const existing = home === "private" ? store.getPrivateRec("decisions", id) : store.json.get("decisions", id);
         // A commit-keyed id intentionally lets a human capture upgrade the machine draft
         // for that commit. Once the slot is human-confirmed, however, a differently
@@ -2781,10 +2787,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // would no-op and leave two live decisions, so it is treated as unresolved
         // (willClose=null) → the guard fires and refuses. Same-id re-record is allowed.
         if (rec.topic && rec.status === "accepted") {
-          const willClose = decision.supersedes && store.decisionInStore(decision.supersedes, home === "private")
+          const willClose = decision.supersedes && store.recBeside("decisions", decision.supersedes, home, privacy)
             ? decision.supersedes
             : null;
-          const others = captureConflicts(store.recs("decisions"), rec.topic, id, willClose);
+          const others = captureConflicts(store.peerRecs("decisions", privacy), rec.topic, id, willClose);
           if (others.length) {
             const list = others.map((d) => `${d.id} ("${d.title}")`).join(", ");
             const crossStore = decision.supersedes && !willClose
@@ -2830,7 +2836,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           return ok(`Decision ${id} is human-confirmed and already says this; nothing was written.`);
         }
         // Closing a human-confirmed decision is as much a change to it as rewriting it.
-        const supersededIncumbent = decision.supersedes ? store.recs("decisions").find((d) => d.id === decision.supersedes) : undefined;
+        const supersededIncumbent = decision.supersedes ? store.allRecs("decisions").find((d) => d.id === decision.supersedes) : undefined;
         if (supersededIncumbent && !humanSigned && supersededIncumbent.provenance.source.split("+").includes("human_confirmed")) {
           return refused(
             `Decision ${supersededIncumbent.id} is human-confirmed; an unconfirmed write cannot supersede it, so nothing was written. ` +
@@ -2852,8 +2858,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // closes the other, leaving two live decisions on one topic and grounding
         // silently injecting nothing for it. The guard throws; the surrounding catch
         // turns that into a clean tool error instead of a silent twin.
-        const stored = store.putCapture("decisions", rec, !!decision.private);
-        const observed = observeReportCapture(root, task_id, "decisions", stored, home, !!existing, home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
+        const stored = store.putCapture("decisions", rec, privacy);
+        const kept = store.isPersonal("decisions", id);
+        const observed = observeReportCapture(root, task_id, "decisions", stored, home, !!existing, kept ? undefined : home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
         // Invalidate, don't delete: closing the superseded decision's valid-time window
         // (+ a supersedes edge) preserves the why-it-changed trail. Route the close to the
         // same store the new record landed in — a private decision supersedes within the
@@ -2866,7 +2873,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // Auto-flush the store the record landed in (on by default in every mode): a private
         // record commits+pushes its overlay repo; a public one commits .hunch/ in THIS repo
         // (commit only — it rides the user's next push, never auto-pushing their code branch).
-        const flush = flushCapture(store, hunchPaths(root).hunch, !!decision.private, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "decisions");
+        const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "decisions");
         const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         // The thinking this answers: linked both ways, and nobody's words change.
         let settledNote = "";
@@ -2893,16 +2900,16 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const quality = gated || capture_token ? qualityNudge(rec) : "";
         const supNote = superseded ? ` Superseded ${superseded.id} (window closed at ${rec.valid_from}).` : "";
         const note = decision.commit && !fullSha ? ` (note: commit "${decision.commit}" could not be resolved — recorded as a standalone decision, not linked to a commit)` : "";
-        const where = decision.private
+        const where = kept ? KEPT_NOTE + observed.note : decision.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
           : home === "private" ? ` [SHARED store — one source of truth for the whole team]${flushed}` : flushed;
-        const dest = destinationNote(destinationRoot(home, store, root));
+        const dest = kept ? "" : destinationNote(destinationRoot(home, store, root));
         // The chain (nuryel.state/1): a `shipped` receipt in an organization drawer rests on
         // this decision by id + the hash ON FILE + this repository's partition. Hand the ref
         // over now so the agent never rests on a pre-store hash or re-derives the scope.
         const onFile = store.getRec("decisions", id) ?? rec;
         const restsOn = JSON.stringify({ kind: "record", id, record_hash: stateHash(onFile), scope: partitionOf(store) });
-        const chainNote = `\n\nrests_on ref (for a nuryel receipt that implements this decision): ${restsOn}`;
+        const chainNote = kept ? "" : `\n\nrests_on ref (for a nuryel receipt that implements this decision): ${restsOn}`;
         return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${settledNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record decision: ${(e as Error).message}`);
@@ -2925,7 +2932,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         type: z.enum(["security", "performance", "correctness", "architecture", "compliance"]).optional(),
         rationale: z.string().optional().describe("Why it must hold."),
         source_decision: z.string().optional().describe("id of a decision this correction derives from."),
-        private: z.boolean().optional().describe("store in the private overlay, not the repo; refused when memory is shared with a team; enforced locally, never in a public PR comment"),
+        private: z.boolean().optional().describe("keep it private: in the private overlay, or only on this machine when memory is shared with a team; enforced locally, never in a public PR comment"),
         capture_token: z.string().optional().describe("token from hunch_capture_decision. Either way the rule is agent testimony, capped at 'warning' until a person confirms it."),
         supersedes: z.array(z.string()).max(16).optional().describe("con_* ids of earlier rules this correction REVERSES. Each is challenged but stays enforced until a person runs `hunch replace <old> <new>`. Only agent-recorded rules; a person retires a confirmed one (`hunch retire-constraint <id>`). A bad id refuses the whole write."),
         task_id: saveTaskIdField,
@@ -2967,8 +2974,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const requested = buildCorrectionConstraint({ ...input, knownDeps, root, vouched: true }, now);
         // Private corrections go to the overlay (enforced locally via the merged read,
         // never rendered into the public CI comment, which is public-only by construction).
-        if (input.private && store.unified) return refused(PRIVATE_IN_TEAM);
-        const home = store.captureHome(!!input.private, "constraints");
+        const privacy = store.privacy(input.private);
+        const home = store.captureHome(privacy, "constraints");
         if (home === "public" && requested.source_decision && !store.json.get("decisions", requested.source_decision)) {
           const location = store.getPrivateRec("decisions", requested.source_decision) ? "exists only in the private overlay" : "does not exist in the public home";
           return refused(`source decision ${requested.source_decision} ${location}; refusing to record public correction ${requested.id}.`);
@@ -3012,13 +3019,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const alreadyRetired: string[] = [];
         const alreadyChallenged: string[] = [];
         const supersedes = new Set(input.supersedes ?? []);
-        if (supersedes.size && home === "private" && !store.hasPrivate) {
+        if (supersedes.size && home === "private" && !store.hasPrivate && !store.keepsPersonal("constraints", privacy)) {
           return refused("No private store configured — set HUNCH_PRIVATE_DIR before a private correction can supersede a rule; nothing was written.");
         }
         for (const target of supersedes) {
           if (target === rec.id) return refused(`supersedes names ${target}, the rule being recorded; nothing was written.`);
-          const found = home === "private" ? store.getPrivateRec("constraints", target) : store.json.get("constraints", target);
-          const elsewhere = home === "private" ? store.json.get("constraints", target) : store.getPrivateRec("constraints", target);
+          const found = store.recBeside("constraints", target, home, privacy);
+          const elsewhere = home === "private" ? store.json.get("constraints", target) ?? (store.keepsPersonal("constraints", privacy) ? store.overlayRec("constraints", target) : undefined) : store.getPrivateRec("constraints", target);
           if (!found) {
             return refused(
               `supersedes target ${target} ${elsewhere ? `lives in the other memory home, where this ${home} write cannot retire it` : "does not exist"}; nothing was written.`,
@@ -3046,11 +3053,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           toRetire.push(found);
         }
         // Same cross-home twin guard as the decision path above.
-        const stored = store.putCapture("constraints", rec, !!input.private);
+        const stored = store.putCapture("constraints", rec, privacy);
         // Consumed only once the rule has landed: a refusal or a refused write must not
         // burn the token.
         const gated = consumeCaptureToken(input.capture_token);
-        const observed = observeReportCapture(root, input.task_id, "constraints", stored, home, !!existing, home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
+        const kept = store.isPersonal("constraints", rec.id);
+        const observed = observeReportCapture(root, input.task_id, "constraints", stored, home, !!existing, kept ? undefined : home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
         // Invalidate, don't delete: the retired rule keeps its why-it-changed trail.
         // An agent never retires a rule: the superseded rule gets a challenge, and a person replaces it.
         const ctxSup = currentRunContext();
@@ -3070,19 +3078,19 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // dirty AGENTS/assistant docs. Manual mode still refreshes in place.
         if (home === "public" && !store.autoCommit && !inNextCommitMode(hunchPaths(root).hunch)) refreshExistingGrounding(root, store); // overlay rules never render into committed grounding; next-commit never rewrites docs (#729)
         const retiredIds = toRetire.filter((c) => !alreadyChallenged.includes(c.id)).map((c) => c.id).join(", ");
-        const flush = flushCapture(store, hunchPaths(root).hunch, !!input.private, `hunch: capture ${rec.id}${retiredIds ? `, challenge ${retiredIds}` : ""}`, startupTeamRoute ?? undefined, observed.observe, "constraints");
+        const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${rec.id}${retiredIds ? `, challenge ${retiredIds}` : ""}`, startupTeamRoute ?? undefined, observed.observe, "constraints");
         const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         const enforce = rec.severity === "blocking"
           ? effectiveForbids(rec)
             ? "blocks an edit that breaks it at strict firmness, and fails a PR whose diff breaks it (CI guard); other edits in its scope go through"
             : "is shown when its scope is edited; it has no content check, so it can't stop a change by itself"
           : "flags violating edits and PRs (advisory)";
-        const where = input.private
+        const where = kept ? KEPT_NOTE + observed.note : input.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
           : home === "private" ? ` [SHARED store — one source of truth for the whole team]${flushed}` : flushed;
         // The Constraint itself is the durable retry queue. Normal `hunch index`
         // and post-commit sync rescan it; no in-process timer can be lost on exit.
-        const reviewNote = "\n\nREVIEW PENDING: After the fix is committed, run hunch index; an installed post-commit hook retries this automatically on the fixing commit. Only the supported static ESM import-declaration package projection is eligible, and it remains activation-blocked; the immediate guard is already durable.";
+        const reviewNote = kept ? "" : "\n\nREVIEW PENDING: After the fix is committed, run hunch index; an installed post-commit hook retries this automatically on the fixing commit. Only the supported static ESM import-declaration package projection is eligible, and it remains activation-blocked; the immediate guard is already durable.";
         // Say plainly which tier this landed in. A silent downgrade would be its own
         // dishonesty: the caller asked for "blocking" and must be told it is not.
         const capped = requested.severity !== rec.severity;
@@ -3092,7 +3100,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const tierNote = `
 
 ⚠ ${rec.status === "draft" ? "This rule is a DRAFT: it warns on matching edits but never blocks until a person approves it. " : ""}${why} — this rule is agent_recorded TESTIMONY${capped ? ` and was capped from "${requested.severity}" to "${rec.severity}"` : ""}. ${rec.status === "draft" ? "Once approved it is a full rule; until then the pre-edit hook surfaces it as a warning. " : "It IS enforced: the pre-edit hook and CI surface it on every matching edit. "}What it cannot do is DENY an edit — only a rule a human confirmed outside the agent channel may block. The human confirms it by running: ${confirmCommand(rec.id, { private: home === "private", severity: requested.severity })}`;
-        const dest = destinationNote(destinationRoot(home, store, root));
+        const dest = kept ? "" : destinationNote(destinationRoot(home, store, root));
         const retiredNote = (retiredIds ? ` Challenged ${retiredIds} (superseded by ${rec.id}); they stay enforced until a person replaces them: hunch replace <old> ${rec.id}.` : "") +
           (alreadyChallenged.length ? ` Already challenged, left as is: ${alreadyChallenged.join(", ")}.` : "") +
           (alreadyRetired.length ? ` Already retired, left as is: ${alreadyRetired.join(", ")}.` : "");
@@ -3101,7 +3109,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // those are the rules supersedes can retire, and a public write never echoes
         // overlay rules.
         const scopes = new Set(rec.scope);
-        const sameScope = store.recsInHome("constraints", home).filter((c) => c.id !== rec.id && (c.status === "active" || c.status === "draft") && c.scope.some((g) => scopes.has(g)));
+        const sameScope = (kept ? store.personalRecs("constraints") : store.recsInHome("constraints", home)).filter((c) => c.id !== rec.id && (c.status === "active" || c.status === "draft") && c.scope.some((g) => scopes.has(g)));
         const SAME_SCOPE_SHOWN = 8;
         const sameScopeNote = sameScope.length
           ? `\n\nSame scope: ${sameScope.length} other active rule(s) on ${rec.scope.join(", ")}: ` +
@@ -3136,6 +3144,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     async ({ rule_id, reason }) => {
       try {
         const ctx = currentRunContext();
+        if (store.workingPrivately && !store.isPersonal("constraints", rule_id)) return refused("this clone is working privately, and a challenge on a shared rule is seen by everyone. Nothing was written. Tell the user what is wrong with the rule.");
         const c = challengeRule(store, rule_id, { reason, by_session: ctx.session_id, by_run: ctx.run_id });
         appendRuleLog(root, { kind: "challenge", at: new Date().toISOString(), rule_id, reason, session_id: ctx.session_id, run_id: ctx.run_id });
         store.reindexIfMoved();
@@ -3258,20 +3267,19 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   const keptThinking = (r: RecordedThought): string => {
     store.reindexIfMoved();
     const flush = flushCapture(store, hunchPaths(root).hunch, r.isPrivate, `hunch: capture ${r.thought.id}`, startupTeamRoute ?? undefined, undefined, "thoughts");
-    const where = r.isPrivate ? "[PRIVATE overlay: not in this repository]"
+    const where = store.isPersonal("thoughts", r.thought.id) ? KEPT_NOTE.trim() : r.isPrivate ? "[PRIVATE overlay: not in this repository]"
       : store.unified ? "[SHARED store: your team sees it]"
         : r.home === "private" ? "[memory overlay: not in this repository]"
           : "[in this repository's own .hunch/: whoever can read the repository can read it once you push]";
     return ` ${where}${flushNote(flush, r.home, store.mode, hunchPaths(root).hunch)}${publicHomeNote(r.home, store.hasPrivate, r.thought, hunchPaths(root).hunch)}`;
   };
   const saveThinking = (t: ThoughtInput & { settled_by?: string; private?: boolean }): ToolResult => {
-    if (t.private && store.unified) return refused(PRIVATE_IN_TEAM);
     const misroute = misrouteGuard(root, `thinking "${t.question.slice(0, 60)}"`, guardEvidence(root, t.files ?? []));
     if (misroute) return misroute;
-    if (t.settled_by && !store.recs("decisions").some((d) => d.id === t.settled_by)) {
+    if (t.settled_by && !store.allRecs("decisions").some((d) => d.id === t.settled_by)) {
       return invalid(`no decision ${t.settled_by}; nothing was written.`);
     }
-    const r = t.settled_by ? settleThought(store, root, t.question, t.settled_by) : recordThought(store, root, t, !!t.private);
+    const r = t.settled_by ? settleThought(store, root, t.question, t.settled_by) : recordThought(store, root, t, store.privacy(t.private));
     return ok(`${r.existed ? "Updated" : "Saved"} thinking ${r.thought.id}${r.thought.who ? ` as ${r.thought.who}` : ""}.${keptThinking(r)}\n\n${threadText(r.thread, Date.now())}`);
   };
 
@@ -3295,7 +3303,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           violates_constraint: z.string().optional().describe("con_* this finding is a known violation of"),
           spawned_decision: z.string().optional().describe("dec_* recorded in response"),
           resolved_commit: z.string().optional().describe("the commit that fixed it (with triage:'resolved')"),
-          private: z.boolean().optional().describe("store in the private overlay, not the repo; refused when memory is shared with a team"),
+          private: z.boolean().optional().describe("keep it private: in the private overlay, or only on this machine when memory is shared with a team"),
         }).optional(),
         thinking: z.object({
           question: z.string().min(1).describe("what is being worked out, or the tht_* id of thinking to join"),
@@ -3321,8 +3329,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const findingMisroute = misrouteGuard(root, `finding "${finding.title.slice(0, 60)}"`, guardEvidence(root, finding.affected_files ?? []));
         if (findingMisroute) return findingMisroute;
         const id = findingId(finding.title);
-        if (finding.private && store.unified) return refused(PRIVATE_IN_TEAM);
-        const home = store.captureHome(!!finding.private, "findings");
+        const privacy = store.privacy(finding.private);
+        const home = store.captureHome(privacy, "findings");
         const existing = home === "private" ? store.getPrivateRec("findings", id) : store.json.get("findings", id);
         const now = new Date().toISOString();
         const triage = finding.triage ?? existing?.triage ?? "open";
@@ -3351,12 +3359,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           // human_confirmed tier.
           provenance: { source: "agent_recorded", confidence: 0.75, evidence: finding.evidence ?? existing?.provenance.evidence ?? [], last_verified: now },
         };
-        const stored = store.putCapture("findings", rec, !!finding.private);
-        const observed = observeReportCapture(root, task_id, "findings", stored, home, !!existing, home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
+        const stored = store.putCapture("findings", rec, privacy);
+        const kept = store.isPersonal("findings", id);
+        const observed = observeReportCapture(root, task_id, "findings", stored, home, !!existing, kept ? undefined : home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
         store.reindexIfMoved();
-        const flush = flushCapture(store, hunchPaths(root).hunch, !!finding.private, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "findings");
+        const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "findings");
         const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
-        const where = finding.private
+        const where = kept ? KEPT_NOTE + observed.note : finding.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
           : home === "private" ? ` [SHARED store — one source of truth for the whole team]${flushed}` : flushed;
         // Advisory nudges, never gates: an unresolvable constraint link and missing
@@ -3365,7 +3374,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ? `\n\n△ violates_constraint ${rec.violates_constraint} resolves to no known constraint — if the rule isn't recorded yet, hunch_record_correction it and re-record this finding with the real id.`
           : "";
         const noEvidence = rec.evidence.length ? "" : "\n\n△ No evidence attached — a finding without the query/output that produced it is an opinion. Re-record with evidence when you have it.";
-        const dest = destinationNote(destinationRoot(home, store, root));
+        const dest = kept ? "" : destinationNote(destinationRoot(home, store, root));
         const grounds = [...rec.affected_files, ...rec.affected_symbols].join(", ") || "(nothing — add affected_files/symbols so it surfaces at edit time)";
         return ok(`${existing ? "Updated" : "Recorded"} finding ${id}: "${rec.title}" (${rec.triage}/${rec.severity}, observed ${rec.observed_at.slice(0, 10)}).${where}${dest} It now grounds edits to: ${grounds}.${danglingCon}${noEvidence}${groundingSkipNote(root)}`);
       } catch (e) {
@@ -3596,7 +3605,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const concerns = (f: Finding): string => [...f.affected_files, ...f.affected_symbols].join(", ") || "(unscoped)";
       const links = (f: Finding): string => [f.violates_constraint ? `violates ${f.violates_constraint}` : "", f.method ? `re-verify via ${f.method}` : "", f.resolved_commit ? `fixed in ${f.resolved_commit.slice(0, 9)}` : ""].filter(Boolean).join("; ");
       if (id) {
-        const find = (): Finding | undefined => store.recs("findings").find((r) => r.id === id);
+        const find = (): Finding | undefined => store.allRecs("findings").find((r) => r.id === id);
         let f = find();
         if (!f) {
           const abstention = confirmSharedRecord(`finding ${id}`);
@@ -3611,7 +3620,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const thinking = undecided.length
         ? `\n\nThinking on ${scope ? `"${scope}"` : "open questions"}, recorded data and not decisions (hunch_why(tht_*) for all of it):\n${undecided.slice(0, 5).map((t) => `• ${threadLine(t, Date.now(), whoami(root))}`).join("\n")}${more(undecided.length, 5)}`
         : "";
-      const list = (scope ? store.liveFindingsFor(scope) : store.recs("findings").filter(all ? () => true : live))
+      const list = (scope ? store.liveFindingsFor(scope) : store.allRecs("findings").filter(all ? () => true : live))
         .filter(all ? () => true : live)
         .sort((a, b) => (SEV_BUG[b.severity] ?? 0) - (SEV_BUG[a.severity] ?? 0) || a.id.localeCompare(b.id));
       if (!list.length) return ok(`No ${all ? "" : "live "}findings${scope ? ` for "${scope}"` : ""}. (Record one after an audit with hunch_record_finding.)${thinking}`);
@@ -3656,6 +3665,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // deriving this later from a policy id is unsafe when legacy public and
         // private homes contain the same id, and `store.unified` routes captures,
         // not pre-existing public records.
+        if (store.isPersonal("constraints", constraint_id)) return refused(`${constraint_id} is kept on this machine only (working privately); its rule already applies here and is not compiled into shared policy.`);
         const artifactHome = public_only ? "public"
           : private_only ? "private"
             : store.getPrivateRec("constraints", constraint_id) ? "private" : "public";

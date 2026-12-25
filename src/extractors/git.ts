@@ -4240,3 +4240,8 @@ export function trackedFiles(cwd: string, exts: string[]): string[] {
   const all = out ? out.split("\n").filter(Boolean) : [];
   return all.filter((f) => exts.some((e) => f.endsWith(e)));
 }
+
+/** When HEAD was committed, in ms; 0 with no commit. */
+export function headCommitTime(cwd: string): number {
+  return (Number(gitSafe(["log", "-1", "--format=%ct"], cwd)) || 0) * 1000;
+}

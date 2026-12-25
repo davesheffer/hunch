@@ -17,7 +17,7 @@ import { ReportCheckSchema, recordObservedCheck, groundingDeliveries, ReportReco
 export function snapshotDeliveredRecords(store: HunchStore, envelope: DeliveryEnvelope): ReportRecord[] {
   const records: ReportRecord[] = [];
   for (const item of envelope.delivered) {
-    const record = store.recs(item.kind === "relationships" ? "edges" : item.kind).find(r => r.id === item.record_id);
+    const record = store.allRecs(item.kind === "relationships" ? "edges" : item.kind).find(r => r.id === item.record_id);
     if (!record) continue;
     const raw = record as unknown as Record<string, unknown>;
     const text = (...keys: string[]) => keys.map(k => raw[k]).find(v => typeof v === "string") as string | undefined;
@@ -190,7 +190,7 @@ export function runReportConformance(root: string, store: HunchStore, taskId: st
     const note = (rule: ReportConformance["rule"], outcome: ReportConformance["outcome"], detail: string, scoped: string[] = []) =>
       results.push({ ...base, rule, outcome, files: scoped.slice(0, 64), detail: detail.slice(0, 1000) });
     if (record.kind === "constraints") {
-      const constraint = store.recs("constraints").find(c => c.id === record.record_id);
+      const constraint = store.allRecs("constraints").find(c => c.id === record.record_id);
       if (!constraint || reportHash(constraint) !== record.content_hash) { note("constraint-forbids", "unavailable", "The delivered record revision is no longer the stored revision; the rule of a different revision is not evaluated."); continue; }
       const forbids = effectiveForbids(constraint);
       if (!forbids) { note("constraint-forbids", "unavailable", "This constraint declares no forbids matcher; a scope-only rule cannot be verified deterministically."); continue; }
@@ -202,7 +202,7 @@ export function runReportConformance(root: string, store: HunchStore, taskId: st
       else note("constraint-forbids", "satisfied", `Added lines in ${scoped.length} scoped file(s) trip none of the forbidden ${[forbids.deps.length && "dependencies", forbids.symbols.length && "symbols", forbids.patterns.length && "patterns"].filter(Boolean).join("/")}.`, scoped);
       continue;
     }
-    const decision = store.recs("decisions").find(d => d.id === record.record_id);
+    const decision = store.allRecs("decisions").find(d => d.id === record.record_id);
     if (!decision || reportHash(decision) !== record.content_hash) { note("decision-conformance", "unavailable", "The delivered record revision is no longer the stored revision; the predicates of a different revision are not evaluated."); continue; }
     if (!decision.conformance?.length) { note("decision-conformance", "unavailable", "This decision declares no conformance predicate; its intent cannot be verified deterministically."); continue; }
     const current = workingGraph();

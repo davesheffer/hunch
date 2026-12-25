@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { cleanupDir } from "./fixtures.js";
 import { anyFileHolds, cli, makeTeam, mcp, sharedHistory } from "./team-fixture.js";
 
-test("with shared team memory a record marked private is refused and never reaches the team", { timeout: 240_000 }, async () => {
+test("with shared team memory a record marked private is kept on this machine and never reaches the team", { timeout: 240_000 }, async () => {
   const team = makeTeam(["Dana", "Eli"]);
   try {
     const [dana, eli] = team.members as [typeof team.members[0], typeof team.members[0]];
@@ -16,10 +16,14 @@ test("with shared team memory a record marked private is refused and never reach
       ["hunch_record_correction", { rule: `Never ${secret}`, scope: ["src/pay.ts"], private: true }],
       ["hunch_record_finding", { finding: { title: "Retry queue doubles payments", observation: "seen twice", affected_files: ["src/pay.ts"] } }],
     ]);
-    for (const reply of replies.slice(0, 3)) {
-      assert.match(reply, /shared with the team/);
-      assert.match(reply, /Nothing was written/);
-      assert.doesNotMatch(reply, /PRIVATE overlay/);
+    replies.push(...await mcp(dana, [
+      ["hunch_record_finding", { thinking: { question: `Should ${secret}`, considering: secret, private: true } }],
+      ["hunch_findings", { scope: "src/pay.ts" }],
+    ]));
+    assert.match(replies[5]!, /Private to this user, kept on this machine only: fnd_/, "read back, and labelled");
+    for (const reply of [...replies.slice(0, 3), replies[4]!]) {
+      assert.match(reply, /PRIVATE: kept on this machine only/);
+      assert.doesNotMatch(reply, /PRIVATE overlay|SHARED store|pushed/);
     }
     assert.match(replies[3]!, /SHARED store/);
 

@@ -416,7 +416,7 @@ export function g2BehaviorReviewContentHash(report: G2BehaviorCandidateReview): 
 
 function currentHumanDecision(store: HunchStore, decisionId: string): Decision {
   if (!/^dec_[A-Za-z0-9_-]+$/.test(decisionId)) throw new Error("G2 behavior decision id is invalid");
-  const decision = store.getRec("decisions", decisionId);
+  const decision = store.sharedRec("decisions", decisionId);
   if (!decision) throw new Error(`G2 behavior decision ${decisionId} does not exist`);
   if (decision.status !== "accepted" || decision.superseded_by || decision.valid_to) {
     throw new Error(`G2 behavior decision ${decisionId} is not current and accepted`);

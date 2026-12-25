@@ -1,10 +1,11 @@
 /**
  * Hook-overhead switches: lean grounding, quiet-empty hooks, the hook daemon, the operating loop
- * the path-scoped rule files, chat notes and the brief on picking up a branch.
+ * the path-scoped rule files, chat notes, the brief on picking up a branch and the reminder to
+ * save what was talked through.
  * Each resolves, highest first:
  *   1. the env var (HUNCH_LEAN_GROUNDING / HUNCH_QUIET_EMPTY / HUNCH_HOOK_DAEMON / HUNCH_LOOP /
  *      HUNCH_RULE_FILES / HUNCH_CHAT_NOTES / HUNCH_RESUME /
- *      HUNCH_RESUME_PRIVATE):
+ *      HUNCH_RESUME_PRIVATE / HUNCH_SAVE_NUDGE):
  *      1/true/on or 0/false/off; lean grounding also takes "preserve";
  *   2. `.hunch/config.json` → `hooks.<name>` (committed, so a whole team shares it):
  *      true/false; `lean_grounding` also takes "preserve";
@@ -19,14 +20,14 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-export type HookSwitchName = "lean_grounding" | "quiet_empty" | "daemon" | "loop" | "rule_files" | "chat_notes" | "resume" | "resume_private";
+export type HookSwitchName = "lean_grounding" | "quiet_empty" | "daemon" | "loop" | "rule_files" | "chat_notes" | "resume" | "resume_private" | "save_nudge";
 export type HookSwitchValue = boolean | "preserve";
 export interface HookSwitchSetting {
   value: HookSwitchValue;
   source: "env" | "config" | "default";
 }
 
-export const HOOK_SWITCH_NAMES: readonly HookSwitchName[] = ["lean_grounding", "quiet_empty", "daemon", "loop", "rule_files", "chat_notes", "resume", "resume_private"];
+export const HOOK_SWITCH_NAMES: readonly HookSwitchName[] = ["lean_grounding", "quiet_empty", "daemon", "loop", "rule_files", "chat_notes", "resume", "resume_private", "save_nudge"];
 export const HOOK_SWITCH_ENV: Readonly<Record<HookSwitchName, string>> = {
   lean_grounding: "HUNCH_LEAN_GROUNDING",
   quiet_empty: "HUNCH_QUIET_EMPTY",
@@ -36,6 +37,7 @@ export const HOOK_SWITCH_ENV: Readonly<Record<HookSwitchName, string>> = {
   chat_notes: "HUNCH_CHAT_NOTES",
   resume: "HUNCH_RESUME",
   resume_private: "HUNCH_RESUME_PRIVATE",
+  save_nudge: "HUNCH_SAVE_NUDGE",
 };
 
 interface ConfigHooksRead { hooks: Record<string, unknown> | null; problems: string[] }
@@ -124,7 +126,8 @@ export function hookSwitch(name: HookSwitchName, root?: string, env: NodeJS.Proc
     : name === "rule_files" ? env.HUNCH_RULE_FILES
     : name === "chat_notes" ? env.HUNCH_CHAT_NOTES
     : name === "resume" ? env.HUNCH_RESUME
-    : env.HUNCH_RESUME_PRIVATE;
+    : name === "resume_private" ? env.HUNCH_RESUME_PRIVATE
+    : env.HUNCH_SAVE_NUDGE;
   const fromEnv = parseHookSwitch(name, raw);
   if (fromEnv !== undefined) return { value: fromEnv, source: "env" };
   if (root) {
@@ -146,7 +149,8 @@ export function ignoredHookSwitchValues(name: HookSwitchName, root?: string, env
     : name === "rule_files" ? env.HUNCH_RULE_FILES
     : name === "chat_notes" ? env.HUNCH_CHAT_NOTES
     : name === "resume" ? env.HUNCH_RESUME
-    : env.HUNCH_RESUME_PRIVATE;
+    : name === "resume_private" ? env.HUNCH_RESUME_PRIVATE
+    : env.HUNCH_SAVE_NUDGE;
   if (raw !== undefined && raw.trim() !== "" && parseHookSwitch(name, raw) === undefined) out.push(`${HOOK_SWITCH_ENV[name]}=${JSON.stringify(raw)}`);
   const hooks = root ? configHooks(root) : null;
   if (hooks && hooks[name] !== undefined && parseHookSwitch(name, hooks[name]) === undefined) out.push(`.hunch/config.json hooks.${name}=${JSON.stringify(hooks[name])}`);

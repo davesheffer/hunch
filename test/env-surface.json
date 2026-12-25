@@ -1088,5 +1088,15 @@
         "title": "resume: private decisions are in the brief, marked, unless switched off (HUNCH_RESUME_PRIVATE)"
       }
     ]
+  },
+  "HUNCH_SAVE_NUDGE": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to turn off the request to save a long stretch of talk from which nothing was recorded",
+    "tests": [
+      {
+        "file": "test/save-nudge.test.ts",
+        "title": "the hook asks once, after a long unsaved talk, and the switch turns it off (HUNCH_SAVE_NUDGE)"
+      }
+    ]
   }
 }

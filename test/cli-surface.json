@@ -1791,6 +1791,14 @@
       }
     ]
   },
+  "work": {
+    "tests": [
+      {
+        "file": "test/work-privately.test.ts",
+        "title": "working privately in a public repo with no overlay: nothing lands in .hunch/, and every worktree agrees"
+      }
+    ]
+  },
   "thoughts": {
     "tests": [
       {

@@ -69,7 +69,7 @@ function branch(record: Workspace, name: string) {
 // ---- the kind is registered additively ----------------------------------------------------
 
 test("workspaces is an additive store kind: appended after every existing kind, one file per record", () => {
-  assert.equal(ENTITY_KINDS.at(-1), "workspaces");
+  assert.deepEqual(ENTITY_KINDS.slice(16), ["workspaces", "thoughts"], "a later kind goes after it");
   assert.equal(ENTITY_KINDS.indexOf("workspaces"), 16, "existing kinds keep their positions");
 });
 

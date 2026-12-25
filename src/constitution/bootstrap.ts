@@ -122,7 +122,7 @@ export function bootstrapPolicies(
   const report: BootstrapReport = { scanned: decisions.length, eligible: candidates.length, compiled: [], covered: 0, deferred: 0, uncompilable: 0, conflicted: 0 };
 
   for (const decision of candidates) {
-    const isPrivate = opts.privateOnly ? true : opts.publicOnly ? false : !!store.getPrivateRec("decisions", decision.id);
+    const isPrivate = opts.privateOnly ? true : opts.publicOnly ? false : !!store.overlayRec("decisions", decision.id);
     const baseEvent = eventFor(root, decision, isPrivate);
     const priorEvent = repository.getEvidence(baseEvent.id, homeView);
     try {

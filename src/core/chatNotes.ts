@@ -44,7 +44,7 @@ const SECRETS: Array<[RegExp, string]> = [
 export const withoutSecrets = (text: string): string => SECRETS.reduce((t, [re, to]) => t.replace(re, to), text);
 
 /** The person's own words. A paste is someone else's text, and may be a log or a customer's mail. */
-const ownWords = (prompt: string): string => stripHostBlocks(prompt)
+export const ownWords = (prompt: string): string => stripHostBlocks(prompt)
   .replace(/<pasted_content\b[^>]*>[\s\S]*?(?:<\/pasted_content>|$)/gi, " [pasted text] ")
   .replace(/```[\s\S]*?(?:```|$)/g, " [code] ").trim();
 
