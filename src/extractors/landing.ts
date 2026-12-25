@@ -230,7 +230,11 @@ function revertOf(d: Decision, r: Revert): "reverted" | "maybe" | null {
 
 /** Each decision on the commit a rebase made of its own. */
 function followed(decisions: Decision[], root: string): Decision[] {
-  const moved = decisions.map((d) => { const commit = d.commit && currentSha(root, d.commit); return commit && commit !== d.commit ? { ...d, commit } : d; });
+  const moved = decisions.map((d) => {
+    const was = shaOf(d), now = was && currentSha(root, was);
+    if (now === was) return d;
+    return d.commit ? { ...d, commit: now } : { ...d, provenance: { ...d.provenance, evidence: d.provenance.evidence.map((e) => (e === `${WORK}${was}` || e === `${SQUASH}${was}` ? e.replace(was, now) : e)) } };
+  });
   return moved.some((d, i) => d !== decisions[i]) ? moved : decisions;
 }
 
@@ -379,7 +383,7 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
     homes.add(inPublic(d) ? "public" : "private");
   });
   close();
-  const rebased = all.filter((d) => d.commit && currentSha(root, d.commit) !== d.commit);
+  const rebased = all.filter((d) => shaOf(d) && currentSha(root, shaOf(d)) !== shaOf(d));
   if (!marked.length && !amended.length && !rebased.length) return { homes, landed };
   const tracked = trackedRecords(root, all.filter(inPublic).map((d) => d.id));
   const put = (d: Decision, drop: RegExp, add: string[], commit = d.commit): void => {
@@ -392,11 +396,11 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
     const on = d.commit ? to.slice(0, d.commit.length) : null;
     put(d, new RegExp(`^(?:${drop}${on ? `commit:|${PATCH_ID_PREFIX}|` : ""}work:|squash:)`), [...add, ...(on ? [] : [`${squash ? SQUASH : WORK}${to}`]), ...(on ? [`commit:${on}`, ...(patch ? [`${PATCH_ID_PREFIX}${patch}`] : [])] : [])], on);
   };
-  for (const d of rebased) moved(d, currentSha(root, d.commit!), "", []);
-  // Linked by hand to a commit that was then amended. The commit's own draft is replaced instead.
+  for (const d of rebased) moved(d, currentSha(root, shaOf(d)), "", [], !!tag(d, SQUASH));
+  // Linked by hand, or saved in talk, on a commit that was then amended. The commit's own draft is replaced instead.
   for (const d of all) {
-    const from = d.commit && amended.find((sha) => sameCommit(sha, d.commit!));
-    if (from && (d.id !== decisionId(from) || d.provenance.source.includes("human_confirmed"))) moved(d, made!.sha, "", []);
+    const from = shaOf(d) && amended.find((sha) => sameCommit(sha, shaOf(d)));
+    if (from && (!d.commit || d.id !== decisionId(from) || d.provenance.source.includes("human_confirmed"))) moved(d, made!.sha, "", []);
   }
   if (made?.branch) for (const d of marked) if (tag(d, UNMERGED) === made.branch && !shaOf(d)) put(d, /^work:/, [`${WORK}${made.sha}`]);
 
@@ -425,17 +429,19 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
       landing = branchLanding(root, branch, tip, undefined, { name: refs.main, ref: refs.mains[i]!, head });
       if (landing.verdict.status === "merged") break;
     }
-    if (landing?.verdict.status !== "merged") {
+    // The default branch was moved up to it. Without a commit of its own a branch looks the same.
+    const movedUp = landing?.verdict.status === "no-commits" && own.some((c) => c.branch === branch && sameCommit(currentSha(root, c.sha), tip));
+    if (landing?.verdict.status !== "merged" && !movedUp) {
       // Deleted here, by the one who worked on it, and never merged.
       if (!ref && landing?.verdict.status === "unmerged" && !branchesContaining(tip, root).length) for (const d of mine) put(d, /^unmerged:/, [`${DROPPED}${branch}`]);
       continue;
     }
     for (const d of mine) {
       // Saved after the branch's last commit: an ordinary merge brought it with the tip.
-      const to = landing.squash ?? [...(landing.rebase ?? [])].find(([from]) => sameCommit(from, shaOf(d)))?.[1] ?? (shaOf(d) || landing.rebase ? undefined : tip);
+      const to = landing!.squash ?? [...(landing!.rebase ?? [])].find(([from]) => sameCommit(from, shaOf(d)))?.[1] ?? (shaOf(d) || landing!.rebase ? undefined : tip);
       if (!to) continue;
-      if (landing.squash) landed.set(branch, to);
-      moved(d, to, "unmerged:|", [`${LANDED}${branch}`], !!landing.squash);
+      if (landing!.squash) landed.set(branch, to);
+      moved(d, to, "unmerged:|", [`${LANDED}${branch}`], !!landing!.squash);
     }
   }
   if (landed.size) close();
