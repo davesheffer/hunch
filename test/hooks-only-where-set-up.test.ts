@@ -46,7 +46,10 @@ function bed() {
     git(root, "commit", "-qm", "feat: a");
     return root;
   };
-  const hunch = (cwd: string, ...args: string[]) => run(cwd, process.execPath, [TSX, CLI, ...args]);
+  const hunch = (cwd: string, ...args: string[]) => {
+    const r = spawnSync(process.execPath, [TSX, CLI, ...args], { cwd, env, encoding: "utf8", timeout: 120_000 });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  };
   return {
     dir, home, ran, git, write, repo, run, hunch,
     /** What the stand-in was started for, once background jobs had time to start. */
