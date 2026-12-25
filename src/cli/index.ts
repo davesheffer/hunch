@@ -50,6 +50,7 @@ import { assertCompleteRepoScan, assertNoTotalParseFailure, indexRepo, mergeScan
 import { isParserLoadError, loadNativeTreeSitter } from "../extractors/nativeTreeSitter.js";
 import { syncCommit, recordFailure, captureTestRun, testCaptureSummary, type SyncResult } from "../synthesis/synthesize.js";
 import { rangeCommits as syncRangeCommits, syncRange } from "../synthesis/syncrange.js";
+import { markCaptured, missedCommits } from "../synthesis/catchup.js";
 import { parseTestReport } from "../extractors/testreport.js";
 import {
   readSynthesisPreference,
@@ -77,7 +78,7 @@ import { requirePerson, personTokenVerified, personTokenHome, initPersonToken, t
 import { appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
 import { extractInlineIntent } from "../extractors/comments.js";
 import { parseDocRules, planDocRules, docRulePlanIsDirty, withoutMarkedRules, recordedDocRuleKey, recordedDocRuleSource, recordedDocRuleHash, docRuleHash, type DocRule, type DocRuleIssue } from "../extractors/docRules.js";
-import { hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
+import { currentBranch, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
 import { renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras } from "../core/checkreport.js";
@@ -1010,6 +1011,10 @@ program
     store.json.ensureDirs();
     // next-commit: the user's commit may have taken held files with it; drop them first.
     if (opts.fromHook) reconcileHeldCaptures(hunchPaths(root).hunch);
+    // The hook names the commit it ran for; HEAD may have moved on since (hooks.ts block()).
+    const hooked = opts.fromHook && !sha && !!process.env.HUNCH_COMMIT;
+    const made = { branch: hooked ? process.env.HUNCH_COMMIT_BRANCH ?? "" : currentBranch(root) };
+    const target = sha || (hooked ? process.env.HUNCH_COMMIT! : headSha(root));
     // Self-repair rides every sync (Phase 5, §59.5): a commit's renames heal the
     // exact-path bindings they break. Sync defers the repair commit so every
     // touched home is flushed at most once after all capture/review writes.
@@ -1022,7 +1027,7 @@ program
     let repairedBindings = 0;
     if (!rangeShas) {
       try {
-        const repaired = runRepair(store, root, sha ?? headSha(root), true, { commitMode: "deferred" });
+        const repaired = runRepair(store, root, target, true, { commitMode: "deferred" });
         if (repaired?.applied) {
           publicRepairTouched = repaired.publicTouched;
           privateRepairTouched = repaired.privateTouched;
@@ -1055,7 +1060,7 @@ program
       }
       if (results.some((x) => x.status === "written")) store.reindex();
     } else {
-      const r = await syncCommit(store, root, sha ?? headSha(root), {
+      const capture = {
         force: opts.force,
         private: toOverlay,
         // A split-private overlay is sensitive/local by definition. A shared store
@@ -1064,8 +1069,17 @@ program
         deep: opts.deep,
         verify: opts.verify,
         samples: parseSamples(opts.samples),
-      });
+      };
+      const r = await syncCommit(store, root, target, { ...capture, ...(opts.fromHook ? { from: made } : {}) });
       results = [r];
+      if (opts.fromHook) {
+        const missed = missedCommits(root).filter((c) => c.sha !== target);
+        for (const c of missed) {
+          try { results.push(await syncCommit(store, root, c.sha, { private: toOverlay, localOnly: true, from: { branch: c.branch } })); } catch { /* the next capture tries again */ }
+        }
+        markCaptured(root, [target, ...missed.map((c) => c.sha)]);
+        if (r.status !== "written" && results.some((x) => x.status === "written")) store.reindex();
+      }
       if (r.status === "written") {
         store.reindex();
         if (!opts.quiet) console.log(`✓ captured decision ${r.decision?.id} via ${r.provider}: "${r.decision?.title}"`);

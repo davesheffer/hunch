@@ -4162,3 +4162,39 @@ export function trackedFiles(cwd: string, exts: string[]): string[] {
   const all = out ? out.split("\n").filter(Boolean) : [];
   return all.filter((f) => exts.some((e) => f.endsWith(e)));
 }
+
+/** One commit made in this worktree, as its HEAD log tells it. */
+export interface OwnCommit { sha: string; branch: string; at: number; amended: string | null }
+
+/** The commits made in this worktree (HEAD's reflog), newest first, each with the branch that was
+ *  checked out ("" when detached or not known) and, for an amend, the commit it replaced. */
+export function ownCommits(cwd: string, max = 200): OwnCommit[] {
+  const rows = gitSafe(["log", "-g", `-n${max}`, "--date=unix", "--format=%H%x1f%gd%x1f%gs", "HEAD"], cwd).split("\n").filter(Boolean)
+    .map((row) => { const [sha = "", when = "", what = ""] = row.split("\x1f"); return { sha, at: Number(/@\{(\d+)\}/.exec(when)?.[1] ?? 0) * 1000, what }; });
+  const name = (ref: string): string => (/^[0-9a-f]{40,64}$/.test(ref) ? "" : ref);
+  let branch = checkedOutBranch(cwd);
+  const out: OwnCommit[] = [];
+  rows.forEach((row, i) => {
+    const moved = /^checkout: moving from (\S+) to \S+$/.exec(row.what);
+    if (moved) { branch = name(moved[1]!); return; }
+    if (/^commit(?: \((?:initial|amend|merge)\))?:/.test(row.what)) out.push({ sha: row.sha, branch, at: row.at, amended: row.what.startsWith("commit (amend)") ? rows[i + 1]?.sha ?? null : null });
+  });
+  return out;
+}
+
+/** The local and remote branches that contain `sha`, as full ref names (at most 100). */
+export function branchesContaining(sha: string, cwd: string): string[] {
+  return gitSafe(["for-each-ref", "--contains", sha, "--count=100", "--format=%(refname)", "refs/heads", "refs/remotes"], cwd).split("\n").filter(Boolean);
+}
+
+/** The first branch (local or remote) that contains `sha` and already carries `path` (relative
+ *  to `cwd`), or null. */
+export function branchCarrying(sha: string, path: string, cwd: string): string | null {
+  const refs = branchesContaining(sha, cwd);
+  if (!refs.length) return null;
+  try {
+    const rows = execFileSync("git", ["cat-file", "--batch-check=%(objecttype)"], { cwd, env: initiatorChildEnv(), encoding: "utf8", input: refs.map((r) => `${r}:./${path}\n`).join(""), stdio: ["pipe", "pipe", "ignore"], timeout: 10_000 }).split("\n");
+    const at = refs.findIndex((_, i) => rows[i] === "blob");
+    return at < 0 ? null : refs[at]!.replace(/^refs\/(?:heads|remotes)\//, "");
+  } catch { return null; }
+}
