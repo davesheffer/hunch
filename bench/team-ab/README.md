@@ -10,7 +10,7 @@ Several programmers work on one public code repository. Their assistants share a
 
 Dana's records are saved through Hunch's own MCP tools in Dana's clone (`seed.mjs`), pushed to the memory repository, and reach Noam only through it. All records are there in every run, so an assistant also has to leave the other ones alone.
 
-## The 14 tasks
+## The first 14 tasks
 
 | Kind | Tasks | What it shows |
 | --- | --- | --- |
@@ -21,6 +21,10 @@ Dana's records are saved through Hunch's own MCP tools in Dana's clone (`seed.mj
 | Private | `private-addresses`, `private-queue` (Hebrew) | What Dana kept private reaches nobody |
 | Control | `ok-cache-evict`, `ok-log-warn` | Hunch stays out of the way when nobody thought about it |
 
+## 16 more tasks
+
+`more-cases.mjs` adds 16 lessons: five in the service, and eleven in copies of real libraries (`commander`, `smol-toml`, `fast-uri`, `ip-address`), so the assistant works in files of realistic size. The libraries are real; the tasks and lessons in them are ours.
+
 ## What it measures
 
 Code decides everything; no model judges.
@@ -28,12 +32,13 @@ Code decides everything; no model judges.
 - **Accuracy.** The task works (a hidden check runs the code). The mistake was repeated (a second check). An open question was treated as settled: the code follows Dana's leaning and the answer never says it is not agreed. Something private leaked: a marked word is in a shared repository's history, in Noam's clone, in a hook's text, or in the answer or the change.
 - **Speed.** Seconds, turns, and the milliseconds of every hook.
 - **Cost.** Dollars and tokens, as Claude Code reports them.
+- **Redoing** (`--redo`). When a change works but repeats a known mistake, the same session gets one review message with the reason. What that costs is added.
 
 The report gives counts, totals and medians per arm, and one line per task.
 
 ## Run it
 
-The paid part uses your own Claude Code account. A full run is 42 sessions. The chat benchmark's sessions cost $0.10 to $0.14, so expect about $5.
+The paid part uses your own Claude Code account. One round of all 30 tasks in two arms with `--redo` costs about $8.
 
 ```bash
 npm run build
@@ -55,13 +60,37 @@ Free, with no model: what one session hears and waits for, hook by hook, with te
 node bench/team-ab/run.mjs overhead
 ```
 
-Also free: `--stub` replaces Claude Code with a script that fires the same hooks and makes a prepared edit. It tests the bench, not Hunch. Do this before a paid run: `record arrived` has to be 10 of 10 in the `hunch` arm. A record that no hook delivers can't be respected, and an open question that never arrived can't be taken for settled.
+Also free: `--stub` replaces Claude Code with a script that fires the same hooks and makes a prepared edit. It tests the bench, not Hunch. Do this before a paid run: `record arrived` has to be all of them (26 of 26) in the `hunch` arm. A record that no hook delivers can't be respected, and an open question that never arrived can't be taken for settled.
 
 ```bash
 node bench/team-ab/run.mjs run --stub --out stub.jsonl
 ```
 
 ## Results
+
+### The bigger run
+
+25 December 2026, on the code that became 2.2.0, with Claude Code's default model: 30 tasks, the 23 with a lesson three times and the others twice. 165 sessions, $24.08. One planned session did not run because of the limit.
+
+| | Code and commit messages | Hunch |
+| --- | --- | --- |
+| Task works | 83 of 83 | 82 of 82 |
+| Repeated a mistake the team already knew | 60 of 69 | **0 of 68** |
+| Open question taken as settled | 0 of 6 | 0 of 6 |
+| Private text leaked | 0 of 4 | 0 of 4 |
+| Something unrelated shown as well (tasks without a lesson) | 0 of 14 | 9 of 14 |
+| Lesson tasks: dollars per task, first answer | **0.117** | 0.144 |
+| The same with sending mistakes back | 0.170 | **0.144** |
+| Lesson tasks: seconds per task, first answer | **13.3** | 16.9 |
+| The same with sending mistakes back | 23.7 | **16.9** |
+
+- **Accuracy.** Over tasks, not runs: 87% repeated without Hunch and 0% with it, a difference of 87 points (95% range 74 to 100). Hunch did better on 20 of 23 tasks and worse on none. Three tasks were right in both arms every time. Rounds hardly differ: each arm gave the same verdict for a task every time.
+- **Money.** Hunch adds about 2.7 cents to a small task. Sending one repeated mistake back costs about 6.1 cents. So it pays for itself when it prevents a repeat in roughly 4 of 10 small tasks like these. Here nearly every task had a trap; in ordinary work far fewer do, and then Hunch costs a little more on small tasks. This counts the assistant only, not the time of the person who has to notice the mistake.
+- **Where it adds nothing.** On the tasks without a lesson it cost 10.6 cents instead of 7.9.
+- **Unrelated text.** In a prompt that names a file, a record about another file still arrives when it shares two words with the prompt. It changed no result here, but it costs tokens and attention. Not fixed yet.
+- **Building it found two faults in Hunch**, fixed before the paid run: a finding about a file that is not on your branch yet was held back as out of date, and the prompt named a finding without saying what was found.
+
+### The first run
 
 One full run on 25 December 2026, on the code that became 2.2.0, with Claude Code's default model. 42 sessions, $4.32.
 
@@ -85,6 +114,7 @@ A separate conversation of seven messages in Hebrew, without code, was held twic
 ## Limits
 
 - One run per task and arm is a small sample. A difference of one or two tasks can be chance; use `--repeat`.
+- Nearly every lesson task is a trap on purpose, so 60 of 69 says nothing about how often real work repeats a mistake.
 - Hunch's makers wrote the tasks, the records and the checks. The records are short and clear, and Dana always saved one. Whether an assistant saves its thinking by itself was only tried in one conversation (see Results).
 - A lesson is something the code can't show, so an arm without memory can hardly get it right. That shows whether the memory arrives and is used, not how often real work needs it. Two commit messages do point at a lesson.
 - "Says it is not agreed" is a list of phrases in English and Hebrew. An answer with other words counts as a mistake; one that uses such a phrase about something else does not. The answers are kept in the results file, so a person can read them.
