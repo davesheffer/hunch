@@ -12,6 +12,8 @@ import { commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompl
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
 import { selectProvider, selectEnsemble, selectVerifier, verifyDecisionSafe, DeterministicProvider, UnusableOutputError, type SynthProvider, type DecisionDraft, type BugDraft, type CommitInput, type FailureInput } from "./provider.js";
+import { chatFor, forgetChat, type ChatContext } from "../core/chatNotes.js";
+import { hookSwitch } from "../core/hookSwitches.js";
 import { decisionId, bugId, constraintId } from "../core/ids.js";
 import { commitCoveredBy } from "../core/dupdetect.js";
 import { pathMatchesGlob } from "../core/glob.js";
@@ -158,12 +160,15 @@ export async function syncCommit(
   // Shared mode remains an explicit team policy and keeps its existing provider
   // behavior unless the caller asked for a private capture.
   const localOnly = opts.localOnly ?? !!opts.private;
+  // Only the newest commit: the chat on file is about what was just done, not about old history.
+  let chat: ChatContext | null = null;
+  if (!localOnly && hookSwitch("chat_notes", root).value === true && meta.sha === headSha(root)) chat = chatFor(root, substantiveFiles, currentBranch(root) ?? "");
   const wantVerify = !localOnly && !!(opts.verify || opts.deep);
   const provider = localOnly
     ? new DeterministicProvider()
     : opts.deep
     ? (await selectEnsemble({ root, samples: opts.samples })) ?? await selectProvider({ root })
-    : opts.force || wantVerify || isSignificant(meta, analysis, substantiveFiles)
+    : opts.force || wantVerify || chat || isSignificant(meta, analysis, substantiveFiles)
       ? await selectProvider({ root })
       : new DeterministicProvider();
   const input: CommitInput = { subject: meta.subject, body: meta.body, files: substantiveFiles, diff, analysis };
@@ -175,6 +180,7 @@ export async function syncCommit(
     const pr = await (opts.prContext ?? prContextFor)(root, { sha: meta.sha, subject: meta.subject }, { thread: wantVerify });
     if (pr) input.pr = pr;
   }
+  if (chat && provider.name !== "deterministic") input.chat = chat.text;
   let draft = await draftDecisionSafe(provider, input);
   // The Critic pass: audit the draft against the commit, PRUNE unsupported alternatives
   // (BEFORE they scaffold tripwires below) and consequences, and lower confidence on weak
@@ -190,6 +196,7 @@ export async function syncCommit(
   // (no schema change → respects forward-migration invariant con_947c578b2c).
   const synthBits: string[] = [`provider=${actualProvider}`];
   if (input.pr) synthBits.push(`pr=#${input.pr.number}${input.pr.thread ? "+thread" : ""}`);
+  if (input.chat && !draft.fellBackTo) synthBits.push(`chat=${chat!.entries}`);
   if (draft.fallbackKind) synthBits.push(`fallback=${draft.fallbackKind}`);
   if (draft.samples) synthBits.push(`samples=${draft.samples}`);
   if (draft.agreement != null) synthBits.push(`agreement=${draft.agreement}`);
@@ -286,6 +293,7 @@ export async function syncCommit(
   // which read as an accidental bypass and invited exactly that wrong fix.
   if (home === "private") store.putPrivate("decisions", decision);
   else store.json.put("decisions", decision);
+  if (input.chat && !draft.fellBackTo) forgetChat(root, chat);
   return { status: "written", decision, provider: actualProvider, home, ...(draft.fallbackReason ? { fallbackReason: draft.fallbackReason } : {}) };
 }
 

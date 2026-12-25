@@ -18,20 +18,21 @@
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-export type HookSwitchName = "lean_grounding" | "quiet_empty" | "daemon" | "loop" | "rule_files";
+export type HookSwitchName = "lean_grounding" | "quiet_empty" | "daemon" | "loop" | "rule_files" | "chat_notes";
 export type HookSwitchValue = boolean | "preserve";
 export interface HookSwitchSetting {
   value: HookSwitchValue;
   source: "env" | "config" | "default";
 }
 
-export const HOOK_SWITCH_NAMES: readonly HookSwitchName[] = ["lean_grounding", "quiet_empty", "daemon", "loop", "rule_files"];
+export const HOOK_SWITCH_NAMES: readonly HookSwitchName[] = ["lean_grounding", "quiet_empty", "daemon", "loop", "rule_files", "chat_notes"];
 export const HOOK_SWITCH_ENV: Readonly<Record<HookSwitchName, string>> = {
   lean_grounding: "HUNCH_LEAN_GROUNDING",
   quiet_empty: "HUNCH_QUIET_EMPTY",
   daemon: "HUNCH_HOOK_DAEMON",
   loop: "HUNCH_LOOP",
   rule_files: "HUNCH_RULE_FILES",
+  chat_notes: "HUNCH_CHAT_NOTES",
 };
 
 interface ConfigHooksRead { hooks: Record<string, unknown> | null; problems: string[] }
@@ -117,7 +118,8 @@ export function hookSwitch(name: HookSwitchName, root?: string, env: NodeJS.Proc
     : name === "quiet_empty" ? env.HUNCH_QUIET_EMPTY
     : name === "daemon" ? env.HUNCH_HOOK_DAEMON
     : name === "loop" ? env.HUNCH_LOOP
-    : env.HUNCH_RULE_FILES;
+    : name === "rule_files" ? env.HUNCH_RULE_FILES
+    : env.HUNCH_CHAT_NOTES;
   const fromEnv = parseHookSwitch(name, raw);
   if (fromEnv !== undefined) return { value: fromEnv, source: "env" };
   if (root) {
@@ -125,7 +127,7 @@ export function hookSwitch(name: HookSwitchName, root?: string, env: NodeJS.Proc
     const fromConfig = hooks ? parseHookSwitch(name, hooks[name]) : undefined;
     if (fromConfig !== undefined) return { value: fromConfig, source: "config" };
   }
-  return { value: name !== "loop", source: "default" };
+  return { value: name !== "loop" && name !== "chat_notes", source: "default" };
 }
 
 /** Values set for a switch that no level recognized (so the next level decided), as
@@ -136,7 +138,8 @@ export function ignoredHookSwitchValues(name: HookSwitchName, root?: string, env
     : name === "quiet_empty" ? env.HUNCH_QUIET_EMPTY
     : name === "daemon" ? env.HUNCH_HOOK_DAEMON
     : name === "loop" ? env.HUNCH_LOOP
-    : env.HUNCH_RULE_FILES;
+    : name === "rule_files" ? env.HUNCH_RULE_FILES
+    : env.HUNCH_CHAT_NOTES;
   if (raw !== undefined && raw.trim() !== "" && parseHookSwitch(name, raw) === undefined) out.push(`${HOOK_SWITCH_ENV[name]}=${JSON.stringify(raw)}`);
   const hooks = root ? configHooks(root) : null;
   if (hooks && hooks[name] !== undefined && parseHookSwitch(name, hooks[name]) === undefined) out.push(`.hunch/config.json hooks.${name}=${JSON.stringify(hooks[name])}`);

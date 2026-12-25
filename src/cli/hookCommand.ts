@@ -12,7 +12,7 @@ import { looksLikeCorrection, CORRECTION_NUDGE, stripHostBlocks } from "../core/
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
 import { HunchStore, type AssembledContext } from "../store/hunchStore.js";
-import { teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir } from "../extractors/git.js";
+import { currentBranch, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
@@ -46,6 +46,7 @@ import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { SIBLING_HEADING, functionBodyHash, siblingGrounding } from "../core/siblingfix.js";
 import { isReadOnlyCommand } from "../core/readOnlyCommand.js";
+import { noteChat } from "../core/chatNotes.js";
 import { shownFiles } from "../core/shownFiles.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { observedCheck } from "../core/observedCheck.js";
@@ -375,6 +376,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // not just obey it this once and forget it next session.
         // Shell writes are measured from the start of each prompt.
         refreshShellBaseline(root, evt.session_id);
+        if (evt.prompt && hookSwitch("chat_notes", root).value === true) {
+          noteChat(root, { session: evt.session_id, branch: currentBranch(root), asked: provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : "", said: evt.prompt });
+        }
         const isCorrection = looksLikeCorrection(evt.prompt);
         // Once per session is enough for the bare availability reminder — repeating it
         // every prompt burns context for zero information (dec_244397d920). It is deduped

@@ -1058,5 +1058,15 @@
         "title": "rule files: the switch turns them off and removes them (HUNCH_RULE_FILES)"
       }
     ]
+  },
+  "HUNCH_CHAT_NOTES": {
+    "class": "hunch-config",
+    "purpose": "Opt in to keeping chat on this machine until the next commit's decision has read it (default off)",
+    "tests": [
+      {
+        "file": "test/chat-notes.test.ts",
+        "title": "chat notes: a draft reads them only when switched on, never for a private capture, and then they are gone"
+      }
+    ]
   }
 }
