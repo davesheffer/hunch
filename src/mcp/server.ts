@@ -180,6 +180,19 @@ const saveTaskIdField = TaskIdSchema.optional().describe(
   "Task ID, to attribute this save to it; never affects capture authority.",
 );
 
+/** The everyday tools that answer for one checkout without describing `cwd` themselves. They get
+ *  it bare: the name says enough, and each schema is read every session. Without it an agent in
+ *  another worktree would hear the home checkout's memory. */
+const BARE_CWD_TOOLS: ReadonlySet<string> = new Set([
+  "hunch_query", "hunch_why", "hunch_check_constraints", "hunch_blast_radius", "hunch_findings", "hunch_structure",
+  "hunch_merge_verdict", "hunch_compare", "hunch_runbook", "hunch_now", "hunch_escalations", "hunch_challenge",
+]);
+function withCwd(name: string, config: unknown): unknown {
+  if (!BARE_CWD_TOOLS.has(name)) return config;
+  const { inputSchema, ...rest } = config as { inputSchema?: object };
+  return { ...rest, inputSchema: { ...inputSchema, cwd: z.string().optional() } };
+}
+
 /** Pulls the cwd hint out of a tool call's already-parsed first argument. The wrapper
  *  runs for EVERY tool (read and write), so this assumes nothing about any one tool's
  *  input shape: anything that is not an object with a non-blank string `cwd` yields
@@ -705,6 +718,8 @@ const destinationRoot = (home: "public" | "private", store: HunchStore, root: st
 // caller what was withheld rather than truncating silently.
 /** How long a call for another worktree waits for the calls already running. */
 const ROOT_WAIT_MS = 20_000;
+/** Other worktrees kept ready beside the home root. */
+const PARKED_ROOTS = 4;
 const DEP_CAP = 25; // dependents in hunch_get_dependents
 const QUERY_HITS = 8; // hunch_query matches (was 12)
 const FINDINGS_CAP = 12; // hunch_findings listing
@@ -1394,7 +1409,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   };
   const FORCED_PULL_RETRY_MS = 2_000;
   const FORCED_FAILURE_LIMIT = 3;
-  let lastForcedFailure: { at: number; status: TeamMemoryPullStatus; subject: string } | null = null;
+  type ForcedFailure = { at: number; status: TeamMemoryPullStatus; subject: string } | null;
+  let lastForcedFailure: ForcedFailure = null;
   // True only during the synchronous prefix of a tool callback whose request
   // wrapper just pulled shared memory fresh (set/cleared around the callback).
   let requestPulledFresh = false;
@@ -1471,74 +1487,105 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   installLeanToolList(server, () => toolset.unlisted);
   let activeRequests = 0;
   let pendingRoot: string | null = null;
-  let pendingScheduled = false;
   let closed = false;
-  const activateRoot = (next: string): void => {
-    // canonicalRootPath: a case/8.3 spelling difference must not read as a
-    // DIFFERENT repo — that closed the live store and re-prepared everything
-    // on every same-repo client connect (issue #54).
-    const canonical = canonicalRootPath(findRoot(next));
-    if (canonical === canonicalRootPath(root)) return;
-    const prepared = prepareRoot(canonical, explicitOverlay, true);
-    startupPullPending = false;
-    const previous = store;
-    root = prepared.root;
-    teamFile = prepared.teamFile;
-    teamAdvertised = prepared.teamAdvertised;
-    startupTeamConfig = prepared.startupTeamConfig;
-    startupTeamRoute = prepared.startupTeamRoute;
-    store = prepared.store;
-    nextRemotePullAt = prepared.nextRemotePullAt;
-    consecutivePullFailures = prepared.consecutivePullFailures;
-    indexedSourceStamp = prepared.indexedSourceStamp;
-    lastForcedFailure = null;
-    forcedFailureStreak = 0;
-    previous.close();
-    console.error(`[hunch-mcp] serving Hunch at ${root} (client root)`);
+  // `root`, `store` and the rest are the context of the calls running now. `home` is where a
+  // call without `cwd` belongs: the spawn root, or the root the client moved to. A `cwd` borrows
+  // the server for its own call; the context it displaced is parked (database handle closed) so
+  // coming back costs no pull and no rebuild.
+  // canonicalRootPath: a case/8.3 spelling difference must not read as a DIFFERENT repo — that
+  // closed the live store and re-prepared everything on every same-repo client connect (#54).
+  const rootKey = (path: string): string => canonicalRootPath(findRoot(path));
+  let active = canonicalRootPath(root);
+  let home = active;
+  let homeRoot = root;
+  type RootContext = PreparedRoot & {
+    startupPullPending: boolean; forcedFailureStreak: number; lastFreshPullAt: number; lastForcedFailure: ForcedFailure;
+  };
+  const parked = new Map<string, RootContext>();
+  const enterRoot = (target: string): void => {
+    if (target === active) return;
+    const next: RootContext = parked.get(target)
+      ?? { ...prepareRoot(target, explicitOverlay, true), startupPullPending: false, forcedFailureStreak: 0, lastFreshPullAt: 0, lastForcedFailure: null };
+    parked.delete(target);
+    // No stamp: whether the index is still current is asked again when the root comes back.
+    parked.set(active, { root, teamFile, teamAdvertised, startupTeamConfig, startupTeamRoute, store, nextRemotePullAt, consecutivePullFailures, indexedSourceStamp: undefined, startupPullPending, forcedFailureStreak, lastFreshPullAt, lastForcedFailure });
+    store.close();
+    const extra = [...parked.keys()].filter((key) => key !== home);
+    for (const key of extra.slice(0, Math.max(0, extra.length - PARKED_ROOTS))) parked.delete(key);
+    ({ root, teamFile, teamAdvertised, startupTeamConfig, startupTeamRoute, store, nextRemotePullAt, consecutivePullFailures, indexedSourceStamp, startupPullPending, forcedFailureStreak, lastFreshPullAt, lastForcedFailure } = next);
+    active = target;
   };
 
   const applyPendingRoot = (): void => {
-    pendingScheduled = false;
     if (closed || activeRequests || !pendingRoot) return;
     const next = pendingRoot;
     pendingRoot = null;
     try {
-      activateRoot(next);
+      moveHome(next);
     } catch (error) {
       console.error(`[hunch-mcp] client root change refused: ${(error as Error).message}`);
     }
   };
 
-  const schedulePendingRoot = (): void => {
-    if (closed || activeRequests || !pendingRoot || pendingScheduled) return;
-    pendingScheduled = true;
-    queueMicrotask(applyPendingRoot);
+  const moveHome = (target: string): void => {
+    enterRoot(target);
+    if (home !== target) parked.delete(home);
+    home = target;
+    homeRoot = root;
+    console.error(`[hunch-mcp] serving Hunch at ${root} (client root)`);
   };
 
   const setRoot = (next: string): void => {
     if (closed) throw new Error("MCP server is closed");
-    const canonical = findRoot(next);
-    if (canonical === root) {
-      pendingRoot = null;
-      return;
-    }
-    if (activeRequests) {
-      pendingRoot = canonical;
-      return;
-    }
+    const target = rootKey(next);
     pendingRoot = null;
-    activateRoot(canonical);
+    if (target === home) return;
+    if (activeRequests) pendingRoot = target;
+    else moveHome(target);
   };
+
+  /** Calls waiting for a root other than the active one, oldest first. Only one root is served at
+   *  a time, so every handler sees one stable root and store for its whole run. */
+  const waiting: Array<{ target: string | null; admit: (refusal: string | null) => void }> = [];
+  const admitWaiting = (): void => {
+    applyPendingRoot();
+    while (waiting.length) {
+      const next = waiting[0]!;
+      const target = next.target ?? home;
+      if (target !== active && activeRequests) return;
+      let refusal: string | null = null;
+      try {
+        enterRoot(target);
+        activeRequests++;
+      } catch (error) {
+        refusal = `Failed to switch Hunch to your working directory (${target}): ${(error as Error).message}`;
+      }
+      waiting.shift();
+      next.admit(refusal);
+    }
+  };
+  /** Take the server for one call at `target` (null: home). Resolves to the reason it could not. */
+  const takeRoot = (target: string | null): Promise<string | null> => new Promise((settle) => {
+    const entry = { target, admit: (refusal: string | null) => { clearTimeout(timer); settle(refusal); } };
+    const timer = setTimeout(() => {
+      waiting.splice(waiting.indexOf(entry), 1);
+      settle(`Hunch is serving ${root} and cannot safely switch to ${target ? `your working directory (${target})` : homeRoot} while another call is in flight. Retry once the other call completes.`);
+      admitWaiting();
+    }, ROOT_WAIT_MS);
+    waiting.push(entry);
+    admitWaiting();
+  });
 
   const dispose = (): void => {
     if (closed) return;
     closed = true;
     pendingRoot = null;
+    for (const entry of waiting.splice(0)) entry.admit("The MCP server is closed.");
     store.close();
   };
 
   const runStartupSync = (): void => {
-    if (closed || activeRequests || !startupPullPending) return;
+    if (closed || activeRequests || active !== home || !startupPullPending) return;
     startupPullPending = false;
     pullTeamMemory();
     try {
@@ -1592,46 +1639,24 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     if (!always) keepOutSaid = true;
     return { ...result, content: [...content, { type: "text", text: KEEP_OUT }] };
   };
-  const rootWaiters: Array<() => void> = [];
-  /** Wakes when the last running call ends, or after `ms`. Several calls can wake together, so
-   *  the caller checks activeRequests again and takes the root without another await between. */
-  const callEnded = (ms: number): Promise<void> => new Promise((wake) => {
-    const timer = setTimeout(wake, ms);
-    rootWaiters.push(() => { clearTimeout(timer); wake(); });
-  });
   /** Handlers by name, for the views that answer in another tool's words (MCP_MERGED_TOOLS). */
   const answers = new Map<string, UntypedToolHandler>();
   const answerAs = (name: string, args: Record<string, unknown>, extra: unknown): Promise<ToolResult> =>
     answers.get(name)!(args, extra) as Promise<ToolResult>;
   server.registerTool = ((name: string, config: unknown, callback: UntypedToolHandler) =>
-    !answers.set(name, callback) || hiddenTools.has(name) ? undefined : registerTool(name, config, async (...args: unknown[]) => {
+    !answers.set(name, callback) || hiddenTools.has(name) ? undefined : registerTool(name, withCwd(name, config), async (...args: unknown[]) => {
       // The Claude Code CLI never advertises roots/list_changed for an agent `cd` or worktree
-      // entry, so the cached root never moves and writes land where the process was spawned.
-      // Write tools therefore accept an optional `cwd` (see cwdHintField) as a client-agnostic
-      // fallback, resolved fresh on every call rather than cached, re-homing this stdio
-      // process the way a roots notification would. That is only safe when no other request
-      // is in flight, so that case is refused instead of risked.
-      const cwdHint = cwdHintOf(args[0]);
+      // entry, so the home root never moves by itself. Tools therefore accept `cwd`, a
+      // client-agnostic fallback that holds for that one call: several agents of one session
+      // share this process, each in its own worktree, and none may move the others.
       // A pinned root is the whole point of `hunch mcp --root`: a served partition must not
       // follow the caller's working directory into some other checkout.
-      if (cwdHint !== undefined && !pinned) {
-        const target = canonicalRootPath(findRoot(cwdHint));
-        if (target !== canonicalRootPath(root)) {
-          // Several agents of one session share this process, each in its own worktree, so the
-          // root is usually free again in a moment.
-          const deadline = Date.now() + ROOT_WAIT_MS;
-          while (activeRequests !== 0 && Date.now() < deadline) await callEnded(deadline - Date.now());
-          if (activeRequests !== 0) {
-            return err(`Hunch is serving ${root} and cannot safely switch to your working directory (${target}) while another call is in flight. Retry once the other call completes.`);
-          }
-          try {
-            setRoot(cwdHint);
-          } catch (error) {
-            return err(`Failed to switch Hunch to your working directory (${cwdHint}): ${(error as Error).message}`);
-          }
-        }
-      }
-      activeRequests++;
+      const cwdHint = pinned ? undefined : cwdHintOf(args[0]);
+      const target = cwdHint === undefined ? null : rootKey(cwdHint);
+      if (waiting.length || (target ?? home) !== active) {
+        const refusal = await takeRoot(target);
+        if (refusal) return err(refusal);
+      } else activeRequests++;
       try {
         // Routing is live state, not a startup constant. A branch switch or
         // `hunch shared` can add/remove team.json while this stdio process remains
@@ -1695,8 +1720,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         return label ? { ...answer, content: [...answer.content, { type: "text" as const, text: label }] } : answer;
       } finally {
         activeRequests--;
-        for (const wake of activeRequests ? [] : rootWaiters.splice(0)) wake();
-        schedulePendingRoot();
+        admitWaiting();
       }
     })) as typeof server.registerTool;
 
@@ -4386,7 +4410,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
 
   return {
     server,
-    getRoot: () => root,
+    getRoot: () => homeRoot,
     setRoot: (next: string) => { if (!pinned) setRoot(next); },
     pinned,
     cancelPendingRoot: () => { pendingRoot = null; },
