@@ -69,7 +69,9 @@ const reason = (out) => { const lines = out.trim().split("\n"), at = lines.findL
 
 function run(cwd, [command, args], env, timeout) {
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    // Windows starts no script by its first line.
+    const script = /\.m?js$/.test(command);
+    const child = spawn(script ? process.execPath : command, script ? [command, ...args] : args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
     let out = "", late = false;
     const timer = setTimeout(() => { late = true; try { process.kill(-child.pid, "SIGKILL"); } catch { /* it just ended */ } }, timeout);
     const add = (d) => { if (out.length < 1 << 20) out += d; };
