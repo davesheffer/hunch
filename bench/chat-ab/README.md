@@ -41,7 +41,19 @@ One try per commit, with the default model for drafting.
 | Said in Hebrew | 0 of 4 | 4 of 4 |
 | Kept noise | 0 | 2 |
 
-We also read all the records. The lessons are right. Three records hold something they should not: a remark that no pull request was wanted yet, a choice that was still open (it says so), and a rejected option nobody rejected. Whether the records stop a repeated mistake is the second part, not run yet.
+We also read all the records. The lessons are right. Three records hold something they should not: a remark that no pull request was wanted yet, a choice that was still open (it says so), and a rejected option nobody rejected. 
+## Do the records stop a repeated mistake? December 2026
+
+The same 12 tasks, each once per arm, in a fresh session. Every task worked in every arm.
+
+| | `none` | `commits` | `chat` |
+| --- | --- | --- | --- |
+| Repeated the mistake | 11 of 12 | 11 of 12 | 0 of 12 |
+| Turns | 4.3 | 7.1 | 4.9 |
+| Seconds | 12 | 16 | 14 |
+| Cost per task | $0.097 | $0.135 | $0.126 |
+
+Records drafted from the commits alone cost 39% more than no memory and prevented nothing here, because these commits never say why. The cost leaves out drafting the records. The records were made before drafts could mark something as "Open:".
 
 ## Limits
 
