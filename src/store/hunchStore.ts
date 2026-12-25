@@ -47,6 +47,7 @@ import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgat
 import { UNDECIDED_TITLE } from "../core/thoughts.js";
 import { effectiveForbids, type Forbids } from "../core/constraintmatch.js";
 import { ChangeContent, editContent, editsContent, strongestMatch, type EditedFile } from "../core/changeContent.js";
+import { draftGate } from "../core/tripwires.js";
 import { comebacks, decidedBy, gainedFacts, type Gained } from "../core/comeback.js";
 import { isProse } from "../core/codeView.js";
 import { judgeRuleFiles } from "../core/ruleChanges.js";
@@ -2745,11 +2746,11 @@ export class HunchStore {
     const content = change instanceof ChangeContent ? change : new ChangeContent(change.changes);
     const out: VetoHit[] = [];
     const seen = new Set<string>(); // dedup: one hit per decision+alternative
-    const facts = gained ?? gainedFacts(content, files);
+    const facts = gained ?? gainedFacts(content, files), gate = draftGate(facts.flatMap((g) => g.facts), files);
     for (const d of this.told(this.allRecs("decisions"))) {
       if (!isInForce(d)) continue; // in-force only (excludes rejected + window-closed)
       if (!d.alternatives_rejected.length && !d.rejected_tripwires?.length) continue;
-      for (const { tripwire, tier, evidence, files: where } of comebacks(d, content, files, facts)) {
+      for (const { tripwire, tier, evidence, files: where } of comebacks(d, content, files, facts, gate)) {
         const key = `${d.id}::${tripwire.alternative}`;
         if (seen.has(key)) continue;
         seen.add(key);

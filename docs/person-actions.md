@@ -64,7 +64,7 @@ If any record in the plan changed after you saw it, nothing is written and it ha
 
 Applying a decision that replaces another one closes the old one. If a different live decision already covers the same topic, `apply` is refused until you archive that one.
 
-Signing a decision does not arm blocking tripwires for the alternatives it rejected. `hunch review --accept` does that for a draft.
+Signing a decision does not block anything by itself. A change that brings a rejected alternative back gets a warning. To block it, answer "apply as blocking" in the sign-off, or use `hunch review --accept <id>`, which first lists what would be blocked.
 
 ### In everyday words
 

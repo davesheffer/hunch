@@ -6,7 +6,7 @@
 import type { Decision, RejectedTripwire } from "./types.js";
 import { ChangeContent, type FileChange } from "./changeContent.js";
 import { factsIn, isSource, mayHoldFacts, saysNothing, type Fact } from "./codeFacts.js";
-import { chosenNames, factMatches, inScope, parseSpec, tripwiresOf, type Spec } from "./tripwires.js";
+import { chosenNames, draftGate, factMatches, inScope, parseSpec, tripwiresOf, type Spec } from "./tripwires.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { TEST_FILE } from "./testFiles.js";
 
@@ -84,15 +84,26 @@ function minus(a: readonly Fact[], b: readonly Fact[]): Fact[] {
   return a.filter((f) => { const k = keyOf(f); if (had.has(k) || seen.has(k)) return false; seen.add(k); return true; });
 }
 
+const matches = new WeakMap<readonly Gained[], Map<Spec, Fact[]>>();
+/** The facts of a change a name matches, worked out once however many decisions use the name. */
+function matching(spec: Spec, gained: readonly Gained[]): Fact[] {
+  let known = matches.get(gained);
+  if (!known) matches.set(gained, (known = new Map()));
+  let hit = known.get(spec);
+  if (!hit) known.set(spec, (hit = gained.flatMap((g) => g.facts.filter((f) => factMatches(spec, f)))));
+  return hit;
+}
+
 /** The rejected options of one decision this change brings back. */
-export function comebacks(d: Judged, content: ChangeContent, files: readonly string[], gained: readonly Gained[] = gainedFacts(content, files)): Comeback[] {
+export function comebacks(d: Judged, content: ChangeContent, files: readonly string[], gained: readonly Gained[] = gainedFacts(content, files), gate = draftGate(gained.flatMap((g) => g.facts), files)): Comeback[] {
   const out: Comeback[] = [];
   let chosen: ((f: Fact) => boolean) | null = null;
-  for (const tripwire of tripwiresOf(d)) {
+  for (const tripwire of tripwiresOf(d, gate)) {
     const signed = isHumanConfirmed(tripwire.provenance.source);
     const specs = tripwire.forbids.deps.map(parseSpec).filter((s): s is Spec => !!s);
     if (specs.length && gained.length) {
-      const found = gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => specs.some((s) => factMatches(s, f)) && (signed || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
+      const hits = new Set(specs.flatMap((s) => matching(s, gained)));
+      const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
         .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length);
       if (found.length) {
         out.push({ tripwire, tier: "dep", evidence: [...new Set(found.flatMap((g) => g.facts.map(factWords)))].slice(0, 4), files: found.map((g) => g.file) });

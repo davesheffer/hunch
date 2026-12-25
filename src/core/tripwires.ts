@@ -225,7 +225,8 @@ const stripped = (s: string): string => { for (let was = ""; was !== s;) { was =
 export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "decision" | "related_files">): RejectedTripwire | null {
   const { subject, examples } = subjects(alternative);
   if (!subject && !examples) return null;
-  const chosen = chosenNames(d);
+  let read: ReturnType<typeof chosenNames> | undefined;
+  const chosen = { get entries() { return (read ??= chosenNames(d)).entries; }, get words() { return (read ??= chosenNames(d)).words; }, get text() { return (read ??= chosenNames(d)).text; } };
   const deps = new Set<string>(), symbols = new Set<string>(), patterns = new Set<string>(), scope = new Set<string>();
   const areas = areaOf(d.related_files);
   const bare = stripped(subject);
@@ -352,13 +353,47 @@ function cachedDraft(alternative: string, d: Told): RejectedTripwire | null {
   return tw;
 }
 
+/** Could a draft of this option have anything to say about a change? Reading an option properly
+ *  takes a while, and with a thousand decisions nearly none is about the change at hand. */
+export function draftGate(facts: readonly Fact[], files: readonly string[]): (alternative: string, d: Told) => boolean {
+  const pieces = [...new Set(facts.flatMap((f) => `${f.name} ${f.qual ?? ""}`.toLowerCase().split(/[^a-z0-9]+/)).filter((p) => p.length > 2))];
+  const ways = IDIOMS.filter((i) => (facts.length > 0 && i.deps) || i.where?.some((g) => files.some((f) => pathMatchesGlob(f, g))));
+  const about = new Map<NameEntry, boolean>();
+  const mayName = (e: NameEntry): boolean => {
+    let yes = about.get(e);
+    if (yes === undefined) about.set(e, (yes = specsOf(e).some((s) => { const spec = parseSpec(s)!; return facts.some((f) => factMatches(spec, f)); })));
+    return yes;
+  };
+  const near = (related: string): boolean => {
+    if (/[*?{]/.test(related)) return files.some((f) => pathMatchesGlob(f, related));
+    const at = related.lastIndexOf("/");
+    return files.some((f) => (at > 0 ? f.startsWith(related.slice(0, at + 1)) : f === related));
+  };
+  return (alternative, d) => {
+    if (d.related_files.some(near) || alternative.includes("`--")) return true;
+    const low = alternative.toLowerCase();
+    if (pieces.some((p) => low.includes(p)) || ways.some((i) => i.when.test(alternative))) return true;
+    return facts.length > 0 && listedIn(alternative).some(mayName);
+  };
+}
+const listedNames = new Map<string, NameEntry[]>();
+function listedIn(text: string): NameEntry[] {
+  let l = listedNames.get(text);
+  if (!l) {
+    if (listedNames.size > 5000) listedNames.clear();
+    listedNames.set(text, (l = listed(wordsOf(clean(text).replace(/[():]/g, " "))).map((f) => f.entry!)));
+  }
+  return l;
+}
+
 /** Every tripwire in force for a decision: what a person signed, what the assistant gave for an
- *  option that is still rejected, and for the other options a draft from their own words. */
-export function tripwiresOf(d: Told): RejectedTripwire[] {
+ *  option that is still rejected, and for the other options a draft from their own words (`gate`:
+ *  only where it can matter). */
+export function tripwiresOf(d: Told, gate?: (alternative: string, d: Told) => boolean): RejectedTripwire[] {
   const stored = (d.rejected_tripwires ?? []).filter((tw) => isHumanConfirmed(tw.provenance.source) ? !isEmpty(tw.forbids) : !machineDraft(tw) && !isEmpty(tw.forbids) && (d.alternatives_rejected.length === 0 || d.alternatives_rejected.some((a) => same(a, tw.alternative))));
   const out = [...stored];
   for (const a of d.alternatives_rejected) {
-    if (stored.some((tw) => same(tw.alternative, a))) continue;
+    if (stored.some((tw) => same(tw.alternative, a)) || (gate && !gate(a, d))) continue;
     const tw = cachedDraft(a, d);
     if (tw) out.push(tw);
   }
