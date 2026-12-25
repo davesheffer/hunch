@@ -171,8 +171,6 @@ import {
   proofCheckpoint,
   savePipelineState,
   stopVerdict,
-  onLessonsDelivered,
-  lessonReminder,
   unverifiedNag,
 } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
@@ -207,7 +205,6 @@ import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { listUnread, notIndexed, unreadLanguages } from "../extractors/unread.js";
-import { SIBLING_HEADING, functionBodyHash, siblingGrounding, warmSiblingCache } from "../core/siblingfix.js";
 import { refreshShellBaseline, shellWrittenFiles } from "../core/shellwrites.js";
 import { compareCandidates } from "../core/compare.js";
 import { compareCodeUnits } from "../core/canonicalOrder.js";
@@ -337,7 +334,7 @@ registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
 // (`hook` silently: its stdout is the agent's context). The merge drivers still
 // run: a leftover driver that exits without writing %A would let git drop `theirs`.
 const OPT_OUT_ALLOWED = new Set(["uninstall", "doctor", "help", "merge-driver", "merge-driver-grounding"]);
-const OPT_OUT_QUIET = new Set(["hook", "sync", "check", "grounding", "repair-provenance", "workspaces", "sibling-warm", "team-refresh"]);
+const OPT_OUT_QUIET = new Set(["hook", "sync", "check", "grounding", "repair-provenance", "workspaces", "team-refresh"]);
 /** Locations a command writes to (#488), keyed by command path: an opted-out repository
  *  must never receive them, so their repository is gated IN ADDITION to the cwd's.
  *  `base` is what the command itself resolves a relative value against: the cwd's
@@ -6395,7 +6392,7 @@ function sayUnread(root: string, say: (line: string) => void): void {
 // ---- switches (hook-overhead switches) ------------------------------------
 program
   .command("switches")
-  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge, sibling_fixes; loop, chat_notes and sibling_fixes default off) in .hunch/config.json; env vars override.")
+  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge; loop and chat_notes default off) in .hunch/config.json; env vars override.")
   .argument("[name]", HOOK_SWITCH_NAMES.join(" | "))
   .argument("[value]", "on | off | default (lean_grounding also: preserve)")
   .option("--json", "print every switch with its value and source as JSON")
@@ -6609,18 +6606,6 @@ program
     } finally {
       store.close();
     }
-  });
-
-// Internal: the detached worker the pre-edit hook spawns on a sibling-cache miss.
-program
-  .command("sibling-warm", { hidden: true })
-  .description("Internal: compute and cache sibling-fix lessons for one file (background worker; silent, always exits 0).")
-  .argument("<file>", "repo-relative file")
-  .action((file: string) => {
-    // HEAD alone, no store: storeFor() can pull the team overlay over the
-    // network and take its lock, a side effect an edit hook must never start.
-    // The HEAD inventory already supplies the candidates; indexed names only add.
-    try { warmSiblingCache(findRoot(), file, []); } catch { /* silent */ }
   });
 
 // Internal: the detached worker an edit hook spawns when its last team pull is over a minute old.

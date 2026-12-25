@@ -143,8 +143,8 @@
     "core->extractors": {
       "tests": [
         {
-          "file": "test/siblingfix.test.ts",
-          "title": "a fix to one copy surfaces on the other copy"
+          "file": "test/failure-recall.test.ts",
+          "title": "a failing test whose own bug was recorded is recalled with its cause and fix"
         }
       ]
     },

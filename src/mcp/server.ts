@@ -4,7 +4,6 @@ import { conventionSupplements } from '../core/conventionDelivery.js';
 import { type HldDraft, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, canonicalSource as hldCanonicalSource, grillingProtocol as hldGrillingProtocol, importHld, reimportBlock as hldReimportBlock, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft } from "../core/hld.js";
 import { fieldCitationText } from "../core/fieldProvenance.js";
 import { canonicalJson } from "../constitution/canonical.js";
-import { siblingGrounding } from "../core/siblingfix.js";
 import type { DerivedState } from "../core/stateRecords.js";
 /**
  * MCP server — the structured two-way API into the Hunch (DESIGN.md §7 / App. A).
@@ -2178,12 +2177,6 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       }
       const deliver = (envelope: DeliveryEnvelope): ToolResult => {
         const result = deliveredContext(root, as_of ? `${target} (as_of:${as_of})` : target, envelope, extra.sessionId);
-        // Same sibling-fix lesson the pre-edit hook injects, for a file target.
-        // Sibling lessons need a repo-relative file; a target outside the repo gets none.
-        const rel = relative(root, resolve(root, target)).replace(/\\/g, "/");
-        const siblings = as_of || !rel || rel.startsWith("..") || isAbsolute(rel) ? null : siblingGrounding(root, rel, store.recs("symbols"), [], { cache: usesHunch(root) });
-        // Leads the result: the most specific lesson must not trail the memory slice.
-        if (siblings?.text) result.content.unshift({ type: "text", text: siblings.text });
         if (task_id) {
           try {
             // Historical contexts must not borrow today's record text/revision.

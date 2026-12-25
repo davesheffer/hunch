@@ -77,7 +77,6 @@ const EXPECTED: Record<string, Kind> = {
   "hld-approve <file>": "input",
   "export-hld <file>": "confined",
   "derive-rules <path>": "input",
-  "sibling-warm <file>": "input",
   "export-adr <dir>": "output",
   "link --add-file": "input",
   "link --remove-file": "input",

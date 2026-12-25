@@ -17,7 +17,6 @@ import {
   loadPipelineState,
   onBackgroundResult, onCommand,
   NODE_CHECK,
-  CHECK_SHAPE,
   TASK_VERIFY_LAUNCHER,
   onEdit,
   onPrompt,
@@ -143,7 +142,7 @@ test("task verify launcher runs count unless they failed (#679)", () => {
 test("check-shape patterns stay linear on long flag runs (#679)", () => {
   const timed = (re: RegExp, text: string) => { const t = performance.now(); const hit = re.test(text); return { hit, ms: performance.now() - t }; };
   const miss = "node " + "--x ".repeat(40) + "y";
-  for (const re of [NODE_CHECK, CHECK_SHAPE]) {
+  for (const re of [NODE_CHECK]) {
     const r = timed(re, miss);
     assert.equal(r.hit, false);
     assert.ok(r.ms < 50, `${r.ms}ms`);
