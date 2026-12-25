@@ -2022,14 +2022,41 @@ const joinedTeamFile = (overlayRoot: string): string => join(overlayRoot, ".git"
 function noteJoinedTeam(hunchDir: string): void {
   try { writeFileSync(joinedTeamFile(dirname(realpathSync(hunchDir))), "", { flag: "wx" }); } catch { /* already noted */ }
 }
+/** `merge-base` exits 1, and only 1, when the two share no commit. */
+function unrelatedHistories(hunchDir: string, a: string, b: string, env: NodeJS.ProcessEnv): boolean {
+  try { execFileSync("git", ["-C", hunchDir, "merge-base", a, b], { stdio: "ignore", env, timeout: pullLocalGitTimeoutMs() }); return false; }
+  catch (error) { return (error as { status?: number }).status === 1; }
+}
 function mayJoinFirstWriter(hunchDir: string, overlayRoot: string, localHead: string, seen: string, fetched: string, env: NodeJS.ProcessEnv): boolean {
   try { if (!statSync(join(overlayRoot, ".git")).isDirectory() || existsSync(joinedTeamFile(overlayRoot))) return false; } catch { return false; }
-  // `merge-base` exits 1, and only 1, when the two share no commit.
-  const unrelated = (sha: string): boolean => {
-    try { execFileSync("git", ["-C", hunchDir, "merge-base", localHead, sha], { stdio: "ignore", env, timeout: pullLocalGitTimeoutMs() }); return false; }
-    catch (error) { return (error as { status?: number }).status === 1; }
-  };
+  const unrelated = (sha: string): boolean => unrelatedHistories(hunchDir, localHead, sha, env);
   return unrelated(fetched) && (!seen || seen === fetched || unrelated(seen));
+}
+
+/** A remote whose history was replaced is refused, and that must not be silent. `remote`: its new
+ *  tip; `base`: the last commit it had in common with this clone, "" when unknown. Everything after
+ *  `base` is still waiting to be sent. Kept inside the clone's .git until a merge works again. */
+export interface ReplacedHistory { remote: string; base: string }
+const replacedFile = (overlayRoot: string): string => join(overlayRoot, ".git", "hunch-history-replaced");
+export function replacedHistory(hunchDir: string): ReplacedHistory | null {
+  try {
+    const note = JSON.parse(readFileSync(replacedFile(dirname(hunchDir)), "utf8")) as ReplacedHistory;
+    const sha = (v: unknown): boolean => typeof v === "string" && /^[0-9a-f]{40,64}$/.test(v);
+    return sha(note.remote) ? { remote: note.remote, base: sha(note.base) ? note.base : "" } : null;
+  } catch { return null; }
+}
+function noteReplacedHistory(hunchDir: string, localHead: string, seen: string, fetched: string, env: NodeJS.ProcessEnv): void {
+  const git = (...args: string[]): string => gitSafeWithEnv(args, hunchDir, env);
+  const overlayRoot = dirname(realpathSync(hunchDir));
+  let pushed = "";
+  try { pushed = readFileSync(join(overlayRoot, ".git", PUSHED_NOTE), "utf8").trim(); } catch { /* never pushed */ }
+  const branch = git("symbolic-ref", "--short", "HEAD");
+  // The one furthest along leaves the fewest commits to send again.
+  const shared = [replacedHistory(hunchDir)?.base, seen, pushed, branch && git("rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`)]
+    .filter((sha): sha is string => !!sha).map((sha) => git("merge-base", localHead, sha)).filter(Boolean)
+    .map((sha) => ({ sha, waiting: Number(git("rev-list", "--count", `${sha}..${localHead}`)) }))
+    .sort((a, b) => a.waiting - b.waiting);
+  try { writeFileAtomic(replacedFile(overlayRoot), JSON.stringify({ remote: fetched, base: shared[0]?.sha ?? "" })); } catch { /* the merge step still fails */ }
 }
 
 function mergeRemote(
@@ -2098,7 +2125,7 @@ function mergeRemote(
       return false;
     }
   };
-  let fetchedHead = "";
+  let fetchedHead = "", seen = "";
   if (contract) {
     lastPullGitError = undefined;
     const heads = contractRemoteHeads(hunchDir, contract, "fetch", env, timeoutMs);
@@ -2106,12 +2133,13 @@ function mergeRemote(
     if (heads.length === 0) return "unconfigured";
     if (heads.length !== 1 || heads[0]!.ref !== contract.ref) return failed("remote-heads", null);
     lastPullGitError = undefined;
-    const seen = localHead ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env) : "";
+    seen = localHead ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env) : "";
     fetchedHead = fetchContractRef(hunchDir, contract, env, timeoutMs);
     if (!fetchedHead) return failed("fetch");
     if (localHead) allowUnrelatedHistories ||= mayJoinFirstWriter(hunchDir, overlayRoot, localHead, seen, fetchedHead, env);
   } else {
     if (!tryGit(["rev-parse", "--abbrev-ref", "@{upstream}"], pullLocalGitTimeoutMs())) return "unconfigured";
+    seen = upstreamSha(hunchDir, env);
     if (!tryGit(["fetch", "--no-tags"])) return failed("fetch");
     lastPullGitError = undefined;
     fetchedHead = upstreamSha(hunchDir, env);
@@ -2148,9 +2176,14 @@ function mergeRemote(
       ["merged-tree-safe", () => overlayGitTreeIsSafe(hunchDir, headShaWithEnv(hunchDir, env), env)],
     ]);
     if (!bad && contract) noteJoinedTeam(hunchDir);
+    if (!bad) rmSync(replacedFile(overlayRoot), { force: true });
     return bad ? failed(bad) : "merged";
   }
   const mergeError = lastPullGitError;
+  if (localHead && unrelatedHistories(hunchDir, localHead, fetchedHead, env)) {
+    noteReplacedHistory(hunchDir, localHead, seen, fetchedHead, env);
+    return failed("history-replaced", mergeError);
+  }
   tryGit(["merge", "--abort"], pullLocalGitTimeoutMs()); // conflict/timeout → restore a clean tree
   return failed("merge", mergeError);
 }
@@ -2344,14 +2377,18 @@ function pushAgainWhenBeaten(
 
 /** The last commit this clone pushed: inside its own .git, never committed. */
 const PUSHED_NOTE = "hunch-pushed";
+/** Whether a memory clone has anywhere to send its commits. */
+export function hasRemote(hunchDir: string): boolean {
+  try { return /^\s*\[remote /m.test(readFileSync(join(dirname(hunchDir), ".git", "config"), "utf8")); } catch { return false; }
+}
 /** Commits of a memory clone its remote does not have yet, as far as this machine knows; 0 when
  *  it has no remote. `quick` reads files only and answers 1 for "maybe" (hooks ask on every edit). */
 export function unpushedMemory(hunchDir: string, quick = false): number {
   const git = join(dirname(hunchDir), ".git");
   const read = (file: string): string => { try { return readFileSync(join(git, file), "utf8").trim(); } catch { return ""; } };
-  if (!/^\s*\[remote /m.test(read("config"))) return 0;
+  if (!hasRemote(hunchDir)) return 0;
   const branch = /^ref: (.+)$/.exec(read("HEAD"))?.[1];
-  const known = [read(PUSHED_NOTE), read(TEAM_FETCH_REF), ...(branch ? [read(branch.replace("refs/heads/", "refs/remotes/origin/"))] : [])].filter(Boolean);
+  const known = [replacedHistory(hunchDir)?.base ?? "", read(PUSHED_NOTE), read(TEAM_FETCH_REF), ...(branch ? [read(branch.replace("refs/heads/", "refs/remotes/origin/"))] : [])].filter(Boolean);
   const head = branch ? read(branch) : "";
   if (head && known.includes(head)) return 0;
   if (quick) return head ? 1 : 0; // a packed branch has not moved since it was packed

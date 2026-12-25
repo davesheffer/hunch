@@ -14,6 +14,7 @@ import type { Component, Decision, Symbol } from "./types.js";
 import type { ExecutionObligation } from "./pipeline.js";
 import { pathMatchesGlob, pathsRelated } from "./glob.js";
 import { toPosixTarget } from "./paths.js";
+import { bareTitle } from "./standing.js";
 import { isSigned, recordedAt } from "./recordOrder.js";
 import { contestedOn, isLive, renderGrounding, topicCollisions } from "./topics.js";
 import { quoteRecord, MEMORY_DATA_FRAMING } from "./injectionScan.js";
@@ -949,7 +950,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       relevanceTerms,
       line: hypothesis
         ? `${renderHypothesis(hypothesis, validation.state, decision.provenance.source)}${open ? " | ⚠ UNRESOLVED topic" : ""}`
-        : `${decision.id} | decision/${open ? "UNRESOLVED" : decision.status} | ${quoteRecord(`${decision.title}: ${decision.decision}`, 220)}${scopeNote(decision.related_files.length ? decision.related_files : decision.related_components.length ? decision.related_components : ["unanchored"])} | ${sourceTier(decision.provenance.source)}/${validation.state}`,
+        : `${decision.id} | decision/${open ? "UNRESOLVED" : decision.status} | ${quoteRecord(`${open ? bareTitle(decision.title) : decision.title}: ${decision.decision}`, 220)}${scopeNote(decision.related_files.length ? decision.related_files : decision.related_components.length ? decision.related_components : ["unanchored"])} | ${sourceTier(decision.provenance.source)}/${validation.state}`,
     });
   }
 

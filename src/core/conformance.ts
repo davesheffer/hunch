@@ -136,7 +136,7 @@ export function checkConformance(
   const given: ConformanceGraph = opts.graph ?? { symbols: load("symbols"), edges: load("edges") };
   const graph: ConformanceGraph = { symbols: given.symbols, edges: withFileImports(given.symbols, given.edges) };
   const out: ConformanceResult[] = [];
-  for (const d of load("decisions")) {
+  for (const d of store.told(load("decisions"))) {
     if (!isInForce(d)) continue; // in-force only — a REJECTED intent is not an intent
     for (const p of d.conformance ?? []) out.push({ ...evalPredicate(graph, d, p), ...(d.status === "proposed" ? { draft: true as const } : {}) });
   }

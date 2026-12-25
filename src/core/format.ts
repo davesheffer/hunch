@@ -5,7 +5,8 @@ import { listUnread } from "../extractors/unread.js";
 import { STRUCTURE_FILE_SYMBOLS, type AssembledContext, type SearchHit, type StructureView } from "../store/hunchStore.js";
 import { buildDeliveryEnvelope, type DeliveryOptions } from "./delivery.js";
 import { withGraphNote } from "./graphStatus.js";
-import type { Constraint } from "./types.js";
+import type { Constraint, Decision } from "./types.js";
+import { standing } from "./standing.js";
 import { isStateKind, renderStateLine, type StateRecord } from "./stateDelivery.js";
 
 export function formatContext(ctx: AssembledContext, options: DeliveryOptions = {}): string {
@@ -34,9 +35,9 @@ export function ruleStateTag(c: Pick<Constraint, "status" | "challenge">): strin
 function decisionStatusTag(kind: string, record: unknown): string {
   if (kind === "constraints" && record) return ruleStateTag(record as Constraint);
   if (kind !== "decisions" || !record) return "";
-  const { status, superseded_by, valid_to } = record as { status?: string; superseded_by?: string | null; valid_to?: string | null };
-  if (superseded_by) return ` · superseded → ${superseded_by}`;
-  if (status && status !== "accepted") return ` · ${status}`;
+  const { title, status, superseded_by, valid_to } = record as { title?: string; status?: string; superseded_by?: string | null; valid_to?: string | null };
+  const now = standing({ status: (status ?? "accepted") as Decision["status"], superseded_by: superseded_by ?? null, title: title ?? "" });
+  if (now !== "accepted") return ` · ${now}`;
   return valid_to ? ` · closed ${valid_to.slice(0, 10)}` : "";
 }
 

@@ -15,6 +15,7 @@
  * A term common to many live records (document frequency above the cap) names
  * no task and does not count toward the two.
  */
+import { bareTitle } from "./standing.js";
 import type { Bug, Constraint, Decision, Finding } from "./types.js";
 import { constraintScore, lexicalTokens, PROFILE_BASE_SCORE, SEVERITY } from "./delivery.js";
 import { pathMatchesGlob } from "./glob.js";
@@ -384,7 +385,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
       paths.reduce((best, path) => Math.max(best, constraintScore(c, "builder", path)), constraintScore(c, "builder", "")), c.severity !== "blocking");
   }
   for (const d of records.decisions) {
-    consider(d.id, "decision", d.title, [d.title, d.context, d.decision], d.related_files,
+    consider(d.id, "decision", d.title, [bareTitle(d.title), d.context, d.decision], d.related_files,
       base.decisions + (d.status === "accepted" ? 20 : 0) + (d.provenance.confidence ?? 0), true);
     const last = candidates[candidates.length - 1]!;
     last.proposed = proposedOption(own, d.alternatives_rejected, last.tokens);

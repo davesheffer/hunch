@@ -114,6 +114,8 @@ import { me as whoami, recordThought, settledByDecision, settleThought, thinking
 import { fitAnswer } from "./answerSize.js";
 import { listingOrder } from "../core/recordOrder.js";
 import { formatWhyRecord, more, WHY_CAP, WHY_RECORD_ID, whyPage } from "../core/whyRecord.js"; // WHY_CAP: per record-type cap in hunch_why
+import { replacedHistoryNote } from "../integrations/replacedHistory.js";
+import { bareTitle, standing, standingNote } from "../core/standing.js";
 import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, type Escalation } from "../core/escalations.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { scanRecord, publicationWarning, loadVocabulary } from "../core/publication.js";
@@ -229,12 +231,12 @@ const overlayLabel = (store: HunchStore): string => store.unified
 /** Honest auto-commit suffix: reports only what flushCapture ACTUALLY did. A skipped
  *  commit (backstop/lock/nothing staged) says nothing — the record is on disk and the
  *  next flush sweeps it up; claiming "auto-committed" there would be a lie. */
-const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public" | "private", mode: string, publicHunchDir: string): string =>
+const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public" | "private", mode: string, publicHunchDir: string, privateDir: string | null | undefined): string =>
   flush === "held" ? ` (${heldNotice(publicHunchDir)})`
   : flush === "pushed" ? ` (committed + pushed to the ${mode === "shared" ? "shared team store" : "private repo"})`
     : flush === "committed"
       ? home === "private"
-        ? ` (saved on this machine, not pushed yet: offline, no upstream, or a merge conflict. Hunch keeps trying; \`hunch ${mode === "shared" ? "shared" : "private"} --sync\` tries now)`
+        ? privateDir && replacedHistoryNote(privateDir, mode) ? ` (saved on this machine, not pushed. Tell the user: ${replacedHistoryNote(privateDir, mode)})` : ` (saved on this machine, not pushed yet: offline, no upstream, or a merge conflict. Hunch keeps trying; \`hunch ${mode === "shared" ? "shared" : "private"} --sync\` tries now)`
         : " (auto-committed to .hunch/ — rides your next push)"
       : "";
 
@@ -1765,8 +1767,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const hits = await store.hybridSearch(query, QUERY_HITS, { embedder: await embedderReady });
       if (!hits.length) return ok(`No matches for "${echo(query)}".`);
       const lines = hits.map((h) => {
-        const r = store.resolve(h.ref);
-        return `${formatSearchHit(h, r?.record)}${provLine(r?.record)}`;
+        const r = store.toldRecord(h.ref);
+        return `${formatSearchHit(h, r)}${provLine(r as Parameters<typeof provLine>[0])}`;
       });
       return ok(`Top matches for "${echo(query)}": ${LOOKUP_DATA_FRAMING}\n\n${lines.join("\n")}`);
     },
@@ -1843,7 +1845,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const records = (max: number): string[] => {
         const text = (value: string): string => value.length > max ? `${value.slice(0, max).trimEnd()}…` : value;
         return [
-          ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${d.status}] ${d.date.slice(0, 10)} ${d.title}\n      ${text(d.decision)}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
+          ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${standing(d)}] ${d.date.slice(0, 10)} ${d.title}\n      ${text(d.decision)}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
           ...(constraints.shown.length ? [`\nCONSTRAINTS (must not break):\n${constraints.shown.map((c) => `  • ${c.id} [${c.severity}] ${text(c.statement)}${provLine(c)}`).join("\n")}${constraints.note}`] : []),
           ...(bugs.shown.length ? [`\nBUG HISTORY:\n${bugs.shown.map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}\n      root cause: ${text(b.root_cause)}${provLine(b)}`).join("\n")}${bugs.note}`] : []),
         ];
@@ -2327,7 +2329,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const shownRoadmap = roadmap.slice(0, Math.max(0, roadmap_limit ?? 2));
       const L: string[] = [`🔥 Recent (${recent.length}):`];
       if (!recent.length) L.push("  (no decisions recorded yet)");
-      for (const r of recent) L.push(`  ${r.date} [${r.status}] ${r.title} (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
+      const by = new Map(decisions.map((d) => [d.id, standing(d)]));
+      for (const r of recent) L.push(`  ${r.date} [${by.get(r.id) ?? r.status}] ${r.title} (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
       if (decisions.length > recent.length) L.push(`  +${decisions.length - recent.length} more — hunch_now(recent_limit) or hunch now`);
       L.push("", `🗺 Roadmap — live proposed decisions (${roadmap.length}):`);
       if (!roadmap.length) L.push("  (empty — record intent as a PROPOSED decision and it appears here)");
@@ -2341,8 +2344,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       // and the default is anonymous, so the line is publishable by construction.
       const ws = workspaceSummaryLine(store.inUseRecs("workspaces"), workspacesConfig(readConfig(hunchPaths(root))));
       if (ws) L.push("", ws);
-      const escalations = pendingEscalations(store.inUseRecs("decisions"));
-      escalations.push(...premiseEscalations(store.inUseRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+      const escalations = pendingEscalations(decisions);
+      escalations.push(...premiseEscalations(decisions, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
       // Liveness is checked against the FULL store (the title stays scoped to advisory
       // records), so an overlay decision's repair does not go silent.
       escalations.push(...editConflictEscalations([...store.inUseRecs("decisions"), ...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")]));
@@ -2424,10 +2427,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       inputSchema: {},
     },
     async (): Promise<ToolResult> => {
-      const items: Escalation[] = pendingEscalations(store.inUseRecs("decisions"));
+      const told = store.told(store.inUseRecs("decisions"));
+      const items: Escalation[] = pendingEscalations(told);
       // Premise decay: a live decision whose recorded reason died. Question-framed
       // like every entry here — authority never changes until the human answers.
-      items.push(...premiseEscalations(store.inUseRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+      items.push(...premiseEscalations(told, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
       // Live set is the full store, for the reason given in the sibling hunch_now handler.
       items.push(...editConflictEscalations([...store.inUseRecs("decisions"), ...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")]));
       const repairQueue = readActivePendingRepairs(root);
@@ -2574,7 +2578,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const next = remaining.length
           ? ` ${remaining.length} imported live ADR(s) work as unsigned advice (hunch signoff --all).`
           : " No imported ADR review questions remain.";
-        return ok(`✓ ${outcome}${flushNote(flush, home, store.mode, hunchPaths(root).hunch)}${next}${groundingSkipNote(root)}`);
+        return ok(`✓ ${outcome}${flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir)}${next}${groundingSkipNote(root)}`);
       } catch (error) {
         return err(`Could not apply the imported-ADR answer: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -2625,7 +2629,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const from = (d.valid_from ?? d.date).slice(0, 10);
         const window = d.valid_to ? `${from} → ${d.valid_to.slice(0, 10)}` : `${from} → now`;
         const sup = d.superseded_by ? ` (superseded by ${d.superseded_by})` : "";
-        return `  • ${d.id} [${d.status}] (${window})${sup}\n      ${d.title}`;
+        return `  • ${d.id} [${d.superseded_by ? d.status : standing(d)}] (${window})${sup}\n      ${d.title}`;
       });
       return ok(`Decision timeline for "${target}" (newest first):\n${lines.join("\n")}${all.length > page * TIMELINE_CAP ? `\n  …(+${all.length - page * TIMELINE_CAP} older: hunch_why(${JSON.stringify(target)}, view: "timeline", page: ${page + 1}))` : ""}`);
     },
@@ -2672,11 +2676,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         live = liveForTopic(decs, topic);
       }
       if (live.length === 0) {
-        const waiting = decs.filter((d) => sameTopic(d.topic, topic) && d.status === "proposed" && elsewhere(d));
+        const waiting = decs.filter((d) => sameTopic(d.topic, topic) && standingNote(d.title));
         return ok(`No current decision for topic "${topic}". ${waiting.length ? `Not in force here: ${waiting.map((d) => `${d.id} ${d.title}: ${d.decision}`).join("; ")}` : "(Un-anchored, or never captured.)"}${unreadable(store)}`);
       }
       if (live.length > 1) {
-        const list = live.map((d) => `${d.id} ("${d.title}")`).join(", ");
+        const list = live.map((d) => `${d.id} ("${bareTitle(d.title)}")`).join(", ");
         return ok(`Topic "${topic}" has an UNRESOLVED collision (${live.length} live decisions): ${list}.\nGrounding injects nothing until this is resolved — supersede one, or split the topic.`);
       }
       const d = live[0]!;
@@ -2997,7 +3001,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // record commits+pushes its overlay repo; a public one commits .hunch/ in THIS repo
         // (commit only — it rides the user's next push, never auto-pushing their code branch).
         const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "decisions");
-        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
+        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         // The thinking this answers: linked both ways, and nobody's words change.
         let settledNote = "";
         try {
@@ -3209,7 +3213,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (home === "public" && !store.autoCommit && !inNextCommitMode(hunchPaths(root).hunch)) refreshExistingGrounding(root, store); // overlay rules never render into committed grounding; next-commit never rewrites docs (#729)
         const retiredIds = toRetire.filter((c) => !alreadyChallenged.includes(c.id)).map((c) => c.id).join(", ");
         const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${rec.id}${retiredIds ? `, challenge ${retiredIds}` : ""}`, startupTeamRoute ?? undefined, observed.observe, "constraints");
-        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
+        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         const enforce = rec.severity === "blocking"
           ? effectiveForbids(rec)
             ? "blocks an edit that breaks it at strict firmness, and fails a PR whose diff breaks it (CI guard); other edits in its scope go through"
@@ -3401,7 +3405,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       : store.unified ? "[SHARED store: your team sees it]"
         : r.home === "private" ? "[memory overlay: not in this repository]"
           : "[in this repository's own .hunch/: whoever can read the repository can read it once you push]";
-    return ` ${where}${flushNote(flush, r.home, store.mode, hunchPaths(root).hunch)}${publicHomeNote(r.home, store.hasPrivate, r.thought, hunchPaths(root).hunch)}`;
+    return ` ${where}${flushNote(flush, r.home, store.mode, hunchPaths(root).hunch, store.privateDir)}${publicHomeNote(r.home, store.hasPrivate, r.thought, hunchPaths(root).hunch)}`;
   };
   const saveThinking = (t: ThoughtInput & { settled_by?: string; private?: boolean }): ToolResult => {
     const misroute = misrouteGuard(root, `thinking "${t.question.slice(0, 60)}"`, guardEvidence(root, t.files ?? []));
@@ -3494,7 +3498,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const observed = observeReportCapture(root, task_id, "findings", stored, home, !!existing, kept ? undefined : home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
         store.reindexIfMoved();
         const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "findings");
-        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
+        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         const where = kept ? KEPT_NOTE + observed.note : finding.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
           : home === "private" ? ` [${overlayLabel(store)}]${flushed}` : flushed;

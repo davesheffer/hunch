@@ -21,6 +21,7 @@ import { writeFileAtomic } from "../core/io.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { listingOrder, signedThenNewest } from "../core/recordOrder.js";
+import { bareTitle, isDisputed, standingNote } from "../core/standing.js";
 import { laterFixes, laterRewrites } from "../core/repairs.js";
 import type { Bug, Constraint, Decision } from "../core/types.js";
 
@@ -118,7 +119,7 @@ function decisionLine(d: Decision, fixes: Fixes): string {
   const later = fixes.get(d.id)?.[0];
   const rewrite = fixes.rewrites.get(d.id)?.[0];
   const rejected = d.alternatives_rejected.map(oneLine).filter(Boolean).slice(0, 4).map((r) => clip(r, 160));
-  return `- Decided: ${sentence(clip(what, 320))}${why ? ` Why: ${sentence(clip(why, 240))}` : ""}${rejected.length ? ` Rejected: ${sentence(rejected.join("; "))}` : ""}${later ? ` Its code later needed a fix: ${sentence(clip(oneLine(later.title), 160))}` : rewrite ? ` Its code was rewritten since: ${sentence(clip(oneLine(rewrite.title), 160))}` : ""} (${d.id})`;
+  return `- ${standingNote(d.title)}${isDisputed(d) ? "One answer" : "Decided"}: ${sentence(clip(what, 320))}${why ? ` Why: ${sentence(clip(why, 240))}` : ""}${rejected.length ? ` Rejected: ${sentence(rejected.join("; "))}` : ""}${later ? ` Its code later needed a fix: ${sentence(clip(oneLine(later.title), 160))}` : rewrite ? ` Its code was rewritten since: ${sentence(clip(oneLine(rewrite.title), 160))}` : ""} (${d.id})`;
 }
 
 function bugLine(b: Bug): string {
@@ -202,6 +203,20 @@ export function linesForFiles(targets: readonly string[], constraints: readonly 
   const history = historyLines({ decisions: decisions.filter((d) => about(d.related_files)), bugs: bugs.filter((b) => about(b.affected_files)), ...(heldBack ? { heldBack } : {}) }, laterChanges(decisions));
   for (const target of targets) for (const line of history.get(target) ?? []) lines.set(/\(([^()\s]+)\)$/.exec(line)?.[1] ?? `more:${target}`, line);
   return lines;
+}
+
+/** One record's line in these files. `text`: what it says, without what happened to its code since;
+ *  `note`: how it stood. */
+export interface RecordLine { kind: "rule" | "decision" | "bug"; line: string; text: string; note: string; files: string[] }
+/** Every line the files can hold, by record. */
+export function recordLines(constraints: readonly Constraint[], { decisions, bugs, heldBack }: FileHistory): Record<string, RecordLine> {
+  const out: Record<string, RecordLine> = {};
+  for (const c of constraints) if (c.status !== "retired" && !c.valid_to) out[c.id] = { kind: "rule", line: ruleFileLine(c), text: ruleText(c), note: "", files: c.scope.length ? c.scope : ["**"] };
+  const fixes = laterChanges(decisions);
+  const spread = (files: readonly string[]): boolean => !files.length || files.length > MAX_FILES_PER_RECORD;
+  for (const d of decisions) if (!heldBack?.has(d.id) && !spread(d.related_files) && speaks(d, fixes)) out[d.id] = { kind: "decision", line: decisionLine(d, fixes), text: oneLine(d.decision) || oneLine(bareTitle(d.title)), note: standingNote(d.title).trim(), files: d.related_files };
+  for (const b of bugs) if (b.root_cause.trim() && !spread(b.affected_files)) out[b.id] = { kind: "bug", line: bugLine(b), text: "", note: "", files: b.affected_files };
+  return out;
 }
 
 const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;

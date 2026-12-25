@@ -20,6 +20,7 @@
  */
 import type { Decision } from "./types.js";
 import type { Provenance } from "./provenance.js";
+import { bareTitle } from "./standing.js";
 import { topicCollisions } from "./topics.js";
 import { liveRewrites, deadRewrites, commitRepairReviewHash, firstFor, type CommitRewrite } from "./commitrepair.js";
 import { pathMatchesGlob } from "./glob.js";
@@ -95,7 +96,7 @@ export function pendingEscalations(decisions: readonly Decision[]): Escalation[]
       topic,
       decisionIds: decs.map((d) => d.id),
       question: `Topic "${topic}" has ${decs.length} live decisions — which one is current?`,
-      detail: decs.map((d) => `${d.id} — "${d.title}"`).join("  ·  "),
+      detail: decs.map((d) => `${d.id} — "${bareTitle(d.title)}"`).join("  ·  "),
       resolution: `supersede the others: re-record the chosen one with supersedes:<other-id>, or split the topic.`,
     });
   }

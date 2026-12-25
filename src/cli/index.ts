@@ -63,7 +63,7 @@ import {
   extractJson,
   type SynthPreference,
 } from "../synthesis/provider.js";
-import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail, foreignRepoEnv, readGate, type GateSource, type GateDiff } from "../extractors/git.js";
+import { hasRemote, isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail, foreignRepoEnv, readGate, type GateSource, type GateDiff } from "../extractors/git.js";
 import { runbookDraft } from "../core/runbookDraft.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
@@ -102,8 +102,9 @@ import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, share
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
-import { syncRuleFiles } from "../integrations/ruleFiles.js";
-import { fileHistory, learnStatedReasons } from "../integrations/statedReasons.js";
+import { learnStatedReasons } from "../integrations/statedReasons.js";
+import { replacedHistoryNote } from "../integrations/replacedHistory.js";
+import { bringRuleFiles } from "../integrations/historyNews.js";
 import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
 import { memoryKeptElsewhere, updateClaudeMd, renderHunchSectionAs, HUNCH_START } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
@@ -240,6 +241,7 @@ import { scopePath } from "../core/stateContract.js";
 import { movePublicMemoryToPrivate } from "../store/privateMigrate.js";
 import { ENTITY_KINDS } from "../core/types.js";
 import { formatWhyRecord } from "../core/whyRecord.js";
+import { bareTitle, standing } from "../core/standing.js";
 import { isPrivateHere, reviewJson, whyJson } from "./jsonViews.js";
 import { planCompaction } from "../store/compact.js";
 import { repairDecisionReference } from "../core/refrepair.js";
@@ -817,7 +819,7 @@ program
     }
     const cmd = writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o));
     say(`  ✓ updated ${rel(root, cmd)} with ambient Hunch context`);
-    syncRuleFiles(root, store.advisoryRecs("constraints"), fileHistory(root, store));
+    bringRuleFiles(root, store);
 
     // Firmness: stamp .hunch/config.json (default advisory) so `hunch hook` reads a
     // level even before the user runs `hunch firmness` (--firmness validated above).
@@ -1728,6 +1730,8 @@ function brokenRecordLines(store: HunchStore): string[] {
 
 /** Memory saved here that the remote does not have, or "". */
 function unpushedLine(store: HunchStore): string {
+  const replaced = store.privateDir ? replacedHistoryNote(store.privateDir, store.mode) : "";
+  if (replaced) return replaced;
   const n = store.privateDir ? unpushedMemory(store.privateDir) : 0;
   return n ? `${n} memory commit(s) on this machine only, not pushed yet. ${store.privateAutoCommit ? "Hunch keeps trying; to" : "To"} try now: hunch ${store.mode === "shared" ? "shared" : "private"} --sync` : "";
 }
@@ -1795,8 +1799,13 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
       const syncResult = syncExistingHunch(target, root, undefined, remote);
       if (syncResult === "pushed") console.log(`✓ pushed existing overlay memory → ${target}`);
       else if (syncResult === "current") console.log(`· overlay memory is already current → ${target}`);
-      else if (commitResult === "committed") console.log(`✓ committed overlay store locally; push did not complete → ${target}`);
-      else console.log(`· overlay sync did not complete → ${target}`);
+      else {
+        // Nothing was sent: say why when it is known, and let scripts see it.
+        console.log(commitResult === "committed" ? `✓ committed overlay store locally; push did not complete → ${target}` : `· overlay sync did not complete → ${target}`);
+        const replaced = replacedHistoryNote(target, mode);
+        if (replaced) console.error(`⚠ ${replaced}`);
+        if (hasRemote(target)) process.exitCode = 1;
+      }
     }
     return;
   }
@@ -2729,7 +2738,7 @@ program
       console.log(`No matches for "${q}".`);
     } else {
       console.log(`Top matches for "${q}"${how}:\n`);
-      for (const h of hits) console.log(formatSearchHit(h, isStateKind(h.kind) || h.kind === "decisions" || h.kind === "constraints" ? store.resolve(h.ref)?.record : undefined, isPrivateHere(store, h.ref)));
+      for (const h of hits) console.log(formatSearchHit(h, isStateKind(h.kind) || h.kind === "decisions" || h.kind === "constraints" ? store.toldRecord(h.ref) : undefined, isPrivateHere(store, h.ref)));
     }
     store.close();
   });
@@ -4763,7 +4772,7 @@ program
     console.log(asOf ? `Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n` : `Why "${target}":\n`);
     if (w.decisions.length) {
       console.log("DECISIONS:");
-      for (const d of w.decisions) console.log(`  • ${d.id} [${d.status}]${priv(d.id)}${drift(d.id)} ${d.title}\n      ${d.decision} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
+      for (const d of w.decisions) console.log(`  • ${d.id} [${standing(d)}]${priv(d.id)}${drift(d.id)} ${d.title}\n      ${d.decision} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
     }
     if (w.constraints.length) {
       console.log("CONSTRAINTS (must not break):");
@@ -5980,7 +5989,7 @@ program
       const hits = found.filter((h) => !isStateKind(h.kind));
       if (hits.length || stateGrounding.length) {
         console.log(`No file/symbol resolves for "${target}" — closest graph matches instead:\n`);
-        for (const h of hits) console.log(`• ${h.ref} — ${h.title}\n    ${h.snippet}`);
+        for (const h of hits) console.log(formatSearchHit(h, h.kind === "decisions" ? store.toldRecord(h.ref) : undefined));
         if (slice) {
           const stateHits = [...slice.derived, ...slice.commitments, ...slice.receipts];
           if (stateHits.length) {
@@ -6394,6 +6403,8 @@ program
       else console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
       if (kind === "decision") for (const l of watchLines(after as Decision)) console.log(`  watching for ${l}`);
       if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
+      const waiting = home === "private" && flush === "committed" ? unpushedLine(store) : "";
+      if (waiting) console.log(`  ⚠ ${waiting}`);
     } finally {
       store.close();
     }
@@ -6594,7 +6605,7 @@ program
         });
       }).length;
       const stats = computeStats({
-        decisions: load("decisions"), constraints, bugs: load("bugs"),
+        decisions: store.told(load("decisions")), constraints, bugs: load("bugs"),
         componentIds: load("components").map((component) => component.id),
         runbooksCount: load("runbooks").length, events,
         staleConstraints,
@@ -7231,7 +7242,7 @@ program
       console.error(`⚠ ${collisions.size} topic(s) have more than one live decision — the graph cannot say which is current. Resolve each (supersede one, or split the topic):\n`);
       for (const [topic, decs] of collisions) {
         console.error(`  topic "${topic}":`);
-        for (const d of decs) console.error(`    - ${d.id} — "${d.title}" (${d.status})`);
+        for (const d of decs) console.error(`    - ${d.id} — "${bareTitle(d.title)}" (${d.status})`);
       }
       console.error(`\nResolve: re-record one with supersedes:<other-id> to link it over the other, or give one a distinct topic to split.`);
       process.exitCode = 1;
@@ -7253,7 +7264,7 @@ program
       // Premise decay rides the same inline surface: a decision whose recorded
       // reason died is a QUESTION for the human — authority never changes here.
       items.push(...premiseEscalations(decisionsForEsc, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
-      items.push(...editConflictEscalations([...decisionsForEsc, ...store.recs("constraints"), ...store.recs("bugs"), ...store.recs("findings")]));
+      items.push(...editConflictEscalations([...store.recs("decisions"), ...store.recs("constraints"), ...store.recs("bugs"), ...store.recs("findings")]));
       const queuedRepairs = readActivePendingRepairs(root);
       items.push(...commitRepairEscalations(queuedRepairs, decisionsForEsc, decisionsForEsc, withheldRewrites(root, queuedRepairs)));
       // Constitution moments ride the same inline surface (§59.5.3) — never a queue.
@@ -8125,7 +8136,8 @@ program
       const decisions = store.told(opts.private ? store.allRecs("decisions") : store.inUseRecs("decisions"));
       const { recent, roadmap, pendingReview } = nowData(decisions, Number(opts.recent) || 10);
       console.log(`🔥 Recent (${recent.length})${opts.private || store.memoryOverlayDir ? " — kept outside this repository; do not paste publicly" : ""}:`);
-      for (const r of recent) console.log(`  ${r.date}  [${r.status}] ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
+      const by = new Map(decisions.map((d) => [d.id, standing(d)]));
+      for (const r of recent) console.log(`  ${r.date}  [${by.get(r.id) ?? r.status}] ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
       console.log(`\n🗺 Roadmap — live proposed decisions (${roadmap.length}):`);
       if (!roadmap.length) console.log("  (empty — record what's next as a PROPOSED decision via /capture and it appears here)");
       for (const r of roadmap) console.log(`  • ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""}, since ${r.date})${r.unconfirmed ? `\n      ${unconfirmedRoadmapMarker(r, { private: !!store.getPrivateRec("decisions", r.id) })}` : ""}\n      ${r.note}`);

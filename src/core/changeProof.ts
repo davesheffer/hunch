@@ -353,6 +353,8 @@ export function deriveChangeProof(
 
   const publicOnly = !!options.publicOnly;
   const decisions = (publicOnly ? store.json.loadAll("decisions") : store.recs("decisions"));
+  // Hashed as recorded; which of them hold is told like everywhere else.
+  const holding = new Set(store.told(decisions).filter(isInForce).map((decision) => decision.id));
   const constraints = (publicOnly ? store.json.loadAll("constraints") : store.recs("constraints"));
   const guardReport = store.buildCheckReport(changed.paths, diff.diff, {
     strict: true,
@@ -417,7 +419,7 @@ export function deriveChangeProof(
     graph: { symbols: resultScan.symbols, edges: resultScan.edges },
   });
   const conformancePredicates = decisions
-    .filter(isInForce)
+    .filter((decision) => holding.has(decision.id))
     .flatMap((decision) => (decision.conformance ?? []).map((predicate, predicateIndex) => ({
       decision,
       predicate,
@@ -451,7 +453,7 @@ export function deriveChangeProof(
   }
 
   const conformanceDecisionIds = new Set(conformancePredicates.map(({ decision }) => decision.id));
-  const allDecisionRefs = decisions.filter(isInForce).flatMap((decision) => {
+  const allDecisionRefs = decisions.filter((decision) => holding.has(decision.id)).flatMap((decision) => {
     const changedPaths = changed.paths.filter((path) => decisionMatchesPath(decision, path, [baseScan, resultScan]));
     const blastPaths = dependentPaths.filter((path) => decisionMatchesPath(decision, path, [baseScan, resultScan]));
     const relevance = sortedUnique([
