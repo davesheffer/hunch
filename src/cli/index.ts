@@ -336,6 +336,7 @@ const OPT_OUT_OUTPUTS: Record<string, { arg?: number; option?: string; base: "ro
   "export-adr": { arg: 0, base: "root", join: true },
   "review-memory auto": { option: "output", base: "cwd" },
   "verify": { option: "map", base: "toplevel" },
+  "check": { option: "comment", base: "cwd" },
 };
 
 /** Where `hunch private`/`shared` anchor the default overlay store: the MAIN worktree
