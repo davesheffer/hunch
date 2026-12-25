@@ -1834,9 +1834,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const records = (max: number): string[] => {
         const text = (value: string): string => value.length > max ? `${value.slice(0, max).trimEnd()}…` : value;
         return [
-          ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${standing(d)}] ${d.date.slice(0, 10)} ${d.title}\n      ${text(d.decision)}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
+          ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${standing(d)}] ${d.date.slice(0, 10)} ${d.title}${d.decision === bareTitle(d.title) ? "" : `\n      ${text(d.decision)}`}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
           ...(constraints.shown.length ? [`\nCONSTRAINTS (must not break):\n${constraints.shown.map((c) => `  • ${c.id} [${c.severity}] ${text(c.statement)}${provLine(c)}`).join("\n")}${constraints.note}`] : []),
-          ...(bugs.shown.length ? [`\nBUG HISTORY:\n${bugs.shown.map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}\n      root cause: ${text(b.root_cause)}${provLine(b)}`).join("\n")}${bugs.note}`] : []),
+          ...(bugs.shown.length ? [`\nBUG HISTORY:\n${bugs.shown.map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}${b.root_cause === b.title ? "" : `\n      root cause: ${text(b.root_cause)}`}${provLine(b)}`).join("\n")}${bugs.note}`] : []),
         ];
       };
       const parts: string[] = [`Why for "${target}"${page > 1 ? ` (page ${page})` : ""}:`];
@@ -1846,6 +1846,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (page > 1) return ok(parts.join("\n"));
       if (w.components.length) parts.push(`\nCOMPONENTS: ${w.components.map((c) => `${c.name} (${c.id})`).join(", ")}`);
       if (w.symbols.length) parts.push(`\nSYMBOLS: ${w.symbols.slice(0, WHY_CAP * 2).map((s) => `${s.name} [fan-in ${s.metrics.fan_in}, churn ${s.metrics.churn_90d}]`).join(", ")}${more(w.symbols.length, WHY_CAP * 2)}`);
+      const open = asOf ? [] : store.liveFindingsFor(target).filter((f) => f.triage === "open");
+      if (open.length) parts.push(`\nOPEN FINDINGS (known gaps):\n${open.slice(0, 5).map((f) => `  • ${f.id} [${f.severity}] ${f.title}`).join("\n")}${more(open.length, 5)}`);
       const recentTasks = store.tasksFor(target, 5);
       if (recentTasks.length) {
         parts.push(`\nRECENT TASKS (agent work that touched this):\n${recentTasks.map((t) => `  • ${t.id} ${t.finished_at.slice(0, 10)} ${t.title} — ${t.lessons.length} lesson(s), ${t.applied.length} applied, ${t.saved.length} saved${t.conformance.some((c) => c.outcome === "violated") ? ", rule VIOLATED" : ""}`).join("\n")}`);
@@ -2194,7 +2196,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       };
       const asOf = as_of ? asOfDate(as_of, root) : undefined;
       if (as_of && !asOf) return invalid(`Could not resolve as_of "${as_of}" to a commit.`);
-      const { ctx, hits } = store.contextFor(target, budget_tokens ?? 1500, { asOf });
+      const { ctx, hits, files } = store.contextFor(target, budget_tokens ?? 1500, { asOf });
       // Both extras below cost brief tokens (and, for DNA/recent-tasks selection, extra
       // latency) — opt-in only via `include`, omitted from the default brief.
       let dnaSupplement: ReturnType<typeof projectDnaDeliverySupplement> = null;
@@ -2231,7 +2233,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         .filter((hit) => !["constraints", "decisions", "bugs", "findings"].includes(hit.kind) && !teamThinking.some((t) => t.id === hit.ref) && !isStateKind(hit.kind))
         .map((hit, index) => ({ id: hit.ref, kind: `search-${hit.kind}`, text: `${hit.ref} — ${hit.title}: ${hit.snippet}`, priority: 100 - index }));
       const envelope = buildDeliveryEnvelope(ctx, hits.length
-        ? { ...options, supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...searched] }
+        ? { ...options, files, found: hits.map((hit) => hit.ref), supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...searched] }
         : options);
       return deliver(envelope);
     },

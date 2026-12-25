@@ -123,7 +123,8 @@ function decisionLine(d: Decision, fixes: Fixes): string {
 }
 
 function bugLine(b: Bug): string {
-  return `- Past bug: ${sentence(clip(oneLine(b.title), 160))} Cause: ${sentence(clip(oneLine(b.root_cause), 320))} (${b.id})`;
+  const title = sentence(clip(oneLine(b.title), 160)), cause = sentence(clip(oneLine(b.root_cause), 320));
+  return `- Past bug: ${title}${cause === title ? "" : ` Cause: ${cause}`} (${b.id})`;
 }
 
 /** Decisions that can stop a mistake: in force, and one side of a choice, the word on a topic, or
@@ -190,6 +191,13 @@ export function historyInFiles(root: string, target: string, { decisions, bugs }
   for (const d of decisions) if (lines.has(decisionLine(d, fixes))) found.add(d.id);
   for (const b of bugs) if (lines.has(bugLine(b))) found.add(b.id);
   return found;
+}
+
+/** Records a file's history only counted ("N more on this file"), given the ones it `shown`. */
+export function countedInHistory(shown: ReadonlySet<string>, { decisions, bugs }: FileHistory): Set<string> {
+  if (!shown.size) return new Set();
+  const fixes = laterChanges(decisions);
+  return new Set([...decisions.filter((d) => speaks(d, fixes) && !isDisputed(d)), ...bugs.filter((b) => b.root_cause.trim() && isReadBug(b))].map((r) => r.id).filter((id) => !shown.has(id)));
 }
 
 /** What the rule files say about these files, record id -> line: rules first, strictest first. */
