@@ -311,7 +311,7 @@ export async function syncCommit(
     valid_to: existing?.valid_to ?? null,
     // What this commit DELETED — the Regression Guard later matches a re-adding
     // diff against this (recompute from the fresh analysis, even on --force).
-    retired: { symbols: analysis.removedSymbols.map((s) => s.name), deps: analysis.removedDeps },
+    retired: analysis.retired,
     provenance: {
       source: draft.source,
       confidence: draft.confidence,

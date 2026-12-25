@@ -62,3 +62,13 @@ test("promptTaskSelection: a glob-scoped constraint and a moved-file decision st
   assert.match(out, /dec_moved — «Invoice rounding uses banker rounding\. x»/);
   assert.match(out, /con_docs — «Docs invoice pages keep rounding examples»/);
 });
+
+test("promptTaskSelection: a rule is said whole, not cut at a title's length", (t) => {
+  const { root, evt } = setup(t);
+  const statement = "Invoice rounding must happen once, on the total, after every discount and before the tax line is added to the page";
+  const store = new HunchStore(hunchPaths(root));
+  store.json.put("constraints", mkConstraint({ id: "con_whole", statement, scope: ["src/**"], severity: "warning" }));
+  store.reindex(); store.close();
+  const out = promptTaskSelection(root, "claude", evt, { qualifying: ["con_whole"], top: [{ id: "con_whole", kind: "constraint", title: statement }] });
+  assert.ok(out.includes(`«${statement}»`), out);
+});

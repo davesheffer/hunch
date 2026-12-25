@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testsOf } from "../src/core/testFiles.js";
+import { analyzeDiff } from "../src/extractors/diff.js";
 import { isFixSubject } from "../src/core/siblingfix.js";
 import { selectForTask } from "../src/core/taskSelection.js";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
@@ -48,4 +49,14 @@ test("a hook's text holds what is known and nothing else", () => {
   const supplements = [{ id: "retired-code", kind: "retired-code", priority: 1, text: "RETIRED: oldTotal (dec_1)." }];
   assert.equal(buildDeliveryEnvelope(ctx, { supplements, brief: true }).text.trim().split("\n").length, 2);
   assert.ok(buildDeliveryEnvelope(ctx, { supplements }).text.trim().split("\n").length > 2);
+});
+
+test("retired names: what the code no longer has, not a test's helper and not what moved", () => {
+  const removed = (file: string, line: string): string => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +0,0 @@\n-${line}\n`;
+  const added = (file: string, line: string): string => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -0,0 +1 @@\n+${line}\n`;
+  const { retired } = analyzeDiff([
+    removed("lib/a.js", "function oldTotal() {}"), removed("lib/b.js", "function movedTotal() {}"), added("lib/c.js", "function movedTotal() {}"),
+    removed("test/a.test.js", "function makeCart() {}"), removed("test/b.test.js", 'import x from "sinon";'), removed("lib/d.js", 'import y from "left-pad";'),
+  ].join(""));
+  assert.deepEqual(retired, { symbols: ["oldTotal"], deps: ["left-pad"] });
 });
