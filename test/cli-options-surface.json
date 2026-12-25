@@ -1348,6 +1348,14 @@
       }
     ]
   },
+  "fold-held --stow": {
+    "tests": [
+      {
+        "file": "test/records-follow-git.test.ts",
+        "title": "on a branch without Hunch nothing is committed or left behind"
+      }
+    ]
+  },
   "footprint --json": {
     "tests": [
       {

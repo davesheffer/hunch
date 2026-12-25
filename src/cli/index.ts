@@ -7566,18 +7566,19 @@ program
         : { rewrites: [], records: [] };
       // Always persisted (local-only file): a hook-time detection survives for a later human --apply.
       let freshMatches = withoutDropped(freshPlan.rewrites, dropped);
-      if (opts.fromHook && freshMatches.length && !store.workingPrivately) {
+      if (freshMatches.length && !opts.range) {
         // Settled without a person: the same diff under a new id, or a record that itself came in
         // with the commit. A committed record is left as it is (changing it here would stand in
-        // the way of the next checkout); only a match by file names is a question.
+        // the way of the next checkout); only a match by file names is a question. Someone who only
+        // looks must not raise a question the merge has already answered; naming a --range asks for it.
         const tracked = trackedRecords(root, freshMatches.map((r) => r.id));
         const same = (r: CommitRewrite): boolean => {
           const from = patchIds.get(r.from) ?? recordedPatchId(firstFor(decisions, r.id)!);
           return !!from && from === patchIds.get(r.to);
         };
         const inPublic = (id: string): boolean => tracked.has(id) && decisionMemoryHome(store, id) === "public";
-        const exact = new Set(freshMatches.filter((r) => same(r) || (inPublic(r.id) && recordArrivedIn(root, r.id).startsWith(r.to))));
-        const write = [...exact].filter((r) => !inPublic(r.id));
+        const settled = freshMatches.filter((r) => inPublic(r.id) && (same(r) || recordArrivedIn(root, r.id).startsWith(r.to)));
+        const write = opts.fromHook && !store.workingPrivately ? freshMatches.filter((r) => !inPublic(r.id) && same(r)) : [];
         const touched = new Set<MemoryHome>();
         for (const r of write) {
           const d = firstFor(decisions, r.id)!;
@@ -7585,7 +7586,8 @@ program
           store.putWhereItLives("decisions", repairDecisionCommit(d, { rewrites: [r], records: [r.id] }, isCompleteRepo(root) ? patchIds.get(r.to) ?? null : null));
         }
         if (touched.size) pumpMemoryHomes(store, root, touched, `hunch: repair ${write.length} commit reference(s) after a merge`);
-        freshMatches = freshMatches.filter((r) => !exact.has(r));
+        const done = new Set([...settled, ...write]);
+        freshMatches = freshMatches.filter((r) => !done.has(r));
       }
       if (freshMatches.length) saveQueue(mergeRewrites(freshMatches, queue));
 
@@ -8765,6 +8767,8 @@ function fail(msg: string): void {
   process.exitCode = 1;
 }
 
+// The reader left (`hunch doctor | head -2`): nobody is waiting for the rest, and it is no failure.
+process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code === "EPIPE") process.exit(process.exitCode ?? 0); throw e; });
 
 program.parseAsync().catch((e) => {
   try {

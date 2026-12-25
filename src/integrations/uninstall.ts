@@ -13,6 +13,7 @@
  * `.hunch/` holds the engineering memory, so it stays unless `--purge`.
  */
 import { personalDir } from "../store/personalHome.js";
+import { KeptRecords } from "../store/keptRecords.js";
 import { existsSync, lstatSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -450,6 +451,14 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
       for (const file of [commonPointer, separateGitDirLink(common)]) {
         if (existsSync(file)) p.steps.push({ path: p.rel(file), kind: "delete", note: "this clone's Hunch pointer in the git dir", run: () => rmSync(file, { force: true }) });
       }
+      // The copies of this memory go with it, or setting Hunch up again would bring it back. Other
+      // worktrees read them too, so removing a linked one leaves them.
+      const kept = isLinkedWorktree(root) ? null : KeptRecords.open(root, hunchDir)?.dir;
+      if (kept && existsSync(kept)) p.steps.push({ path: p.rel(kept), kind: "delete", note: "this clone's safety copies of its memory records", run: () => {
+        rmSync(kept, { recursive: true, force: true });
+        rmSync(join(common, "hunch", "rewrites.json"), { force: true });
+        for (const dir of [dirname(kept), join(common, "hunch")]) try { rmdirSync(dir); } catch { /* something else is in it */ }
+      } });
     }
   }
   if (common && existsSync(join(personalDir(root), ".hunch"))) {

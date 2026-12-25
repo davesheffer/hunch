@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tempStore, prov, tsxLoaderUrl } from "./helpers.js";
 import { writeLocalPointer } from "./fixtures.js";
+import { hunchCliArgs } from "./cli-invocation.js";
 import { computeDrift } from "../src/core/drift.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
@@ -207,6 +208,32 @@ test("drift commit-unresolvable: skipped entirely outside a git repo", (t) => {
   t.after(cleanup);
   store.json.put("decisions", DEC({ id: "dec_ghost", commit: "d".repeat(40) }) as never);
   assert.equal(computeDrift(store, root).findings.filter((f) => f.kind === "commit-unresolvable").length, 0);
+});
+
+test("drift commit-unresolvable: a shallow clone, which lacks healthy commits too, flags none", (t) => {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  const git = (...args: string[]): string => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd: root, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "one");
+  const one = git("rev-parse", "HEAD");
+  git("commit", "-q", "--allow-empty", "-m", "two");
+  store.json.put("decisions", DEC({ id: "dec_one", commit: one }) as never);
+  store.json.put("decisions", DEC({ id: "dec_gone", commit: "d".repeat(40) }) as never);
+  const flagged = (): string[] => computeDrift(store, root).findings.filter((f) => f.kind === "commit-unresolvable").map((f) => f.id);
+  assert.deepEqual(flagged(), ["dec_gone"]);
+  writeFileSync(join(root, ".git", "shallow"), `${git("rev-parse", "HEAD")}\n`);
+  assert.deepEqual(flagged(), []);
+});
+
+test("a reader that leaves early (`| head -1`) is no crash", { skip: process.platform === "win32" }, (t) => {
+  const { root, cleanup } = tempStore();
+  t.after(cleanup);
+  const cli = [process.execPath, ...hunchCliArgs("doctor")].map((a) => `"${a}"`).join(" ");
+  const run = spawnSync("bash", ["-c", `${cli} | head -1`], { cwd: root, encoding: "utf8" });
+  assert.doesNotMatch(run.stderr, /EPIPE/);
+});
+  assert.doesNotMatch(run.stderr, /EPIPE/);
 });
 
 test("drift commit-unresolvable: a rejected decision is not flagged", (t) => {

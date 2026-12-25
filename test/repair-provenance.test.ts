@@ -215,6 +215,9 @@ test("--from-hook asks nothing about a commit whose exact diff was merged, and l
     assert.equal(existsSync(queueFile(f.root)), false);
     assert.equal(git(f.root, "status", "--porcelain"), "");
     assert.equal(runCli(f.root, "escalations", "--json").stdout.includes("commit-repair-pending"), false);
+    // Looking afterwards raises no question either.
+    assert.match(runCli(f.root, "repair-provenance").stdout, /Nothing to repair/);
+    assert.equal(runCli(f.root, "escalations", "--json").stdout.includes("commit-repair-pending"), false);
   } finally { f.cleanup(); }
 });
 
