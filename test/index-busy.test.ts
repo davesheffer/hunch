@@ -82,10 +82,12 @@ test("an index that cannot be updated now is updated by the next reader", async 
   assert.equal(store.reindexIfMoved(), false);
   assert.equal(store.reindex().counts.constraints, 1);
   assert.equal(busy, 2);
+  assert.equal(store.indexBehind, true, "a long-lived reader knows to try again");
   const gone = new Promise((done) => holder.once("exit", done));
   holder.kill("SIGKILL");
   await gone;
   assert.equal(store.reindexIfMoved(), true);
+  assert.equal(store.indexBehind, false);
   assert.equal(store.rankedSearch("left-pad", 5)[0]?.ref, "con_nopad");
 });
 

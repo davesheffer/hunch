@@ -1194,6 +1194,7 @@ function rebuildFreshIndex(store: HunchStore): string | undefined {
   for (let attempt = 0; attempt < 2; attempt++) {
     const before = store.sourceStamp();
     store.reindexIfMoved();
+    if (store.indexBehind) return undefined; // the next call tries again
     const after = store.sourceStamp();
     if (before === after) return after;
   }
@@ -1794,7 +1795,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const records = (max: number): string[] => {
         const text = (value: string): string => value.length > max ? `${value.slice(0, max).trimEnd()}…` : value;
         return [
-          ...(decisions.shown.length ? [`\nDECISIONS (signed first, then newest):\n${decisions.shown.map((d) => `  • ${d.id} [${d.status}] ${d.date.slice(0, 10)} ${d.title}\n      ${text(d.decision)}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
+          ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${d.status}] ${d.date.slice(0, 10)} ${d.title}\n      ${text(d.decision)}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
           ...(constraints.shown.length ? [`\nCONSTRAINTS (must not break):\n${constraints.shown.map((c) => `  • ${c.id} [${c.severity}] ${text(c.statement)}${provLine(c)}`).join("\n")}${constraints.note}`] : []),
           ...(bugs.shown.length ? [`\nBUG HISTORY:\n${bugs.shown.map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}\n      root cause: ${text(b.root_cause)}${provLine(b)}`).join("\n")}${bugs.note}`] : []),
         ];

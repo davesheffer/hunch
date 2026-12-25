@@ -882,6 +882,12 @@ export class HunchStore {
   /** How long this store waits for another process's work on the index (default 30 s). A caller
    *  somebody is waiting for sets it lower. */
   indexWaitMs: number | undefined;
+  /** The last attempt to bring the index up to date gave way to another process. */
+  indexBehind = false;
+  /** Whoever held it a moment ago is at it for long: that is not waited out again and again. */
+  private get lockWaitMs(): number | undefined {
+    return this.indexBehind ? Math.min(this.indexWaitMs ?? 1_000, 1_000) : this.indexWaitMs;
+  }
   /** Told when the index could not be brought up to date because another process held it. */
   onIndexBusy: (() => void) | undefined;
 
@@ -889,12 +895,13 @@ export class HunchStore {
    *  only derived: what is on disk as JSON is safe, and the next refresh sees that it is behind. */
   private whenFree<T>(work: () => T, otherwise: () => T): T {
     try {
-      return work();
+      const done = work();
+      this.indexBehind = false;
+      return done;
     } catch (error) {
       if (!isLocked(error)) throw error;
       this.onIndexBusy?.();
-      // Whoever holds it is at it for long: one command does not wait that out again and again.
-      this.indexWaitMs = Math.min(this.indexWaitMs ?? 1_000, 1_000);
+      this.indexBehind = true;
       return otherwise();
     }
   }
@@ -944,7 +951,7 @@ export class HunchStore {
       const stale = this.staleKinds(marks);
       if (stale.length) this.rebuildKinds(stale, marks);
       return stale.length > 0;
-    }, this.indexWaitMs);
+    }, this.lockWaitMs);
     if (rebuilt) this.pruneStaleEmbeddings();
     return rebuilt;
   }
@@ -997,7 +1004,7 @@ export class HunchStore {
   reindex(): { counts: Record<string, number> } {
     if (this.standIn) this.close();
     return this.whenFree(() => {
-      const counts = withIndexLock(this.db, () => this.rebuildKinds([...ENTITY_KINDS], this.indexMarks()), this.indexWaitMs);
+      const counts = withIndexLock(this.db, () => this.rebuildKinds([...ENTITY_KINDS], this.indexMarks()), this.lockWaitMs);
       // Reconcile embeddings AFTER the FTS rebuild (model-free): drop vectors whose
       // source doc vanished or whose text changed. Embeddings are NOT in RESET_SQL,
       // so this is what keeps them coherent across the many reindex() call sites.
