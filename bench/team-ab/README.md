@@ -38,7 +38,7 @@ The report gives counts, totals and medians per arm, and one line per task.
 
 ## Run it
 
-The paid part uses your own Claude Code account. One round of all 30 tasks in two arms with `--redo` costs about $8.
+The paid part uses your own Claude Code account. One round of all 30 tasks in two arms with `--redo` costs about $9.
 
 ```bash
 npm run build
