@@ -9,10 +9,10 @@ import { fileURLToPath } from "node:url";
 import { MEMLOG_FORMAT } from "../core/memorylog.js";
 import { HUNCH_COMMIT_SUBJECT, HUNCH_MANAGED_FILES, configListingFromZ } from "../core/taskTouched.js";
 import { boundedExecFileSync } from "../core/boundedSpawn.js";
-import { writeFileAtomic } from "../core/io.js";
+import { removeLockDir, writeFileAtomic } from "../core/io.js";
 import { hunchAttributesAreSafe, hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
-import { safeRepoScope } from "../core/paths.js";
+import { safeRepoScope, samePlace } from "../core/paths.js";
 import { DIFF_TRUNCATED_LINE } from "./diff.js";
 import { initiatorChildEnv } from "../synthesis/initiator.js";
 
@@ -195,7 +195,7 @@ export function isGitRepo(cwd: string): boolean {
  * "malformed/unknown Git state" instead of treating both as safe. */
 export function gitWorktreeRoot(cwd: string): string | null {
   const top = gitSafeIsolated(["rev-parse", "--show-toplevel"], cwd);
-  return top ? canonicalPath(top) : null;
+  return top ? samePlace(top) : null;
 }
 
 /** True only when `cwd` is the repository's actual worktree root. Unlike
@@ -205,10 +205,6 @@ export function gitWorktreeRoot(cwd: string): string | null {
 export function isGitRepoRoot(cwd: string): boolean {
   const raw = gitSafeIsolated(["rev-parse", "--show-toplevel"], cwd);
   return !!raw && sameFilesystemEntry(raw, cwd);
-}
-
-function canonicalPath(path: string): string {
-  try { return realpathSync(path); } catch { return resolve(path); }
 }
 
 export function gitNullDevice(): string {
@@ -324,7 +320,7 @@ export function sameFilesystemEntry(left: string, right: string): boolean {
       return leftStat.dev === rightStat.dev && leftStat.ino === rightStat.ino;
     }
   } catch { /* fall back to canonical path text */ }
-  return canonicalPath(left) === canonicalPath(right);
+  return samePlace(left) === samePlace(right);
 }
 
 /** Whether two paths resolve to the same repository identity. Comparing only
@@ -348,7 +344,7 @@ function remoteIdentity(raw: string, cwd: string, purpose: "route" | "publicatio
   // Local repositories are filesystem identities, not provider aliases. Both
   // `/srv/memory` and `/srv/memory.git` may exist and publish unrelated graphs;
   // collapsing the conventional suffix is safe only for known network hosts.
-  const normalizeLocalPath = (path: string): string => canonicalPath(path).replace(/[\\/]+$/, "");
+  const normalizeLocalPath = (path: string): string => samePlace(path).replace(/[\\/]+$/, "");
   const normalizeNetworkPath = (host: string, path: string): string => {
     const normalized = trimRepoSuffix(path).replace(/^\/+/, "");
     return host === "github.com" || host === "www.github.com" ? normalized.toLowerCase() : normalized;
@@ -439,13 +435,13 @@ function localRemotePath(raw: string, cwd: string): string | null {
   const value = raw.trim();
   if (!value) return null;
   try {
-    if (value.startsWith("file://")) return canonicalPath(fileURLToPath(value));
+    if (value.startsWith("file://")) return samePlace(fileURLToPath(value));
   } catch { return null; }
   if (isAbsolute(value) || value.startsWith("./") || value.startsWith("../")) {
-    return canonicalPath(resolve(cwd, value));
+    return samePlace(resolve(cwd, value));
   }
   const scp = value.match(/^(?:[^@/]+@)?[^:/]+:.+$/);
-  if (!value.includes("://") && !scp) return canonicalPath(resolve(cwd, value));
+  if (!value.includes("://") && !scp) return samePlace(resolve(cwd, value));
   return null;
 }
 
@@ -498,11 +494,11 @@ export function canonicalRemoteUrl(raw: string, cwd: string): string {
   const value = raw.trim();
   if (!value) return "";
   try {
-    if (value.startsWith("file://")) return canonicalPath(fileURLToPath(value));
+    if (value.startsWith("file://")) return samePlace(fileURLToPath(value));
   } catch { /* let Git report an invalid URL without weakening the boundary */ }
-  if (isAbsolute(value)) return canonicalPath(value);
+  if (isAbsolute(value)) return samePlace(value);
   const scp = value.match(/^(?:[^@/]+@)?[^:/]+:.+$/);
-  if (!value.includes("://") && !scp) return canonicalPath(resolve(cwd, value));
+  if (!value.includes("://") && !scp) return samePlace(resolve(cwd, value));
   return value;
 }
 
@@ -1264,7 +1260,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
     }
     return "committed";
   } finally {
-    try { rmSync(lock, { recursive: true, force: true }); } catch { /* released best-effort */ }
+    try { removeLockDir(lock); } catch { /* released best-effort */ }
   }
 }
 
@@ -2487,7 +2483,7 @@ function pullHunchNow(hunchDir: string, opts: PullHunchOptions): HunchPullResult
     }
     return { status: headShaWithEnv(hunchDir, env) !== before ? "updated" : "current" };
   } finally {
-    try { rmSync(lock, { recursive: true, force: true }); } catch { /* released best-effort */ }
+    try { removeLockDir(lock); } catch { /* released best-effort */ }
   }
 }
 
@@ -2537,7 +2533,7 @@ export function syncExistingHunch(
     if (!ahead) return "current";
     return pushAgainWhenBeaten(hunchDir, env, protectedRepoRoot, timeoutMs, remote) ? "pushed" : "failed";
   } finally {
-    try { rmSync(lock, { recursive: true, force: true }); } catch { /* released best-effort */ }
+    try { removeLockDir(lock); } catch { /* released best-effort */ }
   }
 }
 
@@ -2790,7 +2786,7 @@ export function checkoutCommonDir(cwd: string): string {
     return "";
   }
   if (!insideDirectory(cwd, top)) return "";
-  return canonicalPath(common);
+  return samePlace(common);
 }
 
 /** Every directory Git could resolve as `cwd`'s common dir, read from the filesystem
@@ -2847,7 +2843,7 @@ export function commonDirCandidates(cwd: string): string[] | null {
  *  The walk starts from the resolved path: a symlink inside `dir` that leads elsewhere does
  *  not count as inside. */
 function insideDirectory(path: string, dir: string): boolean {
-  for (let at = canonicalPath(path); ; at = dirname(at)) {
+  for (let at = samePlace(path); ; at = dirname(at)) {
     if (sameFilesystemEntry(at, dir)) return true;
     if (dirname(at) === at) return false;
   }
@@ -2877,7 +2873,7 @@ function gitDirServesWorktree(
   // A linked worktree's back-link names its own `.git` file, and a symlink resolves to the
   // very file it points at, so the back-link cannot vouch for a symlinked `.git`.
   if (symlinked) return false;
-  const registry = dirname(canonicalPath(gitdir));
+  const registry = dirname(samePlace(gitdir));
   if (basename(registry) !== "worktrees" || !sameFilesystemEntry(dirname(registry), common)) return false;
   try {
     const backLink = readFileSync(join(gitdir, "gitdir"), "utf8").trim();
@@ -2925,7 +2921,7 @@ export function claimSeparateGitDir(cwd: string): string {
   try {
     const link = separateGitDirLink(candidate.gitDir);
     mkdirSync(dirname(link), { recursive: true });
-    writeFileAtomic(link, `${canonicalPath(candidate.top)}\n`);
+    writeFileAtomic(link, `${samePlace(candidate.top)}\n`);
   } catch {
     return "";
   }
@@ -2956,14 +2952,14 @@ export function separateGitDirCandidate(cwd: string): { gitDir: string; top: str
   if (gitSafeIsolated(["config", "--file", join(own, "config"), "--get", "core.worktree"], own)) return null;
   if (insideDirectory(own, top)) return null;
   try {
-    const parentDotGit = join(dirname(canonicalPath(own)), ".git");
+    const parentDotGit = join(dirname(samePlace(own)), ".git");
     if (lstatSync(parentDotGit).isDirectory() && sameFilesystemEntry(parentDotGit, own)) return null;
   } catch { /* not another checkout's embedded .git directory */ }
   try {
     const prior = readFileSync(separateGitDirLink(own), "utf8").trim();
     if (prior && !sameFilesystemEntry(prior, top) && namesOwn(join(prior, ".git"))) return null;
   } catch { /* no back-link yet */ }
-  return { gitDir: canonicalPath(own), top };
+  return { gitDir: samePlace(own), top };
 }
 
 /** True when `cwd` is inside a LINKED worktree (not the main checkout): its own git

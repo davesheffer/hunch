@@ -14,11 +14,12 @@
  */
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { foreignRepoEnv } from "./git.js";
 import { listWorktrees } from "./workspaces.js";
 import { hookCacheDir } from "../core/hookcache.js";
+import { samePlace } from "../core/paths.js";
 import { writeFileAtomic } from "../core/io.js";
 
 /** Per-worktree `git status` timeout. A worktree that does not answer in time is
@@ -63,10 +64,6 @@ function gitEnv(): NodeJS.ProcessEnv {
   // Read-only: never take the index lock a refreshing `git status` would grab in a
   // worktree another agent is actively using.
   return { ...foreignRepoEnv(process.env), GIT_OPTIONAL_LOCKS: "0" };
-}
-
-function real(path: string): string {
-  try { return realpathSync(path); } catch { return resolve(path); }
 }
 
 /** The checkout top above `start` (the directory holding `.git`) and whether this
@@ -179,7 +176,7 @@ export function localWorktreeChanges(root: string, opts: ScanOptions = {}): Loca
   const layout = worktreeLayout(root);
   if (!layout) return null;
   const top = layout.top;
-  const topReal = real(top);
+  const topReal = samePlace(top);
   const timeout = opts.statusTimeoutMs ?? STATUS_TIMEOUT_MS;
   const cap = opts.maxPaths ?? MAX_CHANGED_PATHS;
   const deadline = Date.now() + (opts.deadlineMs ?? SCAN_DEADLINE_MS);
@@ -189,7 +186,7 @@ export function localWorktreeChanges(root: string, opts: ScanOptions = {}): Loca
   const raw = listed.length ? listed : [{ path: top, head: "", branch: null, locked: false, prunable: false, bare: false }];
   const worktrees: WorktreeChanges[] = [];
   for (const w of raw.slice(0, opts.maxWorktrees ?? MAX_SCANNED_WORKTREES)) {
-    const current = real(w.path) === topReal;
+    const current = samePlace(w.path) === topReal;
     const known = opts.scans?.get(w.path);
     const scan = known ? known : (current && !includeCurrent) || w.prunable || Date.now() > deadline
       ? { changed: null, count: null }
@@ -222,9 +219,9 @@ const SCAN_CONCURRENCY = 8;
 
 /** Every OTHER worktree of the checkout at `top`, scanned concurrently (bounded). */
 async function siblingScanAsync(top: string): Promise<WorktreeChanges[]> {
-  const topReal = real(top);
+  const topReal = samePlace(top);
   const others = listWorktrees(top, STATUS_TIMEOUT_MS)
-    .filter((w) => real(w.path) !== topReal)
+    .filter((w) => samePlace(w.path) !== topReal)
     .slice(0, MAX_SCANNED_WORKTREES);
   const out: WorktreeChanges[] = [];
   for (let i = 0; i < others.length; i += SCAN_CONCURRENCY) {
@@ -250,7 +247,7 @@ export async function cachedSiblingChanges(root: string, opts: { now?: number; t
     if (!layout.siblings) return { top: layout.top, siblings: [] };
     const now = opts.now ?? Date.now();
     const ttl = opts.ttlMs ?? OVERLAP_CACHE_TTL_MS;
-    const topReal = real(layout.top);
+    const topReal = samePlace(layout.top);
     const file = cacheFile(topReal);
     try {
       const cached = JSON.parse(readFileSync(file, "utf8")) as CacheFile;

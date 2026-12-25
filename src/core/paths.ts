@@ -60,6 +60,15 @@ export function realpathNorm(p: string): string {
   }
 }
 
+/** The one spelling to compare a directory or file by, or to key anything on it: absolute,
+ *  links resolved, and as the disk writes it. The assistant, the shell and Git spell one
+ *  folder differently (`c:\` and `C:/`, `RUNNER~1` and `runneradmin`, `/var` and
+ *  `/private/var`), and Node's plain realpathSync keeps the drive letter, letter case and
+ *  short names it was given. A path that is gone still compares equal to itself. */
+export function samePlace(p: string): string {
+  return realpathNorm(resolve(p));
+}
+
 /** Rewrite an ABSOLUTE `target` to repo-relative forward-slash form when it lies
  *  inside `root`. Stored Hunch paths are always repo-relative, so an absolute
  *  path lifted from an edit payload otherwise matches nothing (issue #296).

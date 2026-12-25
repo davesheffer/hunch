@@ -1,10 +1,11 @@
-import { cleanupDir } from "./fixtures.js";
+import { cleanupDir, tempDir } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse } from "node:path";
-import { isRepoFile, realpathNorm, repoRelativeTarget } from "../src/core/paths.js";
+import { isRepoFile, realpathNorm, repoRelativeTarget, samePlace } from "../src/core/paths.js";
+import { sameRemoteUrl } from "../src/extractors/git.js";
 import { SYMLINK_SKIP } from "./helpers.js";
 
 // Direct unit tests of `repoRelativeTarget`'s edge cases — the shared normalizer
@@ -148,4 +149,21 @@ test("realpathNorm: missing segments under an existing dir are re-appended to it
   } finally {
     cleanupDir(root);
   }
+});
+
+test("samePlace: one folder reached by two spellings is one place, also for a path that is gone", (t) => {
+  const base = tempDir("hunch-same-place-");
+  t.after(() => cleanupDir(base));
+  const real = join(base, "Real");
+  mkdirSync(real);
+  const link = join(base, "link");
+  symlinkSync(real, link, process.platform === "win32" ? "junction" : "dir");
+  assert.equal(samePlace(link), real);
+  // A memory repository that is offline: macOS says /var for the folder Git calls /private/var.
+  assert.equal(samePlace(join(link, "memory.git")), join(real, "memory.git"));
+  assert.equal(sameRemoteUrl(join(link, "memory.git"), base, join(real, "memory.git"), base), true);
+  assert.equal(sameRemoteUrl(join(link, "memory.git"), base, join(real, "other.git"), base), false);
+  // Windows and macOS: another letter case is the same folder. The disk decides, not the platform.
+  const other = join(base, "rEAL");
+  assert.equal(samePlace(other) === real, existsSync(other));
 });

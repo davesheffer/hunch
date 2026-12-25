@@ -9,10 +9,11 @@
  * `git worktree list` on this machine only — never from a stored record.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { foreignRepoEnv, gitCommonDir, mainWorktreeRoot, stableRepositoryName } from "./git.js";
 import { boundedSpawnSync } from "../core/boundedSpawn.js";
+import { samePlace } from "../core/paths.js";
 import { extracted } from "../core/types.js";
 import {
   CONTROL_CHARS, MAX_BRANCHES, MAX_WORKTREES, WORKSPACE_SCHEMA_VERSION, WorkspaceSchema, isSafeBranchName, workspaceId, worktreeId,
@@ -408,10 +409,6 @@ export function resolveDefaultBranch(root: string): { name: string; ref: string;
   return defaultBranch(mainWorktreeRoot(root));
 }
 
-function realpath(path: string): string {
-  try { return realpathSync(path); } catch { return path; }
-}
-
 function fetchedAt(root: string): string | null {
   const common = gitCommonDir(root);
   if (!common) return null;
@@ -436,7 +433,7 @@ export function snapshotWorkspace(root: string, opts: SnapshotOptions): Workspac
   const allWorktrees = listWorktrees(main).map((w) => ({ ...w, date: iso(run(main, ["log", "-1", "--format=%cI", "--end-of-options", w.head, "--"])) }));
   const rawWorktrees = allWorktrees.length > MAX_WORKTREES ? newestFirst(allWorktrees).slice(0, MAX_WORKTREES) : allWorktrees;
   if (rawWorktrees.length < allWorktrees.length) notes.push(`truncated: ${allWorktrees.length - rawWorktrees.length} older worktree(s) omitted (record holds ${MAX_WORKTREES})`);
-  const mainReal = realpath(main);
+  const mainReal = samePlace(main);
   const worktrees: WorkspaceWorktree[] = rawWorktrees.map((w) => ({
     id: worktreeId(w.path),
     // A path with a control character (newline, ESC) is never recorded or printed; without a
@@ -444,7 +441,7 @@ export function snapshotWorkspace(root: string, opts: SnapshotOptions): Workspac
     path: opts.publish === "full" && !CONTROL_CHARS.test(w.path) ? w.path : null,
     branch: w.branch,
     head: w.head,
-    is_main: realpath(w.path) === mainReal,
+    is_main: samePlace(w.path) === mainReal,
     dirty: w.prunable ? null : dirtyFrom(opts.scans?.get(w.path)?.count) ?? isDirty(w.path),
     locked: w.locked,
     prunable: w.prunable,
