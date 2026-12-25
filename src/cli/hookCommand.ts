@@ -102,7 +102,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const routed = hookEventRoot(processRoot, evt);
       const root = routed.root;
       // Hooks installed for every project also fire where nobody set Hunch up: say and write nothing there.
-      if (!usesHunch(processRoot) && !usesHunch(root)) return;
+      if (!usesHunch(processRoot) && !usesHunch(root)) {
+        // Except this: a command run from here can still aim at a repository that has Hunch.
+        const command = evt.hook_event_name === "PreToolUse" && (evt.tool_name === "Bash" || evt.tool_name === "PowerShell") ? (evt.tool_input as { command?: unknown } | undefined)?.command : null;
+        const refused = typeof command === "string" ? refusedLifecycleCommand(command) : null;
+        if (refused) emitDeny(provider, refused);
+        return;
+      }
       // The host delivered this event: runtime evidence for `hunch integrations check`,
       // recorded before any policy decision so firmness never hides delivery itself.
       recordHookObservation(processRoot, provider, evt.hook_event_name, evt.tool_outcome?.status);

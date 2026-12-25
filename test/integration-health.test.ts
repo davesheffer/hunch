@@ -505,6 +505,7 @@ test("CLI upgrade repairs installed Codex hooks into a runnable handler", () => 
   const run = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { cwd: f.root, encoding: "utf8", timeout: 15_000 });
   try {
     mkdirSync(join(f.root, ".git"));
+    mkdirSync(join(f.root, ".hunch"), { recursive: true });
     writeCodexConfig(f.root, launcher("1.22.0"));
     writeCodexHooks(f.root, { ...launcher("1.22.0"), args: [...launcher("1.22.0").args, "mcp"] });
     const before = run("integrations", "check", "--harness", "codex", "--json");
