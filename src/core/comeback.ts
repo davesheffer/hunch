@@ -92,7 +92,8 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     const signed = isHumanConfirmed(tripwire.provenance.source);
     const specs = tripwire.forbids.deps.map(parseSpec).filter((s): s is Spec => !!s);
     if (specs.length && gained.length) {
-      const found = gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => specs.some((s) => factMatches(s, f)) && !specs.some((s) => alreadyThere(s, f, content, g.file)) && (signed || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) })).filter((g) => g.facts.length);
+      const found = gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => specs.some((s) => factMatches(s, f)) && (signed || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
+        .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length);
       if (found.length) {
         out.push({ tripwire, tier: "dep", evidence: [...new Set(found.flatMap((g) => g.facts.map(factWords)))].slice(0, 4), files: found.map((g) => g.file) });
         continue;
@@ -105,19 +106,30 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     const testsToo = tripwire.scope.some((g) => /test|spec/i.test(g));
     const here = files.filter((f) => inScope(tripwire, f) && !saysNothing(f) && (testsToo || older.length || !TEST_FILE.test(f)));
     if (!here.length) continue;
-    const { broken } = content.judge(forbids, tripwire.scope, here, true);
+    let { broken } = content.judge(forbids, tripwire.scope, here, true);
+    // A draft stays quiet about a file that was written this way already.
+    if (!signed) broken = broken.filter((b) => {
+      const from = content.changes.get(b.file)?.from ?? b.file, was = content.texts?.before([from]).get(from);
+      return !was || !contentOf([{ file: b.file, before: null, after: was }]).judge(forbids, [], [b.file], true).broken.length;
+    });
     if (broken.length) out.push({ tripwire, tier: broken[0]!.match.tier, evidence: [...new Set(broken.flatMap((b) => b.match.evidence))].slice(0, 4), files: broken.map((b) => b.file) });
   }
   return out;
 }
 
-/** A bumped image tag is not a new image, unless the tag is what was rejected. */
-function alreadyThere(spec: Spec, f: Fact, content: ChangeContent, file: string): boolean {
-  if (f.kind !== "image" || spec.qual) return false;
+const had = new WeakMap<ChangeContent, Map<string, Fact[]>>();
+/** Without what the file used before in the same way: one more import of the same package, a
+ *  related package or a newer image tag beside it bring nothing back. A rejected tag is judged
+ *  by itself. */
+function usedBefore(specs: readonly Spec[], content: ChangeContent, { file, facts }: Gained): Fact[] {
   const c = content.changes.get(file);
-  const was = content.texts && c ? content.texts.before([c.from ?? c.file]).get(c.from ?? c.file) : null;
-  const old = typeof was === "string" ? (was ? factsIn(file, was) : []) : factsIn(file, (c?.removed ?? []).join("\n"), true);
-  return old.some((o) => o.kind === "image" && o.name === f.name);
+  if (!c || c.copied) return facts;
+  let seen = had.get(content);
+  if (!seen) had.set(content, (seen = new Map()));
+  let old = seen.get(file);
+  if (!old) seen.set(file, (old = side(c, readTexts(content, [c]), "before").filter((f) => f.kind !== "file")));
+  const ways = new Set(old.filter((f) => specs.some((s) => !s.qual && factMatches(s, f))).map((f) => f.kind));
+  return ways.size ? facts.filter((f) => !ways.has(f.kind)) : facts;
 }
 
 /** Is this what the decision chose? Then naming it in the rejected option forbids nothing. */
@@ -128,6 +140,23 @@ function chosenFact(d: Judged): (f: Fact) => boolean {
     const name = f.name.toLowerCase();
     return words.has(name) || words.has(name.split(/[/\\]/).slice(0, name.startsWith("@") ? 2 : 1).join("/")) || specs.some((s) => factMatches(s, f));
   };
+}
+
+/** Who turned it down and when, in words. */
+export function decidedBy(d: Pick<Decision, "provenance"> & { date?: string; valid_from?: string }): string {
+  const tiers = d.provenance.source.split("+");
+  const day = /^\d{4}-\d\d-\d\d/.exec(d.valid_from ?? d.date ?? "")?.[0];
+  const who = isHumanConfirmed(d.provenance.source) ? "confirmed by a person" : tiers.includes("agent_recorded") ? "written down by an assistant, not confirmed by a person"
+    : d.provenance.source.startsWith("imported") ? "from a decision document in this repository" : "read from a commit, not confirmed by a person";
+  return `${who}${day && !day.startsWith("1970") ? `, ${day}` : ""}`;
+}
+
+const one = (s: string, n: number): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
+/** One line that makes sense to someone who never heard of Hunch: what came back, that it was
+ *  turned down and why, what was chosen, and how to go on when the change is on purpose. */
+export function comebackLine(hit: { decision: string; alternative: string; chosen: string; evidence: string[]; files: string[]; by: string }, where = hit.files.slice(0, 2).join(", ")): string {
+  const found = hit.evidence.filter((e) => !hit.files.includes(e)).slice(0, 2).map((e) => one(e, 90)).join(", ");
+  return `This project decided against ${JSON.stringify(one(hit.alternative, 180))}, and this change${where ? ` to ${where}` : ""} brings it back (${found}). Chosen instead: ${one(hit.chosen, 160)} [${hit.decision}, ${hit.by}]. Keep to that choice. If bringing it back is on purpose, ask the user first, then record a new decision that supersedes ${hit.decision}.`;
 }
 
 const SHOWN: Partial<Record<Fact["kind"], (f: Fact) => string>> = {

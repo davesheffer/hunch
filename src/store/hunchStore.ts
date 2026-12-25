@@ -46,7 +46,8 @@ import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
 import { UNDECIDED_TITLE } from "../core/thoughts.js";
 import { effectiveForbids, type Forbids } from "../core/constraintmatch.js";
-import { ChangeContent, editContent, strongestMatch, type EditedFile } from "../core/changeContent.js";
+import { ChangeContent, editContent, editsContent, strongestMatch, type EditedFile } from "../core/changeContent.js";
+import { comebacks, decidedBy, gainedFacts, type Gained } from "../core/comeback.js";
 import { isProse } from "../core/codeView.js";
 import { judgeRuleFiles } from "../core/ruleChanges.js";
 import { toldDecisions } from "../extractors/landing.js";
@@ -2740,35 +2741,28 @@ export class HunchStore {
    *  advisory and lives elsewhere. A hit `blocks` only when isVetoBlocker passes (a
    *  human-confirmed tripwire on an in-force, non-stale decision — dec_a466655539).
    *  Read-only; shared by buildCheckReport. */
-  vetoHits(change: ChangeContent | Pick<DiffAnalysis, "changes">, files: string[], staleDecisions: Set<string> = new Set()): VetoHit[] {
+  vetoHits(change: ChangeContent | Pick<DiffAnalysis, "changes">, files: string[], staleDecisions: Set<string> = new Set(), gained?: readonly Gained[]): VetoHit[] {
     const content = change instanceof ChangeContent ? change : new ChangeContent(change.changes);
     const out: VetoHit[] = [];
     const seen = new Set<string>(); // dedup: one hit per decision+alternative
+    const facts = gained ?? gainedFacts(content, files);
     for (const d of this.told(this.allRecs("decisions"))) {
       if (!isInForce(d)) continue; // in-force only (excludes rejected + window-closed)
-      const tripwires = d.rejected_tripwires ?? [];
-      if (!tripwires.length) continue;
-      const stale = staleDecisions.has(d.id);
-      for (const tw of tripwires) {
-        // scope: a tripwire with globs must intersect the touched files; scopeless = any
-        const scopedFiles = tw.scope.length
-          ? files.filter((f) => tw.scope.some((g) => pathMatchesGlob(f, g)))
-          : files;
-        if (tw.scope.length && !scopedFiles.length) continue;
-        const { broken } = content.judge(tw.forbids, tw.scope, scopedFiles);
-        if (!broken.length) continue;
-        const match = strongestMatch(broken);
-        const key = `${d.id}::${tw.alternative}`;
+      if (!d.alternatives_rejected.length && !d.rejected_tripwires?.length) continue;
+      for (const { tripwire, tier, evidence, files: where } of comebacks(d, content, files, facts)) {
+        const key = `${d.id}::${tripwire.alternative}`;
         if (seen.has(key)) continue;
         seen.add(key);
         out.push({
           decision: d.id,
           title: d.title,
-          alternative: tw.alternative,
+          alternative: tripwire.alternative,
           chosen: d.decision || d.title,
-          tier: match.tier,
-          evidence: [...match.evidence, ...broken.slice(0, 3).map((b) => b.file)],
-          blocks: isVetoBlocker(d, tw, match.tier, stale),
+          tier,
+          evidence: [...evidence, ...where.slice(0, 3)],
+          files: where,
+          by: decidedBy(d),
+          blocks: isVetoBlocker(d, tripwire, tier, staleDecisions.has(d.id)),
           why: d.caused_by_bug ? this.vetoWhy(d.caused_by_bug) : undefined,
         });
       }
@@ -2789,6 +2783,12 @@ export class HunchStore {
   vetoForFileEdit(file: string, change: string[] | EditedFile): VetoHit[] {
     const f = toPosixTarget(file);
     return this.vetoHits(editContent(f, change), [f]);
+  }
+
+  /** The same for an edit of several files at once, so code that moves between them is no news. */
+  vetoForEdits(edits: ReadonlyArray<{ target: string; change: EditedFile }>): VetoHit[] {
+    const all = edits.map((e) => ({ file: toPosixTarget(e.target), change: e.change }));
+    return this.vetoHits(editsContent(all), all.map((e) => e.file));
   }
 
   /** The symbols/deps an in-force decision deliberately RETIRED from a file — the
@@ -2995,6 +2995,10 @@ export interface VetoHit {
   chosen: string;
   tier: VetoTier;
   evidence: string[];
+  /** The files it was found in. */
+  files: string[];
+  /** Who decided and when, in words. */
+  by: string;
   /** True only when the matched tripwire is human-confirmed, in-force, non-stale. */
   blocks: boolean;
   why?: { bug?: { id: string; title: string; root_cause: string } };

@@ -28,6 +28,7 @@ import { constraintInLines, forbidsCover, vetoInScope, type BlockingHit } from "
 import type { EditedFile } from "./changeContent.js";
 import { effectiveForbids } from "./constraintmatch.js";
 import { isHumanConfirmed } from "./strictgate.js";
+import { parseSpec } from "./tripwires.js";
 import { isInForce } from "./topics.js";
 
 /** Bounds: a command that rewrote a vendored tree must not stall the hook. */
@@ -79,7 +80,7 @@ export function blockingTripwireScopes(store: HunchStore): string[][] {
   const out: string[][] = [];
   for (const d of store.allRecs("decisions")) {
     if (!isInForce(d)) continue;
-    for (const tw of d.rejected_tripwires ?? []) if (isHumanConfirmed(tw.provenance?.source)) out.push(tw.scope);
+    for (const tw of d.rejected_tripwires ?? []) if (isHumanConfirmed(tw.provenance?.source)) out.push(tw.forbids.deps.some(parseSpec) ? [] : tw.scope); // a named package counts everywhere
   }
   return out;
 }

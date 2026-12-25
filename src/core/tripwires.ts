@@ -231,9 +231,11 @@ export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "
   const refused = REFUSAL.test(subject);
 
   let idiomatic = false;
+  const ways: RegExp[] = [];
   if (!refused) for (const i of IDIOMS) {
     if (!i.when.test(subject) || i.when.test(chosen.text)) continue;
     idiomatic = true;
+    ways.push(i.when);
     if (i.patterns) {
       const where = i.where ?? areas.map((a) => (i.in && a.endsWith("/**") ? `${a}/*.${i.in.includes(",") ? `{${i.in}}` : i.in}` : a));
       if (!where.length) continue; // a way of writing is rejected somewhere, and nobody said where
@@ -254,6 +256,8 @@ export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "
       const e = f.entry!;
       if (chosen.entries.has(e) || names(e).some((n) => chosen.words.has(n))) continue;
       if (e.inPassing && rest) continue;
+      // "Laravel facades": the way of using it is rejected, not Laravel.
+      if (idiomatic && served.split(LIST).some((p) => p && listed(wordsOf(p)).some((x) => x.entry === e) && ways.some((w) => w.test(p)) && !ways.some((w) => w.test(f.name)))) continue;
       specsOf(e).forEach((s) => deps.add(s));
     }
     // A name nobody listed: `typedi`, "knip", @acme/logger.
@@ -284,7 +288,7 @@ export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "
       else if (/^[A-Za-z_$][\w$]*(?:\(\))?$/.test(c) && !deps.size && areas.length) {
         const id = c.replace(/\(\)$/, "");
         if (checkableSymbol(id)) { symbols.add(id); areas.forEach((a) => scope.add(a)); }
-      } else if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+(?:\(\))?$/.test(c) && !deps.size && areas.length && !libraryNamed(c.toLowerCase())) { patterns.add(`(?<![\\w$.])${escape(c.replace(/\(\)$/, ""))}\\b`); areas.forEach((a) => scope.add(a)); }
+      } else if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+(?:\(\))?$/.test(c) && !deps.size && areas.length && !libraryNamed(c.toLowerCase())) { const id = c.replace(/\(\)$/, ""), py = /^([a-z_]\w*)\.([a-z_]\w*)$/.exec(id); patterns.add(`(?<![\\w$.])${escape(id)}\\b`); if (py) patterns.add(`^\\s*from\\s+${py[1]}\\s+import\\b.*\\b${py[2]}\\b`); areas.forEach((a) => scope.add(a)); }
     }
   }
   if (!deps.size && !symbols.size && !patterns.size) return null;
@@ -297,7 +301,7 @@ export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "
 
 /** Is this one word the name of something a project pulls in? */
 function unlistedName(n: string, quoted: boolean, alone: boolean): boolean {
-  if (n.length < 3 || !/^@?[A-Za-z][\w.@/-]*$/.test(n) || PLAIN.has(n.toLowerCase())) return false;
+  if (n.length < 3 || !/^@?[A-Za-z][\w.@/-]*$/.test(n) || PLAIN.has(n.toLowerCase()) || (!quoted && CODEY.has(n.toLowerCase()))) return false;
   if (/\.(?:tsx?|jsx?|py|go|rb|php|java|md|ya?ml|json|sql|sh|toml|cfg|ini|txt|html|css)$/i.test(n) || /\/$/.test(n)) return false;
   if (/^@[\w-]+\/[\w.-]+$/.test(n) || /^(?:github\.com|golang\.org|gopkg\.in)\//.test(n)) return true;
   if (/^[\w-]+\/[\w-]+$/.test(n)) return quoted || /^[a-z][\w-]*\/[a-z][\w-]*$/.test(n) && !n.split("/").every((p) => PLAIN.has(p)) && n.includes("-");

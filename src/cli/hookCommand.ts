@@ -14,7 +14,7 @@ import { KEEP_OUT, showsOverlayMemory, withKeepOut } from "../integrations/keepO
 import { looksLikeCorrection, CORRECTION_NUDGE, CORRECTION_WATCH, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
-import { HunchStore, type AssembledContext } from "../store/hunchStore.js";
+import { HunchStore, type AssembledContext, type VetoHit } from "../store/hunchStore.js";
 import { currentBranch, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
@@ -24,7 +24,7 @@ import { buildTaskRankingQuery } from "../core/taskQuery.js";
 import { buildDeliveryEnvelope, deliveryDedupeInput } from "../core/delivery.js";
 import { readConfig } from "../core/config.js";
 import type { EditedFile } from "../core/changeContent.js";
-import { blockingInScope, editChange, signatureEditReason, vetoInScope, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
+import { blockingInScope, editChange, signatureEditReason, vetoDenial, vetoInScope, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { postCompactRules } from "../core/compactRules.js";
@@ -57,6 +57,8 @@ import { shownFiles } from "../core/shownFiles.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { observedCheck } from "../core/observedCheck.js";
 import { claimedByOthers, noteEditedFiles, commitsSinceBaseline, refreshShellBaseline, shellWrites, unchangedSinceHead } from "../core/shellwrites.js";
+import { comebackLine } from "../core/comeback.js";
+import { commandBrings, commandHits } from "../core/shellComeback.js";
 import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
 import type { Decision } from "../core/types.js";
@@ -772,6 +774,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         if (refused) { emitDeny(provider, refused); return; }
         if (looksOnly(provider, evt)) return;
         refreshShellBaseline(root, evt.session_id, evt.agent_id);
+        const brings = typeof shellCommand === "string" ? commandBrings(root, evt.cwd ?? root, shellCommand) : null;
+        if (brings && !unconnectedTeam(root)) {
+          store = openTeamStore(root, { reuseRecentPull: true }).store;
+          const note = comebackNote(evt.session_id, commandHits(store, brings), "this command");
+          if (note) emitContext(provider, "PreToolUse", note);
+        }
         return;
       }
 
@@ -844,6 +852,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // approach), feeding the rule back as the refusal reason. Both checks read the records
       // themselves; the index only serves the grounding below, so it is rebuilt when memory
       // changed since it was built and not on every edit.
+      let found: VetoHit[] | undefined;
+      const vetoes = (): VetoHit[] => (found ??= store!.vetoForEdits(targets));
       if (firmness === "strict") {
         store.reindexIfMoved();
         // The lines this edit would ADD — so a content-matched invariant denies only
@@ -851,11 +861,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // Guard can test the proposed text. Covers Edit/Write/MultiEdit, and each
         // file of a Codex apply_patch with that file's own added lines.
         const denials: Array<{ target: string; hit: BlockingHit }> = [];
+        const refused = targets.length > 1 ? vetoes().filter((v) => v.blocks) : null; // several files at once: code may only move between them
         for (const t of targets) {
           // Veto Guard (live): the proposed edit text re-introduces an approach an
           // in-force decision REJECTED. The agent self-corrects before staging;
           // only human-confirmed tripwires deny.
-          const hit = blockingInScope(store, t.target, t.change) ?? vetoInScope(store, t.target, t.change);
+          const hit = blockingInScope(store, t.target, t.change) ?? (refused ? refused.filter((v) => v.files.includes(t.target)).map((v) => vetoDenial(t.target, v))[0] ?? null : vetoInScope(store, t.target, t.change));
           if (hit) denials.push({ target: t.target, hit });
         }
         if (denials.length) {
@@ -899,7 +910,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const broken = targets.map((t) => brokenRuleNote(store!, t.target, t.change));
       let news: string | null = null;
       try { news = evt.agent_id ? null : newsForSession(store, root, evt.session_id, { files: targets.map((t) => t.target) }); } catch { /* the edit goes on without it */ }
-      const text = [...broken, ...signed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
+      // A rejected approach on its way back, said once per decision: from a draft too, as a hint.
+      let back: string | null = null;
+      try { back = comebackNote(evt.session_id, vetoes()); } catch { /* the edit goes on without it */ }
+      const text = [...broken, back, ...signed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
       const recalled = grounded?.mode === "full" ? grounded.recalled ?? undefined : undefined;
       if (!text) { // no noise on files Hunch hasn't learned yet
         if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));
@@ -924,6 +938,12 @@ function sayUnconnected(provider: HookProvider, event: "PreToolUse" | "SessionSt
   // Without a session id a repeat can't be told apart, and silence is the kinder mistake on an edit.
   if (event === "PreToolUse" && !sessionId) return;
   if (injectionMode(sessionId, "unconnected-team", team.shared_repo) === "full") emitContext(provider, event, UNCONNECTED_LINE);
+}
+
+/** Which rejected approaches this brings back, each decision once per session. */
+function comebackNote(sessionId: string | undefined, hits: readonly VetoHit[], where?: string): string | null {
+  const fresh = hits.filter((h, i) => hits.findIndex((x) => x.decision === h.decision) === i && injectionMode(sessionId, `comeback:${h.decision}`, "1") === "full");
+  return fresh.length ? fresh.slice(0, 3).map((h) => `⚠ ${comebackLine(h, where)}`).join("\n") : null;
 }
 
 /** The sibling-worktree overlap line for this edit, deduplicated per session so the same

@@ -2,7 +2,8 @@
  *  blocking rule a person signed? Extracted from the CLI so it is unit-testable against a
  *  real HunchStore, and so the model-facing refusal text lives in one audited
  *  place. */
-import type { HunchStore } from "../store/hunchStore.js";
+import type { HunchStore, VetoHit } from "../store/hunchStore.js";
+import { comebackLine } from "./comeback.js";
 import type { Constraint } from "./types.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { quoteRecord } from "./injectionScan.js";
@@ -198,13 +199,17 @@ export function signatureEditReason(target: string, current: string | null, inpu
 
 export function vetoInScope(store: HunchStore, file: string, edit: string[] | EditedFile): BlockingHit | null {
   const hit = store.vetoForFileEdit(file, edit).find((v) => v.blocks);
-  if (!hit) return null;
+  return hit ? vetoDenial(file, hit) : null;
+}
+/** The refusal for an edit that brings back what a person decided to keep out. */
+export function vetoDenial(file: string, hit: VetoHit): BlockingHit {
+  const found = hit.evidence.filter((e) => !hit.files.includes(e));
   return {
-    reason: `Hunch: editing ${file} would REVERSE decision ${hit.decision} — you rejected "${hit.alternative}" and chose "${hit.chosen}". Do not re-introduce the rejected approach; preserve the chosen design.`,
+    reason: `Hunch stopped this edit. ${comebackLine(hit, file)}`,
     event: { kind: "veto", decision: hit.decision },
     detail: {
       statement: `decision ${hit.decision} rejected "${hit.alternative}" and chose "${hit.chosen}"`,
-      matched: hit.evidence.length ? `the proposed lines (${hit.evidence.join(", ")})` : `the proposed lines re-introduce the rejected approach`,
+      matched: found.length ? `the proposed lines (${found.join(", ")})` : `the proposed lines bring the rejected approach back`,
     },
   };
 }

@@ -316,7 +316,7 @@ function code(e: string, lines: readonly string[], out: Fact[]): void {
   else if (e === "php") {
     each("php", /^\s*use\s+(?:function\s+|const\s+)?\\?([A-Z]\w*(?:\\\w+)*)/g);
     each("php", /(?<![\w\\])\\([A-Z]\w*(?:\\\w+)*)(?=\s*(?:\(|::|\$|&|;|\{|\||,|\)))/g);
-    each("php", /\bnew\s+([A-Z]\w*(?:\\\w+)*)/g);
+    each("php", /\bnew\s+\\?(?!class\b|static\b|self\b|parent\b)([A-Za-z]\w*(?:\\\w+)*)/g);
   } else if (e === "ex" || e === "exs") each("hex", /^\s*(?:alias|import|use|require)\s+([A-Z][\w.]*)/g);
   else if (e === "swift") each("swift", /^\s*(?:@\w+\s+)?import\s+(?:struct\s+|class\s+|func\s+)?([A-Za-z_]\w*)/g);
   else if (e === "dart") each("pub", /^\s*(?:import|export)\s+["']package:([\w]+)\//g);

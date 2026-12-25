@@ -108,7 +108,8 @@ graphql: @apollo/server @apollo/client @apollo/* apollo-server apollo-server-* a
 apollo: @apollo/* apollo-server apollo-server-* apollo-client
 hasura: image:graphql-engine
 relay: react-relay relay-runtime relay-compiler
-grpc, protobuf, protocol buffers: file:*.proto @grpc/grpc-js @grpc/proto-loader grpc-web nice-grpc grpcio grpcio-tools grpclib google.golang.org/grpc google.golang.org/protobuf io.grpc grpc/grpc grpc.net.client grpc.aspnetcore grpc.core tonic protobufjs @bufbuild/* google.protobuf connectrpc.com/connect
+protobuf, protocol buffers: file:*.proto google.golang.org/protobuf protobufjs @bufbuild/* google.protobuf com.google.protobuf
+grpc: file:*.proto @grpc/grpc-js @grpc/proto-loader grpc-web nice-grpc grpcio grpcio-tools grpclib google.golang.org/grpc io.grpc grpc/grpc grpc.net.client grpc.aspnetcore grpc.core tonic connectrpc.com/connect
 trpc: @trpc/*
 soap: node-soap zeep suds
 websocket, websockets, web sockets: ws socket.io socket.io-client github.com/gorilla/websocket nhooyr.io/websocket github.com/coder/websocket socketio python-socketio flask-socketio flask_socketio django-channels @nestjs/websockets org.springframework.web.socket org.java_websocket spring-boot-starter-websocket cboden/ratchet

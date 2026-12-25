@@ -66,6 +66,10 @@ const satisfies = (spec: string, dep: string): boolean => spec === dep || spec.s
 /** Every place `view` breaks the rule. `alone`: the lines are not a whole file. */
 function breaks(f: Forbids, view: CodeView, alone: boolean, used = false): Item[] {
   const out: Item[] = [];
+  if (used) { // Rust keeps a file's tests at its end
+    const at = view.code.findIndex((l) => /^\s*#\[cfg\(test\)\]/.test(l));
+    if (at >= 0) view = { code: view.code.slice(0, at), text: view.text.slice(0, at) };
+  }
   if (f.deps.length) {
     const specs = alone
       ? view.code.flatMap((l) => LINE_IMPORT.exec(l)?.[1] ?? [])
@@ -219,11 +223,16 @@ export interface EditedFile {
 
 /** The change of one file, to judge rules on. A bare list is the added lines alone. */
 export function editContent(file: string, edit: string[] | EditedFile): ChangeContent {
-  const e = Array.isArray(edit) ? { added: edit } : edit;
-  const { before, after } = e;
-  const whole = typeof before === "string" && typeof after === "string";
+  return editsContent([{ file, change: Array.isArray(edit) ? { added: edit } : edit }]);
+}
+/** The change of several files made in one go. */
+export function editsContent(edits: ReadonlyArray<{ file: string; change: EditedFile }>): ChangeContent {
+  const known = new Map(edits.map(({ file, change: e }) => [file, e]));
+  const from = new Map(edits.flatMap(({ file, change: e }) => (e.from ? [[e.from, file] as const] : [])));
+  const whole = edits.some(({ change: e }) => typeof e.before === "string" && typeof e.after === "string");
+  const text = (which: "before" | "after") => (files: readonly string[]) => new Map(files.map((f) => [f, (known.get(f) ?? known.get(from.get(f) ?? ""))?.[which] ?? null]));
   return new ChangeContent(
-    new Map([[file, { file, ...(e.from ? { from: e.from } : {}), added: e.added, removed: e.removed ?? [] }]]),
-    whole ? { before: (files) => new Map(files.map((f) => [f, before])), after: (files) => new Map(files.map((f) => [f, after])) } : undefined,
+    new Map(edits.map(({ file, change: e }) => [file, { file, ...(e.from ? { from: e.from } : {}), added: e.added, removed: e.removed ?? [] }])),
+    whole ? { before: text("before"), after: text("after") } : undefined,
   );
 }
