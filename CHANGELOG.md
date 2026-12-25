@@ -154,6 +154,12 @@ Run `hunch update` in each repository to get the new wording and hooks.
 - **Hunch no longer writes findings about itself into your memory.** A finding titled "Task ranking evaluation verdict changed" was Hunch measuring its own search. Existing ones stay on disk, but are not shown or checked any more; you can delete them.
 - **A damaged local file no longer switches off task reports for good.** Hunch sets it aside and starts a new one.
 
+### Removed
+
+These were hardly useful, and every install carried them. A removed command says so for this one version. Your stored records and settings still load.
+
+- **`hunch ui`,** the memory page in the browser. Use `hunch query`, `hunch why` and `hunch review`, or the VS Code extension.
+
 ## 2.1.0 — 2026-12-24
 
 Many agents, many worktrees, fewer steps.

@@ -169,7 +169,7 @@
       : starters.map(id => items.find(item => item.kind === 'Section' && item.hash === id)).filter(Boolean);
     results.innerHTML = ''; input.removeAttribute('aria-activedescendant');
     if (!matched.length) {
-      results.innerHTML = '<div class="docs-empty">Nothing matches. Try a command (<code>hunch ui</code>), a flag (<code>--staged</code>) or a symptom (“tools missing”).</div>';
+      results.innerHTML = '<div class="docs-empty">Nothing matches. Try a command (<code>hunch why</code>), a flag (<code>--staged</code>) or a symptom (“tools missing”).</div>';
       return;
     }
     matched.forEach((item, index) => {

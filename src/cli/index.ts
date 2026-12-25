@@ -33,7 +33,7 @@ import { registerTaskReportCommands } from "./taskReport.js";
 import { registerStateCommands } from "./state.js";
 import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } from "./serve.js";
 import { readServeConfig } from "../serve/config.js";
-import { registerUiCommands } from "./ui.js";
+import { registerRemovedCommands } from "./removed.js";
 import { registerUpdateCommand } from "./update.js";
 import { registerVerifyCommand } from "./verify.js";
 import { registerSpecSyncCommand } from "./specsyncCommand.js";
@@ -288,7 +288,7 @@ registerIntegrationCommands(program, () => {
 });
 registerTaskReportCommands(program, () => { const { store, root } = storeFor(); return { store, root }; });
 registerServeCommands(program);
-registerUiCommands(program);
+registerRemovedCommands(program);
 registerStateCommands(program);
 registerUpdateCommand(program);
 registerQuietCommand(program);
@@ -6149,7 +6149,7 @@ const heldByAll = (store: HunchStore, kind: EntityKind, id: string): boolean => 
  *  transform (src/core/memoryEdit.ts), write into the home the record already lives in,
  *  reindex, refresh grounding, and auto-commit as ONE move. The subject is fixed
  *  (`hunch: <verb> <id>`, no user text; `hunch log` files it under "edit"); `--reason`
- *  rides the body only. `--json` prints exactly one object so a UI can undo by issuing
+ *  rides the body only. `--json` prints exactly one object so a tool can undo by issuing
  *  the inverse command from `before`/`after`. */
 async function runMemoryMove(
   verb: "edit" | "link" | "remove" | "restore",
@@ -6877,7 +6877,7 @@ program
       // interview tool was called (inside the agent's channel), so agent-written records
       // land as agent_recorded; this is the out-of-channel human act that signs them.
       // Content and status are untouched: confirming a proposed decision is not shipping it.
-      // --unconfirm takes the signature back (the UI's Undo). It only lowers authority —
+      // --unconfirm takes the signature back again. It only lowers authority —
       // never grants blocking — and `hunch edit` already drops a signature, so it opens
       // no new channel. Each is one move with its own commit, so `--json` can report it.
       const signing = !!opts.confirm;

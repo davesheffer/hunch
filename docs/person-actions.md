@@ -147,5 +147,3 @@ Sign-off has the same limit, and three more:
 The PreToolUse shell guard (`src/core/lifecycleShellGuard.ts`) still refuses these commands typed from an agent's shell, so the agent gets a clear message early. It matches command text and can be bypassed by scripts or indirection. The CLI gate above is the enforcement for those commands.
 
 The guard also refuses `hunch hook` from an agent's shell, because that command carries your prompts and answers. It refuses a nested agent run that carries a sign-off answer too. There is no second check behind these two, so a script that hides the command can get past them.
-
-The UI (`hunch ui`) never holds the token: its spawned CLI runs without `HUNCH_PERSON_TOKEN`, so a person-only action from the page is refused (exit 4) and the page shows the exact command to run in your own terminal.
