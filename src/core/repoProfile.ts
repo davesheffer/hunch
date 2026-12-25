@@ -364,3 +364,10 @@ export function writeRepoProfileOrWarn(root: string, entry: Omit<RepoProfileEntr
     console.error(`⚠ could not record this overlay in the machine profile (${repoProfileFile()}): ${(error as Error).message}. A fresh clone will not restore it; this setup is unaffected.`);
   }
 }
+
+/** Whether this checkout was set up with Hunch, here or in another of its worktrees. */
+export function usesHunch(root: string): boolean {
+  if (process.env.HUNCH_PRIVATE_DIR?.trim() || existsSync(join(root, ".hunch"))) return true;
+  const common = checkoutCommonDir(root);
+  return !!common && existsSync(join(common, "hunch"));
+}

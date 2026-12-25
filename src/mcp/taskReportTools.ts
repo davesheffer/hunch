@@ -6,6 +6,9 @@ import { TaskIdSchema, ReportClaimSchema, LessonReferenceSchema, finishReportTas
 import { persistTaskRecord } from "../core/taskRecord.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, currentSource, runReportConformance } from "../core/taskReportEvidence.js";
 import { renderTaskReport, writeTaskReportHtml } from "../core/taskReportRender.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { usesHunch } from "../core/repoProfile.js";
 import type { HunchStore } from "../store/hunchStore.js";
 
 function applicationReferences(report: ReturnType<typeof readTaskReport>) {
@@ -168,7 +171,8 @@ Claims    not recorded (not delivered in this task): ${skippedClaims.join(", ")}
       if (before !== undefined) throw new Error("before requires a lesson reference");
       if (!task_id) {
         if (html) throw new Error("html requires an exact task_id");
-        const tasks = listReportTasks(root);
+        // Opening the ledger creates it, and a read leaves nothing in a repository nobody set up.
+        const tasks = usesHunch(root) || existsSync(join(root, ".hunch-cache", "served.db")) ? listReportTasks(root) : [];
         return { content: [{ type: "text" as const, text: tasks.length ? tasks.map(t => `${t.task_id} · ${t.state} · ${t.title}`).join("\n") : "No task reports yet. Start with hunch_task." }], structuredContent: { tasks } };
       }
       const report = readTaskReport(root, task_id, currentSource(root));

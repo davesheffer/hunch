@@ -102,6 +102,7 @@ import { HUNCH_VERSION } from "../core/version.js";
 import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/indexer.js";
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
 import { unmergedTag } from "../extractors/landing.js";
+import { usesHunch } from "../core/repoProfile.js";
 import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, elsewhere } from "../core/topics.js";
 import { mayReplace } from "../core/dupdetect.js";
 import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
@@ -2133,7 +2134,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     async ({ target, budget_tokens, profile, as_of, task_id: givenTask, title: newTask, include }, extra): Promise<ToolResult> => {
       let task_id = givenTask;
       let opened: string | null = null;
-      if (newTask && !givenTask) {
+      if (newTask && !givenTask && !usesHunch(root)) opened = "No task was started: Hunch isn't set up in this repository (`hunch init`).";
+      else if (newTask && !givenTask) {
         try {
           const started = startTask(root, newTask);
           task_id = started.structuredContent.task.task_id;
@@ -2147,7 +2149,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // Same sibling-fix lesson the pre-edit hook injects, for a file target.
         // Sibling lessons need a repo-relative file; a target outside the repo gets none.
         const rel = relative(root, resolve(root, target)).replace(/\\/g, "/");
-        const siblings = as_of || !rel || rel.startsWith("..") || isAbsolute(rel) ? null : siblingGrounding(root, rel, store.recs("symbols"));
+        const siblings = as_of || !rel || rel.startsWith("..") || isAbsolute(rel) ? null : siblingGrounding(root, rel, store.recs("symbols"), [], { cache: usesHunch(root) });
         // Leads the result: the most specific lesson must not trail the memory slice.
         if (siblings?.text) result.content.unshift({ type: "text", text: siblings.text });
         if (task_id) {

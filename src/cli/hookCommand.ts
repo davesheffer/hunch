@@ -61,6 +61,7 @@ import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason,
 import type { Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
 import { PRIVATE_SESSION_LINE, privateNote } from "../store/personalHome.js";
+import { usesHunch } from "../core/repoProfile.js";
 import { UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
 import { newsForSession } from "../integrations/thinking.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
@@ -69,13 +70,6 @@ import { worktreeOverlapWarning } from "../extractors/siblingWorktrees.js";
 
 // Only a result line `• <id> [` of hunch_check_constraints names a returned record; ids quoted in statement/rationale text do not.
 const CHECK_RESULT_LINE_ID = /^\s*•\s+((?:dec|con|bug|fnd)_[0-9a-f]{10})\s+\[/gm;
-
-/** Whether this checkout was set up with Hunch, here or in another of its worktrees. */
-function usesHunch(root: string): boolean {
-  if (process.env.HUNCH_PRIVATE_DIR?.trim() || existsSync(join(root, ".hunch"))) return true;
-  const common = checkoutCommonDir(root);
-  return !!common && existsSync(join(common, "hunch"));
-}
 
 /** `input` supplies the event JSON; it defaults to the process's stdin. The hook daemon passes
  *  the payload it already holds. */

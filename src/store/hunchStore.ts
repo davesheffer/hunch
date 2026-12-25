@@ -208,6 +208,7 @@ export class HunchStore {
    *  equal to a committed file (dec_d7bad4ccb7). */
   private suppressPrivate = false;
   private _db: DB | null = null;
+  private indexInMemory = false;
   private seenMarks: IndexMarks | null = null;
   /** HEAD-keyed, process-local ranking evidence. It never changes record authority or storage. */
   private decisionFreshnessRoot = "";
@@ -847,8 +848,16 @@ export class HunchStore {
   }
 
   get db(): DB {
-    if (!this._db) this._db = openDb(this.paths.sqlite);
+    if (!this._db) {
+      this.indexInMemory = !existsSync(this.paths.hunch) && !this.privateJson && !this.personalJson();
+      this._db = openDb(this.paths.sqlite, { create: !this.indexInMemory });
+    }
     return this._db;
+  }
+
+  /** The repository got its `.hunch/` after this store opened: move the index there. */
+  private leaveMemoryIndex(): void {
+    if (this._db && this.indexInMemory && existsSync(this.paths.hunch)) this.close();
   }
 
   close(): void {
@@ -879,6 +888,7 @@ export class HunchStore {
    *  is held: whoever waited finds the work done and does not repeat it. Returns whether it
    *  rebuilt anything. */
   reindexIfMoved(): boolean {
+    this.leaveMemoryIndex();
     const now = this.indexMarks();
     this.dropMovedCaches(now);
     if (this.staleKinds(now).length === 0) return false;
@@ -936,6 +946,7 @@ export class HunchStore {
 
   /** Rebuild the entire SQLite index + FTS from the JSON source of truth. */
   reindex(): { counts: Record<string, number> } {
+    this.leaveMemoryIndex();
     const counts = withIndexLock(this.db, () => this.rebuildKinds([...ENTITY_KINDS], this.indexMarks()));
     // Reconcile embeddings AFTER the FTS rebuild (model-free): drop vectors whose
     // source doc vanished or whose text changed. Embeddings are NOT in RESET_SQL,
