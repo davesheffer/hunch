@@ -196,6 +196,9 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
   const all = store.recs("decisions").filter(live);
   const marked = all.filter(branchOf);
   const amended = made ? amendsTags(root, made.sha).map((t) => t.slice(AMENDS.length)) : [];
+  // Another process may have settled this commit first (git runs a hook for `merge --squash` too):
+  // the records it moved name the commit, and the answer it kept covers the rest.
+  if (made) for (const d of all) if (tag(d, LANDED) && d.commit && [made.sha, ...amended].some((sha) => sameCommit(sha, d.commit!))) landed.set(tag(d, LANDED), made.sha);
   if (!marked.length && !amended.length) return { homes, landed };
   const inPublic = (d: Decision): boolean => !store.getPrivateRec("decisions", d.id);
   const tracked = trackedRecords(root, all.filter(inPublic).map((d) => d.id));
@@ -221,7 +224,10 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
   const heads = refs.mains.map(at);
   const file = join(root, ".hunch-cache", "landings.json");
   const asked = JSON.stringify([heads, [...refs.branches].sort(), store.recs("decisions").filter((d) => live(d) && tag(d, UNMERGED)).map((d) => `${d.id} ${shaOf(d)}`).sort()]);
-  try { if (readFileSync(file, "utf8") === asked) return { homes, landed }; } catch { /* never asked */ }
+  try {
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { asked?: string; landed?: [string, string][] };
+    if (kept.asked === asked) return { homes, landed: new Map([...landed, ...(kept.landed ?? [])]) };
+  } catch { /* never asked */ }
   const rest = store.recs("decisions").filter((d) => live(d) && tag(d, UNMERGED));
   const shas = [...new Set(rest.map(shaOf).filter(Boolean))];
   const open = shas.length ? outside(shas, refs.mains, root).outside : new Set<string>();
@@ -250,6 +256,6 @@ export function settleLandings(store: HunchStore, root: string, made?: { sha: st
       moved(d, to, "unmerged:|", [`${LANDED}${branch}`]);
     }
   }
-  try { mkdirSync(dirname(file), { recursive: true }); writeFileAtomic(file, asked); } catch { /* asked again next time */ }
+  try { mkdirSync(dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify({ asked, landed: [...landed] })); } catch { /* asked again next time */ }
   return { homes, landed };
 }

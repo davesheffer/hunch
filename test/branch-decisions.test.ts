@@ -159,6 +159,22 @@ test("a squash-merged branch keeps its decisions, adds none, and asks nobody", a
   assert.deepEqual(readPendingRepairs(r.root), []);
 });
 
+for (const carried of [false, true]) test(`a squash another hook settled first is still recorded once (records ${carried ? "in the branch" : "not committed"})`, async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  const one = await r.capture(r.commit("one"), "feature");
+  if (carried) { r.git("add", ".hunch/decisions"); r.commit("two"); }
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: one and two (#1)");
+  const sha = r.git("rev-parse", "HEAD");
+  // git runs the post-merge hook for `merge --squash`; in the background it can finish after the commit.
+  r.open((s) => settleLandings(s, r.root));
+  const hook = spawnSync(process.execPath, hunchCliArgs("sync", "--from-hook", "--commit"), { cwd: r.root, env: { ...env, HUNCH_COMMIT: sha, HUNCH_COMMIT_BRANCH: "main" }, encoding: "utf8" });
+  assert.match(hook.stdout, /this commit is branch feature, squashed/);
+  assert.ok(r.told().every((d) => d.title !== "feat: one and two (#1)"), one.decision!.id);
+});
+
 test("a decision whose record came in with the squash is settled, not asked about", async (t) => {
   const r = repo(t);
   r.git("checkout", "-qb", "feature");
