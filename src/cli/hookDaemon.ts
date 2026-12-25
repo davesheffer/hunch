@@ -73,7 +73,7 @@ export const hookDaemonEnabled = (env: NodeJS.ProcessEnv = process.env, root?: s
 /** Environment a request carries. It replaces the daemon's own value of every
  *  matching name (absent in the request = absent for the request). TEMP/TMP/TMPDIR
  *  are mandatory: the hookcache and shell baseline live in os.tmpdir(). */
-const ENV_PREFIXES = ["HUNCH_", "CLAUDE_", "GIT_", "LC_", "XDG_", "SSH_", "CODEX_", "VSCODE_"];
+const ENV_PREFIXES = ["HUNCH_", "CLAUDE_", "GIT_", "LC_", "XDG_", "SSH_", "CODEX_", "VSCODE_", "DEVIN_"];
 const ENV_NAMES = new Set([
   "TEMP", "TMP", "TMPDIR", "PATH", "PATHEXT", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
   "APPDATA", "LOCALAPPDATA", "BUN_INSTALL", "LANG", "LANGUAGE", "CI", "NO_UPDATE_NOTIFIER", "NODE_OPTIONS", "NODE_TEST_CONTEXT",

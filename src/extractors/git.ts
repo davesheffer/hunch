@@ -4123,6 +4123,15 @@ export function checkFreshnessRevision(source: { base?: string; commit?: string 
   return undefined;
 }
 
+/** Paths this file had before git renames or moves; none when git can't say. */
+export function earlierPaths(file: string, cwd: string): string[] {
+  const raw = gitRawSafeIsolated(["log", "-z", "--follow", "--diff-filter=R", "--name-status", "--format=", "--", file], cwd, 1024 * 1024);
+  const parts = (raw ?? "").split("\0").filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i + 2 < parts.length; i += 3) if (/^\s*R\d*$/.test(parts[i]!)) out.push(parts[i + 1]!);
+  return out;
+}
+
 /**
  * Newest author date for every changed path selected by a bounded set of repository-relative
  * Hunch scopes. One Git history walk replaces the per-file process loop used by `staleness()`.

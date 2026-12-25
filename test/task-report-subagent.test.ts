@@ -103,6 +103,6 @@ test("a subagent starts with fresh context, so it receives FULL grounding and it
   assert.match(sub.hookSpecificOutput.additionalContext, /Preserve existing settings/, "the subagent never saw the parent's grounding");
   assert.doesNotMatch(sub.hookSpecificOutput.additionalContext, /unchanged this session/);
   assert.match(sub.hookSpecificOutput.additionalContext, new RegExp(`Hunch task ${task}`), "its delivery is retained in the prompt's task");
-  const repeat = hook(root, "PreToolUse", { ...input, agent_id: "agent-1" });
-  assert.match(repeat.hookSpecificOutput.additionalContext, /unchanged this session/, "the same subagent still dedups against itself");
+  // Was a one-line "unchanged this session" on every further edit: text without news.
+  assert.equal(hook(root, "PreToolUse", { ...input, agent_id: "agent-1" }), null, "the same subagent still has it");
 });

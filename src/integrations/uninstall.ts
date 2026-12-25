@@ -148,9 +148,9 @@ class Planner {
   }
 
   /** Hunch commands in a `{ hooks: { Event: [...] } }` file. */
-  hookConfig(rel: string, isOurs: (entry: unknown) => unknown, empty?: (json: Json) => boolean): void {
+  hookConfig(rel: string, isOurs: (entry: unknown) => unknown, empty?: (json: Json) => boolean, wholeFile = false): void {
     this.json(rel, "removed Hunch's hook commands", (json) => {
-      const hooks = json.hooks;
+      const hooks = wholeFile ? json : json.hooks;
       if (!isObj(hooks)) return false;
       let changed = false;
       for (const [event, list] of Object.entries(hooks)) {
@@ -161,7 +161,7 @@ class Planner {
         if (kept.length) hooks[event] = kept;
         else delete hooks[event];
       }
-      if (changed && Object.keys(hooks).length === 0) delete json.hooks;
+      if (changed && !wholeFile && Object.keys(hooks).length === 0) delete json.hooks;
       return changed;
     }, empty);
   }
@@ -290,6 +290,7 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
   p.hookConfig(".github/hooks/hunch.json", providerEntry);
   p.hookConfig(".windsurf/hooks.json", providerEntry);
   p.hookConfig(".devin/hooks.json", providerEntry);
+  p.hookConfig(".devin/hooks.v1.json", providerEntry, undefined, true);
   p.json(".agents/hooks.json", "removed the hunch hook group", (json) => {
     if (!("hunch" in json)) return false;
     delete json.hunch;

@@ -40,7 +40,6 @@ export function injectionMode(sessionId: string | undefined, key: string, conten
     if (!sessionId || process.env.HUNCH_HOOK_DEDUP === "0") return "full";
     const dir = hookCacheDir();
     mkdirSync(dir, { recursive: true });
-    sweep(dir);
     const file = join(dir, `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}.json`);
     const hash = createHash("sha256").update(hashInput).digest("hex").slice(0, 16);
     let map: Record<string, string>;
@@ -49,6 +48,8 @@ export function injectionMode(sessionId: string | undefined, key: string, conten
       map = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, string>) : {};
     } catch {
       map = {};
+      // Once per session: with many old sessions, a look at every file costs more than the answer.
+      sweep(dir);
     }
     if (map[key] === hash) return "delta";
     map[key] = hash;

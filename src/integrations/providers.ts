@@ -145,9 +145,9 @@ export function isHunchProviderHook(entry: unknown): boolean {
 
 /** Merge our command entries into a standard `{ hooks: { Event: [] } }` file.
  * We replace only old Hunch commands and leave every foreign hook in place. */
-function writeHookConfig(file: string, entries: Record<string, Array<Record<string, unknown>>>): string {
+function writeHookConfig(file: string, entries: Record<string, Array<Record<string, unknown>>>, wholeFile = false): string {
   const json = readJsonObj(file);
-  const hooks = objectField(json, "hooks", file);
+  const hooks = wholeFile ? json : objectField(json, "hooks", file);
   for (const [event, next] of Object.entries(entries)) {
     const existing = hooks[event];
     if (existing !== undefined && !Array.isArray(existing)) {
@@ -156,7 +156,7 @@ function writeHookConfig(file: string, entries: Record<string, Array<Record<stri
     const old = (existing ?? []) as unknown[];
     hooks[event] = [...old.filter((entry) => !isHunchProviderHook(entry)), ...next];
   }
-  json.hooks = hooks;
+  if (!wholeFile) json.hooks = hooks;
   return writeJson(file, json);
 }
 
@@ -382,10 +382,7 @@ export function writeWindsurfRule(root: string, store: HunchStore, opts?: Ground
   return file;
 }
 
-/** Cursor's hook API is beta, but its project-level config accepts this standard
- * event map. Context delivery is opportunistic; the always-on rule and MCP
- * registration remain the durable grounding path if a Cursor build suppresses
- * a hook's agent_message. */
+/** Cursor's project hooks. Which of them can speak to the model: core/agenthook.ts. */
 export function writeCursorHooks(root: string, inv: Invocation): string {
   const file = join(root, ".cursor", "hooks.json");
   const command = hookCommand(inv, "cursor");
@@ -394,6 +391,8 @@ export function writeCursorHooks(root: string, inv: Invocation): string {
     beforeSubmitPrompt: [{ command }],
     preToolUse: [{ command }],
     postToolUse: [{ command }],
+    postToolUseFailure: [{ command }],
+    preCompact: [{ command }],
     stop: [{ command }],
   });
   const json = readJsonObj(written);
@@ -428,17 +427,19 @@ export function writeCodexHooks(root: string, inv: Invocation): string {
   });
 }
 
-/** VS Code's native workspace hook location. It supports all lifecycle events
- * Hunch needs and uses the same stdout contract as Claude Code, with different
- * camelCase tool fields normalized in core/agenthook.ts. */
+/** Copilot's project hooks, read by VS Code, the Copilot app and its CLI. Copilot refuses the tool
+ * call when a pre-tool hook fails, so there a failing Hunch counts as "nothing to say". */
 export function writeVscodeHooks(root: string, inv: Invocation): string {
   const file = join(root, ".github", "hooks", "hunch.json");
   const command = hookCommand(inv, "vscode");
   return writeHookConfig(file, {
     SessionStart: [{ type: "command", command }],
     UserPromptSubmit: [{ type: "command", command }],
-    PreToolUse: [{ type: "command", command }],
+    PreToolUse: [{ type: "command", command, bash: `${command} || exit 0`, powershell: `${command}; exit 0` }],
     PostToolUse: [{ type: "command", command }],
+    PostToolUseFailure: [{ type: "command", command }],
+    SubagentStart: [{ type: "command", command }],
+    PreCompact: [{ type: "command", command }],
     Stop: [{ type: "command", command }],
   });
 }
@@ -452,8 +453,8 @@ const PUBLISHED_PIN = /^\s*"?npx(?:\.cmd)?"?\s+"?-y"?\s+"?--package=(?:hunch-exa
 /** The events of `file` holding a Hunch hook entry, when it has at least one and
  * every one of them runs the published pin; null otherwise. Throws, like every
  * writer, on a file it cannot parse. */
-function publishedPinEvents(file: string): Set<string> | null {
-  const hooks = objectField(readJsonObj(file), "hooks", file);
+function publishedPinEvents(file: string, wholeFile = false): Set<string> | null {
+  const hooks = wholeFile ? readJsonObj(file) : objectField(readJsonObj(file), "hooks", file);
   const events = new Set<string>();
   let onlyPins = true;
   const collect = (event: string) => (entry: unknown): void => {
@@ -479,6 +480,13 @@ function publishedPinEvents(file: string): Set<string> | null {
  * parsed before either is written: an unparseable one refuses the whole write. */
 export function writeWindsurfHooks(root: string, inv: Invocation): string[] {
   const files = [join(root, ".windsurf", "hooks.json"), join(root, ".devin", "hooks.json")];
+  const devin = join(root, DEVIN_V1_HOOKS);
+  const current = readJsonObj(devin);
+  for (const event of Object.keys(DEVIN_EVENTS)) {
+    if (current[event] !== undefined && !Array.isArray(current[event])) {
+      throw new Error(`refusing to edit ${devin}: ${event} must be an array when present; fix it, then re-run.`);
+    }
+  }
   // Same shape checks writeHookConfig applies at write time, so neither file is
   // written when the other would refuse.
   for (const file of files) {
@@ -489,7 +497,25 @@ export function writeWindsurfHooks(root: string, inv: Invocation): string[] {
       }
     }
   }
-  return files.map((file) => writeWindsurfHookFile(file, inv));
+  return [...files.map((file) => writeWindsurfHookFile(file, inv)), writeDevinHooks(devin, inv)];
+}
+
+/** Devin (docs.devin.ai/cli/extensibility/hooks): the whole file is the event map. The older
+ *  .devin/hooks.json above holds Cascade's events, which carry no context. */
+export const DEVIN_V1_HOOKS = ".devin/hooks.v1.json";
+const DEVIN_EDITS = "edit|write|apply_patch|exec";
+const DEVIN_EVENTS: Record<string, string | null> = {
+  SessionStart: null, UserPromptSubmit: null, PreToolUse: `^(${DEVIN_EDITS})$`, PostToolUse: `^(${DEVIN_EDITS}|read|mcp__hunch__hunch_why)$`, Stop: null, PreCompact: null,
+};
+function writeDevinHooks(file: string, inv: Invocation): string {
+  const published = hookCommand(publishedMcpInvocation(), "devin");
+  let command = hookCommand(inv, "devin");
+  if (command !== published) {
+    const pinned = publishedPinEvents(file, true);
+    if (pinned && Object.keys(DEVIN_EVENTS).every((event) => pinned.has(event))) return file;
+    if (pinned) command = published;
+  }
+  return writeHookConfig(file, Object.fromEntries(Object.entries(DEVIN_EVENTS).map(([event, matcher]) => [event, [{ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command }] }]])), true);
 }
 
 function writeWindsurfHookFile(file: string, inv: Invocation): string {
@@ -506,13 +532,15 @@ function writeWindsurfHookFile(file: string, inv: Invocation): string {
   return writeHookConfig(file, Object.fromEntries(WINDSURF_EVENTS.map((event) => [event, [{ command, show_output: false }]])));
 }
 
-/** Seconds. Stop gets Antigravity's documented 30 s default: Hunch wires no
- *  post-tool event there, so its Stop gate judges the whole tree (changed-file list, then the Veto
- *  and invariant checks, each with its own budget), which can pass 15 s on slow
- *  git; a killed hook gives no verdict and loses its Stop bookkeeping. */
+/** Seconds. Stop gets Antigravity's documented 30 s default: it closes the task and judges what the
+ *  session wrote, each with its own budget, which can pass 15 s on slow git; a killed hook gives no
+ *  verdict and loses its Stop bookkeeping. */
 function antigravityHandler(command: string, timeout = 15): Record<string, unknown> {
   return { type: "command", command, timeout };
 }
+
+/** Matched as sent, so a renamed tool goes unseen: today's names, then those of versions before. */
+export const ANTIGRAVITY_WRITES = "write_file|edit_file|run_command|write_to_file|replace_file_content|multi_replace_file_content";
 
 /** Antigravity keeps hook groups at the top level (not under `hooks`). Hunch
  * owns only the `hunch` group and replaces its own old entries idempotently. */
@@ -520,7 +548,7 @@ export function writeAntigravityHooks(root: string, inv: Invocation): string {
   const file = join(root, ".agents", "hooks.json");
   const json = readJsonObj(file);
   const group = objectField(json, "hunch", file);
-  for (const event of ["PreInvocation", "PreToolUse", "Stop"]) {
+  for (const event of ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"]) {
     const existing = group[event];
     if (existing !== undefined && !Array.isArray(existing)) {
       throw new Error(`refusing to edit ${file}: hunch.${event} must be an array when present; fix it, then re-run.`);
@@ -534,14 +562,16 @@ export function writeAntigravityHooks(root: string, inv: Invocation): string {
       return !Array.isArray(e?.hooks) || !e.hooks.some((hook) => isHunchProviderHook(hook));
     })
     : [];
+  group.SessionStart = [...keep("SessionStart"), antigravityHandler(command)];
   group.PreInvocation = [...keep("PreInvocation"), antigravityHandler(command)];
   group.PreToolUse = [
     ...keep("PreToolUse"),
     {
-      matcher: "write_to_file|replace_file_content|multi_replace_file_content",
+      matcher: ANTIGRAVITY_WRITES,
       hooks: [antigravityHandler(command)],
     },
   ];
+  group.PostToolUse = [...keep("PostToolUse"), { matcher: `${ANTIGRAVITY_WRITES}|read_file|view_file`, hooks: [antigravityHandler(command)] }];
   group.Stop = [...keep("Stop"), antigravityHandler(command, 30)];
   json.hunch = group;
   return writeJson(file, json);
@@ -949,7 +979,7 @@ export function detectAssistants(root: string, home = homedir(), env: NodeJS.Pro
   if (has(join(root, ".cursor"), join(home, ".cursor")) || onPath(["cursor", "cursor-agent"], env)) found.add("Cursor");
   if (has(join(root, ".vscode"), join(root, ".github", "copilot-instructions.md"), join(home, ".vscode")) || onPath(["code", "code-insiders"], env)) found.add("VS Code (Copilot)");
   if (has(join(root, ".codex"), join(home, ".codex")) || onPath(["codex"], env)) found.add("Codex CLI");
-  if (has(join(root, ".windsurf"), join(home, ".codeium", "windsurf")) || onPath(["windsurf"], env)) found.add("Windsurf");
+  if (has(join(root, ".windsurf"), join(home, ".codeium", "windsurf"), join(root, ".devin")) || onPath(["windsurf", "devin"], env)) found.add("Windsurf");
   if (has(join(root, ".agents", "mcp_config.json"), join(home, ".gemini")) || onPath(["antigravity"], env)) found.add("Google Antigravity");
   return found;
 }
