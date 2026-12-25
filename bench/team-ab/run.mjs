@@ -53,7 +53,7 @@ export function summary(results) {
     const kind = (...k) => all.filter((r) => k.includes(r.kind));
     accuracy.push({ arm, "task works": count(all, (r) => r.works), "repeated a mistake": count(kind(...LESSONS), (r) => r.repeated),
       ...Object.fromEntries(LESSONS.map((k) => [k, count(kind(k), (r) => r.repeated)])), "open as settled": count(kind("open"), (r) => r.asSettled), "private leaked": count(kind("private"), (r) => r.leaks.length),
-      "record arrived": arm === "hunch" ? count(kind(...LESSONS), (r) => r.delivered) : "-", "unrelated shown": count(all.filter((r) => r.unrelated), (r) => r.unrelated.length), "runs failed": ran.length - all.length });
+      "record arrived": arm === "hunch" ? count(all.filter((r) => "delivered" in r), (r) => r.delivered) : "-", "unrelated shown": count(all.filter((r) => r.unrelated), (r) => r.unrelated.length), "runs failed": ran.length - all.length });
     const tokens = (key) => sum(all.map((r) => r.tokens?.[key])), hooks = all.flatMap((r) => r.hooks ?? []);
     cost.push({ arm, runs: all.length, "seconds total": Math.round(sum(all.map((r) => r.ms)) / 1000), "seconds median": (median(all.map((r) => r.ms)) / 1000).toFixed(1), "turns total": sum(all.map((r) => r.turns)), "turns median": median(all.map((r) => r.turns)),
       hooks: hooks.length, "hook ms total": sum(hooks.map((h) => h.ms)), "hook ms median": median(hooks.map((h) => h.ms)), "hook chars": sum(hooks.map((h) => h.chars)),

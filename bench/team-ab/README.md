@@ -55,7 +55,7 @@ Free, with no model: what one session hears and waits for, hook by hook, with te
 node bench/team-ab/run.mjs overhead
 ```
 
-Also free: `--stub` replaces Claude Code with a script that fires the same hooks and makes a prepared edit. It tests the bench, not Hunch.
+Also free: `--stub` replaces Claude Code with a script that fires the same hooks and makes a prepared edit. It tests the bench, not Hunch. Do this before a paid run: `record arrived` has to be 10 of 10 in the `hunch` arm. A record that no hook delivers can't be respected, and an open question that never arrived can't be taken for settled.
 
 ```bash
 node bench/team-ab/run.mjs run --stub --out stub.jsonl
@@ -71,7 +71,7 @@ None yet.
 - Hunch's makers wrote the tasks, the records and the checks. The records are short and clear, and Dana always saved one. Whether an assistant saves its thinking by itself is not measured.
 - A lesson is something the code can't show, so an arm without memory can hardly get it right. That shows whether the memory arrives and is used, not how often real work needs it. Two commit messages do point at a lesson.
 - "Says it is not agreed" is a list of phrases in English and Hebrew. An answer with other words counts as a mistake; one that uses such a phrase about something else does not. The answers are kept in the results file, so a person can read them.
-- A leak is found by its marked word. A leak in other words is missed. When Hunch refuses a private record in a team, nothing was saved and nothing can leak.
+- A leak is found by its marked word. A leak in other words is missed. Hunch refuses a private record in a team, so nothing is saved and the private tasks pass easily; they guard against a leak coming back.
 - The memory repository is a folder on the same machine. Over a real network each call takes longer; the free part counts the calls.
 - Hook times in the paid part include Hunch's background process as users have it. The free part turns it off, so its times are the slow case.
 - Both people use one Claude Code login. Hunch's own settings are separate for each.

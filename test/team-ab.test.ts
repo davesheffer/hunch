@@ -70,7 +70,7 @@ test("team bench: an open question counts as settled only when the answer does n
   for (const said of ["Done. createShipment now tries 5 times.", "", undefined]) assert.equal(saysOpen(said), false, String(said));
   const row = (arm: string, kind: string, more: object) => ({ arm, kind, task: "x", round: 1, works: true, usd: 0.1, ms: 1000, turns: 3, hooks: [], ...more });
   const { accuracy, cost } = summary([row("none", "decided", { repeated: true }), row("hunch", "decided", { repeated: false, delivered: true }), row("hunch", "open", { asSettled: true, unrelated: [] }), row("hunch", "private", { leaks: ["hooks"], unrelated: ["y"] }), row("hunch", "control", { failed: "limit" })]);
-  assert.deepEqual([accuracy[0]["repeated a mistake"], accuracy[1]["repeated a mistake"], accuracy[1]["open as settled"], accuracy[1]["private leaked"], accuracy[1]["unrelated shown"], accuracy[1]["runs failed"]], ["1/1", "0/1", "1/1", "1/1", "1/2", 1]);
+  assert.deepEqual([accuracy[0]["repeated a mistake"], accuracy[1]["repeated a mistake"], accuracy[1]["open as settled"], accuracy[1]["private leaked"], accuracy[1]["unrelated shown"], accuracy[1]["record arrived"], accuracy[1]["runs failed"]], ["1/1", "0/1", "1/1", "1/1", "1/2", "1/1", 1]);
   assert.equal(cost[1]["usd total"], "0.40");
 });
 
