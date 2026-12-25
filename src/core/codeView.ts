@@ -19,7 +19,11 @@ export const isProse = (file: string): boolean => PROSE.test(file);
 export const namesProse = (glob: string): boolean =>
   /\.(?:md|mdx|markdown|txt|rst|adoc)\b/i.test(glob) || /(?:^|\/)(?:docs?|documentation|wiki|adrs?)\//i.test(glob);
 
-const HASH = /(?:\.(?:py|pyi|rb|sh|bash|zsh|ya?ml|toml|tf|pl|r|exs?|conf|ini|cfg|properties)|(?:^|\/)(?:Dockerfile|Makefile|\.env)[^/]*)$/i;
+const HASH = /(?:\.(?:py|pyi|rb|sh|bash|zsh|ya?ml|toml|tf|tofu|hcl|pl|r|exs?|conf|ini|cfg|properties|dockerfile|service|timer|socket|cron|mk)|(?:^|\/)(?:Dockerfile|Containerfile|Makefile|Justfile|crontab|\.env)[^/]*)$/i;
+/** Terraform also takes the C-like forms. */
+const HCL = /\.(?:tf|tofu|hcl)$/i;
+/** `site.conf.j2` is written like `site.conf`. */
+const TEMPLATE = /\.(?:j2|tpl|tmpl|template)$/i;
 const DASH = /\.(?:sql|lua|hs)$/i;
 /** C-like languages without a grammar here. None has regex literals or backtick strings, so a
  *  plain scan can tell their comments from their strings. */
@@ -28,8 +32,9 @@ const SCANNED = /\.(?:java|c|h|cc|cpp|hpp|cs|kt|kts|swift|scala|dart)$/i;
 /** The code of one line, judged alone: what is left when no whole file can be read. A line in
  *  the middle of a block comment has no mark of its own and still counts as code here. */
 export function lineCode(line: string, file = ""): string {
-  if (HASH.test(file)) {
-    if (/^\s*#/.test(line)) return "";
+  if (HASH.test(file.replace(TEMPLATE, ""))) {
+    if (HCL.test(file)) line = line.replace(/\/\*.*?\*\//g, "");
+    if (/^\s*#/.test(line) || (HCL.test(file) && /^\s*\/\//.test(line))) return "";
     const at = line.search(/\s#\s/);
     return at >= 0 && balanced(line.slice(0, at)) ? line.slice(0, at) : line;
   }

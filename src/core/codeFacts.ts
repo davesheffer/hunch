@@ -180,7 +180,7 @@ function yaml(file: string, lines: readonly string[], out: Fact[]): void {
     if (!m) { const item = /^\s*-\s+(.+)$/.exec(l); if (item && pipeline) commandFacts(item[1]!.replace(/^["']|["']$/g, ""), out); continue; }
     const key = m[1]!, value = m[2]!.replace(/^["']|["']$/g, "");
     if (/^(?:run|script|command|before_script|after_script|cmd|cmds)$/i.test(key)) { if (/^[|>]/.test(value)) block = l.indexOf(key); else if (value) commandFacts(value.replace(/^\[|\]$/g, "").replace(/["'],\s*["']/g, " ").replace(/["']/g, ""), out); }
-    else if (key === "image" || key === "container") image(value, out);
+    else if (key === "image" || (key === "container" && pipeline)) image(value, out);
     else if (key === "repository" && /^[\w.-]+(?:\/[\w.-]+)*$/.test(value)) image(value, out);
     else if (key === "uses" || key === "orb") { if (/^docker:\/\//.test(value)) image(value.slice(9), out); else if (!/^\.\.?\//.test(value) && value.includes("/")) out.push({ kind: "action", name: value.split("@")[0]!.toLowerCase() }); }
     else if (key === "chart" && /^[\w./-]+$/.test(value)) out.push({ kind: "chart", name: value.split("/").pop()!.toLowerCase() });
@@ -195,6 +195,9 @@ function terraform(lines: readonly string[], out: Fact[]): void {
   for (const l of lines) {
     let m = /^\s*(resource|provider|ephemeral)\s+"([\w-]+)"/.exec(l);
     if (m) { out.push({ kind: "tf", name: m[2]!.toLowerCase() }); continue; }
+    // A managed database names its product here: `engine = "mysql"`.
+    m = /^\s*engine\s*=\s*"([\w-]+)"/.exec(l);
+    if (m) { out.push({ kind: "tf", name: m[1]!.toLowerCase() }); continue; }
     m = /^\s*(source|chart|image|image_uri|name)\s*=\s*"([^"]+)"/.exec(l);
     if (!m) { const req = /^\s*([\w-]+)\s*=\s*\{\s*(?:source|version)?/.exec(l); if (req && /source\s*=/.test(l)) out.push({ kind: "tf", name: req[1]!.toLowerCase() }); continue; }
     if (m[1] === "source") { if (!/^\.\.?\//.test(m[2]!)) out.push({ kind: "tf", name: m[2]!.toLowerCase().replace(/^registry\.\w+\.\w+\//, "") }); }
@@ -241,6 +244,7 @@ export function commandFacts(line: string, out: Fact[] = []): Fact[] {
     m = /^(?:npm\s+(?:create|init)|yarn\s+create|pnpm\s+create|bun\s+create)\s+(@?[\w./-]+)/.exec(c);
     if (m) out.push({ kind: "cmd", name: `create-${m[1]!.replace(/@.*/, "")}` });
     if (/^npm\s+(?:ci|install|i)(?:\s+-\S+)*\s*$/.test(c)) out.push({ kind: "cmd", name: "npm_install" });
+    if (/^(?:kubectl|oc)\s+(?:[^\s'"]+\s+)*?(?:-k|--kustomize)[\s=]/.test(c)) out.push({ kind: "cmd", name: "kustomize" });
     if (/^docker\s+(?:swarm|stack)\s/.test(c)) out.push({ kind: "cmd", name: "docker_swarm" });
     // The tool a runner starts, and the runner itself.
     const runner = RUNNERS.exec(c);
