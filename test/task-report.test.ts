@@ -430,6 +430,8 @@ test("upgrade repair refreshes existing instructions and preserves user settings
   assert.equal(existsSync(join(root, "CLAUDE.md")), false, "repair does not install an unconfigured host");
   run("task", "presentation", "off");
   assert.deepEqual(JSON.parse(readFileSync(join(root, ".hunch", "local.json"), "utf8")), { customKey: "preserve", reportPresentation: false });
+  run("task", "presentation", "full");
+  assert.deepEqual(JSON.parse(readFileSync(join(root, ".hunch", "local.json"), "utf8")), { customKey: "preserve", reportPresentation: "full" });
   writeFileSync(join(root, ".hunch", "local.json"), "broken-json");
   assert.throws(() => run("task", "presentation", "on"));
   assert.equal(readFileSync(join(root, ".hunch", "local.json"), "utf8"), "broken-json");

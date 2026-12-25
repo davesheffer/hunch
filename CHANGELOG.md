@@ -32,6 +32,7 @@ The agent knows before it writes.
 - **A fix points back to the decision it corrected.** When a commit says it is a fix, Hunch looks up which commits wrote the lines it replaced and links their decisions. Opening that file then shows "Its code later needed a fix", so the next agent doesn't repeat it. It uses git only, with no model call. A fix that only adds lines can't be traced this way.
 - **Corrections in any language.** Hunch recognised a correction by English phrases only. The assistant, which reads every language, is now told once per session, after its first edit, to save one that should hold next time.
 - **A git command that times out no longer costs an extra 1.5 seconds in some containers.** Hunch waited for processes that were already dead because the container hadn't cleaned them up.
+- **No more report card after every task.** Most prompts ended with a card of up to 17 lines that repeated the rules and closed with "contribution unverified". Hunch now stays silent unless something happened, and then says it in one line: a record was saved, an edit was stopped, a rule is broken, or a check still fails. The full card is one `hunch report` away, and `hunch task presentation full` brings it back.
 - `hunch task` names a mistyped id or a bad `--limit` in one sentence instead of a JSON dump.
 
 Run `hunch update` in each repository to get the new wording and hooks.
