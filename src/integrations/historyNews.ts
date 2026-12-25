@@ -59,10 +59,11 @@ function correction(id: string, before: RecordLine, after: RecordLine | undefine
 }
 
 /** Bring the rule and history files up to date, and note what changed for those who read them.
- *  With `ifMoved` it stops at once while memory and code stand where they stood. */
+ *  With `ifMoved` it stops at once while memory and code stand where they stood, and where no
+ *  session start wrote the files yet: written later, a session would not have read them. */
 export function bringRuleFiles(root: string, store: HunchStore, opts: { ifMoved?: boolean } = {}): void {
   const key = stateKey(root, store), had = changesOf(root);
-  if (opts.ifMoved && had?.key === key) return;
+  if (opts.ifMoved && (!had || had.key === key)) return;
   const rules = store.advisoryRecs("constraints"), history = fileHistory(root, store);
   syncRuleFiles(root, rules, history);
   if (hookSwitch("rule_files", root).value !== true) return;

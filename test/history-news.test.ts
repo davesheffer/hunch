@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cli, hook, makeTeam, mcp, type Member } from "./team-fixture.js";
 import { cleanupDir } from "./fixtures.js";
@@ -23,6 +23,7 @@ test("news that arrives after the history files were read", { timeout: 600_000 }
   const prompt = (session: string, readIt: boolean): string => hook(dina, { hook_event_name: "UserPromptSubmit", session_id: session, prompt: "go on with it", ...(readIt ? { transcript_path: transcript } : { transcript_path: join(team.base, "empty.jsonl") }) });
   const edit = (session: string): string => hook(dina, { hook_event_name: "PreToolUse", session_id: session, transcript_path: transcript, tool_name: "Edit", tool_input: { file_path: join(dina.root, "src/pay.ts"), old_string: "n;", new_string: "n + 0;" } });
   writeFileSync(join(team.base, "empty.jsonl"), "\n");
+  mkdirSync(join(dina.root, ".claude"), { recursive: true });
   try {
     const old = /dec_[A-Za-z0-9]+/.exec((await mcp(ana, [add("Round prices up")]))[0]!)![0];
     cli(dina, ["shared", "--sync"]);
