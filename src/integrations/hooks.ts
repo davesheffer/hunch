@@ -650,6 +650,8 @@ function snippetFor(t: HookTarget, mark: string, build: BlockBuilder, localInvoc
       `      stages: [${t.hookName}]`,
       "      always_run: true",
       "      pass_filenames: false",
+      // The framework hides what a passing hook says, and warnings pass.
+      ...(t.hookName === "pre-commit" ? ["      verbose: true"] : []),
     ].join("\n");
   }
   if (t.manager === "lefthook") {

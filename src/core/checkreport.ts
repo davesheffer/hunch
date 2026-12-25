@@ -44,7 +44,7 @@ export interface CheckDirect {
 export interface CheckNear { id: string; severity: string; statement: string; via: string[]; draft?: true; }
 export interface CheckRegression { kind: string; name: string; decision: string; title: string; reason: string; blocking: boolean; }
 /** A diff re-introducing an approach an in-force decision deliberately REJECTED. */
-export interface CheckVeto { decision: string; title: string; alternative: string; chosen: string; tier: string; evidence: string[]; blocking: boolean; /** Who decided and when, in words. */ by?: string }
+export interface CheckVeto { decision: string; title: string; alternative: string; chosen: string; tier: string; evidence: string[]; blocking: boolean; /** Who decided and when, in words. */ by?: string; /** As in CheckDirect. */ ruleChange?: string }
 /** A diff that ADDS a symbol already defined elsewhere in the graph — likely a
  *  re-implementation the local-context-window agent couldn't see. Advisory only. */
 export interface CheckRedundant { name: string; kind: string; existingFile: string; }
@@ -139,6 +139,10 @@ const FILES_SHOWN = 10;
 const some = (files: readonly string[], show: (f: string) => string = (f) => f, max = FILES_SHOWN): string =>
   [...files.slice(0, max).map(show), ...(files.length > max ? [`and ${files.length - max} more`] : [])].join(", ");
 
+/** Why a decision the change itself takes away still counts. */
+export const decisionChangeText = (how: string): string =>
+  how ? `This change also ${how}. To drop a signed decision, do that in a change of its own first, or have a person sign the one that replaces it.` : "This decision is new on the base branch.";
+const vetoChange = (v: CheckVeto): string[] => (v.ruleChange === undefined ? [] : [decisionChangeText(v.ruleChange)]);
 /** Why a rule the change itself takes away still counts. */
 const ruleChangeText = (c: CheckDirect): string =>
   c.ruleChange === undefined ? "" : c.ruleChange ? `This change also ${c.ruleChange}. To drop a rule, retire it in a change of its own first.` : "This rule is new on the base branch.";
@@ -224,7 +228,7 @@ function checkText(r: CheckReport, alsoFails: readonly string[]): string {
   const out: string[] = [];
   for (const f of r.unreadable ?? []) out.push(`  ⛔ A rule file ${unreadableText(f)}\n`);
   if (r.ruleChanges?.length) {
-    out.push(`Changes ${r.ruleChanges.length} signed blocking rule(s) (have a person look):\n`);
+    out.push(`Takes away or loosens ${r.ruleChanges.length} signed record(s) (have a person look):\n`);
     for (const c of r.ruleChanges) out.push(`  ⚠ ${c.how}: ${clip(c.statement, 240)}\n      ${c.id}\n`);
   }
   if (r.direct.length) {
@@ -254,7 +258,7 @@ function checkText(r: CheckReport, alsoFails: readonly string[]): string {
   if (r.vetoes.length) {
     out.push(`${r.direct.length || r.near.length || r.regressions.length ? "\n" : ""}Brings back ${r.vetoes.length} approach(es) this project decided against:\n`);
     for (const v of r.vetoes) {
-      out.push(`  ${v.blocking ? "⛔" : "⚠"} “${clip(v.title)}” (${v.decision})${v.blocking ? " blocks this" : " (a warning)"}\n      rejected: ${clip(v.alternative)}\n      chosen:   ${clip(v.chosen)}\n      seen in:  ${v.evidence.slice(0, 4).join(", ")}${v.by ? `\n      decided:  ${v.by}` : ""}`);
+      out.push(`  ${v.blocking ? "⛔" : "⚠"} “${clip(v.title)}” (${v.decision})${v.blocking ? " blocks this" : " (a warning)"}\n      rejected: ${clip(v.alternative)}\n      chosen:   ${clip(v.chosen)}\n      seen in:  ${v.evidence.slice(0, 4).join(", ")}${v.by ? `\n      decided:  ${v.by}` : ""}${vetoChange(v).map((t) => `\n      ${t}`).join("")}`);
     }
     out.push(`\n  ${BACK_ON_PURPOSE}`);
   }
@@ -289,7 +293,7 @@ function checkMarkdown(r: CheckReport, alsoFails: readonly string[]): string {
   }
   const out: string[] = [H, ""];
   if (r.unreadable?.length) out.push("### ⛔ Rule files nobody can read", ...r.unreadable.map((f) => `- A rule file ${unreadableText(`\`${f}\``)}`), "");
-  if (r.ruleChanges?.length) out.push("### ⚠ Signed blocking rules this change takes away or loosens", ...r.ruleChanges.map(ruleChangeMd), "");
+  if (r.ruleChanges?.length) out.push("### ⚠ Signed records this change takes away or loosens", ...r.ruleChanges.map(ruleChangeMd), "");
   const broken = r.direct.filter(isBroken), covering = r.direct.filter((c) => !isBroken(c));
   for (const [title, rules] of [["### ⛔ This change breaks", broken], ["### ℹ️ Rules covering files you changed (a reminder, not a failure)", covering]] as const) {
     if (!rules.length) continue;
@@ -330,7 +334,7 @@ function checkMarkdown(r: CheckReport, alsoFails: readonly string[]): string {
       out.push(`- ${v.blocking ? "⛔" : "⚠"} ${clip(v.title)} (\`${v.decision}\`)${v.blocking ? " **blocks this**" : " _(a warning)_"}`);
       out.push(`  - rejected: _${clip(v.alternative)}_`);
       out.push(`  - chosen: ${clip(v.chosen)}`);
-      out.push(`  - seen in: ${v.evidence.slice(0, 4).map((e) => `\`${e}\``).join(", ")}${v.by ? `\n  - decided: ${v.by}` : ""}`);
+      out.push(`  - seen in: ${v.evidence.slice(0, 4).map((e) => `\`${e}\``).join(", ")}${v.by ? `\n  - decided: ${v.by}` : ""}${vetoChange(v).map((t) => `\n  - ${t}`).join("")}`);
     }
     out.push(BACK_ON_PURPOSE, "");
   }
@@ -365,7 +369,7 @@ const ruleChangeMd = (c: RuleChange): string => `- This change ${c.how}: **${cli
  *  named here, so a red check always comes with a comment. */
 export function renderComment(r: CheckReport, extras: SarifExtras = {}): string {
   const fix: string[] = (r.unreadable ?? []).map((f) => `- A rule file ${unreadableText(codeSpan(f))}`);
-  const broken = new Set(r.direct.filter((c) => c.ruleChange && c.strictBlocks).map((c) => c.id));
+  const broken = new Set([...r.direct.filter((c) => c.ruleChange && c.strictBlocks).map((c) => c.id), ...r.vetoes.filter((v) => v.ruleChange).map((v) => v.decision), ...(extras.conformance ?? []).map((c) => c.decision), ...(extras.policies ?? []).filter((p) => p.blocks).map((p) => p.id)]);
   const look: string[] = (r.ruleChanges ?? []).filter((c) => !broken.has(c.id)).map(ruleChangeMd);
   for (const c of r.direct.filter(isBroken)) {
     const why = c.why?.decision ? `${clip(c.why.decision.title)} (\`${c.why.decision.id}\`)` : clip(c.rationale);
@@ -381,7 +385,7 @@ export function renderComment(r: CheckReport, extras: SarifExtras = {}): string 
     (h.blocking ? fix : look).push(`- Brings back ${codeSpan(h.name)}, which was removed on purpose: ${clip(h.title)} (\`${h.decision}\`)`);
   }
   for (const v of r.vetoes) {
-    (v.blocking ? fix : look).push(`- Goes back to an approach that was turned down: ${clip(v.alternative)}\n  - Chosen instead: ${clip(v.chosen)} (\`${v.decision}\`)\n  - Seen in: ${v.evidence.slice(0, 4).map(codeSpan).join(", ")}`);
+    (v.blocking ? fix : look).push(`- Goes back to an approach that was turned down: ${clip(v.alternative)}\n  - Chosen instead: ${clip(v.chosen)} (\`${v.decision}\`)\n  - Seen in: ${v.evidence.slice(0, 4).map(codeSpan).join(", ")}${vetoChange(v).map((t) => `\n  - ${t}`).join("")}`);
   }
   for (const c of extras.conformance ?? []) {
     fix.push(`- **${clip(c.title)}** no longer holds (\`${c.decision}\`)\n  - ${clip(c.detail, 240)}${c.why ? `\n  - Why: ${clip(c.why)}` : ""}`);
@@ -461,7 +465,7 @@ export function renderSarif(r: CheckReport, version: string, extras: SarifExtras
     add(h.decision, h.blocking ? "error" : "warning", `re-adds ${h.kind} \`${h.name}\` — ${h.decision} deliberately removed it: “${h.title}”. ${h.reason}`, h.title);
   }
   for (const v of r.vetoes) {
-    add(v.decision, v.blocking ? "error" : "warning", `brings back “${clip(v.alternative)}”, which this project decided against; chosen instead: “${clip(v.chosen)}” (${v.decision})`, v.title);
+    add(v.decision, v.blocking ? "error" : "warning", `brings back “${clip(v.alternative)}”, which this project decided against; chosen instead: “${clip(v.chosen)}” (${v.decision})${vetoChange(v).map((t) => `\n${t}`).join("")}`, v.title);
   }
   for (const x of r.redundant) {
     add("hunch/redundant-symbol", "note", `adds ${x.kind} \`${x.name}\` — already defined in ${x.existingFile}`, "Possibly re-implements an existing symbol", x.existingFile);

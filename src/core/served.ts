@@ -13,7 +13,7 @@
  * a blocked edit is a broken product.
  */
 import { createRequire } from "node:module";
-import { mkdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { assertReportPath } from "./taskReportPaths.js";
 
@@ -247,6 +247,7 @@ export function recordServed(root: string, entries: readonly ServedEntry[]): voi
 /** The ledger, aggregated per record. Never throws; an unreadable ledger reads as empty. */
 export function servedSummary(root: string): ServedSummary {
   const empty: ServedSummary = { total: 0, distinct_records: 0, distinct_sessions: 0, first_at: null, last_at: null, rows: [], recent: [] };
+  if (!existsSync(join(root, ".hunch-cache", "served.db"))) return empty; // looking leaves no file behind
   try {
     const db = openServedDb(root);
     try {

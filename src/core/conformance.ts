@@ -126,17 +126,18 @@ function evalPredicate(graph: ConformanceGraph, d: Decision, p: ConformancePredi
 /** Check every in-force decision's conformance predicates against the CURRENT graph.
  *  `.satisfied === false` means the code drifted from the recorded intent. Deterministic.
  *  `publicOnly` selects every input at the JSON read boundary so a private decision,
- *  symbol, or edge can never influence (or be rendered into) a public CI receipt. */
+ *  symbol, or edge can never influence (or be rendered into) a public CI receipt.
+ *  `decisions`: these instead of the stored ones. */
 export function checkConformance(
   store: HunchStore,
-  opts: { publicOnly?: boolean; graph?: ConformanceGraph } = {},
+  opts: { publicOnly?: boolean; graph?: ConformanceGraph; decisions?: Decision[] } = {},
 ): ConformanceResult[] {
   const load = <K extends "decisions" | "symbols" | "edges">(kind: K) =>
     opts.publicOnly ? store.json.loadAll(kind) : store.recs(kind);
   const given: ConformanceGraph = opts.graph ?? { symbols: load("symbols"), edges: load("edges") };
   const graph: ConformanceGraph = { symbols: given.symbols, edges: withFileImports(given.symbols, given.edges) };
   const out: ConformanceResult[] = [];
-  for (const d of store.told(load("decisions"))) {
+  for (const d of store.told(opts.decisions ?? load("decisions"))) {
     if (!isInForce(d)) continue; // in-force only — a REJECTED intent is not an intent
     for (const p of d.conformance ?? []) out.push({ ...evalPredicate(graph, d, p), ...(d.status === "proposed" ? { draft: true as const } : {}) });
   }

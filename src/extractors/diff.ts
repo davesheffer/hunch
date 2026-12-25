@@ -186,11 +186,15 @@ export interface DiffStatus {
   unreadFiles?: string[];
   /** The changed files whole, so a hit can be checked against the code around it. */
   texts?: ChangeTexts;
-  /** Rule records that differ between the base and this change. */
+  /** Rule, decision and policy records that differ between the base and this change. */
   rules?: RuleFileChange[];
+  decisions?: RuleFileChange[];
+  policies?: RuleFileChange[];
+  /** The revision whose records these were. */
+  baseRev?: string;
 }
 
-/** A `.hunch/constraints/` file on both sides ("" when absent), read from git. */
+/** A record file under `.hunch/` on both sides ("" when absent), read from git. */
 export interface RuleFileChange {
   name: string;
   base: string;
@@ -446,8 +450,8 @@ export function summarizeDiff(a: DiffAnalysis): string {
   if (a.addedSymbols.length) parts.push(`added ${names(a.addedSymbols)}`);
   if (a.removedSymbols.length) parts.push(`removed ${names(a.removedSymbols)}`);
   if (a.changedSymbols.length) parts.push(`changed ${names(a.changedSymbols)}`);
-  if (a.addedDeps.length) parts.push(`new dep(s): ${a.addedDeps.slice(0, 6).join(", ")}`);
-  if (a.removedDeps.length) parts.push(`dropped dep(s): ${a.removedDeps.slice(0, 6).join(", ")}`);
+  if (a.addedDeps.length) parts.push(`new import(s): ${a.addedDeps.slice(0, 6).join(", ")}`);
+  if (a.removedDeps.length) parts.push(`dropped import(s): ${a.removedDeps.slice(0, 6).join(", ")}`);
   if (a.filesRenamed.length) parts.push(`renamed ${a.filesRenamed.map((r) => `${r.from}→${r.to}`).slice(0, 4).join(", ")}`);
   if (a.filesAdded.length) parts.push(`${a.filesAdded.length} new file(s)`);
   if (a.filesDeleted.length) parts.push(`${a.filesDeleted.length} deleted file(s)`);

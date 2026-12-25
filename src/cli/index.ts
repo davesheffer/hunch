@@ -46,7 +46,7 @@ import { KeptRecords } from "../store/keptRecords.js";
 import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { selectEmbedder } from "../store/embedder.js";
-import { assertCompleteRepoScan, assertNoTotalParseFailure, describeUnreadLanguages, indexRepo, LanguageUnreadableError, mergeScannedEdges, scanRepo } from "../extractors/indexer.js";
+import { assertCompleteRepoScan, assertParserReads, describeUnreadLanguages, indexRepo, LanguageUnreadableError, mergeScannedEdges, scanRepo } from "../extractors/indexer.js";
 // Importing this module is free (the addon load is a function call, not a
 // top-level side effect); only `doctor` below actually calls the loader.
 import { isParserLoadError, loadNativeTreeSitter } from "../extractors/nativeTreeSitter.js";
@@ -86,7 +86,7 @@ import { currentBranch, hunchDirHasChanges, trackedFiles } from "../extractors/g
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
 import { KEEP_OUT, NOT_CHECKED, showsOverlayMemory } from "../integrations/keepOut.js";
-import { renderComment, renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras, capMarkdown, reportIsClean } from "../core/checkreport.js";
+import { decisionChangeText, renderComment, renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras, capMarkdown, reportIsClean } from "../core/checkreport.js";
 import { dependencyNote, missingScopeNote, patternProblem, scopeProblem, splitGlobs } from "../core/ruleInput.js";
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, machineHooksLine, strictGuardSoftened, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
@@ -214,7 +214,9 @@ import {
   planLandscapeAdoption,
 } from "../core/landscapeAdoption.js";
 import { discoverRepositoryLandscape } from "../extractors/landscapeDiscovery.js";
+import { judgeDecisionFiles } from "../core/ruleChanges.js";
 import { checkConformance } from "../core/conformance.js";
+import { basePolicies } from "../constitution/basePolicies.js";
 import { ConstitutionService, policyEvaluationEnvelope, type PolicyEvaluationSet } from "../constitution/service.js";
 import { renderPolicyEvaluations } from "../constitution/renderEvaluations.js";
 import { sourceGraphSnapshot } from "../constitution/evaluator.js";
@@ -5585,12 +5587,15 @@ program
     // tree; working = safe filesystem bytes including non-ignored untracked code.
     // This scan is pure and content-addressed — it never rewrites durable graph JSON.
     const conformanceDecisions = opts.publicOnly ? store.json.loadAll("decisions") : store.recs("decisions");
-    const hasConformance = conformanceDecisions.some((d) => (d.conformance?.length ?? 0) > 0);
+    // What a person signed on the base still counts in the change that takes it away.
+    const dropped = judgeDecisionFiles(gate.decisions ?? [], (id) => conformanceDecisions.find((d) => d.id === id)).enforce.filter((d) => d.how && d.decision.conformance?.length);
+    const hasConformance = [...conformanceDecisions, ...dropped.map((d) => d.decision)].some((d) => (d.conformance?.length ?? 0) > 0);
     const constitution = new ConstitutionService(store, root);
     const activePolicies = constitution.list({ publicOnly: !!opts.publicOnly })
       .filter((p) => p.state === "active_advisory" || p.state === "active_blocking");
+    const droppedPolicies = basePolicies(store, root, gate);
     const hasActivePolicies = activePolicies.length > 0;
-    const hasActiveStaticPolicies = activePolicies.some((p) => p.assertion.kind !== "executable-behavior");
+    const hasActiveStaticPolicies = [...activePolicies, ...(droppedPolicies?.policies ?? [])].some((p) => p.assertion.kind !== "executable-behavior");
     const semanticSource = exactCommit ? { kind: "commit" as const, ref: exactCommit }
       : opts.base ? { kind: "base" as const }
         : opts.working ? { kind: "working" as const }
@@ -5631,6 +5636,7 @@ program
       publicOnly: !!opts.publicOnly,
       diffStatus: gate,
     });
+    if (droppedPolicies) report.ruleChanges = [...(report.ruleChanges ?? []), ...droppedPolicies.changes];
     if (opts.blast && !markdown && !sarif && files.length) {
       say(withGraphNote(store.graphMissing(), `Blast radius of ${files.length} changed file(s):`));
       for (const f of files) {
@@ -5648,12 +5654,16 @@ program
     // directly). Derive an EPHEMERAL graph so a read-only check can never rewrite/publish the
     // durable JSON graph. Every source mode above is isolated and the receipt
     // binds both its raw-byte fingerprint and resulting graph topology.
+    const graph = graphScan ? { symbols: graphScan.symbols, edges: graphScan.edges } : undefined;
     const confViolations = hasConformance
-      ? checkConformance(store, {
-          publicOnly: !!opts.publicOnly,
-          graph: { symbols: graphScan!.symbols, edges: graphScan!.edges },
-        }).filter((c) => !c.satisfied && !c.draft)
+      ? checkConformance(store, { publicOnly: !!opts.publicOnly, graph }).filter((c) => !c.satisfied && !c.draft)
       : [];
+    for (const { decision, how } of dropped) {
+      for (const c of checkConformance(store, { graph, decisions: [decision] })) {
+        if (c.satisfied || confViolations.some((v) => v.decision === c.decision && v.detail === c.detail)) continue;
+        confViolations.push({ ...c, detail: `${c.detail}. ${decisionChangeText(how)}` });
+      }
+    }
     // CONSTITUTION POLICY: the same neutral receipt used by `hunch policy evaluate`
     // and hunch_policy_evaluate. Only an active_blocking policy with explicit human
     // authority can block. An evaluator error also fails strict CI; unknown remains
@@ -5665,6 +5675,10 @@ program
     const policyResults = hasActivePolicies
       ? constitution.evaluate({ activeOnly: true, publicOnly: !!opts.publicOnly, behavior, snapshot: staticSnapshot })
       : [];
+    if (droppedPolicies) {
+      try { for (const r of droppedPolicies.evaluate({ behavior, snapshot: staticSnapshot })) if (!policyResults.some((p) => p.policy.id === r.policy.id && p.blocks)) policyResults.push(r); }
+      finally { droppedPolicies.close(); }
+    }
     const constitutionFails = policyResults.some((r) => r.blocks || r.strict_error);
     // The report closes with whether the change is held up, so it has to know what else fails.
     const alsoFails = [
@@ -5834,8 +5848,8 @@ program
     const r = writeCiWorkflow(root);
     if (r.action === "created") {
       console.log(`✓ wrote ${rel(root, r.path)}`);
-      console.log("  Runs on every PR: comments the affected invariants/decisions and fails on a direct,");
-      console.log("  high-confidence, non-stale blocking invariant. Commit it, then (optionally) make");
+      console.log("  Runs on every pull request. It comments only when something is wrong, and fails when a");
+      console.log("  signed blocking rule or decision is broken. Commit it, then (optionally) make");
       console.log('  "Hunch Guard" a required status check in branch protection to enforce on merge.');
     } else {
       console.log(`· ${rel(root, r.path)} already exists — left untouched. Delete it to regenerate.`);
@@ -8095,7 +8109,10 @@ program
       if (unlisted > 0) console.log(`\n  (${unlisted} private decision(s) not listed: hunch now --private)`);
       if (pendingReview > 0) console.log(`\n  (${pendingReview} legacy un-vouched draft(s) — \`hunch adopt-drafts\` to auto-trust them as advisory)`);
       // Task-record ranking: evaluated automatically on every task write; the kill rule applies itself.
-      try { console.log(`\n📊 ${rankingStatusLine(resolveTaskRankingMode(store.publicRoot, store))}`); } catch { /* no task records or no cache dir: nothing to say */ }
+      try {
+        const ranking = resolveTaskRankingMode(store.publicRoot, store);
+        if (ranking.cache?.report?.split.evaluated || ranking.source === "override") console.log(`\n📊 ${rankingStatusLine(ranking)}`);
+      } catch { /* no task records or no cache dir: nothing to say */ }
       // Workspace ledger, from stored records only (no git) so the hot view stays fast.
       const ws = workspaceSummaryLine(opts.private ? store.allRecs("workspaces") : store.inUseRecs("workspaces"), workspacesConfig(readConfig(hunchPaths(store.publicRoot))));
       if (ws) console.log(`\n${ws}`);
@@ -8445,7 +8462,7 @@ program
     // past the isolation guard) is invisible until an index run refuses.
     try {
       loadNativeTreeSitter();
-      assertNoTotalParseFailure(scanRepo(store, root, { churn: false }), store);
+      assertParserReads(store, root);
       console.log(`parser:     native tree-sitter addons load`);
     } catch (e) {
       console.log(`parser:     ⛔ ${(e as Error).message}`);

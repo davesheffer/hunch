@@ -128,7 +128,7 @@ export class LanguageUnreadableError extends Error {
  * remain consistent with the previous symbols. A language the stored graph holds
  * nothing of has nothing to lose: it is left out and the rest is published. Read-only
  * scans retain coverage and issues for diagnostics; a valid empty scan is still publishable. */
-export function assertNoTotalParseFailure(scan: RepoScan, store: HunchStore): void {
+export function assertNoTotalParseFailure(scan: { result: Pick<IndexResult, "coverage">; issues: RepoSourceIssue[] }, store: HunchStore): void {
   let failed = unreadLanguages(scan.result);
   if (!failed.length) return;
   const stored = new Set<string>();
@@ -144,6 +144,29 @@ export function assertNoTotalParseFailure(scan: RepoScan, store: HunchStore): vo
     return `${item.language}: all ${item.eligible} eligible file(s) failed to parse; ${first?.detail ?? "unknown parse failure"}`;
   });
   throw new LanguageUnreadableError(`index refused — ${details.join("; ")}. Previous graph preserved.`);
+}
+
+/** The same refusal without a scan: each language is read only until one of its files parses. */
+export function assertParserReads(store: HunchStore, root: string): void {
+  const read = new Set<string>();
+  const failed = new Map<string, RepoSourceIssue[]>();
+  for (const file of repoSourceInventory(root).entries) {
+    const language = languageFor(file.path)?.id;
+    if (!language || read.has(language)) continue;
+    const { absent, source } = file.read();
+    if (absent) continue;
+    let detail = `${file.path} contains syntax errors`;
+    try {
+      // A file that can't be read says nothing about the parser.
+      if (source === null || parseSource(file.path, source, { throwOnParseError: true })?.parseable) { read.add(language); failed.delete(language); continue; }
+    } catch (error) {
+      if (isParserLoadError(error)) throw error;
+      detail = `${file.path} could not be parsed: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    failed.set(language, [...(failed.get(language) ?? []), { path: file.path, code: "parse_failed", detail }]);
+  }
+  const coverage = [...failed].map(([language, { length }]) => ({ language, eligible: length, parsed: 0, skipped: length, reasons: { parse_failed: length } }));
+  assertNoTotalParseFailure({ result: { coverage }, issues: [...failed.values()].flat() }, store);
 }
 
 /** Derive the current repository graph without writing JSON or rebuilding SQLite.

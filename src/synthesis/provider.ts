@@ -799,8 +799,8 @@ export class DeterministicProvider implements SynthProvider {
       : "changed";
 
     const consequences: string[] = [];
-    if (a?.addedDeps.length) consequences.push(`Adds dependency: ${a.addedDeps.join(", ")}.`);
-    if (a?.removedDeps.length) consequences.push(`Drops dependency: ${a.removedDeps.join(", ")}.`);
+    if (a?.addedDeps.length) consequences.push(`Newly imports: ${a.addedDeps.join(", ")}.`);
+    if (a?.removedDeps.length) consequences.push(`No longer imports: ${a.removedDeps.join(", ")}.`);
     if (a?.removedSymbols.length) consequences.push(`Removes ${a.removedSymbols.map((s) => s.name).join(", ")} — potential breaking change for callers.`);
     if (a?.changedSymbols.length) consequences.push(`Changes ${a.changedSymbols.map((s) => s.name).join(", ")} (signature/behavior).`);
 

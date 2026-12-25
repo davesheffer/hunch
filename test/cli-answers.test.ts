@@ -173,3 +173,20 @@ test("importing ADRs asks nobody: they work as unsigned advice", () => {
   assert.equal(asked.status, 0, asked.stdout);
   assert.match(run(["signoff", "--all"], repo).stdout, /Use Postgres/);
 });
+
+test("looking at a repository without Hunch leaves no file behind", () => {
+  const plain = join(sandbox, "untouched");
+  mkdirSync(plain);
+  execFileSync("git", ["init", "-q"], { cwd: plain, env });
+  writeFileSync(join(plain, "a.ts"), "export const a = 1;\n");
+  for (const args of [["report"], ["served"], ["doctor"], ["conform"]]) run(args, plain);
+  assert.deepEqual(readdirSync(plain).sort(), [".git", "a.ts"]);
+});
+
+test("signoff about a record that isn't waiting is an error, not the list", () => refused(["signoff", "dec_0000000000"], /dec_0000000000 is not waiting/));
+
+test("now keeps quiet about task ranking until something was measured", () => {
+  const r = run(["now"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /task ranking/);
+});

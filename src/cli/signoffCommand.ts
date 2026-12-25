@@ -26,6 +26,12 @@ export function registerSignoffCommand(program: Command): void {
           return;
         }
         const tty = process.stdin.isTTY === true && process.stdout.isTTY === true;
+        if (id && !tty) {
+          const item = [...needed, ...optional].find((i) => i.record.id === id);
+          if (!item) { console.error(`error: ${id} is not waiting for a sign-off. \`hunch signoff --list\` shows what is.`); process.exitCode = 1; return; }
+          console.log(`${id}  ${title(item)}\nAnswers are read from a terminal or from the user's own chat message, so nothing was asked here.`);
+          return;
+        }
         if (opts.list || !tty) {
           const shown = opts.all ? [...needed, ...optional] : needed;
           console.log(needed.length ? `${needed.length} waiting for you:` : "Nothing needs your sign-off.");

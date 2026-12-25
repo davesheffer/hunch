@@ -5,15 +5,16 @@ import { effectiveForbids } from "./constraintmatch.js";
 import { pathMatchesGlob } from "./glob.js";
 import { migrateRaw } from "./migrate.js";
 import { isHumanConfirmed, isStrictBlocker } from "./strictgate.js";
-import { ConstraintSchema, type Constraint } from "./types.js";
+import { isInForce } from "./topics.js";
+import { ConstraintSchema, DecisionSchema, type Constraint, type Decision } from "./types.js";
 
-/** A blocking rule the change takes away or loosens, for a person to look at. */
+/** A blocking rule, decision or policy the change takes away or loosens, for a person to look at. */
 export interface RuleChange { id: string; statement: string; how: string }
 
-function parse(text: string, version: number): Constraint | null {
+function parse<K extends "constraints" | "decisions">(kind: K, text: string, version: number): (K extends "decisions" ? Decision : Constraint) | null {
   try {
-    const r = ConstraintSchema.safeParse(migrateRaw("constraints", JSON.parse(text), version));
-    return r.success ? r.data : null;
+    const r = (kind === "decisions" ? DecisionSchema : ConstraintSchema).safeParse(migrateRaw(kind, JSON.parse(text), version));
+    return r.success ? r.data as K extends "decisions" ? Decision : Constraint : null;
   } catch { return null; }
 }
 
@@ -34,16 +35,44 @@ function loosened(was: Constraint, now: Constraint): string | null {
 export function judgeRuleFiles(files: readonly RuleFileChange[], current: (id: string) => Constraint | undefined): { enforce: Array<{ rule: Constraint; how: string }>; changes: RuleChange[] } {
   const enforce: Array<{ rule: Constraint; how: string }> = [], changes: RuleChange[] = [];
   for (const f of files) {
-    const rule = parse(f.base, f.version);
+    const rule = parse("constraints", f.base, f.version);
     if (!rule || !isStrictBlocker(rule, false)) continue;
     if (!f.touched) { enforce.push({ rule, how: "" }); continue; } // only the base moved on
-    const now = f.head.trim() ? parse(f.head, f.version) : null;
+    const now = f.head.trim() ? parse("constraints", f.head, f.version) : null;
     // Its file is gone, but the same rule may still stand elsewhere (moved to a memory repository).
     const stands = now ?? (f.head.trim() ? null : current(rule.id) ?? null);
     const how = stands ? loosened(rule, stands) : f.head.trim() ? "leaves its record unreadable" : "removes it";
     if (!how) continue;
     enforce.push({ rule, how });
     changes.push({ id: rule.id, statement: rule.statement, how });
+  }
+  return { enforce, changes };
+}
+
+/** What a check holds a change to because a person signed it in this decision. */
+const signedParts = (d: Decision): string[] => [
+  ...d.rejected_tripwires.filter((t) => isHumanConfirmed(t.provenance.source)).map((t) => JSON.stringify([t.alternative, t.scope, t.forbids])),
+  ...(isHumanConfirmed(d.provenance.source) && d.status !== "proposed" ? d.conformance ?? [] : []).map((p) => JSON.stringify([p.assert, p.subject, p.object ?? null, p.transitive])),
+];
+
+/** The same for decisions. One that a person signed and that replaces the old one ends it at once:
+ *  a change of mind and the code for it belong together. `how` is "" when only the base moved on. */
+export function judgeDecisionFiles(files: readonly RuleFileChange[], current: (id: string) => Decision | undefined): { enforce: Array<{ decision: Decision; how: string }>; changes: RuleChange[] } {
+  const enforce: Array<{ decision: Decision; how: string }> = [], changes: RuleChange[] = [];
+  for (const f of files) {
+    const was = parse("decisions", f.base, f.version);
+    if (!was || !isInForce(was)) continue;
+    const parts = signedParts(was);
+    if (!parts.length) continue;
+    if (!f.touched) { enforce.push({ decision: was, how: "" }); continue; }
+    const now = f.head.trim() ? parse("decisions", f.head, f.version) : current(was.id) ?? null;
+    const kept = now && isInForce(now) ? signedParts(now) : [];
+    if (parts.every((p) => kept.includes(p))) continue;
+    const next = now?.superseded_by ? current(now.superseded_by) : undefined;
+    const how = !now ? f.head.trim() ? "leaves its record unreadable" : "removes it"
+      : next ? `replaces it with “${next.title}”` : !isInForce(now) ? "ends it" : "makes it check for less";
+    if (!(next && isInForce(next) && isHumanConfirmed(next.provenance.source))) enforce.push({ decision: was, how });
+    changes.push({ id: was.id, statement: was.title, how });
   }
   return { enforce, changes };
 }

@@ -3903,13 +3903,13 @@ export function readGate({ commit, base, working, head = "HEAD" }: GateSource, c
   if (commit) {
     const files = gitOutputOrNull(commitFilesArgs(commit), cwd);
     if (files === null) throw new Error(`git could not list what commit ${commit} changed. ${FETCH_ALL}`);
-    return { files: nulPaths(files), gate: { ...commitGateDiff(commit, cwd), texts: changeTexts(cwd, `${commit}^`, commit), rules: ruleFileChanges(`${commit}^`, commit, `${commit}^`, cwd) } };
+    return { files: nulPaths(files), gate: { ...commitGateDiff(commit, cwd), texts: changeTexts(cwd, `${commit}^`, commit), ...recordFileChanges(`${commit}^`, commit, `${commit}^`, cwd) } };
   }
   if (base) {
     const start = gitSafe(["merge-base", base, head], cwd);
     const files = start ? rangeFilesOrNull(base, cwd, head) : null;
     if (files === null) throw new Error(`git could not compare ${head} with ${base}: this checkout does not hold their common history. ${FETCH_ALL}`);
-    return { files, gate: { ...rangeGateDiff(base, cwd, head), texts: changeTexts(cwd, start, head), rules: ruleFileChanges(base, head, start, cwd) } };
+    return { files, gate: { ...rangeGateDiff(base, cwd, head), texts: changeTexts(cwd, start, head), ...recordFileChanges(base, head, start, cwd) } };
   }
   if (working) return { files: workingFiles(cwd), gate: { ...workingGateDiff(cwd), texts: changeTexts(cwd, "HEAD", null) } };
   const staged = gitOutputOrNull(stagedFilesArgs, cwd);
@@ -3977,19 +3977,28 @@ export function blobTexts(rev: string, files: readonly string[], cwd: string): M
   return out;
 }
 
-/** The rule records that differ between `base` and `head`. `start`: where the change began, so a
- *  rule only the base changed since is told apart from one this change touched. */
-function ruleFileChanges(base: string, head: string, start: string, cwd: string): RuleFileChange[] {
-  const at = (rev: string): Map<string, string> => new Map(nulPaths(gitOutputOrNull(["ls-tree", "-z", rev, "--", ".hunch/constraints/"], cwd))
-    .flatMap((row) => { const m = /^\d+ blob ([0-9a-f]+)\t(?:.*\/)?([^/]+\.json)$/.exec(row); return m ? [[m[2]!, m[1]!] as const] : []; }));
+/** The rules, decisions and policies that differ between `base` and `head`. `start`: where the
+ *  change began, so a record only the base changed since is told apart from one this change touched. */
+function recordFileChanges(base: string, head: string, start: string, cwd: string): Pick<DiffStatus, "rules" | "decisions" | "policies" | "baseRev"> {
+  const at = (rev: string): Map<string, string> => new Map(nulPaths(gitOutputOrNull(["ls-tree", "-z", rev, "--", ".hunch/constraints/", ".hunch/decisions/", ".hunch/policies/"], cwd))
+    .flatMap((row) => { const m = /^\d+ blob ([0-9a-f]+)\t(?:.*\/)?([^/]+\/[^/]+\.json)$/.exec(row); return m ? [[m[2]!, m[1]!] as const] : []; }));
   const was = at(base), is = at(head);
   const names = [...was.keys()].filter((n) => was.get(n) !== is.get(n));
-  if (!names.length) return [];
+  if (!names.length) return {};
   const began = start === base ? was : at(start);
-  const read = (rev: string, name: string): string => fileAtRef(rev, `./.hunch/constraints/${name}`, cwd) ?? "";
+  const path = (name: string): string => `./.hunch/${name}`;
+  const before = blobTexts(base, names.map(path), cwd), after = blobTexts(head, names.filter((n) => is.has(n)).map(path), cwd);
   let version = BASELINE_VERSION;
   try { version = (JSON.parse(fileAtRef(base, "./.hunch/manifest.json", cwd) ?? "") as { schema_version?: number }).schema_version ?? version; } catch { /* a store from before the manifest */ }
-  return names.map((name) => ({ name, base: read(base, name), head: is.has(name) ? read(head, name) : "", touched: began.get(name) !== is.get(name), version }));
+  const of = (kind: string): RuleFileChange[] => names.filter((n) => n.startsWith(`${kind}/`))
+    .map((n) => ({ name: n.slice(kind.length + 1), base: before.get(path(n)) ?? "", head: after.get(path(n)) ?? "", touched: began.get(n) !== is.get(n), version }));
+  return { rules: of("constraints"), decisions: of("decisions"), policies: of("policies"), baseRev: base };
+}
+
+/** The files of `dirs` as they were at `rev`: path and text. */
+export function filesAtRev(rev: string, dirs: readonly string[], cwd: string): Map<string, string | null> {
+  const names = nulPaths(gitOutputOrNull(["ls-tree", "-r", "-z", "--name-only", rev, "--", ...dirs], cwd));
+  return blobTexts(rev, names.map((n) => `./${n}`), cwd);
 }
 
 /** Complete gating diff of one commit (see GateDiff). */
