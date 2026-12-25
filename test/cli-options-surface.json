@@ -243,6 +243,14 @@
       }
     ]
   },
+  "check --comment": {
+    "tests": [
+      {
+        "file": "test/guard-change.test.ts",
+        "title": "only removing a signed rule passes, and the report and the comment name it"
+      }
+    ]
+  },
   "check --format": {
     "tests": [
       {

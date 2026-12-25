@@ -73,7 +73,8 @@ test("only removing a signed rule passes, and the report and the comment name it
   r.commit();
   const comment = join(r.root, "..", `${Date.now()}-comment.md`);
   try {
-    const res = r.cli("check", "--base", "main", "--strict", "--public-only", "--format", "markdown", "--comment", comment);
+    const { cli } = r;
+    const res = cli("check", "--base", "main", "--strict", "--public-only", "--format", "markdown", "--comment", comment);
     assert.equal(res.code, 0, res.out);
     assert.match(res.out, /This change removes it.*rule con_a/);
     assert.match(execFileSync("cat", [comment], { encoding: "utf8" }), /worth a look[\s\S]*removes it.*con_a/);
