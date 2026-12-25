@@ -9,7 +9,7 @@
  */
 import type { HunchStore } from "../store/hunchStore.js";
 import { amendsTags, revertsTags, unmergedTag } from "../extractors/landing.js";
-import { branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath } from "../extractors/git.js";
+import { isInstallCommit, branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath } from "../extractors/git.js";
 import { isFixSubject, mainOrigins, repairEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
@@ -113,6 +113,8 @@ export async function syncCommit(
   if (commitOnlyRefreshesGrounding(meta.sha, files, root)) {
     return { status: "skipped", reason: "commit only refreshes Hunch-generated grounding (HUNCH:START…END blocks and rules files)" };
   }
+
+  if (isInstallCommit(meta.sha, meta.files, root)) return { status: "skipped", reason: "commit only sets Hunch up" };
 
   // Seed the id from the COMMIT (stable across runs), not the LLM-generated title
   // (which varies) — so re-syncing a commit updates rather than dupes.

@@ -108,6 +108,18 @@ test("a reverted commit's decision isn't current, until the revert is reverted",
   assert.equal(r.told(undone.decision!.id)[0]!.status, "superseded");
 });
 
+test("an amended commit leaves one current decision", async (t) => {
+  const r = repo(t);
+  const first = await r.capture(r.commit("pay", "feat: first version"), "main");
+  r.said("dec_linked", "money", { commit: first.decision!.commit });
+  r.git("commit", "-q", "--amend", "-m", "feat: middle version");
+  r.git("commit", "-q", "--amend", "-m", "feat: final version");
+  const sha = r.git("rev-parse", "HEAD");
+  const last = await r.capture(sha, "main");
+  assert.deepEqual(r.told().filter((d) => d.status === "accepted").map((d) => d.id).sort(), [last.decision!.id, "dec_linked"].sort());
+  assert.ok(sha.startsWith(r.told("dec_linked")[0]!.commit!), "a decision linked to the old commit follows it");
+});
+
 test("a squash-merged branch keeps its decisions, adds none, and asks nobody", async (t) => {
   const r = repo(t);
   r.git("checkout", "-qb", "feature");
@@ -154,4 +166,17 @@ test("a match by file names alone is still a question", async (t) => {
   spawnSync(process.execPath, hunchCliArgs("repair-provenance", "--from-hook", "--quiet", "--range", "HEAD~1..HEAD"), { cwd: r.root, env, encoding: "utf8" });
   assert.deepEqual(readPendingRepairs(r.root).map((x) => x.id), [d.decision!.id]);
   assert.equal(r.open((s) => s.recs("decisions")[0]!.commit), d.decision!.commit, "nothing written");
+});
+
+test("the commit that adds Hunch is no decision", async (t) => {
+  const r = repo(t);
+  r.git("rm", "-q", "--cached", ".hunch/config.json");
+  r.git("commit", "-qm", "before");
+  writeFileSync(join(r.root, "CLAUDE.md"), "# Notes from Hunch\n");
+  writeFileSync(join(r.root, ".mcp.json"), "{}\n");
+  r.git("add", "CLAUDE.md", ".mcp.json", ".hunch/config.json");
+  r.git("commit", "-qm", "chore: add hunch");
+  assert.match((await r.capture(r.git("rev-parse", "HEAD"), "main")).reason ?? "", /only sets Hunch up/);
+  assert.equal(existsSync(join(r.root, ".hunch", "decisions")) && r.told().length > 0, false);
+  assert.ok(readFileSync(join(r.root, "CLAUDE.md"), "utf8"));
 });
