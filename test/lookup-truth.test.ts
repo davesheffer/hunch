@@ -79,7 +79,7 @@ test("a long pasted log still finds the memory about it, and is not sent back", 
   const text = await call("hunch_context", { target: log });
   assert.match(text, /bug_00000000b2/);
   assert.doesNotMatch(text, /Invalid regular expression/);
-  assert.ok(text.length < 3_000, `${text.length} characters`);
+  assert.ok(text.length < 4_000, `${text.length} characters`);
 });
 
 test("sentence words and short words bring no records of their own", async (t) => {
@@ -87,6 +87,20 @@ test("sentence words and short words bring no records of their own", async (t) =
   // "to" is no prefix of "token", and "the"/"is" are in every record.
   assert.match(await call("hunch_query", { query: "what is the way to do it" }), /^No matches/);
   assert.match(await call("hunch_query", { query: "passwords" }), /dec_00000000a2/);
+});
+
+test("a record that shares only a common word is left out, except in a small memory", (t) => {
+  const root = tempDir("hunch-relevant-");
+  const store = new HunchStore(hunchPaths(root));
+  t.after(() => { store.close(); cleanupDir(root); });
+  const put = (id: string, title: string) => store.json.put("decisions", decision(id, title) as never);
+  store.json.ensureDirs();
+  put("00000000f1", "Export invoices as a nightly archive");
+  put("00000000f2", "Orders are archived after a year, invoices never");
+  const found = () => { store.reindex(); return store.rankedSearch("nightly invoices export").map((h) => h.ref); };
+  assert.deepEqual(found().sort(), ["dec_00000000f1", "dec_00000000f2"]);
+  for (let i = 0; i < 30; i++) put(`0000000e${String(i).padStart(2, "0")}`, i < 8 ? `Invoices rule ${i}` : `Subject number ${i}`);
+  assert.deepEqual(found(), ["dec_00000000f1"]);
 });
 
 test("a folder is explained by the records of its files", async (t) => {

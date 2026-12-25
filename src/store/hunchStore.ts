@@ -1259,6 +1259,14 @@ export class HunchStore {
     }
   }
 
+  /** Hits without the chance ones. In a small index every word is common, so the scores can't
+   *  tell a weak match from a good one: there all of them stay. */
+  private relevant(hits: SearchHit[]): SearchHit[] {
+    if (hits.length < 2) return hits;
+    const { c } = this.db.prepare(`SELECT count(*) c FROM (SELECT 1 FROM search LIMIT ?)`).get(MIN_SCORED_INDEX) as { c: number };
+    return c < MIN_SCORED_INDEX ? hits : relevantHits(hits);
+  }
+
   /** The MATCH expression for a free-text query. A pasted log has thousands of words, more than
    *  FTS5 takes: the rarest ones any record uses say what it is about. */
   private ftsMatch(query: string): string | null {
@@ -1662,7 +1670,7 @@ export class HunchStore {
   /** Fast relevance ranking for task-phrase context fallback: FTS + bounded graph priors, no model. */
   rankedSearch(query: string, limit = 12, opts: RankedSearchOpts = {}): SearchHit[] {
     return this.rerankByPriors(
-      relevantHits(this.search(query, Math.max(limit, 24))),
+      this.relevant(this.search(query, Math.max(limit, 24))),
       limit,
       query,
       opts.freshnessRoot ?? this.paths.root,
@@ -1713,13 +1721,13 @@ export class HunchStore {
   async hybridSearch(query: string, limit = 12, opts: HybridSearchOpts = {}): Promise<SearchHit[]> {
     // Explicit `embedder: null` forces pure FTS-only (no semantic, no graph) — the
     // documented escape hatch and the lean-fallback regression guard.
-    if (opts.embedder === null) return relevantHits(this.search(query, limit));
+    if (opts.embedder === null) return this.relevant(this.search(query, limit));
     const embedder = opts.embedder !== undefined ? opts.embedder : await selectEmbedder();
     // graphWeight override lets the eval harness A/B the graph stream (0 = off) on one
     // store without re-loading the module const; defaults to the configured weight.
     const gw = opts.graphWeight ?? RRF_W_GRAPH;
 
-    const fts = relevantHits(this.search(query, Math.max(limit, 50)));
+    const fts = this.relevant(this.search(query, Math.max(limit, 50)));
     let sem: SearchHit[] = [];
     if (embedder && this.semanticReady(embedder)) {
       try {
@@ -3363,6 +3371,7 @@ function blobToVec(buf: Uint8Array, dim: number): Float32Array {
  *  query. Memory and code are measured apart (a symbol is one short title, which bm25 favours);
  *  state records are not cut, their score already carries a penalty for age. */
 const RELEVANCE_FLOOR = 1 / 3;
+const MIN_SCORED_INDEX = 20;
 function relevantHits(hits: SearchHit[]): SearchHit[] {
   const best = { memory: 0, code: 0 };
   const group = (h: SearchHit): "memory" | "code" => MEMORY_KINDS.has(h.kind) || h.kind === "findings" ? "memory" : "code";
