@@ -284,8 +284,8 @@ export class ConstitutionService {
   readonly g2CandidateRepository: G2CandidateAttestationRepository;
   readonly g2BehaviorAttestationRepository: G2BehaviorAttestationRepository;
 
-  constructor(private readonly store: HunchStore, private readonly root: string) {
-    this.repository = new PolicyRepository(root, store);
+  constructor(private readonly store: HunchStore, private readonly root: string, publicHome?: string) {
+    this.repository = new PolicyRepository(root, store, publicHome);
     this.g2Repository = new G2EvidenceRepository(store);
     this.g3Repository = new G3EvidenceRepository(store);
     this.experimentRepository = new ExperimentRepository(store);

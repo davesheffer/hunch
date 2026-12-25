@@ -186,11 +186,15 @@ export interface DiffStatus {
   unreadFiles?: string[];
   /** The changed files whole, so a hit can be checked against the code around it. */
   texts?: ChangeTexts;
-  /** Rule records that differ between the base and this change. */
+  /** Rule, decision and policy records that differ between the base and this change. */
   rules?: RuleFileChange[];
+  decisions?: RuleFileChange[];
+  policies?: RuleFileChange[];
+  /** The revision whose records these were. */
+  baseRev?: string;
 }
 
-/** A `.hunch/constraints/` file on both sides ("" when absent), read from git. */
+/** A record file under `.hunch/` on both sides ("" when absent), read from git. */
 export interface RuleFileChange {
   name: string;
   base: string;

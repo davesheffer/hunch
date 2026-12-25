@@ -58,7 +58,7 @@ import { ChangeContent, editContent, editsContent, strongestMatch, type EditedFi
 import { draftGate } from "../core/tripwires.js";
 import { comebacks, decidedBy, gainedFacts, type Gained } from "../core/comeback.js";
 import { isProse } from "../core/codeView.js";
-import { judgeRuleFiles } from "../core/ruleChanges.js";
+import { judgeDecisionFiles, judgeRuleFiles } from "../core/ruleChanges.js";
 import { toldDecisions } from "../extractors/landing.js";
 import { standing, withDisputes } from "../core/standing.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffContentGaps, type DiffStatus } from "../extractors/diff.js";
@@ -2782,6 +2782,18 @@ export class HunchStore {
       if (at >= 0) directReport.splice(at, 1);
       directReport.push({ ...hit, ruleChange: how });
     }
+    // So do its signed decisions: what they rejected stays rejected in the change that drops them.
+    const signed = judgeDecisionFiles(opts.diffStatus?.decisions ?? [], (id) => this.allRecs("decisions").find((d) => d.id === id));
+    ruleChanges.push(...signed.changes);
+    for (const { decision, how } of signed.enforce) {
+      const stale = opts.lastChange ? new Set(this.staleness(opts.lastChange, new Set([decision.id]), [decision]).map((s) => s.id)) : undefined;
+      for (const hit of this.vetoHits(content, files, stale, undefined, [decision])) {
+        const at = vetoes.findIndex((v) => v.decision === hit.decision && v.alternative === hit.alternative);
+        if (!hit.blocks || vetoes[at]?.blocks) continue;
+        if (at >= 0) vetoes.splice(at, 1);
+        vetoes.push({ ...hit, ruleChange: how });
+      }
+    }
     const unreadable = [this.json, ...(this.suppressPrivate ? [] : [this.privateJson, this.personalJson()])].flatMap((home) => home?.unreadableRecordFiles("constraints") ?? []);
     return {
       fileCount: files.length,
@@ -2792,7 +2804,7 @@ export class HunchStore {
       direct: directReport,
       near: [...near.values()].map(({ c, via }) => ({ id: c.id, severity: c.severity ?? "advisory", statement: c.statement, via, ...draftMark(c) })),
       regressions: regHits.map((h) => ({ kind: h.kind, name: h.name, decision: h.decision, title: h.title, reason: h.reason, blocking: h.blocking })),
-      vetoes: vetoes.map((v) => ({ decision: v.decision, title: v.title, alternative: v.alternative, chosen: v.chosen, tier: v.tier, evidence: v.evidence, blocking: v.blocks, by: v.by })),
+      vetoes: vetoes.map((v) => ({ decision: v.decision, title: v.title, alternative: v.alternative, chosen: v.chosen, tier: v.tier, evidence: v.evidence, blocking: v.blocks, by: v.by, ...(v.ruleChange !== undefined ? { ruleChange: v.ruleChange } : {}) })),
       redundant,
       strictBlockers: directReport.filter((d) => d.strictBlocks).length,
       regBlocking: regHits.filter((h) => h.blocking).length,
@@ -2994,12 +3006,12 @@ export class HunchStore {
    *  advisory and lives elsewhere. A hit `blocks` only when isVetoBlocker passes (a
    *  human-confirmed tripwire on an in-force, non-stale decision — dec_a466655539).
    *  Read-only; shared by buildCheckReport. */
-  vetoHits(change: ChangeContent | Pick<DiffAnalysis, "changes">, files: string[], staleDecisions: Set<string> = new Set(), gained?: readonly Gained[]): VetoHit[] {
+  vetoHits(change: ChangeContent | Pick<DiffAnalysis, "changes">, files: string[], staleDecisions: Set<string> = new Set(), gained?: readonly Gained[], decisions: Decision[] = this.allRecs("decisions")): VetoHit[] {
     const content = change instanceof ChangeContent ? change : new ChangeContent(change.changes);
     const out: VetoHit[] = [];
     const seen = new Set<string>(); // dedup: one hit per decision+alternative
     const facts = gained ?? gainedFacts(content, files), gate = draftGate(facts.flatMap((g) => g.facts), files);
-    for (const d of this.told(this.allRecs("decisions"))) {
+    for (const d of this.told(decisions)) {
       if (!isInForce(d)) continue; // in-force only (excludes rejected + window-closed)
       if (!d.alternatives_rejected.length && !d.rejected_tripwires?.length) continue;
       for (const { tripwire, tier, evidence, files: where } of comebacks(d, content, files, facts, gate)) {
@@ -3151,7 +3163,7 @@ export class HunchStore {
    *  is STALE when a file in its scope changed AFTER it was last verified. The
    *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). `only` limits the
    *  question to those ids. */
-  staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>): StaleRecord[] {
+  staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions")): StaleRecord[] {
     const out: StaleRecord[] = [];
     const check = (kind: string, id: string, files: string[], verified: string | undefined) => {
       if (only && !only.has(id)) return;
@@ -3165,7 +3177,7 @@ export class HunchStore {
       }
       if (newest) out.push({ kind, id, last_verified: verified, changed_at: newest, files: files.slice(0, 8) });
     };
-    for (const d of this.allRecs("decisions")) check("decision", d.id, d.related_files, d.provenance.last_verified);
+    for (const d of decisions) check("decision", d.id, d.related_files, d.provenance.last_verified);
     for (const c of this.allRecs("constraints")) check("constraint", c.id, c.scope, c.provenance.last_verified);
     // A LIVE finding whose affected files changed after it was observed/verified may
     // be silently fixed (or worse) — flag for re-verification (re-run its method).
@@ -3301,6 +3313,8 @@ export interface VetoHit {
   /** True only when the matched tripwire is human-confirmed, in-force, non-stale. */
   blocks: boolean;
   why?: { bug?: { id: string; title: string; root_cause: string } };
+  /** A decision of the base, held against the change that did this to it. */
+  ruleChange?: string;
 }
 
 /** What an in-force decision retired from a file (agent-hook grounding). */
