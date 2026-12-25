@@ -408,6 +408,14 @@
         }
       ]
     },
+    "store->integrations": {
+      "tests": [
+        {
+          "file": "test/hooks-only-where-set-up.test.ts",
+          "title": "Hunch's local files stay out of commits on every branch; uninstall --purge takes the block back"
+        }
+      ]
+    },
     "synthesis->core": {
       "tests": [
         {

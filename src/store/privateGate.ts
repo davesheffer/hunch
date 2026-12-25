@@ -14,7 +14,7 @@ export const SEEN_BY_ALL = "Refused: this clone is working privately, and this c
 const SETTINGS = new Set(["", "config.json", "local.json", "team.json", "manifest.json", "person-token.json", "publication.local.json",
   "spec-sync.json", "events.log", "pending-commit-repairs.json", "dropped-commit-repairs.json", "pending-doc-rules.json"]);
 /** Rebuilt from the code beside it, or from records that are public already. */
-const FROM_CODE = /^(?:(?:symbols|edges|components)\/|wiki-manifest\.json$)/;
+const FROM_CODE = /^(?:(?:symbols|edges|components)\/|(?:wiki|madr)-manifest\.json$)/;
 
 export function guardHome(hunchDir: string, personalRoot: string, home: "code" | "overlay"): void {
   guardMemoryHome(hunchDir, personalRoot, (rel) => {

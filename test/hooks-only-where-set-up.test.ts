@@ -110,7 +110,7 @@ test("with an overlay, a commit on a branch without Hunch is captured there and 
     b.commit(linked, "src/feature.ts");
     const r = b.hunch(linked, "sync", "--from-hook", "--private");
     assert.equal(r.status, 0, r.out);
-    assert.ok(readdirSync(join(overlay, "decisions")).length > 0, r.out);
+    assert.ok(readdirSync(join(overlay, ".hunch", "decisions")).length > 0, r.out);
     assert.equal(b.git(linked, "status", "--porcelain", "-uall"), "");
   } finally { b.cleanup(); }
 });

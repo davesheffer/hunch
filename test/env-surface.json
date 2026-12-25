@@ -81,6 +81,16 @@
       }
     ]
   },
+  "DEVIN_PROJECT_DIR": {
+    "class": "platform",
+    "purpose": "Project root Devin sets for hook commands; tells the hook which assistant is calling and where the project is",
+    "tests": [
+      {
+        "file": "test/hook-contracts.test.ts",
+        "title": "DEVIN_PROJECT_DIR names the calling assistant whatever the hook was installed for"
+      }
+    ]
+  },
   "GIT_AUTHOR_EMAIL": {
     "class": "git",
     "purpose": "Respected before Hunch supplies a machine commit identity",

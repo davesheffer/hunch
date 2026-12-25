@@ -148,3 +148,10 @@ test("Claude Code's hooks run by another assistant are answered in that assistan
   assert.equal(realHookProvider("claude", { session_id: "s", permission_mode: "default" }, {}), "claude");
   assert.equal(realHookProvider("codex", { cursor_version: "3.2.0" }, {}), "codex");
 });
+
+test("DEVIN_PROJECT_DIR names the calling assistant whatever the hook was installed for", () => {
+  const event = { hook_event_name: "PostToolUse", prompt_id: "p", permission_mode: "default" };
+  assert.equal(realHookProvider("claude", event, { DEVIN_PROJECT_DIR: "/r" }), "devin");
+  assert.equal(realHookProvider("claude", event, {}), "claude");
+  assert.equal(realHookProvider("codex", event, { DEVIN_PROJECT_DIR: "/r" }), "codex");
+});
