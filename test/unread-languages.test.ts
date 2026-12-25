@@ -132,8 +132,10 @@ test("a removed name is told only at the file it left, and only when no code has
 test("a commit that only moves version numbers is not remembered; a changed setting is", async (t) => {
   const manifest = (dep: string, script = "tsc") => JSON.stringify({ name: "x", scripts: { build: script }, dependencies: { left: dep } }, null, 2) + "\n";
   const { root, store, write } = project(t, { "package.json": manifest("^1.0.0"), "a.ts": "export const a = 1;\n" });
-  const bump = await syncCommit(store, root, write({ "package.json": manifest("^1.2.0") }, "update left"), {});
+  const bump = await syncCommit(store, root, write({ "package.json": manifest("^1.2.0") }, "Move dependency left to v1.2.0 for the whole project"), {});
   assert.deepEqual([bump.status, bump.status === "skipped" ? bump.reason : ""], ["skipped", "only version numbers changed"]);
+  const why = await syncCommit(store, root, write({ "package.json": manifest("^1.1.0") }, "hold left at 1.1 because 1.2 breaks the build"), {});
+  assert.notEqual(why.status, "skipped", "a version moved for a reason");
   const setting = await syncCommit(store, root, write({ "package.json": manifest("^1.2.0", "tsc --strict") }, "build strictly"), {});
   assert.notEqual(setting.status, "skipped");
 });

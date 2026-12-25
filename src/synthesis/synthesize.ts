@@ -81,6 +81,9 @@ export function isSignificant(meta: { body: string }, a: DiffAnalysis, files: st
   return false;
 }
 
+/** "Update x to 2.1" says what the diff says; only a cause is worth keeping beside a moved version. */
+const CAUSE = /\b(?:because|since|so that|due to|until|to (?:avoid|prevent|fix|keep|support|allow)|breaks?|broken|conflict(?:s|ing)?|incompatible)\b/i;
+
 /** What a file is said to have retired: a name some other code still uses was not. */
 function goneFromCode(retired: DiffAnalysis["retired"], sha: string, root: string): Decision["retired"] {
   const { by_file: byFile, ...all } = retired;
@@ -189,7 +192,7 @@ export async function syncCommit(
 
   const secrets = new Set<string>();
   const diff = commitDiff(target, root, undefined, secrets);
-  if (!opts.force && onlyVersionsMoved(diff, new Set(substantiveFiles)) && (isBotBump(meta.body) || !messageSaysWhy(meta, true))) return { status: "skipped", reason: "only version numbers changed" };
+  if (!opts.force && onlyVersionsMoved(diff, new Set(substantiveFiles)) && (isBotBump(meta.body) || !(CAUSE.test(meta.subject) || messageSaysWhy({ subject: "", body: meta.body }, true)))) return { status: "skipped", reason: "only version numbers changed" };
   const analysis = analyzeDiff(diff, new Set(substantiveFiles));
   // Significance gate: reserve the paid LLM for substantive commits; trivial ones
   // get the FREE deterministic draft (honestly labeled "inferred"/low-confidence,
