@@ -12,11 +12,12 @@ import { captureConflicts, isLive } from "../core/topics.js";
 import { hunchPaths } from "../core/paths.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import {
-  answerInPrompt, askCode, askLine, endsWithAsk, endsWithPlan, idsIn, isNeeded, loadSignoff, manageReason, outcomeLine, parseAnswer, parsePlanAnswer, PLAN_MAX, planBrief, planHash,
-  questionHash, resolveVerdict, revised, saveSignoff, signoffBrief, signoffQueue, storedTerms, stripForUndo, twinFollows, UNDO_RE, VERDICTS,
+  answerInPrompt, askCode, askLine, endsWithAsk, endsWithPlan, idsIn, isNeeded, loadSignoff, manageReason, outcomeLine, parseAnswer, parsePlanAnswer, PLAN_MAX, planAloud, planBrief, planHash, planLine,
+  questionHash, resolveVerdict, revised, saveSignoff, signoffBrief, signoffQueue, storedTerms, spokenVerdict, stripForUndo, touchesBlocking, twinFollows, UNDO_RE, VERDICTS,
   type Answer, type Outcome, type PlanAnswer, type PlanStep, type Revision, type SignoffItem, type SignoffRecord, type SignoffState,
 } from "../core/signoff.js";
 import { refreshExistingGrounding } from "./providers.js";
+import { parseSpoken, SPOKEN_UNDO, type SpokenVerb } from "../core/spokenAnswer.js";
 import { flushMemoryHome, heldNotice, inNextCommitMode, type MemoryHome } from "./sync.js";
 
 /** `hash` is the version asked about: hand it back to settleSignoff. */
@@ -261,7 +262,7 @@ const planned = ({ item, step }: { item: SignoffItem; step: PlanStep }): Todo =>
 
 /** Lay out several verdicts for one answer. A record's own open redraft is what gets applied.
  *  Anything that couldn't be carried out is refused here, before a person is asked. */
-export function openPlan(store: HunchStore, root: string, steps: ReadonlyArray<Omit<PlanStep, "revision">>): Outcome<{ brief: string; hash: string }> {
+export function openPlan(store: HunchStore, root: string, steps: ReadonlyArray<Omit<PlanStep, "revision">>): Outcome<{ brief: string; aloud: string; hash: string }> {
   if (!steps.length) return { ok: false, reason: "a plan needs at least one step" };
   if (steps.length > PLAN_MAX) return { ok: false, reason: `a plan holds at most ${PLAN_MAX} steps, so that it can be read before it is answered` };
   const state = loadSignoff(root);
@@ -276,7 +277,7 @@ export function openPlan(store: HunchStore, root: string, steps: ReadonlyArray<O
   const hash = planHash(todo.value);
   state.plan = { hash, at: new Date().toISOString(), steps: drafted };
   saveSignoff(root, state);
-  return { ok: true, value: { hash, brief: planBrief(todo.value, readConfig(hunchPaths(root)).firmness === "strict") } };
+  return { ok: true, value: { hash, aloud: planAloud(todo.value), brief: planBrief(todo.value, readConfig(hunchPaths(root)).firmness === "strict") } };
 }
 
 export interface PlanSettled { lines: string[]; changed: boolean; note?: string; detail: string }
@@ -302,6 +303,63 @@ export function settlePlan(store: HunchStore, root: string, answer: PlanAnswer, 
   if (!ready.ok) return ready;
   const done = carryOut(store, root, state, ready.value, `hunch: sign-off of ${rest.length} record(s)\n\n${rest.map((t) => `${t.step.verdict} ${t.item.record.id}`).join("\n")}`);
   return { ok: true, value: { changed: true, lines: done.lines, detail: done.pending ? ` Note: ${done.pending}.` : "" } };
+}
+
+/** An answer in everyday words, spoken or typed. It settles reminders and decisions. A rule
+ *  that blocks is never settled this way: it is asked again on its own, to be tapped or
+ *  answered with the exact word, because loose words are easy to mishear. */
+function settleSpoken(store: HunchStore, root: string, verbs: ReadonlyMap<number, SpokenVerb>, said: string): HumanReply {
+  const state = loadSignoff(root);
+  const plan = state.plan!;
+  const no = (reason: string): HumanReply => reportPlan({ ok: false, reason });
+  const todo = planTodo(store, plan.steps);
+  if (!todo.ok) return no(todo.reason);
+  if (planHash(todo.value) !== plan.hash) { delete state.plan; saveSignoff(root, state); return no("a record in the plan changed after it was shown, so it has to be shown again"); }
+  const now: Todo[] = [];
+  const firm: PlanStep[] = [];
+  const left: string[] = [];
+  for (const [n, { item, step }] of todo.value.entries()) {
+    const verb = verbs.get(n + 1);
+    const meant = verb ? spokenVerdict(verb, item, step.verdict, step.revision) : { ok: true as const, value: null };
+    if (!meant.ok) return no(meant.reason);
+    if (!meant.value) { left.push(item.record.id); continue; }
+    if (touchesBlocking(item, step.revision)) { firm.push({ id: step.id, verdict: meant.value, ...(step.note && meant.value === step.verdict ? { note: step.note } : {}) }); continue; }
+    const note = meant.value === "apply" ? undefined : [step.note, `"${said}"`].filter(Boolean).join(" - ");
+    now.push({ item, answer: { verdict: meant.value, said, ...(note ? { note } : {}) }, ...(meant.value === "apply" && step.revision ? { revision: step.revision } : {}) });
+  }
+  const ready = prepare(store, now, new Date().toISOString());
+  if (!ready.ok) return no(ready.reason);
+  delete state.plan;
+  const done = now.length ? carryOut(store, root, state, ready.value, `hunch: sign-off of ${now.length} record(s)\n\n${now.map((t) => `${t.answer.verdict} ${t.item.record.id}`).join("\n")}`) : { lines: [], pending: "" };
+  if (!now.length) saveSignoff(root, state);
+  const lines = [...done.lines, ...(left.length ? [`left as ${left.length === 1 ? "it was" : "they were"}: ${left.join(", ")}`] : [])];
+  const detail = done.pending ? `Note: ${done.pending}.` : "";
+  const settled = lines.length ? `Hunch ${now.length ? "recorded" : "changed nothing"}:\n${lines.map((l) => `- ${l}`).join("\n")}${detail ? `\n${detail}` : ""}` : "";
+  const undo = now.length ? "\nSay \"undo sign-off\", or \"undo that\" right away, to take it back." : "";
+  if (!firm.length) return { context: `Hunch plan: ${settled || "nothing changed"}\nSay so in a line or two and name the records by id, then go back to what the user was doing.`, notice: `${settled}${undo}` };
+  const again = openPlan(store, root, firm);
+  if (!again.ok) return { context: `Hunch plan: ${settled}\nThe blocking part could not be asked: ${again.reason}. Tell the user.`, notice: `${settled}${undo}\nHunch: not asked, ${again.reason}.` };
+  return {
+    context: `Hunch plan: ${settled || "nothing recorded yet"}\nBlocking rules need one clear confirmation, so they are NOT recorded:\n${again.value.brief}\nRead this back: ${again.value.aloud}\nThen ask with a menu whose question contains "plan (${askCode(again.value.hash)})" and whose options are exactly Apply, Change. Without a menu, end your message with exactly: ${planLine(again.value.hash)}`,
+    notice: `${settled}${undo}${settled ? "\n" : ""}Hunch: ${firm.length === 1 ? "a blocking rule still needs" : `${firm.length} blocking rules still need`} one tap, or the word apply.`,
+  };
+}
+
+/** The same for the one record that was just asked about. */
+function settleSpokenOne(store: HunchStore, root: string, id: string, verb: SpokenVerb, said: string): HumanReply {
+  const question = loadSignoff(root).open[id]!;
+  const found = itemFor(store, id);
+  if (!found.ok) return report(found);
+  if (touchesBlocking(found.value, question.revision)) {
+    return {
+      context: `Hunch sign-off: nothing was recorded. ${id} is about blocking, so everyday words aren't enough. Ask with a menu whose question contains "${id} (${askCode(question.hash)})" and whose options are exactly Apply, Discard, Change, Archive. Without a menu, end with its question line again.`,
+      notice: `Hunch: ${id} is a blocking rule, so it needs one tap or the exact word: apply, discard, change or archive.`,
+    };
+  }
+  const meant = spokenVerdict(verb, found.value, "apply", question.revision);
+  if (!meant.ok) return report(meant);
+  if (!meant.value) return { context: `Hunch sign-off: ${id} was left as it was. Nothing was written.`, notice: `Hunch: ${id} was left as it was.` };
+  return report(settleSignoff(store, root, id, { verdict: meant.value, said, ...(meant.value === "apply" ? {} : { note: `"${said}"` }) }, question.hash));
 }
 
 /** Put back everything the last answer changed, unless something changed since. */
@@ -354,7 +412,7 @@ const reportPlan = (r: Outcome<PlanSettled>): HumanReply => {
   };
 };
 
-const VERDICT_FIRST = /^\W*(?:yes[, ]+)?(apply|approve|discard|reject|archive|retire)\b/i;
+const VERDICT_FIRST = /^\W*(?:yes[, ]+)?(?:(?:apply|approve|discard|reject|archive|retire|keep|drop)\b|(?:תשאירי?|תמחקי?|תאשרי?)(?![א-ת]))/i;
 
 /** The person's chat message, if it answers an open question. It counts only right after the
  *  assistant's message ended with that question, in its latest version: "apply" about
@@ -365,6 +423,8 @@ export function answerFromPrompt(openStore: () => HunchStore, root: string, prom
   const state = loadSignoff(root);
   const said = prompt ? stripForUndo(prompt) : "";
   if (UNDO_RE.test(said)) return state.last ? report(undoSignoff(openStore(), root), true) : null;
+  // "Undo that" is ordinary talk, unless the last message was about what was just signed.
+  if (hasTranscript && state.last?.length && SPOKEN_UNDO.test(said) && idsIn(lastAssistantText()).some((id) => state.last!.some((e) => e.id === id))) return report(undoSignoff(openStore(), root), true);
   const open = Object.keys(state.open);
   if (state.plan && said) {
     const plan = state.plan;
@@ -372,7 +432,9 @@ export function answerFromPrompt(openStore: () => HunchStore, root: string, prom
     // Without a transcript the person has to name the plan's own code.
     const shown = hasTranscript ? endsWithPlan(lastAssistantText(), plan.hash) : !!reply?.code;
     if (shown && reply && (!reply.code || reply.code === askCode(plan.hash))) return reportPlan(settlePlan(openStore(), root, reply, plan.hash));
-    if (shown && hasTranscript && VERDICT_FIRST.test(said)) return { context: "Hunch plan: nothing was recorded, because the reply says more than apply. Ask what they mean, or write a new plan with their changes.", notice: "Hunch: nothing was recorded. To answer, say apply, apply except <id>, or change: what should be different." };
+    const spoken = shown && hasTranscript ? parseSpoken(said, plan.steps.length) : null;
+    if (spoken) return settleSpoken(openStore(), root, spoken, said);
+    if (shown && hasTranscript && VERDICT_FIRST.test(said)) return { context: "Hunch plan: nothing was recorded, because the reply says more than apply. Ask what they mean, or write a new plan with their changes.", notice: "Hunch: nothing was recorded. To answer, say apply, \"keep the first, drop the second\", or change: what should be different." };
   }
   if (!open.length || !said) return null;
   const answer = answerInPrompt(prompt);
@@ -386,6 +448,8 @@ export function answerFromPrompt(openStore: () => HunchStore, root: string, prom
   const last = lastAssistantText();
   const asked = open.find((id) => endsWithAsk(last, id, state.open[id]!.hash));
   if (asked && answer && (!answer.id || answer.id === asked)) return report(settleSignoff(openStore(), root, asked, answer));
+  const spoken = asked && !answer ? parseSpoken(said, 1, true)?.get(1) : undefined;
+  if (asked && spoken) return settleSpokenOne(openStore(), root, asked, spoken, said);
   if (asked && !answer && VERDICT_FIRST.test(said)) return nothing(`The user's reply about ${asked} starts with a verdict but says more, so it isn't a clear answer. Ask what they mean.`, `To answer, send just one word: apply, discard, change or archive.`);
   if (answer?.id && open.includes(answer.id)) return nothing(`The user answered about ${answer.id}, but your last message didn't end with its current question. Show it with hunch_signoff(action:"show", id:"${answer.id}") and ask again.`, `${answer.id} has to be shown first.`);
   // Anything else, "apply" about a migration included, is ordinary work.

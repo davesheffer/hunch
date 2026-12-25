@@ -3180,7 +3180,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
             ...(plan.some((step) => isPrivateRecord(store, step.id)) ? [PRIVATE_NOTE] : []),
             "- Show the user every step above in plain words, with your honest view on any you doubt. Nothing is written yet.",
             `- End your message with exactly this line, or their answer won't count: ${planLine(laid.value.hash)}`,
-            `- They can say apply, "apply except <id>", or change and what they want. A menu works too if the question contains "plan (${askCode(laid.value.hash)})" and the options are exactly Apply, Change. Hunch tells you what it recorded.`,
+            `- To read it aloud, say this in their language: ${laid.value.aloud}`,
+            `- They can say apply, "apply except <id>", or change and what they want. Everyday words work for decisions and reminders ("keep the first, drop the second"); a blocking rule is then asked once more. A menu works too if the question contains "plan (${askCode(laid.value.hash)})" and the options are exactly Apply, Change. Hunch tells you what it recorded.`,
           ].join("\n"));
         }
         if (action === "list" && about !== undefined) {
@@ -3196,7 +3197,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           return ok([
             waiting.needed.length ? `${waiting.needed.length} waiting for the user:` : "Nothing needs the user's sign-off.",
             ...waiting.needed.slice(0, 40).map(row),
-            ...(waiting.optional.length ? [`${waiting.optional.length} agent-recorded decision(s) are unsigned advice; signing them is optional (optional: true).`] : []),
+            ...(waiting.optional.length ? [`${waiting.optional.length} other record(s) only inform or remind; signing them is optional (optional: true).`] : []),
             ...(optional ? waiting.optional.slice(0, 40).map(row) : []),
           ].join("\n"));
         }

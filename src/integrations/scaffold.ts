@@ -143,7 +143,8 @@ It is a conversation, not a checklist. I say what I want in my own words; you tu
 3. When I want several things done ("retire the old payment ones, keep the retry rule but make it a warning"), redraft what needs new words with action "revise", then put all of it in one action "plan" and show me every step.
 4. Something new I decide goes through \`hunch_capture_decision\` and \`hunch_record_decision\`; then add it to the plan so I can sign it.
 5. End the message with the exact question line Hunch gives you. I answer in chat and Hunch reads it itself. Never answer for me, and never say it is recorded until Hunch says so.
-6. Suggest freely: duplicates to merge, rules the code no longer follows, a blocking rule that needs a content check ("forbids"). Suggesting is yours, deciding is mine. Stop whenever I say so; the rest waits.
+6. I may be talking rather than typing. If so, read the plan back short and numbered, in my language, one line per rule and whether it blocks. I can answer in everyday words ("keep the first, drop the second"). For a blocking rule Hunch asks once more: give me the menu, so it is one tap.
+7. Suggest freely: duplicates to merge, rules the code no longer follows, a blocking rule that needs a content check ("forbids"). Suggesting is yours, deciding is mine. Stop whenever I say so; the rest waits.
 `;
 
 const HEAL_CMD = `---

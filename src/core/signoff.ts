@@ -26,7 +26,7 @@ import { dirname, join } from "node:path";
 import { ConstraintSchema, DecisionSchema, type Constraint, type Decision } from "./types.js";
 import { countersignConstraint, countersignDecision, isAgentTestimony } from "./countersign.js";
 import { effectiveForbids } from "./constraintmatch.js";
-import { stripHostBlocks, stripQuotedText } from "./correction.js";
+import { stripHostBlocks, stripQuotedText, WANTS_BLOCKING } from "./correction.js";
 import { retireRecord } from "./lifecycle.js";
 import { applyImportedAdrReview, importedAdrReviewHash, importedAdrSourceHash, isImportedAdrDecision, isPendingImportedAdrReview } from "./importReview.js";
 import { injectionReason, scanDecision, scanInstructionLike } from "./injectionScan.js";
@@ -35,6 +35,7 @@ import { safeRepoScope, toPosixTarget } from "./paths.js";
 import { isReviewDraft } from "./reviewqueue.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { isInForce } from "./topics.js";
+import type { SpokenVerb } from "./spokenAnswer.js";
 
 export const VERDICTS = ["apply", "discard", "change", "archive"] as const;
 export type Verdict = (typeof VERDICTS)[number];
@@ -63,10 +64,11 @@ export type SignoffItem = SignoffRecord & { reason: SignoffReason };
 
 // ---- queue -----------------------------------------------------------------
 
-/** Reasons that change what Hunch does. An unsigned decision is plain advice either way, so
- *  it is listed as optional and never raised on its own. */
-const NEEDED: ReadonlySet<SignoffReason> = new Set(["draft-rule", "challenged-rule", "unsigned-rule", "imported-adr"]);
-export const isNeeded = (item: SignoffItem): boolean => NEEDED.has(item.reason);
+const wantsBlocking = (c: Constraint): boolean => c.severity !== "blocking" && !isHumanConfirmed(c.provenance.source) && c.provenance.evidence.includes(WANTS_BLOCKING);
+
+/** Only a rule that blocks, or that someone asked to block, needs a person. Everything else
+ *  informs or reminds whether or not it is signed, so it is optional and never raised. */
+export const isNeeded = (item: SignoffItem): boolean => item.kind === "constraint" && (item.record.severity === "blocking" || wantsBlocking(item.record));
 
 const ORDER: readonly SignoffReason[] = ["challenged-rule", "draft-rule", "unsigned-rule", "imported-adr", "draft-decision", "unsigned-decision"];
 const SEVERITY_ORDER: Record<Severity, number> = { blocking: 0, warning: 1, advisory: 2 };
@@ -229,6 +231,7 @@ export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined
     line("Covers", c.scope.join(", ") || "the whole repository");
     line("Strength", `${c.severity}${c.severity !== was.severity ? ` (was ${was.severity})` : ""}`);
     line("If applied", ruleEffect(c, opts.stops));
+    if (wantsBlocking(c)) line("Asked for", "blocking. A plain apply keeps it a reminder; say \"apply as blocking\" to let it block");
     if (item.twin) line("Public copy", twinFollows(item) ? "gets the same change, so these words are public" : "says something else, so it stays as it is");
     if (c.source_decision) line("Comes from", c.source_decision);
   } else {
@@ -261,6 +264,8 @@ export interface Answer {
   severity?: Severity;
   /** The person's own words after discard / change / archive. */
   note?: string;
+  /** Everyday words that were read as this answer; kept with the signature. */
+  said?: string;
 }
 
 const APPLY = /^(?:yes[, ]+)?(?:apply|approve|sign|restore|bring back)(?: (?:it|this))?(?: (con_\w+|dec_\w+))?(?: as (advisory|warning|blocking))?[.!]?$/i;
@@ -349,6 +354,38 @@ export function parsePlanAnswer(text: string): PlanAnswer | null {
   return { verdict, ...(m[2] ? { code: m[2].toLowerCase() } : {}), ...(m[3]?.trim() ? { note: m[3].trim() } : {}) };
 }
 
+/** The plan as it can be read aloud: numbered, short, and what each step does. */
+export function planAloud(steps: ReadonlyArray<{ item: SignoffItem; step: PlanStep }>): string {
+  const flat = (v: string): string => v.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "");
+  return steps.map(({ item, step }, n) => {
+    const drafted = revised(item, step.revision);
+    const now = drafted.ok ? drafted.value : item;
+    const says = flat(now.kind === "constraint" ? now.record.statement : now.record.title);
+    const does = step.verdict !== "apply" ? "This one goes" : now.kind === "decision" ? "This informs, it never blocks"
+      : now.record.severity !== "blocking" ? "This only reminds" : effectiveForbids(now.record) ? "This blocks work that breaks it" : "This is a blocking rule, with no check yet that could stop an edit";
+    return `Number ${n + 1}: ${says}. ${does}.`;
+  }).join(" ");
+}
+
+/** Does this answer decide about a rule that blocks, before or after it? */
+export function touchesBlocking(item: SignoffItem, rev?: Revision | null): boolean {
+  if (item.kind !== "constraint") return false;
+  return item.record.severity === "blocking" || rev?.severity === "blocking" || item.twin?.severity === "blocking";
+}
+
+/** What an everyday word means for one step, or why it is unclear. `null`: leave it alone. */
+export function spokenVerdict(verb: SpokenVerb, item: SignoffItem, proposed: PlanStep["verdict"], rev?: Revision | null): Outcome<PlanStep["verdict"] | null> {
+  const id = item.record.id;
+  if (verb === "leave") return { ok: true, value: null };
+  if (verb === "go") return { ok: true, value: proposed };
+  if (proposed !== "apply") return { ok: true, value: verb === "keep" ? null : proposed };
+  if (item.reason === "closed-rule" || item.reason === "closed-decision") return refuse(`${id} is closed now, so "${verb}" could mean bring it back or leave it closed`);
+  // "keep it" and "drop it" about new words for something in force could mean the old or the new.
+  if (rev && !item.reason.startsWith("draft-")) return refuse(`${id} was reworded, so "${verb}" could mean the old words or the new ones`);
+  if (verb === "drop" && item.reason.startsWith("signed-")) return refuse(`${id} was signed before, so say whether it was wrong (discard) or is outdated (archive)`);
+  return { ok: true, value: verb === "keep" ? "apply" : "discard" };
+}
+
 /** A chat prompt as the person's own answer. Text typed next to a pasted or host block is not
  *  an answer; one that is wrapped or quoted leaves nothing to read. */
 export function answerInPrompt(prompt: string | undefined): Answer | null {
@@ -399,6 +436,9 @@ export function saveSignoff(root: string, state: SignoffState): void {
 
 const noted = (text: string, note: string): string => (text ? `${text}\n${note}` : note);
 
+const withWords = <T extends Constraint | Decision>(record: T, said: string | undefined, now: string): T =>
+  (said ? { ...record, provenance: { ...record.provenance, evidence: [...record.provenance.evidence, `said at sign-off ${now}: "${said.replace(/\s+/g, " ").trim()}"`] } } : record);
+
 /** The record a verdict leaves behind. "change" writes nothing, so it has no record. */
 export function resolveVerdict(item: SignoffItem, answer: Answer, rev: Revision | null | undefined, now: string): Outcome<SignoffRecord> {
   const { verdict } = answer;
@@ -409,7 +449,7 @@ export function resolveVerdict(item: SignoffItem, answer: Answer, rev: Revision 
     if (!drafted.ok) return drafted;
     const rec = drafted.value;
     if (rec.kind === "constraint") {
-      const signed = countersignConstraint(rec.record, now, answer.severity);
+      const signed = withWords(countersignConstraint(rec.record, now, answer.severity), answer.said, now);
       const challenge = rec.record.challenge;
       return { ok: true, value: { kind: "constraint", record: {
         ...signed, status: "active",
@@ -418,7 +458,7 @@ export function resolveVerdict(item: SignoffItem, answer: Answer, rev: Revision 
       } } };
     }
     if (item.reason === "imported-adr") return adr(rec.record, "approve", now);
-    const signed = countersignDecision(rec.record, now);
+    const signed = withWords(countersignDecision(rec.record, now), answer.said, now);
     if (item.reason === "closed-decision") return { ok: true, value: { kind: "decision", record: { ...signed, status: "accepted", valid_to: null, superseded_by: null } } };
     return { ok: true, value: { kind: "decision", record: item.reason === "draft-decision" ? { ...signed, status: "accepted" } : signed } };
   }
