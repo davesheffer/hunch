@@ -5,6 +5,7 @@
  */
 import { testsLine, testsOf } from "../core/testFiles.js";
 import { historyInFiles, linesForFiles, rulesInFiles, saysLittle, syncRuleFiles } from "../integrations/ruleFiles.js";
+import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { fileHistory, heldBack } from "../integrations/statedReasons.js";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
@@ -436,6 +437,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           try { store = openTeamStore(root, { reuseRecentPull: true, waitForNews: injectionMode(evt.session_id, "team-pull", "1") === "full" }).store; }
           catch { /* the local reads below go on */ }
         }
+        try { const stopped = syncStopped(store ??= new HunchStore(paths), evt); if (stopped) parts.push(stopped); }
+        catch { /* sync, status and doctor say it too */ }
         // Scored at most once per prompt; the report below reuses it.
         const promptProvider = provider;
         let scored: { selection: TaskSelection | null } | undefined;
@@ -873,6 +876,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       }
 
       logRuleChecks(root, store, targets, new Set(), evt, false);
+      let changed = "";
+      try { changed = syncStopped(store, evt); } catch { /* the edit goes on without it */ }
       // advisory / firm / strict(non-blocking): inject the relevant Hunch slice.
       const grounded = fileGrounding(root, store, provider, evt, target, abs, processRoot);
       // strict: signed rules Hunch can't check by content are said out loud, once per file.
@@ -886,7 +891,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const broken = targets.map((t) => brokenRuleNote(store!, t.target, t.lines));
       let news: string | null = null;
       try { news = evt.agent_id ? null : newsForSession(store, root, evt.session_id, { files: targets.map((t) => t.target) }); } catch { /* the edit goes on without it */ }
-      const text = [...broken, ...signed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
+      const text = [...broken, ...signed, changed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
       const recalled = grounded?.mode === "full" ? grounded.recalled ?? undefined : undefined;
       if (!text) { // no noise on files Hunch hasn't learned yet
         if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));
@@ -1235,6 +1240,12 @@ function looksOnly(provider: HookProvider, evt: HunchHookInput): boolean {
 /** Agents often open files with `cat`, and no rule file loads for that. Say the same lines then,
  *  each once per session, so the rules still come before the change is written. */
 const MAX_OPENED_CHARS = 6_000;
+/** The memory repository was replaced and syncing stopped: said once a session. */
+function syncStopped(store: HunchStore, evt: HunchHookInput): string {
+  if (!store.privateDir || evt.agent_id) return "";
+  const note = replacedHistoryNote(store.privateDir, store.mode);
+  return note && injectionMode(evt.session_id, "history-replaced", "1") === "full" ? `Hunch, tell the user: ${note}` : "";
+}
 const openedKey = (evt: HunchHookInput): string => `opened${evt.agent_id ? `:${reportHash(evt.agent_id).slice(7, 19)}` : ""}`;
 function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHookInput, openStore: () => HunchStore | null): string {
   if ((provider !== "claude" && provider !== "codex") || !evt.session_id || !evt.tool_input?.command || hookSwitch("rule_files", root).value !== true) return "";

@@ -73,6 +73,8 @@ The agent knows before it writes.
 - **What was decided on a branch isn't told as the team's decision until it is merged.** Teammates see "on branch X, not merged yet", and what it would replace still holds for them. On your own branch your own decisions are told in full. After the branch is deleted without a merge they go quiet and can still be found. A reverted commit's decision is no longer current. Older records are told as before.
 - **A squash merge no longer leaves questions.** Hunch asked a person to approve a new commit id for each decision on the branch, and recorded the squash commit as one more. It now settles this itself when the evidence is exact: the same diff, or a record that came in with the squash. A match by file names alone is still asked.
 - **`git commit --amend` leaves one decision, not two.** The commit that adds Hunch to a repository is no longer recorded as a decision.
+- **A replaced history of the team's memory repository is no longer silent.** After a force-push, nobody sent or received anything, and `sync` said only that it "did not complete". `sync`, `status`, `doctor` and one line per session now give the reason and the commands to go on without losing what still waits on your machine. Hunch never force-pushes. `hunch shared --sync` now exits with 1 when nothing could be sent.
+- **`hunch new` says when a record could not be sent.** Offline it said only "added".
 
 Run `hunch update` in each repository to get the new wording and hooks.
 

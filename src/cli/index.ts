@@ -63,7 +63,7 @@ import {
   extractJson,
   type SynthPreference,
 } from "../synthesis/provider.js";
-import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
+import { hasRemote, isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
 import { runbookDraft } from "../core/runbookDraft.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
@@ -101,6 +101,7 @@ import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGi
 import { writeCiWorkflow } from "../integrations/ciAction.js";
 import { syncRuleFiles } from "../integrations/ruleFiles.js";
 import { fileHistory, learnStatedReasons } from "../integrations/statedReasons.js";
+import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
 import { updateClaudeMd, renderHunchSectionAs } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
@@ -1601,6 +1602,8 @@ function leftInCode(paths: ReturnType<typeof hunchPaths>): number {
 
 /** Memory saved here that the remote does not have, or "". */
 function unpushedLine(store: HunchStore): string {
+  const replaced = store.privateDir ? replacedHistoryNote(store.privateDir, store.mode) : "";
+  if (replaced) return replaced;
   const n = store.privateDir ? unpushedMemory(store.privateDir) : 0;
   return n ? `${n} memory commit(s) on this machine only, not pushed yet. ${store.privateAutoCommit ? "Hunch keeps trying; to" : "To"} try now: hunch ${store.mode === "shared" ? "shared" : "private"} --sync` : "";
 }
@@ -1641,8 +1644,13 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
       const syncResult = syncExistingHunch(target, root, undefined, remote);
       if (syncResult === "pushed") console.log(`✓ pushed existing overlay memory → ${target}`);
       else if (syncResult === "current") console.log(`· overlay memory is already current → ${target}`);
-      else if (commitResult === "committed") console.log(`✓ committed overlay store locally; push did not complete → ${target}`);
-      else console.log(`· overlay sync did not complete → ${target}`);
+      else {
+        // Nothing was sent: say why when it is known, and let scripts see it.
+        console.log(commitResult === "committed" ? `✓ committed overlay store locally; push did not complete → ${target}` : `· overlay sync did not complete → ${target}`);
+        const replaced = replacedHistoryNote(target, mode);
+        if (replaced) console.error(`⚠ ${replaced}`);
+        if (hasRemote(target)) process.exitCode = 1;
+      }
     }
     return;
   }
@@ -6209,6 +6217,8 @@ program
       if (kind === "constraint" && !byPerson) console.log(`  ↳ recorded as a DRAFT (agent_recorded): a person must approve it with "hunch review --confirm ${after.id}" before it is enforced.`);
       console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
       if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
+      const waiting = home === "private" && flush === "committed" ? unpushedLine(store) : "";
+      if (waiting) console.log(`  ⚠ ${waiting}`);
     } finally {
       store.close();
     }
