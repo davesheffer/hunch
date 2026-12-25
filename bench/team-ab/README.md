@@ -87,8 +87,12 @@ node bench/team-ab/run.mjs run --stub --out stub.jsonl
 - **Accuracy.** Over tasks, not runs: 87% repeated without Hunch and 0% with it, a difference of 87 points (95% range 74 to 100). Hunch did better on 20 of 23 tasks and worse on none. Three tasks were right in both arms every time. Rounds hardly differ: each arm gave the same verdict for a task every time.
 - **Money.** Hunch adds about 2.7 cents to a small task. Sending one repeated mistake back costs about 6.1 cents. So it pays for itself when it prevents a repeat in roughly 4 of 10 small tasks like these. Here nearly every task had a trap; in ordinary work far fewer do, and then Hunch costs a little more on small tasks. This counts the assistant only, not the time of the person who has to notice the mistake.
 - **Where it adds nothing.** On the tasks without a lesson it cost 10.6 cents instead of 7.9.
-- **Unrelated text.** In a prompt that names a file, a record about another file still arrives when it shares two words with the prompt. It changed no result here, but it costs tokens and attention. Not fixed yet.
+- **Unrelated text.** In a prompt that names a file, a record about another file still arrives when it shares two words with the prompt. It changed no result here, but it costs tokens and attention. Fixed since, see below.
 - **Building it found two faults in Hunch**, fixed before the paid run: a finding about a file that is not on your branch yet was held back as out of date, and the prompt named a finding without saying what was found.
+
+### Again, with less text
+
+Later the same day the hooks were cut down: no advice to look things up, no record about another file on two shared words, no callers or headers at an edit. Whether that lost anything: all 30 tasks once, Hunch only, $3.97. Repeated a known mistake: **0 of 23**. Every task worked, the record arrived in 26 of 26, nothing leaked and no open question was taken as settled. Something unrelated was shown in 2 of 7 tasks without a lesson, before in 9 of 14; both times it was a record about a file the assistant opened. The price of a lesson task hardly moved, from 14.4 to 14.1 cents.
 
 ### The first run
 

@@ -730,7 +730,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           if (actionableEsc.length) {
             L.push(`⚖ ${actionableEsc.length} open question(s) only the user can answer. Raise one when the work depends on it; none of them holds up other work: ${actionableEsc.map((e) => e.question).join(" · ")}`);
           }
-          L.push("Orient further: hunch_context(task) · hunch_structure() · `hunch now`.");
+          // Where the prompt hook brings the memory, an invitation to look it up only costs turns.
+          if (provider !== "claude" && provider !== "codex") L.push("Orient further: hunch_context(task) · hunch_structure() · `hunch now`.");
           if (compactRules) L.push("", compactRules);
           // When opted in, the operating loop rides session start, once
           // (the zod bench showed ambient skills are read in ~0% of sessions).
