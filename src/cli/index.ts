@@ -63,7 +63,7 @@ import {
   extractJson,
   type SynthPreference,
 } from "../synthesis/provider.js";
-import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
+import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail, foreignRepoEnv } from "../extractors/git.js";
 import { runbookDraft } from "../core/runbookDraft.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
@@ -82,7 +82,7 @@ import { parseDocRules, planDocRules, docRulePlanIsDirty, withoutMarkedRules, re
 import { currentBranch, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
-import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
+import { KEEP_OUT, NOT_CHECKED, showsOverlayMemory } from "../integrations/keepOut.js";
 import { renderComment, renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras } from "../core/checkreport.js";
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, machineHooksLine, strictGuardSoftened, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
@@ -103,7 +103,7 @@ import { writeCiWorkflow } from "../integrations/ciAction.js";
 import { syncRuleFiles } from "../integrations/ruleFiles.js";
 import { fileHistory, learnStatedReasons } from "../integrations/statedReasons.js";
 import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
-import { updateClaudeMd, renderHunchSectionAs, HUNCH_START } from "../integrations/claudemd.js";
+import { memoryKeptElsewhere, updateClaudeMd, renderHunchSectionAs, HUNCH_START } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
 import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } from "../core/groundingLag.js";
 import { mergeGroundingFile } from "../core/groundingMerge.js";
@@ -182,7 +182,7 @@ import { loadGuardCases, evalGuards, generateGuardCases } from "../eval/guards.j
 import { loadGroundingCases, evaluateGroundingSelection } from "../eval/grounding.js";
 import { DRIFT_KINDS, computeDrift } from "../core/drift.js";
 import { renderCompilerScorecard, scoreCompilerCaseBank } from "../constitution/scorecard.js";
-import { generateWiki, wikiStatus, wikiPrompt, publicHome, privateHome, readWikiManifestAt, nowData, unconfirmedRoadmapMarker, type WikiPack } from "../wiki/wiki.js";
+import { generateWiki, wikiIsHere, wikiStatus, wikiPrompt, publicHome, privateHome, readWikiManifestAt, nowData, unconfirmedRoadmapMarker, type WikiPack } from "../wiki/wiki.js";
 import { adoptProsePrompt } from "../wiki/adopt.js";
 import { topicCollisions, isInForce, liveForTopic } from "../core/topics.js";
 import { kindOfId, editRecord, linkRecord, removeRecord, restoreRecord, unsign, type EditResult, type MemoryKind, type MemoryRecord } from "../core/memoryEdit.js";
@@ -192,6 +192,10 @@ import { confirmCommand, countersignConstraint, countersignDecision, planBatchCo
 import { LOCK_KINDS, LOCKS_FILE, fileSha, lockFor, lockablePath, readLocks, removeLock, setLock, verifyLocks, type LockKind } from "../core/locks.js";
 import { createInterface } from "node:readline/promises";
 import { DEFAULT_HLD_EXPORT, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, approveDraft as approveHldDraft, canonicalSource as hldCanonicalSource, draftPath as hldDraftPath, exportState as hldExportState, exportTitle as hldExportTitle, importHld, isHunchPath, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, nextQuestion as nextHldQuestion, openCount as hldOpenCount, readDraft as readHldDraft, renderHld, sourceSha as hldSourceSha, writeDraft as writeHldDraft, type HldDraft, type HldQuestion, externalAnswersNote as externalHldAnswersNote, moveDraftsToOverlay as moveHldDraftsToOverlay } from "../core/hld.js";
+import { dropChat } from "../core/chatNotes.js";
+import { allDesigns, designHome } from "../store/designHome.js";
+import { guardHome, SEEN_BY_ALL } from "../store/privateGate.js";
+import { personalDir, workingPrivately } from "../store/personalHome.js";
 import { applyImportedAdrReview, carryImportedAdrReview, importedAdrReviewHash, importedAdrSourceHash, isImportedAdrDecision, pendingImportedAdrReviews } from "../core/importReview.js";
 import { exportMadrCorpus, isRegenerableMadr } from "../integrations/madrExport.js";
 import { buildMadrManifest, writeMadrManifest, refreshMadrCorpus } from "../integrations/madrManifest.js";
@@ -222,7 +226,7 @@ import { subscriptionCliVersion } from "../constitution/experimentRunner.js";
 import type { CompileExperimentCaseBankInput } from "../constitution/experiment.js";
 import { draftTripwires, knownRepoDeps } from "../synthesis/tripwires.js";
 import { constraintId } from "../core/ids.js";
-import type { Constraint, Decision, Finding } from "../core/types.js";
+import type { Constraint, Decision, EntityKind, Finding } from "../core/types.js";
 import { readManifest, writeManifest, SCHEMA_VERSION } from "../core/migrate.js";
 import { mergeHunchJson } from "../store/merge.js";
 import { CHANGES_DIR, ledgerFile } from "../store/changeLedger.js";
@@ -446,6 +450,17 @@ program.hook("preAction", (_thisCommand, action) => {
   if (byGit && !isSetUpHere(findRoot())) process.exit(0);
 });
 
+// `--public-only` on any command: only this repository's committed records, whatever this machine has.
+let publicOnly = false;
+program.hook("preAction", (_thisCommand, actionCommand) => { publicOnly = !!(actionCommand.opts() as { publicOnly?: boolean }).publicOnly; });
+
+// While this clone works privately nothing others can read may change (store/privateGate.ts). A
+// command that opens no store writes too (locks, setup), so the folder is guarded here already.
+program.hook("preAction", () => {
+  const root = findRoot();
+  try { guardHome(hunchPaths(root).hunch, personalDir(root), "code"); } catch { /* the command reports what is wrong with the folder */ }
+});
+
 // Read an already-known update and schedule any registry refresh in a detached
 // worker. No network handle is opened in this command's process, so the
 // advisory cannot delay command completion or process exit.
@@ -483,7 +498,7 @@ async function staleBatched(store: HunchStore, root: string, only?: ReadonlySet<
 
 function storeFor(opts: TeamStoreOptions = {}): { store: HunchStore; root: string; teamPullStatus: HunchPullStatus | null; teamPullDetail?: HunchPullFailureDetail } {
   const root = findRoot();
-  const { store, teamPullStatus, teamPullDetail } = openTeamStore(root, opts);
+  const { store, teamPullStatus, teamPullDetail } = openTeamStore(root, { publicOnly, ...opts });
   return { store, root, teamPullStatus, teamPullDetail };
 }
 
@@ -899,7 +914,8 @@ program
   .command("index")
   .description("Parse the repo into a symbol/dependency graph + components (deterministic, no LLM).")
   .option("--no-auto-commit", "refresh the graph without committing it (for validation and release gates)")
-  .action((opts: { autoCommit: boolean }) => {
+  .option("--public-only", "use only the records committed here, as CI without the shared memory does; commits nothing")
+  .action((opts: { autoCommit: boolean; publicOnly?: boolean }) => {
     const { store, root } = storeFor();
     store.json.ensureDirs();
     // Keep the derived SQLite index out of git (idempotent). Adds a missing block but
@@ -922,8 +938,8 @@ program
     const res = indexRepo(store, root, { requireClean: true });
     const { counts } = store.reindex();
     try { learnStatedReasons(root, store.recs("decisions")); } catch { /* those drafts stay visible */ }
-    const correctionSweep = new ConstitutionService(store, root).upgradeCorrections();
-    const shouldAutoCommit = opts.autoCommit !== false && store.autoCommit;
+    const correctionSweep = store.workingPrivately ? { scanned: 0, proved: 0, already_proved: 0, pending: 0, legacy_only: 0, conflicted: 0, failed: [] } : new ConstitutionService(store, root).upgradeCorrections();
+    const shouldAutoCommit = opts.autoCommit !== false && !opts.publicOnly && store.autoCommit;
     // With auto-commit on, the central public flush must perform the refresh
     // while the docs are still Git-clean so it can stage them atomically with
     // the graph. Pre-refreshing would make the safety filter treat generated
@@ -1126,7 +1142,9 @@ program
         landedHere = [...settled.landed].find(([, to]) => to === target)?.[0] ?? "";
       } catch { /* the next commit or merge tries again */ }
     }
-    if (!rangeShas) {
+    // These two change records others have: they wait until the clone is shared again.
+    const alone = store.workingPrivately;
+    if (!rangeShas && !alone) {
       try {
         const repaired = runRepair(store, root, target, true, { commitMode: "deferred" });
         if (repaired?.applied) {
@@ -1211,7 +1229,7 @@ program
     let publicCorrectionQueued = false;
     let privateCorrectionQueued = false;
     let g2Recorded = 0;
-    try {
+    if (!alone) try {
       publicCorrectionQueued = store.recsInHome("constraints", "public").some(mayCompileCorrection);
       privateCorrectionQueued = store.recsInHome("constraints", "private").some(mayCompileCorrection);
       if (publicCorrectionQueued || privateCorrectionQueued) {
@@ -1230,7 +1248,7 @@ program
       // commit success, constraint enforcement, or policy authority.
       if (!opts.quiet) console.log(`  ↳ correction reviews skipped safely: ${(e as Error).message}`);
     }
-    try {
+    if (!alone) try {
       const constitution = new ConstitutionService(store, root);
       if (constitution.g2Repository.currentPlan()) {
         if (!graphRefreshed) {
@@ -1674,10 +1692,43 @@ function leftInCode(paths: ReturnType<typeof hunchPaths>): number {
   return (["decisions", "bugs", "constraints", "findings"] as const).reduce((n, kind) => n + pub.loadAll(kind).length, 0);
 }
 
+/** Records on this machine that can't be read: which file, and how to get the last good copy back. */
+function brokenRecordLines(store: HunchStore): string[] {
+  return store.unparseableFiles().map((file) => {
+    const [dir, name] = [dirname(file), basename(file)];
+    const saved = spawnSync("git", ["-C", dir, "cat-file", "-e", `HEAD:./${name}`], { stdio: "ignore", env: foreignRepoEnv(process.env) }).status === 0;
+    return `${file} can't be read, so Hunch neither uses nor sends it. ${saved ? `Get the last good copy back: git -C ${JSON.stringify(dir)} checkout HEAD -- ${name}` : "Git has no earlier copy: repair the JSON by hand"}`;
+  });
+}
+
 /** Memory saved here that the remote does not have, or "". */
 function unpushedLine(store: HunchStore): string {
   const n = store.privateDir ? unpushedMemory(store.privateDir) : 0;
   return n ? `${n} memory commit(s) on this machine only, not pushed yet. ${store.privateAutoCommit ? "Hunch keeps trying; to" : "To"} try now: hunch ${store.mode === "shared" ? "shared" : "private"} --sync` : "";
+}
+
+/** The store in a folder a person named: the folder itself when it is one already, else a `.hunch` in it. */
+function overlayDirIn(named: string): string {
+  return basename(realpathNorm(named)) === ".hunch" || existsSync(join(named, "manifest.json")) || existsSync(join(named, "decisions")) ? named : join(named, ".hunch");
+}
+
+/** Why a store can't be made here, or null. Its repository is the folder around it, so that folder
+ *  must hold nothing else, and must not hold the code or be published with it. */
+function overlayUnfit(root: string, hunchDir: string, named: string | undefined): string | null {
+  const code = realpathNorm(root), store = realpathNorm(hunchDir), around = dirname(store);
+  const holds = (outer: string, inner: string): boolean => { const r = relative(outer, inner); return !r || (!r.startsWith("..") && !isAbsolute(r)); };
+  const elsewhere = `Choose a folder outside this repository, or run \`hunch private\` for the ignored .hunch-private/ folder in it.`;
+  if (holds(store, code) || (named && realpathNorm(resolve(root, named)) === code)) return `${named ?? hunchDir} is this code repository, or holds it: memory saved there would be published with the code. ${elsewhere}`;
+  if (existsSync(around) && isGitRepoRoot(around) && around !== code) return null;
+  if (holds(around, code)) return `${around} holds this code repository, so it can't become the memory's own Git repository. ${elsewhere}`;
+  if (holds(code, around) && basename(around) !== ".hunch-private"
+    && spawnSync("git", ["-C", root, "check-ignore", "-q", "--", around], { stdio: "ignore", env: foreignRepoEnv(process.env) }).status !== 0) {
+    return `${around} is inside this code repository and Git does not ignore it, so memory saved there would be published with the code. ${elsewhere}`;
+  }
+  // A folder named by the person becomes the repository; one they did not name must be empty.
+  if (!named || overlayDirIn(resolve(root, named)) !== resolve(root, named) || !existsSync(around)) return null;
+  const others = readdirSync(around).filter((f) => f !== basename(store));
+  return others.length ? `The memory needs a Git repository of its own around ${store}, but ${around} holds other files. Name an empty or new folder instead.` : null;
 }
 
 function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode: "private" | "shared"): void {
@@ -1696,6 +1747,9 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     return fail(`refusing to attach the overlay: the ${mode} remote must be a safe Git URL or absolute local path without embedded credentials`);
   }
 
+  if ((opts.sync || opts.migrate) && workingPrivately(personalDir(root))) {
+    return fail(`this clone is working privately, so nothing is sent or moved. A person first runs \`hunch work shared\`, then \`hunch ${commandName} --${opts.sync ? "sync" : "migrate"}\`.`);
+  }
   if (opts.sync) {
     const s = openTeamStore(root).store;
     const target = s.privateDir;
@@ -1801,15 +1855,18 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     }
     hunchDir = join(dest, ".hunch");
   } else {
-    hunchDir = dir ? resolve(root, dir) : join(anchor, ".hunch-private", ".hunch");
+    hunchDir = dir ? overlayDirIn(resolve(root, dir)) : join(anchor, ".hunch-private", ".hunch");
   }
 
   // 2) create the layout (decisions/, manifest, …) so it's queryable immediately.
   // Resolve final-component symlinks before choosing the overlay repository root:
   // setup and later commits must operate on the same physical repository.
-  if (realpathNorm(hunchDir) === realpathNorm(paths.hunch)) {
+  const unfit = opts.repo ? null : overlayUnfit(root, hunchDir, dir);
+  if (realpathNorm(hunchDir) === realpathNorm(paths.hunch) && !(unfit && dir && realpathNorm(resolve(root, dir)) === realpathNorm(root))) {
     return fail("the private/shared overlay must not resolve to the public .hunch directory");
   }
+  if (unfit) return fail(unfit);
+  mkdirSync(dirname(hunchDir), { recursive: true });
   new JsonStore(hunchPathsForDir(hunchDir)).ensureDirs();
   const inv = resolveInvocation();
   // Install the structured merge driver IN the overlay repo so concurrent captures from
@@ -1934,6 +1991,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     // Without a policy a record not marked private still landed in the public store: gitignored,
     // so it never left this machine, while a rule's text went into the committed AGENTS.md.
     if (memoryPolicy(readConfig(paths)).home !== "overlay") writeConfig(paths, { memory: { home: "overlay", public_kinds: [] } });
+    ensureSharedOverlayPointer(root, hunchDir, !!opts.autoCommit, mode); // this clone keeps the policy too, for older branches
     const gstore = new HunchStore(paths); // public store is empty → grounding shows no memory
     const grounding = regenerateGrounding(root, gstore);
     gstore.close();
@@ -4816,14 +4874,16 @@ function hldTarget(file: string, root: string): string | null {
   return hldCanonicalSource(root, repoRelativeTarget(resolve(file), root));
 }
 
-/** Drafts follow the memory: in the overlay when decisions live there, else in this repository. */
-function hldPlace(store: HunchStore, target: string): string {
-  return store.memoryOverlayDir ? `${join(store.memoryOverlayDir, hldDraftPath(target).slice(".hunch/".length))} (kept with your memory, not in this repository)` : hldDraftPath(target);
+/** Drafts follow the memory (store/designHome.ts): with it, on this machine only, or in this repository. */
+function hldPlace(store: HunchStore, root: string, target: string): string {
+  const { dir, own } = designHome(store, root, target);
+  return own ? `kept on this machine only (you work privately, or did when it was imported). To share it: hunch work share ${target}`
+    : dir ? `${join(dir, hldDraftPath(target).slice(".hunch/".length))} (kept with your memory, not in this repository)` : hldDraftPath(target);
 }
 function saveHldDraft(store: HunchStore, root: string, draft: HldDraft): void {
-  const overlay = store.memoryOverlayDir;
-  writeHldDraft(root, draft, overlay);
-  if (overlay) flushCapture(store, hunchPaths(root).hunch, true, "hunch: design answers");
+  const { dir, own } = designHome(store, root, draft.source);
+  writeHldDraft(root, draft, dir);
+  if (dir && !own) flushCapture(store, hunchPaths(root).hunch, true, "hunch: design answers");
 }
 
 function printHldWarnings(warnings: readonly string[], toStderr = false): void {
@@ -4849,7 +4909,7 @@ program
       const target = hldTarget(file, root);
       if (!target) return fail(`cannot import ${file}: give a repo-relative file outside .hunch/`);
       let previous: HldDraft | null = null;
-      try { previous = readHldDraft(root, target, store.memoryOverlayDir); } catch (e) { return fail((e as Error).message); }
+      try { previous = readHldDraft(root, target, designHome(store, root, target).dir); } catch (e) { return fail((e as Error).message); }
       let reopen = false;
       const block = hldReimportBlock(root, target, previous);
       if (block && !opts.dryRun) {
@@ -4860,7 +4920,7 @@ program
         reopen = true;
       }
       // Question text is saved in the draft: only PUBLIC components when the draft is committed here.
-      const overlay = store.memoryOverlayDir;
+      const overlay = designHome(store, root, target).dir;
       const { draft, carried, parsed } = importHld(root, target, overlay ? store.recs("components") : store.json.loadAll("components"), { reopen: reopen || !!opts.dryRun, overlay });
       if (!opts.dryRun) {
         if (reopen) { removeLock(root, target); removeLock(root, hldDraftPath(target)); }
@@ -4880,7 +4940,7 @@ program
       } else {
         console.log(`\nNo open questions. Review and approve: hunch hld-approve ${target} --reviewed-by <you>`);
       }
-      console.log(`Draft: ${hldPlace(store, target)}`);
+      console.log(`Draft: ${hldPlace(store, root, target)}`);
     } catch (e) {
       return fail((e as Error).message);
     } finally {
@@ -4897,21 +4957,21 @@ program
     const { store, root } = storeFor();
     try {
       if (!file) {
-        const drafts = listHldDrafts(root, store.memoryOverlayDir);
-        if (opts.json) { console.log(JSON.stringify(drafts.map((d) => ({ source: d.source, status: hldApprovalState(root, d, store.memoryOverlayDir), questions: d.questions.length, open: hldOpenCount(d) })), null, 2)); return; }
+        const drafts = allDesigns(store, root);
+        if (opts.json) { console.log(JSON.stringify(drafts.map(({ draft: d, home }) => ({ source: d.source, status: hldApprovalState(root, d, home), questions: d.questions.length, open: hldOpenCount(d) })), null, 2)); return; }
         if (!drafts.length) { console.log("No HLD drafts. Import one with: hunch import-hld <file>"); return; }
-        for (const d of drafts) {
-          const state = hldApprovalState(root, d, store.memoryOverlayDir);
+        for (const { draft: d, home } of drafts) {
+          const state = hldApprovalState(root, d, home);
           const label = state === "unverified" ? "approval unverified" : state;
           console.log(`${state === "approved" ? "✓" : state === "unverified" ? "⚠" : "…"} ${d.source}  [${label}] ${hldOpenCount(d)}/${d.questions.length} open${state === "approved" && d.approved ? `  approved by ${d.approved.by} ${d.approved.at.slice(0, 10)}` : ""}`);
         }
         return;
       }
       const target = hldTarget(file, root);
-      const draft = target ? readHldDraft(root, target, store.memoryOverlayDir) : null;
+      const draft = target ? readHldDraft(root, target, designHome(store, root, target).dir) : null;
       if (!draft) return fail(`no HLD draft for ${file}; import it with: hunch import-hld ${file}`);
       if (opts.json) { console.log(JSON.stringify(draft, null, 2)); return; }
-      const state = hldApprovalState(root, draft, store.memoryOverlayDir);
+      const state = hldApprovalState(root, draft, designHome(store, root, draft.source).dir);
       console.log(`${draft.source} — "${draft.title}" [${state === "unverified" ? "approval unverified" : state}] ${draft.nodes.length} component(s), ${draft.edges.length} connection(s), ${hldOpenCount(draft)}/${draft.questions.length} question(s) open`);
       for (const q of draft.questions) printQuestion(q);
     } catch (e) {
@@ -4933,7 +4993,7 @@ program
     const { store, root } = storeFor();
     try {
       const target = hldTarget(file, root);
-      const draft = target ? readHldDraft(root, target, store.memoryOverlayDir) : null;
+      const draft = target ? readHldDraft(root, target, designHome(store, root, target).dir) : null;
       if (!draft) return fail(`no HLD draft for ${file}; import it with: hunch import-hld ${file}`);
       if (!opts.skip && !answer.join(" ").trim()) return fail("give the answer text, or --skip");
       // A locked draft/source (or corrupt registry) is never rewritten by an answer; a human unlocks or reopens it first.
@@ -4963,9 +5023,10 @@ program
     const { store, root } = storeFor();
     try {
       const target = hldTarget(file, root);
-      const draft = target ? readHldDraft(root, target, store.memoryOverlayDir) : null;
+      const draft = target ? readHldDraft(root, target, designHome(store, root, target).dir) : null;
       if (!draft) return fail(`no HLD draft for ${file}; import it with: hunch import-hld ${file}`);
       if (draft.source !== target) return fail(`${hldDraftPath(target!)} belongs to ${draft.source}, not ${target}`);
+      if (designHome(store, root, draft.source).own) return fail(`${draft.source} is private to you, and approving it locks the file for everyone. Share it first: hunch work share ${draft.source}`);
       if (readLocks(root).corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
       const reviewedSha = hldSourceSha(root, draft.source);
       const approved = approveHldDraft(draft, reviewedSha, opts.reviewedBy);
@@ -5078,9 +5139,14 @@ program
           sourceRevision,
         };
       });
-      const { decisions, warnings } = mapAdrCorpus(sources);
-      for (const w of warnings) console.log(`  ⚠ ${w}`);
-      if (!decisions.length) return fail(`nothing to import from ${dir}`);
+      const mapped = mapAdrCorpus(sources);
+      for (const w of mapped.warnings) console.log(`  ⚠ ${w}`);
+      // Working privately, an ADR everyone already has stays as it is; the rest are still imported.
+      const known = store.keepsPersonal("decisions", !!opts.private) ? mapped.decisions.filter((d) => store.recsInHome("decisions", "public").concat(store.recsInHome("decisions", "private")).some((r) => r.id === d.id)) : [];
+      if (!mapped.decisions.length) return fail(`nothing to import from ${dir}`);
+      const decisions = mapped.decisions.filter((d) => !known.includes(d));
+      if (known.length) console.log(`  · ${known.length} ADR(s) already in the memory everyone reads were left as they are, because you are working privately. To update them, a person runs \`hunch work shared\`, then import again.`);
+      if (!decisions.length) return;
 
       // Fail-safe topic anchoring: an import must never create a SECOND live
       // decision on a topic the graph already anchors — drop the anchor, keep
@@ -5125,7 +5191,7 @@ program
       if (pending.length) {
         console.log(`  ${pending.length} of them work as unsigned advice. To sign any: hunch signoff --all, or hunch review`);
       }
-      if (flush === "pushed") console.log("  ↳ private memory committed + pushed");
+      if (flush === "pushed") console.log(`  ↳ ${store.unified ? "sent to the team: shared" : "private"} memory committed + pushed`);
       if (flush === "held") console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
     } finally {
       store.close();
@@ -5286,7 +5352,7 @@ program
       console.log(`  ⚠ scope-only — agents and reviewers see this rule, but it can't stop a change by itself.`);
       console.log(`    To block the actual violation, add  --forbid-dep <pkg>  (or --forbid-symbol / --match).`);
     }
-    if (flush === "pushed") console.log("  ↳ private memory committed + pushed");
+    if (flush === "pushed") console.log(`  ↳ ${store.unified ? "sent to the team: shared" : "private"} memory committed + pushed`);
     if (flush === "held") console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
     store.close();
   });
@@ -5517,6 +5583,7 @@ program
       console.log(files.length
         ? (markdown ? renderMarkdown(report) : renderText(report))
         : (markdown ? renderMarkdown(emptyReport) : "No changed files to check."));
+      if (opts.publicOnly && memoryKeptElsewhere(root)) console.log(markdown ? `\n> ${NOT_CHECKED}` : NOT_CHECKED);
       if (markdown && !opts.publicOnly && showsOverlayMemory(store, renderMarkdown(report))) console.log(`\n> ${KEEP_OUT} For a report you can post, add \`--public-only\`.`);
     }
 
@@ -5578,6 +5645,7 @@ program
       }
     }
 
+    if (sarif && opts.publicOnly && memoryKeptElsewhere(root)) console.error(NOT_CHECKED);
     if (sarif || opts.comment !== undefined) {
       const extras: SarifExtras = {
         conformance: confViolations.map((c) => {
@@ -5613,7 +5681,8 @@ const vetoCmd = program
   .option("--base <ref>", "check a PR/branch: files changed vs <ref> (e.g. origin/main)")
   .option("--strict", "exit non-zero on a human-confirmed, in-force, non-stale veto")
   .option("--format <fmt>", "output: text (default) | markdown", "text")
-  .action((opts: { staged?: boolean; commit?: string; base?: string; strict?: boolean; format?: string }) => {
+  .option("--public-only", "check only the decisions committed here; the shared or private memory is neither needed nor read")
+  .action((opts: { staged?: boolean; commit?: string; base?: string; strict?: boolean; format?: string; publicOnly?: boolean }) => {
     const sources = [opts.commit && "--commit", opts.base && "--base", opts.staged && "--staged"].filter(Boolean);
     if (sources.length > 1) return fail(`pick one of --staged / --commit / --base (got ${sources.join(", ")})`);
     const markdown = opts.format === "markdown";
@@ -5630,6 +5699,7 @@ const vetoCmd = program
       return fail(`--commit sha "${opts.commit}" does not resolve. In CI, ensure the commit is fetched (git fetch --depth=... or fetch-depth: 0).`);
     }
     store.reindexIfMoved();
+    if (opts.publicOnly && memoryKeptElsewhere(root)) console.log(markdown ? `> ${NOT_CHECKED}\n` : NOT_CHECKED);
     const files = opts.commit ? commitFiles(opts.commit, root)
       : opts.base ? rangeFiles(opts.base, root)
       : stagedFiles(root);
@@ -5640,7 +5710,7 @@ const vetoCmd = program
     }
     const gate = opts.commit ? commitGateDiff(opts.commit, root) : opts.base ? rangeGateDiff(opts.base, root) : stagedGateDiff(root);
     const freshAt = checkFreshnessRevision({ base: opts.base, commit: opts.commit }, root);
-    const full = store.buildCheckReport(files, gate.diff, { strict: !!opts.strict, lastChange: (f) => lastChangeDate(f, root, freshAt), diffStatus: gate });
+    const full = store.buildCheckReport(files, gate.diff, { strict: !!opts.strict, lastChange: (f) => lastChangeDate(f, root, freshAt), publicOnly: !!opts.publicOnly, diffStatus: gate });
     if (!full.vetoes.length) {
       console.log(`✓ ${files.length} changed file(s) reverse no decision you rejected.`);
       store.close();
@@ -5937,6 +6007,7 @@ program
     // The old decision's own memory home decides which store both ids must live in.
     const home = decisionMemoryHome(store, oldId);
     const priv = home === "private";
+    if (heldByAll(store, "decisions", oldId)) { store.close(); return fail(SEEN_BY_ALL); }
     // Check the old id first so a missing old decision is never blamed on --by.
     if (!store.decisionInStore(oldId, priv)) {
       store.close();
@@ -6003,6 +6074,10 @@ program
   });
 
 // ---- edit / link / remove / restore (one memory record, human channel) -----
+/** A shared record while this clone works privately. The write itself would be refused too
+ *  (privateGate.ts); this says so before a lookup or a question that no longer matters. */
+const heldByAll = (store: HunchStore, kind: EntityKind, id: string): boolean => store.workingPrivately && !store.isPersonal(kind, id) && !!store.sharedRec(kind, id);
+
 /** Shared wiring for the four single-record verbs: resolve the id's kind, run the pure
  *  transform (src/core/memoryEdit.ts), write into the home the record already lives in,
  *  reindex, refresh grounding, and auto-commit as ONE move. The subject is fixed
@@ -6021,6 +6096,7 @@ async function runMemoryMove(
   try {
     const existing = store.getRec(target.collection, id) as MemoryRecord | undefined;
     if (!existing) return fail(`${target.kind} "${id}" not found`);
+    if (heldByAll(store, target.collection, id)) return fail(SEEN_BY_ALL);
     // Rules (constraints) are person-only: decided by the resolved record, not the id's spelling. Gate before any write.
     // A verified person's edit is their own wording, so their signature stays on it.
     const byPerson = target.collection === "constraints" ? true : verb === "edit" && personTokenVerified();
@@ -6343,6 +6419,7 @@ program
       return fail(error instanceof Error ? error.message : String(error));
     }
     console.log(`✓ ${n} ${clear ? "reset to the default" : `set to ${value.trim().toLowerCase()}`} in .hunch/config.json (commit it to share with the team).`);
+    if (n === "chat_notes" && hookSwitch(n, root).value !== true) dropChat(root);
     if (hookSwitch(n, root).source === "env") console.log(`  note: ${HOOK_SWITCH_ENV[n]} is set in this environment and overrides the config here.`);
     if (n === "lean_grounding") console.log("  run `hunch grounding --refresh` to rewrite the grounding blocks; MCP instructions change on the next server start.");
   });
@@ -6416,6 +6493,7 @@ program
     if (work) console.log(`  ${work}`);
     const waiting = unpushedLine(store);
     if (waiting) console.log(`  ⚠ ${waiting}\n`);
+    for (const line of brokenRecordLines(store)) console.log(`  ⚠ ${line}\n`);
     console.log(`  firmness: ${firmness}   ← ${fnote[firmness] ?? ""}\n`);
     console.log(`  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant`);
     if (blocking.length) {
@@ -7425,7 +7503,7 @@ program
         : { rewrites: [], records: [] };
       // Always persisted (local-only file): a hook-time detection survives for a later human --apply.
       let freshMatches = withoutDropped(freshPlan.rewrites, dropped);
-      if (opts.fromHook && freshMatches.length) {
+      if (opts.fromHook && freshMatches.length && !store.workingPrivately) {
         // Settled without a person: the same diff under a new id, or a record that itself came in
         // with the commit. A committed record is left as it is (changing it here would stand in
         // the way of the next checkout); only a match by file names is a question.
@@ -7612,6 +7690,7 @@ program
   .action((sha: string) => {
     const root = findRoot();
     if (!isGitRepo(root)) return fail("not a git repo.");
+    if (workingPrivately(personalDir(root))) return fail(SEEN_BY_ALL);
     if (!revertMemoryMove(sha, root)) {
       return fail(`refused to revert ${sha}: require a reachable, non-merge, append-only Hunch JSON/grounding commit and a clean checkout/index; conflicts are aborted. Nothing changed.`);
     }
@@ -7651,10 +7730,12 @@ program
   .command("drift")
   .description("Detect memory drift: dead refs, dangling supersedes, stale 'proposed' docs, commit-unresolvable (a decision cites a commit that no longer resolves in this repository), doc≠graph anchor-stale (a file still anchored to a superseded decision), markdown sections whose <!-- hunch:topic … dec_id --> pin points at a superseded or missing decision (AGENTS.md/CLAUDE.md as a drift surface), and ledger≠records replay divergence when this partition has a change ledger. Exits non-zero on any anchor-stale drift, topic collision or replay divergence — the doc≠graph and ledger≠records gate. --fail-on adds further kinds to the gate (the release gate passes finding-stale).")
   .option("--fail-on <kinds>", `comma-separated drift kinds that also fail the gate (${DRIFT_KINDS.join(", ")})`)
-  .action((opts: { failOn?: string }) => {
+  .option("--public-only", "check only the records committed here; the shared or private memory is neither needed nor read")
+  .action((opts: { failOn?: string; publicOnly?: boolean }) => {
     const failOn = new Set((opts.failOn ?? "").split(",").map((k) => k.trim()).filter(Boolean));
     for (const kind of failOn) if (!(DRIFT_KINDS as readonly string[]).includes(kind)) return fail(`--fail-on: unknown drift kind "${kind}" (known: ${DRIFT_KINDS.join(", ")})`);
     const { store, root } = storeFor();
+    if (opts.publicOnly && memoryKeptElsewhere(root)) console.log(NOT_CHECKED);
     try {
       const { findings } = computeDrift(store, root);
       const collisions = topicCollisions(store.told());
@@ -7894,6 +7975,7 @@ program
       if (home.kind === "private" && resolve(home.pagesRoot) === resolve(root)) {
         return fail("the private overlay resolves directly under this repo's root — a private wiki here would land in the committed tree. Point the overlay at its own directory (e.g. .hunch-private/.hunch) and re-run.");
       }
+      if (home.kind === "private" && !opts.check && store.workingPrivately) return fail(SEEN_BY_ALL);
       const manifest = readWikiManifestAt(home.manifestPath);
       // A wiki lives where its manifest says; a different --dir would strand the
       // old directory (its pages aren't orphans — their components are live).
@@ -7903,6 +7985,11 @@ program
       // CI-safe: checking a repo that never adopted a wiki is a no-op, not a failure.
       if (opts.check && !manifest) {
         console.log("✓ No wiki adopted here (no wiki manifest) — nothing to check.");
+        return;
+      }
+      // The manifest travels with the shared memory, the pages don't: they are made on each machine.
+      if (opts.check && !wikiIsHere(home, manifest)) {
+        console.log("✓ The wiki pages were made on another machine and are not on this one. Make them here: hunch wiki --private");
         return;
       }
       const status = wikiStatus(store, home, root);
@@ -7976,7 +8063,7 @@ program
         console.log(`✓ Nothing to regenerate — ${res.unchanged} page(s) already fresh.`);
         return;
       }
-      const dest = home.kind === "private" ? `${join(home.pagesRoot, home.dir)} (private overlay repo — NOT committed here)` : `${home.dir}/`;
+      const dest = home.kind === "private" ? `${join(home.pagesRoot, home.dir)} (private overlay repo — NOT committed here, and not sent to teammates; each makes their own)` : `${home.dir}/`;
       console.log(
         `\n✓ ${res.written.length} page(s) written${res.removed.length ? `, ${res.removed.length} orphan(s) removed` : ""}${res.unchanged ? `, ${res.unchanged} fresh page(s) untouched` : ""} → ${dest}`,
       );
@@ -8271,6 +8358,7 @@ program
     console.log(`Hunch root: ${root}`);
     const work = workLine(store, root);
     if (work) console.log(work);
+    for (const line of brokenRecordLines(store)) console.log(`memory:     ⚠ ${line}`);
     console.log(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : ""}`);
     // post-commit and post-merge are the two hooks every setup path installs; a repo
     // initialized before post-merge existed never got it and had no way to notice.

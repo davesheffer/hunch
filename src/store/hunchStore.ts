@@ -24,8 +24,9 @@ import { openDb, withIndexLock, withTx, type DB } from "./db.js";
 import { RESET_SQL, embedHash } from "./schema.js";
 import { selectEmbedder, type Embedder } from "./embedder.js";
 import { JsonStore } from "./jsonStore.js";
+import { guardHome } from "./privateGate.js";
 import { isPersonalKind, personalDir, workingPrivately } from "./personalHome.js";
-import { memoryPolicy, memoryPolicyProblem, readConfig, STRUCTURAL_KINDS, type MemoryPolicy } from "../core/config.js";
+import { memoryPolicy, memoryPolicyProblem, readConfig, STRUCTURAL_KINDS, type HunchConfig, type MemoryPolicy } from "../core/config.js";
 import { readRepoProfile } from "../core/repoProfile.js";
 import {
   checkoutCommonDir,
@@ -34,7 +35,7 @@ import {
   gitWorktreeRoot,
   isolatedHeadSha,
   sameGitPublication,
-  scopedLastChangeDates,
+  scopedLastChangeDates, unreadableRecordFile,
 } from "../extractors/git.js";
 import { MAX_PATH_CHARS, pathMatchesGlob, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
 import { cochangeFor } from "../core/cochange.js";
@@ -145,14 +146,25 @@ export interface FragileNode {
   evidence: string[];
 }
 
-/** Why a capture marked private is refused when memory is shared. */
 /** "personal" asks for this machine only (personalHome.ts); true is the overlay. */
 export type Privacy = boolean | "personal";
 
+/** Why a capture marked private is refused when memory is shared. */
 export const PRIVATE_IN_TEAM = "this repository's memory is shared with the team, so a record marked private would be sent to everyone who has it. Nothing was written. Leave out private to share it. To keep everything you record on this machine instead: `hunch work private`.";
 
 const sharesPublication = (overlay: string, code: string): boolean =>
   memoized("publication", code, overlay, () => sameGitPublication(overlay, code));
+
+type OverlayPointer = { privateDir?: string; autoCommit?: boolean; mode?: "private" | "shared"; memory?: HunchConfig["memory"] };
+
+/** The folder this clone keeps its memory in is gone, or its Git data is. */
+export class MemoryUnavailable extends Error {
+  constructor(readonly dir: string, recover: string) {
+    const there = existsSync(dir);
+    super(`This clone's memory is kept in ${dir}, and that folder ${there ? "is no longer a Git repository" : "is missing"}. Nothing was read or written. ` +
+      `${there ? "Move the folder aside first, then get" : "Get"} it back: ${recover}.`);
+  }
+}
 
 export class HunchStore {
   readonly json: JsonStore;
@@ -178,6 +190,10 @@ export class HunchStore {
   /** The committed memory policy (.hunch/config.json `memory`). Changes capture routing
    *  only; `mode`/`unified` keep describing how the overlay was set up. */
   readonly memoryPolicy: MemoryPolicy;
+  /** The policy this clone keeps beside its overlay pointer, for branches that lack it. */
+  private rememberedMemory: HunchConfig["memory"];
+  /** This branch has a policy the clone does not keep yet (openTeamStore writes it down). */
+  readonly policyIsNews: boolean;
   /** Why config.json exists but yields no readable policy (memoryPolicyProblem), or null.
    *  While set, every capture outside the index kinds is refused: the intended home is
    *  unknown, and "no policy" would mean public. */
@@ -210,6 +226,7 @@ export class HunchStore {
    *  can never render a private record — a publicly-posted output is a leak surface
    *  equal to a committed file (dec_d7bad4ccb7). */
   private suppressPrivate = false;
+  readonly publicOnly: boolean;
   private _db: DB | null = null;
   private indexInMemory = false;
   private seenMarks: IndexMarks | null = null;
@@ -219,14 +236,19 @@ export class HunchStore {
   private readonly decisionFreshnessScopes = new Set<string>();
   private readonly decisionFreshnessChanges = new Map<string, string>();
 
-  constructor(private readonly paths: HunchPaths) {
+  /** `publicOnly`: this repository's committed records alone. The overlay and the person's own
+   *  records are neither needed nor read, so text meant for the public can hold none of them. */
+  constructor(private readonly paths: HunchPaths, opts: { publicOnly?: boolean } = {}) {
+    this.publicOnly = !!opts.publicOnly;
+    this.suppressPrivate = this.publicOnly;
     this.json = new JsonStore(paths);
     this.personalRoot = personalDir(paths.root);
+    guardHome(paths.hunch, this.personalRoot, "code");
     // Private overlay location: env (override, for CI / portability) → else a gitignored
     // local config (.hunch/local.json) so `hunch private` enables it with NO env var, and
     // the MCP server / hook pick it up automatically. Relative paths resolve from root.
-    const local = this.localConfig();
-    const environmentDir = process.env.HUNCH_PRIVATE_DIR?.trim();
+    const local = this.publicOnly ? this.autoCommitOnly() : this.localConfig();
+    const environmentDir = this.publicOnly ? undefined : process.env.HUNCH_PRIVATE_DIR?.trim();
     const configuredDir = local.privateDir
       ? resolve(this.paths.root, local.privateDir)
       : undefined;
@@ -242,7 +264,7 @@ export class HunchStore {
     }
     // A fresh clone has neither pointer; this machine's profile for the same origin restores
     // the overlay it set up before, so the clone does not silently open public.
-    const profile = !configuredDir && !resolvedEnvironmentDir && !this.ignoredLocalPointer
+    const profile = !this.publicOnly && !configuredDir && !resolvedEnvironmentDir && !this.ignoredLocalPointer
       ? readRepoProfile(this.paths.root, { commonDir: this.resolvedCommonDir })
       : null;
     const priv = resolvedEnvironmentDir || configuredDir || profile?.privateDir;
@@ -268,6 +290,10 @@ export class HunchStore {
       const privateRoot = dirname(samePlace(candidate));
       const publicationProbe = nearestExistingDirectory(privateRoot);
       const publicRoot = samePlace(this.paths.root);
+      if (pathIsWithin(publicRoot, samePlace(candidate))) {
+        throw new Error(`${candidate} is this code repository, or holds it, so it can't also be its private memory: what is saved there would be published with the code. ` +
+          "Run `hunch private` to use a folder of its own, then move any record files that were saved in the code repository by hand.");
+      }
       const nestedBoundary = pathIsWithin(resolve(candidate), resolve(this.paths.root))
         || pathIsWithin(publicationProbe, publicRoot);
       const distinctNestedRoot = nestedBoundary ? memoized("worktree-root", publicationProbe, "", () => gitWorktreeRoot(publicationProbe)) : null;
@@ -280,6 +306,9 @@ export class HunchStore {
         // follow each other at once; a publication operation always asks again.
         (distinctNestedRoot !== publicationProbe && sharesPublication(publicationProbe, this.paths.root))
       ) {
+        if (samePlace(candidate) !== samePlace(this.paths.hunch) && distinctNestedRoot && pathIsWithin(publicRoot, distinctNestedRoot)) {
+          throw new MemoryUnavailable(candidate, this.recoverMemory((profile ?? local).mode));
+        }
         throw new Error(
           `Unsafe private overlay "${candidate}" shares the public code repository's local or remote publication boundary. ` +
           "Run `hunch private` or `hunch shared --repo <url>` to create a standalone overlay repository.",
@@ -287,6 +316,7 @@ export class HunchStore {
       }
       this.privateDir = candidate;
       this.privateJson = new JsonStore(hunchPathsForDir(this.privateDir));
+      guardHome(this.privateDir, this.personalRoot, "overlay");
     }
     // Auto-commit is ON unless explicitly opted out (`autoCommit: false` in local.json).
     // An absent local.json (plain `hunch init`, or an env-configured overlay) defaults ON.
@@ -299,7 +329,10 @@ export class HunchStore {
     // only an explicit `hunch shared` opts a repo into unified routing.
     this.mode = priv ? ((local.mode ?? profile?.mode) ?? "private") : "public";
     this.unified = this.mode === "shared" && !!this.privateJson;
-    this.memoryPolicy = memoryPolicy(readConfig(paths));
+    const committed = readConfig(paths).memory;
+    this.memoryPolicy = memoryPolicy({ memory: committed ?? this.rememberedMemory });
+    this.policyIsNews = committed?.home === "overlay" && this.overlaySource === "local-config" && !this.rememberedMemory;
+    const policySource = committed ? "the memory policy in .hunch/config.json" : "this clone's memory policy (this branch is older than it)";
     this.memoryPolicyProblem = memoryPolicyProblem(paths);
     if (this.memoryPolicyProblem) {
       const refusal = this.unreadablePolicyRefusal.bind(this);
@@ -312,8 +345,9 @@ export class HunchStore {
       this.json.setWriteGuard((kind) => {
         if (!this.memoryPolicy.publicKinds.has(kind)) {
           throw new Error(
-            `Refused: the memory policy in .hunch/config.json homes ${kind} in the overlay, so writing ${kind} to the public store was blocked; nothing was written. ` +
-            "Capture through the overlay, or move existing public records first (hunch memory-policy migrate).",
+            `Refused: ${policySource} homes ${kind} in the overlay, so writing ${kind} to the public store was blocked; nothing was written. ` +
+            (committed ? "Capture through the overlay, or move existing public records first (hunch memory-policy migrate)."
+              : "Bring this branch up to date first, or, to keep memory in this repository again, put \"memory\": { \"home\": \"repo\" } in .hunch/config.json."),
           );
         }
       });
@@ -337,6 +371,14 @@ export class HunchStore {
       return `.hunch/local.json points at ${this.ignoredLocalPointer}, which this machine's setup did not register, so that per-worktree pointer is ignored and the registered store ${this.privateDir} is used. Delete .hunch/local.json, or run \`hunch private\` (or \`hunch shared\`) here to change the registered store.`;
     }
     return null;
+  }
+
+  /** The command that brings back a memory folder that is gone or no longer a Git repository. */
+  private recoverMemory(mode: string | undefined): string {
+    const command = mode === "shared" ? "shared" : "private";
+    let url = "";
+    try { url = String((JSON.parse(readFileSync(join(this.paths.hunch, "team.json"), "utf8")) as { shared_repo?: unknown }).shared_repo ?? ""); } catch { /* no team store */ }
+    return url && command === "shared" ? "`hunch shared --trust`" : `\`hunch ${command} --repo <url>\` if it has a remote, or \`hunch ${command}\` to start an empty standalone overlay repository`;
   }
 
   /** Why an unregistered per-worktree pointer blocks this store, with the exact command
@@ -499,7 +541,7 @@ export class HunchStore {
 
   /** The personal home's store, once something was kept there or the switch is on. */
   private personalJson(): JsonStore | undefined {
-    if (!this.personalStore && existsSync(this.personalRoot)) this.personalStore = new JsonStore(hunchPathsForDir(join(this.personalRoot, ".hunch")));
+    if (!this.publicOnly && !this.personalStore && existsSync(this.personalRoot)) this.personalStore = new JsonStore(hunchPathsForDir(join(this.personalRoot, ".hunch")));
     return this.personalStore;
   }
 
@@ -518,6 +560,11 @@ export class HunchStore {
    *  this machine is private; elsewhere it is the overlay. */
   privacy(asked: boolean | undefined): Privacy {
     return asked && this.unified ? "personal" : !!asked;
+  }
+
+  /** This person's own `.hunch` folder; it may not exist yet. */
+  get personalHunch(): string {
+    return join(this.personalRoot, ".hunch");
   }
 
   private openPersonal(): JsonStore {
@@ -647,8 +694,13 @@ export class HunchStore {
    *  throws: reading it as "no overlay" would silently open this repository PUBLIC.
    *  `autoCommit` is tri-state: true/false when the file says so, undefined when unset.
    *  `mode` records HOW the overlay was set up ("private" split vs "shared" unified). */
-  private localConfig(): { privateDir?: string; autoCommit?: boolean; mode?: "private" | "shared" } {
-    const read = (file: string): { privateDir?: string; autoCommit?: boolean; mode?: "private" | "shared" } => {
+  /** The one setting a public-only store takes from this machine: whether Hunch may commit. */
+  private autoCommitOnly(): OverlayPointer {
+    try { return { autoCommit: this.localConfig().autoCommit }; } catch { return { autoCommit: false }; } finally { this.ignoredLocalPointer = null; this.rememberedMemory = undefined; }
+  }
+
+  private localConfig(): OverlayPointer {
+    const read = (file: string): OverlayPointer => {
       let raw: string;
       try {
         raw = readFileSync(file, "utf8");
@@ -680,7 +732,8 @@ export class HunchStore {
         }
         mode = o.mode;
       }
-      return { privateDir, autoCommit: typeof o.autoCommit === "boolean" ? o.autoCommit : undefined, mode };
+      const memory = (v as Pick<HunchConfig, "memory">).memory;
+      return { privateDir, autoCommit: typeof o.autoCommit === "boolean" ? o.autoCommit : undefined, mode, ...(memory?.home === "overlay" ? { memory } : {}) };
     };
     // Per-worktree pointer first (explicit / back-compat). If it names no overlay, fall back to
     // the SHARED pointer in the git common dir — identical across ALL worktrees, so a freshly
@@ -708,7 +761,7 @@ export class HunchStore {
     const common = pointerPossible ? memoized("checkout-common", this.paths.root, "", () => checkoutCommonDir(this.paths.root)) : "";
     // A skipped probe is not "no common dir": the machine-profile lookup must probe itself.
     this.resolvedCommonDir = pointerPossible ? common : undefined;
-    let registered: { privateDir?: string; autoCommit?: boolean; mode?: "private" | "shared" } = {};
+    let registered: OverlayPointer = {};
     if (common) {
       const commonFile = join(common, "hunch", "local.json");
       const commonState = this.localPointerFileState(commonFile);
@@ -733,6 +786,7 @@ export class HunchStore {
     // The registered pointer decides the store and its routing mode. A per-worktree
     // `autoCommit: false` (hunch init --no-auto-commit) is an explicit local opt-out that
     // survives; a checkout can never turn auto-commit on.
+    this.rememberedMemory = registered.memory;
     if (shared.privateDir) return { ...shared, autoCommit: perWorktree.autoCommit === false ? false : shared.autoCommit };
     return perWorktree;
   }
@@ -838,6 +892,12 @@ export class HunchStore {
   /** Public project root protected from private-overlay commit/push operations. */
   get publicRoot(): string {
     return this.paths.root;
+  }
+
+  /** Record files here that are not JSON any more, in any home. */
+  unparseableFiles(): string[] {
+    const homes: Array<[JsonStore | undefined, string]> = [[this.json, this.paths.hunch], [this.privateJson, this.privateDir ?? ""], [this.personalJson(), this.personalHunch]];
+    return homes.flatMap(([json, dir]) => json ? ENTITY_KINDS.flatMap((kind) => json.unreadableRecordFiles(kind)).map((name) => join(dir, name)).filter(unreadableRecordFile) : []);
   }
 
   /** Write a record into the PRIVATE overlay (never the public repo). Throws if no

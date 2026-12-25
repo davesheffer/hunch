@@ -5,7 +5,7 @@
  */
 import { isReadBug } from "../core/unreadBug.js";
 import { testsLine, testsOf } from "../core/testFiles.js";
-import { historyInFiles, linesForFiles, rulesInFiles, saysLittle, syncRuleFiles } from "../integrations/ruleFiles.js";
+import { historyInFiles, linesForFiles, ruleFilesText, rulesInFiles, saysLittle, syncRuleFiles } from "../integrations/ruleFiles.js";
 import { fileHistory, heldBack } from "../integrations/statedReasons.js";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
@@ -61,7 +61,7 @@ import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, veto
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
 import type { Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
-import { PRIVATE_SESSION_LINE, privateNote } from "../store/personalHome.js";
+import { PRIVATE_SESSION_LINE, personalDir, privateNote, workingPrivately } from "../store/personalHome.js";
 import { usesHunch } from "../core/repoProfile.js";
 import { UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
 import { newsForSession } from "../integrations/thinking.js";
@@ -401,7 +401,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // not just obey it this once and forget it next session.
         // Shell writes are measured from the start of each prompt.
         refreshShellBaseline(root, evt.session_id);
-        if (evt.prompt && hookSwitch("chat_notes", root).value === true) {
+        if (evt.prompt && hookSwitch("chat_notes", root).value === true && !workingPrivately(personalDir(root))) {
           noteChat(root, { session: evt.session_id, branch: currentBranch(root), asked: provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : "", said: evt.prompt });
         }
         const isCorrection = looksLikeCorrection(evt.prompt);
@@ -658,13 +658,15 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // Said whatever else there is to say: that the clone works privately, and that the talk
         // which was just compacted or resumed was never saved.
         const host = provider;
-        const lead = [s.workingPrivately ? PRIVATE_SESSION_LINE : "",
+        let lead = [s.workingPrivately ? PRIVATE_SESSION_LINE : "",
           evt.source === "compact" || evt.source === "resume" ? unsavedTalk(evt.session_id, root, null, () => s) : ""].filter(Boolean).join("\n\n");
         const emitStart = (text: string): void => emitContext(host, "SessionStart", [lead, text].filter(Boolean).join("\n\n"));
         try {
           if (provider === "claude") {
             try { syncRuleFiles(root, s.advisoryRecs("constraints"), fileHistory(root, s)); }
             catch { /* the edit hook still shows the rules */ }
+            // Claude Code loads those files without a hook, so what they hold is announced here.
+            lead = [lead, withKeepOut(s, evt.session_id, ruleFilesText(root)).endsWith(KEEP_OUT) ? KEEP_OUT : ""].filter(Boolean).join("\n\n");
           }
           // Mode-aware: in unified ("shared") mode the public `.hunch/` is only a routing
           // shell, so loading it alone makes session-start orientation — recent work,

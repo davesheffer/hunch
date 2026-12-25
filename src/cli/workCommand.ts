@@ -6,16 +6,17 @@ import { findRoot, hunchPaths } from "../core/paths.js";
 import { captureConflicts } from "../core/topics.js";
 import type { Decision, EntityKind } from "../core/types.js";
 import { flushCapture } from "../integrations/sync.js";
+import { ownDesigns, shareDesign } from "../store/designHome.js";
 import { HunchStore } from "../store/hunchStore.js";
 import { personalDir, privateSince, startWorkingPrivately, stopWorkingPrivately } from "../store/personalHome.js";
 
 const KINDS = ["decisions", "findings", "constraints", "bugs", "runbooks", "thoughts"] as const satisfies readonly EntityKind[];
-type Kept = { kind: EntityKind; id: string; text: string };
+type Kept = { kind: EntityKind | "design"; id: string; text: string };
 
-const kept = (store: HunchStore): Kept[] => KINDS.flatMap((kind) => store.personalRecs(kind).map((r) => {
+const kept = (store: HunchStore): Kept[] => [...KINDS.flatMap((kind): Kept[] => store.personalRecs(kind).map((r) => {
   const x = r as unknown as { id: string; title?: string; statement?: string; task?: string; question?: string };
   return { kind, id: x.id, text: x.title ?? x.statement ?? x.task ?? x.question ?? "" };
-}));
+})), ...ownDesigns(store).map((d): Kept => ({ kind: "design", id: d.source, text: `design "${d.title}" and its answers` }))];
 
 /** One line for `hunch status`, `hunch doctor` and `hunch work`; null when nothing was ever kept. */
 export function workLine(store: HunchStore, root: string): string | null {
@@ -29,6 +30,11 @@ export function workLine(store: HunchStore, root: string): string | null {
 const share = (store: HunchStore, root: string, id: string): string => {
   const found = kept(store).find((r) => r.id === id);
   if (!found) throw new Error(`no private record ${id} on this machine (hunch work lists them)`);
+  if (found.kind === "design") {
+    shareDesign(store, root, id);
+    const sent = store.memoryOverlayDir ? flushCapture(store, hunchPaths(root).hunch, true, "hunch: design answers") : null;
+    return `✓ ${id} and its answers are shared: ${sent === "pushed" ? "sent to the team's memory" : store.memoryOverlayDir ? "in the team's memory, sent with the next sync" : "in .hunch/, they travel with your next push"}.`;
+  }
   let closes: string | null = null;
   if (found.kind === "decisions") {
     const d = store.personalRecs("decisions").find((x) => x.id === id) as Decision;
@@ -50,7 +56,7 @@ export function registerWorkCommand(program: Command): void {
   program.command("work")
     .description("Work privately in this clone: new decisions, findings, thinking and commit captures stay on this machine until you switch back. Shared is the default. With no argument, shows the state and what is private.")
     .argument("[action]", "private | shared | share")
-    .argument("[id]", "with share: the private record to share")
+    .argument("[id]", "with share: the private record, or the design file, to share")
     .action(async (action: string | undefined, id: string | undefined) => {
       const root = findRoot();
       const fail = (m: string, code = 1): void => { console.error(`✗ ${m}`); process.exitCode = code; };

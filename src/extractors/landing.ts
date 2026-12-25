@@ -221,6 +221,7 @@ function closeSquashDrafts(store: HunchStore, put: (d: Decision) => void): void 
  *  homes written to and the commits that brought a branch in. */
 export function settleLandings(store: HunchStore, root: string, made?: { sha: string; branch: string }): { homes: Set<"public" | "private">; landed: Map<string, string> } {
   const homes = new Set<"public" | "private">(), landed = new Map<string, string>();
+  if (store.workingPrivately) return { homes, landed }; // these are everyone's records
   const all = store.recs("decisions").filter(live);
   const marked = all.filter(branchOf);
   const amended = made ? amendsTags(root, made.sha).map((t) => t.slice(AMENDS.length)) : [];

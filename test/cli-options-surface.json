@@ -992,6 +992,14 @@
       }
     ]
   },
+  "drift --public-only": {
+    "tests": [
+      {
+        "file": "test/outside-memory.test.ts",
+        "title": "--public-only needs no shared memory, reads none, and says what it did not check"
+      }
+    ]
+  },
   "edit --context": {
     "tests": [
       {
@@ -1489,6 +1497,14 @@
       {
         "file": "test/grounding-capture-commit.test.ts",
         "title": "hunch index --no-auto-commit refreshes the graph without moving HEAD"
+      }
+    ]
+  },
+  "index --public-only": {
+    "tests": [
+      {
+        "file": "test/outside-memory.test.ts",
+        "title": "--public-only needs no shared memory, reads none, and says what it did not check"
       }
     ]
   },
@@ -4091,6 +4107,14 @@
       {
         "file": "test/cli-flags-gaps.test.ts",
         "title": "veto --staged, --commit and --format each check their own file set and keep a clean verdict at exit 0"
+      }
+    ]
+  },
+  "veto --public-only": {
+    "tests": [
+      {
+        "file": "test/outside-memory.test.ts",
+        "title": "--public-only needs no shared memory, reads none, and says what it did not check"
       }
     ]
   },

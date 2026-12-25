@@ -7,6 +7,10 @@ import type { EntityKind } from "../core/types.js";
 
 export const KEEP_OUT = "This memory is kept outside this repository. Work by it, but don't put its text in commits, PRs, code comments or public files.";
 
+/** Said by a `--public-only` check, so that its pass is not taken for a full one. The guard
+ *  workflow (ciAction.ts) looks for this exact line. */
+export const NOT_CHECKED = "⚠ This project keeps its memory in another repository. Rules kept there were not checked.";
+
 const KIND_OF: Record<string, EntityKind> = { dec: "decisions", con: "constraints", bug: "bugs", fnd: "findings", tht: "thoughts" };
 
 /** Whether `text` hands over a record that lives only in the overlay. Reads file names, no record. */
