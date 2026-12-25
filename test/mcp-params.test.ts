@@ -30,6 +30,18 @@ const CLI = join(PROJECT_ROOT, "src/cli/index.ts");
 
 /** `tool.param type [enum|values] [required]` — enum includes array-item enums. */
 const EXPECTED_PARAMS = [
+  "hunch_query.cwd string",
+  "hunch_why.cwd string",
+  "hunch_check_constraints.cwd string",
+  "hunch_blast_radius.cwd string",
+  "hunch_findings.cwd string",
+  "hunch_structure.cwd string",
+  "hunch_merge_verdict.cwd string",
+  "hunch_compare.cwd string",
+  "hunch_runbook.cwd string",
+  "hunch_now.cwd string",
+  "hunch_escalations.cwd string",
+  "hunch_challenge.cwd string",
   "hunch_query.query string required",
   "hunch_task.action string start|finish required",
   "hunch_task.task_id string",
@@ -382,6 +394,18 @@ const EFFECT: Record<string, Effect> = {
     without: async () => ({ action: "finish", task_id: await freshTask() }),
     with: async (c) => ({ action: "finish", task_id: await freshTask(), applications: [{ occurrence_id: `hocc_${"0".repeat(24)}`, record_id: c.decisionId, content_hash: sha("d"), action: "applied it" }] }),
   },
+  "hunch_query.cwd": cwdEffect,
+  "hunch_why.cwd": cwdEffect,
+  "hunch_check_constraints.cwd": cwdEffect,
+  "hunch_blast_radius.cwd": cwdEffect,
+  "hunch_findings.cwd": cwdEffect,
+  "hunch_structure.cwd": cwdEffect,
+  "hunch_merge_verdict.cwd": cwdEffect,
+  "hunch_compare.cwd": cwdEffect,
+  "hunch_runbook.cwd": cwdEffect,
+  "hunch_now.cwd": cwdEffect,
+  "hunch_escalations.cwd": cwdEffect,
+  "hunch_challenge.cwd": cwdEffect,
   "hunch_task.cwd": cwdEffect,
   "hunch_report.task_id": {},
   "hunch_report.lesson": { v: (c) => ({ kind: "decision", record_id: c.decisionId }) },
@@ -438,7 +462,8 @@ const EFFECT: Record<string, Effect> = {
   "hunch_hld.question_id": { without: () => ({ action: "answer", file: "src/orders.ts", answer: "x" }), with: () => ({ action: "answer", file: "src/orders.ts", answer: "x", question_id: "q_00000000" }) },
   "hunch_hld.answer": { without: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000" }), with: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000", answer: "x" }) },
   "hunch_hld.skip": { without: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000" }), with: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000", skip: true }) },
-  "hunch_hld.cwd": cwdEffect,
+  // README.md is a file of the other repository only.
+  "hunch_hld.cwd": { without: () => ({ action: "import", file: "README.md" }), with: (c) => ({ action: "import", file: "README.md", cwd: c.other }) },
   "hunch_capture_decision.topic": {},
   "hunch_capture_decision.seed": {},
   "hunch_capture_decision.deciding": { v: () => true },
@@ -663,6 +688,15 @@ before(async () => {
   git(ctx.other, "add", "-A"); git(ctx.other, "commit", "-qm", "one");
   git(ctx.other, "commit", "-q", "--allow-empty", "-m", "two");
   git(ctx.other, "commit", "-q", "--allow-empty", "-m", "three");
+  // Memory of its own, so an answer from there differs: a runbook, and two answers to one topic.
+  const seeded = new HunchStore(hunchPaths(ctx.other));
+  try {
+    seeded.json.ensureDirs();
+    const provenance = { source: "human_confirmed", confidence: 1, evidence: [] };
+    seeded.json.put("runbooks", { id: "rb_other01", task: "add an orders endpoint", trigger: [], steps: ["copy the other handler"], files: [], gotchas: [], outcome: "", source_range: null, valid_to: null, provenance, date: "2026-01-01" } as never);
+    for (const id of ["dec_00000000e1", "dec_00000000e2"]) seeded.json.put("decisions", { id, title: `Store ${id}`, decision: id, topic: "store", status: "accepted", date: "2026-01-01", provenance } as never);
+    seeded.reindex();
+  } finally { seeded.close(); }
 
   mcp = await connect(root, "all");
   const seeds: [string, Args][] = [

@@ -1,6 +1,6 @@
 /** Thin wrapper around node:sqlite for the derived index. */
 import { createRequire } from "node:module";
-import { mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { FTS_SEARCH_SCHEMA_SQL, PLAIN_SEARCH_SCHEMA_SQL, SCHEMA_SQL } from "./schema.js";
 
@@ -87,7 +87,14 @@ function discardDerivedIndex(sqlitePath: string): void {
   for (const path of [sqlitePath, `${sqlitePath}-wal`, `${sqlitePath}-shm`]) rmSync(path, { force: true });
 }
 
-export function openDb(sqlitePath: string): DB {
+/** `create: false` answers from memory when the store's folder doesn't exist: reading a
+ *  repository nobody set up must not leave one behind. */
+export function openDb(sqlitePath: string, opts: { create?: boolean } = {}): DB {
+  if (opts.create === false && !existsSync(dirname(sqlitePath))) {
+    const db = createDb(":memory:");
+    initializeSchema(db);
+    return db;
+  }
   mkdirSync(dirname(sqlitePath), { recursive: true });
   // A corrupt file can fail at OPEN as well as at schema init (node:sqlite opens lazily,
   // so "file is not a database" typically surfaces on the first statement — but not always).

@@ -18,6 +18,7 @@
  */
 import type { Decision } from "./types.js";
 import { toPosixTarget } from "./paths.js";
+import { sameTopic } from "./topics.js";
 
 /** Days a human-confirmed decision "covers" its files against auto-drafts.
  *  Wide enough for record-then-commit workflows (even across a weekend),
@@ -150,7 +151,7 @@ export function mayReplace(rec: Decision, live: readonly Decision[], max = 2): D
   const scored: Array<{ d: Decision; score: number }> = [];
   for (const d of live) {
     if (d.id === rec.id || d.id === rec.supersedes || d.status !== "accepted" || d.superseded_by || d.valid_to) continue;
-    if (rec.topic && d.topic && rec.topic !== d.topic) continue; // a person split them already
+    if (rec.topic && d.topic && !sameTopic(rec.topic, d.topic)) continue; // a person split them already
     const theirs = fileSet(d.related_files);
     if (!theirs.size || theirs.size > MAX_REPLACE_FILES || ![...theirs].some((f) => files.has(f))) continue;
     const score = jaccard(terms, subjectTerms(d));

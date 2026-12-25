@@ -794,6 +794,15 @@ export class JsonStore {
     return out;
   }
 
+  /** Run `fn` while no other process does the same for `kind`: for a check that must still hold
+   *  when the record it allows is written. */
+  exclusively<T>(kind: EntityKind, fn: () => T): T {
+    return this.withSingleFileLock(kind, this.safeKindDirectory(kind, true)!, () => {
+      this.invalidate(kind);
+      return fn();
+    });
+  }
+
   /** Cross-process mutex for single-file index read-modify-write (issue #35).
    *  The long-lived MCP server and CLI hooks write the same `.hunch/` concurrently;
    *  two unsynchronized RMWs over index.json each read the same base array and the
