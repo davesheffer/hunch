@@ -17,7 +17,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { hunchPaths, findRoot, toPosixTarget, repoRelativeTarget } from "../core/paths.js";
+import { hunchPaths, findRoot, repoFiles, toPosixTarget, repoRelativeTarget } from "../core/paths.js";
 import { matchSymbolsTiered } from "../core/glob.js";
 import { resolveMcpToolset } from "./toolset.js";
 import { installLeanToolList } from "./leanToolList.js";
@@ -103,7 +103,7 @@ import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/index
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
 import { unmergedTag } from "../extractors/landing.js";
 import { usesHunch } from "../core/repoProfile.js";
-import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, elsewhere } from "../core/topics.js";
+import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, elsewhere, sameTopic } from "../core/topics.js";
 import { mayReplace } from "../core/dupdetect.js";
 import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
 import { me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, thinkingSupplements, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
@@ -664,6 +664,12 @@ function misrouteGuard(root: string, subject: string, relatedFiles: readonly str
     `argument — ${retry}, or wherever this work actually happened.${extra ? ` ${extra}` : ""}`,
   );
 }
+
+/** Names the files repoFiles() did not keep, so a mistyped path is not dropped in silence. */
+const leftOut = (files: readonly string[] | undefined, root: string): string => {
+  const outside = (files ?? []).filter((f) => f.trim() && !repoFiles([f], root).length);
+  return outside.length ? ` Left out, not in this repository: ${outside.join(", ")}.` : "";
+};
 
 /** The file-evidence field, if any, each nuryel_write facet carries: related_files
  *  for decisions, affected_files for findings/bugs, and scope (the glob list a
@@ -2666,7 +2672,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         live = liveForTopic(decs, topic);
       }
       if (live.length === 0) {
-        const waiting = decs.filter((d) => d.topic === topic && d.status === "proposed" && elsewhere(d));
+        const waiting = decs.filter((d) => sameTopic(d.topic, topic) && d.status === "proposed" && elsewhere(d));
         return ok(`No current decision for topic "${topic}". ${waiting.length ? `Not in force here: ${waiting.map((d) => `${d.id} ${d.title}: ${d.decision}`).join("; ")}` : "(Un-anchored, or never captured.)"}`);
       }
       if (live.length > 1) {
@@ -2726,6 +2732,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     },
     async ({ decision, capture_token, task_id }): Promise<ToolResult> => {
       try {
+        if (!decision.title.trim()) return invalid("title is required.");
         const misroute = misrouteGuard(root, `"${decision.title.slice(0, 60)}"`, guardEvidence(root, decision.related_files ?? []));
         if (misroute) return misroute;
         // Commit-keyed on the CANONICAL full sha (resolved via git rev-parse), so a
@@ -2736,19 +2743,40 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // unverified string that could collide with (or orphan) a real commit id.
         const resolved = decision.commit ? revParse(decision.commit, root) : null;
         const fullSha = resolved && /^[0-9a-f]{40}$/.test(resolved) ? resolved : null;
-        const id = fullSha ? decisionId(fullSha) : decisionId(`manual:${decision.title}`);
+        const seed = fullSha ?? `manual:${decision.title}`;
+        const privacy = store.privacy(decision.private);
+        const home = store.captureHome(privacy, "decisions");
+        const onRecord = (at: string): Decision | undefined => home === "private" ? store.getPrivateRec("decisions", at) : store.json.get("decisions", at);
+        let id = decisionId(seed);
+        let existing = onRecord(id);
+        // Going back to a decision that was replaced is a new decision: the old record stays
+        // closed, so the topic's history still reads there, away, and back. It starts from what
+        // the old one said. A write that only corrects the closed record names a closed status.
+        let earlier: Decision | undefined;
+        const reopens = decision.status !== "superseded" && decision.status !== "rejected";
+        for (let again = 2; reopens && existing && (existing.superseded_by || existing.valid_to); again++) {
+          earlier = existing;
+          id = decisionId(`${seed}:again:${again}`);
+          existing = onRecord(id);
+        }
+        const prior = existing ?? earlier;
         // A record can't supersede itself. Re-recording under the same title lands on the same
         // id, and the capture nudge below used to say "supersedes: <this id>". Taken literally,
         // that overwrote the link to the decision this one really replaced. Read it as "no new
         // predecessor", so the stored link is kept.
         if (decision.supersedes === id) decision = { ...decision, supersedes: undefined };
 
-        // Preserve the ADR lineage from the SAME home this write will use. A private
+        if (decision.supersedes && !store.getRec("decisions", decision.supersedes)) {
+          const abstention = confirmSharedRecord(decision.supersedes);
+          if (abstention) return err(abstention);
+          if (!store.getRec("decisions", decision.supersedes)) {
+            return refused(`supersedes "${decision.supersedes}" is no decision on record, so nothing was written. Pass the id of the decision this replaces, or leave supersedes out.`);
+          }
+        }
+
+        // The ADR lineage comes from the SAME home this write will use (onRecord). A private
         // re-record must retain its own optional fields, but must never inherit a
         // same-id public record (and vice versa).
-        const privacy = store.privacy(decision.private);
-        const home = store.captureHome(privacy, "decisions");
-        const existing = home === "private" ? store.getPrivateRec("decisions", id) : store.json.get("decisions", id);
         // A commit-keyed id intentionally lets a human capture upgrade the machine draft
         // for that commit. Once the slot is human-confirmed, however, a differently
         // identified decision must never reuse it: that would silently replace the first
@@ -2756,7 +2784,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // both sides have one; otherwise a matching title permits anchoring/refining the
         // same record without blocking the existing draft-upgrade contract.
         const sameHumanIdentity = existing?.topic && decision.topic
-          ? decision.topic === existing.topic
+          ? sameTopic(decision.topic, existing.topic)
           : existing?.title === decision.title;
         // CURATED slots are overwrite-protected, not just human-confirmed ones:
         // agent_recorded testimony carries session content a silent replace would
@@ -2811,12 +2839,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const rec: Decision = {
           id,
           title: decision.title,
-          topic: decision.topic ?? existing?.topic ?? null,
+          // One topic keeps the spelling it was first recorded with.
+          topic: (sameTopic(decision.topic, prior?.topic) ? prior!.topic : decision.topic?.trim() || prior?.topic) ?? null,
           status: decision.status ?? "accepted",
-          context: decision.context ?? existing?.context ?? "",
-          decision: decision.decision ?? existing?.decision ?? "",
-          consequences: decision.consequences ?? [],
-          alternatives_rejected: decision.alternatives_rejected ?? [],
+          context: decision.context ?? prior?.context ?? "",
+          decision: decision.decision ?? prior?.decision ?? "",
+          consequences: decision.consequences ?? prior?.consequences ?? [],
+          alternatives_rejected: decision.alternatives_rejected ?? prior?.alternatives_rejected ?? [],
           rejected_tripwires: existing?.rejected_tripwires ?? [], // preserve confirmed tripwires across re-record
           // Premises survive a re-record for the same reason tripwires do. Rebuilding the
           // record field-by-field WITHOUT them silently deleted the decision's recorded
@@ -2825,9 +2854,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           // fail-open premise decay exists to prevent, relocated from the evaluator to the
           // writer — and the escalation's own advice ("re-attest… or re-record") walked
           // straight into it. Caller-supplied premises win; otherwise the incumbent's carry.
-          premises: decision.premises ?? existing?.premises ?? [],
-          related_components: decision.related_components ?? existing?.related_components ?? [],
-          related_files: (decision.related_files ?? existing?.related_files ?? []).map(toPosixTarget),
+          premises: decision.premises ?? prior?.premises ?? [],
+          related_components: decision.related_components ?? prior?.related_components ?? [],
+          related_files: repoFiles(decision.related_files ?? prior?.related_files ?? [], root),
           supersedes: decision.supersedes ?? existing?.supersedes ?? null,
           superseded_by: existing?.superseded_by ?? null,
           caused_by_bug: existing?.caused_by_bug ?? null,
@@ -2840,7 +2869,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ...(existing?.conformance ? { conformance: existing.conformance } : {}),
           ...(existing?.visibility ? { visibility: existing.visibility } : {}),
           provenance: { source: "agent_recorded", confidence: 0.75, evidence: [...new Set([
-            ...(decision.related_files ?? existing?.provenance.evidence ?? []).map(toPosixTarget),
+            ...(decision.related_files ? repoFiles(decision.related_files, root) : (existing?.provenance.evidence ?? []).map(toPosixTarget)),
             // Where it was made: on a code branch it isn't the team's until that is merged.
             ...(existing ? existing.provenance.evidence.filter((e) => /^(?:unmerged|work|dropped|landed):/.test(e)) : unmergedTag(root, checkedOutBranch(root))),
           ])] },
@@ -2857,7 +2886,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // cross-store supersede (the incumbent lives where this write can't close it)
         // would no-op and leave two live decisions, so it is treated as unresolved
         // (willClose=null) → the guard fires and refuses. Same-id re-record is allowed.
-        if (rec.topic && rec.status === "accepted") {
+        const topicTaken = (): ToolResult | null => {
+          if (!rec.topic || rec.status !== "accepted") return null;
           const willClose = decision.supersedes && store.recBeside("decisions", decision.supersedes, home, privacy)
             ? decision.supersedes
             : null;
@@ -2880,7 +2910,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
                 `re-record with supersedes:<id> to replace it (linked, same store), pick a distinct topic to split, or discard this capture.`,
             );
           }
-        }
+          return null;
+        };
+        const taken = topicTaken();
+        if (taken) return taken;
         // Human confirmation: asked only for a tokened write (the /capture tail — never
         // prompt-spam every agent write), only after every refusal guard has passed (never
         // ask a human to confirm a write that is then refused), and only through the client
@@ -2936,7 +2969,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // closes the other, leaving two live decisions on one topic and grounding
         // silently injecting nothing for it. The guard throws; the surrounding catch
         // turns that into a clean tool error instead of a silent twin.
-        const stored = store.putCapture("decisions", rec, privacy);
+        // Asked again with other processes held off: a second server may have answered the topic
+        // since the first check.
+        const written = store.captureExclusively("decisions", privacy, () => {
+          const late = topicTaken();
+          return late ? { late } : { stored: store.putCapture("decisions", rec, privacy) };
+        });
+        if (written.late) return written.late;
+        const stored = written.stored!;
         const kept = store.isPersonal("decisions", id);
         const observed = observeReportCapture(root, task_id, "decisions", stored, home, !!existing, kept ? undefined : home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
         // Invalidate, don't delete: closing the superseded decision's valid-time window
@@ -2982,7 +3022,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const replaceNote = older.length
           ? `\n\nDoes this replace ${older.map((d) => `${d.id} "${clipForPrompt(d.title).slice(0, 100)}"`).join(" or ")}? If so, record it again with supersedes: <that id>${signedOlder ? " after the user agrees (a person signed it)" : ""}, or the next session gets both. If both stand, do nothing.`
           : "";
-        const supNote = superseded ? ` Superseded ${superseded.id} (window closed at ${rec.valid_from}).` : "";
+        const supNote = (superseded ? ` Superseded ${superseded.id} (window closed at ${rec.valid_from}).`
+          : decision.supersedes ? ` ${decision.supersedes} stays open: it is not in the store this record went to.` : "") + leftOut(decision.related_files, root);
         const note = decision.commit && !fullSha ? ` (note: commit "${decision.commit}" could not be resolved — recorded as a standalone decision, not linked to a commit)` : "";
         const where = kept ? KEPT_NOTE + observed.note : decision.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
@@ -3429,7 +3470,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           method: finding.method ?? existing?.method ?? null,
           severity: finding.severity ?? existing?.severity ?? "medium",
           triage,
-          affected_files: (finding.affected_files ?? existing?.affected_files ?? []).map(toPosixTarget),
+          affected_files: repoFiles(finding.affected_files ?? existing?.affected_files ?? [], root),
           affected_symbols: finding.affected_symbols ?? existing?.affected_symbols ?? [],
           violates_constraint: finding.violates_constraint ?? existing?.violates_constraint ?? null,
           spawned_decision: finding.spawned_decision ?? existing?.spawned_decision ?? null,
@@ -3460,7 +3501,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const noEvidence = rec.evidence.length ? "" : "\n\n△ No evidence attached — a finding without the query/output that produced it is an opinion. Re-record with evidence when you have it.";
         const dest = kept ? "" : destinationNote(destinationRoot(home, store, root), home, root);
         const grounds = [...rec.affected_files, ...rec.affected_symbols].join(", ") || "(nothing — add affected_files/symbols so it surfaces at edit time)";
-        return ok(`${existing ? "Updated" : "Recorded"} finding ${id}: "${rec.title}" (${rec.triage}/${rec.severity}, observed ${rec.observed_at.slice(0, 10)}).${where}${dest} It now grounds edits to: ${grounds}.${danglingCon}${noEvidence}${groundingSkipNote(root)}`);
+        return ok(`${existing ? "Updated" : "Recorded"} finding ${id}: "${rec.title}" (${rec.triage}/${rec.severity}, observed ${rec.observed_at.slice(0, 10)}).${leftOut(finding.affected_files, root)}${where}${dest} It now grounds edits to: ${grounds}.${danglingCon}${noEvidence}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record finding: ${(e as Error).message}`);
       }

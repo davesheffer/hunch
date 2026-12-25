@@ -14,7 +14,7 @@ import type { Component, Decision, Symbol } from "./types.js";
 import type { ExecutionObligation } from "./pipeline.js";
 import { pathMatchesGlob, pathsRelated } from "./glob.js";
 import { toPosixTarget } from "./paths.js";
-import { isLive, renderGrounding, topicCollisions } from "./topics.js";
+import { contestedOn, isLive, renderGrounding, topicCollisions } from "./topics.js";
 import { quoteRecord, MEMORY_DATA_FRAMING } from "./injectionScan.js";
 import {
   LANDSCAPE_FRAGMENT_SCHEMA_VERSION,
@@ -902,7 +902,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   // Two live answers to one topic: neither may read as settled (topics.renderGrounding asks the person).
   const contested = options.decisionCorpus?.length ? topicCollisions(options.decisionCorpus) : new Map<string, Decision[]>();
   for (const decision of ctx.decisions) {
-    const open = decision.topic && isLive(decision) && contested.has(decision.topic) ? decision.topic : null;
+    const open = decision.topic && isLive(decision) && contestedOn(contested, decision.topic) ? decision.topic : null;
     const retired = !options.historical && (decision.status === "rejected" || decision.status === "superseded" || !!decision.superseded_by || decision.valid_to != null);
     const fileAnchors = decision.related_files;
     const componentAnchors = decision.related_components;

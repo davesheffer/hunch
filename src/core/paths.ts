@@ -75,6 +75,13 @@ export function repoRelativeTarget(target: string, root: string): string {
   return rel;
 }
 
+/** File links as a record stores them: repo-relative, once each. A path outside the repository
+ *  names nothing here and would put a local path into git, so it is left out. */
+export function repoFiles(files: readonly string[], root: string): string[] {
+  const rel = files.map((f) => repoRelativeTarget(f.trim(), root));
+  return [...new Set(rel)].filter((f) => f && !isAbsolute(f) && !/^[A-Za-z]:/.test(f) && !f.split("/").includes(".."));
+}
+
 /** True when `target` (already repo-relative POSIX form) names a regular FILE
  *  that really exists inside `root`. The LAST-RESORT half of the "is this a real
  *  path" question: `isIndexedPath` answers it from graph data alone, but a real

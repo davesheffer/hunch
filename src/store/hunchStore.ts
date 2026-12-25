@@ -413,6 +413,13 @@ export class HunchStore {
     return target.put(kind, record);
   }
 
+  /** Check and write as one step across processes, in the home this capture goes to. */
+  captureExclusively<T>(kind: EntityKind, isPrivate: Privacy, fn: () => T): T {
+    const target = this.captureStore(kind, isPrivate);
+    target.ensureDirs();
+    return target.exclusively(kind, fn);
+  }
+
   /** putCapture for a record that must not exist yet: null when its file appeared first. */
   createCapture<K extends EntityKind>(kind: K, record: EntityFor[K]): EntityFor[K] | null {
     this.admitCapture(kind, record, false);
