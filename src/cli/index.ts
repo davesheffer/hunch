@@ -21,7 +21,7 @@ import { join, relative, dirname, basename, resolve, isAbsolute, sep } from "nod
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
-import { hunchPaths, hunchPathsForDir, type HunchPaths, findRoot, toPosixTarget, isDir, realpathNorm, repoRelativeTarget, safeRepoScope } from "../core/paths.js";
+import { HOOK_LAUNCHER_FILE, hunchPaths, hunchPathsForDir, type HunchPaths, findRoot, toPosixTarget, isDir, realpathNorm, repoRelativeTarget, safeRepoScope } from "../core/paths.js";
 import { writeFileAtomic } from "../core/io.js";
 import { boundedSpawnSync } from "../core/boundedSpawn.js";
 import { looksLikeCorrection, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
@@ -85,9 +85,10 @@ import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueu
 import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
 import { renderComment, renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras } from "../core/checkreport.js";
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
-import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
+import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, machineHooksLine, strictGuardSoftened, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
-import { gitFootprint, makeIndexLocal, refreshLocalIndex, useNextCommit } from "../integrations/gitFootprint.js";
+import { branchHasHunch, isSetUpHere } from "../integrations/setUpHere.js";
+import { gitFootprint, localIndexBlocker, makeIndexLocal, refreshLocalIndex, useNextCommit } from "../integrations/gitFootprint.js";
 import { registerMilestoneCommand } from "./milestoneCommand.js";
 import { footprintAdvice, registerQuietCommand } from "./quietCommand.js";
 import { registerWorkCommand, workLine } from "./workCommand.js";
@@ -102,13 +103,13 @@ import { writeCiWorkflow } from "../integrations/ciAction.js";
 import { syncRuleFiles } from "../integrations/ruleFiles.js";
 import { fileHistory, learnStatedReasons } from "../integrations/statedReasons.js";
 import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
-import { updateClaudeMd, renderHunchSectionAs } from "../integrations/claudemd.js";
+import { updateClaudeMd, renderHunchSectionAs, HUNCH_START } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
 import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } from "../core/groundingLag.js";
 import { mergeGroundingFile } from "../core/groundingMerge.js";
 import { writeMcpJson, writeSlashCommands, installClaudeHooks } from "../integrations/scaffold.js";
 import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
-import { scaffoldProviders, detectAssistants, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, writeKeepingCounts, takeGroundingSkipNotice, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
+import { scaffoldProviders, detectAssistants, hasClaudeCode, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, writeKeepingCounts, takeGroundingSkipNotice, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
 import { refreshGroundingAfterMove, type GroundingMoveRefresh } from "../integrations/movedRecords.js";
 import { healClaudeConfigCaseSplit } from "../integrations/claudeConfig.js";
 import { formatContext, formatSearchHit, formatStructure } from "../core/format.js";
@@ -424,6 +425,18 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
   process.exit(OPT_OUT_QUIET.has(name) ? 0 : 1);
 });
 
+// Git runs a hook on every branch of the clone, and with a machine-wide core.hooksPath in every
+// repository. The hook files check this themselves (hooks.ts); this covers files written by an
+// earlier release and snippets pasted into a hook manager.
+program.hook("preAction", (_thisCommand, action) => {
+  const opts = action.opts() as { fromHook?: boolean; staged?: boolean };
+  const name = action.parent && action.parent !== program ? `${action.parent.name()} ${action.name()}` : action.name();
+  const byGit = !!opts.fromHook || name === "fold-held"
+    || (process.env.HUNCH_SYNC === "1" && (name === "grounding" || name === "workspaces snapshot"))
+    || (!!process.env.GIT_INDEX_FILE && name === "check" && !!opts.staged);
+  if (byGit && !isSetUpHere(findRoot())) process.exit(0);
+});
+
 // Read an already-known update and schedule any registry refresh in a detached
 // worker. No network handle is opened in this command's process, so the
 // advisory cannot delay command completion or process exit.
@@ -512,21 +525,43 @@ function pumpMemoryHomes(store: HunchStore, root: string, homes: Iterable<Memory
 }
 
 // ---- init -----------------------------------------------------------------
+/** Whether a person ran init in this repository before, with any release: one of these is
+ *  left even where a team keeps the others out of git. */
+function initRanHere(root: string): boolean {
+  const says = (file: string, text: string): boolean => { try { return readFileSync(join(root, file), "utf8").includes(text); } catch { return false; } };
+  return says("CLAUDE.md", HUNCH_START) || says("AGENTS.md", HUNCH_START) || says(".mcp.json", '"hunch"') || says(".gitattributes", "merge=hunch");
+}
+
+/** What happens to captured memory in Git, as this repository is set right now. */
+function commitHabit(hunchDir: string, autoCommit: boolean, overlay: boolean): string {
+  if (!autoCommit) return "auto-commit off, you commit memory yourself";
+  if (overlay) return "memory is committed and pushed in its own repository";
+  switch (readAutoCommitPolicy(hunchDir).kind) {
+    case "next-commit": return "Hunch makes no commits of its own, memory rides your next commit";
+    case "milestones": return "one memory commit per finished operation";
+    case "off": case "invalid": return "auto-commit off, you commit memory yourself";
+    case "branches": return "auto-commit on for the branches in .hunch/config.json";
+    default: return "auto-commit on, except on the default branch";
+  }
+}
+
 program
   .command("init")
   .description("Scaffold .hunch/, index the repo, install the git hook, and wire up your coding assistants (Claude Code, Cursor, VS Code, Windsurf, Antigravity, Codex).")
   .option("--no-index", "skip the initial repo index")
   .option("--no-enforce", "do not install the advisory pre-commit constraint guard")
-  .option("--enforce-strict", "make the pre-commit guard FAIL the commit on a direct, high-confidence, non-stale blocking invariant")
+  .option("--enforce-strict", "make the pre-commit guard FAIL the commit on a direct, high-confidence, non-stale blocking invariant (kept on later runs)")
+  .option("--no-enforce-strict", "make a strict pre-commit guard advisory again")
   .option("--no-providers", "skip scaffolding non-Claude assistant configs (Cursor / VS Code / Windsurf / Antigravity / Codex / AGENTS.md)")
   .option("--no-agent-hooks", "skip installing all assistant lifecycle hooks (MCP + grounding are still configured)")
   .option("--firmness <level>", "agent-hook firmness: off | advisory | firm | strict")
   .option("--private-sync", "post-commit synthesis writes captured decisions into the overlay repo (HUNCH_PRIVATE_DIR), never the public store")
   .option("--shared-sync", "alias of --private-sync (for teams using one shared overlay repo for any code repo)")
-  .option("--no-auto-commit", "DON'T auto-commit captures (default: ON in every mode — the overlay repo is committed+pushed; the public .hunch/ is committed only and rides your next push)")
+  .option("--auto-commit", "let captures be committed again after --no-auto-commit")
+  .option("--no-auto-commit", "never commit captures, here or in the overlay repo (kept on later runs). By default an overlay repo is committed and pushed, and in a new repository memory rides your own next commit (see hunch quiet)")
   .option("--all-assistants", "configure every supported assistant, not only those found on this machine or in this repository")
   .option("--details", "print every setup step and the per-assistant integration status")
-  .action((opts: { index: boolean; enforce: boolean; enforceStrict?: boolean; providers: boolean; agentHooks: boolean; firmness?: string; privateSync?: boolean; sharedSync?: boolean; autoCommit: boolean; allAssistants?: boolean; details?: boolean }) => {
+  .action((opts: { index: boolean; enforce: boolean; enforceStrict?: boolean; providers: boolean; agentHooks: boolean; firmness?: string; privateSync?: boolean; sharedSync?: boolean; autoCommit?: boolean; allAssistants?: boolean; details?: boolean }) => {
     // Validate --firmness up front, before any side effects (indexing, git hooks,
     // .mcp.json) or opening the store — a bad value must not leave a half-init.
     if (opts.firmness !== undefined && !isFirmness(opts.firmness)) {
@@ -534,9 +569,17 @@ program
     }
     const root = findRoot();
     const paths = hunchPaths(root);
+    // Every later step needs this file, so an unreadable one stops init before the first.
+    const unreadable = existsSync(paths.config) && configAbortsInit(paths);
+    if (unreadable) {
+      console.log(unreadablePolicyLine(memoryPolicyProblem(paths) ?? ".hunch/config.json is not a JSON object"));
+      return fail(`nothing was set up or changed: ${paths.config} can't be read. Fix or remove it, then re-run \`hunch init\`.`);
+    }
     // A repository Hunch has never touched starts out of the way: no commits of its own, no
-    // derived graph in git. An existing one keeps its behavior (`hunch quiet --apply`).
-    const firstInit = !existsSync(paths.manifest) && !existsSync(paths.config) && isGitRepo(root);
+    // derived graph in git. An existing one keeps its behavior (`hunch quiet --apply`). A store some
+    // other command made, or an init that was interrupted, is not one.
+    const firstInit = isGitRepo(root) && !initRanHere(root);
+    const usesClaude = hasClaudeCode(root); // before init writes .claude/ itself
     // Team auto-discovery FIRST: a committed .hunch/team.json advertises the shared
     // store — a fresh clone wires itself to it before anything reads memory, so every
     // teammate/agent resolves the same single source of truth with zero manual setup.
@@ -552,7 +595,7 @@ program
       for (const text of group) lines.push({ text, warn });
       if (!warn) summary.hooks.push(installed);
     };
-    const summary = { index: "", hooks: [] as string[], assistants: ["Claude Code"] as string[], skipped: [] as string[] };
+    const summary = { index: "", commits: "", hooks: [] as string[], assistants: ["Claude Code"] as string[], skipped: [] as string[] };
     say(`🧠 Initializing Hunch at ${root}`);
 
     store.json.ensureDirs(); // stamps the manifest at the current version when fresh
@@ -564,23 +607,20 @@ program
     // switches). The .hunch/*.json graph stays tracked.
     const gi = ensureGitignore(root);
     if (gi.action !== "unchanged") say(`  ✓ .gitignore ${gi.action} (Hunch runtime index excluded)`);
-    if (firstInit) {
+    if (firstInit && !localIndexBlocker(store)) {
       makeIndexLocal(root);
       say("  ✓ derived code graph kept out of git (every clone rebuilds it)");
     }
     // A repo migrated to a private overlay by an older release: bring its private-only
     // block up to date (and stop publishing newly ignored memory dirs).
-    for (const line of describeGitignoreUpgrade(upgradeManagedGitignore(root))) say(`  ✓ ${line}`);
+    for (const line of describeGitignoreUpgrade(upgradeManagedGitignore(root))) lines.push({ text: `  ✓ ${line}`, warn: line.includes("git index") });
     if (!store.privateDir) {
       const ignored = memoryIgnoreRule(root);
       if (ignored) say(`  ⚠ ${describeMemoryIgnoreRule(ignored)}`);
       // The same refusal doctor reports, so a fresh clone does not read init's success as "ready".
-      // A config.json that is not a JSON object aborts init below (writeConfig refuses to
-      // clobber it), so its line prints now; any other refusal joins the summary's
-      // warnings, above "Next:".
+      // It joins the summary's warnings, above "Next:".
       const policyProblem = memoryPolicyProblem(paths);
-      if (policyProblem && configAbortsInit(paths)) console.log(unreadablePolicyLine(policyProblem));
-      else if (policyProblem) lines.push({ text: unreadablePolicyLine(policyProblem), warn: true });
+      if (policyProblem) lines.push({ text: unreadablePolicyLine(policyProblem), warn: true });
       else if (store.memoryPolicy.home === "overlay") lines.push({ text: NO_OVERLAY_POLICY_LINE, warn: true });
     }
 
@@ -627,9 +667,10 @@ program
       }
     }
 
-    // Auto-commit is ON by default in every mode; --no-auto-commit persists the opt-out in
-    // the gitignored local.json (merge — never clobber an existing overlay pointer).
-    if (opts.autoCommit === false) {
+    // --no-auto-commit persists the opt-out in the gitignored local.json (merge — never clobber
+    // an existing overlay pointer); --auto-commit takes it back. Neither: the choice made before.
+    const autoCommit = opts.autoCommit ?? store.autoCommit;
+    if (opts.autoCommit === false || (opts.autoCommit && !store.autoCommit)) {
       const localFile = join(paths.hunch, "local.json");
       let existing: Record<string, unknown> | null = {};
       if (existsSync(localFile)) {
@@ -645,10 +686,10 @@ program
         }
       }
       if (existing === null) {
-        say(`  ⚠ refusing to rewrite ${localFile}: it is not a JSON object and may hold your private-overlay pointer. Fix or remove it, then re-run \`hunch init --no-auto-commit\`.`);
+        say(`  ⚠ refusing to rewrite ${localFile}: it is not a JSON object and may hold your private-overlay pointer. Fix or remove it, then re-run \`hunch init ${opts.autoCommit ? "--auto-commit" : "--no-auto-commit"}\`.`);
       } else {
-        writeFileAtomic(localFile, JSON.stringify({ ...existing, autoCommit: false }, null, 2) + "\n");
-        say("  ✓ local auto-commit preference OFF (an explicit hook --commit flag still takes precedence)");
+        writeFileAtomic(localFile, JSON.stringify({ ...existing, autoCommit }, null, 2) + "\n");
+        say(`  ✓ local auto-commit preference ${autoCommit ? "ON" : "OFF (an explicit hook --commit flag still takes precedence)"}`);
       }
     }
 
@@ -664,8 +705,8 @@ program
       const syncToOverlay = !!(opts.privateSync || opts.sharedSync) || overlayHook;
       // A default is not an explicit request to change the repo-wide hook.
       // Linked init keeps an installed shared block's existing commit choice.
-      let hookCommit = opts.autoCommit && (!overlayHook || store.autoCommit);
-      if (hookCommit && isLinkedWorktree(root)) {
+      let hookCommit = autoCommit;
+      if (hookCommit && opts.autoCommit === undefined && isLinkedWorktree(root)) {
         const existingHook = hookReport(root).postCommit;
         if (existingHook.state === "installed") hookCommit = existingHook.flags?.includes("--commit") ?? false;
       }
@@ -674,7 +715,7 @@ program
       const localOnly = overlayHook ? store.mode !== "shared" : syncToOverlay;
       const h = installPostCommitHook(root, inv.shell, { private: syncToOverlay, commit: hookCommit, localOnly });
       installs.push(h);
-      sayHook(formatHookInstall(root, "post-commit hook", h, ` (learning loop)${syncToOverlay ? " — syncs to the shared overlay" : ""}${hookCommit ? " — auto-commit on" : ""}`), hookCommit ? "post-commit (auto-commit on)" : "post-commit");
+      sayHook(formatHookInstall(root, "post-commit hook", h, ` (learning loop)${syncToOverlay ? " — syncs to the shared overlay" : ""}`), "post-commit");
       if (opts.autoCommit === false && hookReport(root).postCommit.flags?.includes("--commit")) {
         say("  ⚠ the shared post-commit hook still auto-commits. To change it, re-run `hunch init --no-auto-commit` using a global install or the main checkout's Hunch.");
       }
@@ -690,12 +731,17 @@ program
       // touched directly OR via blast radius, never blocks). Opt out with
       // --no-enforce; --enforce-strict makes a broken blocking invariant fail the commit.
       if (opts.enforce !== false || opts.enforceStrict) {
-        const strict = !!opts.enforceStrict;
+        // A guard someone softened by hand (`--strict || true`) reminds, so it stays advisory.
+        const guard = hookReport(root).preCommit;
+        const strict = opts.enforceStrict ?? (!!guard.flags?.includes("--strict") && !strictGuardSoftened(guard.path));
         const p = installPreCommitHook(root, inv.shell, strict);
         installs.push(p);
         sayHook(formatHookInstall(root, "pre-commit constraint guard", p, ` (${strict ? "strict — fails only on a change that breaks a high-confidence blocking invariant" : "advisory — flags invariants in scope or blast radius"})`), `pre-commit guard (${strict ? "strict" : "advisory"})`);
       }
-      if (firstInit && useNextCommit(root)) say("  ✓ Hunch makes no commits of its own: memory rides your next commit");
+      if (firstInit && readAutoCommitPolicy(paths.hunch).kind === "default") useNextCommit(root);
+      summary.commits = commitHabit(paths.hunch, autoCommit, syncToOverlay || store.unified);
+      say(`  ✓ ${summary.commits}`);
+      for (const line of machineHooksLine(root)) say(line);
     } else {
       say("  ⚠ not a git repo — skipped hooks (run `git init` to enable the learning loop)");
     }
@@ -704,11 +750,13 @@ program
     // so it's immune to the Windows ~/.claude.json drive-letter case-split that a
     // global `claude mcp add` is prone to (see `hunch doctor`). An unparseable
     // existing file is refused (con_8460b6770f) — warn and continue, never clobber.
+    // What a file that can't be edited kept from being set up; everything else still is.
+    const unfinished: string[] = [];
     try {
       const mcp = writeMcpJson(root, inv.mcp);
       say(`  ✓ wrote ${rel(root, mcp)} (registers the Hunch MCP server — canonical, path-keyed; prefer over a global \`claude mcp add\`)`);
     } catch (e) {
-      say(`  ⚠ skipped .mcp.json: ${(e as Error).message}`);
+      unfinished.push(`.mcp.json: ${(e as Error).message}`);
     }
     const cmds = writeSlashCommands(root);
     say(`  ✓ wrote ${cmds.written.length} slash commands (/hunch-why, /hunch-fix, /hunch-fragile, /capture, /heal, /audit)`);
@@ -729,17 +777,22 @@ program
       // A published install writes the self-contained bootstrap hook (hookLauncher.ts): the
       // committed .claude/hunch-hook-launch.cjs when present and ours, else the same pinned npx.
       // Its lines (commit the launcher, or why it was kept) show in the default summary too.
-      const hookCmd = claudeAgentHookCommand(root, inv, (text) => lines.push({ text, warn: true }));
-      const a = installClaudeHooks(root, hookCmd);
-      say(`  ✓ Claude Code agent hooks ${a.action} (firmness: ${firmness} — change with \`hunch firmness <level>\`)`);
-      if (gitIgnored(root, [".claude/settings.json"]).length) lines.push({ text: "  ⚠ git ignores .claude/settings.json, so these hooks stay on this checkout: run `hunch init` once in every clone and worktree, or let git track that file", warn: true });
+      const hookCmd = claudeAgentHookCommand(root, inv, (text) => lines.push({ text, warn: true }), gitIgnored(root, [HOOK_LAUNCHER_FILE]).length > 0);
+      try {
+        const a = installClaudeHooks(root, hookCmd);
+        say(`  ✓ Claude Code agent hooks ${a.action} (firmness: ${firmness} — change with \`hunch firmness <level>\`)`);
+      } catch (e) {
+        unfinished.push(`Claude Code hooks: ${(e as Error).message}`);
+      }
+      if (!unfinished.length && gitIgnored(root, [".claude/settings.json"]).length) lines.push({ text: "  ⚠ git ignores .claude/settings.json, so these hooks stay on this checkout: run `hunch init` once in every clone and worktree, or let git track that file", warn: true });
     }
 
     // Multi-assistant compatibility: MCP + grounding + lifecycle adapters share
     // the same .hunch/ graph across Cursor / VS Code / Windsurf / Antigravity.
     if (opts.providers !== false) {
       const detected = detectAssistants(root);
-      const only = opts.allAssistants || detected.size === 0 ? undefined : detected;
+      // With no assistant found at all, every one is configured: nothing says which to leave out.
+      const only = opts.allAssistants || (detected.size === 0 && !usesClaude) ? undefined : detected;
       const ps = scaffoldProviders(root, inv.mcp, store, { agentHooks: opts.agentHooks !== false, only });
       const ok = ps.filter((p) => !p.error);
       summary.assistants.push(...ok.map((p) => p.assistant === "Any (AGENTS.md)" ? "any tool that reads AGENTS.md" : p.assistant));
@@ -747,7 +800,7 @@ program
       if (summary.skipped.length) say(`  ✓ not configured (not found on this machine or in this repository): ${summary.skipped.join(", ")} — add them with \`hunch init --all-assistants\``);
       const total = ok.reduce((a, p) => a + p.files.length, 0);
       say(`  ✓ wrote ${total} multi-assistant config file(s) → ${ok.map((p) => p.assistant).join(", ")}`);
-      for (const p of ps) if (p.error) say(`  ⚠ skipped ${p.assistant}: ${p.error}`);
+      for (const p of ps) if (p.error) unfinished.push(`${p.assistant}: ${p.error}`);
     }
 
     // Windows self-heal: if an earlier global `claude mcp add` left a drive-letter
@@ -764,6 +817,11 @@ program
     for (const line of sharedHooksNote(root, installs)) say(line);
 
     store.close();
+    if (unfinished.length) {
+      summary.assistants = summary.assistants.filter((a) => !unfinished.some((u) => u.startsWith(a)));
+      lines.push(...["  ⚠ not set up, because a file can't be edited as it is (everything else is done):", ...unfinished.map((u) => `    ${u}`)].map((text) => ({ text, warn: true })));
+      if (unfinished.some((u) => u.startsWith("Claude Code"))) process.exitCode = 1;
+    }
     if (opts.details) {
       for (const l of lines) console.log(l.text);
       console.log("\n" + formatIntegrationHealth(inspectIntegrations(root)));
@@ -773,10 +831,10 @@ program
       console.log("\n⭐ If Hunch earns its keep, a star helps others find it → https://github.com/davesheffer/hunch");
       return;
     }
-    console.log(`🧠 Hunch is set up in ${root}`);
+    console.log(`🧠 Hunch is ${unfinished.length ? "partly " : ""}set up in ${root}`);
     console.log(`  ✓ memory: .hunch/${teamWired ? ` (connected to your team's shared store)` : ""}`);
     if (summary.index) console.log(`  ✓ code index: ${summary.index}`);
-    if (summary.hooks.length) console.log(`  ✓ git hooks: ${summary.hooks.join(", ")}`);
+    if (summary.hooks.length) console.log(`  ✓ git hooks: ${summary.hooks.join(", ")} (${summary.commits})`);
     console.log(`  ✓ assistants: ${summary.assistants.join(", ")}`);
     if (summary.skipped.length) console.log(`    not found here, so not configured: ${summary.skipped.join(", ")} (add with --all-assistants)`);
     for (const l of lines) if (l.warn) console.log(l.text);
@@ -1025,7 +1083,8 @@ program
     // The hook may still carry --private from an earlier split overlay; there it means "the overlay".
     if (opts.private && !opts.fromHook && store.refusesPrivate) { store.close(); return quietFail(PRIVATE_IN_TEAM); }
     if (toOverlay && !store.hasPrivate) { store.close(); return opts.quiet ? undefined : fail("--private/--overlay needs HUNCH_PRIVATE_DIR set to an overlay store"); }
-    store.json.ensureDirs();
+    // From a hook on a branch without `.hunch/` (memory is in an overlay): it stays without one.
+    if (!opts.fromHook || branchHasHunch(root)) store.json.ensureDirs();
     // next-commit: the user's commit may have taken held files with it; drop them first.
     if (opts.fromHook) reconcileHeldCaptures(hunchPaths(root).hunch);
     // The hook names the commit it ran for; HEAD may have moved on since (hooks.ts block()).
@@ -1831,6 +1890,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     hookNote += note(formatHookInstall(root, "post-merge hook", pm, " (squash-merge provenance repair + re-syncs grounding docs after a merge that brought memory in)"));
     const pc = installPostCheckoutHook(root, inv.shell);
     hookNote += note(formatHookInstall(root, "post-checkout hook", pc, " (workspace ledger: this machine's branches + worktrees sync through the overlay)"));
+    hookNote += note(machineHooksLine(root));
   }
 
   // 5) one-time migration: MOVE existing public memory INTO the overlay, then make
@@ -8218,13 +8278,10 @@ program
       // exists (hand-edited, or an absolute path gone after a reinstall) — issue #315.
       const stale = ([["post-commit", report.postCommit], ["post-merge", report.postMerge], ["pre-commit", report.preCommit], ["post-checkout", report.postCheckout]] as const)
         .filter(([, e]) => e.state === "stale");
-      // A bare `hunch init` regenerates post-commit without --private/--commit
-      // and pre-commit without --strict, so pointing at it without naming the
-      // options that keep them silently DOWNGRADES the install. --commit is left
-      // out: init's auto-commit is ON unless --no-auto-commit is passed, so a
-      // bare re-run keeps it and naming it here would claim a loss that never happens.
-      const carried = [...new Set(stale.flatMap(([, e]) => e.flags ?? []))].filter((f) => f !== "--commit");
-      const keep = carried.map((f) => (f === "--strict" ? "--enforce-strict" : f === "--private" ? "--private-sync (or --shared-sync)" : "")).filter(Boolean);
+      // A bare `hunch init` regenerates a stale post-commit without --private, so pointing at
+      // it without naming the option would silently DOWNGRADE the install. It keeps the rest.
+      const carried = [...new Set(stale.flatMap(([, e]) => e.flags ?? []))].filter((f) => f === "--private");
+      const keep = carried.map((f) => (f === "--private" ? "--private-sync (or --shared-sync)" : "")).filter(Boolean);
       const staleKeep = carried.length
         ? ` — the stale block carried ${carried.join(", ")}${keep.length ? `: pass ${keep.join(", ")} or they are dropped` : ""}`
         : "";
@@ -8235,11 +8292,11 @@ program
       // post-commit itself is missing or a hook manager is in play.
       const managedMissing = [report.postCommit, report.postMerge].find((e) => e.state === "missing" && e.manager !== "none");
       const fix = managedMissing
-        ? `${managedMissing.manager === "exec-exit" ? "the existing hook exits before an appended block would run" : `a hook manager (${managedMissing.manager}) owns these hooks`}; run \`hunch init\` to print the snippet to add to ${rel(root, managedMissing.path)}`
+        ? `${managedMissing.manager === "exec-exit" ? "the existing hook exits before an appended block would run" : managedMissing.manager === "not-shell" ? "the existing hook is not a shell script" : `a hook manager (${managedMissing.manager}) owns these hooks`}; run \`hunch init\` to print the snippet to add to ${rel(root, managedMissing.path)}`
         : !hooks.postCommit ? "run `hunch init` for the full setup" : "run `hunch index` to install it";
       const problems = [
         missing.length ? `⚠ missing ${missing.join(", ")} — ${fix}` : "",
-        unreachable.length ? `⚠ installed but unreachable: ${unreachable.map(([n]) => n).join(", ")} — never runs; run \`hunch init\` to print the snippet for your hook manager` : "",
+        unreachable.length ? `⚠ installed but unreachable: ${unreachable.map(([n]) => n).join(", ")} — ${unreachable.some(([, e]) => e.manager === "not-shell") ? "Hunch's shell lines sit in a hook that is not a shell script and break it; run \`hunch init\` to take them out" : "never runs; run \`hunch init\` to print the snippet for your hook manager"}` : "",
         stale.length ? `⚠ stale: ${stale.map(([n]) => n).join(", ")} — the hook's command is not a working Hunch launcher; run \`hunch init\` to regenerate it${staleKeep}` : "",
       ].filter(Boolean);
       console.log(`hooks:      ${problems.length
