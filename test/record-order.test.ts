@@ -54,8 +54,8 @@ test("the edit hook and hunch_context name the signed decision first, then the n
   const ctx = store.assembleContext("src/pay.ts");
   for (const brief of [true, false]) {
     const { text } = buildDeliveryEnvelope(ctx, { root, brief, commitReachability: () => "unknown" });
-    assert.deepEqual(named(text), [3, 19, 18, 17, 16, 15, 14, 13], text);
-    assert.match(text, /12 .*hunch_why\("src\/pay\.ts"\) lists them, and page: 2 the next ones/);
+    assert.deepEqual(named(text), brief ? [3, 19, 18, 17] : [3, 19, 18, 17, 16, 15, 14, 13], text);
+    assert.match(text, brief ? /16 .*hunch_why\("src\/pay\.ts"\) lists them, and page: 2 the next ones/ : /12 .*hunch_why\("src\/pay\.ts"\) lists them, and page: 2 the next ones/);
   }
   // Also where the budget cuts the list before the cap does.
   const { text, delivered } = buildDeliveryEnvelope({ ...ctx, budget_tokens: 400 }, { root, brief: true, commitReachability: () => "unknown" });
