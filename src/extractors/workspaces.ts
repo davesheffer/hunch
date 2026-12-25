@@ -389,9 +389,9 @@ export interface BranchLanding {
   rebase: ReadonlyMap<string, string> | null;
 }
 
-export function branchLanding(root: string, name: string, head: string, searched = DEFAULT_SQUASH_SEARCH_COMMITS): BranchLanding {
+export function branchLanding(root: string, name: string, head: string, searched = DEFAULT_SQUASH_SEARCH_COMMITS, onto?: BranchLanding["defaultBranch"]): BranchLanding {
   const main = mainWorktreeRoot(root);
-  const def = defaultBranch(main);
+  const def = onto ?? defaultBranch(main);
   const landing: Landing = {};
   let firstParents: Set<string> | null | undefined;
   const verdict = mergedVerdict(

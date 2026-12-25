@@ -8,6 +8,7 @@
  * and `proposed` until confirmed — advisory and cheap to discard.
  */
 import type { HunchStore } from "../store/hunchStore.js";
+import { amendsTags, revertsTags, unmergedTag } from "../extractors/landing.js";
 import { branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath } from "../extractors/git.js";
 import { isFixSubject, mainOrigins, repairEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
@@ -229,7 +230,8 @@ export async function syncCommit(
   // (every worktree/branch writes to the same overlay — this keeps "what was decided on
   // feature-x?" answerable without fragmenting memory per branch). Empty in detached HEAD.
   const branch = opts.from ? opts.from.branch : currentBranch(root);
-  const branchTag = branch ? [`branch:${branch}`] : [];
+  const branchTag = branch ? [`branch:${branch}`, ...(opts.from ? unmergedTag(root, branch) : [])] : [];
+  const replaces = [...(opts.from ? amendsTags(root, meta.sha) : []), ...revertsTags(meta.body)];
   // Record the commit's `git patch-id --stable` at capture time. A rebase or
   // merge queue rewrites the SHA but keeps the patch-id, and once the original
   // commit object is gone (branch deleted + gc, or a fresh CI clone that never
@@ -299,7 +301,7 @@ export async function syncCommit(
     provenance: {
       source: draft.source,
       confidence: draft.confidence,
-      evidence: [`commit:${meta.shortSha}`, synthEvidence, ...branchTag, ...substantiveFiles.slice(0, 8), ...patchTag, ...repairs],
+      evidence: [`commit:${meta.shortSha}`, synthEvidence, ...branchTag, ...substantiveFiles.slice(0, 8), ...patchTag, ...repairs, ...replaces],
       last_verified: new Date().toISOString(), // when the Hunch last re-derived this
     },
     date: meta.date, // the commit date

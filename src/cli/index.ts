@@ -50,6 +50,7 @@ import { assertCompleteRepoScan, assertNoTotalParseFailure, indexRepo, mergeScan
 import { isParserLoadError, loadNativeTreeSitter } from "../extractors/nativeTreeSitter.js";
 import { syncCommit, recordFailure, captureTestRun, testCaptureSummary, type SyncResult } from "../synthesis/synthesize.js";
 import { rangeCommits as syncRangeCommits, syncRange } from "../synthesis/syncrange.js";
+import { settleLandings } from "../extractors/landing.js";
 import { markCaptured, missedCommits } from "../synthesis/catchup.js";
 import { parseTestReport } from "../extractors/testreport.js";
 import {
@@ -704,7 +705,7 @@ program
     }
     const cmd = writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o));
     say(`  ✓ updated ${rel(root, cmd)} with ambient Hunch context`);
-    syncRuleFiles(root, store.advisoryRecs("constraints"), { decisions: store.advisoryRecs("decisions"), bugs: store.advisoryRecs("bugs") });
+    syncRuleFiles(root, store.advisoryRecs("constraints"), { decisions: store.told(store.advisoryRecs("decisions")), bugs: store.advisoryRecs("bugs") });
 
     // Firmness: stamp .hunch/config.json (default advisory) so `hunch hook` reads a
     // level even before the user runs `hunch firmness` (--firmness validated above).
@@ -1025,12 +1026,21 @@ program
     let publicRepairTouched = false;
     let privateRepairTouched = false;
     let repairedBindings = 0;
+    let landedHere = "";
+    if (opts.fromHook) {
+      try {
+        const settled = settleLandings(store, root, { sha: revParse(target, root), branch: made.branch });
+        publicRepairTouched = settled.homes.has("public");
+        privateRepairTouched = settled.homes.has("private");
+        landedHere = [...settled.landed].find(([, to]) => to === target)?.[0] ?? "";
+      } catch { /* the next commit or merge tries again */ }
+    }
     if (!rangeShas) {
       try {
         const repaired = runRepair(store, root, target, true, { commitMode: "deferred" });
         if (repaired?.applied) {
-          publicRepairTouched = repaired.publicTouched;
-          privateRepairTouched = repaired.privateTouched;
+          publicRepairTouched ||= repaired.publicTouched;
+          privateRepairTouched ||= repaired.privateTouched;
           repairedBindings = repaired.plan.rewrites.length + repaired.policyRewrites.length;
           if (!opts.quiet) console.log(`  ↳ repaired ${repairedBindings} memory binding(s) after rename`);
         }
@@ -1070,7 +1080,7 @@ program
         verify: opts.verify,
         samples: parseSamples(opts.samples),
       };
-      const r = await syncCommit(store, root, target, { ...capture, ...(opts.fromHook ? { from: made } : {}) });
+      const r: SyncResult = landedHere ? { status: "skipped", reason: `this commit is branch ${landedHere}, squashed: its decisions are already recorded` } : await syncCommit(store, root, target, { ...capture, ...(opts.fromHook ? { from: made } : {}) });
       results = [r];
       if (opts.fromHook) {
         const missed = missedCommits(root).filter((c) => c.sha !== target);
@@ -1185,7 +1195,7 @@ program
               ? captureMessage(writtenPublic)
               : graphRefreshed
                 ? "hunch: refresh derived graph and correction reviews"
-                : `hunch: repair ${repairedBindings} binding(s) after rename`,
+                : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : "hunch: note where branch work went",
             { push: false, alsoStage: groundingToStage },
           )
         : null;
@@ -1198,7 +1208,7 @@ program
                 ? `hunch: record ${g2Recorded} G2 shadow observation(s) and correction reviews`
                 : privateCorrectionQueued && graphRefreshed
                   ? "hunch: refresh correction review proposals"
-                  : `hunch: repair ${repairedBindings} binding(s) after rename`,
+                  : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : "hunch: note where branch work went",
             {
               push: true,
               protectedRepoRoot: root,
@@ -5735,7 +5745,7 @@ program
       root,
       symbols: store.recs("symbols"),
       components: store.recs("components"),
-      decisionCorpus: store.recs("decisions"),
+      decisionCorpus: store.told(),
       historical: !!asOf,
       profile: opts.profile as DeliveryProfile,
       supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks],
@@ -6933,7 +6943,7 @@ program
   .action(() => {
     const { store } = storeFor();
     try {
-      const collisions = topicCollisions(store.recs("decisions"));
+      const collisions = topicCollisions(store.told());
       if (collisions.size === 0) {
         console.log("✓ No topic collisions — every topic has at most one live decision.");
         return;
@@ -6958,7 +6968,7 @@ program
   .action(async (opts: { json?: boolean }) => {
     const { store, root } = storeFor();
     try {
-      const decisionsForEsc = store.recs("decisions");
+      const decisionsForEsc = store.told();
       const items = pendingEscalations(decisionsForEsc);
       // Premise decay rides the same inline surface: a decision whose recorded
       // reason died is a QUESTION for the human — authority never changes here.
@@ -7174,6 +7184,10 @@ program
         return;
       }
       // An unresolvable DEFAULT range just means no merge happened: detection is skipped below.
+      if (opts.fromHook) {
+        const { homes } = settleLandings(store, root);
+        if (homes.size) pumpMemoryHomes(store, root, homes, "hunch: note where branch work went");
+      }
       const decisions = store.recs("decisions");
       // One save path per file, so queue semantics cannot drift across write sites.
       let queue = readPendingRepairs(root);
@@ -7454,7 +7468,7 @@ program
     const { store, root } = storeFor();
     try {
       const { findings } = computeDrift(store, root);
-      const collisions = topicCollisions(store.recs("decisions"));
+      const collisions = topicCollisions(store.told());
       // ledger≠records: when the partition this store IS has a change ledger, its records must be
       // exactly what the ledger implies (nuryel.replay/1). No ledger, nothing to check.
       const own = partitionOf(store);
@@ -7795,7 +7809,7 @@ program
     const { store } = storeFor();
     try {
       if (opts.private && !store.hasPrivate) return fail("no private overlay configured — run `hunch private` (or `hunch shared`) first.");
-      const decisions = opts.private ? store.recs("decisions") : store.json.loadAll("decisions");
+      const decisions = store.told(opts.private ? undefined : store.json.loadAll("decisions"));
       const { recent, roadmap, pendingReview } = nowData(decisions, Number(opts.recent) || 10);
       console.log(`🔥 Recent (${recent.length})${opts.private ? " — union incl. private overlay; do not paste publicly" : ""}:`);
       for (const r of recent) console.log(`  ${r.date}  [${r.status}] ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""})`);

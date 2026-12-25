@@ -355,7 +355,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           if (taskId && evt.transcript_path && groundingDeliveries(readTaskReport(root, taskId).deliveries).length) {
             store ??= openTeamStore(root).store;
             const s = store;
-            inferApplications(root, taskId, { decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs"), constraints: s.advisoryRecs("constraints"), findings: s.advisoryRecs("findings") }, evt.transcript_path, evt.last_assistant_message);
+            inferApplications(root, taskId, { decisions: s.told(s.advisoryRecs("decisions")), bugs: s.advisoryRecs("bugs"), constraints: s.advisoryRecs("constraints"), findings: s.advisoryRecs("findings") }, evt.transcript_path, evt.last_assistant_message);
           }
         } catch { /* observation only */ }
         try {
@@ -611,7 +611,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         const s = new HunchStore(paths);
         try {
           if (provider === "claude") {
-            try { syncRuleFiles(root, s.advisoryRecs("constraints"), { decisions: s.advisoryRecs("decisions"), bugs: s.advisoryRecs("bugs") }); }
+            try { syncRuleFiles(root, s.advisoryRecs("constraints"), { decisions: s.told(s.advisoryRecs("decisions")), bugs: s.advisoryRecs("bugs") }); }
             catch { /* the edit hook still shows the rules */ }
           }
           // Mode-aware: in unified ("shared") mode the public `.hunch/` is only a routing
@@ -983,7 +983,7 @@ const TASK_SELECTION_GISTS = 2;
  *  private decision's repair stays answerable by id. */
 async function actionableEscalationsWithAnchors(root: string, store: HunchStore): Promise<{ actionable: Escalation[]; anchors: Map<string, readonly string[]> }> {
   const decisions = store.advisoryRecs("decisions");
-  const all = store.recs("decisions");
+  const all = store.told();
   const anchors = new Map<string, readonly string[]>(all.map((d) => [d.id, d.related_files] as const));
   const escalations = pendingEscalations(decisions);
   escalations.push(...premiseEscalations(decisions, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
@@ -1030,7 +1030,7 @@ function scorePromptSelection(root: string, store: HunchStore, provider: HookPro
   if (nonTaskPromptReason(evt.prompt)) return { qualifying: [], top: [] };
   // Host-injected blocks (reminders, browser instructions) are not the task the human named.
   return selectForTask(liveSelectionRecords({
-    decisions: store.recs("decisions"),
+    decisions: store.told(),
     bugs: store.recs("bugs"),
     constraints: store.recs("constraints"),
     findings: store.recs("findings"),
@@ -1092,7 +1092,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
     const ctx = {
       target: PROMPT_DELIVERY_TARGET,
       constraints: store.recs("constraints").filter((r) => ids.has(r.id)),
-      decisions: store.recs("decisions").filter((r) => ids.has(r.id)),
+      decisions: store.told().filter((r) => ids.has(r.id)),
       bugs: store.recs("bugs").filter((r) => ids.has(r.id)),
       blast_radius: [],
       components: [],
@@ -1104,7 +1104,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
       root,
       symbols: store.recs("symbols"),
       components: store.recs("components"),
-      decisionCorpus: store.recs("decisions"),
+      decisionCorpus: store.told(),
       supplements: [],
       taskSelected: ids,
       // A prompt receipt must not spawn git (hook-budget): reachability is checked at edit-time grounding.
@@ -1171,7 +1171,7 @@ function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHo
   const store = openStore();
   if (!store) return "";
   const constraints = store.advisoryRecs("constraints");
-  const history = { decisions: store.advisoryRecs("decisions"), bugs: store.advisoryRecs("bugs") };
+  const history = { decisions: store.told(store.advisoryRecs("decisions")), bugs: store.advisoryRecs("bugs") };
   const lines = [...linesForFiles(files, constraints, history).values()];
   if (!lines.length) { noteOpened(evt.session_id, key, files); return ""; }
   // Claude Code already gave this agent the rule files of what its file tools opened.
@@ -1219,7 +1219,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   let docGround = "";
   if (/\.(md|mdx)$/i.test(target)) {
     try {
-      docGround = renderDocGrounding(parseDocAnchors(readFileSync(abs, "utf8")), store.recs("decisions"));
+      docGround = renderDocGrounding(parseDocAnchors(readFileSync(abs, "utf8")), store.told());
     } catch { /* unreadable / not yet created — no doc grounding */ }
   }
   // A task whose prompt was scored (promptTaskSelection) gets the file's
@@ -1302,7 +1302,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     root,
     symbols: store.recs("symbols"),
     components: store.recs("components"),
-    decisionCorpus: store.recs("decisions"),
+    decisionCorpus: store.told(),
     supplements,
     ...(selected ? { taskSelected: selected } : {}),
   };
