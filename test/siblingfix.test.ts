@@ -695,8 +695,11 @@ test("the real pre-edit hook injects the lesson even when the graph holds no rec
   assert.match(context, /isOurClaudeHook/);
   assert.match(context, /A mixed entry stays foreign/);
   assert.equal(context.match(/^## .*/m)?.[0], "## ⚠ Fix not carried to this function", "the lesson leads the grounding");
-  const again = JSON.parse(hook("sib-session")) as { hookSpecificOutput?: { additionalContext?: string } };
-  assert.match(again.hookSpecificOutput?.additionalContext ?? "", /unchanged this session .*sibling-fix lesson/, "a repeat edit gets the one-line delta");
+  // Was a one-line "unchanged this session" on every further edit: text without news.
+  assert.equal(hook("sib-session"), "", "the agent still has the lesson, so a repeat edit says nothing");
+  // The fix is on disk, not committed: this copy has it.
+  writeFileSync(join(root, "src", "claude.ts"), `import { x } from "./x.js";\n\n${fixedMatcher("isOurClaudeHook")}\nexport const other = 1;\n`);
+  assert.doesNotMatch(hook("sib-other-session"), /Fix not carried/);
 });
 
 test("a file edited through a shell command gets the same grounding after the command", { timeout: 120_000 }, t => {

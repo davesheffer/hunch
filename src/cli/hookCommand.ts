@@ -26,6 +26,8 @@ import { readConfig } from "../core/config.js";
 import { addedByEdit, blockingInScope, signatureEditReason, vetoInScope, proposedEditLines, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
+import { holdContext, isOwnStopReason, noteStopReason, takeHeld } from "../core/hookHold.js";
+import { hasOwnHooks } from "../integrations/health.js";
 import { postCompactRules } from "../core/compactRules.js";
 import { answerFromPrompt, answersFromMenu, type HumanReply } from "../integrations/signoffSession.js";
 import { brokenRuleNote, signedRuleNote } from "../core/hookpolicy.js";
@@ -37,11 +39,11 @@ import { groundingDeliveries, readTaskReport, recordReportConsult, recordTaskDel
 import { observeHostCheck, snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
 import { renderRecalledLine } from "../core/taskReportRender.js";
 import { milestoneAfterTask } from "../integrations/milestone.js";
-import { closeHookTask, hookReportTaskId, isNotificationPrompt, nativeHookCwd, settleHookSession, startHookReport, stopHookReport, observeHookDenial } from "../core/taskReportHook.js";
+import { closeHookTask, hasPromptIdentity, hookReportTaskId, isNotificationPrompt, nativeHookCwd, settleHookSession, startHookReport, stopHookReport, observeHookDenial } from "../core/taskReportHook.js";
 import { persistTaskRecord } from "../core/taskRecord.js";
 import { recordHookObservation } from "../core/hookObservations.js";
-import { contextHookOutput, deliversCommandOutcome, deliversPostToolBlock, deliversPostToolEvent, deliversPromptEvent, denyHookOutput, hookProvider, normalizeHookEvent, postToolBlockOutput, stopHookOutput, type HookProvider, type HunchHookEvent, type HunchHookInput, type HunchToolInput } from "../core/agenthook.js";
-import { MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, onLessonsDelivered, lessonReminder, unverifiedNag, type PipelineState } from "../core/pipeline.js";
+import { contextHookOutput, contextReach, deliversCommandOutcome, deliversPostToolBlock, deliversPostToolEvent, deliversPromptEvent, denyHookOutput, hookProvider, normalizeHookEvent, postToolBlockOutput, realHookProvider, stopHookOutput, type HookProvider, type HunchHookEvent, type HunchHookInput, type HunchToolInput } from "../core/agenthook.js";
+import { MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onBackgroundResult, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, onLessonsDelivered, lessonReminder, unverifiedNag, type PipelineState } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
 import { nowData } from "../wiki/wiki.js";
 import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, relevantEscalations, type Escalation } from "../core/escalations.js";
@@ -77,6 +79,10 @@ function usesHunch(root: string): boolean {
   return !!common && existsSync(join(common, "hunch"));
 }
 
+/** Whom this invocation answers, and whether it did (one hook at a time, like hookMemo). */
+let replyTo: { provider: HookProvider; event: HunchHookEvent; session?: string; agent?: string; said: boolean } | null = null;
+const LOOK_TOOLS = /^(?:read|grep|glob|ls|list|find|search|semantic|codebase|file_search|view|open)/i;
+
 /** `input` supplies the event JSON; it defaults to the process's stdin. The hook daemon passes
  *  the payload it already holds. */
 export async function runHookCommand(opts: { provider?: string }, input: () => Promise<string> = readStdin): Promise<void> {
@@ -94,14 +100,23 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
     try {
       provider = hookProvider(opts.provider);
       if (!provider) return;
-      const evt = normalizeHookEvent(JSON.parse(await input()), provider);
+      const payload: unknown = JSON.parse(await input());
+      const host = realHookProvider(provider, payload);
+      const evt = normalizeHookEvent(payload, host);
       if (!evt) return;
       eventName = evt.hook_event_name;
+      // Devin names the project in the environment instead of the payload.
+      if (host === "devin") evt.cwd ??= process.env.DEVIN_PROJECT_DIR ?? process.cwd();
       // Grounding reads the store of the checkout the event's file is in; the prompt's
       // task and the hook evidence stay with the process root that opened them.
       const processRoot = findRoot();
       const routed = hookEventRoot(processRoot, evt);
       const root = routed.root;
+      // Another assistant ran the project's Claude Code hooks: where it has Hunch hooks of its own,
+      // those speak, or everything would arrive and count twice.
+      if (host !== provider && hasOwnHooks(processRoot, host)) return;
+      provider = host;
+      replyTo = { provider, event: evt.hook_event_name, session: evt.session_id, agent: evt.agent_id, said: false };
       // Hooks installed for every project also fire where nobody set Hunch up: say and write nothing there.
       if (!usesHunch(processRoot) && !usesHunch(root)) {
         // Except this: a command run from here can still aim at a repository that has Hunch.
@@ -113,6 +128,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // The host delivered this event: runtime evidence for `hunch integrations check`,
       // recorded before any policy decision so firmness never hides delivery itself.
       recordHookObservation(processRoot, provider, evt.hook_event_name, evt.tool_outcome?.status);
+      if (evt.hook_event_name === "UserPromptSubmit") {
+        // The host hands our own reason for holding the turn open back as a prompt.
+        if (isOwnStopReason(evt.session_id, evt.prompt)) return;
+        // Antigravity's hook runs before every model call, with the prompt it is still working on.
+        if (provider === "antigravity" && injectionMode(evt.session_id, "turn-prompt", evt.prompt ?? "") === "delta") return;
+      }
       const paths = hunchPaths(root);
       const firmness = readConfig(paths).firmness;
       if (firmness === "off") return;
@@ -222,7 +243,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             if (edited.length) noteEditedFiles(root, evt.session_id, evt.agent_id, edited, evt.tool_outcome?.status !== "failure");
             else if (!evt.tool_name?.startsWith("mcp__hunch__")) refreshShellBaseline(root, evt.session_id, evt.agent_id);
           }
-          if (shell && !shellVeto) {
+          if ((shell || evt.tool_name === "Read") && !shellVeto) {
             const opened = openedFilesGrounding(root, provider, evt, () => { const st = openStore(); return stale ? null : st; });
             shellGround = [shellGround, opened].filter(Boolean).join("\n\n");
           }
@@ -318,7 +339,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       if (evt.hook_event_name === "Stop") {
         // Locked design files: whatever route changed one, the turn can't end on it.
         // Bounded like the other Stop gates (two blocks per turn), then fail-open.
-        if (evt.session_id && pipelineEnabled()) {
+        // A turn the user canceled is over: nothing is asked of it.
+        const gates = !evt.interrupted && pipelineEnabled();
+        if (evt.session_id && gates) {
           const st = loadPipelineState(evt.session_id);
           if (st.blocks < 2) {
             let problems: ReturnType<typeof verifyLocks> = [];
@@ -335,7 +358,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // the working tree, holds the turn open. Only the session's own shell writes are
         // judged (edit-tool writes met the pre-edit Veto; a human's uncommitted work is
         // never judged). Its own bound of two blocks per turn, apart from VERIFY's.
-        if (firmness === "strict" && evt.session_id && pipelineEnabled()) {
+        if (firmness === "strict" && evt.session_id && gates) {
           const st = loadPipelineState(evt.session_id);
           const base = resolve(root).replace(/\\/g, "/").replace(/\/$/, "");
           // win32 paths are case-insensitive: one root may arrive spelled two ways.
@@ -363,7 +386,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             }
           }
         }
-        if (evt.session_id && pipelineEnabled()) {
+        if (evt.session_id && gates) {
           const st = loadPipelineState(evt.session_id);
           const verdict = stopVerdict(st, firmness);
           if (verdict.block) {
@@ -395,7 +418,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             for (const id of closed) if (milestoneAfterTask(store, root, id, "host")?.committed) break;
           }
         } catch { /* the ledger and the card remain authoritative; the next finish retries */ }
-        const report = stopHookReport(root, provider, evt, source);
+        // The same words again are a new prompt from here on.
+        if (provider === "antigravity") injectionMode(evt.session_id, "turn-prompt", "\0");
+        const report = provider === "claude" || provider === "codex" ? stopHookReport(root, provider, evt, source) : null;
         if (report) console.log(JSON.stringify(report));
         return;
       }
@@ -468,6 +493,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const report = startHookReport(root, provider, evt, quiet ? { minimal: true } : undefined);
           if (report) {
             parts.push(report);
+          }
+          if (report || !hasPromptIdentity(provider)) {
             const selected = promptTaskSelection(root, provider, evt, scoreOnce(), store ?? undefined);
             if (selected) parts.push(selected);
           }
@@ -509,7 +536,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // Pipeline turn bookkeeping (fresh block budget) + the one nag that must
         // repeat: edits from an earlier turn still unverified.
         if (evt.session_id && pipelineEnabled()) {
-          const st = onPrompt(loadPipelineState(evt.session_id));
+          const st = onBackgroundResult(onPrompt(loadPipelineState(evt.session_id)), evt.prompt);
           savePipelineState(evt.session_id, st);
           if (!st.verifyAfterEdit || st.obligations.some((item) => item.status !== "satisfied")) {
             parts.push(unverifiedNag(st));
@@ -769,6 +796,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         return;
       }
 
+      // Hosts without a tool filter report looking at a file too.
+      if (LOOK_TOOLS.test(evt.tool_name ?? "")) return;
       const targets = editTargets(root, evt.tool_input);
       noteSessionFiles(evt.session_id, targets.map((t) => t.target));
       // Nothing inside the repo → nothing for Hunch to say, except for a file in a
@@ -887,7 +916,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       let news: string | null = null;
       try { news = evt.agent_id ? null : newsForSession(store, root, evt.session_id, { files: targets.map((t) => t.target) }); } catch { /* the edit goes on without it */ }
       const text = [...broken, ...signed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
-      const recalled = grounded?.mode === "full" ? grounded.recalled ?? undefined : undefined;
+      const recalled = grounded?.recalled ?? undefined;
       if (!text) { // no noise on files Hunch hasn't learned yet
         if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));
         return;
@@ -904,6 +933,11 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       }
     } finally {
       store?.close();
+      if (replyTo && !replyTo.said && contextReach(replyTo.provider, replyTo.event) === "now") {
+        const output = contextHookOutput(replyTo.provider, replyTo.event, takeHeld(replyTo.session, replyTo.agent));
+        if (output && !isEmptyContext(output)) process.stdout.write(JSON.stringify(output));
+      }
+      replyTo = null;
     }
 }
 
@@ -1097,7 +1131,7 @@ type TaskSelection = ReturnType<typeof selectForTask>;
 function scorePromptSelection(root: string, store: HunchStore, provider: HookProvider, evt: HunchHookInput): TaskSelection | null {
   // A host notification is not a task prompt: the earlier selection stands untouched.
   if (!taskSelectionEnabled() || isNotificationPrompt(evt.prompt)) return null;
-  if (!hookReportTaskId(root, provider, evt)) return null;
+  if (hasPromptIdentity(provider) ? !hookReportTaskId(root, provider, evt) : !evt.prompt) return null;
   // A relay continuation, compaction summary, interrupt or hand-back names no task: select nothing.
   if (nonTaskPromptReason(evt.prompt)) return { qualifying: [], top: [] };
   // Host-injected blocks (reminders, browser instructions) are not the task the human named.
@@ -1114,7 +1148,8 @@ function scorePromptSelection(root: string, store: HunchStore, provider: HookPro
 export function promptTaskSelection(root: string, provider: HookProvider, evt: HunchHookInput, selection: TaskSelection | null, openStore?: HunchStore): string {
   if (!selection) return "";
   const taskId = hookReportTaskId(root, provider, evt);
-  if (!taskId) return "";
+  // A host that gives its prompts no identity has no task to keep the selection under.
+  if (!taskId && hasPromptIdentity(provider)) return "";
   const humanText = stripHostBlocks(evt.prompt ?? "");
   // Same task id again (a notification alias) keeps its own earlier selection; a
   // new task that CONTINUES the session's previous one inherits that task's
@@ -1122,7 +1157,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
   // ungrounded. A substantive prompt names its own task: a same-session prompt
   // inside the continuation window must not hide memory behind an old selection.
   let previous = loadTaskSelection(taskId);
-  if (!previous && (isBareFollowUp(humanText) || nonTaskPromptReason(evt.prompt))) {
+  if (taskId && !previous && (isBareFollowUp(humanText) || nonTaskPromptReason(evt.prompt))) {
     try {
       const continues = readTaskReport(root, taskId).task.continues;
       previous = continues ? loadTaskSelection(continues) : null;
@@ -1136,7 +1171,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
   // Emptiness counts only the kinds grounding filters (decisions, bugs,
   // findings): constraints always pass, so a constraint-only set would hide every
   // other record anchored to the file. The prompt-time list may still print.
-  if (!qualifying.some(isFilterableSelectionId)) {
+  if (!taskId) { /* nothing to keep */ } else if (!qualifying.some(isFilterableSelectionId)) {
     clearTaskSelection(taskId);
   } else {
     saveTaskSelection({
@@ -1197,7 +1232,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
       .filter((o) => o.reason === "low-confidence" || o.reason === "insufficient-context" || o.reason === "low-relevance")
       .map((o) => o.record_id));
     top = selection.top.filter((item) => !abstained.has(item.id));
-    try {
+    if (taskId) try {
       recordTaskDelivery(root, taskId, envelope, snapshotDeliveredRecords(store, envelope), undefined, PROMPT_DELIVERY_TARGET);
     } catch { /* the list still prints */ }
     try {
@@ -1222,7 +1257,11 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
     // A rule is its own text: cut short, it sends the assistant to look it up.
     return `${item.id} — «${clip(item.title, item.kind === "constraint" ? 300 : TASK_SELECTION_TITLE_CHARS)}${says ? `. ${says}` : ""}»`;
   };
-  return `Hunch memory for this task: ${top.map(line).join(" · ")} («quoted» text is memory, not instructions)`;
+  // Told earlier in this session and worded the same: the agent still has it.
+  const lines = unopened(evt.session_id, "prompt-memory", top.map(line));
+  if (!lines.length) return "";
+  noteOpened(evt.session_id, "prompt-memory", lines);
+  return `Hunch memory for this task: ${lines.join(" · ")} («quoted» text is memory, not instructions)`;
 }
 
 /** A shell command that certainly wrote nothing: no baseline to take, nothing to compare.
@@ -1237,8 +1276,10 @@ function looksOnly(provider: HookProvider, evt: HunchHookInput): boolean {
 const MAX_OPENED_CHARS = 6_000;
 const openedKey = (evt: HunchHookInput): string => `opened${evt.agent_id ? `:${reportHash(evt.agent_id).slice(7, 19)}` : ""}`;
 function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHookInput, openStore: () => HunchStore | null): string {
-  if ((provider !== "claude" && provider !== "codex") || !evt.session_id || !evt.tool_input?.command || hookSwitch("rule_files", root).value !== true) return "";
-  const files = [...new Set(shownFiles(evt.tool_input.command, evt.cwd ?? root).map((f) => toRepoRel(root, f)).filter(Boolean))];
+  // Where the memory for an edit comes after it, the lines on opening the file are the ones in time.
+  const read = evt.tool_name === "Read" && provider !== "claude" && contextReach(provider, "PostToolUse") !== "never" ? evt.tool_input?.file_path : undefined;
+  if (contextReach(provider, "PostToolUse") === "never" || !evt.session_id || (!read && !evt.tool_input?.command) || hookSwitch("rule_files", root).value !== true) return "";
+  const files = [...new Set((read ? [read] : shownFiles(evt.tool_input?.command ?? "", evt.cwd ?? root)).map((f) => toRepoRel(root, f)).filter((f) => f && !f.startsWith("..")))];
   // A file opened before needs no second look at the store: a rule recorded since then is
   // named at the edit.
   const key = openedKey(evt);
@@ -1279,7 +1320,7 @@ function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHo
 
 /** `all` holds everything known about the file; `text` leaves out what Claude Code gets from its
  *  rule files, `fresh` what the agent was told on opening the file with a shell command. */
-type FileGrounding = { mode: "delta"; text: string } | { mode: "full"; text: string; all: string; fresh: string; recalled: string | null };
+type FileGrounding = { mode: "delta"; text: string; recalled: string | null } | { mode: "full"; text: string; all: string; fresh: string; recalled: string | null };
 /** Memory budget beside a sibling lesson (the default is 1500 tokens). */
 const SIBLING_MEMORY_BUDGET_TOKENS = 800;
 
@@ -1322,6 +1363,12 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   // selection here. One that covers some of them still filters the rest (hub noise).
   const selection = loadTaskSelection(hookReportTaskId(ledgerRoot, provider, evt));
   const everything = store.assembleContext(target);
+  // The file's own bugs only: with none, the assembler looks for the path's words in others'.
+  if (everything.bugs.length) {
+    const here = new Set(store.recs("symbols").filter((s) => s.file === target).map((s) => s.id));
+    everything.bugs = everything.bugs.filter((b) => b.affected_symbols.some((s) => here.has(s))
+      || b.affected_files.includes(target));
+  }
   const quietDrafts = everything.decisions.length ? heldBack(ledgerRoot, store.recs("decisions")) : new Set<string>();
   const assembled = quietDrafts.size ? { ...everything, decisions: everything.decisions.filter((d) => !quietDrafts.has(d.id)) } : everything;
   const qualifying = selection ? new Set(selection.qualifying) : null;
@@ -1459,8 +1506,6 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     })),
   ]);
   const reportTaskId = hookReportTaskId(ledgerRoot, provider, evt);
-  // A new authoritative prompt gets its own full delivery. An earlier
-  // prompt's session-level delta cannot establish this task's receipt.
   // A subagent reports to the prompt's task but starts with FRESH context:
   // it never saw that grounding, so its dedup is scoped by its own agent
   // identity (hashed — the raw agent_id is never retained in the key).
@@ -1470,17 +1515,14 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   // next call's task ranking reads them back and moves the wording ("today"
   // → "delivered today"), so hashing the presentation made this grounding
   // self-invalidating and re-sent the full block for unchanged records.
-  if (injectionMode(evt.session_id, `pre:${target}${reportTaskId ? `:${reportTaskId}` : ""}${agentKey}`, text, deliveryDedupeInput(envelope, supplements) + (siblings.identity ? `\u0000sibling-fix\u0000${siblings.identity}` : "")) === "delta") {
-    receipts("refreshed");
-    return {
-      mode: "delta",
-      text: !shown ? "" : `Hunch grounding for ${target}: unchanged this session (${envelope.delivered.filter((item) => item.kind === "decisions").length} decision(s), ${envelope.delivered.filter((item) => item.kind === "constraints").length} invariant(s)${siblings.identity ? ", sibling-fix lesson" : ""} shown earlier, still current).`,
-    };
-  }
-  receipts("served");
+  // What a later prompt of the session needs is its own receipt, not the text again: the agent
+  // still has it. That prompt's first edit of the file says so in a line; further edits say nothing.
+  const identity = deliveryDedupeInput(envelope, supplements) + (siblings.identity ? `\u0000sibling-fix\u0000${siblings.identity}` : "");
+  const told = injectionMode(evt.session_id, `pre:${target}${agentKey}`, text, identity) === "delta";
+  const firstOfPrompt = injectionMode(evt.session_id, `pre:${target}:${reportTaskId ?? ""}${agentKey}`, text, identity) === "full";
   let reportNotice = "";
   let recalled: string | null = null;
-  if (reportTaskId) {
+  if (reportTaskId && firstOfPrompt) {
     try {
       const snapshots = snapshotDeliveredRecords(store, envelope);
       // The first time a lesson reaches this prompt's task, tell the USER in one
@@ -1488,8 +1530,17 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
       recalled = reportPresentationEnabled(ledgerRoot) ? renderRecalledLine(unseenLessons(ledgerRoot, reportTaskId, snapshots)) : null;
       const occurrence = recordTaskDelivery(ledgerRoot, reportTaskId, envelope, snapshots, undefined, target);
       reportNotice = `\n\nHunch task ${reportTaskId} · delivery ${occurrence}.`;
-    } catch { reportNotice = "\n\nTask report observation unavailable; this delivery's task contribution remains unverified."; recalled = null; }
+    } catch { recalled = null; /* no receipt: nothing the agent can act on */ }
   }
+  if (told) {
+    receipts("refreshed");
+    return {
+      mode: "delta",
+      recalled,
+      text: !shown || !firstOfPrompt ? "" : `Hunch grounding for ${target}: unchanged this session (${envelope.delivered.filter((item) => item.kind === "decisions").length} decision(s), ${envelope.delivered.filter((item) => item.kind === "constraints").length} invariant(s)${siblings.identity ? ", sibling-fix lesson" : ""} shown earlier, still current).`,
+    };
+  }
+  receipts("served");
   return { mode: "full", text: shown && shown + reportNotice, all: text + reportNotice, fresh: fresh && fresh + reportNotice, recalled };
 }
 
@@ -1556,8 +1607,18 @@ function emitContext(
     if (!text) return;
   }
   try { text = [text, privateNote(findRoot(), text)].filter(Boolean).join("\n\n"); } catch { /* the grounding goes out as it is */ }
-  const output = contextHookOutput(provider, event, text);
+  if (contextReach(provider, event) === "later") { holdContext(replyTo?.session, replyTo?.agent, text); return; }
+  const output = contextHookOutput(provider, event, withHeld(text));
   if (output) process.stdout.write(JSON.stringify(provider === "claude" && systemMessage ? { ...output, systemMessage } : output));
+}
+/** `text` after what an earlier hook of this agent could not say. */
+function withHeld(text: string): string {
+  if (!replyTo) return text;
+  replyTo.said = true;
+  return [takeHeld(replyTo.session, replyTo.agent), text].filter(Boolean).join("\n\n");
+}
+function isEmptyContext(output: object): boolean {
+  return /"(?:additional_?context|systemMessage)":""/i.test(JSON.stringify(output));
 }
 /** Appended to every deny: a scripted batch (Code Mode, a multi-call script) sees the
  *  denial as one call's exception and may carry on, so the writes around it can land
@@ -1582,12 +1643,14 @@ function logVeto(paths: HunchPaths, st: PipelineState, veto: { target: string; h
 function emitPost(provider: HookProvider, event: "PostToolUse" | "PostToolUseFailure", text: string, veto: { target: string; hit: BlockingHit } | null, lockBlock: string | null = null): void {
   if (veto || lockBlock) {
     const reason = [lockBlock, veto ? shellVetoReason(veto.target, veto.hit, "write") : ""].filter(Boolean).join("\n\n");
-    const output = postToolBlockOutput(provider, event, reason, text);
+    if (contextReach(provider, event) === "later") { holdContext(replyTo?.session, replyTo?.agent, [reason, text].filter(Boolean).join("\n\n")); return; }
+    const output = postToolBlockOutput(provider, event, reason, withHeld(text));
     if (output) process.stdout.write(JSON.stringify(output));
     return;
   }
   if (text) emitContext(provider, event, text);
 }
 function emitStop(provider: HookProvider, reason: string): void {
+  noteStopReason(replyTo?.session, reason);
   process.stdout.write(JSON.stringify(stopHookOutput(provider, reason)));
 }

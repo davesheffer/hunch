@@ -11,6 +11,7 @@ import { HUNCH_VERSION } from "../core/version.js";
 import { readConfig } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
 import { readHookObservations, type HookObservation } from "../core/hookObservations.js";
+import { contextTiming, type HookProvider } from "../core/agenthook.js";
 import { HOOK_LAUNCHER_FILE, claudeHookLauncherCommand, HOOK_LAUNCHER_MARKER, LEGACY_HOOK_LAUNCHER_FILE, isLauncherHookCommand, isShape1LauncherHookCommand, isLegacyLauncherHookCommand, bootstrapRunsLauncher, declaredLauncherPin, launcherIsCurrent, launcherPinOf, ownsLauncherText, renderHookLauncher } from "./hookLauncher.js";
 
 /** Normalized hook events that prove each capability was delivered by the host. */
@@ -30,16 +31,26 @@ export type HealthStatus = "verified" | "advisory-only" | "unsupported" | "untes
 export const HARNESSES = {
   claude: { mcp: ".mcp.json", hooks: ".claude/settings.json", key: "mcpServers", events: ["SessionStart", "PreToolUse", "PostToolUseFailure", "PreCompact"] },
   codex: { mcp: ".codex/config.toml", hooks: ".codex/hooks.json", key: "hooks", events: ["SessionStart", "PreToolUse", "PostToolUse", "PreCompact"] },
-  cursor: { mcp: ".cursor/mcp.json", hooks: ".cursor/hooks.json", key: "mcpServers", events: ["sessionStart", "preToolUse", "postToolUse", ""] },
-  vscode: { mcp: ".vscode/mcp.json", hooks: ".github/hooks/hunch.json", key: "servers", events: ["SessionStart", "PreToolUse", "PostToolUse", ""] },
+  cursor: { mcp: ".cursor/mcp.json", hooks: ".cursor/hooks.json", key: "mcpServers", events: ["sessionStart", "preToolUse", "postToolUse", "preCompact"] },
+  vscode: { mcp: ".vscode/mcp.json", hooks: ".github/hooks/hunch.json", key: "servers", events: ["SessionStart", "PreToolUse", "PostToolUse", "PreCompact"] },
   windsurf: { mcp: ".windsurf/mcp_config.json", hooks: ".windsurf/hooks.json", key: "mcpServers", events: ["", "pre_write_code", "post_run_command", ""] },
-  antigravity: { mcp: ".agents/mcp_config.json", hooks: ".agents/hooks.json", key: "mcpServers", events: ["PreInvocation", "PreToolUse", "", ""] },
+  antigravity: { mcp: ".agents/mcp_config.json", hooks: ".agents/hooks.json", key: "mcpServers", events: ["PreInvocation", "PreToolUse", "PostToolUse", ""] },
 } as const;
 export type Harness = keyof typeof HARNESSES;
+/** Hooks Hunch did not install before 2.2.0: an older setup keeps working without them. */
+const SINCE_2_2: ReadonlySet<string> = new Set(["cursor:preCompact", "vscode:PreCompact", "antigravity:PostToolUse"]);
 /** Devin Desktop (formerly Windsurf) reads workspace hooks from .devin/hooks.json
  * and falls back to the legacy .windsurf/hooks.json only when that file is absent
  * or defines no hooks (docs.devin.ai/desktop/cascade/hooks, #494). */
 export const DEVIN_HOOKS = ".devin/hooks.json";
+/** Devin's current file: the event map itself, without a `hooks` key. */
+export const DEVIN_V1_HOOKS = ".devin/hooks.v1.json";
+
+/** Whether this repository runs Hunch from the host's own hook settings. Fails to "no". */
+export function hasOwnHooks(root: string, host: HookProvider): boolean {
+  const file = host === "devin" ? DEVIN_V1_HOOKS : HARNESSES[host].hooks;
+  try { return new RegExp(`--provider\\W+${host}\\b`).test(readFileSync(join(root, file), "utf8")); } catch { return false; }
+}
 
 /** The hooks file the host actually reads, so doctor inspects the active one. */
 export function activeHooksFile(root: string, harness: Harness): string {
@@ -103,6 +114,15 @@ function hookCommands(value: unknown, includeDisabled = false): string[] {
   const own = publishedHookCommand(command) !== undefined || isLauncherHookCommand(command) || /(?:dist|src)[\\/]+cli[\\/]+index\.(?:js|ts)/.test(command)
     && /\s"?hook"?(?:\s+"?--provider"?\s+"?[a-z]+"?)?\s*$/.test(command);
   return [...(own ? [command] : []), ...(obj.hooks ? hookCommands(obj.hooks, includeDisabled) : [])];
+}
+
+/** The per-shell spellings of a Copilot hook's own command (providers.ts writeVscodeHooks). */
+function shellVariants(value: unknown): string[] {
+  return (Array.isArray(value) ? value : []).flatMap((entry) => {
+    const { command, bash, powershell } = (entry ?? {}) as Obj;
+    if (typeof command !== "string" || !hookCommands(entry, true).length) return [];
+    return [bash, powershell].filter((v): v is string => typeof v === "string" && v.startsWith(command));
+  });
 }
 
 /** Recognize only generated npm commands, including their legacy quoted form.
@@ -265,6 +285,9 @@ export function inspectIntegrations(root: string, selected?: Harness): Integrati
         disabled = config.disableAllHooks === true;
         events = object(harness === "antigravity" ? config.hunch : config.hooks);
         const commands = Object.values(events).flatMap(v => hookCommands(v));
+        if (harness === "antigravity" && commands.length && !JSON.stringify(events.PreToolUse ?? "").includes("edit_file")) {
+          report.notes.push(`${hooksFile} names tools Antigravity has renamed, so its edits pass unseen; run \`hunch init\` to update it`);
+        }
         recordPins(hooksFile, commands);
         if (commands.some(isShape1LauncherHookCommand)) report.notes.push(`${hooksFile} hooks run the legacy launcher (${LEGACY_HOOK_LAUNCHER_FILE}); run \`hunch init\` to migrate`);
         else if (commands.some(isLegacyLauncherHookCommand)) report.notes.push(`${hooksFile} hooks use an older hook command; run \`hunch init\` to get the fail-open npx fallback`);
@@ -297,7 +320,8 @@ export function inspectIntegrations(root: string, selected?: Harness): Integrati
           status.detail = `Hunch ${event} handler disabled by local hook settings`;
         } else {
           status.detail = `Missing Hunch ${event} handler`;
-          report.issues.push({ file: hooksFile, code: "missing-hook", detail: status.detail });
+          if (SINCE_2_2.has(`${harness}:${event}`)) report.notes.push(`${hooksFile} lacks the ${event} hook this version adds; run \`hunch init\` to add it`);
+          else report.issues.push({ file: hooksFile, code: "missing-hook", detail: status.detail });
         }
       } else if (capability === "edit-blocking" && firmness !== "strict") {
         status.status = "advisory-only";
@@ -319,6 +343,10 @@ export function inspectIntegrations(root: string, selected?: Harness): Integrati
         }
       }
     }
+  }
+  for (const { harness, capabilities } of report.harnesses) {
+    const said = harness === "windsurf" && hasOwnHooks(root, "devin") ? `Windsurf: ${contextTiming("windsurf")}. Devin: ${contextTiming("devin")}` : contextTiming(harness);
+    capabilities.context.detail += `. How it arrives: ${said}`;
   }
   if (!report.harnesses.length) report.issues.push({ file: ".", code: "no-integrations", detail: "No repository integrations found; global and managed host settings are not inspected" });
   return report;
@@ -383,7 +411,7 @@ export function repairIntegrationPins(root: string, opts: {
   const mayLaunch = !!opts.fastHooks && !opts.skip?.(HOOK_LAUNCHER_FILE) && launcherIsOurs(root);
   let runsLauncher = false;
   for (const [name, spec] of Object.entries(HARNESSES)) {
-    for (const file of [spec.mcp, spec.hooks, ...(name === "windsurf" ? [DEVIN_HOOKS] : [])].filter(Boolean)) {
+    for (const file of [spec.mcp, spec.hooks, ...(name === "windsurf" ? [DEVIN_HOOKS, DEVIN_V1_HOOKS] : [])].filter(Boolean)) {
       const path = join(root, file);
       if (!existsSync(path) || opts.skip?.(file)) continue;
       // Never follow a config symlink or symlinked parent into another project.
@@ -410,12 +438,12 @@ export function repairIntegrationPins(root: string, opts: {
         const config = object(parseJsonc(before));
         const values = file === spec.mcp
           ? strings(object(object(config[spec.key]).hunch).args)
-          : Object.values(object(name === "antigravity" ? config.hunch : config.hooks)).flatMap(v => hookCommands(v, true));
+          : Object.values(object(name === "antigravity" ? config.hunch : file === DEVIN_V1_HOOKS ? config : config.hooks)).flatMap(v => [...hookCommands(v, true), ...shellVariants(v)]);
         const enabledHooks = new Set(file === spec.hooks ? Object.values(object(name === "antigravity" ? config.hunch : config.hooks)).flatMap(v => hookCommands(v)) : []);
         const replacements = new Map(values.map(v => {
           // Every recognized npm token is shell-safe. Bare tokens also repair
           // the legacy quoted executable, which PowerShell treats as a string.
-          const published = file === spec.hooks || file === DEVIN_HOOKS ? publishedHookCommand(v) : undefined;
+          const published = file === spec.hooks || file === DEVIN_HOOKS || file === DEVIN_V1_HOOKS ? publishedHookCommand(v) : undefined;
           let repaired = published?.replace(" hunch mcp hook", " hunch hook") ?? v;
           // An older shape-2 bootstrap (what doctor's "older hook command" NOTE flags) is swapped in
           // place for the current one at its own pin; events, matchers, timeout and formatting stay.
@@ -515,7 +543,8 @@ export function formatIntegrationHealth(report: IntegrationHealth): string {
 }
 
 /** Bounded session warning; diagnostics must never break hook execution. */
-export function integrationSessionWarning(root: string, harness: Harness): string {
+export function integrationSessionWarning(root: string, harness: HookProvider): string {
+  if (harness === "devin") return ""; // it has no MCP file of its own to inspect
   try {
     const report = inspectIntegrations(root, harness);
     if (!report.issues.length) return "";

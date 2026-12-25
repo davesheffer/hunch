@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, join, relative } from "node:path";
-import { HOOK_PROVIDERS, type HookProvider } from "../src/core/agenthook.js";
+import { HOOK_PROVIDERS, contextReach, type HookProvider, type HunchHookEvent } from "../src/core/agenthook.js";
 import { readHookObservations } from "../src/core/hookObservations.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 
@@ -24,17 +24,18 @@ import { hunchCliArgs } from "./cli-invocation.js";
 const EXPECTED: Record<HookProvider, string[]> = {
   claude: ["PreToolUse", "UserPromptSubmit", "SessionStart", "SubagentStart", "PreCompact", "PostToolUse", "PostToolUseFailure", "Stop"],
   codex: ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "PreCompact", "SubagentStart"],
-  vscode: ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"],
-  cursor: ["sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop"],
+  vscode: ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "SubagentStart", "PreCompact", "Stop"],
+  cursor: ["sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "postToolUseFailure", "preCompact", "stop"],
   windsurf: ["pre_user_prompt", "pre_write_code", "post_write_code", "post_run_command"],
-  antigravity: ["PreInvocation", "PreToolUse", "Stop"],
+  antigravity: ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"],
+  devin: ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "PreCompact"],
 };
 
 /** Native event → Hunch's internal event (what hook observations record). */
 const NORMALIZED: Record<string, string> = {
   sessionStart: "SessionStart", beforeSubmitPrompt: "UserPromptSubmit", preToolUse: "PreToolUse", postToolUse: "PostToolUse", stop: "Stop",
   pre_user_prompt: "UserPromptSubmit", pre_write_code: "PreToolUse", post_write_code: "PostToolUse", post_run_command: "PostToolUse",
-  PreInvocation: "SessionStart",
+  PreInvocation: "UserPromptSubmit", postToolUseFailure: "PostToolUseFailure", preCompact: "PreCompact",
 };
 const normalized = (event: string): string => NORMALIZED[event] ?? event;
 
@@ -106,26 +107,44 @@ function payload(provider: HookProvider, event: string): Record<string, unknown>
       break;
     }
     case "vscode": {
-      const base = { hookEventName: event, sessionId: sid, timestamp: NOW, cwd: root };
-      const edit = { tool_name: "replace_string_in_file", tool_input: { filePath: abs, oldString: "orders = 1", newString: "orders = 2" } };
+      const base = { hook_event_name: event, session_id: sid, timestamp: NOW, cwd: root };
+      const edit = { tool_name: "Edit", tool_input: { path: abs, old_str: "orders = 1", new_str: "orders = 2" } };
       switch (event) {
-        case "SessionStart": return { ...base, source: "new" };
+        case "SessionStart": return { ...base, source: "startup" };
         case "UserPromptSubmit": return { ...base, prompt: "Refactor the orders API handler" };
         case "PreToolUse": return { ...base, ...edit };
-        case "PostToolUse": return { ...base, ...edit, tool_response: "ok" };
+        case "PostToolUse": return { ...base, ...edit, tool_result: { result_type: "success", text_result_for_llm: "ok" } };
+        case "PostToolUseFailure": return { ...base, tool_name: "Bash", tool_input: { command: "npm test" }, error: "exit 1" };
+        case "SubagentStart": return { ...base, agent_id: `a-${RUN}`, agent_type: "general-purpose" };
+        case "PreCompact": return { ...base, trigger: "auto" };
         case "Stop": return { ...base, stop_hook_active: false };
       }
       break;
     }
     case "cursor": {
-      const base = { hook_event_name: event, conversation_id: sid, generation_id: `g-${RUN}`, workspace_roots: [root] };
-      const edit = { tool_name: "Write", tool_input: { file_path: abs, content: "export const orders = 2;\n" } };
+      const base = { hook_event_name: event, conversation_id: sid, generation_id: `g-${RUN}`, cursor_version: "3.2.0", workspace_roots: [root] };
+      const edit = { tool_name: "Write", tool_input: { file_path: abs, content: "export const orders = 2;\n" }, tool_use_id: "u1", cwd: root };
       switch (event) {
-        case "sessionStart": return base;
+        case "sessionStart": return { ...base, session_id: sid, is_background_agent: false };
         case "beforeSubmitPrompt": return { ...base, prompt: "Refactor the orders API handler", attachments: [] };
         case "preToolUse": return { ...base, ...edit };
-        case "postToolUse": return { ...base, ...edit, tool_output: "ok" };
-        case "stop": return { ...base, status: "completed" };
+        case "postToolUse": return { ...base, ...edit, tool_output: "{}" };
+        case "postToolUseFailure": return { ...base, tool_name: "Shell", tool_input: { command: "npm test" }, tool_use_id: "u2", cwd: root, error_message: "exit 1", failure_type: "error" };
+        case "preCompact": return { ...base, trigger: "auto" };
+        case "stop": return { ...base, status: "completed", loop_count: 0 };
+      }
+      break;
+    }
+    case "devin": {
+      const base = { hook_event_name: event, session_id: sid, prompt_id: `p-${RUN}` };
+      const edit = { tool_name: "edit", tool_input: { file_path: abs, old_string: "orders = 1", new_string: "orders = 2" } };
+      switch (event) {
+        case "SessionStart": return { hook_event_name: event, session_id: sid, source: "startup" };
+        case "UserPromptSubmit": return { ...base, prompt: "Refactor the orders API handler" };
+        case "PreToolUse": return { ...base, ...edit };
+        case "PostToolUse": return { ...base, ...edit, tool_response: { success: true, output: "ok", error: null } };
+        case "Stop": return { ...base, stop_hook_active: false };
+        case "PreCompact": return { ...base, context_usage_percent: 90 };
       }
       break;
     }
@@ -141,10 +160,14 @@ function payload(provider: HookProvider, event: string): Record<string, unknown>
       break;
     }
     case "antigravity": {
+      const base = { hookEventName: event, conversationId: sid, rootConversationId: sid, workspacePaths: [root], cwd: root, lastUserInput: "Refactor the orders API handler" };
+      const edit = { toolCall: { id: "u1", name: "edit_file", args: { Path: abs, Target: "orders = 1", Replacement: "orders = 2" } } };
       switch (event) {
-        case "PreInvocation": return { conversationId: sid, invocationNum: 0 };
-        case "PreToolUse": return { conversationId: sid, toolCall: { name: "replace_file_content", args: { TargetFile: abs, ReplacementContent: "export const orders = 2;" } } };
-        case "Stop": return { conversationId: sid, executionNum: 1 };
+        case "SessionStart": return base;
+        case "PreInvocation": return { ...base, invocationNum: 0 };
+        case "PreToolUse": return { ...base, ...edit };
+        case "PostToolUse": return { ...base, ...edit, result: "ok", error: "" };
+        case "Stop": return { ...base, executionNum: 1, terminationReason: "NO_TOOL_CALL", error: "" };
       }
       break;
     }
@@ -162,17 +185,18 @@ function hostOutput(provider: HookProvider, event: string, stdout: string): { js
   const allowed: Record<HookProvider, string[]> = {
     claude: ["hookSpecificOutput", "systemMessage", "decision", "reason", "continue", "stopReason"],
     codex: ["hookSpecificOutput", "systemMessage", "decision", "reason", "continue", "stopReason"],
-    vscode: ["hookSpecificOutput", "systemMessage", "decision", "reason", "continue", "stopReason"],
-    cursor: ["permission", "agent_message", "user_message", "followup_message"],
+    vscode: ["hookSpecificOutput", "additionalContext", "permissionDecision", "permissionDecisionReason", "decision", "reason"],
+    cursor: ["permission", "agent_message", "user_message", "additional_context", "followup_message"],
+    devin: ["hookSpecificOutput", "decision", "reason"],
     windsurf: [],
     antigravity: ["injectSteps", "decision", "reason"],
   };
   assert.deepEqual(keys.filter((k) => !allowed[provider].includes(k)), [], `${provider}:${event} emitted keys outside its dialect: ${text.slice(0, 300)}`);
   const hso = json.hookSpecificOutput as Record<string, unknown> | undefined;
   if (hso) assert.equal(hso.hookEventName, normalized(event), `${provider}:${event} hookEventName`);
-  const steps = json.injectSteps as Array<{ ephemeralMessage?: string }> | undefined;
-  const context = provider === "cursor" ? (json.agent_message as string | undefined)
-    : provider === "antigravity" ? steps?.[0]?.ephemeralMessage
+  const steps = json.injectSteps as Array<{ systemMessage?: { systemMessage?: string } }> | undefined;
+  const context = provider === "cursor" ? (json.additional_context as string | undefined)
+    : provider === "antigravity" ? steps?.[0]?.systemMessage?.systemMessage
     : hso?.additionalContext as string | undefined;
   return { json, context: context ?? null };
 }
@@ -281,11 +305,11 @@ describe("hook matrix", () => {
         if (/grounding unavailable/.test(out.context ?? "")) failures.push(`${cell} hook errored: ${out.context}`);
         if (provider === "windsurf" && r.stdout.trim()) failures.push(`${cell} windsurf has no context channel, got ${r.stdout.slice(0, 200)}`);
         const n = normalized(event);
-        const delivers = provider !== "windsurf" && !(provider === "antigravity" && n !== "SessionStart");
+        const delivers = contextReach(provider, n as HunchHookEvent) === "now";
         const want = !delivers ? null
           : n === "SessionStart" ? /Hunch orientation/
           : n === "PreToolUse" ? new RegExp(CON_STATEMENT)
-          : n === "UserPromptSubmit" ? /hunch/i
+          : n === "UserPromptSubmit" ? new RegExp(`hunch|${CON_STATEMENT}`, "i")
           : n === "SubagentStart" ? new RegExp(CON_STATEMENT)
           : null;
         // Claude Code loads the rule itself from its path-scoped rule file; the edit hook then
@@ -307,6 +331,26 @@ describe("hook matrix", () => {
     }
     windsurfFailures.push(...failures.filter((f) => f.startsWith("windsurf:")));
     assert.deepEqual([...new Set(failures.filter((f) => !f.startsWith("windsurf:")))], []);
+  });
+
+  test("a host that takes no text before an edit gets it once, with the next hook it reads", { timeout: 300_000 }, () => {
+    const failures: string[] = [];
+    for (const provider of HOOK_PROVIDERS) {
+      if (contextReach(provider, "PreToolUse") !== "later") continue;
+      const own = (event: string): string => EXPECTED[provider].find((e) => normalized(e) === event)!;
+      const read = own(contextReach(provider, "PostToolUse") === "now" ? "PostToolUse" : "UserPromptSubmit");
+      const session = `${provider}-later-${RUN}`;
+      const run = (event: string): string => {
+        const p = payload(provider, event);
+        for (const key of ["session_id", "conversation_id", "conversationId"]) if (key in p) p[key] = session;
+        const r = hunch(["hook", "--provider", provider], JSON.stringify(p));
+        assert.equal(r.status, 0, r.stderr);
+        return hostOutput(provider, event, r.stdout).context ?? "";
+      };
+      const said = [run(own("PreToolUse")), run(read), run(own("PreToolUse")), run(read)].map((t) => t.split(`| «${CON_STATEMENT}`).length - 1);
+      if (said.join() !== "0,1,0,0") failures.push(`${provider}: ${said.join()}`);
+    }
+    assert.deepEqual(failures, []);
   });
 
   test("windsurf native payloads are recognized end to end", () => {

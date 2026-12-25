@@ -5,42 +5,45 @@
  * fields or tools. Keep that variability here so the policy engine receives
  * the same small, fail-open shape regardless of the assistant that emitted it.
  */
-export const HOOK_PROVIDERS = ["claude", "codex", "vscode", "windsurf", "antigravity", "cursor"] as const;
+export const HOOK_PROVIDERS = ["claude", "codex", "vscode", "windsurf", "antigravity", "cursor", "devin"] as const;
 export type HookProvider = (typeof HOOK_PROVIDERS)[number];
 
-/** Whether a provider's hooks deliver the user's prompt text (a UserPromptSubmit
- * equivalent). Prompt-scoped behavior needs it; a provider without one gets that
- * behavior at its session/orientation event instead. Antigravity's PreInvocation
- * payload carries only conversation/invocation counters, no turn text. A Record,
- * so a new provider must declare its answer. */
-const PROMPT_EVENT: Record<HookProvider, boolean> = {
-  claude: true, codex: true, vscode: true, windsurf: true, cursor: true, antigravity: false,
-};
-export function deliversPromptEvent(provider: HookProvider): boolean {
-  return PROMPT_EVENT[provider];
+/** What each host's hooks can do. A Record, so a new provider must declare every answer.
+ *  - prompt: a hook carries the user's prompt text;
+ *  - outcome: the hook after a command carries its result. Gates keyed on a result stay advisory
+ *    elsewhere (Windsurf's post_run_command sends only the command line and cwd);
+ *  - postTool: a hook fires after a tool call at all;
+ *  - now: the events whose context answer the model reads at that moment. Text for any other event
+ *    waits for the next of these; with none, the host's rules file and MCP carry the memory.
+ *  Sources and dates: test/hook-contracts.test.ts. */
+interface HostHooks { prompt: boolean; outcome: boolean; postTool: boolean; now: readonly HunchHookEvent[] }
+/** How memory arrives while someone works in this host, in a line for the user. */
+export function contextTiming(provider: HookProvider): string {
+  if (contextReach(provider, "PreToolUse") === "now") return "memory arrives with the prompt and before each edit";
+  if (contextReach(provider, "PostToolUse") === "never") return "this host shows the assistant nothing a hook says: memory comes from the rules file and the Hunch tools; edits are still checked";
+  const prompt = contextReach(provider, "UserPromptSubmit") === "now" ? "with the prompt" : "with the first tool result after a prompt";
+  return `memory arrives ${prompt}, when a file is opened, and right after an edit (this host takes no text before one); refusals still stop the edit`;
 }
-
-/** Whether a provider's post-command hook carries the command's result (exit
- * status or an explicit success/failure). Windsurf's post_run_command sends only
- * the command line and cwd; Antigravity's installed hooks (PreInvocation,
- * PreToolUse on edit tools, Stop) include no post-tool event at all. Evidence
- * gates keyed on a command's result can never be satisfied there and must stay
- * advisory. A Record, so a new provider must declare its answer. */
-const COMMAND_OUTCOME: Record<HookProvider, boolean> = {
-  claude: true, codex: true, vscode: true, windsurf: false, cursor: true, antigravity: false,
+const ALL_CONTEXT = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "SubagentStart"] as const;
+const HOSTS: Record<HookProvider, HostHooks> = {
+  claude: { prompt: true, outcome: true, postTool: true, now: ALL_CONTEXT },
+  codex: { prompt: true, outcome: true, postTool: true, now: ALL_CONTEXT },
+  // Copilot drops what a prompt or pre-tool hook answers beside a refusal.
+  vscode: { prompt: true, outcome: true, postTool: true, now: ["SessionStart", "SubagentStart", "PostToolUse", "PostToolUseFailure"] },
+  cursor: { prompt: true, outcome: true, postTool: true, now: ["SessionStart", "PostToolUse", "PostToolUseFailure"] },
+  devin: { prompt: true, outcome: true, postTool: true, now: ["SessionStart", "UserPromptSubmit", "PostToolUse"] },
+  // PreInvocation (our UserPromptSubmit) runs before every model call, so what waits for it is on
+  // time. Its older versions send no result, so gates on one stay advisory.
+  antigravity: { prompt: true, outcome: false, postTool: true, now: ["SessionStart", "UserPromptSubmit"] },
+  windsurf: { prompt: true, outcome: false, postTool: true, now: [] },
 };
-export function deliversCommandOutcome(provider: HookProvider): boolean {
-  return COMMAND_OUTCOME[provider];
-}
-
-/** Whether a provider's installed hooks include a post-tool event at all.
- * Antigravity's (PreInvocation, PreToolUse on edit tools, Stop) do not, so what
- * its shell wrote is never observed. A Record, so a new provider must declare it. */
-const POST_TOOL_EVENT: Record<HookProvider, boolean> = {
-  claude: true, codex: true, vscode: true, windsurf: true, cursor: true, antigravity: false,
-};
-export function deliversPostToolEvent(provider: HookProvider): boolean {
-  return POST_TOOL_EVENT[provider];
+export function deliversPromptEvent(provider: HookProvider): boolean { return HOSTS[provider].prompt; }
+export function deliversCommandOutcome(provider: HookProvider): boolean { return HOSTS[provider].outcome; }
+export function deliversPostToolEvent(provider: HookProvider): boolean { return HOSTS[provider].postTool; }
+/** When the model reads what a hook answers to `event`: at once, with a later hook, or never. */
+export function contextReach(provider: HookProvider, event: HunchHookEvent): "now" | "later" | "never" {
+  const { now } = HOSTS[provider];
+  return now.includes(event) ? "now" : now.length ? "later" : "never";
 }
 
 export type HunchHookEvent = "PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit" | "SessionStart" | "SubagentStart" | "PreCompact" | "Stop";
@@ -78,6 +81,8 @@ export interface HunchToolInput {
 export interface HunchToolOutcome {
   status: "success" | "failure" | "unknown";
   output: string;
+  /** The command went to the background: it has no result yet. */
+  running?: true;
 }
 
 export interface HunchHookInput {
@@ -101,6 +106,8 @@ export interface HunchHookInput {
   source?: string;
   /** SubagentStart: the delegated agent's type (e.g. "Explore", "Plan"). */
   agent_type?: string;
+  /** Stop: the user canceled the turn, or it broke off on an error. */
+  interrupted?: true;
   /** Stop: the host's session transcript (JSONL), when it supplies one. */
   transcript_path?: string;
   /** Stop: the host's final assistant message, when it supplies one. */
@@ -129,14 +136,21 @@ function hunchToolName(name: string | undefined, input: HunchToolInput): string 
   if (!name) return undefined;
   const lower = name.toLowerCase();
   if (/multi.*(edit|replace)|edit.*files|multi_replace/.test(lower)) return "MultiEdit";
-  if (/^(edit|strreplace|replace_string_in_file|replace_file_content)$/.test(lower) || /replace.*(string|content)/.test(lower)) return "Edit";
+  if (/^(read|read_file|view|view_file|view_file_outline)$/.test(lower)) return "Read";
+  if (/^(edit|edit_file|strreplace|str_replace_editor|insert_edit_into_file|replace_string_in_file|replace_file_content)$/.test(lower) || /replace.*(string|content)/.test(lower)) return "Edit";
   if (/^(write|create|create_file|write_to_file)$/.test(lower) || /write.*file/.test(lower)) return "Write";
-  if (/(shell|bash|terminal|run_command|run.*command|powershell)/.test(lower)) return "Bash";
+  if (/(shell|bash|terminal|run_command|run.*command|powershell)|^exec$/.test(lower)) return "Bash";
   if (/skill/.test(lower)) return "Skill";
   // A provider can call an edit tool something new. A file path plus proposed
   // content is enough to safely treat it as a write for policy purposes.
   if (input.file_path && (input.new_string || input.content || input.edits?.length)) return "Edit";
   return name;
+}
+
+/** The text an edit replaces, under the name each host gives it. */
+function oldText(raw: JsonObject): string | undefined {
+  const old = raw.old_string ?? raw.oldString ?? raw.old_str ?? raw.TargetContent ?? raw.targetContent ?? raw.Target;
+  return typeof old === "string" ? old : undefined;
 }
 
 function edits(value: unknown): HunchToolInput["edits"] {
@@ -145,8 +159,8 @@ function edits(value: unknown): HunchToolInput["edits"] {
     .map((item) => obj(item))
     .filter((item): item is JsonObject => !!item)
     .map((item) => {
-      const old = item.old_string ?? item.oldString;
-      return { new_string: stringAt(item, "new_string", "newString", "ReplacementContent", "replacementContent"), ...(typeof old === "string" ? { old_string: old } : {}), ...((item.replace_all ?? item.replaceAll) === true ? { replace_all: true } : {}) };
+      const old = oldText(item);
+      return { new_string: stringAt(item, "new_string", "newString", "new_str", "ReplacementContent", "replacementContent"), ...(typeof old === "string" ? { old_string: old } : {}), ...((item.replace_all ?? item.replaceAll) === true ? { replace_all: true } : {}) };
     });
   return normalized.length ? normalized : undefined;
 }
@@ -197,26 +211,39 @@ function applyPatchInput(raw: JsonObject): HunchToolInput | undefined {
   return files.length ? { file_path: files[0]!.path, content: patch, patch_files: files } : undefined;
 }
 
+/** VS Code's multi_replace_string_in_file edits several files in one call: one patch section each. */
+function replacementsInput(value: unknown): HunchToolInput | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const lines = (text: string | undefined, mark: string): string[] => text ? text.replace(/\r?\n$/, "").split(/\r?\n/).map((l) => mark + l) : [];
+  const sections = value.map(obj).flatMap((item) => {
+    const path = item && stringAt(item, "filePath", "file_path", "path");
+    return path ? [`*** Update File: ${path}`, "@@", ...lines(oldText(item), "-"), ...lines(stringAt(item, "newString", "new_string"), "+")] : [];
+  });
+  return sections.length ? applyPatchInput({ patch: ["*** Begin Patch", ...sections, "*** End Patch"].join("\n") }) : undefined;
+}
+
 function normalizeToolInput(value: unknown, allowPatch = false): HunchToolInput | undefined {
-  const raw = obj(value);
+  const raw = obj(value) ?? (allowPatch && typeof value === "string" ? { patch: value } : null);
   if (!raw) return undefined;
-  // Only Codex's apply_patch tool carries patch text in a generic `input`,
+  const several = replacementsInput(raw.replacements);
+  if (several) return several;
+  // Only an apply_patch tool carries patch text in a generic `input`,
   // `patch`, or `content` field. A normal Write can contain documentation or
   // examples with these markers; interpreting those as a patch would retarget
   // policy to the first file named in the prose.
-  const patched = allowPatch ? applyPatchInput(raw) : undefined;
+  const patched = allowPatch && !stringAt(raw, "file_path", "filePath", "path") ? applyPatchInput(raw) : undefined;
   if (patched) return patched;
   const replacementChunks = Array.isArray(raw.ReplacementChunks) ? raw.ReplacementChunks : raw.replacementChunks;
   const chunkEdits = Array.isArray(replacementChunks)
     ? replacementChunks.map((chunk) => obj(chunk)).filter((chunk): chunk is JsonObject => !!chunk)
-      .map((chunk) => ({ new_string: stringAt(chunk, "ReplacementContent", "replacementContent", "new_string", "newString") }))
+      .map((chunk) => { const old = oldText(chunk); return { new_string: stringAt(chunk, "ReplacementContent", "replacementContent", "new_string", "newString"), ...(old === undefined ? {} : { old_string: old }) }; })
     : undefined;
   const out: HunchToolInput = {
-    file_path: stringAt(raw, "file_path", "filePath", "path", "uri", "TargetFile", "targetFile", "AbsolutePath", "absolutePath"),
-    new_string: stringAt(raw, "new_string", "newString", "ReplacementContent", "replacementContent", "TargetContent", "targetContent"),
-    ...(typeof (raw.old_string ?? raw.oldString) === "string" ? { old_string: (raw.old_string ?? raw.oldString) as string } : {}),
+    file_path: stringAt(raw, "file_path", "filePath", "path", "uri", "TargetFile", "targetFile", "AbsolutePath", "absolutePath", "Path"),
+    new_string: stringAt(raw, "new_string", "newString", "new_str", "ReplacementContent", "replacementContent", "Replacement"),
+    ...(oldText(raw) === undefined ? {} : { old_string: oldText(raw) }),
     ...((raw.replace_all ?? raw.replaceAll) === true ? { replace_all: true } : {}),
-    content: stringAt(raw, "content", "contents", "CodeContent", "codeContent"),
+    content: stringAt(raw, "content", "contents", "file_text", "CodeContent", "codeContent", "Content"),
     edits: edits(raw.edits) ?? edits(raw.files) ?? chunkEdits,
     // Codex's shell tools carry argv arrays (["bash", "-lc", "…"]); policies read one string.
     command: stringAt(raw, "command", "commandLine", "CommandLine", "cmd")
@@ -290,8 +317,28 @@ function explicitToolOutcome(response: unknown): HunchToolOutcome["status"] {
   return "unknown";
 }
 
+/** Copilot's `{ result_type, text_result_for_llm }`. "success" says the tool ran: whether a shell
+ *  command also succeeded shows only where its text ends in an exit code. */
+function copilotOutcome(raw: JsonObject, shell: boolean): HunchToolOutcome {
+  const output = toolOutput(raw.text_result_for_llm);
+  if (raw.result_type !== "success") return { status: raw.result_type === undefined ? "unknown" : "failure", output };
+  if (!shell) return { status: "success", output };
+  const code = /\bexit(?:ed with)? (?:exit )?code:? (\d+)\W*$/i.exec(output)?.[1];
+  return { status: code === undefined ? "unknown" : code === "0" ? "success" : "failure", output };
+}
+
+/** Antigravity's result text. For a command it opens with the host's own exit line; without
+ *  that line the command is still running. */
+function antigravityOutcome(input: JsonObject, shell: boolean): HunchToolOutcome {
+  const error = str(input.error), output = toolOutput(error ?? input.result ?? "");
+  if (error) return { status: "failure", output };
+  if (!shell) return { status: "success", output };
+  const code = /^Command exited with code (-?\d+)/.exec(output)?.[1];
+  return code === undefined ? { status: "unknown", output, running: true } : { status: code === "0" ? "success" : "failure", output };
+}
+
 /** Cursor's postToolUse carries `tool_output` as a JSON-stringified result
- * payload, e.g. `{"exitCode":0,"stdout":"..."}` (cursor.com/docs/agent/hooks, #496).
+ * payload, e.g. `{"exitCode":0,"stdout":"..."}` (#496).
  * Parsed, its exit code reaches the probe gate; text that is not a JSON object
  * stays a bare string, which carries no status. */
 function cursorToolOutput(value: unknown): unknown {
@@ -306,6 +353,8 @@ function cursorToolOutput(value: unknown): unknown {
 
 function normalizeToolOutcome(input: JsonObject, event: HunchHookEvent, provider?: HookProvider): HunchToolOutcome | undefined {
   if (event !== "PostToolUse" && event !== "PostToolUseFailure") return undefined;
+  const copilot = obj(input.tool_result);
+  if (event === "PostToolUse" && copilot && "text_result_for_llm" in copilot) return copilotOutcome(copilot, /bash|shell|terminal/i.test(stringAt(input, "tool_name") ?? ""));
   const response = input.tool_response ?? input.toolResponse ?? input.tool_result ?? input.toolResult
     ?? (provider === "cursor" ? cursorToolOutput(input.tool_output) ?? input.output : undefined);
   return {
@@ -315,6 +364,7 @@ function normalizeToolOutcome(input: JsonObject, event: HunchHookEvent, provider
     output: event === "PostToolUseFailure"
       ? toolOutput(input.error ?? (provider === "cursor" ? input.error_message : undefined) ?? response)
       : toolOutput(response),
+    ...(typeof obj(response)?.backgroundTaskId === "string" ? { running: true as const } : {}),
   };
 }
 
@@ -356,10 +406,7 @@ function eventName(value: unknown, provider: HookProvider): HunchHookEvent | und
     const action = /^(pre|post)_(write_code|run_command|read_code|mcp_tool_use)$/.exec(name);
     if (action) return action[1] === "pre" ? "PreToolUse" : "PostToolUse";
   }
-  // Antigravity's PreInvocation is the lifecycle point which can inject a
-  // transient message before the model sees the turn. Internally it provides
-  // Hunch's session-orientation behavior.
-  if (provider === "antigravity" && name === "preinvocation") return "SessionStart";
+  if (provider === "antigravity" && name === "preinvocation") return "UserPromptSubmit";
   return undefined;
 }
 
@@ -369,6 +416,16 @@ export function hookProvider(value: unknown): HookProvider | null {
   return typeof value === "string" && (HOOK_PROVIDERS as readonly string[]).includes(value.toLowerCase())
     ? value.toLowerCase() as HookProvider
     : null;
+}
+
+/** The host a hook call really comes from. Cursor, Copilot and Devin also run the hooks of a
+ *  project's Claude Code settings, with their own payload and their own reading of the answer. */
+export function realHookProvider(configured: HookProvider, raw: unknown, env: NodeJS.ProcessEnv = process.env): HookProvider {
+  const input = obj(raw);
+  if (configured !== "claude" || !input) return configured;
+  if (typeof input.cursor_version === "string") return "cursor";
+  if (input.timestamp !== undefined && input.permission_mode === undefined && input.prompt_id === undefined) return "vscode";
+  return env.DEVIN_PROJECT_DIR ? "devin" : configured;
 }
 
 /** Windsurf Cascade (docs.windsurf.com/windsurf/cascade/hooks) names the event in
@@ -409,25 +466,37 @@ function normalizeWindsurfEvent(input: JsonObject): HunchHookInput | null {
   return { ...base, tool_name: kind === "write_code" ? "Edit" : hunchToolName(stringAt(input, "tool_name", "toolName"), toolInput ?? {}), tool_input: toolInput, ...outcome };
 }
 
+/** Antigravity names the event in `hookEventName`. Versions before that field are told apart by what
+ *  else they send, and carry no prompt: their PreInvocation is the session's orientation. */
+function normalizeAntigravityEvent(input: JsonObject): HunchHookInput | null {
+  const named = stringAt(input, "hookEventName");
+  const event = named ? eventName(named, "antigravity")
+    : input.toolCall ? "PreToolUse" : input.invocationNum !== undefined ? "SessionStart" : input.executionNum !== undefined ? "Stop" : undefined;
+  if (!event) return null;
+  const call = obj(input.toolCall);
+  const toolInput = normalizeToolInput(call?.args);
+  const tool = hunchToolName(stringAt(call ?? {}, "name"), toolInput ?? {});
+  const cwd = stringAt(input, "cwd"), prompt = stringAt(input, "lastUserInput");
+  const why = stringAt(input, "terminationReason");
+  return {
+    hook_event_name: event,
+    session_id: stringAt(input, "conversationId"),
+    ...(cwd ? { cwd } : {}),
+    tool_name: tool,
+    tool_input: toolInput,
+    ...(event === "PostToolUse" ? { tool_outcome: antigravityOutcome(input, tool === "Bash") } : {}),
+    ...(event === "UserPromptSubmit" && prompt ? { prompt } : {}),
+    ...(event === "Stop" && why && /CANCEL|ERROR/.test(why) ? { interrupted: true as const } : {}),
+  };
+}
+
 /** Normalize a hook stdin payload. Unknown/malformed events return null and the
  * CLI exits successfully without output — the Never Block on Hook Failure rule. */
 export function normalizeHookEvent(raw: unknown, provider: HookProvider): HunchHookInput | null {
   const input = obj(raw);
   if (!input) return null;
 
-  if (provider === "antigravity") {
-    const agEvent = input.toolCall ? "PreToolUse" : input.invocationNum !== undefined ? "PreInvocation" : input.executionNum !== undefined ? "Stop" : undefined;
-    const event = eventName(agEvent, provider);
-    if (!event) return null;
-    const call = obj(input.toolCall);
-    const toolInput = normalizeToolInput(call?.args);
-    return {
-      hook_event_name: event,
-      session_id: stringAt(input, "conversationId"),
-      tool_name: hunchToolName(stringAt(call ?? {}, "name"), toolInput ?? {}),
-      tool_input: toolInput,
-    };
-  }
+  if (provider === "antigravity") return normalizeAntigravityEvent(input);
 
   if (provider === "windsurf") return normalizeWindsurfEvent(input);
 
@@ -439,37 +508,58 @@ export function normalizeHookEvent(raw: unknown, provider: HookProvider): HunchH
   const cursorShell = provider === "cursor" && input.tool_name === undefined && input.tool_input === undefined && typeof input.command === "string";
   const rawToolName = cursorShell ? "Shell" : stringAt(input, "tool_name", "toolName");
   const toolInput = normalizeToolInput(cursorShell ? { command: input.command } : input.tool_input ?? input.toolInput,
-    provider === "codex" && /^(?:apply_patch|patch)$/i.test(rawToolName ?? ""));
+    // Copilot reports its apply_patch as Edit, still with the patch as input.
+    /^(?:apply_patch|patch)$/i.test(rawToolName ?? "") ? provider !== "claude" : provider === "vscode" && rawToolName === "Edit");
+  const toolName = hunchToolName(rawToolName, toolInput ?? {});
+  // An editor tool's `command` ("str_replace") is no shell command.
+  if (toolInput?.file_path && toolInput.command && toolName !== "Bash") delete toolInput.command;
   const toolOutcome = normalizeToolOutcome(input, event, provider);
+  const ids: Record<string, unknown> = {
+    prompt_id: input.prompt_id ?? (provider === "codex" ? input.turn_id : provider === "cursor" ? input.generation_id : undefined),
+    cwd: input.cwd ?? (provider === "cursor" && Array.isArray(input.workspace_roots) && typeof input.workspace_roots[0] === "string" ? input.workspace_roots[0].replace(/^\/(?=[A-Za-z]:)/, "") : undefined),
+    agent_id: input.agent_id,
+    tool_use_id: input.tool_use_id,
+  };
   return {
     hook_event_name: event,
     session_id: stringAt(input, "session_id", "sessionId", "conversation_id", "conversationId"),
-    // Codex delivers the same lifecycle payload with `turn_id` where Claude Code
-    // says `prompt_id`; both are native per-prompt identities, never synthesized.
-    ...(provider === "codex" && input.prompt_id === undefined && input.turn_id !== undefined ? { prompt_id: typeof input.turn_id === "string" ? input.turn_id : "" } : {}),
-    ...(provider === "claude" || provider === "codex" ? Object.fromEntries(["prompt_id", "cwd", "agent_id", "tool_use_id"].filter(key => input[key] !== undefined).map(key => [key, typeof input[key] === "string" ? input[key] : ""])) : {}),
-    tool_name: hunchToolName(rawToolName, toolInput ?? {}),
+    // Codex says `turn_id` and Cursor `generation_id` where Claude Code says `prompt_id`; all are
+    // the host's own per-prompt identities, never synthesized.
+    ...Object.fromEntries(Object.entries(ids).filter(([, v]) => v !== undefined && v !== null).map(([key, v]) => [key, typeof v === "string" ? v : ""])),
+    tool_name: toolName,
     tool_input: toolInput,
     ...(toolOutcome ? { tool_outcome: toolOutcome } : {}),
     ...(provider === "claude" && rawToolName === "AskUserQuestion" ? { menu: menuEvent(input, event) } : {}),
     prompt: stringAt(input, "prompt", "user_prompt", "userPrompt"),
     source: stringAt(input, "source"),
     agent_type: stringAt(input, "agent_type", "agentType", "subagent_type", "subagentType"),
+    ...(event === "Stop" && (input.status === "aborted" || input.status === "error") ? { interrupted: true as const } : {}),
     ...(provider === "claude" && typeof input.transcript_path === "string" ? { transcript_path: input.transcript_path } : {}),
     ...(provider === "claude" && typeof input.last_assistant_message === "string" ? { last_assistant_message: input.last_assistant_message } : {}),
   };
 }
 
-/** Provider-aware hook output. Context output is intentionally omitted for
- * Windsurf because its documented hook protocol has no agent-context channel;
- * its always-on project rule + MCP server remain the grounding delivery path. */
-export function contextHookOutput(provider: HookProvider, event: HunchHookEvent, text: string): object | null {
-  if (provider === "windsurf") return null;
-  if (provider === "antigravity") {
-    return event === "SessionStart" ? { injectSteps: [{ ephemeralMessage: text }] } : { decision: "allow" };
-  }
-  if (provider === "cursor") return { permission: "allow", agent_message: text };
-  return { hookSpecificOutput: { hookEventName: event, additionalContext: text } };
+/** The most bytes of context every host takes whole: past it Claude Code (10,000 characters), Codex
+ *  (2,500 tokens of 4 bytes) and Copilot (10 KB) keep only a preview. */
+export const MAX_CONTEXT_BYTES = 9_900;
+const CUT_NOTE = "\n…cut here; hunch_context(<file or task>) has the rest.";
+/** `text` cut at a line end to what a host takes. */
+export function fitContext(text: string, max = MAX_CONTEXT_BYTES): string {
+  if (Buffer.byteLength(text) <= max) return text;
+  const head = Buffer.from(text).subarray(0, max - Buffer.byteLength(CUT_NOTE)).toString("utf8").replace(/\uFFFD+$/, "");
+  const line = head.lastIndexOf("\n");
+  return (line > head.length / 2 ? head.slice(0, line) : head) + CUT_NOTE;
+}
+
+/** Context in the host's own fields, or null where it would not reach the model (`contextReach`). */
+export function contextHookOutput(provider: HookProvider, event: HunchHookEvent, full: string): object | null {
+  if (contextReach(provider, event) !== "now") return null;
+  const text = fitContext(full);
+  if (provider === "antigravity") return { injectSteps: [{ systemMessage: { systemMessage: text } }] };
+  if (provider === "cursor") return { additional_context: text };
+  const nested = { hookSpecificOutput: { hookEventName: event, additionalContext: text } };
+  // Copilot reads the top level; VS Code's older Local harness reads the nested object.
+  return provider === "vscode" ? { additionalContext: text, ...nested } : nested;
 }
 
 /** Strict-deny response in each native dialect. Windsurf uses documented exit
@@ -479,9 +569,9 @@ export function denyHookOutput(provider: HookProvider, reason: string): { output
   if (provider === "windsurf") return { output: null, exitCode: 2, stderr: reason };
   if (provider === "antigravity") return { output: { decision: "deny", reason } };
   if (provider === "cursor") return { output: { permission: "deny", user_message: reason, agent_message: reason } };
-  return {
-    output: { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } },
-  };
+  if (provider === "devin") return { output: { decision: "block", reason } };
+  const deny = { permissionDecision: "deny", permissionDecisionReason: reason };
+  return { output: { ...(provider === "vscode" ? deny : {}), hookSpecificOutput: { hookEventName: "PreToolUse", ...deny } } };
 }
 
 /** A post-tool reply that must interrupt the agent: the tool already ran, so it asks
@@ -498,15 +588,15 @@ export function postToolBlockOutput(provider: HookProvider, event: "PostToolUse"
   return contextHookOutput(provider, event, [reason, context].filter(Boolean).join("\n\n"));
 }
 
-/** Whether postToolBlockOutput reaches the agent at all: Windsurf takes no
- *  post-tool output and Antigravity's post-tool reply carries no text. */
+/** Whether the reason of a post-tool block reaches the agent, at once or with the next hook. */
 export function deliversPostToolBlock(provider: HookProvider): boolean {
-  return provider !== "windsurf" && provider !== "antigravity";
+  return contextReach(provider, "PostToolUse") !== "never";
 }
 
 /** Stop-gate output in each native dialect. */
 export function stopHookOutput(provider: HookProvider, reason: string): object {
-  if (provider === "vscode") return { continue: false, stopReason: reason };
+  // `continue: false` would end the session in VS Code instead of holding the turn open.
+  if (provider === "vscode") return { decision: "block", reason, hookSpecificOutput: { hookEventName: "Stop", decision: "block", reason } };
   if (provider === "cursor") return { followup_message: reason };
   if (provider === "antigravity") return { decision: "continue", reason };
   return { decision: "block", reason };
