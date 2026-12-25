@@ -934,10 +934,15 @@ function onPath(names: string[], env: NodeJS.ProcessEnv): boolean {
   return dirs.some((dir) => names.some((name) => exts.some((ext) => existsSync(join(dir, name + ext)))));
 }
 
+/** Claude Code, by the same signs. Ask before init writes `.claude/` itself. */
+export function hasClaudeCode(root: string, home = homedir(), env: NodeJS.ProcessEnv = process.env): boolean {
+  return [join(root, ".claude"), join(root, "CLAUDE.md"), join(home, ".claude")].some((p) => existsSync(p)) || onPath(["claude"], env);
+}
+
 /** Assistants with a footprint here: a config already in the repository (a teammate
  *  set it up), a settings folder in the user's home, or a command on PATH. `hunch init`
  *  configures only these, so a repository is not filled with settings for tools nobody
- *  on it uses; when none is found it configures every assistant, as before. */
+ *  on it uses; when none is found, Claude Code included, it configures every assistant. */
 export function detectAssistants(root: string, home = homedir(), env: NodeJS.ProcessEnv = process.env): Set<ProviderAssistant> {
   const has = (...paths: string[]) => paths.some((p) => existsSync(p));
   const found = new Set<ProviderAssistant>();

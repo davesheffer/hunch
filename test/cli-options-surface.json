@@ -4325,5 +4325,21 @@
         "title": "two people think about one question at once, a third reads both, and a decision settles it"
       }
     ]
+  },
+  "init --auto-commit": {
+    "tests": [
+      {
+        "file": "test/hooks-only-where-set-up.test.ts",
+        "title": "a plain init keeps the strict guard and auto-commit off, and says which is which"
+      }
+    ]
+  },
+  "init --no-enforce-strict": {
+    "tests": [
+      {
+        "file": "test/hooks-only-where-set-up.test.ts",
+        "title": "a plain init keeps the strict guard and auto-commit off, and says which is which"
+      }
+    ]
   }
 }

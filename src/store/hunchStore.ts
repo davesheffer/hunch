@@ -19,6 +19,7 @@ import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRe
 import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extractors/unread.js";
 import { retireRecord } from "../core/lifecycle.js";
 import { ENTITY_KINDS, type Component, type Constraint, type Bug, type Decision, type Symbol, type Edge, type Finding, type RejectedTripwire, type EntityKind, type EntityFor, type TaskRecord } from "../core/types.js";
+import { ensureCloneExclude } from "../integrations/gitignore.js";
 import { openDb, withIndexLock, withTx, type DB } from "./db.js";
 import { RESET_SQL, embedHash } from "./schema.js";
 import { selectEmbedder, type Embedder } from "./embedder.js";
@@ -860,6 +861,8 @@ export class HunchStore {
   get db(): DB {
     if (!this._db) {
       this.indexInMemory = !existsSync(this.paths.hunch) && !this.privateJson && !this.personalJson();
+      // The first index in a checkout, whoever makes it (init, a hook, a fresh clone's MCP server).
+      if (!this.indexInMemory && !existsSync(this.paths.sqlite)) ensureCloneExclude(this.paths.root);
       this._db = openDb(this.paths.sqlite, { create: !this.indexInMemory });
     }
     return this._db;

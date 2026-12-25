@@ -247,7 +247,7 @@ test("upgradeManagedGitignore never adds a block the repository did not have", (
     assert.match(git(root, "ls-files"), /\.hunch\/tasks\/x\.json/);
   });
   inTmp((bare) => {
-    assert.deepEqual(upgradeManagedGitignore(bare), { base: null, memory: null, untracked: [] }, "no .gitignore → nothing created");
+    assert.deepEqual(upgradeManagedGitignore(bare), { base: null, memory: null, untracked: [], derived: [] }, "no .gitignore → nothing created");
     assert.equal(existsSync(join(bare, ".gitignore")), false);
   });
 });

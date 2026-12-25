@@ -21,10 +21,10 @@ import { writeFileAtomic } from "../core/io.js";
 import { currentBranch, gitCommonDir, isGitRepo, isLinkedWorktree, separateGitDirLink } from "../extractors/git.js";
 import { HUNCH_END, HUNCH_START } from "./claudemd.js";
 import { ciWorkflowYaml } from "./ciAction.js";
-import { assertSafeTopLevelConfigFile, stripManagedGitignore } from "./gitignore.js";
+import { assertSafeTopLevelConfigFile, stripCloneExclude, stripManagedGitignore } from "./gitignore.js";
 import { isHunchHookCommand } from "./hookmatch.js";
 import { HOOK_LAUNCHER_FILE, LEGACY_HOOK_LAUNCHER_FILE, ownsLauncherText } from "./hookLauncher.js";
-import { gitRun, isInside, planHookRemoval, worktreeTops } from "./hooks.js";
+import { gitRun, isInside, machineHooksDir, planHookRemoval, worktreeTops } from "./hooks.js";
 import { ATTR_LINES, targetRepositoryEnv } from "./mergeDriver.js";
 import { antigravityMcpFile, isHunchProviderHook, readJsonObj, TOML_END, TOML_START, windsurfMcpFile } from "./providers.js";
 import { ownRuleFiles, removeEmptyRuleDir, RULE_FILES_DIR } from "./ruleFiles.js";
@@ -372,6 +372,17 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
         },
       });
     }
+    // Its files outlive a plain uninstall, so this goes with them, like the .gitignore blocks.
+    const exclude = purge ? stripCloneExclude(root) : null;
+    if (exclude && linked) p.steps.push({ path: p.rel(exclude.file), kind: "keep", note: elsewhere("Hunch's ignore block in the git dir is", "it") });
+    else if (exclude) {
+      if (existsSync(join(root, ".hunch-private"))) p.steps.push({ path: p.rel(exclude.file), kind: "keep", note: "its Hunch block still ignores the .hunch-private/ overlay clone" });
+      else p.steps.push({ path: p.rel(exclude.file), kind: "edit", note: "removed Hunch's ignore block from the git dir", run: exclude.remove });
+    }
+    const machineDir = machineHooksDir(root);
+    if (machineDir && p.steps.some((s) => s.kind !== "keep" && isInside(machineDir, resolve(root, s.path)))) {
+      warnings.push(`the git hooks folder ${machineDir} is shared with other repositories (core.hooksPath), so Hunch's hooks are gone there too; run \`hunch init\` in one that still uses Hunch`);
+    }
     const others = linked ? [] : tops.linked.filter((w) => !same(w, here)).map((w) => resolve(w));
     if (removesShared && others.length) {
       warnings.push(`the git hooks and merge drivers are shared with ${others.length === 1 ? "the linked worktree" : `${others.length} linked worktrees`} ${others.join(", ")}, so they are removed there too, though ${others.length === 1 ? "it still has" : "those still have"} Hunch and no ${OPT_OUT_FILE} marker`);
@@ -492,10 +503,11 @@ export function applyUninstall(plan: UninstallPlan): UninstallResult {
 }
 
 export function formatUninstallPlan(plan: UninstallPlan, dryRun: boolean): string[] {
+  // A refused run changed nothing: list only what stands in its way.
+  if (plan.refused.length) return plan.refused.map((r) => `  ✗ ${r.path}: ${r.reason}`);
   const verb = (k: UninstallStep["kind"]): string => ({ edit: dryRun ? "would edit" : "edited", delete: dryRun ? "would delete" : "deleted", create: dryRun ? "would create" : "created", keep: "kept" })[k];
   const icon = (k: UninstallStep["kind"]): string => (k === "keep" ? "·" : "✓");
   const out: string[] = [];
-  for (const r of plan.refused) out.push(`  ✗ ${r.path}: ${r.reason}`);
   for (const s of plan.steps) out.push(`  ${icon(s.kind)} ${verb(s.kind)} ${s.path} — ${s.note}`);
   for (const w of plan.warnings ?? []) out.push(`  ⚠ ${w}`);
   return out;

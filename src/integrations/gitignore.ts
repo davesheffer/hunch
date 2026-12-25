@@ -13,14 +13,15 @@
  * byte-identical; everything outside the markers is left untouched.
  */
 import { spawnSync } from "node:child_process";
-import { readFileSync, existsSync, lstatSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { readFileSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { writeFileAtomic } from "../core/io.js";
 import { lineContent } from "../core/eol.js";
 import { memoryPolicy, memoryPolicyProblem, parseConfigText, readConfig } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
-import { gitTrackedPaths, gitUntrackCached, isGitRepoRoot } from "../extractors/git.js";
+import { isSetUpHere } from "./setUpHere.js";
+import { gitCommonDir, gitTrackedPaths, gitUntrackCached, isGitRepoRoot } from "../extractors/git.js";
 
 const MARK = "# >>> hunch (derived runtime index — regenerable from .hunch/*.json) >>>";
 const END = "# <<< hunch <<<";
@@ -96,6 +97,12 @@ const MEM_ENTRIES = [
 const IDX_MARK = "# >>> hunch local index (derived code graph; every clone rebuilds it) >>>";
 const IDX_END = "# <<< hunch local index <<<";
 const IDX_ENTRIES = [".hunch/symbols/", ".hunch/edges/"];
+
+// The same entries for this clone, in the git dir's info/exclude: .gitignore leaves with its branch,
+// while the files stay on disk and Git would offer them for commit on a branch without Hunch.
+const CLONE_MARK = "# >>> hunch (this machine's files, kept out of every branch) >>>";
+const CLONE_END = "# <<< hunch <<<";
+const CLONE_ENTRIES = [...ENTRIES, ".hunch/write.lock", ".hunch/.hunch-commit.lock"];
 
 export interface GitignoreResult {
   path: string;
@@ -206,7 +213,67 @@ function appendBlock(root: string, mark: string, entries: string[], end: string,
  *  one — for `hunch index`, which also runs in CI and release gates where rewriting
  *  a tracked .gitignore would dirty the checkout. Setup and repair commands upgrade. */
 export function ensureGitignore(root: string, opts: { upgradeExisting?: boolean } = {}): GitignoreResult {
-  return appendBlock(root, MARK, ENTRIES, END, opts.upgradeExisting ?? true);
+  const result = appendBlock(root, MARK, ENTRIES, END, opts.upgradeExisting ?? true);
+  ensureCloneExclude(root);
+  return result;
+}
+
+/** The clone's exclude file: shared by its worktrees, never committed. "" where `root` is not the
+ *  top of a checkout. A linked file (dotfiles) is edited where it lives. */
+export function cloneExcludeFile(root: string): string {
+  if (!existsSync(join(root, ".git"))) return "";
+  const common = gitCommonDir(root);
+  if (!common) return "";
+  const file = join(common, "info", "exclude");
+  try { return realpathSync(file); } catch { return file; }
+}
+
+/** Keep Hunch's local files out of commits on every branch and worktree of this clone. The code
+ *  graph and an unpublished memory tree join in when this checkout keeps them out of Git, and stay
+ *  until a checkout that has Hunch says otherwise. Best effort: it never fails its caller. */
+export function ensureCloneExclude(root: string): void {
+  try {
+    const file = cloneExcludeFile(root);
+    if (!file) return;
+    const cur = existsSync(file) ? readFileSync(file, "utf8") : "";
+    const lines = cur.split("\n");
+    const span = findBlock(lines, CLONE_MARK, CLONE_END);
+    if (!span && cur.includes(CLONE_MARK)) return; // damaged by hand: never guessed at
+    const paths = hunchPaths(root);
+    const wanted = (entries: string[], here: boolean): string[] => {
+      if (here) return entries;
+      if (!span || !entries.every((e) => span.inner.includes(e))) return [];
+      // Still said by another branch, unless this one has Hunch and dropped it.
+      return existsSync(paths.config) && !gitTrackedPaths(root, entries).length ? [] : entries;
+    };
+    let local = false;
+    try { local = readConfig(paths).index === "local"; } catch { /* unreadable config: keep what is there */ }
+    const entries = [...new Set([...CLONE_ENTRIES, ...wanted(IDX_ENTRIES, local), ...wanted(MEM_ENTRIES, memoryIsUnpublished(root))])];
+    const block = [CLONE_MARK, ...entries, CLONE_END];
+    const next = span
+      ? [...lines.slice(0, span.start), ...block, ...lines.slice(span.end + 1)].join("\n")
+      : `${cur}${cur === "" || cur.endsWith("\n") ? "" : "\n"}${block.join("\n")}\n`;
+    if (next === cur) return;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileAtomic(file, next);
+  } catch { /* the branch's own .gitignore still covers it */ }
+}
+
+/** The exclude file without Hunch's block, or null when there is none to remove. */
+export function stripCloneExclude(root: string): { file: string; remove: () => void } | null {
+  const file = cloneExcludeFile(root);
+  if (!file || !existsSync(file)) return null;
+  const strip = (): string | null => {
+    const lines = readFileSync(file, "utf8").split("\n");
+    const span = findBlock(lines, CLONE_MARK, CLONE_END);
+    return span ? [...lines.slice(0, span.start), ...lines.slice(span.end + 1)].join("\n") : null;
+  };
+  if (strip() === null) return null;
+  return { file, remove: () => {
+    const next = strip();
+    if (next === "") rmSync(file, { force: true });
+    else if (next !== null) writeFileAtomic(file, next);
+  } };
 }
 
 /** Ignore the engineering-memory tree so a private-migrated repo stays code-only.
@@ -214,16 +281,23 @@ export function ensureGitignore(root: string, opts: { upgradeExisting?: boolean 
  *  private overlay; this stops git from re-publishing them. The `.hunch/` dir, its
  *  manifest, and the local.json pointer are left tracked/managed elsewhere. */
 export function ignoreHunchMemory(root: string): GitignoreResult {
-  return appendBlock(root, MEM_MARK, MEM_ENTRIES, MEM_END);
+  const result = appendBlock(root, MEM_MARK, MEM_ENTRIES, MEM_END);
+  ensureCloneExclude(root);
+  return result;
 }
 
 /** Ignore the derived code graph (`index: "local"`). */
 export function ignoreLocalIndex(root: string): GitignoreResult {
-  return appendBlock(root, IDX_MARK, IDX_ENTRIES, IDX_END);
+  const result = appendBlock(root, IDX_MARK, IDX_ENTRIES, IDX_END);
+  ensureCloneExclude(root);
+  return result;
 }
 
 /** The derived-graph directories a local index keeps out of git (git pathspecs). */
 export const LOCAL_INDEX_DIRS = IDX_ENTRIES.map((e) => e.replace(/\/$/, ""));
+
+/** Files no release ever meant to be committed (git pathspecs). */
+const LOCAL_FILES = [".hunch/*.sqlite", ".hunch/*.sqlite-shm", ".hunch/*.sqlite-wal", ".hunch/*.sqlite-journal", ".hunch-cache", ".hunch/local.json"];
 
 /** The .hunch memory subdirs un-published by a private migration (git pathspecs). */
 export const HUNCH_MEMORY_DIRS = MEM_ENTRIES.map((e) => e.replace(/\/$/, ""));
@@ -235,6 +309,8 @@ export interface ManagedGitignoreUpgrade {
   memory: GitignoreResult | null;
   /** Tracked memory files removed from the git INDEX (the files stay on disk). */
   untracked: string[];
+  /** Local files (the index, caches) an earlier release let into a commit: same treatment. */
+  derived: string[];
 }
 
 /** Bring every EXISTING managed block up to the current entry lists without adding
@@ -244,7 +320,12 @@ export interface ManagedGitignoreUpgrade {
  *  from the git index — never from disk — as `private --migrate` does for the whole
  *  list. */
 export function upgradeManagedGitignore(root: string): ManagedGitignoreUpgrade {
-  const result: ManagedGitignoreUpgrade = { base: null, memory: null, untracked: [] };
+  const result: ManagedGitignoreUpgrade = { base: null, memory: null, untracked: [], derived: [] };
+  if (isSetUpHere(root)) ensureCloneExclude(root);
+  if (isGitRepoRoot(root)) {
+    result.derived = gitTrackedPaths(root, LOCAL_FILES);
+    gitUntrackCached(root, LOCAL_FILES);
+  }
   const path = assertSafeTopLevelConfigFile(root, ".gitignore");
   if (!existsSync(path)) return result;
   if (readFileSync(path, "utf8").includes(MARK)) result.base = ensureGitignore(root);
@@ -267,6 +348,9 @@ export function describeGitignoreUpgrade(upgrade: ManagedGitignoreUpgrade): stri
   }
   if (upgrade.memory?.action === "updated") {
     out.push(`.gitignore: private-only memory block updated (added ${upgrade.memory.added.join(", ") || "nothing; block normalized"})`);
+  }
+  if (upgrade.derived.length) {
+    out.push(`removed Hunch's local files from the git index, kept on disk (commit the removal): ${upgrade.derived.join(", ")}`);
   }
   if (upgrade.untracked.length) {
     const shown = upgrade.untracked.slice(0, 5).join(", ") + (upgrade.untracked.length > 5 ? ", ..." : "");
