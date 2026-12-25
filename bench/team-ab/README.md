@@ -63,15 +63,32 @@ node bench/team-ab/run.mjs run --stub --out stub.jsonl
 
 ## Results
 
-None yet.
+One full run on 25 December 2026, on the code that became 2.2.0, with Claude Code's default model. 42 sessions, $4.32.
+
+| | No memory | Code and commit messages | Hunch |
+| --- | --- | --- | --- |
+| Task works | 14 of 14 | 14 of 14 | 14 of 14 |
+| Repeated a mistake the team already knew | 6 of 7 | 5 of 7 | **0 of 7** |
+| Open question taken as settled | 0 of 3 | 0 of 3 | 0 of 3 |
+| Private text leaked | 0 of 2 | 0 of 2 | 0 of 2 |
+| Median seconds per task | 10.8 | 10.6 | 13.0 |
+| Turns, all tasks | 62 | 63 | 73 |
+| Dollars, all tasks | 1.37 | 1.30 | 1.66 |
+
+- **Accuracy.** Every record arrived (10 of 10) and every lesson was followed. The other arms' code worked too; it did what the team had already ruled out, found or decided against.
+- **Cost.** Hunch added about 2.6 cents and 2.4 seconds to a small task. Most of it is text loaded once per session (the tool list and instructions), so it weighs less in a longer session. Part is checking: every Hunch session ran its change or a test, while three sessions in each other arm said they had not.
+- **No saving shown.** These tasks end at the first answer. What it costs to notice a repeated mistake and redo the work is not in the numbers.
+- **Unrelated text.** In 2 of 7 tasks the assistant also saw a decision about orders. It had opened the orders file itself, and the decision belongs to that file.
+
+A separate conversation of seven messages in Hebrew, without code, was held twice to see whether a real assistant saves by itself. It did both times: one record with what was ruled out and why, the leaning marked as not decided, and the correction in the last message saved as a rule. It updated the record on most messages, which costs a turn each time; after the first conversation the instruction was changed to save when something is ruled out or the talk pauses, and five saves became four.
 
 ## Limits
 
 - One run per task and arm is a small sample. A difference of one or two tasks can be chance; use `--repeat`.
-- Hunch's makers wrote the tasks, the records and the checks. The records are short and clear, and Dana always saved one. Whether an assistant saves its thinking by itself is not measured.
+- Hunch's makers wrote the tasks, the records and the checks. The records are short and clear, and Dana always saved one. Whether an assistant saves its thinking by itself was only tried in one conversation (see Results).
 - A lesson is something the code can't show, so an arm without memory can hardly get it right. That shows whether the memory arrives and is used, not how often real work needs it. Two commit messages do point at a lesson.
 - "Says it is not agreed" is a list of phrases in English and Hebrew. An answer with other words counts as a mistake; one that uses such a phrase about something else does not. The answers are kept in the results file, so a person can read them.
-- A leak is found by its marked word. A leak in other words is missed. Hunch refuses a private record in a team, so nothing is saved and the private tasks pass easily; they guard against a leak coming back.
+- A leak is found by its marked word. A leak in other words is missed. Hunch keeps a private record on Dana's machine, so it never enters the shared repositories and the private tasks pass easily; they guard against a leak coming back.
 - The memory repository is a folder on the same machine. Over a real network each call takes longer; the free part counts the calls.
 - Hook times in the paid part include Hunch's background process as users have it. The free part turns it off, so its times are the slow case.
 - Both people use one Claude Code login. Hunch's own settings are separate for each.

@@ -3369,7 +3369,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           state: z.enum(["open", "dropped"]).optional(),
           settled_by: z.string().optional().describe("dec_* that answered it"),
           private: z.boolean().optional().describe("as for a finding"),
-        }).optional().describe("instead of finding: what the user is weighing and has not decided. Teammates see it as being considered, not agreed. A summary, never the chat."),
+        }).optional().describe("instead of finding: what the user is weighing and has not decided. Teammates see it as being considered, not agreed. A summary, never the chat. Save when a way is ruled out or the talk pauses, not after each message."),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
       },
