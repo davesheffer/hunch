@@ -452,7 +452,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // Picking up a branch an earlier session worked on: what was settled there, once.
         try {
           if (!reply && !evt.agent_id && hookSwitch("resume", root).value === true && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
-            const brief = resumeForSession(() => (store ??= new HunchStore(paths)), root, evt.session_id, hookSwitch("chat_notes", root).value === true);
+            const brief = resumeForSession(() => (store ??= new HunchStore(paths)), root, evt.session_id, { chat: hookSwitch("chat_notes", root).value === true, private: hookSwitch("resume_private", root).value === true });
             if (brief) parts.push(brief);
           }
         } catch { /* the work goes on without it */ }

@@ -8,7 +8,7 @@ import type { HunchStore } from "../store/hunchStore.js";
 
 /** The brief for this session's first prompt on a branch, or null. Said once per session and
  *  branch, never on the default or a release branch, and never about the session's own work. */
-export function resumeForSession(openStore: () => HunchStore, root: string, session: string | undefined, chatOn: boolean, now = Date.now()): string | null {
+export function resumeForSession(openStore: () => HunchStore, root: string, session: string | undefined, include: { chat: boolean; private: boolean }, now = Date.now()): string | null {
   if (!session) return null;
   const branch = checkedOutBranch(root);
   if (!branch || isDeployBranch(branch)) return null;
@@ -21,10 +21,14 @@ export function resumeForSession(openStore: () => HunchStore, root: string, sess
   const own = new Set(sessionFiles(session));
   if (work.files.some((f) => own.has(f))) return null;
   const store = openStore();
-  // Same records as the other session texts: a private overlay's stay out of the transcript.
+  // Coming back to a feature needs the whole story, so a private overlay is read as well,
+  // marked as private. `hunch switches resume_private off` leaves it out.
+  const read = <K extends "decisions" | "findings" | "bugs">(kind: K) => (include.private ? store.recs(kind) : store.advisoryRecs(kind));
+  const decisions = read("decisions"), findings = read("findings"), bugs = read("bugs");
+  const privateIds = store.unified || !include.private ? undefined : new Set((["decisions", "findings", "bugs"] as const).flatMap((k) => store.recsInHome(k, "private").map((r) => r.id)));
   return resumeBrief({
     branch, ...work, now,
-    decisions: store.advisoryRecs("decisions"), findings: store.advisoryRecs("findings"), bugs: store.advisoryRecs("bugs"),
-    chat: chatOn ? lastChat(root, branch, session, now) : [],
+    decisions, findings, bugs, ...(privateIds ? { privateIds } : {}),
+    chat: include.chat ? lastChat(root, branch, session, now) : [],
   });
 }

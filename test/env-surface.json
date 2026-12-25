@@ -1078,5 +1078,15 @@
         "title": "resume: the hook briefs a new session once per branch, and not about its own work (HUNCH_RESUME)"
       }
     ]
+  },
+  "HUNCH_RESUME_PRIVATE": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to leave private overlay records out of the brief on picking up a branch",
+    "tests": [
+      {
+        "file": "test/resume.test.ts",
+        "title": "resume: private decisions are in the brief, marked, unless switched off (HUNCH_RESUME_PRIVATE)"
+      }
+    ]
   }
 }

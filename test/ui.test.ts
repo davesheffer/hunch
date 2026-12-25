@@ -250,7 +250,7 @@ test("ui server: /api/pulse needs the key, sets a baseline, then reports added, 
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const port = (server.address() as AddressInfo).port;
   const get = (path: string, headers: Record<string, string> = { authorization: `Bearer ${token}` }) => new Promise<{ status: number; body: string }>((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path, headers }, (res) => { let body = ""; res.setEncoding("utf8"); res.on("data", (c) => { body += c; }); res.on("end", () => resolve({ status: res.statusCode!, body })); });
+    const req = request({ host: "127.0.0.1", port, path, headers, agent: false }, (res) => { let body = ""; res.setEncoding("utf8"); res.on("data", (c) => { body += c; }); res.on("end", () => resolve({ status: res.statusCode!, body })); });
     req.on("error", reject); req.end();
   });
   const settle = () => new Promise((r) => setTimeout(r, 40));
@@ -301,7 +301,7 @@ async function withServer(fn: (get: Get) => Promise<void>): Promise<void> {
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const port = (server.address() as AddressInfo).port;
   const get: Get = (path, headers = { authorization: `Bearer ${token}` }, method = "GET") => new Promise((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path, headers, method }, (res) => {
+    const req = request({ host: "127.0.0.1", port, path, headers, method, agent: false }, (res) => {
       let body = ""; res.setEncoding("utf8"); res.on("data", (c) => { body += c; });
       res.on("end", () => resolve({ status: res.statusCode!, headers: res.headers, body }));
     });
@@ -538,7 +538,7 @@ async function withWriteServer(fn: (post: Post, get: Get, origin: string, root: 
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
   const port = (server.address() as AddressInfo).port;
   const call = (method: string, path: string, body: string | null, headers: Record<string, string>) => new Promise<{ status: number; headers: Record<string, unknown>; body: string }>((resolve, reject) => {
-    const req = request({ host: "127.0.0.1", port, path, method, headers }, (res) => {
+    const req = request({ host: "127.0.0.1", port, path, method, headers, agent: false }, (res) => {
       let text = ""; res.setEncoding("utf8"); res.on("data", (c) => { text += c; });
       res.on("end", () => resolve({ status: res.statusCode!, headers: res.headers, body: text }));
     });

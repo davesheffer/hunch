@@ -86,3 +86,18 @@ test("resume: the hook briefs a new session once per branch, and not about its o
   git("switch", "-q", "main");
   assert.doesNotMatch(prompt(id("b"), "add the refund page"), /picking up/);
 });
+
+test("resume: private decisions are in the brief, marked, unless switched off (HUNCH_RESUME_PRIVATE)", (t) => {
+  const { root, prompt, git } = repo(t);
+  const overlay = realpathSync(mkdtempSync(join(tmpdir(), "hunch-resume-private-")));
+  t.after(() => cleanupDir(overlay));
+  mkdirSync(join(overlay, "decisions"));
+  writeFileSync(join(overlay, "decisions", "dec_quiet.json"), JSON.stringify(dec({ id: "dec_quiet", title: "Partner refunds are manual", commit: git("rev-parse", "HEAD") })));
+  const id = (n: string): string => `resume-private-${process.pid}-${n}`;
+  const on = prompt(id("on"), "add the refund page", {}, { HUNCH_PRIVATE_DIR: overlay });
+  assert.match(on, /Partner refunds are manual \(dec_quiet, private\)[\s\S]*keep their text out of commits/);
+  assert.match(on, /Refund window is 60 days \(dec_mine\)/);
+  const off = prompt(id("off"), "add the refund page", {}, { HUNCH_PRIVATE_DIR: overlay, HUNCH_RESUME_PRIVATE: "0" });
+  assert.match(off, /dec_mine/);
+  assert.doesNotMatch(off, /dec_quiet|Partner refunds|, private/);
+});
