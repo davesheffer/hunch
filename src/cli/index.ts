@@ -263,7 +263,7 @@ program.option("--initiator <name>", "bind agent launches to the originating CLI
   });
 registerIntegrationCommands(program, () => {
   const { store, root } = storeFor();
-  try { return refreshExistingGrounding(root, store); } finally { store.close(); }
+  try { return refreshExistingGrounding(root, store, { asked: true }); } finally { store.close(); }
 });
 registerTaskReportCommands(program, () => { const { store, root } = storeFor(); return { store, root }; });
 registerServeCommands(program);
@@ -466,8 +466,9 @@ function storeFor(opts: TeamStoreOptions = {}): { store: HunchStore; root: strin
 }
 
 /** Whether a public memory flush commits the tracked grounding docs itself. When it
- *  won't (auto-commit off, or held by the auto-commit policy), a by-hand command refreshes
- *  them on disk instead, so CLAUDE.md never keeps enforcing what the command just changed. */
+ *  won't (auto-commit off, or held on this branch), a by-hand command refreshes them on disk
+ *  instead, so CLAUDE.md never keeps enforcing what the command just changed. Where memory rides
+ *  the user's own commits, refreshExistingGrounding leaves them and says which are outdated. */
 function publicFlushCommitsGrounding(store: HunchStore, root: string): boolean {
   return store.autoCommit && !holdsOnDefaultBranch(hunchPaths(root).hunch);
 }
@@ -856,7 +857,7 @@ program
     // while the docs are still Git-clean so it can stage them atomically with
     // the graph. Pre-refreshing would make the safety filter treat generated
     // docs as user-dirty and leave them stranded outside the memory commit.
-    const healed = shouldAutoCommit && publicFlushCommitsGrounding(store, root) ? [] : refreshExistingGrounding(root, store);
+    const healed = shouldAutoCommit && publicFlushCommitsGrounding(store, root) ? [] : refreshExistingGrounding(root, store, { asked: true });
     console.log(`Indexed ${res.files} files:`);
     console.log(`  ${counts.symbols} symbols, ${counts.edges} edges, ${counts.components} components`);
     for (const item of res.coverage) {
@@ -7913,7 +7914,7 @@ program
       );
       // Committed grounding docs advertise the PUBLIC wiki only — they must not
       // reveal that (or what) a private overlay wiki exists.
-      if (home.kind === "public") refreshExistingGrounding(root, store);
+      if (home.kind === "public") refreshExistingGrounding(root, store, { asked: true });
     } finally {
       store.close();
     }

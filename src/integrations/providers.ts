@@ -33,6 +33,8 @@ import { normalizeEol } from "../core/eol.js";
 import { parseGroundingCounts, stripCountsMatch, ACCRUING_COUNT_KINDS } from "../core/groundingLag.js";
 import { lineEolAt, withEol } from "../core/eol.js";
 import { gitCleanPaths, headFileContent, foreignRepoEnv } from "../extractors/git.js";
+import { holdsEveryWrite, readAutoCommitPolicy } from "../core/config.js";
+import { hunchPaths } from "../core/paths.js";
 import { parseJsonc } from "../core/jsonc.js";
 import { parse as parseToml } from "smol-toml";
 import { publishedMcpInvocation } from "../cli/invocation.js";
@@ -307,6 +309,10 @@ export interface GroundingWriteOptions extends SectionWriteOptions {
   only?: ReadonlySet<string>;
   /** refreshExistingGrounding only: write exact record counts even when nothing else changed. */
   exact?: boolean;
+  /** refreshExistingGrounding only: the person asked for the docs themselves (index, wiki, integrations).
+   *  Without it (or `exact`/`force`), a repository whose memory rides the user's own commits keeps its
+   *  docs as they are: the commit that carries the record would leave them behind as changed files. */
+  asked?: boolean;
 }
 
 /** The block for a wholly-owned rule file, never downgrading newer prose (unless forced). */
@@ -695,14 +701,16 @@ function onlyCountsNudged(current: string, next: string): boolean {
 
 /** Docs left alone by the #674 guard since the last takeGroundingSkipNotice, per root. Every
  *  refresh path records here, so the CLI and the MCP server each report a skip in one place. */
-const groundingSkips = new Map<string, { docs: Set<string>; counts: Set<string>; unreadable: Set<string> }>();
+const groundingSkips = new Map<string, { docs: Set<string>; counts: Set<string>; outdated: Set<string>; unreadable: Set<string> }>();
 
-/** `kept`: the whole doc, or only its record counts (setup rewrites the rest). */
-function noteGroundingSkip(root: string, store: HunchStore, rel: string, kept: "docs" | "counts" = "docs"): void {
+/** `kept`: the whole doc, only its record counts (setup rewrites the rest), or `outdated`: a doc
+ *  whose text no longer matches memory, left alone because memory rides the user's own commits. */
+function noteGroundingSkip(root: string, store: HunchStore, rel: string, kept: "docs" | "counts" | "outdated" = "docs"): void {
   const key = resolve(root);
-  const skip = groundingSkips.get(key) ?? { docs: new Set(), counts: new Set(), unreadable: new Set() };
+  const skip = groundingSkips.get(key) ?? { docs: new Set(), counts: new Set(), outdated: new Set(), unreadable: new Set() };
   groundingSkips.set(key, skip);
   skip[kept].add(rel);
+  if (kept === "outdated") return;
   // Policies are not listed: the policy loader refuses a corrupt file by name instead of skipping it.
   for (const kind of ["decisions", "bugs", "constraints", "components"] as const) {
     for (const file of store.json.unreadableRecordFiles(kind)) skip.unreadable.add(`.hunch/${file}`);
@@ -717,6 +725,8 @@ export function takeGroundingSkipNotice(root?: string): string | null {
     const skip = groundingSkips.get(key);
     if (!skip) continue;
     groundingSkips.delete(key);
+    if (skip.outdated.size) lines.push(`grounding: ${[...skip.outdated].join(", ")} no longer match${skip.outdated.size === 1 ? "es" : ""} the memory; \`hunch grounding --refresh\` rewrites ${skip.outdated.size === 1 ? "it" : "them"} for you to commit.`);
+    if (!skip.docs.size && !skip.counts.size) continue;
     const what = [
       ...(skip.docs.size ? [`${[...skip.docs].join(", ")} unchanged`] : []),
       ...(skip.counts.size ? [`the committed record counts in ${[...skip.counts].join(", ")}`] : []),
@@ -789,12 +799,18 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
   return withGroundingRenderMemo(store, () => {
   const changed: string[] = [];
   const plans = new Map(groundingPlans(root, store));
+  const ridesAlong = !opts?.asked && !opts?.exact && !opts?.force && holdsEveryWrite(readAutoCommitPolicy(hunchPaths(root).hunch));
   for (const [rel, write] of groundingTargets(root, store, opts)) {
     const file = join(root, rel);
     if (opts?.only && !opts.only.has(rel)) continue;
     if (!existsSync(file)) continue; // refresh-only: never scaffold a doc the project doesn't have
     try {
       const before = readFileSync(file, "utf8");
+      if (ridesAlong) {
+        const next = plans.get(rel)!();
+        if (next !== before && !onlyCountsDiffer(before, next)) noteGroundingSkip(root, store, rel, "outdated");
+        continue;
+      }
       if (!opts?.force && lowersUntrackedCounts(root, before, plans.get(rel)!())) {
         noteGroundingSkip(root, store, rel);
         opts?.skipped?.push(rel);
