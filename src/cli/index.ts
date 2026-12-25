@@ -6734,12 +6734,13 @@ program
       if (opts.json) console.log(JSON.stringify({ changed: true, id, kind: d ? "decision" : "constraint", home, before: (d ?? c)!, after, flush }));
     } else if (opts.accept) {
       const d = opts.private ? store.getRec("decisions", opts.accept) : store.json.get("decisions", opts.accept);
-      if (!d) { store.close(); return fail(`decision ${opts.accept} not found`); }
-      if (d.alternatives_rejected.length && !isImportedAdrDecision(d)) {
+      // Shown before the person confirms: accepting blocks exactly these.
+      if (d?.alternatives_rejected.length && !isImportedAdrDecision(d)) {
         console.log(`Accepting ${d.id} "${d.title}" also ${tripwiresOf(d).length ? "blocks a change that brings a rejected approach back" : "blocks nothing"}:`);
         for (const l of watchLines(d)) console.log(`  ${l}`);
       }
       if (!await gatePerson("accept a draft", opts.accept)) { store.close(); return; }
+      if (!d) { store.close(); return fail(`decision ${opts.accept} not found`); }
       if (isImportedAdrDecision(d)) {
         store.close();
         return fail(`imported ADR ${d.id} requires the hash-bound --approve-import flow shown by hunch review`);

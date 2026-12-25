@@ -199,7 +199,7 @@ test("strict antigravity (no post-tool event): Stop judges every file that diffe
   writeFileSync(join(r.root, LIST), readFileSync(join(r.root, LIST), "utf8") + "const s = localStorage.getItem('s');\n");
   const stop = ag({ executionNum: 1 });
   assert.match(String(stop?.reason), /differs from HEAD with a rejected approach/);
-  assert.match(String(stop?.reason), /REVERSE decision dec_storage/);
+  assert.match(String(stop?.reason), /This project decided against .*\[dec_storage, confirmed by a person/);
 });
 
 test("strict antigravity tree mode: 51 changed files, the violation in the first tracked one → Stop holds", t => {
