@@ -17,6 +17,7 @@ import { z } from "zod";
 import "./preflight.js"; // MUST stay the first import — Node-version gate before node:sqlite loads
 import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
+import { leftOutNote, recordWithoutSecrets } from "../core/redaction.js";
 import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -6330,14 +6331,18 @@ program
   .action(async (kind: string, opts: { title?: string; text?: string; context?: string; rationale?: string; rejected: string[]; evidence: string[]; feature?: string; file: string[]; component: string[]; severity?: string; status?: string; json?: boolean }) => {
     if (!isNewKind(kind)) return fail(`"${kind}" can't be added — choose ${NEW_KINDS.join(", ")}`);
     if (opts.text === undefined) return fail("--text is required");
+    const leftOut = new Set<string>();
+    const text = recordWithoutSecrets(opts.text, leftOut);
+    opts = recordWithoutSecrets(opts, leftOut);
+    if (leftOut.size) console.error(leftOutNote(leftOut));
     const collection = `${kind}s` as "decisions" | "constraints" | "findings";
     // A rule enforces only once a person added it; otherwise it lands as an unapproved draft.
-    const byPerson = kind === "constraint" ? (await requirePerson("add a rule", constraintId(opts.text))).ok : false;
+    const byPerson = kind === "constraint" ? (await requirePerson("add a rule", constraintId(text))).ok : false;
     const { store, root } = storeFor();
     try {
       const home = store.captureHome(false, collection);
       const result = newRecord(kind, {
-        title: opts.title, text: opts.text, context: opts.context, rationale: opts.rationale, rejected: opts.rejected,
+        title: opts.title, text, context: opts.context, rationale: opts.rationale, rejected: opts.rejected,
         evidence: opts.evidence, feature: opts.feature, files: opts.file, components: opts.component, severity: opts.severity, status: opts.status,
       }, {
         now: new Date().toISOString(), root, knownDeps: kind === "constraint" ? knownRepoDeps(root) : undefined,

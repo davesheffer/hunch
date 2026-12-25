@@ -1,4 +1,5 @@
 import { memoryStranded } from "../integrations/gitFootprint.js";
+import { leftOutNote, recordWithoutSecrets } from "../core/redaction.js";
 import { hooksLeftBehind } from "../integrations/health.js";
 import { conventionSupplements } from '../core/conventionDelivery.js';
 import { type HldDraft, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, canonicalSource as hldCanonicalSource, grillingProtocol as hldGrillingProtocol, importHld, reimportBlock as hldReimportBlock, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft } from "../core/hld.js";
@@ -129,6 +130,8 @@ type ToolResult = {
 const ok = (text: string): ToolResult => ({ content: [{ type: "text", text }] });
 const err = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
 
+/** Tools that save what the assistant hands in. */
+const SAVES_TEXT = /^hunch_(?:record_|signoff$|challenge$)/;
 /** Never hand the agent a blank answer. An empty observation reads as a signal in
  *  itself (an agent that sees nothing after a call guesses at what it means), so a
  *  tool result whose text is empty or whitespace-only is replaced by one sentence
@@ -1723,6 +1726,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         } catch { /* corrupt/churning local source — serve the last durable indexed view */ }
         // A shared-miss check in the callback's synchronous prefix may reuse this
         // request's fresh pull; any later (post-await) check falls back to a forced pull.
+        const leftOut = new Set<string>();
+        if (SAVES_TEXT.test(name)) args[0] = recordWithoutSecrets(args[0], leftOut);
         const result = await withInitiator(initiatorFromClient(server.server.getClientVersion()?.name), () => {
           requestPulledFresh = pulledFresh;
           try {
@@ -1735,6 +1740,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           return refused("The team-memory route changed while the tool was running. Its startup destination was not published; reconnect Hunch before retrying.");
         }
         const answer = keepOut(name, fitAnswer(name, explicitEmpty(name, args[0], result), () => store.graphMissing())) as ToolResult;
+        if (leftOut.size) answer.content = [...(answer.content ?? []), { type: "text" as const, text: `Tell the user: ${leftOutNote(leftOut)}` }];
         const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : privateNote(root, (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n"));
         return label ? { ...answer, content: [...answer.content, { type: "text" as const, text: label }] } : answer;
       } finally {
@@ -1869,7 +1875,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const bugs = store.bugLineage(symptom_or_symbol);
       const fixes = store.pastFixes(symptom_or_symbol)
         .map((d) => `• ${d.id} ${d.title}${d.commit ? ` (${d.commit.slice(0, 8)})` : ""}${d.context ? `\n    ${d.context.replace(/\s+/g, " ").slice(0, 300)}` : ""}${provLine(d)}`);
-      const fixed = fixes.length ? `Earlier fixes about this:\n\n${fixes.join("\n")}` : "";
+      const found = store.pastFindings(symptom_or_symbol).map((f) => `• ${f.id} [${f.triage}/${f.severity}] ${f.title}\n    ${f.observation.replace(/\s+/g, " ").slice(0, 400)}${provLine(f)}`);
+      const fixed = [fixes.length ? `Earlier fixes about this:\n\n${fixes.join("\n")}` : "", found.length ? `Findings about this:\n\n${found.join("\n")}` : ""].filter(Boolean).join("\n\n");
       if (!bugs.length) return ok(fixed || `No matching bugs for "${echo(symptom_or_symbol)}".`);
       const lines = bugs.map((b) => {
         const l = b.lineage;
