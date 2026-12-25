@@ -1,36 +1,54 @@
 #!/usr/bin/env node
-// Choose the tasks: the first `--each` candidates per project whose tests fail before the commit and pass after it.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+// Choose the tasks: in the order of the commit ids, the first ones of each kind whose check fails before and passes after.
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { git } from "../rules-ab/run.mjs";
-import { PROJECTS, before, candidates, commits, download, install, judge, promptOf } from "./projects.mjs";
+import { changeOf, tellable } from "./meaning.mjs";
+import { base, prove, tools, yamlOf } from "./place.mjs";
+import { CAP, QUOTAS, bare, candidates, messageOf, wordsOf } from "./projects.mjs";
 
-const { values: v } = parseArgs({ options: { home: { type: "string" }, projects: { type: "string", default: Object.keys(PROJECTS).join(",") }, each: { type: "string", default: "3" }, since: { type: "string", default: "2026-11-01" }, tries: { type: "string", default: "12" }, out: { type: "string" } } });
-if (!v.home || !v.out) throw new Error("Usage: node bench/real-repos/pick.mjs --home <folder for the projects> --out tasks.json [--projects fastify,undici] [--each 3] [--since 2026-11-01] [--tries 12]");
-const home = resolve(v.home), picked = [];
-mkdirSync(join(home, "modules"), { recursive: true });
-for (const project of v.projects.split(",")) {
-  const dir = download(home, project), list = commits(dir), all = candidates(project, list, v.since);
-  console.log(`${project}: ${all.length} candidates`);
-  let got = 0;
-  for (const c of all.slice(0, Number(v.tries))) {
-    if (got === Number(v.each)) break;
-    const work = mkdtempSync(join(tmpdir(), "real-pick-")), root = join(work, project);
-    try {
-      const base = git(dir, "rev-parse", `${c.sha}^`).trim();
-      const task = { id: `${project}-${c.sha.slice(0, 8)}`, project, sha: c.sha, base, date: c.date, subject: c.subject, src: c.src, tests: c.tests, runs: c.runs, prompt: promptOf(git(dir, "log", "-1", "--format=%B", c.sha)) };
-      before(home, project, base, root);
-      install(home, root, git(dir, "log", "-1", "--format=%cI", base).trim());
-      const old = judge(home, root, task);
-      for (const f of c.src) writeFileSync(join(root, f), git(dir, "show", `${c.sha}:${f}`));
-      const now = [judge(home, root, task), judge(home, root, task)];
-      const good = !old.ok && now.every((r) => r.ok);
-      console.log(`  ${good ? "task   " : "skipped"} ${c.sha.slice(0, 8)} ${c.subject.slice(0, 90)}${good ? "" : old.ok ? " (tests pass without the change)" : ` (tests fail with it: ${now.find((r) => !r.ok).out.replace(/\s+/g, " ").slice(-160)})`}`);
-      if (good) { picked.push(task); got++; }
-    } catch (e) { console.log(`  skipped ${c.sha.slice(0, 8)} (${e.message.slice(0, 200)})`); }
-    finally { rmSync(work, { recursive: true, force: true }); }
+const { values: v } = parseArgs({ options: { home: { type: "string" }, kinds: { type: "string", default: Object.keys(QUOTAS).join(",") }, since: { type: "string", default: "2026-11-01" }, until: { type: "string", default: "2026-12-25" }, out: { type: "string" } } });
+if (!v.home) throw new Error("Usage: node bench/real-repos/pick.mjs --home <folder for the projects> [--kinds js,go] [--since 2026-11-01] [--out tasks.json]");
+const home = resolve(v.home), dir = join(home, "picked");
+mkdirSync(dir, { recursive: true });
+tools(home);
+const yaml = await yamlOf(home);
+/** Shown to the check as text: what the files said before. */
+const textOf = (project, rev, file) => { try { return git(bare(home, project), "show", `${rev}:${file}`); } catch { return ""; } };
+
+for (const kind of v.kinds.split(",")) {
+  const file = join(dir, `${kind}.json`), kept = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { tried: {} };
+  const { all, refused } = candidates(home, kind, v.since), tasks = [], tried = {}, count = {};
+  let over = 0, unreached = 0;
+  console.log(`${kind}: ${all.length} candidates`);
+  for (const c of all) {
+    if (tasks.length === QUOTAS[kind]) { unreached++; continue; }
+    if ((count[c.project] ?? 0) === CAP[kind]) { over++; continue; }
+    const task = { id: `${c.project}-${kind === "ci" ? "ci-" : ""}${c.sha.slice(0, 8)}`, project: c.project, kind, sha: c.sha, base: git(bare(home, c.project), "rev-parse", `${c.sha}^`).trim(), src: c.src, tests: c.tests, runs: c.runs };
+    let why = kept.tried[task.id];
+    if (why === undefined) {
+      try {
+        if (kind === "ci" && !tellable(changeOf(Object.fromEntries(c.src.map((f) => [f, [textOf(c.project, task.base, f), textOf(c.project, c.sha, f)]])), yaml), wordsOf(messageOf(home, c.project, c.sha)), c.src.map((f) => textOf(c.project, task.base, f)).join("\n"))) why = "the request doesn't tell the values";
+        else { base(home, task); const p = prove(home, task, yaml); why = p.good ? null : p.why; if (p.out) console.log(p.out.slice(-700)); }
+      } catch (e) { why = "can't be set up"; console.log(e.message.slice(0, 500)); }
+      console.log(`  ${why ? "skipped" : "task   "} ${task.id} ${c.subject.slice(0, 90)}${why ? ` (${why})` : ""}`);
+    }
+    tried[task.id] = why;
+    if (why) rmSync(join(home, "bases", task.id), { recursive: true, force: true });
+    else { tasks.push(task); count[c.project] = (count[c.project] ?? 0) + 1; }
+    writeFileSync(file, `${JSON.stringify({ tasks, refused, tried, over, unreached }, null, 2)}\n`);
   }
-  writeFileSync(v.out, `${JSON.stringify(picked, null, 2)}\n`);
+  writeFileSync(file, `${JSON.stringify({ candidates: all.length, tasks, refused, tried, over, unreached }, null, 2)}\n`);
+  console.log(`${kind}: ${tasks.length} of ${QUOTAS[kind]} tasks`);
+}
+if (v.out) {
+  const all = Object.keys(QUOTAS).map((k) => [k, JSON.parse(readFileSync(join(dir, `${k}.json`), "utf8"))]);
+  const add = (into, from) => { for (const [k, n] of Object.entries(from)) into[k] = (into[k] ?? 0) + n; return into; };
+  const chosen = Object.fromEntries(all.map(([k, p]) => {
+    const why = Object.values(p.refused).reduce(add, {});
+    for (const w of Object.values(p.tried).filter(Boolean)) add(why, { [w]: 1 });
+    return [k, { candidates: p.candidates, tried: Object.keys(p.tried).length, tasks: p.tasks.length, "left out": { ...why, "project has its share": p.over, "enough already": p.unreached }, refused: Object.fromEntries(Object.entries(p.tried).filter(([, w]) => w)) }];
+  }));
+  writeFileSync(v.out, `${JSON.stringify({ since: v.since, chosen, tasks: all.flatMap(([, p]) => p.tasks) }, null, 1)}\n`);
 }

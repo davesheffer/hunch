@@ -1,0 +1,894 @@
+{
+ "since": "2026-11-01",
+ "chosen": {
+  "js": {
+   "candidates": 177,
+   "tried": 8,
+   "tasks": 8,
+   "left out": {
+    "changes more than three source files": 35,
+    "no earlier trouble in the same files": 205,
+    "says too little": 12,
+    "also changes packages, build or other files": 10,
+    "not a fix, feature or speed-up": 193,
+    "brings no test that runs on its own": 6,
+    "changes no source file": 21,
+    "project has its share": 54,
+    "enough already": 115
+   },
+   "refused": {}
+  },
+  "ts": {
+   "candidates": 75,
+   "tried": 24,
+   "tasks": 10,
+   "left out": {
+    "not a fix, feature or speed-up": 450,
+    "no earlier trouble in the same files": 218,
+    "also changes packages, build or other files": 29,
+    "brings no test that runs on its own": 161,
+    "changes more than three source files": 36,
+    "changes no source file": 44,
+    "says too little": 1,
+    "tests pass without the change": 4,
+    "can't be set up": 10,
+    "project has its share": 12,
+    "enough already": 39
+   },
+   "refused": {
+    "hono-1534ffa3": "tests pass without the change",
+    "zod-19c40d20": "can't be set up",
+    "zod-1e099241": "can't be set up",
+    "zod-2a343ed2": "can't be set up",
+    "zod-3202cedf": "can't be set up",
+    "marked-3c4fca5b": "tests pass without the change",
+    "zod-43f0ef43": "can't be set up",
+    "zod-4c2fdb5d": "can't be set up",
+    "zod-4fb18a3e": "can't be set up",
+    "zod-65475541": "can't be set up",
+    "zod-6fd04774": "can't be set up",
+    "hono-75ff8e3e": "tests pass without the change",
+    "hono-78e7667f": "tests pass without the change",
+    "zod-80ebcbb5": "can't be set up"
+   }
+  },
+  "python": {
+   "candidates": 288,
+   "tried": 9,
+   "tasks": 9,
+   "left out": {
+    "not a fix, feature or speed-up": 431,
+    "changes more than three source files": 118,
+    "brings no test that runs on its own": 116,
+    "no earlier trouble in the same files": 128,
+    "also changes packages, build or other files": 23,
+    "changes no source file": 90,
+    "says too little": 19,
+    "project has its share": 7,
+    "enough already": 272
+   },
+   "refused": {}
+  },
+  "go": {
+   "candidates": 150,
+   "tried": 9,
+   "tasks": 6,
+   "left out": {
+    "no earlier trouble in the same files": 176,
+    "not a fix, feature or speed-up": 201,
+    "says too little": 4,
+    "brings no test that runs on its own": 301,
+    "changes more than three source files": 224,
+    "changes no source file": 80,
+    "also changes packages, build or other files": 18,
+    "tests pass without the change": 2,
+    "not steady: passes one time of two": 1,
+    "project has its share": 8,
+    "enough already": 133
+   },
+   "refused": {
+    "echo-02f6c327": "tests pass without the change",
+    "caddy-0759b29f": "tests pass without the change",
+    "bubbletea-18d6fa3b": "not steady: passes one time of two"
+   }
+  },
+  "ruby": {
+   "candidates": 214,
+   "tried": 1,
+   "tasks": 1,
+   "left out": {
+    "says too little": 3,
+    "no earlier trouble in the same files": 84,
+    "not a fix, feature or speed-up": 100,
+    "changes more than three source files": 1,
+    "changes no source file": 1,
+    "also changes packages, build or other files": 1,
+    "brings no test that runs on its own": 1,
+    "project has its share": 0,
+    "enough already": 213
+   },
+   "refused": {}
+  },
+  "php": {
+   "candidates": 54,
+   "tried": 1,
+   "tasks": 1,
+   "left out": {
+    "brings no test that runs on its own": 10,
+    "no earlier trouble in the same files": 52,
+    "not a fix, feature or speed-up": 90,
+    "changes more than three source files": 17,
+    "also changes packages, build or other files": 4,
+    "says too little": 2,
+    "project has its share": 0,
+    "enough already": 53
+   },
+   "refused": {}
+  },
+  "rust": {
+   "candidates": 3,
+   "tried": 1,
+   "tasks": 1,
+   "left out": {
+    "no earlier trouble in the same files": 3,
+    "changes no source file": 11,
+    "changes more than three source files": 19,
+    "brings no test that runs on its own": 4,
+    "not a fix, feature or speed-up": 2,
+    "says too little": 1,
+    "project has its share": 0,
+    "enough already": 2
+   },
+   "refused": {}
+  },
+  "chart": {
+   "candidates": 59,
+   "tried": 2,
+   "tasks": 2,
+   "left out": {
+    "not a fix, feature or speed-up": 117,
+    "changes more than three source files": 17,
+    "changes no source file": 22,
+    "also changes packages, build or other files": 2,
+    "says too little": 3,
+    "no earlier trouble in the same files": 2,
+    "brings no test that runs on its own": 2,
+    "project has its share": 0,
+    "enough already": 57
+   },
+   "refused": {}
+  },
+  "shell": {
+   "candidates": 28,
+   "tried": 2,
+   "tasks": 1,
+   "left out": {
+    "changes no source file": 31,
+    "not a fix, feature or speed-up": 14,
+    "no earlier trouble in the same files": 2,
+    "also changes packages, build or other files": 2,
+    "brings no test that runs on its own": 4,
+    "says too little": 3,
+    "tests fail with the change": 1,
+    "project has its share": 0,
+    "enough already": 26
+   },
+   "refused": {
+    "pyenv-0d59b8fb": "tests fail with the change"
+   }
+  },
+  "ci": {
+   "candidates": 32,
+   "tried": 4,
+   "tasks": 1,
+   "left out": {
+    "changes no source file": 1741,
+    "no earlier trouble in the same files": 17,
+    "not a fix, feature or speed-up": 343,
+    "also changes packages, build or other files": 21,
+    "says too little": 5,
+    "changes more than three source files": 6,
+    "the request doesn't tell the values": 3,
+    "project has its share": 0,
+    "enough already": 28
+   },
+   "refused": {
+    "acme.sh-ci-05de4b46": "the request doesn't tell the values",
+    "lazygit-ci-0802b17f": "the request doesn't tell the values",
+    "php-cs-fixer-ci-0899adee": "the request doesn't tell the values"
+   }
+  }
+ },
+ "tasks": [
+  {
+   "id": "unicorn-0083225d",
+   "project": "unicorn",
+   "kind": "js",
+   "sha": "0083225dc4088ce12d02cc0d53ea43fc116094db",
+   "base": "a51198518e11fedd58c4c7ca57d6e35ece1e04aa",
+   "src": [
+    "rules/fix/replace-node-or-token-and-spaces-before.js",
+    "rules/no-useless-undefined.js"
+   ],
+   "tests": [
+    "test/no-useless-undefined.js",
+    "test/snapshots/no-useless-undefined.js.snapshot"
+   ],
+   "runs": [
+    "test/no-useless-undefined.js"
+   ]
+  },
+  {
+   "id": "jsdoc-rules-02dd2c21",
+   "project": "jsdoc-rules",
+   "kind": "js",
+   "sha": "02dd2c211e864de4e7583e1e529d5ad8c06a4e87",
+   "base": "d3a04fae776bbb1a5ec9df1b1e8dd3601c7ab614",
+   "src": [
+    "src/iterateJsdoc.js",
+    "src/rules/requireParam.js"
+   ],
+   "tests": [
+    "test/rules/assertions/implementsOnClasses.js",
+    "test/rules/assertions/noTypes.js",
+    "test/rules/assertions/requireDescription.js",
+    "test/rules/assertions/requireParam.js",
+    "test/rules/assertions/requireRejects.js",
+    "test/rules/assertions/requireReturns.js",
+    "test/rules/assertions/requireThrows.js",
+    "test/rules/assertions/requireYields.js"
+   ],
+   "runs": [
+    "test/rules/assertions/implementsOnClasses.js",
+    "test/rules/assertions/noTypes.js",
+    "test/rules/assertions/requireDescription.js",
+    "test/rules/assertions/requireParam.js",
+    "test/rules/assertions/requireRejects.js",
+    "test/rules/assertions/requireReturns.js",
+    "test/rules/assertions/requireThrows.js",
+    "test/rules/assertions/requireYields.js"
+   ]
+  },
+  {
+   "id": "postcss-07650a73",
+   "project": "postcss",
+   "kind": "js",
+   "sha": "07650a73c2344daad9b58a2be0fe6cb9e41bf7e8",
+   "base": "bdfe6eb6bcfcb5903e396a0b1fc3c76b9d3ba911",
+   "src": [
+    "lib/lazy-result.js"
+   ],
+   "tests": [
+    "test/processor.test.ts"
+   ],
+   "runs": [
+    "test/processor.test.ts"
+   ]
+  },
+  {
+   "id": "unicorn-0b249dc0",
+   "project": "unicorn",
+   "kind": "js",
+   "sha": "0b249dc0e4b6c7adaded41f0917c6f69275d0990",
+   "base": "54b174924e767fcf855b5142f185aedca4d382fb",
+   "src": [
+    "rules/no-abusive-eslint-disable.js",
+    "rules/utils/eslint-directive.js"
+   ],
+   "tests": [
+    "test/no-abusive-eslint-disable.js",
+    "test/unit/comments.js"
+   ],
+   "runs": [
+    "test/no-abusive-eslint-disable.js",
+    "test/unit/comments.js"
+   ]
+  },
+  {
+   "id": "jsdoc-rules-0bbf9ef7",
+   "project": "jsdoc-rules",
+   "kind": "js",
+   "sha": "0bbf9ef7fad4f2e57f3c339632dece1a28e681bf",
+   "base": "0303fac0019cf21bce42e1ab579b80f734fdd8ad",
+   "src": [
+    "src/iterateJsdoc.js"
+   ],
+   "tests": [
+    "test/rules/assertions/noTypes.js",
+    "test/rules/assertions/requireReturns.js"
+   ],
+   "runs": [
+    "test/rules/assertions/noTypes.js",
+    "test/rules/assertions/requireReturns.js"
+   ]
+  },
+  {
+   "id": "postcss-15825c9f",
+   "project": "postcss",
+   "kind": "js",
+   "sha": "15825c9ff059a0564aeddcd691a677a643ca87e9",
+   "base": "27d95121afb4490d53fb8652de9823b725211f92",
+   "src": [
+    "lib/map-generator.js"
+   ],
+   "tests": [
+    "test/map.test.ts"
+   ],
+   "runs": [
+    "test/map.test.ts"
+   ]
+  },
+  {
+   "id": "pino-3fc33816",
+   "project": "pino",
+   "kind": "js",
+   "sha": "3fc33816592ed423e6d9bb889666f1447ce14daf",
+   "base": "a93939344ab976d49fd66d42ca461dafdbd3cd69",
+   "src": [
+    "lib/proto.js"
+   ],
+   "tests": [
+    "test/levels.test.js"
+   ],
+   "runs": [
+    "test/levels.test.js"
+   ]
+  },
+  {
+   "id": "mathjs-6303fed4",
+   "project": "mathjs",
+   "kind": "js",
+   "sha": "6303fed4d9499a052abf1f9a10418778d891f5d4",
+   "base": "3afc3e54be97fc25fc5ac3264069c407868c3ca2",
+   "src": [
+    "src/function/combinatorics/stirlingS2.js"
+   ],
+   "tests": [
+    "test/node-tests/doc.test.js",
+    "test/unit-tests/function/combinatorics/stirlingS2.test.js"
+   ],
+   "runs": [
+    "test/unit-tests/function/combinatorics/stirlingS2.test.js"
+   ]
+  },
+  {
+   "id": "nodemailer-00eb1c7b",
+   "project": "nodemailer",
+   "kind": "ts",
+   "sha": "00eb1c7bf419411e2f8e7e054687b48937c68a6a",
+   "base": "e8037cb59320d024b14d124b23b6889ea6f1cf85",
+   "src": [
+    "src/mime-node/index.ts"
+   ],
+   "tests": [
+    "test/mime-node/mime-node-test.ts"
+   ],
+   "runs": [
+    "test/mime-node/mime-node-test.ts"
+   ]
+  },
+  {
+   "id": "nodemailer-093e4dd6",
+   "project": "nodemailer",
+   "kind": "ts",
+   "sha": "093e4dd60af8a21e7f06a49c7f889291728e966a",
+   "base": "40e09ce988b68990555a3bd673f78a1f9242f6ee",
+   "src": [
+    "src/mime-node/index.ts"
+   ],
+   "tests": [
+    "test/mime-node/mime-node-test.ts"
+   ],
+   "runs": [
+    "test/mime-node/mime-node-test.ts"
+   ]
+  },
+  {
+   "id": "redux-toolkit-10cfbbeb",
+   "project": "redux-toolkit",
+   "kind": "ts",
+   "sha": "10cfbbebff4e992d9bc68988d6d5a60779ffe160",
+   "base": "59be5d5bd7c01f17212b783cb40c0cb7191ac23d",
+   "src": [
+    "packages/toolkit/src/query/core/buildInitiate.ts"
+   ],
+   "tests": [
+    "packages/toolkit/src/query/tests/buildInitiate.test.tsx"
+   ],
+   "runs": [
+    "packages/toolkit/src/query/tests/buildInitiate.test.tsx"
+   ]
+  },
+  {
+   "id": "marked-171f177a",
+   "project": "marked",
+   "kind": "ts",
+   "sha": "171f177a42f09d4812c68b045c3bb50122f6b2aa",
+   "base": "a1ddc722e797b8315a56ea2ab66043da294364af",
+   "src": [
+    "src/rules.ts"
+   ],
+   "tests": [
+    "test/specs/redos/alternating_indented_code_blockquote.cjs",
+    "test/unit/Lexer.test.js"
+   ],
+   "runs": [
+    "test/unit/Lexer.test.js"
+   ]
+  },
+  {
+   "id": "redux-toolkit-269ad220",
+   "project": "redux-toolkit",
+   "kind": "ts",
+   "sha": "269ad2201fedb9b16564354614a84a8f0a36fc1f",
+   "base": "1c0e72b8e69950c5b4fe5a954cbf12cf37b37d45",
+   "src": [
+    "packages/toolkit/src/query/core/buildInitiate.ts"
+   ],
+   "tests": [
+    "packages/toolkit/src/query/tests/buildInitiate.test.tsx",
+    "packages/toolkit/src/query/tests/infiniteQueries.test.ts"
+   ],
+   "runs": [
+    "packages/toolkit/src/query/tests/buildInitiate.test.tsx",
+    "packages/toolkit/src/query/tests/infiniteQueries.test.ts"
+   ]
+  },
+  {
+   "id": "valibot-2d66fcf1",
+   "project": "valibot",
+   "kind": "ts",
+   "sha": "2d66fcf18cfc1c15dfbbb18087d2c4540fe2e3f0",
+   "base": "d9ecb5914625e2c359c3e29166035c76643cbfb1",
+   "src": [
+    "library/src/regex.ts"
+   ],
+   "tests": [
+    "library/src/actions/base64/base64.test.ts"
+   ],
+   "runs": [
+    "library/src/actions/base64/base64.test.ts"
+   ]
+  },
+  {
+   "id": "h3-2f29b875",
+   "project": "h3",
+   "kind": "ts",
+   "sha": "2f29b875617e8daf39d25118f7474fd4c24fbfe1",
+   "base": "3a7ed0e7ca674247e314faae36bfef62763b3060",
+   "src": [
+    "src/utils/static.ts"
+   ],
+   "tests": [
+    "test/static.test.ts"
+   ],
+   "runs": [
+    "test/static.test.ts"
+   ]
+  },
+  {
+   "id": "h3-3a7ed0e7",
+   "project": "h3",
+   "kind": "ts",
+   "sha": "3a7ed0e7ca674247e314faae36bfef62763b3060",
+   "base": "d252549ca9f39690a3547fe440f42db6b7c4f612",
+   "src": [
+    "src/utils/response.ts"
+   ],
+   "tests": [
+    "test/iterable.test.ts"
+   ],
+   "runs": [
+    "test/iterable.test.ts"
+   ]
+  },
+  {
+   "id": "valibot-68b75a9b",
+   "project": "valibot",
+   "kind": "ts",
+   "sha": "68b75a9b6cec68918ead8c34ae6e95c37d4332d5",
+   "base": "93d5b11cf3cd725a228ed83d63e5ef6a11194445",
+   "src": [
+    "library/src/regex.ts"
+   ],
+   "tests": [
+    "library/src/actions/base64/base64.test.ts"
+   ],
+   "runs": [
+    "library/src/actions/base64/base64.test.ts"
+   ]
+  },
+  {
+   "id": "hono-846e9525",
+   "project": "hono",
+   "kind": "ts",
+   "sha": "846e95259bd452fd07286898658897d0fef436dd",
+   "base": "f98dcc9cc613b3e2b76326604a9338c79187f929",
+   "src": [
+    "src/utils/url.ts"
+   ],
+   "tests": [
+    "src/utils/url.test.ts"
+   ],
+   "runs": [
+    "src/utils/url.test.ts"
+   ]
+  },
+  {
+   "id": "sqlglot-0142578d",
+   "project": "sqlglot",
+   "kind": "python",
+   "sha": "0142578dc440257299a36706167d890fe83b9d13",
+   "base": "2a2d341d3eb8dcbc07f312a49821ff96f44ba346",
+   "src": [
+    "sqlglot/dialects/hive.py"
+   ],
+   "tests": [
+    "tests/dialects/test_spark.py"
+   ],
+   "runs": [
+    "tests/dialects/test_spark.py"
+   ]
+  },
+  {
+   "id": "pylint-015f7eba",
+   "project": "pylint",
+   "kind": "python",
+   "sha": "015f7eba5df30da57f74f5818a7b2bfa92595b22",
+   "base": "b69dacef98edeeacb475e8721299aab48523a081",
+   "src": [
+    "pylint/checkers/stdlib.py"
+   ],
+   "tests": [
+    "tests/functional/u/unspecified_encoding_py38.py",
+    "tests/functional/u/unspecified_encoding_py38.txt"
+   ],
+   "runs": [
+    "tests/functional/u/unspecified_encoding_py38.py"
+   ]
+  },
+  {
+   "id": "pytest-03256ed0",
+   "project": "pytest",
+   "kind": "python",
+   "sha": "03256ed0f9306166c024cbaba2b56807fae3d244",
+   "base": "6fe3bfc970f9d446713b4c33f6559d6a60253c0e",
+   "src": [
+    "src/_pytest/doctest.py"
+   ],
+   "tests": [
+    "testing/test_doctest.py"
+   ],
+   "runs": [
+    "testing/test_doctest.py"
+   ]
+  },
+  {
+   "id": "pytest-034aa0bf",
+   "project": "pytest",
+   "kind": "python",
+   "sha": "034aa0bfc5c434b9d20ce21283431abfc4674b08",
+   "base": "e428f6392062a296e81d6f498c762f7785455ca4",
+   "src": [
+    "src/_pytest/python.py",
+    "src/_pytest/runner.py"
+   ],
+   "tests": [
+    "testing/test_runner.py"
+   ],
+   "runs": [
+    "testing/test_runner.py"
+   ]
+  },
+  {
+   "id": "scrapy-034d9bc9",
+   "project": "scrapy",
+   "kind": "python",
+   "sha": "034d9bc9caf989f08964cbd9552121d7adcddcaa",
+   "base": "758eb5bb46e9db75d92624ea0f2419061021090f",
+   "src": [
+    "scrapy/pipelines/media.py"
+   ],
+   "tests": [
+    "tests/test_pipeline_crawl.py",
+    "tests/test_pipeline_media.py"
+   ],
+   "runs": [
+    "tests/test_pipeline_crawl.py",
+    "tests/test_pipeline_media.py"
+   ]
+  },
+  {
+   "id": "sqlglot-036030a4",
+   "project": "sqlglot",
+   "kind": "python",
+   "sha": "036030a42170acd3ca3cc279fcb43656155fcf5c",
+   "base": "593835aa3d804a3e399cce38f5c52a25e5e79a16",
+   "src": [
+    "sqlglot/generator.py"
+   ],
+   "tests": [
+    "tests/dialects/test_bigquery.py"
+   ],
+   "runs": [
+    "tests/dialects/test_bigquery.py"
+   ]
+  },
+  {
+   "id": "black-053ffbca",
+   "project": "black",
+   "kind": "python",
+   "sha": "053ffbca2a00e7afd67de925fb1f73bcae185616",
+   "base": "45f05c97caf3b0a8ea4bf13197edf25e75d42fbb",
+   "src": [
+    "src/black/__init__.py"
+   ],
+   "tests": [
+    "tests/test_black.py"
+   ],
+   "runs": [
+    "tests/test_black.py"
+   ]
+  },
+  {
+   "id": "scrapy-06c866b5",
+   "project": "scrapy",
+   "kind": "python",
+   "sha": "06c866b557fafcc0db42d53ac0a61e38a3f8c6f4",
+   "base": "b1849344da7748363f8e5386f33df581995e6d97",
+   "src": [
+    "scrapy/downloadermiddlewares/httpcompression.py",
+    "scrapy/settings/default_settings.py"
+   ],
+   "tests": [
+    "tests/test_downloadermiddleware_httpcompression.py"
+   ],
+   "runs": [
+    "tests/test_downloadermiddleware_httpcompression.py"
+   ]
+  },
+  {
+   "id": "black-0b5c7a41",
+   "project": "black",
+   "kind": "python",
+   "sha": "0b5c7a41467e4090a366afc4c2bae701e6ede31e",
+   "base": "57482969ff77a50188f7e29030bf5da37bcb6c5a",
+   "src": [
+    "src/black/lines.py"
+   ],
+   "tests": [
+    "tests/data/cases/type_ignore_parenthesized_expression.py"
+   ],
+   "runs": [
+    "tests/data/cases/type_ignore_parenthesized_expression.py"
+   ]
+  },
+  {
+   "id": "lazygit-058d55a3",
+   "project": "lazygit",
+   "kind": "go",
+   "sha": "058d55a392d00bed2cff0375557304caf0d31a63",
+   "base": "9e23538d9e1101c76c92c6d0fcaae6e11472fb71",
+   "src": [
+    "pkg/commands/git_commands/commit_loader.go",
+    "pkg/commands/git_commands/commit_log_reuse.go",
+    "pkg/integration/tests/commit/hash_colors_in_whole_graph.go"
+   ],
+   "tests": [
+    "pkg/commands/git_commands/commit_loader_test.go",
+    "pkg/commands/git_commands/commit_log_reuse_test.go"
+   ],
+   "runs": [
+    "pkg/commands/git_commands/commit_loader_test.go",
+    "pkg/commands/git_commands/commit_log_reuse_test.go"
+   ]
+  },
+  {
+   "id": "lazygit-073b76c3",
+   "project": "lazygit",
+   "kind": "go",
+   "sha": "073b76c30c026136b69bbfe8e386c7b3e3c7bd4b",
+   "base": "c6db95c68d373f9dc9ed0d495158dfa40badf233",
+   "src": [
+    "pkg/config/app_config.go",
+    "pkg/config/app_state.go",
+    "pkg/config/dummies.go"
+   ],
+   "tests": [
+    "pkg/config/app_state_test.go"
+   ],
+   "runs": [
+    "pkg/config/app_state_test.go"
+   ]
+  },
+  {
+   "id": "caddy-09630fa5",
+   "project": "caddy",
+   "kind": "go",
+   "sha": "09630fa5fa9025a6e68d34e6dc1466ae7acd8c76",
+   "base": "7593fd002f7762632a19d0b19749e2ca8e82bded",
+   "src": [
+    "modules/caddyhttp/server.go"
+   ],
+   "tests": [
+    "modules/caddyhttp/server_error_headers_test.go"
+   ],
+   "runs": [
+    "modules/caddyhttp/server_error_headers_test.go"
+   ]
+  },
+  {
+   "id": "caddy-098cc69f",
+   "project": "caddy",
+   "kind": "go",
+   "sha": "098cc69fe4f061f77b461cb27aead1dfff68637b",
+   "base": "7591cff1fb03202ce022982af020197f3f387220",
+   "src": [
+    "modules/caddyhttp/reverseproxy/healthchecks.go"
+   ],
+   "tests": [
+    "modules/caddyhttp/reverseproxy/active_health_test.go"
+   ],
+   "runs": [
+    "modules/caddyhttp/reverseproxy/active_health_test.go"
+   ]
+  },
+  {
+   "id": "task-18b8730f",
+   "project": "task",
+   "kind": "go",
+   "sha": "18b8730f991cac1f3a830642ee77e26965601c53",
+   "base": "d5306782a7dde286b474da446b66ceed06d89b50",
+   "src": [
+    "variables.go"
+   ],
+   "tests": [
+    "task_test.go",
+    "testdata/list_bad_dir/Taskfile.yml",
+    "testdata/list_json_dir/.gitignore",
+    "testdata/list_json_dir/Taskfile.yml",
+    "testdata/list_json_dir/in.txt",
+    "testdata/list_json_dir/sub/in.txt"
+   ],
+   "runs": [
+    "task_test.go"
+   ]
+  },
+  {
+   "id": "task-18fa3e79",
+   "project": "task",
+   "kind": "go",
+   "sha": "18fa3e798272f97f5845f7f0b67c65b600177109",
+   "base": "69d23eb5df53af41b45d274576821e56b78ed431",
+   "src": [
+    "executor.go",
+    "internal/fingerprint/fingerprinter.go",
+    "internal/fingerprint/status.go"
+   ],
+   "tests": [
+    "internal/fingerprint/status_test.go"
+   ],
+   "runs": [
+    "internal/fingerprint/status_test.go"
+   ]
+  },
+  {
+   "id": "rubocop-023862e7",
+   "project": "rubocop",
+   "kind": "ruby",
+   "sha": "023862e7bc3c5b6b1466f87d734c13df7b722411",
+   "base": "b296ff06612fdbb1f8141cbe7f21e33096ed30df",
+   "src": [
+    "lib/rubocop/cop/style/def_with_parentheses.rb"
+   ],
+   "tests": [
+    "spec/rubocop/cli/autocorrect_spec.rb"
+   ],
+   "runs": [
+    "spec/rubocop/cli/autocorrect_spec.rb"
+   ]
+  },
+  {
+   "id": "php-cs-fixer-06d7c2f6",
+   "project": "php-cs-fixer",
+   "kind": "php",
+   "sha": "06d7c2f6497f519f288f3af99f1df271ea5902ca",
+   "base": "8f97f3b867de0ba06bc88bed679b7d5cc896ebbf",
+   "src": [
+    "src/Fixer/ControlStructure/NoUnneededControlParenthesesFixer.php",
+    "src/Fixer/PhpUnit/PhpUnitAttributesFixer.php",
+    "src/Fixer/Whitespace/SpacesInsideParenthesesFixer.php"
+   ],
+   "tests": [
+    "tests/Fixer/ControlStructure/NoUnneededControlParenthesesFixerTest.php"
+   ],
+   "runs": [
+    "tests/Fixer/ControlStructure/NoUnneededControlParenthesesFixerTest.php"
+   ]
+  },
+  {
+   "id": "just-297b1d92",
+   "project": "just",
+   "kind": "rust",
+   "sha": "297b1d92cd497218137a1f040d20b62f2b0f64e7",
+   "base": "a2c3d495ab336d27ad48fc1012ae535ec6cb043d",
+   "src": [
+    "src/item.rs",
+    "src/parser.rs"
+   ],
+   "tests": [
+    "tests/format.rs",
+    "tests/modules.rs"
+   ],
+   "runs": [
+    "tests/format.rs",
+    "tests/modules.rs"
+   ]
+  },
+  {
+   "id": "traefik-chart-02b01359",
+   "project": "traefik-chart",
+   "kind": "chart",
+   "sha": "02b01359a60b16a17ca0e0e42b3195b9ef1fa53d",
+   "base": "8f9a2cc94f36c75daaff20480e6d6fc70fcbb0e9",
+   "src": [
+    "traefik/templates/servicemonitor.yaml"
+   ],
+   "tests": [
+    "traefik/tests/servicemonitor-config_test.yaml"
+   ],
+   "runs": [
+    "traefik/tests/servicemonitor-config_test.yaml"
+   ]
+  },
+  {
+   "id": "jenkins-chart-07b95850",
+   "project": "jenkins-chart",
+   "kind": "chart",
+   "sha": "07b958504f41021cf011acd89f9a72620563aef2",
+   "base": "b75f0cab199e14f134f535f8f9c21f6bd0fd7d3e",
+   "src": [
+    "charts/jenkins/templates/_helpers.tpl",
+    "charts/jenkins/values.yaml"
+   ],
+   "tests": [
+    "charts/jenkins/unittests/jcasc-config-test.yaml"
+   ],
+   "runs": [
+    "charts/jenkins/unittests/jcasc-config-test.yaml"
+   ]
+  },
+  {
+   "id": "pyenv-186b350c",
+   "project": "pyenv",
+   "kind": "shell",
+   "sha": "186b350c853042c5b943df053fe1b99a7c81e5a3",
+   "base": "2fbba7f39071abbc18b2adb09c552f826a01e420",
+   "src": [
+    "plugins/python-build/bin/python-build"
+   ],
+   "tests": [
+    "plugins/python-build/test/build.bats",
+    "plugins/python-build/test/compiler.bats"
+   ],
+   "runs": [
+    "plugins/python-build/test/build.bats",
+    "plugins/python-build/test/compiler.bats"
+   ]
+  },
+  {
+   "id": "pyenv-ci-1aaf8a78",
+   "project": "pyenv",
+   "kind": "ci",
+   "sha": "1aaf8a783cf8a0d3590491cda03d04983375b346",
+   "base": "29e2776097fd38eaefefed5e3743b772bfa454ae",
+   "src": [
+    ".github/workflows/modified_scripts_build.yml"
+   ],
+   "tests": [],
+   "runs": [
+    ".github/workflows/modified_scripts_build.yml"
+   ]
+  }
+ ]
+}
