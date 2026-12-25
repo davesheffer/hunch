@@ -40,6 +40,7 @@ import { supersedesEdge } from "../core/edges.js";
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
+import { UNDECIDED_TITLE } from "../core/thoughts.js";
 import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffStatus } from "../extractors/diff.js";
 import type { CheckReport, CheckDirect, CausalWhy, ImpactReport } from "../core/checkreport.js";
@@ -939,6 +940,16 @@ export class HunchStore {
           `${f.observation} ${f.evidence.join(" ")} ${f.affected_files.join(" ")} ${f.affected_symbols.join(" ")} ${f.triage}`);
       }
       counts.findings = fnds.length;
+    }
+
+    if (doing.has("thoughts")) {
+      // Searchable for as long as it exists; the title says what it is wherever a hit is shown.
+      const thoughts = this.recs("thoughts");
+      for (const t of thoughts) {
+        fts(t.id, "thoughts", `${UNDECIDED_TITLE[t.state]}: ${t.question}`,
+          `${t.considering} ${t.leaning ?? ""} ${t.ruled_out.map((r) => `${r.option} ${r.reason}`).join(" ")} ${t.files.join(" ")} ${t.who} ${t.settled_by ?? ""}`);
+      }
+      counts.thoughts = thoughts.length;
     }
 
     if (doing.has("tasks")) {

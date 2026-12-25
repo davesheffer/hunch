@@ -87,6 +87,8 @@ import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
 import { gitFootprint, makeIndexLocal, refreshLocalIndex, useNextCommit } from "../integrations/gitFootprint.js";
 import { registerMilestoneCommand } from "./milestoneCommand.js";
 import { footprintAdvice, registerQuietCommand } from "./quietCommand.js";
+import { registerThoughtsCommand } from "./thoughtsCommand.js";
+import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
@@ -266,6 +268,7 @@ registerUpdateCommand(program);
 registerQuietCommand(program);
 registerMilestoneCommand(program);
 registerSignoffCommand(program);
+registerThoughtsCommand(program, storeFor);
 registerVerifyCommand(program);
 registerSpecSyncCommand(program);
 registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
@@ -4508,7 +4511,7 @@ program
     }
     if (w.byId?.record) {
       if (asOf) console.log(`Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n`);
-      console.log(formatWhyRecord(w.byId).join("\n"));
+      console.log([...formatWhyRecord(w.byId), ...(w.byId.record.kind === "decision" && !asOf ? thinkingBehind(store, w.byId.id) : [])].join("\n"));
       store.close();
       return;
     }
