@@ -87,11 +87,13 @@ const CAUSE = /\b(?:because|since|so that|due to|until|to (?:avoid|prevent|fix|k
 /** What a file is said to have retired: a name some other code still uses was not. */
 function goneFromCode(retired: DiffAnalysis["retired"], sha: string, root: string): Decision["retired"] {
   const { by_file: byFile, ...all } = retired;
-  if (!byFile) return all;
+  if (!all.symbols.length && !all.deps.length) return all;
+  // Kept when empty too: it says the files were looked at, which an older record can't.
+  if (!byFile) return { ...all, by_file: {} };
   const naming = filesNaming(sha, [...new Set(Object.values(byFile).flat())].slice(0, 200), root);
   const gone = (name: string): boolean => { const files = naming?.get(name); return !!files && ![...files].some((f) => !f.startsWith(".hunch/") && codeLanguage(f) !== null && !isTestFile(f) && !isGeneratedPath(f)); };
   const left = Object.entries(byFile).map(([file, names]) => [file, names.filter(gone)] as const).filter(([, names]) => names.length);
-  return left.length ? { ...all, by_file: Object.fromEntries(left) } : all;
+  return { ...all, by_file: Object.fromEntries(left) };
 }
 
 /** Capture a Decision from a commit. Defaults to HEAD. Pass `{ force: true }` to

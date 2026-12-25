@@ -131,6 +131,11 @@ test("a removed name is told only at the file it left, and only when no code has
   store.json.put("decisions", { ...d!, retired: { symbols: d!.retired.symbols, deps: [] } });
   store.reindex();
   assert.deepEqual([told("src/a.py"), told("src/b.py")], [[], []], "an older record about two files doesn't say which one lost it");
+  write({ "src/d.py": "def shared():\n    return 1\n\n\ndef d():\n    return 1\n", "src/e.py": "def e(x):\n    return x.shared()\n" }, "add d and e");
+  await syncCommit(store, root, write({ "src/d.py": "def d():\n    return 2\n" }, "refactor: d no longer builds the shared total itself, because the caller passes it in"), {});
+  indexRepo(store, root, { churn: false });
+  store.reindex();
+  assert.deepEqual(told("src/d.py"), [], "`shared` is still used in e.py, also when the record is about one file");
 });
 
 test("a commit that only moves version numbers is not remembered; a changed setting is", async (t) => {
