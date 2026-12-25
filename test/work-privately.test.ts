@@ -53,9 +53,9 @@ test("working privately in a team: everything new stays on this machine until th
     assert.match(cli(dana, ["status"]), /WORKING PRIVATELY since .*5 private records/);
 
     // An agent has no terminal and no person token: it can't switch back or share.
-    assert.match(cli(dana, ["work", "shared"], { status: 1 }), /Only a person can/);
+    assert.match(cli(dana, ["work", "shared"], { status: 4 }), /Only a person can/);
     const id = /(fnd_\w+)/.exec(replies[0]!)![1]!;
-    assert.match(cli(dana, ["work", "share", id], { status: 1 }), /Only a person can/);
+    assert.match(cli(dana, ["work", "share", id], { status: 4 }), /Only a person can/);
 
     const back = cli(dana, ["work", "shared"], { env: person });
     assert.match(back, /Nothing you recorded privately was published: 5 records stay on this machine/);
