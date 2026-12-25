@@ -3703,7 +3703,8 @@ policyCmd
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited withdrawal reason")
-  .action((id: string, opts: { actor: string; reason: string }) => {
+  .action(async (id: string, opts: { actor: string; reason: string }) => {
+    if (!await gatePerson("withdraw a policy", id)) return;
     const { store, root } = storeFor();
     try {
       const service = new ConstitutionService(store, root);
@@ -3723,7 +3724,8 @@ policyCmd
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited retirement reason")
-  .action((id: string, opts: { actor: string; reason: string }) => {
+  .action(async (id: string, opts: { actor: string; reason: string }) => {
+    if (!await gatePerson("retire a policy", id)) return;
     const { store, root } = storeFor();
     try {
       const service = new ConstitutionService(store, root);
@@ -3743,7 +3745,8 @@ policyCmd
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited demotion reason")
-  .action((id: string, opts: { actor: string; reason: string }) => {
+  .action(async (id: string, opts: { actor: string; reason: string }) => {
+    if (!await gatePerson("demote a policy", id)) return;
     const { store, root } = storeFor();
     try {
       const service = new ConstitutionService(store, root);
@@ -3764,7 +3767,8 @@ policyCmd
   .requiredOption("--parent <id>", "broader parent policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited reason this narrow opposite is intentional")
-  .action((id: string, opts: { parent: string; actor: string; reason: string }) => {
+  .action(async (id: string, opts: { parent: string; actor: string; reason: string }) => {
+    if (!await gatePerson("link a policy exception", id)) return;
     const { store, root } = storeFor();
     try {
       const service = new ConstitutionService(store, root);
