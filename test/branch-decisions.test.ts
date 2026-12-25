@@ -200,3 +200,65 @@ test("the commit that adds Hunch is no decision", async (t) => {
   assert.equal(existsSync(join(r.root, ".hunch", "decisions")) && r.told().length > 0, false);
   assert.ok(readFileSync(join(r.root, "CLAUDE.md"), "utf8"));
 });
+
+for (const how of ["merge", "squash"] as const) test(`a decision saved in talk goes when its ${how} is reverted, and comes back with it`, async (t) => {
+  const r = repo(t);
+  r.said("dec_before", "money");
+  r.git("checkout", "-qb", "feature");
+  r.said("dec_pay", "money");
+  r.open((s) => s.supersede("dec_before", { ...s.json.get("decisions", "dec_pay")! }));
+  r.said("dec_other", "mail", { related_files: ["src/mail.ts"] });
+  await r.capture(r.commit("pay"), "feature");
+  await r.capture(r.commit("mail"), "feature");
+  r.said("dec_last", "late");
+  r.git("checkout", "-q", "main");
+  if (how === "merge") r.git("merge", "-q", "--no-ff", "--no-edit", "feature");
+  else { r.git("merge", "-q", "--squash", "feature"); r.git("commit", "-qm", "feat: pay (#1)"); }
+  r.git("branch", "-qD", "feature");
+  r.open((s) => settleLandings(s, r.root));
+  const status = (id: string): string => r.told(id)[0]!.status;
+  assert.deepEqual(["dec_before", "dec_pay", "dec_other", "dec_last"].map(status), ["superseded", "accepted", "accepted", "accepted"]);
+  r.git("revert", "--no-edit", ...(how === "merge" ? ["-m", "1"] : []), "HEAD");
+  assert.deepEqual(["dec_before", "dec_pay", "dec_other", "dec_last"].map(status), ["accepted", "superseded", "superseded", "superseded"], "what it had replaced holds again");
+  assert.match(r.told("dec_pay")[0]!.title, /^\(the work it was decided for was reverted\) /);
+  r.git("revert", "--no-edit", "HEAD");
+  assert.deepEqual(["dec_before", "dec_pay", "dec_other", "dec_last"].map(status), ["superseded", "accepted", "accepted", "accepted"], "the revert was undone");
+});
+
+test("undoing another part of the work leaves the decision, and an unclear case says so", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  r.said("dec_pay", "money");
+  r.said("dec_docs", "docs", { related_files: ["docs/plan.md"] });
+  r.said("dec_none", "none", { related_files: [] });
+  await r.capture(r.commit("pay"), "feature");
+  await r.capture(r.commit("mail"), "feature");
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--squash", "feature");
+  r.git("commit", "-qm", "feat: pay and mail (#1)");
+  r.open((s) => settleLandings(s, r.root));
+  const sha = r.git("rev-parse", "HEAD");
+  // Only the mail half goes.
+  r.git("rm", "-q", "src/mail.ts");
+  r.git("commit", "-qm", `Revert "mail"\n\nThis reverts commit ${sha}.`);
+  assert.deepEqual([r.told("dec_pay")[0]!.status, r.told("dec_pay")[0]!.title], ["accepted", "dec_pay title"]);
+  for (const id of ["dec_docs", "dec_none"]) {
+    assert.equal(r.told(id)[0]!.status, "accepted");
+    assert.match(r.told(id)[0]!.title, /^\(work done along with it was reverted: check that it still holds\) /);
+  }
+});
+
+test("one commit of a merged branch undone leaves the branch's other decisions", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  r.said("dec_pay", "money");
+  await r.capture(r.commit("pay"), "feature");
+  const mail = r.commit("mail");
+  await r.capture(mail, "feature");
+  r.git("checkout", "-q", "main");
+  r.git("merge", "-q", "--no-ff", "--no-edit", "feature");
+  r.git("revert", "--no-edit", mail);
+  assert.equal(r.told("dec_pay")[0]!.title, "dec_pay title");
+  r.git("revert", "--no-edit", "HEAD~1^2~1");
+  assert.equal(r.told("dec_pay")[0]!.status, "superseded");
+});

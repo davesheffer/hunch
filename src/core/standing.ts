@@ -1,0 +1,34 @@
+/**
+ * How a decision stands for whoever reads it here. `HunchStore.told()` is the one place that works
+ * it out (extractors/landing.ts asks git, `withDisputes` compares topics) and writes it in front of
+ * the title, so a reader that prints a title can't leave it out. The status slot is `standing()`.
+ * Decisions told this way are for reading only: never write one back.
+ */
+import type { Decision } from "./types.js";
+import { topicCollisions } from "./topics.js";
+
+export const REVERTED = "(its commit was reverted) ";
+export const WORK_REVERTED = "(the work it was decided for was reverted) ";
+export const MAYBE_REVERTED = "(work done along with it was reverted: check that it still holds) ";
+const DISPUTED = "(UNRESOLVED, ask the user which stands; also live: ";
+const NOTE = /^(?:\((?:on branch .+?, not merged yet|from branch .+?, never merged|its commit was reverted|the work it was decided for was reverted|work done along with it was reverted: check that it still holds|UNRESOLVED, ask the user which stands; also live: [^)]+)\) )+/;
+
+/** The notes in front of a told title, with its trailing space, or "". */
+export const standingNote = (title: string): string => NOTE.exec(title)?.[0] ?? "";
+/** The title as recorded: for hashes, for matching, and where the note was already said. */
+export const bareTitle = (title: string): string => title.slice(standingNote(title).length);
+export const isDisputed = (d: Pick<Decision, "title">): boolean => d.title.startsWith(DISPUTED);
+
+/** The status slot: what replaced a decision, or that nobody settled it. */
+export function standing(d: Pick<Decision, "status" | "superseded_by" | "title">): string {
+  if (d.superseded_by) return `superseded → ${d.superseded_by}`;
+  return isDisputed(d) ? "UNRESOLVED" : d.status;
+}
+
+/** Two live decisions on one topic: neither is what was decided. */
+export function withDisputes(decisions: Decision[]): Decision[] {
+  const open = topicCollisions(decisions);
+  if (!open.size) return decisions;
+  const rivals = new Map([...open.values()].flatMap((all) => all.map((d) => [d.id, all.filter((o) => o.id !== d.id).map((o) => o.id)] as const)));
+  return decisions.map((d) => (rivals.has(d.id) ? { ...d, title: `${DISPUTED}${rivals.get(d.id)!.join(", ")}) ${d.title}` } : d));
+}
