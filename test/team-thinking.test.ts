@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { anyFileHolds, cli, makeTeam, mcp, sharedHistory } from "./team-fixture.js";
@@ -92,7 +93,7 @@ test("a teammate's finding about a file that isn't here yet arrives with the pro
     cli(ben, ["thoughts"]);
     const hook = (session_id: string, hook_event_name: string, more: Record<string, unknown>): string => execFileSync(process.execPath, hunchCliArgs("hook"), { cwd: ben.root, env: { ...ben.env, HUNCH_HOOK_DAEMON: "0" }, encoding: "utf8", input: JSON.stringify({ hook_event_name, session_id, cwd: ben.root, ...more }) });
     const create = { tool_name: "Write", tool_use_id: "t1", tool_input: { file_path: join(ben.root, "src/totals.ts"), content: "export {};\n" } };
-    assert.match(hook("one", "PreToolUse", create), /Orders after 23:00 UTC/);
-    assert.match(hook("two", "UserPromptSubmit", { prompt: "Add src/totals.ts with daily totals per day for finance", prompt_id: "1" }), /Hunch memory for this task: fnd_\w+ — «Finance counts days in Amsterdam time\. Orders after 23:00 UTC/);
+    assert.match(hook(randomUUID(), "PreToolUse", create), /Orders after 23:00 UTC/);
+    assert.match(hook(randomUUID(), "UserPromptSubmit", { prompt: "Add src/totals.ts with daily totals per day for finance", prompt_id: "1" }), /Hunch memory for this task: fnd_\w+ — «Finance counts days in Amsterdam time\. Orders after 23:00 UTC/);
   } finally { cleanupDir(team.base); }
 });
