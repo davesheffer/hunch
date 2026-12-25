@@ -16,7 +16,8 @@
  * higher provenance.confidence, then the more recently verified, then a deterministic
  * content tiebreak (so both developers' merges converge on the same result). A lifecycle
  * move only the losing side made (a supersession, a fix, a reopen) is carried onto the
- * winner, so the ranking never undoes it. Records are pure data here — no filesystem
+ * winner, so the ranking never undoes it. Edits to different fields both stand, and words
+ * the winner overrode are kept beside it for a person to settle (keepBothEdits). Records are pure data here — no filesystem
  * access; the CLI reads/writes the files.
  */
 
@@ -38,6 +39,8 @@ export function mergeHunchJson(baseText: string, oursText: string, theirsText: s
   // union of their events, re-sequenced, and unioned idempotency tables (see mergeLedgers).
   const ledger = mergeLedgerText(baseText, oursText, theirsText);
   if (ledger) return ledger;
+  const design = mergeDesignText(oursText, theirsText);
+  if (design !== null) return { text: design, conflict: false };
   const ours = parseSide(oursText);
   const theirs = parseSide(theirsText);
   const base = parseSide(baseText);
@@ -56,6 +59,30 @@ export function mergeHunchJson(baseText: string, oursText: string, theirsText: s
   // (a logical rename). Don't silently drop one — fall back so git surfaces it.
   if (merged.length > 1) return { text: oursText, conflict: true };
   return { text: serialize(merged[0]!), conflict: false };
+}
+
+/** Two people answering one imported design (core/hld.ts): every answer is kept. An approved side
+ *  stands whole; one question answered twice keeps the later answer and quotes the earlier one. */
+function mergeDesignText(oursText: string, theirsText: string): string | null {
+  type Answer = { text: string; skipped: boolean; at: string };
+  type Draft = { source: string; status: string; imported_at: string; questions: Array<{ id: string; answer?: Answer | null }> };
+  const parse = (text: string): Draft | null => {
+    try { const d = JSON.parse(text) as Draft & { id?: unknown }; return d && d.id === undefined && typeof d.source === "string" && Array.isArray(d.questions) && typeof d.imported_at === "string" ? d : null; } catch { return null; }
+  };
+  const a = parse(oursText), b = parse(theirsText);
+  if (!a || !b || a.source !== b.source) return null;
+  const rank = (d: Draft): string => `${d.status === "approved" ? 1 : 0}${d.imported_at}${canon(d as unknown as Rec)}`;
+  const [top, other] = rank(a) >= rank(b) ? [a, b] : [b, a];
+  if (top.status === "approved") return serialize(top as unknown as Rec);
+  const theirs = new Map(other.questions.map((q) => [q.id, q.answer ?? null]));
+  const questions = top.questions.map((q) => {
+    const x = q.answer ?? null, y = theirs.get(q.id) ?? null;
+    if (!x || !y || x.text === y.text) return { ...q, answer: x ?? y };
+    if (x.skipped !== y.skipped) return { ...q, answer: x.skipped ? y : x };
+    const [late, early] = `${x.at}${x.text}` >= `${y.at}${y.text}` ? [x, y] : [y, x];
+    return { ...q, answer: { ...late, text: `${late.text}\n\nEarlier answer: ${early.text}`.slice(0, 4000) } };
+  });
+  return serialize({ ...top, questions } as unknown as Rec);
 }
 
 function mergeLedgerText(baseText: string, oursText: string, theirsText: string): MergeResult | null {
@@ -113,7 +140,54 @@ export function mergeRecordsById(base: Rec[], ours: Rec[], theirs: Rec[]): Rec[]
 export function pickWinner(ours: Rec, theirs: Rec, base?: Rec): Rec {
   if (isSymbolRecord(ours) && isSymbolRecord(theirs)) return mergeSymbol(ours, theirs, base);
   const winner = pickWhole(ours, theirs);
-  return carryLifecycle(winner, winner === ours ? theirs : ours, base);
+  const loser = winner === ours ? theirs : ours;
+  return keepBothEdits(carryLifecycle(winner, loser, base), winner, loser, base);
+}
+
+/** Records people write in words. The rest (policies, proofs, tasks, receipts) carry hashes over
+ *  their own content, so a blend of two of them would be neither. */
+const WORDED = /^(?:dec|con|bug|fnd|tht)_/;
+/** Fields whose lost wording is kept and asked about. */
+const WORDS = ["title", "topic", "context", "decision", "statement", "rationale", "severity", "symptom", "root_cause", "fix", "observation", "considering", "leaning"];
+/** Never blended: identity, authority, and what carryLifecycle already moved as one unit. */
+const WHOLE = new Set<string>(["id", "provenance", "lineage", "status", "superseded_by", "valid_to"]);
+
+/** Two edits to different fields both stand, and lists keep each side's changes. The same field
+ *  written two ways keeps the winner's words and puts the other's in `provenance.other_edits`, which
+ *  asks a person (core/escalations.ts). A signed record is never blended: the signature vouches for
+ *  exactly its own words, so the other side's text is only kept beside it. */
+function keepBothEdits(merged: Rec, winner: Rec, loser: Rec, base: Rec | undefined): Rec {
+  if (!base || !WORDED.test(String(winner.id))) return merged;
+  const signed = humanConfirmed(winner);
+  const same = (a: unknown, b: unknown): boolean => canon(a ?? null) === canon(b ?? null);
+  const out: Rec = { ...merged };
+  const lost: Array<{ field: string; text: string }> = [];
+  for (const key of new Set([...Object.keys(winner), ...Object.keys(loser)])) {
+    const [w, l, b] = [winner[key], loser[key], base[key]];
+    if (WHOLE.has(key) || same(l, b) || same(l, w)) continue;
+    if (!signed && Array.isArray(w) && Array.isArray(l)) out[key] = mergeLists(w, l, Array.isArray(b) ? b : []);
+    else if (!signed && same(w, b)) { if (l === undefined) delete out[key]; else out[key] = l; }
+    else if (WORDS.includes(key) && typeof l === "string" && l.trim()) lost.push({ field: key, text: l });
+  }
+  const edits = (r: Rec): unknown[] => (isRec(r.provenance) && Array.isArray(r.provenance.other_edits) ? r.provenance.other_edits : []);
+  const kept = mergeLists(mergeLists(edits(winner), edits(loser), edits(base)), lost, []);
+  if (isRec(out.provenance) && (kept.length || edits(winner).length)) {
+    const { other_edits: _, ...provenance } = out.provenance;
+    out.provenance = kept.length ? { ...provenance, other_edits: kept } : provenance;
+  }
+  return out;
+}
+
+/** Three-way list merge: an entry of the base stays only while both sides keep it; additions stay. */
+function mergeLists(first: unknown[], second: unknown[], base: unknown[]): unknown[] {
+  const [f, s, b] = [first, second, base].map((l) => new Set(l.map(canon)));
+  const seen = new Set<string>();
+  return [...first, ...second].filter((x) => {
+    const key = canon(x);
+    if (seen.has(key) || (b!.has(key) && !(f!.has(key) && s!.has(key)))) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 function isSymbolRecord(r: Rec): boolean {

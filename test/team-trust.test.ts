@@ -5,6 +5,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { randomUUID } from "node:crypto";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import {
   ensureTeamOverlay,
   isTeamStoreTrusted,
@@ -216,6 +219,50 @@ test("CLI: an untrusted team.json fails closed with the trust step; `hunch share
     const init = run("init");
     assert.equal(init.status, 0, init.stdout + init.stderr);
   } finally {
+    cleanupDir(base);
+  }
+});
+
+test("someone who is not connected hears one line per session, and their hooks, server and commits work", { timeout: 120_000 }, async () => {
+  const base = tempDir("hunch-team-outsider-");
+  let client: Client | undefined;
+  try {
+    const home = join(base, "home");
+    const env = isolatedCliEnv({ ...homeEnv(home), HUNCH_EMBEDDINGS: "off", NO_COLOR: "1", CI: "1", GIT_AUTHOR_NAME: "E", GIT_AUTHOR_EMAIL: "e@example.test", GIT_COMMITTER_NAME: "E", GIT_COMMITTER_EMAIL: "e@example.test" });
+    const project = withIsolatedHome(home, () => makeProject(base, "project", makeMemoryRemote(base, "memory")));
+    writeFileSync(join(project, "a.ts"), "export const a = 1;\n");
+    const session = randomUUID();
+    const hook = (hook_event_name: string, more: object = {}): string => {
+      const r = spawnSync(process.execPath, hunchCliArgs("hook", "--provider", "claude"), {
+        cwd: project, env, encoding: "utf8", timeout: 60_000, input: JSON.stringify({ hook_event_name, session_id: session, prompt_id: "p", cwd: project, ...more }),
+      });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout;
+    };
+    const edit = { tool_name: "Edit", tool_input: { file_path: join(project, "a.ts"), old_string: "1", new_string: "2" } };
+    const out = [
+      hook("SessionStart", { source: "startup" }), hook("UserPromptSubmit", { prompt: "change a to two" }),
+      hook("PreToolUse", edit), hook("PostToolUse", { ...edit, tool_response: {} }), hook("PreToolUse", edit),
+      hook("Stop", { last_assistant_message: "done" }),
+    ];
+    assert.match(out[0]!, /shared memory isn't connected/);
+    assert.deepEqual(out.slice(1), ["", "", "", "", ""], "nothing else is said");
+
+    client = new Client({ name: "outsider", version: "1.0.0" });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: hunchCliArgs("mcp"), cwd: project, env: env as Record<string, string>, stderr: "ignore" }));
+    assert.deepEqual((await client.listTools()).tools, []);
+    assertUnwired(project);
+
+    // Work done before connecting is named once the person connects.
+    git(project, "add", "-A");
+    git(project, "commit", "-qm", "before");
+    git(project, "branch", "-q", "base", "HEAD");
+    git(project, "commit", "-q", "--allow-empty", "-m", "mine");
+    git(project, "branch", "-q", "--set-upstream-to=base");
+    const trusted = spawnSync(process.execPath, hunchCliArgs("shared", "--trust"), { cwd: project, env, encoding: "utf8", timeout: 60_000 });
+    assert.match(trusted.stdout, /1 commit\(s\) you made before this/, trusted.stderr);
+  } finally {
+    await client?.close();
     cleanupDir(base);
   }
 });

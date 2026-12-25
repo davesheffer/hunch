@@ -437,6 +437,19 @@ test("the merge drivers still merge in an opted-out repository, so git never dro
   } finally { cleanupDir(base); }
 });
 
+test("git hooks left behind when a colleague removed Hunch say nothing at a commit; a typed command still explains", { timeout: 120_000 }, () => {
+  const { base, root, env, git, hunch } = fixture();
+  try {
+    assert.equal(hunch("init").status, 0);
+    writeFileSync(join(root, OPT_OUT_FILE), "opted out\n");
+    git("add", "-A");
+    const commit = spawnSync("git", ["commit", "-m", "work"], { cwd: root, env, encoding: "utf8" });
+    assert.equal(commit.status, 0, out(commit));
+    assert.doesNotMatch(out(commit), /Hunch was removed/);
+    assert.match(out(hunch("check", "--staged")), /Hunch was removed/);
+  } finally { cleanupDir(base); }
+});
+
 test("hook removal keeps a CRLF hook's own bytes and line endings", () => {
   const { base, root } = fixture();
   try {

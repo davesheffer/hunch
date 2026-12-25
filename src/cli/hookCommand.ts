@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { join, relative, dirname, resolve, isAbsolute } from "node:path";
 import { hunchPaths, type HunchPaths, findRoot, toPosixTarget, isDir, repoRelativeTarget } from "../core/paths.js";
+import { KEEP_OUT, showsOverlayMemory, withKeepOut } from "../integrations/keepOut.js";
 import { looksLikeCorrection, CORRECTION_NUDGE, CORRECTION_WATCH, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
@@ -42,7 +43,7 @@ import { contextHookOutput, deliversCommandOutcome, deliversPostToolBlock, deliv
 import { MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, onLessonsDelivered, lessonReminder, unverifiedNag, type PipelineState } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
 import { nowData } from "../wiki/wiki.js";
-import { pendingEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, relevantEscalations, type Escalation } from "../core/escalations.js";
+import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, relevantEscalations, type Escalation } from "../core/escalations.js";
 import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
@@ -60,6 +61,7 @@ import type { Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
 import { privateNote } from "../store/personalHome.js";
 import { PRIVATE_SESSION_LINE } from "./workCommand.js";
+import { UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
 import { newsForSession } from "../integrations/thinking.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import { refusedLifecycleCommand } from "../core/lifecycleShellGuard.js";
@@ -99,6 +101,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const paths = hunchPaths(root);
       const firmness = readConfig(paths).firmness;
       if (firmness === "off") return;
+      // Someone without access to the team's memory works undisturbed: one line per session. An edit
+      // goes on, because design locks and signature checks are files of this repository.
+      const unconnected = evt.hook_event_name === "PreToolUse" && evt.tool_name !== undefined ? null : unconnectedTeam(root);
+      if (unconnected) {
+        if (evt.hook_event_name === "SessionStart" || evt.hook_event_name === "UserPromptSubmit") sayUnconnected(provider, evt.hook_event_name, evt.session_id, unconnected);
+        return;
+      }
 
       // Verification pipeline (delivery enforced, not hoped for — see core/pipeline.ts).
       // PostToolUse records facts; Stop gates on them. Both are pipeline-only events,
@@ -277,18 +286,18 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           st = checkpoint.state;
           savePipelineState(evt.session_id, st);
           const post = [shellGround, recall.text, lessonNote, checkpoint.reminder].filter(Boolean).join("\n\n");
-          emitPost(provider, postTool, post, shellVeto, lockBlock);
+          emitPost(provider, postTool, withKeepOut(store, evt.session_id, post), shellVeto, lockBlock);
           return;
         }
         savePipelineState(evt.session_id, st);
         const post = [shellGround, recall.text].filter(Boolean).join("\n\n");
-        emitPost(provider, postTool, post, shellVeto, lockBlock);
+        emitPost(provider, postTool, withKeepOut(store, evt.session_id, post), shellVeto, lockBlock);
         return;
       }
       if (postTool) {
         if (shellVeto && deliversPostToolBlock(provider)) appendEvent(paths, { at: new Date().toISOString(), file: shellVeto.target, ...shellVeto.hit.event });
         const post = [shellGround, recall.text].filter(Boolean).join("\n\n");
-        emitPost(provider, postTool, post, shellVeto, lockBlock);
+        emitPost(provider, postTool, withKeepOut(store, evt.session_id, post), shellVeto, lockBlock);
         return;
       }
       if (evt.hook_event_name === "Stop") {
@@ -492,7 +501,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           }
         }
         if (!parts.length) return;
-        emitContext(provider, "UserPromptSubmit", parts.join("\n\n"), reply?.notice || undefined);
+        emitContext(provider, "UserPromptSubmit", withKeepOut(store, evt.session_id, parts.join("\n\n")), reply?.notice || undefined);
         return;
       }
       if (evt.hook_event_name === "PreCompact") {
@@ -591,6 +600,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             if (constraints.length > 8) L.push(`…and ${constraints.length - 8} more${tools ? " — hunch_check_constraints(scope) for your files" : "; the edit hook shows the ones your files touch"}.`);
             if (tools) L.push("Before editing: hunch_check_constraints(scope) · hunch_why(target). Orient: hunch_context(task).");
           }
+          if (showsOverlayMemory(s, served.map((r) => r.record_id).join(" "))) L.push(KEEP_OUT);
           if (route) L.push(route);
           // No dedup here: the hook event carries the PARENT session id, but each
           // spawned agent is a fresh empty context — deduping would ground the
@@ -769,6 +779,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
 
       // Grounding below stays about the first in-repo file; the strict gate checks every target.
       const { abs, target } = targets[0]!;
+      const away = unconnectedTeam(root);
+      if (away) { sayUnconnected(provider, "PreToolUse", evt.session_id, away); return; }
 
       // A compiled red→green probe is only meaningful if its red receipt exists
       // before implementation. Firm/strict may deny one edit per prompt, then
@@ -864,7 +876,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));
         return;
       }
-      emitContext(provider, "PreToolUse", text, recalled);
+      emitContext(provider, "PreToolUse", withKeepOut(store, evt.session_id, text), recalled);
     } catch (e) {
       // Never block an edit on a hook failure — and never go silent either: an
       // ungrounded edit that looks grounded gets diagnosed as model flakiness.
@@ -877,6 +889,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
     } finally {
       store?.close();
     }
+}
+
+function sayUnconnected(provider: HookProvider, event: "PreToolUse" | "SessionStart" | "UserPromptSubmit", sessionId: string | undefined, team: TeamConfig): void {
+  // Without a session id a repeat can't be told apart, and silence is the kinder mistake on an edit.
+  if (event === "PreToolUse" && !sessionId) return;
+  if (injectionMode(sessionId, "unconnected-team", team.shared_repo) === "full") emitContext(provider, event, UNCONNECTED_LINE);
 }
 
 /** The sibling-worktree overlap line for this edit, deduplicated per session so the same
@@ -1016,11 +1034,14 @@ const TASK_SELECTION_GISTS = 2;
  *  a terminal); commit-repair liveness and the anchors read the full store, so a
  *  private decision's repair stays answerable by id. */
 async function actionableEscalationsWithAnchors(root: string, store: HunchStore): Promise<{ actionable: Escalation[]; anchors: Map<string, readonly string[]> }> {
-  const decisions = store.advisoryRecs("decisions");
+  const decisions = store.inUseRecs("decisions");
   const all = store.told(store.allRecs("decisions"));
   const anchors = new Map<string, readonly string[]>(all.map((d) => [d.id, d.related_files] as const));
   const escalations = pendingEscalations(decisions);
   escalations.push(...premiseEscalations(decisions, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+  const worded = [...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")];
+  for (const r of worded) if (r.provenance.other_edits) anchors.set(r.id, "scope" in r ? r.scope : r.affected_files);
+  escalations.push(...editConflictEscalations([...decisions, ...worded]));
   const queue = readActivePendingRepairs(root);
   escalations.push(...commitRepairEscalations(queue, decisions, all, withheldRewrites(root, queue)));
   try {

@@ -14,7 +14,7 @@ import type { Component, Decision, Symbol } from "./types.js";
 import type { ExecutionObligation } from "./pipeline.js";
 import { pathMatchesGlob, pathsRelated } from "./glob.js";
 import { toPosixTarget } from "./paths.js";
-import { renderGrounding } from "./topics.js";
+import { isLive, renderGrounding, topicCollisions } from "./topics.js";
 import { quoteRecord, MEMORY_DATA_FRAMING } from "./injectionScan.js";
 import {
   LANDSCAPE_FRAGMENT_SCHEMA_VERSION,
@@ -892,7 +892,10 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     });
   }
 
+  // Two live answers to one topic: neither may read as settled (topics.renderGrounding asks the person).
+  const contested = options.decisionCorpus?.length ? topicCollisions(options.decisionCorpus) : new Map<string, Decision[]>();
   for (const decision of ctx.decisions) {
+    const open = decision.topic && isLive(decision) && contested.has(decision.topic) ? decision.topic : null;
     const retired = !options.historical && (decision.status === "rejected" || decision.status === "superseded" || !!decision.superseded_by || decision.valid_to != null);
     const fileAnchors = decision.related_files;
     const componentAnchors = decision.related_components;
@@ -916,14 +919,14 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? `decision is ${decision.status} at HEAD` : undefined,
-      statement: decision.title,
+      statement: open ? `"${open}" has more than one live decision: ask the human which stands` : decision.title,
       abstainReason: abstention?.reason,
       abstainDetail: abstention?.detail,
       hypothesis,
       relevanceTerms,
       line: hypothesis
-        ? renderHypothesis(hypothesis, validation.state, decision.provenance.source)
-        : `${decision.id} | decision/${decision.status} | ${quoteRecord(`${decision.title}: ${decision.decision}`, 220)}${scopeNote(decision.related_files.length ? decision.related_files : decision.related_components.length ? decision.related_components : ["unanchored"])} | ${sourceTier(decision.provenance.source)}/${validation.state}`,
+        ? `${renderHypothesis(hypothesis, validation.state, decision.provenance.source)}${open ? " | ⚠ UNRESOLVED topic" : ""}`
+        : `${decision.id} | decision/${open ? "UNRESOLVED" : decision.status} | ${quoteRecord(`${decision.title}: ${decision.decision}`, 220)}${scopeNote(decision.related_files.length ? decision.related_files : decision.related_components.length ? decision.related_components : ["unanchored"])} | ${sourceTier(decision.provenance.source)}/${validation.state}`,
     });
   }
 

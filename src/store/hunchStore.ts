@@ -397,6 +397,12 @@ export class HunchStore {
     return this.unified ? "private" : "public";
   }
 
+  /** The overlay's `.hunch` folder when decisions are kept there, else null: where files that hold
+   *  a person's words but are not records (design answers) belong. */
+  get memoryOverlayDir(): string | null {
+    return this.privateDir && this.captureHome(false, "decisions") === "private" ? this.privateDir : null;
+  }
+
   /** Write a capture to its ONE home (see captureHome). Every capture path — MCP tools,
    *  post-commit synthesis, inline intents, record-constraint/conform, runbooks — funnels
    *  through here so all modes, branches, worktrees, teams, and agents agree on where
@@ -793,6 +799,13 @@ export class HunchStore {
    *  only: anything that writes a decision back starts from `recs`. */
   told(decisions: Decision[] = this.recs("decisions")): Decision[] {
     return !decisions.length ? decisions : toldDecisions(decisions, this.paths.root, (id) => !this.privateJson?.get("decisions", id));
+  }
+
+  /** The records of the memory this repository works from: the overlay too when that is where its
+   *  decisions live (shared, or `hunch private --migrate`). An overlay beside a public store is
+   *  opted into, so it stays out here. For what a person or their assistant reads, never for files. */
+  inUseRecs<K extends EntityKind>(kind: K): EntityFor[K][] {
+    return this.memoryOverlayDir ? this.recs(kind) : this.advisoryRecs(kind);
   }
 
   /** Records from exactly one storage home (no public/private union). Capture

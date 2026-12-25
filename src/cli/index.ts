@@ -63,7 +63,7 @@ import {
   extractJson,
   type SynthPreference,
 } from "../synthesis/provider.js";
-import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, gitUntrackCached, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
+import { isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
 import { runbookDraft } from "../core/runbookDraft.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
@@ -71,7 +71,7 @@ import { renamesOf, planRepair, repairDecision, repairConstraint, type RepairPla
 import { orphanedCommitDecisions, planCommitRepair, recordedPatchId, repairDecisionCommit, pickRewrite, commitRepairReviewHash, mergeRewrites, firstFor, deadRewrites, resolvedRewriteIds, withoutDropped, addDropped, withheldForUnresolvableTo, type CommitRewrite, type DroppedRewrite } from "../core/commitrepair.js";
 import { readPendingRepairs, writePendingRepairs, readDroppedRepairs, writeDroppedRepairs, readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { planPolicyRepair, repairPolicySpec, type PolicyBindingRewrite } from "../constitution/repairPolicies.js";
-import { writeTeamConfig, ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, trustTeamStore, teamTrustFile, untrustedTeamStoreMessage, safeGitUrl, safeTeamRef, overlayMatchesTeamRemote, advertisedTeamRemoteContract, boundedTeamGitEnv, cloneValidatedTeamOverlay, explicitTeamRemoteContract, teamRemoteContract } from "../integrations/team.js";
+import { writeTeamConfig, migrateCommand, unconnectedTeam, UNCONNECTED_LINE, ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, trustTeamStore, teamTrustFile, untrustedTeamStoreMessage, safeGitUrl, safeTeamRef, overlayMatchesTeamRemote, advertisedTeamRemoteContract, boundedTeamGitEnv, cloneValidatedTeamOverlay, explicitTeamRemoteContract, teamRemoteContract } from "../integrations/team.js";
 import { runbookId, decisionId } from "../core/ids.js";
 import { deriveForbids, effectiveForbids } from "../core/constraintmatch.js";
 import type { Runbook } from "../core/types.js";
@@ -82,6 +82,7 @@ import { parseDocRules, planDocRules, docRulePlanIsDirty, withoutMarkedRules, re
 import { currentBranch, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
+import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
 import { renderText, renderMarkdown, renderSarif, renderImpact, reportFailsStrict, type CheckReport, type SarifExtras } from "../core/checkreport.js";
 import { partitionReview, isReviewDraft, READY_MIN_GROUNDED, type ReviewItem } from "../core/reviewqueue.js";
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookStatus, hookReport, preCommitFoldMissing, hookInvocationLines, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
@@ -189,11 +190,11 @@ import { ADR_DIR_CANDIDATES, ADR_FILE_RE, mapAdrCorpus } from "../extractors/adr
 import { confirmCommand, countersignConstraint, countersignDecision, planBatchConfirm, resign } from "../core/countersign.js";
 import { LOCK_KINDS, LOCKS_FILE, fileSha, lockFor, lockablePath, readLocks, removeLock, setLock, verifyLocks, type LockKind } from "../core/locks.js";
 import { createInterface } from "node:readline/promises";
-import { DEFAULT_HLD_EXPORT, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, approveDraft as approveHldDraft, canonicalSource as hldCanonicalSource, draftPath as hldDraftPath, exportState as hldExportState, exportTitle as hldExportTitle, importHld, isHunchPath, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, nextQuestion as nextHldQuestion, openCount as hldOpenCount, readDraft as readHldDraft, renderHld, sourceSha as hldSourceSha, writeDraft as writeHldDraft, type HldDraft, type HldQuestion } from "../core/hld.js";
+import { DEFAULT_HLD_EXPORT, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, approveDraft as approveHldDraft, canonicalSource as hldCanonicalSource, draftPath as hldDraftPath, exportState as hldExportState, exportTitle as hldExportTitle, importHld, isHunchPath, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, nextQuestion as nextHldQuestion, openCount as hldOpenCount, readDraft as readHldDraft, renderHld, sourceSha as hldSourceSha, writeDraft as writeHldDraft, type HldDraft, type HldQuestion, externalAnswersNote as externalHldAnswersNote, moveDraftsToOverlay as moveHldDraftsToOverlay } from "../core/hld.js";
 import { applyImportedAdrReview, carryImportedAdrReview, importedAdrReviewHash, importedAdrSourceHash, isImportedAdrDecision, pendingImportedAdrReviews } from "../core/importReview.js";
 import { exportMadrCorpus, isRegenerableMadr } from "../integrations/madrExport.js";
 import { buildMadrManifest, writeMadrManifest, refreshMadrCorpus } from "../integrations/madrManifest.js";
-import { pendingEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, relevantEscalations, type Escalation } from "../core/escalations.js";
+import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, relevantEscalations, type Escalation } from "../core/escalations.js";
 import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
@@ -416,7 +417,10 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
     marker = markerFor(target);
   }
   if (!marker) return;
-  if (name !== "hook") console.error(optOutMessage(marker));
+  // A colleague removed Hunch and this clone still has its git hooks (git sets GIT_INDEX_FILE for a
+  // commit's hook): the person committing did nothing to be told about. `hunch doctor` lists them.
+  const fromCommit = !!process.env.GIT_INDEX_FILE && OPT_OUT_QUIET.has(name);
+  if (name !== "hook" && !fromCommit) console.error(optOutMessage(marker));
   process.exit(OPT_OUT_QUIET.has(name) ? 0 : 1);
 });
 
@@ -942,7 +946,7 @@ program
       } else skipped++;
     });
     store.reindex();
-    if (written && home === "public" && !store.autoCommit) writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o));
+    if (written && home === "public" && !store.autoCommit) writeKeepingCounts(root, "CLAUDE.md", store, (o) => updateClaudeMd(root, store, o), true);
     if (written) pumpMemoryHome(store, root, home, `hunch: backfill ${written} decision(s)`);
     // Honest tally of where the tokens went: trivial commits are seeded by the
     // free deterministic heuristic, only substantive ones spend the LLM.
@@ -1582,6 +1586,22 @@ function trustAdvertisedTeamStore(root: string, dir: string | undefined, opts: O
   console.log(teamWired
     ? `  ✓ connected to the team's shared memory store → ${teamWired}`
     : `  · already connected → ${store.privateDir}`);
+  // Nothing was captured while this machine was not connected.
+  const before = teamWired && revParse("@{upstream}", root) ? rangeCommits("@{upstream}", root).length : 0;
+  if (before) console.log(`  · ${before} commit(s) you made before this are not in the memory. Add them: hunch sync --range @{upstream}..HEAD`);
+  console.log("  · restart your assistant in this repository so it reads the memory");
+}
+
+/** Decisions, bugs, rules and findings still in the code repository once memory lives elsewhere. */
+function leftInCode(paths: ReturnType<typeof hunchPaths>): number {
+  const pub = new JsonStore(paths);
+  return (["decisions", "bugs", "constraints", "findings"] as const).reduce((n, kind) => n + pub.loadAll(kind).length, 0);
+}
+
+/** Memory saved here that the remote does not have, or "". */
+function unpushedLine(store: HunchStore): string {
+  const n = store.privateDir ? unpushedMemory(store.privateDir) : 0;
+  return n ? `${n} memory commit(s) on this machine only, not pushed yet. ${store.privateAutoCommit ? "Hunch keeps trying; to" : "To"} try now: hunch ${store.mode === "shared" ? "shared" : "private"} --sync` : "";
 }
 
 function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode: "private" | "shared"): void {
@@ -1826,10 +1846,12 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     // remove the clone; failures from here onward retain the migrated clone.
     freshSetup?.preserveOverlayOnRollback();
     const constitutionMoved = movePolicyArtifactsToPrivate(paths.hunch, hunchDir);
+    const designsMoved = moveHldDraftsToOverlay(root, hunchDir);
     for (const kind of ENTITY_KINDS) pub.dropAll(kind); // public store now empty on disk
     if (process.env.HUNCH_TEST_FAIL_OVERLAY_MIGRATION_AFTER_PUBLIC_DROP === "1") {
       throw new Error("injected late overlay migration failure after public memory drop");
     }
+    const wasPublished = isGitRepo(root) && gitTrackedPaths(root, HUNCH_MEMORY_DIRS).length > 0;
     if (isGitRepo(root)) gitUntrackCached(root, HUNCH_MEMORY_DIRS); // stop publishing it
     ignoreHunchMemory(root);
     // Without a policy a record not marked private still landed in the public store: gitignored,
@@ -1851,6 +1873,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     if (constitutionMoved.corpora) breakdownParts.push(`${constitutionMoved.corpora} proof corpora`);
     if (constitutionMoved.dispositions) breakdownParts.push(`${constitutionMoved.dispositions} history dispositions`);
     if (constitutionMoved.shadow) breakdownParts.push(`${constitutionMoved.shadow} shadow records`);
+    if (designsMoved) breakdownParts.push(`${designsMoved} design draft(s)`);
     const breakdown = breakdownParts.join(", ") || "0 records";
     migrateNote =
       `  ✓ migrated public memory → overlay (${breakdown}); public store emptied\n` +
@@ -1862,6 +1885,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
         : migrationCommit === "committed"
           ? "  ✓ committed the private overlay locally; push did not complete\n"
           : "  ⚠ private overlay files remain local; no memory commit was created\n") +
+      (wasPublished ? "  ⚠ what was already committed here stays readable in this repository's git history; Hunch does not rewrite history\n" : "") +
       `  next: review, then commit the PUBLIC repo:\n` +
       `      git add -A && git commit -m "chore: move engineering memory to a private overlay" && git push\n`;
   } else {
@@ -1869,6 +1893,8 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     // block in place and stops publishing memory dirs that block did not yet list.
     const upgraded = describeGitignoreUpgrade(upgradeManagedGitignore(root));
     if (upgraded.length) migrateNote = upgraded.map((line) => `  ✓ ${line}\n`).join("");
+    const left = mode === "shared" && memoryPolicy(readConfig(paths)).home !== "overlay" ? leftInCode(paths) : 0;
+    if (left) migrateNote += `  ⚠ ${left} older record(s) stay committed in THIS repository. They are still read, but a new decision can't replace one of them there.\n    Move them to the shared memory: ${migrateCommand(root)}\n`;
   }
 
   const lead = mode === "private"
@@ -4705,6 +4731,16 @@ function hldTarget(file: string, root: string): string | null {
   return hldCanonicalSource(root, repoRelativeTarget(resolve(file), root));
 }
 
+/** Drafts follow the memory: in the overlay when decisions live there, else in this repository. */
+function hldPlace(store: HunchStore, target: string): string {
+  return store.memoryOverlayDir ? `${join(store.memoryOverlayDir, hldDraftPath(target).slice(".hunch/".length))} (kept with your memory, not in this repository)` : hldDraftPath(target);
+}
+function saveHldDraft(store: HunchStore, root: string, draft: HldDraft): void {
+  const overlay = store.memoryOverlayDir;
+  writeHldDraft(root, draft, overlay);
+  if (overlay) flushCapture(store, hunchPaths(root).hunch, true, "hunch: design answers");
+}
+
 function printHldWarnings(warnings: readonly string[], toStderr = false): void {
   for (const w of warnings) (toStderr ? console.error : console.log)(`  ⚠ ${w}`);
 }
@@ -4728,7 +4764,7 @@ program
       const target = hldTarget(file, root);
       if (!target) return fail(`cannot import ${file}: give a repo-relative file outside .hunch/`);
       let previous: HldDraft | null = null;
-      try { previous = readHldDraft(root, target); } catch (e) { return fail((e as Error).message); }
+      try { previous = readHldDraft(root, target, store.memoryOverlayDir); } catch (e) { return fail((e as Error).message); }
       let reopen = false;
       const block = hldReimportBlock(root, target, previous);
       if (block && !opts.dryRun) {
@@ -4738,11 +4774,12 @@ program
         }
         reopen = true;
       }
-      // PUBLIC components only: question text is persisted in the committed draft
-      const { draft, carried, parsed } = importHld(root, target, store.json.loadAll("components"), { reopen: reopen || !!opts.dryRun });
+      // Question text is saved in the draft: only PUBLIC components when the draft is committed here.
+      const overlay = store.memoryOverlayDir;
+      const { draft, carried, parsed } = importHld(root, target, overlay ? store.recs("components") : store.json.loadAll("components"), { reopen: reopen || !!opts.dryRun, overlay });
       if (!opts.dryRun) {
         if (reopen) { removeLock(root, target); removeLock(root, hldDraftPath(target)); }
-        writeHldDraft(root, draft);
+        saveHldDraft(store, root, draft);
       }
       if (opts.json) { printHldWarnings(parsed.warnings, true); console.log(JSON.stringify(draft, null, 2)); return; }
       printHldWarnings(parsed.warnings);
@@ -4758,7 +4795,7 @@ program
       } else {
         console.log(`\nNo open questions. Review and approve: hunch hld-approve ${target} --reviewed-by <you>`);
       }
-      console.log(`Draft: ${hldDraftPath(target)}`);
+      console.log(`Draft: ${hldPlace(store, target)}`);
     } catch (e) {
       return fail((e as Error).message);
     } finally {
@@ -4772,28 +4809,30 @@ program
   .argument("[file]", "repo-relative HLD file (omit to list every draft)")
   .option("--json", "machine-readable output")
   .action((file: string | undefined, opts: { json?: boolean }) => {
-    const root = findRoot();
+    const { store, root } = storeFor();
     try {
       if (!file) {
-        const drafts = listHldDrafts(root);
-        if (opts.json) { console.log(JSON.stringify(drafts.map((d) => ({ source: d.source, status: hldApprovalState(root, d), questions: d.questions.length, open: hldOpenCount(d) })), null, 2)); return; }
+        const drafts = listHldDrafts(root, store.memoryOverlayDir);
+        if (opts.json) { console.log(JSON.stringify(drafts.map((d) => ({ source: d.source, status: hldApprovalState(root, d, store.memoryOverlayDir), questions: d.questions.length, open: hldOpenCount(d) })), null, 2)); return; }
         if (!drafts.length) { console.log("No HLD drafts. Import one with: hunch import-hld <file>"); return; }
         for (const d of drafts) {
-          const state = hldApprovalState(root, d);
+          const state = hldApprovalState(root, d, store.memoryOverlayDir);
           const label = state === "unverified" ? "approval unverified" : state;
           console.log(`${state === "approved" ? "✓" : state === "unverified" ? "⚠" : "…"} ${d.source}  [${label}] ${hldOpenCount(d)}/${d.questions.length} open${state === "approved" && d.approved ? `  approved by ${d.approved.by} ${d.approved.at.slice(0, 10)}` : ""}`);
         }
         return;
       }
       const target = hldTarget(file, root);
-      const draft = target ? readHldDraft(root, target) : null;
+      const draft = target ? readHldDraft(root, target, store.memoryOverlayDir) : null;
       if (!draft) return fail(`no HLD draft for ${file}; import it with: hunch import-hld ${file}`);
       if (opts.json) { console.log(JSON.stringify(draft, null, 2)); return; }
-      const state = hldApprovalState(root, draft);
+      const state = hldApprovalState(root, draft, store.memoryOverlayDir);
       console.log(`${draft.source} — "${draft.title}" [${state === "unverified" ? "approval unverified" : state}] ${draft.nodes.length} component(s), ${draft.edges.length} connection(s), ${hldOpenCount(draft)}/${draft.questions.length} question(s) open`);
       for (const q of draft.questions) printQuestion(q);
     } catch (e) {
       return fail((e as Error).message);
+    } finally {
+      store.close();
     }
   });
 
@@ -4806,10 +4845,10 @@ program
   .option("--skip", "skip this question (the human chose not to answer)")
   .action((file: string, answer: string[], opts: { question: string; skip?: boolean }) => {
     const questionId = opts.question;
-    const root = findRoot();
+    const { store, root } = storeFor();
     try {
       const target = hldTarget(file, root);
-      const draft = target ? readHldDraft(root, target) : null;
+      const draft = target ? readHldDraft(root, target, store.memoryOverlayDir) : null;
       if (!draft) return fail(`no HLD draft for ${file}; import it with: hunch import-hld ${file}`);
       if (!opts.skip && !answer.join(" ").trim()) return fail("give the answer text, or --skip");
       // A locked draft/source (or corrupt registry) is never rewritten by an answer; a human unlocks or reopens it first.
@@ -4818,13 +4857,15 @@ program
       // Only an interactive terminal is the human typing; any other caller (an agent's shell) is recorded as the assistant.
       const via = process.stdin.isTTY && process.stdout.isTTY ? "cli" : "agent";
       const next = answerHldQuestion(draft, questionId, { text: answer.join(" "), skip: !!opts.skip, via });
-      writeHldDraft(root, next);
+      saveHldDraft(store, root, next);
       const q = nextHldQuestion(next);
       console.log(`✓ ${opts.skip ? "skipped" : "answered"} ${questionId}; ${hldOpenCount(next)} open`);
       if (q) console.log(`  next: ${q.id} — ${q.question}`);
       else console.log(`  All answered. Review and approve: hunch hld-approve ${next.source} --reviewed-by <you>`);
     } catch (e) {
       return fail((e as Error).message);
+    } finally {
+      store.close();
     }
   });
 
@@ -4834,10 +4875,10 @@ program
   .argument("<file>", "repo-relative HLD file")
   .requiredOption("--reviewed-by <name>", "who approves the design")
   .action(async (file: string, opts: { reviewedBy: string }) => {
-    const root = findRoot();
+    const { store, root } = storeFor();
     try {
       const target = hldTarget(file, root);
-      const draft = target ? readHldDraft(root, target) : null;
+      const draft = target ? readHldDraft(root, target, store.memoryOverlayDir) : null;
       if (!draft) return fail(`no HLD draft for ${file}; import it with: hunch import-hld ${file}`);
       if (draft.source !== target) return fail(`${hldDraftPath(target!)} belongs to ${draft.source}, not ${target}`);
       if (readLocks(root).corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
@@ -4851,13 +4892,17 @@ program
       // re-check after the prompt: the registry must still be writable and the source the bytes the human reviewed
       if (readLocks(root).corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
       if (hldSourceSha(root, draft.source) !== reviewedSha) return fail(`${draft.source} changed while it was being reviewed; run hld-approve again`);
-      writeHldDraft(root, approved);
-      setLock(root, draft.source, { kind: draft.format === "markdown" ? "hld" : "diagram", approvedBy: opts.reviewedBy, note: "approved HLD", expectSha: reviewedSha });
-      setLock(root, hldDraftPath(draft.source), { kind: "hld", approvedBy: opts.reviewedBy, note: `answers for ${draft.source}` });
+      const overlay = store.memoryOverlayDir;
+      saveHldDraft(store, root, approved);
+      setLock(root, draft.source, { kind: draft.format === "markdown" ? "hld" : "diagram", approvedBy: opts.reviewedBy, note: overlay ? externalHldAnswersNote(approved) : "approved HLD", expectSha: reviewedSha });
+      if (overlay) removeLock(root, hldDraftPath(draft.source));
+      else setLock(root, hldDraftPath(draft.source), { kind: "hld", approvedBy: opts.reviewedBy, note: `answers for ${draft.source}` });
       console.log(`✓ approved and locked ${draft.source}`);
-      console.log(`Commit ${hldDraftPath(draft.source)} and ${LOCKS_FILE}, then run \`hunch export-hld\` to refresh the standard HLD.`);
+      console.log(`Commit ${overlay ? "" : `${hldDraftPath(draft.source)} and `}${LOCKS_FILE}, then run \`hunch export-hld\` to refresh the standard HLD.`);
     } catch (e) {
       return fail((e as Error).message);
+    } finally {
+      store.close();
     }
   });
 
@@ -5383,6 +5428,7 @@ program
       console.log(files.length
         ? (markdown ? renderMarkdown(report) : renderText(report))
         : (markdown ? renderMarkdown(emptyReport) : "No changed files to check."));
+      if (markdown && !opts.publicOnly && showsOverlayMemory(store, renderMarkdown(report))) console.log(`\n> ${KEEP_OUT} For a report you can post, add \`--public-only\`.`);
     }
 
     // ARCHITECTURAL CONFORMANCE: does the RESULTING code still satisfy every recorded
@@ -5514,6 +5560,7 @@ const vetoCmd = program
     // shows just the rejected-alternative reversals (the rest is `hunch check`).
     const vetoOnly: CheckReport = { ...full, direct: [], near: [], regressions: [], redundant: [], strictBlockers: 0, regBlocking: 0 };
     console.log(markdown ? renderMarkdown(vetoOnly) : renderText(vetoOnly));
+    if (markdown && showsOverlayMemory(store, renderMarkdown(vetoOnly))) console.log(`\n> ${KEEP_OUT}`);
     if (reportFailsStrict(vetoOnly)) process.exitCode = 1;
     store.close();
   });
@@ -5954,8 +6001,9 @@ program
   .option("--text <text>", "new decision / statement / symptom / observation")
   .option("--context <text>", "new context (decisions only)")
   .option("--rationale <text>", "new rationale (constraints only)")
+  .option("--keep-current", "two people changed it at once: keep the text as it is and drop the other")
   .option("--json", "print { changed, id, kind, home, before, after, flush } as one JSON object")
-  .action(async (id: string, opts: { title?: string; text?: string; context?: string; rationale?: string; json?: boolean }) => {
+  .action(async (id: string, opts: { title?: string; text?: string; context?: string; rationale?: string; keepCurrent?: boolean; json?: boolean }) => {
     return runMemoryMove("edit", id, opts, (kind, rec, _store, now) => editRecord(kind, rec, opts, now));
   });
 
@@ -6291,6 +6339,8 @@ program
     console.log(`  ${reportActivity(root)}\n`);
     const work = workLine(store, root);
     if (work) console.log(`  ${work}`);
+    const waiting = unpushedLine(store);
+    if (waiting) console.log(`  ⚠ ${waiting}\n`);
     console.log(`  firmness: ${firmness}   ← ${fnote[firmness] ?? ""}\n`);
     console.log(`  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant`);
     if (blocking.length) {
@@ -6336,9 +6386,9 @@ program
     try {
       if (opts.private && !store.readsPrivate) return fail("--private needs a configured private/shared overlay");
       const load = <K extends "decisions" | "constraints" | "bugs" | "components" | "runbooks">(kind: K) =>
-        opts.private ? store.allRecs(kind) : store.json.loadAll(kind);
+        opts.private ? store.allRecs(kind) : store.inUseRecs(kind);
       const events = readEvents(hunchPaths(root));
-      if (opts.private && store.privateDir) events.push(...readEvents(hunchPathsForDir(store.privateDir)));
+      if (store.privateDir && (opts.private || store.memoryOverlayDir)) events.push(...readEvents(hunchPathsForDir(store.privateDir)));
       const since = parseStatsSince(opts.since);
       const now = Date.now();
       const constraints = load("constraints");
@@ -6927,6 +6977,16 @@ program
       await startServer(pinned, { pinned: true });
       return;
     }
+    // Someone without access to the team's memory gets a server with nothing in it, not a failed one.
+    const here = findRoot();
+    if (unconnectedTeam(here)) {
+      const [{ McpServer }, { StdioServerTransport }] = await Promise.all([import("@modelcontextprotocol/sdk/server/mcp.js"), import("@modelcontextprotocol/sdk/server/stdio.js")]);
+      console.error(`[hunch-mcp] ${UNCONNECTED_LINE}`);
+      const idle = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: UNCONNECTED_LINE, capabilities: { tools: {} } });
+      idle.server.setRequestHandler((await import("@modelcontextprotocol/sdk/types.js")).ListToolsRequestSchema, () => ({ tools: [] }));
+      await idle.connect(new StdioServerTransport());
+      return;
+    }
     await startServer(process.cwd());
   });
 
@@ -7005,6 +7065,7 @@ program
       // Premise decay rides the same inline surface: a decision whose recorded
       // reason died is a QUESTION for the human — authority never changes here.
       items.push(...premiseEscalations(decisionsForEsc, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+      items.push(...editConflictEscalations([...decisionsForEsc, ...store.recs("constraints"), ...store.recs("bugs"), ...store.recs("findings")]));
       const queuedRepairs = readActivePendingRepairs(root);
       items.push(...commitRepairEscalations(queuedRepairs, decisionsForEsc, decisionsForEsc, withheldRewrites(root, queuedRepairs)));
       // Constitution moments ride the same inline surface (§59.5.3) — never a queue.
@@ -7862,18 +7923,20 @@ program
     const { store } = storeFor();
     try {
       if (opts.private && !store.readsPrivate) return fail("no private overlay configured — run `hunch private` (or `hunch shared`) first.");
-      const decisions = store.told(opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions"));
+      const decisions = store.told(opts.private ? store.allRecs("decisions") : store.inUseRecs("decisions"));
       const { recent, roadmap, pendingReview } = nowData(decisions, Number(opts.recent) || 10);
-      console.log(`🔥 Recent (${recent.length})${opts.private ? " — union incl. private overlay; do not paste publicly" : ""}:`);
+      console.log(`🔥 Recent (${recent.length})${opts.private || store.memoryOverlayDir ? " — kept outside this repository; do not paste publicly" : ""}:`);
       for (const r of recent) console.log(`  ${r.date}  [${r.status}] ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
       console.log(`\n🗺 Roadmap — live proposed decisions (${roadmap.length}):`);
       if (!roadmap.length) console.log("  (empty — record what's next as a PROPOSED decision via /capture and it appears here)");
-      for (const r of roadmap) console.log(`  • ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""}, since ${r.date})${r.unconfirmed ? `\n      ${unconfirmedRoadmapMarker(r, { private: !!opts.private })}` : ""}\n      ${r.note}`);
+      for (const r of roadmap) console.log(`  • ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""}, since ${r.date})${r.unconfirmed ? `\n      ${unconfirmedRoadmapMarker(r, { private: !!store.getPrivateRec("decisions", r.id) })}` : ""}\n      ${r.note}`);
+      const unlisted = opts.private ? 0 : store.recs("decisions").length - decisions.length;
+      if (unlisted > 0) console.log(`\n  (${unlisted} private decision(s) not listed: hunch now --private)`);
       if (pendingReview > 0) console.log(`\n  (${pendingReview} legacy un-vouched draft(s) — \`hunch adopt-drafts\` to auto-trust them as advisory)`);
       // Task-record ranking: evaluated automatically on every task write; the kill rule applies itself.
       try { console.log(`\n📊 ${rankingStatusLine(resolveTaskRankingMode(store.publicRoot, store))}`); } catch { /* no task records or no cache dir: nothing to say */ }
       // Workspace ledger, from stored records only (no git) so the hot view stays fast.
-      const ws = workspaceSummaryLine(opts.private ? store.allRecs("workspaces") : store.json.loadAll("workspaces"), workspacesConfig(readConfig(hunchPaths(store.publicRoot))));
+      const ws = workspaceSummaryLine(opts.private ? store.allRecs("workspaces") : store.inUseRecs("workspaces"), workspacesConfig(readConfig(hunchPaths(store.publicRoot))));
       if (ws) console.log(`\n${ws}`);
     } finally {
       store.close();
@@ -8251,6 +8314,8 @@ program
       console.log(store.mode === "shared"
         ? `shared:     on → ${store.privateDir} (UNIFIED — every capture routes here; one source of truth across branches, worktrees, teammates, agents; source: ${store.overlaySource})`
         : `private:    on → ${store.privateDir} (local overlay — unioned into queries; never committed or posted publicly; source: ${store.overlaySource})`);
+      const waiting = unpushedLine(store);
+      if (waiting) console.log(`            ⚠ ${waiting}`);
     } else {
       const team = readTeamConfig(root);
       console.log(team

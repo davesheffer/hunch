@@ -144,3 +144,47 @@ test("both sides moved the lifecycle differently: the provenance winner's lifecy
     assert.equal(out[0]!.valid_to, "2026-09-05");
   }
 });
+
+const dec = (over: Rec = {}): Rec => ({ id: "dec_1", title: "T", context: "C", decision: "15 minutes", status: "accepted", related_files: ["a.ts", "b.ts"], date: "2026-01-01", provenance: prov("llm_draft", 0.8), ...over });
+
+test("two edits to different fields of one record both survive, whichever way the merge runs", () => {
+  const dana = dec({ decision: "30 minutes", related_files: ["a.ts", "b.ts", "c.ts"], provenance: prov("llm_draft", 0.8, "2026-02-01") });
+  const omer = dec({ context: "Because of X", related_files: ["b.ts"], provenance: prov("llm_draft", 0.8, "2026-02-02") });
+  for (const [ours, theirs] of [[dana, omer], [omer, dana]] as const) {
+    const [out] = mergeRecordsById([dec()], [ours as never], [theirs as never]) as Rec[];
+    assert.equal(out!.decision, "30 minutes");
+    assert.equal(out!.context, "Because of X");
+    assert.deepEqual([...(out!.related_files as string[])].sort(), ["b.ts", "c.ts"], "a.ts was removed, c.ts added");
+    assert.equal((out!.provenance as Rec).other_edits, undefined, "nothing to ask");
+  }
+});
+
+test("the same words changed two ways: the winner stands and the other text stays beside it, until settled", () => {
+  const dana = dec({ decision: "30 minutes (dana)", provenance: prov("llm_draft", 0.8, "2026-02-01") });
+  const omer = dec({ decision: "5 minutes (omer)", provenance: prov("llm_draft", 0.8, "2026-02-02") });
+  const [a] = mergeRecordsById([dec()], [dana as never], [omer as never]) as Rec[];
+  const [b] = mergeRecordsById([dec()], [omer as never], [dana as never]) as Rec[];
+  assert.equal(canon(a), canon(b), "both machines reach the same record");
+  assert.equal(a!.decision, "5 minutes (omer)");
+  assert.deepEqual((a!.provenance as Rec).other_edits, [{ field: "decision", text: "30 minutes (dana)" }]);
+  // Settled on one machine while the other only touched the context: it stays settled.
+  const settled = { ...a!, provenance: prov("llm_draft", 0.8, "2026-02-03") };
+  const [c] = mergeRecordsById([a as never], [settled as never], [{ ...a!, context: "D" } as never]) as Rec[];
+  assert.equal((c!.provenance as Rec).other_edits, undefined);
+  assert.equal(c!.context, "D");
+});
+
+test("a signed record is never blended: the other side's words are only kept beside it", () => {
+  const signed = dec({ provenance: prov("llm_draft+human_confirmed", 1, "2026-02-01") });
+  const edited = dec({ decision: "5 minutes", related_files: ["z.ts"], provenance: prov("llm_draft", 0.8, "2026-02-02") });
+  const [out] = mergeRecordsById([dec()], [edited as never], [signed as never]) as Rec[];
+  assert.equal(out!.decision, "15 minutes");
+  assert.deepEqual(out!.related_files, ["a.ts", "b.ts"]);
+  assert.deepEqual((out!.provenance as Rec).other_edits, [{ field: "decision", text: "5 minutes" }]);
+});
+
+test("records that hash their own content are still taken whole", () => {
+  const p = (over: Rec): Rec => ({ id: "pol_1", statement: "s", note: "n", provenance: prov("derived", 0.5), ...over });
+  const [out] = mergeRecordsById([p({})], [p({ statement: "x" }) as never], [p({ note: "y" }) as never]) as Rec[];
+  assert.ok(canon(out) === canon(p({ statement: "x" })) || canon(out) === canon(p({ note: "y" })));
+});
