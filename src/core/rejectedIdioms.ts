@@ -111,6 +111,8 @@ export const IDIOMS: readonly Idiom[] = [
   { when: /\bADD\b(?=.*\b(?:COPY|dockerfile|remote|url|instruction)\b)|\bdockerfile ADD\b|`ADD`/, patterns: ["^\\s*ADD\\s"], words: "`ADD` in a Dockerfile", where: DOCKER },
   { when: /\bcurl\b.*(?:\||pipe)[^.]*\b(?:ba|z)?sh\b|\bcurl[- ]?(?:pipe|\|)[- ]?bash\b|\bpip(?:e|ing) (?:curl|install scripts?|scripts?) (?:in)?to (?:ba)?sh\b/i, patterns: ["\\b(?:curl|wget)\\b[^|#]*\\|\\s*(?:sudo\\s+)?(?:-E\\s+)?(?:ba|z|da)?sh\\b"], words: "`curl … | sh`", where: SHELLS },
   { when: /\bnpm (?:install|i)\b(?=.*\b(?:ci|docker\w*|pipeline|build|image|workflow)\b)|^`?npm install`?$/i, patterns: ["\\bnpm\\s+(?:install|i)\\s*(?:$|&&|;|--(?!global|save))"], words: "`npm install`", where: [...DOCKER, ...WORKFLOWS, "**/*.sh"] },
+  { when: /\bsystemd timers?\b/i, patterns: ["^\\s*On(?:Calendar|BootSec|UnitActiveSec)\\s*="], words: "a systemd timer", where: ["**/*.timer"] },
+  { when: /\bcreate index\b(?!\s+concurrently)|\b(?:plain|blocking|non[- ]concurrent|regular) index(?:es| builds?| creation)?\b/i, patterns: [ci("\\bcreate\\s+(?:unique\\s+)?index\\s+(?!concurrently\\b)")], words: "`CREATE INDEX` without `CONCURRENTLY`", where: SQL },
   // CI
   { when: /\bself[- ]hosted (?:github )?(?:actions )?runners?\b|\bour own runners?\b/i, patterns: ["\\bruns-on:.*\\bself-hosted\\b", "^\\s*-\\s*self-hosted\\s*$"], words: "`runs-on: self-hosted`", where: WORKFLOWS },
   { when: /\bpull_request_target\b/i, patterns: ["\\bpull_request_target\\b"], words: "`pull_request_target`", where: WORKFLOWS },

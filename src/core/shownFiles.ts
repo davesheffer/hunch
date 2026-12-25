@@ -12,15 +12,11 @@ import { pathMatchesGlob } from "./glob.js";
 const PRINTS = new Set(["cat", "head", "tail", "nl", "less", "more", "bat", "sed"]);
 export const MAX_SHOWN_FILES = 12;
 
-/** A segment's words with their quotes removed; null when one holds a variable. */
-function words(text: string): string[] | null {
-  const out: string[] = [];
-  for (const m of text.matchAll(/(?:[^\s'"\\]|\\.|'[^']*'|"(?:\\.|[^"\\])*")+/g)) {
-    if (m[0].includes("$")) return null;
-    out.push(m[0].replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/g, (_, a, b, c) => a ?? b ?? c));
-  }
-  return out;
-}
+/** A segment's words with their quotes removed. */
+export const shellWords = (text: string): string[] => [...text.matchAll(/(?:[^\s'"\\]|\\.|'[^']*'|"(?:\\.|[^"\\])*")+/g)]
+  .map((m) => m[0].replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/g, (_, a, b, c) => a ?? b ?? c));
+/** The same; null when one holds a variable. */
+const words = (text: string): string[] | null => (text.includes("$") ? null : shellWords(text));
 
 const isFile = (path: string): boolean => { try { return statSync(path).isFile(); } catch { return false; } };
 

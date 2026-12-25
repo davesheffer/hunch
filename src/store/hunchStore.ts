@@ -3099,6 +3099,13 @@ export class HunchStore {
     return (direct.length ? direct : fixes.filter((d) => hits.includes(d.id))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
   }
 
+  /** Findings about a symptom: an incident is usually saved as one, and a bug lookup alone would say "nothing". */
+  pastFindings(symptom: string, limit = 3): Finding[] {
+    const known = new Map(this.allRecs("findings").filter((f) => f.triage !== "stale").map((f) => [f.id, f]));
+    if (!known.size) return [];
+    return this.search(symptom, 12, [...known.keys()]).filter((h) => h.kind === "findings").flatMap((h) => known.get(h.ref) ?? []).slice(0, limit);
+  }
+
   /** Ranked fragility report (hunch fragile). fragility = weighted churn + bugs + fan-in. */
   fragility(limit = 15): FragileNode[] {
     const syms = this.allRecs("symbols");

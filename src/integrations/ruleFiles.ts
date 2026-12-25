@@ -12,6 +12,7 @@
  * nothing: the edit hook shows a file's rules as before. Written at session start and with
  * the other grounding docs; `rule_files` in core/hookSwitches.ts turns them off.
  */
+import { TESTIMONY_CORRECTION_RATIONALE, VOUCHED_CORRECTION_RATIONALE } from "../core/correction.js";
 import { isReadBug } from "../core/unreadBug.js";
 import { testsLine, testsOf } from "../core/testFiles.js";
 import { createHash } from "node:crypto";
@@ -52,8 +53,10 @@ export function rulePaths(scope: readonly string[]): string[] | null {
 }
 
 const ruleText = (c: Constraint): string => `${c.severity === "blocking" ? "" : `(${c.severity}) `}${oneLine(c.statement)}`;
+const STANDARD_RATIONALE = new Set([VOUCHED_CORRECTION_RATIONALE, TESTIMONY_CORRECTION_RATIONALE]);
 const ruleFileLine = (c: Constraint): string => {
-  const why = oneLine(c.rationale ?? "");
+  // The standard sentence of a correction says nothing about why.
+  const why = STANDARD_RATIONALE.has(c.rationale ?? "") ? "" : oneLine(c.rationale ?? "");
   return `- ${c.status === "draft" ? "(draft) " : ""}${ruleText(c)}${why ? ` Why: ${why}` : ""} (${c.id})`;
 };
 const fileName = (paths: readonly string[]): string => {

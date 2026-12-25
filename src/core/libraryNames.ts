@@ -43,7 +43,7 @@ redis: ioredis @redis/* @upstash/redis connect-redis aioredis hiredis django-red
 memcached, memcache: memjs pymemcache pylibmc python-memcached github.com/bradfitz/gomemcache net.spy dalli image:memcached
 valkey: iovalkey image:valkey
 ~postgres, postgresql, pg: pg-promise pg-boss psycopg2 psycopg2-binary psycopg asyncpg github.com/lib/pq github.com/jackc/pgx npgsql org.postgresql image:postgres image:postgresql
-mysql, mariadb: mysql2 pymysql mysqlclient mysql-connector-python mysqldb aiomysql asyncmy github.com/go-sql-driver/mysql com.mysql mysql-connector-java mysql-connector-j org.mariadb mysql.data mysqlconnector mysql_async trilogy myxql image:mysql image:mariadb image:mysql-server image:percona cmd:mysqld
+mysql, mariadb: mysql2 pymysql mysqlclient mysql-connector-python mysqldb aiomysql asyncmy github.com/go-sql-driver/mysql com.mysql mysql-connector-java mysql-connector-j org.mariadb mysql.data mysqlconnector mysql_async trilogy myxql image:mysql image:mariadb image:mysql-server image:percona tf:mysql tf:mariadb cmd:mysqld
 sqlite, sqlite3: better-sqlite3 sqlite3 aiosqlite github.com/mattn/go-sqlite3 modernc.org/sqlite org.xerial rusqlite sql.js microsoft.data.sqlite system.data.sqlite node:sqlite bun:sqlite sqflite exqlite ecto_sqlite3
 cassandra, scylla, scylladb: cassandra-driver scylla-driver github.com/gocql/gocql com.datastax image:cassandra image:scylla
 dynamodb, dynamo: @aws-sdk/client-dynamodb @aws-sdk/lib-dynamodb dynamodb-toolbox dynamoose electrodb pynamodb com.amazonaws.services.dynamodbv2 software.amazon.awssdk.services.dynamodb github.com/aws/aws-sdk-go-v2/service/dynamodb aws-sdk-dynamodb awssdk.dynamodbv2 tf:aws_dynamodb* image:dynamodb-local aws-cdk-lib/aws-dynamodb
@@ -452,7 +452,7 @@ nomad: tf:nomad cmd:nomad image:nomad
 helm: file:chart.yaml cmd:helm tf:helm tf:helm_release action:azure/setup-helm kind:helmrelease
 helmfile: cmd:helmfile file:helmfile.yaml
 kustomize: file:kustomization.yaml file:kustomization.yml cmd:kustomize kind:kustomization
-argo cd, argocd, argo: kind:application:argoproj.io kind:applicationset kind:appproject cmd:argocd image:argocd tf:argocd
+argo cd, argocd, argo: kind:application:argoproj.io kind:applicationset kind:appproject cmd:argocd image:argocd tf:argocd chart:argo-cd chart:argocd-apps
 argo workflows: kind:workflow:argoproj.io kind:cronworkflow kind:workflowtemplate
 flux, fluxcd: cmd:flux kind:gitrepository kind:helmrelease kind:kustomization:fluxcd.io tf:flux action:fluxcd/flux2
 istio, service mesh: kind:virtualservice kind:destinationrule kind:peerauthentication kind:gateway:istio.io cmd:istioctl image:pilot image:proxyv2 kind:istiooperator
@@ -524,7 +524,7 @@ snowflake: snowflake-sdk snowflake-connector-python snowflake.connector tf:snowf
 bigquery, big query: @google-cloud/bigquery google-cloud-bigquery google.cloud.bigquery cloud.google.com/go/bigquery tf:google_bigquery*
 redshift: tf:aws_redshift* redshift_connector redshift-connector
 rds: tf:aws_db_instance tf:aws_rds* tf:rds
-aurora: tf:aws_rds_cluster
+aurora: tf:aws_rds_cluster tf:aurora*
 cloudflare, cloudflare workers: wrangler @cloudflare/* file:wrangler.toml cmd:wrangler tf:cloudflare
 vercel: @vercel/* file:vercel.json cmd:vercel tf:vercel
 netlify: @netlify/* netlify-cli file:netlify.toml cmd:netlify tf:netlify
