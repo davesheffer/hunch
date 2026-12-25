@@ -73,6 +73,14 @@ The agent knows before it writes.
 - **What was decided on a branch isn't told as the team's decision until it is merged.** Teammates see "on branch X, not merged yet", and what it would replace still holds for them. On your own branch your own decisions are told in full. After the branch is deleted without a merge they go quiet and can still be found. A reverted commit's decision is no longer current. Older records are told as before.
 - **A squash merge no longer leaves questions.** Hunch asked a person to approve a new commit id for each decision on the branch, and recorded the squash commit as one more. It now settles this itself when the evidence is exact: the same diff, or a record that came in with the squash. A match by file names alone is still asked.
 - **`git commit --amend` leaves one decision, not two.** The commit that adds Hunch to a repository is no longer recorded as a decision.
+- **A question brings the decisions about it.** One old bug that shared a word with your request was enough for the assistant's context lookup to return only bugs. It now returns the matching decisions, rules and findings too, leaves out weak matches, and shows nothing borrowed for a file that has no records.
+- **Proposing something you already turned down brings the reason.** "Replace pg-boss with BullMQ" now reaches the assistant together with the decision that rejected BullMQ.
+- **Going back to an earlier decision works.** Recording it again left the topic with no decision in force. It is now current again, and the history shows the way there and back.
+- **Recording a decision again keeps what it rejected.** Options and consequences that were not repeated used to be erased.
+- **Subagents in other worktrees no longer move your session.** A lookup for another directory switched the whole Hunch server there. It now applies to that one call.
+- **One topic, one decision, however it is typed.** `session-store` and `Session_Store` are now the same topic, and two assistants saving at the same moment no longer both get it. If your memory already has such a pair, `hunch reconcile-topics` lists it.
+- **Records keep usable file links.** Full paths are stored relative to the repository, and files outside it are left out. Replacing a decision that doesn't exist, or saving one without a title, is refused.
+- **Lookups say when they don't know.** A decision file broken by a merge conflict is named instead of read as "never captured". A mistyped file has no "0 dependents", a folder shows the decisions of its files, files of another branch are not listed, and a long pasted log finds the past bug. Looking something up no longer creates folders in a project without Hunch.
 
 Run `hunch update` in each repository to get the new wording and hooks.
 
