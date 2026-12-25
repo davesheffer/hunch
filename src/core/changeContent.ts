@@ -64,7 +64,7 @@ const squash = (l: string): string => l.replace(/\s+/g, "");
 const satisfies = (spec: string, dep: string): boolean => spec === dep || spec.startsWith(`${dep}/`);
 
 /** Every place `view` breaks the rule. `alone`: the lines are not a whole file. */
-function breaks(f: Forbids, view: CodeView, alone: boolean): Item[] {
+function breaks(f: Forbids, view: CodeView, alone: boolean, used = false): Item[] {
   const out: Item[] = [];
   if (f.deps.length) {
     const specs = alone
@@ -73,8 +73,9 @@ function breaks(f: Forbids, view: CodeView, alone: boolean): Item[] {
     for (const spec of specs) if (f.deps.some((d) => satisfies(spec, d))) out.push({ tier: "dep", key: `d ${spec}`, evidence: `+import ${spec}` });
   }
   for (const s of f.symbols) {
-    const re = wholeWord(s);
-    for (const l of view.code) if (re.test(l)) out.push({ tier: "symbol", key: `s ${s} ${squash(l)}`, evidence: `+${s}` });
+    // A lone lower-case word is an identifier only where it is called.
+    const re = used ? pattern(/^[a-z]+$/.test(s) ? `(?<![\\w$.])${s}\\s*\\(` : `(?<![\\w$])${escape(s)}(?![\\w$])`)! : wholeWord(s);
+    for (const l of used ? view.code.map(usedCode) : view.code) if (re.test(l)) out.push({ tier: "symbol", key: `s ${s} ${squash(l)}`, evidence: `+${s}` });
   }
   for (const p of f.patterns) {
     const re = pattern(p);
@@ -82,6 +83,9 @@ function breaks(f: Forbids, view: CodeView, alone: boolean): Item[] {
   }
   return out;
 }
+
+/** A line without what its strings say and without the words between tags. */
+const usedCode = (l: string): string => l.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""').replace(/>[^<>{}=;()]*</g, "><").replace(/^\s*\w+(?:[ ,]+[\w']+){2,}[.!?]?\s*$/, "");
 
 /** Could these raw lines break the rule at all? Cheap, and never misses what `breaks` finds. */
 function mayBreak(f: Forbids, lines: readonly string[], file: string): boolean {
@@ -107,11 +111,12 @@ function judgesProse(f: Forbids, scope: readonly string[]): boolean {
 
 export class ChangeContent {
   private readonly views = new Map<string, CodeView>();
-  constructor(private readonly changes: ReadonlyMap<string, FileChange>, private readonly texts?: ChangeTexts) {}
+  constructor(readonly changes: ReadonlyMap<string, FileChange>, readonly texts?: ChangeTexts) {}
 
   /** The files of this change that break the rule, with what breaks it, and the covered files
-   *  nobody could judge. `scope` empty: the rule covers every file. */
-  judge(f: Forbids, scope: readonly string[], files: Iterable<string>): { broken: BrokenFile[]; unseen: string[] } {
+   *  nobody could judge. `scope` empty: the rule covers every file. `used`: an identifier counts
+   *  only where code uses it, not inside a string or the text of a page. */
+  judge(f: Forbids, scope: readonly string[], files: Iterable<string>, used = false): { broken: BrokenFile[]; unseen: string[] } {
     const prose = judgesProse(f, scope);
     const covers = (file: string): boolean => !OWN_STATE.test(file) && (prose || !isProse(file)) && (!scope.length || scope.some((g) => pathMatchesGlob(file, g)));
     const moved = (c: FileChange): boolean => !!c.copied || (!!c.from && !covers(c.from));
@@ -133,14 +138,14 @@ export class ChangeContent {
         if (!now || now.slice(0, 8000).includes("\0")) return []; // binary by content
       }
       const was = moved(c) ? "" : before?.get(c.from ?? c.file);
-      return [{ file: c.file, items: this.gain(f, c, was, now) }];
+      return [{ file: c.file, items: this.gain(f, c, was, now, false, used) }];
     }).filter((g) => g.items.length);
     if (gained.length) {
       // What left a file of this rule: moved code is not new code.
       const left = [...this.changes.values()].filter((c) => !c.copied && covers(c.from ?? c.file) && mayBreak(f, c.removed, c.file));
       const were = left.length ? this.texts?.before(left.map((c) => c.from ?? c.file)) : undefined;
       const are = left.length ? this.texts?.after(left.map((c) => c.file)) : undefined;
-      let lost = left.flatMap((c) => this.gain(f, { ...c, added: c.removed, removed: c.added }, covers(c.file) ? are?.get(c.file) : "", were?.get(c.from ?? c.file), true));
+      let lost = left.flatMap((c) => this.gain(f, { ...c, added: c.removed, removed: c.added }, covers(c.file) ? are?.get(c.file) : "", were?.get(c.from ?? c.file), true, used));
       gained = gained.map(({ file, items }) => {
         const rest = without(items, lost);
         lost = without(lost, items);
@@ -151,10 +156,10 @@ export class ChangeContent {
   }
 
   /** What `now` breaks that `was` did not. */
-  private gain(f: Forbids, c: FileChange, was: string | null | undefined, now: string | null | undefined, reversed = false): Item[] {
+  private gain(f: Forbids, c: FileChange, was: string | null | undefined, now: string | null | undefined, reversed = false, used = false): Item[] {
     if (typeof was === "string" && typeof now === "string") {
       const items = (text: string, side: string): Item[] =>
-        mayBreak(f, text.split(/\r?\n/), c.file) ? breaks(f, this.view(c.file, text, side), false) : [];
+        mayBreak(f, text.split(/\r?\n/), c.file) ? breaks(f, this.view(c.file, text, side), false, used) : [];
       const [here, there] = reversed ? ["was", "now"] as const : ["now", "was"] as const;
       const found = items(now, here);
       if (!found.length) return found;
@@ -162,7 +167,7 @@ export class ChangeContent {
       if (!old.length) return found;
       return [...without(found, old), ...this.copies(found, old, () => [this.view(c.file, now, here).text, this.view(c.file, was, there).text])];
     }
-    const alone = (lines: string[]): Item[] => { const code = isProse(c.file) ? lines : lines.map((l) => lineCode(l, c.file)); return breaks(f, { code, text: code }, true); };
+    const alone = (lines: string[]): Item[] => { const code = isProse(c.file) ? lines : lines.map((l) => lineCode(l, c.file)); return breaks(f, { code, text: code }, true, used); };
     const found = alone(c.added);
     return found.length ? without(found, alone(c.removed)) : found;
   }
