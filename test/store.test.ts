@@ -743,6 +743,31 @@ test("single-file RMW lock: owner metadata failure refuses and cleans up its own
   }
 });
 
+test("single-file RMW lock: a release that a waiter's open file delays is tried again, not left to block everyone", () => {
+  // Windows refuses to remove the folder while a waiter reads the owner file. Giving up left a lock
+  // with a live owner, so other processes timed out until this one ended.
+  const { store, root, cleanup } = seed();
+  const originalRmSync = fs.rmSync;
+  let refusals = 0;
+  fs.rmSync = ((path, options) => {
+    if (String(path).endsWith(".rmw-lock") && refusals < 2) {
+      refusals++;
+      throw Object.assign(new Error("simulated open handle"), { code: refusals === 1 ? "EBUSY" : "ENOTEMPTY" });
+    }
+    return originalRmSync(path, options);
+  }) as typeof fs.rmSync;
+  syncBuiltinESMExports();
+  try {
+    store.json.put("edges", { id: "e_busy_release", from: "sym_a", to: "sym_b", type: "calls", reason: "", strength: 1, provenance: prov() } as never);
+    assert.equal(refusals, 2);
+    assert.equal(existsSync(join(root, ".hunch", "edges", ".rmw-lock")), false, "the lock is free for the next writer");
+  } finally {
+    fs.rmSync = originalRmSync;
+    syncBuiltinESMExports();
+    cleanup();
+  }
+});
+
 test("getDependents walks the graph backward (blast radius)", () => {
   const { store, cleanup } = seed();
   const deps = store.getDependents("sym_a").map((d) => d.id).sort();
