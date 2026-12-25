@@ -28,6 +28,9 @@ The agent knows before it writes.
 - **A fix points back to the decision it corrected.** When a commit says it is a fix, Hunch looks up which commits wrote the lines it replaced and links their decisions. Opening that file then shows "Its code later needed a fix", so the next agent doesn't repeat it. It uses git only, with no model call. A fix that only adds lines can't be traced this way.
 - **Corrections in any language.** Hunch recognised a correction by English phrases only. The assistant, which reads every language, is now told once per session, after its first edit, to save one that should hold next time.
 - **A git command that times out no longer costs an extra 1.5 seconds in some containers.** Hunch waited for processes that were already dead because the container hadn't cleaned them up.
+- **Drafts that hold no reason stay out of the way.** Hunch drafts a decision from each commit. When neither the commit, its comments, its pull request nor the chat said why, the draft only cost the assistant turns. It is now kept for `hunch why` and for links between records, but not shown unasked, and no model is called to write it. Older drafts are sorted out at the next `hunch index`.
+- **Old decisions are easier to retire.** When the assistant records a decision and a live one covers the same file and subject, the reply asks whether the new one replaces it. Hunch never closes the old one by itself. A captured commit that replaces most of the code behind an earlier draft is noted on that draft.
+- **A file's history no longer disappears during a session.** Refreshing `CLAUDE.md` removed the local history files until the next session start.
 - `hunch task` names a mistyped id or a bad `--limit` in one sentence instead of a JSON dump.
 
 Run `hunch update` in each repository to get the new wording and hooks.

@@ -4,7 +4,10 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { resolve } from "node:path";
 import { cleanupDir, tempDir } from "./fixtures.js";
+import { tsxLoaderUrl } from "./helpers.js";
 import { UNSTATED, diffSaysWhy, heldBackDecisions, messageSaysWhy } from "../src/core/statedReason.js";
 import { laterRewrites } from "../src/core/repairs.js";
 import { fileHistory, heldBack, learnStatedReasons } from "../src/integrations/statedReasons.js";
@@ -132,4 +135,25 @@ test("refreshing the docs keeps a file's history file", async () => inRepo(async
   refreshExistingGrounding(root, store);
   const name = [...planHistoryFiles(fileHistory(root, store)).keys()][0]!;
   assert.ok(existsSync(join(root, ".claude/rules/hunch", name)));
+}));
+
+test("the hooks name a draft with a reason and stay silent about one without", async () => inRepo(async (root, store) => {
+  const draft = (id: string, file: string, title: string, evidence: string[]) => store.json.put("decisions", mkDecision({
+    id, title, related_files: [file], decision: title, commit: git(root, "rev-parse", "--short=8", "HEAD"), alternatives_rejected: ["the other parser"],
+    provenance: { source: "llm_draft", confidence: 0.8, evidence },
+  }));
+  writeFileSync(join(root, "src/bare.ts"), "export const x = 1;\n");
+  draft("dec_with_reason", "src/other.ts", "Zebra invoices use the streaming parser", []);
+  draft("dec_no_reason", "src/bare.ts", "Zebra receipts use the streaming parser", [UNSTATED]);
+  store.reindex();
+  const session = randomUUID();
+  const hook = (event: object): string => execFileSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "hook", "--provider", "claude"], {
+    cwd: root, encoding: "utf8", input: JSON.stringify({ session_id: session, prompt_id: "p1", cwd: root, ...event }), env: { ...process.env, HUNCH_DAEMON: "0", HUNCH_HOOK_DAEMON: "0" },
+  });
+  const prompt = hook({ hook_event_name: "UserPromptSubmit", prompt: "Change how zebra receipts and zebra invoices use the streaming parser" });
+  assert.match(prompt, /dec_with_reason/);
+  assert.doesNotMatch(prompt, /dec_no_reason/);
+  const edit = (file: string) => hook({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, file), old_string: "1", new_string: "2" } });
+  assert.match(edit("src/other.ts"), /dec_with_reason/);
+  assert.doesNotMatch(edit("src/bare.ts"), /dec_no_reason/);
 }));
