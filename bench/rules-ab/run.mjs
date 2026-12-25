@@ -95,7 +95,7 @@ export function runAgent(root, arm, task, options) {
     "--permission-mode", "acceptEdits", "--allowedTools", TOOLS.join(","), "--disallowedTools", "WebFetch,WebSearch,Task", ...(options.session ?? ["--no-session-persistence"]), "--max-budget-usd", options.budget];
   if (options.model) args.push("--model", options.model);
   return new Promise((done) => {
-    const child = spawn("claude", args, { cwd: root, env: { ...ENV, ...options.env }, stdio: ["ignore", "pipe", "pipe"], timeout: 600_000 });
+    const child = spawn("claude", args, { cwd: root, env: { ...ENV, ...options.env }, stdio: ["ignore", "pipe", "pipe"], timeout: options.timeoutMs ?? 600_000 });
     let out = "", err = "";
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { err += d; });

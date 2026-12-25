@@ -66,7 +66,7 @@ async function runOne(home, { arm, task, round }, options) {
     install(home, root, git(bare(home, task.project), "log", "-1", "--format=%cI", task.base).trim());
     const start = git(root, "rev-parse", "HEAD").trim();
     asked = true;
-    const { usage: used, ...agent } = await runAgent(root, arm, task, { ...options, session: ["--session-id", session], answerChars: 3000 });
+    const { usage: used, ...agent } = await runAgent(root, arm, task, { ...options, session: ["--session-id", session], answerChars: 3000, timeoutMs: Number(options.minutes) * 60_000 });
     appendFileSync(join(root, ".git", "info", "exclude"), "\nnode_modules\n");
     git(root, "add", "-A");
     const diff = git(root, "diff", "--cached", start, "--", ".", ":!.hunch", ":!.claude");
@@ -109,15 +109,18 @@ function report(file) {
   const results = readLines(file), one = (task, arm) => results.filter((r) => r.task === task && r.arm === arm && !r.failed);
   console.table([...new Set(results.map((r) => r.task))].map((task) => ({ task, ...Object.fromEntries(ARMS.flatMap((arm) => [[arm, one(task, arm).map((r) => (r.passes ? "pass" : "fail")).join(" ")], [`${arm} usd`, one(task, arm).map((r) => r.usd.toFixed(2)).join(" ")], [`${arm} s`, one(task, arm).map((r) => Math.round(r.ms / 1000)).join(" ")]])) })));
   console.table(summary(results));
+  // Tasks differ far more than arms do, so the fair comparison is over tasks that both arms finished.
+  const both = results.filter((r) => ARMS.every((arm) => one(r.task, arm).length === one(r.task, ARMS[0]).length && one(r.task, arm).length));
+  if (both.length !== results.length) { console.log("Only tasks that both arms finished:"); console.table(summary(both)); }
   const seeds = new Map(results.filter((r) => r.seed).map((r) => [r.task, r.seed]));
   if (seeds.size) console.log(`Learning: ${sum([...seeds.values()].map((s) => s.learned))} commits, $${sum([...seeds.values()].map((s) => s.usd)).toFixed(2)}, once per task.`);
 }
 
 async function main() {
   const { positionals, values: v } = parseArgs({ allowPositionals: true, options: { home: { type: "string" }, tasks: { type: "string" }, only: { type: "string" }, arms: { type: "string", default: ARMS.join(",") }, repeat: { type: "string", default: "1" }, parallel: { type: "string", default: "2" }, model: { type: "string" },
-    budget: { type: "string", default: "2" }, "max-usd": { type: "string", default: "20" }, out: { type: "string" }, hunch: { type: "string", default: HUNCH } } });
+    minutes: { type: "string", default: "30" }, budget: { type: "string", default: "2" }, "max-usd": { type: "string", default: "20" }, out: { type: "string" }, hunch: { type: "string", default: HUNCH } } });
   if (positionals[0] === "report" && v.out) return report(v.out);
-  if (positionals[0] !== "run" || !v.home || !v.tasks || !v.out) throw new Error("Usage: node bench/real-repos/run.mjs run --home <folder> --tasks tasks.json --out results.jsonl [--only id,id] [--arms code,hunch] [--repeat 1] [--parallel 2] [--budget 2] [--max-usd 20] | report --out results.jsonl");
+  if (positionals[0] !== "run" || !v.home || !v.tasks || !v.out) throw new Error("Usage: node bench/real-repos/run.mjs run --home <folder> --tasks tasks.json --out results.jsonl [--only id,id] [--arms code,hunch] [--repeat 1] [--parallel 2] [--minutes 30] [--budget 2] [--max-usd 20] | report --out results.jsonl");
   const home = resolve(v.home), only = v.only?.split(","), old = readLines(v.out), queue = [];
   const tasks = JSON.parse(readFileSync(v.tasks, "utf8")).filter((t) => !only || only.includes(t.id));
   for (let round = 1; round <= Number(v.repeat); round++) for (const [i, task] of tasks.entries()) for (const arm of i % 2 ? v.arms.split(",").reverse() : v.arms.split(",")) queue.push({ arm, task, round });
