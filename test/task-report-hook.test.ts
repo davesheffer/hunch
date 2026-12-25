@@ -335,7 +335,7 @@ test("native SubagentStart grounding carries exact cwd and fails closed on suppl
     const routed = hook(root, "SubagentStart", { agent_type: "general" }, provider);
     assert.ok(routed, `${provider} delegated agents need a routing instruction`);
     assert.match(routed.hookSpecificOutput.additionalContext, /PRIVATE_NONEMPTY_STORE_SENTINEL/);
-    assert.match(routed.hookSpecificOutput.additionalContext, new RegExp(`cwd: ${JSON.stringify(realpathSync(root)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    assert.match(routed.hookSpecificOutput.additionalContext, new RegExp(`cwd: ${JSON.stringify(realpathSync.native(root)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
     assert.equal(hook(root, "SubagentStart", { agent_type: "general", cwd: other }, provider), null, "a foreign payload cwd must suppress current-root memory too");
     assert.equal(hook(root, "SubagentStart", { agent_type: "general", cwd: 42 }, provider), null, "a malformed supplied cwd must suppress current-root memory too");
   }

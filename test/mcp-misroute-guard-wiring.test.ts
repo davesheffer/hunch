@@ -22,7 +22,7 @@ function git(root: string, ...args: string[]): string {
 }
 
 function repo(prefix = "hunch-misroute-wire-"): string {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), prefix));
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
   git(root, "init", "-q");
   git(root, "config", "user.email", "mcp-misroute-wire@example.invalid");
   git(root, "config", "user.name", "MCP Misroute Wiring Test");

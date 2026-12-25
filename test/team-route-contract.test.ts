@@ -280,6 +280,8 @@ test("a CLI command refuses all handlers when its route changes during the start
     const stalledRemote = `${connection.rewriteBase.replace(/^https:/, "git:")}memory.git`;
     fixture.env = {
       ...fixture.env,
+      // The pull has to give up on this remote well inside the 20 s allowed below; CI sets 20 s.
+      HUNCH_PULL_GIT_TIMEOUT_MS: "8000",
       HTTP_PROXY: "", HTTPS_PROXY: "", ALL_PROXY: "",
       NO_PROXY: "127.0.0.1,localhost",
       http_proxy: "", https_proxy: "", all_proxy: "",
@@ -571,6 +573,7 @@ test("fresh team auto-discovery bounds a non-responsive transport and removes it
     const code = makeCodeFixture(base, "bounded-autojoin-code", `${connection.rewriteBase}memory.git`);
     code.env = {
       ...code.env,
+      HUNCH_PULL_GIT_TIMEOUT_MS: "", // the default bound is what this test measures; CI widens it
       HTTP_PROXY: "", HTTPS_PROXY: "", ALL_PROXY: "",
       NO_PROXY: "127.0.0.1,localhost",
       http_proxy: "", https_proxy: "", all_proxy: "",

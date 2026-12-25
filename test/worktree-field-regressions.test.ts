@@ -163,7 +163,10 @@ test("B9: a launcher running this same Hunch build may be probed; any other node
   assert.equal(isSelfLauncher({ command: process.execPath, args: [entry, "mcp"] }, entry), true);
   assert.equal(isSelfLauncher({ command: "node", args: [other, "mcp"] }, entry), false);
   // Generated launchers name the build entry absolutely; a relative script resolves against the cwd.
-  assert.equal(isSelfLauncher({ command: "node", args: [relative(process.cwd(), entry), "mcp"] }, entry), false);
+  // A file of the cwd: on Windows the temp folder can be on another drive, where no relative path exists.
+  const here = join(process.cwd(), "package.json");
+  assert.equal(isSelfLauncher({ command: "node", args: [here, "mcp"] }, here), true);
+  assert.equal(isSelfLauncher({ command: "node", args: [relative(process.cwd(), here), "mcp"] }, here), false);
   assert.equal(isSelfLauncher({ command: "node", args: [entry, "mcp", "--extra"] }, entry), false);
   assert.equal(isSelfLauncher({ command: "bash", args: [entry, "mcp"] }, entry), false);
   // A directory-qualified executable merely NAMED node (e.g. planted in a cloned repo) is never run.

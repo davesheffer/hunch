@@ -31,9 +31,18 @@ const dec = (over: Partial<Decision> & { id: string }): Decision =>
   DecisionSchema.parse({ title: "use sqlite", decision: "sqlite", status: "accepted", date: "2026-12-01T00:00:00Z", provenance: prov("agent_recorded"), ...over });
 
 const env = isolatedCliEnv();
+/** What a test still has open. after() hooks run in the order they were added, so the repository's
+ *  cleanup would come first, and Windows does not delete a database that is still open. */
+const stillOpen = new Map<TestContext, Array<() => unknown>>();
+const closeFirst = (t: TestContext, close: () => unknown): void => { stillOpen.get(t)!.push(close); };
 function repo(t: TestContext, seed: (s: HunchStore) => void): { root: string; con: (id: string) => Constraint; store: () => HunchStore } {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-signoff-")));
-  t.after(() => cleanupDir(root));
+  stillOpen.set(t, []);
+  t.after(async () => {
+    for (const close of stillOpen.get(t)!.reverse()) await close();
+    stillOpen.delete(t);
+    cleanupDir(root);
+  });
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".hunch"));
   writeFileSync(join(root, ".hunch", "local.json"), '{"autoCommit":false}\n');
@@ -212,7 +221,7 @@ test("over MCP an agent can ask but not answer; a client form can", async (t) =>
     const client = new Client({ name: "t", version: "0" }, answer ? { capabilities: { elicitation: {} } } : {});
     if (answer) client.setRequestHandler(ElicitRequestSchema, async () => answer);
     await Promise.all([server.connect(st), client.connect(ct)]);
-    t.after(async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
+    closeFirst(t, async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
     return async (args: Record<string, unknown>) => {
       const r = await client.callTool({ name: "hunch_signoff", arguments: args }) as { content: Array<{ text?: string }> };
       return r.content.map((c) => c.text ?? "").join("\n");
@@ -466,7 +475,7 @@ test("why and query lookups say that record text is data", async (t) => {
   const [ct, st] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "t", version: "0" });
   await Promise.all([server.connect(st), client.connect(ct)]);
-  t.after(async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
+  closeFirst(t, async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
   const says1 = async (name: string, args: Record<string, unknown>): Promise<string> =>
     ((await client.callTool({ name, arguments: args })) as { content: Array<{ text?: string }> }).content.map((c) => c.text ?? "").join("\n");
   for (const out of [await says1("hunch_why", { target: "src/db.ts" }), await says1("hunch_why", { target: "dec_0b5d2be516" }), await says1("hunch_query", { query: "sqlite" })]) {
@@ -484,7 +493,7 @@ function twoHomes(t: TestContext, pub: Constraint, priv: Constraint): { root: st
   const was = process.env.HUNCH_PRIVATE_DIR;
   process.env.HUNCH_PRIVATE_DIR = join(overlay, ".hunch");
   const s = new HunchStore(hunchPaths(r.root));
-  t.after(() => {
+  closeFirst(t, () => {
     s.close();
     if (was === undefined) delete process.env.HUNCH_PRIVATE_DIR; else process.env.HUNCH_PRIVATE_DIR = was;
     cleanupDir(overlay);
