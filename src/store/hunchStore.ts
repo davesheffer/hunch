@@ -41,6 +41,7 @@ import { laterFixes } from "../core/repairs.js";
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
+import { UNDECIDED_TITLE } from "../core/thoughts.js";
 import { effectiveForbids, matchForbids, type ForbidMatch } from "../core/constraintmatch.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffStatus } from "../extractors/diff.js";
 import type { CheckReport, CheckDirect, CausalWhy, ImpactReport } from "../core/checkreport.js";
@@ -139,6 +140,9 @@ export interface FragileNode {
 
 /** Test sources by common layout and name, any language. */
 const TEST_FILE = /(?:^|\/)(?:tests?|__tests__|spec|specs|e2e|fixtures?)\/|[._-](?:test|spec)s?\.[^/]+$|(?:^|\/)test_[^/]+\.py$/i;
+
+/** Why a capture marked private is refused when memory is shared. */
+export const PRIVATE_IN_TEAM = "this repository's memory is shared with the team, so a record marked private would be sent to everyone who has it. Nothing was written. Leave out private to share it, or keep it out of Hunch.";
 
 export class HunchStore {
   readonly json: JsonStore;
@@ -340,6 +344,13 @@ export class HunchStore {
   private unreadablePolicyRefusal(kind: string | null): string {
     return `Refused: ${this.memoryPolicyProblem}, so the memory policy cannot be read and ${kind ?? "this capture"} has no known home; nothing was written. ` +
       "Fix .hunch/config.json (`hunch doctor` names the problem), or capture with private: true to write to the overlay.";
+  }
+
+  /** With shared team memory the overlay IS the team's store and is pushed, so "private" has no
+   *  home there. Every capture entry point that takes a person's or agent's `private` asks this
+   *  first. `captureHome(true)` stays usable by the code that only means "the overlay". */
+  refusePrivateInTeam(asked: boolean | undefined): void {
+    if (asked && this.unified) throw new Error(`Refused: ${PRIVATE_IN_TEAM}`);
   }
 
   /** Where a capture belongs: an explicit private:true always goes to the overlay
@@ -930,6 +941,16 @@ export class HunchStore {
           `${f.observation} ${f.evidence.join(" ")} ${f.affected_files.join(" ")} ${f.affected_symbols.join(" ")} ${f.triage}`);
       }
       counts.findings = fnds.length;
+    }
+
+    if (doing.has("thoughts")) {
+      // Searchable for as long as it exists; the title says what it is wherever a hit is shown.
+      const thoughts = this.recs("thoughts");
+      for (const t of thoughts) {
+        fts(t.id, "thoughts", `${UNDECIDED_TITLE[t.state]}: ${t.question}`,
+          `${t.considering} ${t.leaning ?? ""} ${t.ruled_out.map((r) => `${r.option} ${r.reason}`).join(" ")} ${t.files.join(" ")} ${t.who} ${t.settled_by ?? ""}`);
+      }
+      counts.thoughts = thoughts.length;
     }
 
     if (doing.has("tasks")) {

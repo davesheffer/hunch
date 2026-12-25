@@ -48,6 +48,11 @@ export function renderRecalledLine(fresh: readonly { title: string }[]): string 
   const rest = fresh.length - 1;
   return `Hunch recalled: ${plain(fresh[0]!.title)}${rest ? ` (+${rest} more lesson${rest === 1 ? "" : "s"})` : ""}`;
 }
+/** Only a later run of the same argv supersedes a check. A different check
+ * passing (or an edit to source) cannot clear an earlier failure. */
+function unresolvedChecks(report: TaskReport) {
+  return [...new Map(report.checks.map(c => [JSON.stringify(c.command), c])).values()].filter(c => c.cancelled || c.timed_out || c.exit_code !== 0);
+}
 export function renderTaskReport(report: TaskReport): string {
   const records = uniqueRecords(report);
   const lines = [`Hunch · ${plain(report.task.title)}`, `Task ${report.task.task_id} · ${report.task.state}`];
@@ -80,16 +85,28 @@ export function renderTaskReport(report: TaskReport): string {
     const state = check.cancelled ? "cancelled" : check.timed_out ? "timed out" : check.exit_code === 0 ? "passed" : "failed";
     lines.push(`Checked   ${plain(check.label)} · ${state}${check.current ? " · current source snapshot" : " · current source unverified"}`);
   } else lines.push("Checked   No independent command result recorded.");
-  // Only a later run of the same argv supersedes a check. A different check
-  // passing (or an edit to source) cannot clear an earlier failure.
-  const latestChecks = new Map(report.checks.map(c => [JSON.stringify(c.command), c]));
-  const failures = [...latestChecks.values()].filter(c => c.cancelled || c.timed_out || c.exit_code !== 0);
+  const failures = unresolvedChecks(report);
   if (failures.length) {
     const names = failures.slice(0, 3).map(c => plain(c.label)).join("; ");
     lines.push(`Failures  ${failures.length} unresolved check(s): ${names}${failures.length > 3 ? "; more in the evidence view" : ""}`);
   }
   lines.push(`Evidence  hunch report ${report.task.task_id} --html`);
   return lines.join("\n");
+}
+
+/** What a finished prompt shows by itself: only what the person would want to know now. Null
+ *  when memory was merely delivered; `hunch report <id>` has the rest. */
+export function renderTaskNotice(report: TaskReport): string | null {
+  const parts: string[] = [];
+  const named = (title: string, count: number): string => `"${plain(title)}"${count > 1 ? ` and ${count - 1} more` : ""}`;
+  const saved = [...new Map(report.saves.map((s) => [s.record.record_id, s])).values()];
+  if (saved.length) parts.push(`saved ${named(saved[0]!.record.title, saved.length)}`);
+  if (report.refusals.length) parts.push(`stopped ${report.refusals.length === 1 ? "an edit" : `${report.refusals.length} edits`} (${[...new Set(report.refusals.map((r) => plain(r.record_id)))].slice(0, 3).join(", ")})`);
+  const broken = ruleStanding(report).filter((r) => r.outcome === "violated");
+  if (broken.length) parts.push(`the changed files break ${named(recordTitle(report, broken[0]!), broken.length)}`);
+  const failed = unresolvedChecks(report);
+  if (failed.length) parts.push(`still failing: ${failed.slice(0, 3).map((c) => plain(c.label)).join(", ")}`);
+  return parts.length ? `Hunch: ${parts.join("; ")}. Details: hunch report ${report.task.task_id}` : null;
 }
 
 function esc(value: unknown): string { return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!); }

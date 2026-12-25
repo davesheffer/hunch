@@ -66,6 +66,7 @@ const MEM_ENTRIES = [
   ".hunch/resources/",
   ".hunch/conventions/",
   ".hunch/workspaces/",
+  ".hunch/thoughts/",
   ".hunch/evidence/",
   ".hunch/corpora/",
   ".hunch/policies/",

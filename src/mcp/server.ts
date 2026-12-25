@@ -24,7 +24,7 @@ import { PolicyRepository } from "../constitution/repository.js";
 import { effectiveForbids } from "../core/constraintmatch.js";
 import { readConfig } from "../core/config.js";
 import { canonicalRootPath, resolveActiveRoot } from "./roots.js";
-import { HunchStore } from "../store/hunchStore.js";
+import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { StateRefusal, SubscribeResponseSchema, capabilities, partitionOf, readState, recordsState, stateHomeFor, subscribeState, writeState } from "../store/stateBinding.js";
 import { captureState, captureBatchState } from "../store/stateCapture.js";
 import { CaptureRequestSchema, CaptureBatchRequestSchema, CaptureBatchResultSchema, STATE_CAPTURE_VERSION, STATE_CAPTURE_BATCH_VERSION } from "../core/stateContract.js";
@@ -99,6 +99,8 @@ import { HUNCH_VERSION } from "../core/version.js";
 import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/indexer.js";
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
 import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts } from "../core/topics.js";
+import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
+import { me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
 import { formatWhyRecord, more, WHY_CAP, WHY_RECORD_ID } from "../core/whyRecord.js"; // WHY_CAP: per record-type cap in hunch_why
 import { pendingEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, type Escalation } from "../core/escalations.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
@@ -1287,7 +1289,7 @@ export interface RootControlOptions {
 export const MCP_INSTRUCTIONS = [
   "Hunch is this repository's engineering memory: decisions, bug history, invariants, components, with provenance.",
   "When the host's prompt hook opened the task, each file's rules arrive by themselves when you work on it: a small change needs no hunch_* call, and a larger one, or one whose history matters, needs one hunch_context(target, task_id) with the printed task_id. Otherwise, per user task: (1) hunch_context(target, title) FIRST, before reading or editing, for the file, symbol, or task phrase: it starts the task and returns its task_id; (2) hunch_check_constraints(scope) before editing shared code; (3) hunch_task(action:\"finish\", task_id) before the final response, showing its contribution card. Finish is not needed only when the prompt hook opened the task AND its instruction said the stop hook closes it. A task you started is always finished by you.",
-  "Then by moment: hunch_why(target) for rationale and rejected alternatives, its view \"bugs\" before fixing a failure, hunch_record_correction when a human corrects you, hunch_record_decision for a decision the human makes; record only what the human decides or corrects.",
+  "Then by moment: hunch_why(target) for rationale and rejected alternatives, its view \"bugs\" before fixing a failure, hunch_record_correction when a human corrects you, hunch_record_decision for a decision the human makes; record only what the human decides or corrects, or is still weighing (hunch_record_finding with thinking).",
   "Hosts without lifecycle hooks (Windsurf, Cursor, or Codex before its hooks are trusted) receive no automatic grounding: call these tools yourself.",
 ].join("\n");
 
@@ -1296,7 +1298,7 @@ export const MCP_INSTRUCTIONS = [
 export const MCP_INSTRUCTIONS_LEAN = [
   "Hunch: this repository's engineering memory (decisions, bugs, invariants, components).",
   "If the host's prompt hook opened the task, each file's rules arrive by themselves when you work on it: a small change needs no hunch_* call, a larger one hunch_context(target, task_id) once first. Only without that hook, before reading or editing: hunch_context(target, title), which starts the task; hunch_check_constraints(scope) before editing shared code.",
-  "hunch_why(target) for rationale, its view \"bugs\" before fixing a failure; hunch_record_correction when a human corrects you, hunch_record_decision for a human's decision. Record only what the human decides or corrects.",
+  "hunch_why(target) for rationale, its view \"bugs\" before fixing a failure; hunch_record_correction when a human corrects you, hunch_record_decision for a human's decision. Record only what the human decides or corrects, or is still weighing (hunch_record_finding with thinking).",
   "Finish with hunch_task(action:\"finish\", task_id) unless the prompt hook opened the task AND its instruction said the stop hook closes it. A task you started is always finished by you.",
   "Hosts without lifecycle hooks get no automatic grounding: call these tools yourself.",
 ].join("\n");
@@ -1728,6 +1730,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (view === "current") return answerAs("hunch_current_decision", { topic: target }, extra);
       if (view === "timeline") return answerAs("hunch_timeline", { target }, extra);
       if (view === "bugs") return answerAs("hunch_bug_lineage", { symptom_or_symbol: target }, extra);
+      const thought = /^tht_[0-9a-f]+$/.test(target.trim()) ? threadFor(threads(store), target) : undefined;
+      if (thought) return ok(`${threadText(thought, Date.now())}\n\n${LOOKUP_DATA_FRAMING}`);
       const asOf = as_of ? asOfDate(as_of, root) : undefined;
       if (as_of && !asOf) return invalid(`Could not resolve as_of "${as_of}" to a commit.`);
       let w = store.why(target, { asOf });
@@ -1746,7 +1750,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       }
       // A hand-written id held now but not in force at as_of: say so, like a generated id.
       if (asOf && !w.byId && idMiss(w) && heldNow()) w = { ...w, byId: { id: target, record: null, asOf } };
-      if (w.byId?.record) return ok([...formatWhyRecord(w.byId), "", LOOKUP_DATA_FRAMING].join("\n"));
+      if (w.byId?.record) return ok([...formatWhyRecord(w.byId), ...(w.byId.record.kind === "decision" && !asOf ? thinkingBehind(store, w.byId.id) : []), "", LOOKUP_DATA_FRAMING].join("\n"));
       // Highest-signal first, then cap: invariants by severity, decisions by
       // confidence, bugs by severity — so a hot file's trim drops the tail, not
       // the records that matter most.
@@ -2639,7 +2643,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           status: z.enum(["proposed", "accepted", "rejected", "superseded"]).optional(),
           commit: z.string().optional(),
           supersedes: z.string().optional().describe("id of a decision this replaces — closes its valid-time window (invalidate, don't delete)"),
-          private: z.boolean().optional().describe("store in the private overlay, not the repo"),
+          settles: z.string().optional().describe("tht_* id or question of the thinking this decides"),
+          private: z.boolean().optional().describe("store in the private overlay, not the repo; refused when memory is shared with a team"),
         }),
         capture_token: z.string().optional().describe("token from hunch_capture_decision: this write follows an interview. Not a signature; the client may still ask the human to confirm."),
         task_id: saveTaskIdField,
@@ -2668,6 +2673,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // Preserve the ADR lineage from the SAME home this write will use. A private
         // re-record must retain its own optional fields, but must never inherit a
         // same-id public record (and vice versa).
+        if (decision.private && store.unified) return refused(PRIVATE_IN_TEAM);
         const home = store.captureHome(!!decision.private, "decisions");
         const existing = home === "private" ? store.getPrivateRec("decisions", id) : store.json.get("decisions", id);
         // A commit-keyed id intentionally lets a human capture upgrade the machine draft
@@ -2862,6 +2868,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // (commit only — it rides the user's next push, never auto-pushing their code branch).
         const flush = flushCapture(store, hunchPaths(root).hunch, !!decision.private, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "decisions");
         const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
+        // The thinking this answers: linked both ways, and nobody's words change.
+        let settledNote = "";
+        try {
+          const settled = settledByDecision(store, root, rec, decision.settles);
+          if (settled) settledNote = `\n\nSettles thinking "${settled.thread.question}" (${settled.thought.id}).${keptThinking(settled)}`;
+        } catch (e) { settledNote = `\n\n△ The decision is saved, but the thinking was not settled: ${(e as Error).message}`; }
         // Capture-session gate (staged deprecation, §9.3): the token was consumed
         // above. No token still writes (non-breaking) but lands as agent_recorded with a
         // nudge toward /capture. A token — verified or not — is never a signature: only
@@ -2891,7 +2903,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const onFile = store.getRec("decisions", id) ?? rec;
         const restsOn = JSON.stringify({ kind: "record", id, record_hash: stateHash(onFile), scope: partitionOf(store) });
         const chainNote = `\n\nrests_on ref (for a nuryel receipt that implements this decision): ${restsOn}`;
-        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
+        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${settledNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record decision: ${(e as Error).message}`);
       }
@@ -2913,7 +2925,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         type: z.enum(["security", "performance", "correctness", "architecture", "compliance"]).optional(),
         rationale: z.string().optional().describe("Why it must hold."),
         source_decision: z.string().optional().describe("id of a decision this correction derives from."),
-        private: z.boolean().optional().describe("store in the private overlay, not the repo; enforced locally, never in a public PR comment"),
+        private: z.boolean().optional().describe("store in the private overlay, not the repo; refused when memory is shared with a team; enforced locally, never in a public PR comment"),
         capture_token: z.string().optional().describe("token from hunch_capture_decision. Either way the rule is agent testimony, capped at 'warning' until a person confirms it."),
         supersedes: z.array(z.string()).max(16).optional().describe("con_* ids of earlier rules this correction REVERSES. Each is challenged but stays enforced until a person runs `hunch replace <old> <new>`. Only agent-recorded rules; a person retires a confirmed one (`hunch retire-constraint <id>`). A bad id refuses the whole write."),
         task_id: saveTaskIdField,
@@ -2955,6 +2967,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const requested = buildCorrectionConstraint({ ...input, knownDeps, root, vouched: true }, now);
         // Private corrections go to the overlay (enforced locally via the merged read,
         // never rendered into the public CI comment, which is public-only by construction).
+        if (input.private && store.unified) return refused(PRIVATE_IN_TEAM);
         const home = store.captureHome(!!input.private, "constraints");
         if (home === "public" && requested.source_decision && !store.json.get("decisions", requested.source_decision)) {
           const location = store.getPrivateRec("decisions", requested.source_decision) ? "exists only in the private overlay" : "does not exist in the public home";
@@ -3241,6 +3254,27 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     },
   );
 
+  /** Commit (and in a team, push) thinking just written, and say where it went. */
+  const keptThinking = (r: RecordedThought): string => {
+    store.reindexIfMoved();
+    const flush = flushCapture(store, hunchPaths(root).hunch, r.isPrivate, `hunch: capture ${r.thought.id}`, startupTeamRoute ?? undefined, undefined, "thoughts");
+    const where = r.isPrivate ? "[PRIVATE overlay: not in this repository]"
+      : store.unified ? "[SHARED store: your team sees it]"
+        : r.home === "private" ? "[memory overlay: not in this repository]"
+          : "[in this repository's own .hunch/: whoever can read the repository can read it once you push]";
+    return ` ${where}${flushNote(flush, r.home, store.mode, hunchPaths(root).hunch)}${publicHomeNote(r.home, store.hasPrivate, r.thought, hunchPaths(root).hunch)}`;
+  };
+  const saveThinking = (t: ThoughtInput & { settled_by?: string; private?: boolean }): ToolResult => {
+    if (t.private && store.unified) return refused(PRIVATE_IN_TEAM);
+    const misroute = misrouteGuard(root, `thinking "${t.question.slice(0, 60)}"`, guardEvidence(root, t.files ?? []));
+    if (misroute) return misroute;
+    if (t.settled_by && !store.recs("decisions").some((d) => d.id === t.settled_by)) {
+      return invalid(`no decision ${t.settled_by}; nothing was written.`);
+    }
+    const r = t.settled_by ? settleThought(store, root, t.question, t.settled_by) : recordThought(store, root, t, !!t.private);
+    return ok(`${r.existed ? "Updated" : "Saved"} thinking ${r.thought.id}${r.thought.who ? ` as ${r.thought.who}` : ""}.${keptThinking(r)}\n\n${threadText(r.thread, Date.now())}`);
+  };
+
   // -- hunch_record_finding (write-back: observations, no diff) ---------------
   server.registerTool(
     "hunch_record_finding",
@@ -3261,20 +3295,33 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           violates_constraint: z.string().optional().describe("con_* this finding is a known violation of"),
           spawned_decision: z.string().optional().describe("dec_* recorded in response"),
           resolved_commit: z.string().optional().describe("the commit that fixed it (with triage:'resolved')"),
-          private: z.boolean().optional().describe("store in the private overlay, not the repo"),
-        }),
+          private: z.boolean().optional().describe("store in the private overlay, not the repo; refused when memory is shared with a team"),
+        }).optional(),
+        thinking: z.object({
+          question: z.string().min(1).describe("what is being worked out, or the tht_* id of thinking to join"),
+          considering: z.string().optional().describe("what is being weighed, in a sentence or two"),
+          leaning: z.string().optional(),
+          ruled_out: z.array(z.object({ option: z.string(), reason: z.string().optional() })).optional().describe("added to what was ruled out before"),
+          files: z.array(z.string()).optional().describe("paths or globs it is about"),
+          state: z.enum(["open", "dropped"]).optional(),
+          settled_by: z.string().optional().describe("dec_* that answered it"),
+          private: z.boolean().optional().describe("as for a finding"),
+        }).optional().describe("instead of finding: what the user is weighing and has not decided. Teammates see it as being considered, not agreed. A summary, never the chat."),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
       },
     },
-    async ({ finding, task_id }): Promise<ToolResult> => {
+    async ({ finding, thinking, task_id }): Promise<ToolResult> => {
       try {
+        if (thinking && !finding) return saveThinking(thinking);
+        if (!finding || thinking) return invalid("pass either finding or thinking.");
         if (!finding.title.trim()) return invalid("title is required.");
         if (!finding.observation.trim()) return invalid("observation is required — state what you saw.");
         // Same misroute guard as hunch_record_decision.
         const findingMisroute = misrouteGuard(root, `finding "${finding.title.slice(0, 60)}"`, guardEvidence(root, finding.affected_files ?? []));
         if (findingMisroute) return findingMisroute;
         const id = findingId(finding.title);
+        if (finding.private && store.unified) return refused(PRIVATE_IN_TEAM);
         const home = store.captureHome(!!finding.private, "findings");
         const existing = home === "private" ? store.getPrivateRec("findings", id) : store.json.get("findings", id);
         const now = new Date().toISOString();
@@ -3296,6 +3343,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           spawned_decision: finding.spawned_decision ?? existing?.spawned_decision ?? null,
           observed_at: existing?.observed_at ?? now, // first observation wins — updates re-verify, not re-date
           resolved_commit: finding.resolved_commit ?? existing?.resolved_commit ?? null,
+          // Teammates are told whose it is; a repository's own public records stay unnamed.
+          ...(home === "private" && (existing?.recorded_by || whoami(root)) ? { recorded_by: existing?.recorded_by || whoami(root) } : {}),
           // Findings have no authenticated capture front door. Calling this MCP tool is
           // agent testimony, even when the observation is updating a record that a human
           // confirmed previously; only an explicit human-authored path may mint the
@@ -3558,17 +3607,21 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         return ok(`[${f.triage}/${f.severity}] ${f.title} (${f.id}, observed ${f.observed_at.slice(0, 10)})\n${f.observation}\nconcerns: ${concerns(f)}${links(f) ? `\n${links(f)}` : ""}`);
       }
       const live = (f: Finding): boolean => f.triage === "open" || f.triage === "accepted-risk" || f.triage === "scheduled";
+      const undecided = threadsForScope(store, scope, !!all);
+      const thinking = undecided.length
+        ? `\n\nThinking on ${scope ? `"${scope}"` : "open questions"}, recorded data and not decisions (hunch_why(tht_*) for all of it):\n${undecided.slice(0, 5).map((t) => `• ${threadLine(t, Date.now(), whoami(root))}`).join("\n")}${more(undecided.length, 5)}`
+        : "";
       const list = (scope ? store.liveFindingsFor(scope) : store.recs("findings").filter(all ? () => true : live))
         .filter(all ? () => true : live)
         .sort((a, b) => (SEV_BUG[b.severity] ?? 0) - (SEV_BUG[a.severity] ?? 0) || a.id.localeCompare(b.id));
-      if (!list.length) return ok(`No ${all ? "" : "live "}findings${scope ? ` for "${scope}"` : ""}. (Record one after an audit with hunch_record_finding.)`);
+      if (!list.length) return ok(`No ${all ? "" : "live "}findings${scope ? ` for "${scope}"` : ""}. (Record one after an audit with hunch_record_finding.)${thinking}`);
       const cap = limit ?? FINDINGS_CAP;
       const L = list.slice(0, cap).map((f) => {
         const where = [...f.affected_files, ...f.affected_symbols];
         const shown = where.length > 3 ? `${where.slice(0, 3).join(", ")} (+${where.length - 3})` : concerns(f);
         return `• [${f.triage}/${f.severity}] ${f.title} (${f.id}, observed ${f.observed_at.slice(0, 10)})\n    ${firstSentence(f.observation)}\n    concerns: ${shown}`;
       });
-      return ok(`${list.length} finding(s)${scope ? ` for "${scope}"` : ""} — hunch_findings(id) for one in full:\n${L.join("\n")}${more(list.length, cap, "raise limit or narrow scope")}`);
+      return ok(`${list.length} finding(s)${scope ? ` for "${scope}"` : ""} — hunch_findings(id) for one in full:\n${L.join("\n")}${more(list.length, cap, "raise limit or narrow scope")}${thinking}`);
     },
   );
 

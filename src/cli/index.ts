@@ -41,7 +41,7 @@ import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
 import { inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
-import { HunchStore } from "../store/hunchStore.js";
+import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { selectEmbedder } from "../store/embedder.js";
 import { assertCompleteRepoScan, assertNoTotalParseFailure, indexRepo, mergeScannedEdges, scanRepo } from "../extractors/indexer.js";
@@ -87,6 +87,8 @@ import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
 import { gitFootprint, makeIndexLocal, refreshLocalIndex, useNextCommit } from "../integrations/gitFootprint.js";
 import { registerMilestoneCommand } from "./milestoneCommand.js";
 import { footprintAdvice, registerQuietCommand } from "./quietCommand.js";
+import { registerThoughtsCommand } from "./thoughtsCommand.js";
+import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, type MemoryHome } from "../integrations/sync.js";
@@ -266,6 +268,7 @@ registerUpdateCommand(program);
 registerQuietCommand(program);
 registerMilestoneCommand(program);
 registerSignoffCommand(program);
+registerThoughtsCommand(program, storeFor);
 registerVerifyCommand(program);
 registerSpecSyncCommand(program);
 registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
@@ -273,6 +276,7 @@ registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
   if (!repositoryUsesRemote(root, `https://github.com/${repository}.git`)) {
     throw new Error("review packet repository does not match this checkout's remotes");
   }
+  store.refusePrivateInTeam(privateOnly);
   const home = store.captureHome(!!privateOnly, "constraints");
   // Preflight the whole batch. A repeated import must never revive a retired rule,
   // replace a countersigned constraint, or change its scope/evidence silently.
@@ -294,6 +298,7 @@ registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
   if (!repositoryUsesRemote(root, `https://github.com/${repository}.git`)) {
     throw new Error("review repository does not match this checkout's remotes");
   }
+  store.refusePrivateInTeam(privateOnly);
   if (privateOnly !== undefined && store.captureHome(!!privateOnly, "constraints") === "private" && !store.privateDir) {
     throw new Error("--private requires a configured private overlay");
   }
@@ -1006,6 +1011,8 @@ program
     // In unified ("shared") mode every capture routes to the overlay — the sync path
     // must agree with captureHome so all writers home records identically.
     const toOverlay = !!(opts.private || opts.overlay || store.unified);
+    // The hook may still carry --private from an earlier split overlay; there it means "the overlay".
+    if (opts.private && !opts.fromHook && store.unified) { store.close(); return quietFail(PRIVATE_IN_TEAM); }
     if (toOverlay && !store.hasPrivate) { store.close(); return opts.quiet ? undefined : fail("--private/--overlay needs HUNCH_PRIVATE_DIR set to an overlay store"); }
     store.json.ensureDirs();
     // next-commit: the user's commit may have taken held files with it; drop them first.
@@ -2653,6 +2660,7 @@ program
     // Capture mode.
     if (!range || !opts.task) { store.close(); return fail("capture needs a <range> and --task (or use --find <query> to look up)"); }
     if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && store.unified) { store.close(); return fail(PRIVATE_IN_TEAM); }
     const [base, head = "HEAD"] = range.split("..");
     if (!base || !revExists(base, root)) { store.close(); return fail(`base ref "${base ?? ""}" not found (range: ${range})`); }
     // Hunch's own capture commits and store/grounding files are bookkeeping, not steps (#425).
@@ -2698,6 +2706,7 @@ program
   .action(async (opts: { private?: boolean }) => {
     const { store, root } = storeFor();
     if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && store.unified) { store.close(); return fail(PRIVATE_IN_TEAM); }
     const intents = extractInlineIntent(root);
     // Rules from comments enforce only when a person ran this; otherwise they land as unapproved drafts.
     const byPerson = intents.some((i) => i.kind !== "why") ? (await requirePerson("capture rules from comments", "capture-comments")).ok : false;
@@ -2786,6 +2795,7 @@ program
     const { store, root } = storeFor();
     try {
       if (opts.private && !store.hasPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
+      if (opts.private && store.unified) return fail(PRIVATE_IN_TEAM);
       const modes = [opts.propose, opts.proposals, opts.accept, opts.drop, opts.check].filter(Boolean).length;
       if (modes > 1) return fail("choose one of --propose, --proposals, --accept, --drop, --check");
       if (opts.propose && opts.dryRun) return fail("--dry-run cannot be combined with --propose: drafting still bills your subscription, and proposals never apply until you --accept them");
@@ -4507,7 +4517,7 @@ program
     }
     if (w.byId?.record) {
       if (asOf) console.log(`Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n`);
-      console.log(formatWhyRecord(w.byId).join("\n"));
+      console.log([...formatWhyRecord(w.byId), ...(w.byId.record.kind === "decision" && !asOf ? thinkingBehind(store, w.byId.id) : [])].join("\n"));
       store.close();
       return;
     }
@@ -4560,6 +4570,7 @@ program
   .action(async (opts: { test: string; message: string; private?: boolean }) => {
     const { store, root } = storeFor();
     if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && store.unified) { store.close(); return fail(PRIVATE_IN_TEAM); }
     store.json.ensureDirs();
     const r = await recordFailure(store, root, { test: opts.test, message: opts.message }, { private: opts.private, byPerson: personTokenVerified() });
     store.reindex();
@@ -4927,6 +4938,7 @@ program
         return;
       }
 
+      if (opts.private && store.unified) return fail(PRIVATE_IN_TEAM);
       store.json.ensureDirs();
       let created = 0, updated = 0;
       for (let index = 0; index < decisions.length; index++) {
@@ -5037,6 +5049,7 @@ program
     if (!SEV.includes(opts.severity)) return fail(`--severity must be one of: ${SEV.join(", ")}`);
     const { store, root } = storeFor();
     if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && store.unified) { store.close(); return fail(PRIVATE_IN_TEAM); }
     const home = store.captureHome(!!opts.private, "constraints");
     if (opts.sourceDecision) {
       const source = home === "private"
@@ -5130,6 +5143,7 @@ program
   .action(async (cmd: string[], opts: { dryRun?: boolean; private?: boolean }) => {
     const { store, root } = storeFor();
     if (opts.private && !store.hasPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (opts.private && store.unified) { store.close(); return fail(PRIVATE_IN_TEAM); }
     store.json.ensureDirs();
     // Run as a shell string (not argv) so the npm/test-runner shim resolves on
     // Windows and avoids Node's DEP0190 args+shell warning — same lesson as the

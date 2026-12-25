@@ -4,7 +4,7 @@ import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { availableParallelism, devNull, tmpdir } from "node:os";
 import { isAbsolute, resolve, join, basename, dirname, relative, sep, posix } from "node:path";
-import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync, lstatSync, realpathSync, readFileSync, renameSync, readdirSync, existsSync } from "node:fs";
+import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync, writeFileSync, lstatSync, realpathSync, readFileSync, renameSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { MEMLOG_FORMAT } from "../core/memorylog.js";
 import { HUNCH_COMMIT_SUBJECT, HUNCH_MANAGED_FILES, configListingFromZ } from "../core/taskTouched.js";
@@ -1245,11 +1245,11 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
         || mergeRemote(hunchDir, env, CAPTURE_REMOTE_TIMEOUT_MS, opts.remote) === "failed") return "committed";
       // Push tracked (not via run): a no-upstream/offline/rejected push must report
       // "committed", not overclaim "pushed" — the next flush's merge+push retries.
-      // pushWithOneRemoteAdvanceRetry performs the publication and remote-contract
+      // pushAgainWhenBeaten performs the publication and remote-contract
       // proof immediately before its push seam. Repeating the same expensive proof
       // twice here adds no intervening mutation boundary and materially slows large
       // graph refreshes on process-spawn-sensitive platforms such as Windows.
-      if (pushWithOneRemoteAdvanceRetry(hunchDir, env, opts.protectedRepoRoot, CAPTURE_REMOTE_TIMEOUT_MS, opts.remote, opts.observe)) return "pushed";
+      if (pushAgainWhenBeaten(hunchDir, env, opts.protectedRepoRoot, CAPTURE_REMOTE_TIMEOUT_MS, opts.remote, opts.observe)) return "pushed";
     }
     return "committed";
   } finally {
@@ -1985,6 +1985,24 @@ type RemoteMergeStatus = "merged" | "unconfigured" | "failed";
 /** Out-parameter for mergeRemote's failure detail (issue #482). */
 interface RemoteMergeDiagnostics { detail?: HunchPullFailureDetail }
 
+/** Whether this clone's memory was ever on the team's history (merged from it, or pushed to
+ *  it). Two people who save the first records of a new memory repository at once each start a
+ *  history of their own; the one whose push loses may join the other's once. A clone that did
+ *  share history and now meets a different one is a replaced remote: that stays refused. */
+const joinedTeamFile = (overlayRoot: string): string => join(overlayRoot, ".git", "hunch-joined-team");
+function noteJoinedTeam(hunchDir: string): void {
+  try { writeFileSync(joinedTeamFile(dirname(realpathSync(hunchDir))), "", { flag: "wx" }); } catch { /* already noted */ }
+}
+function mayJoinFirstWriter(hunchDir: string, overlayRoot: string, localHead: string, seen: string, fetched: string, env: NodeJS.ProcessEnv): boolean {
+  try { if (!statSync(join(overlayRoot, ".git")).isDirectory() || existsSync(joinedTeamFile(overlayRoot))) return false; } catch { return false; }
+  // `merge-base` exits 1, and only 1, when the two share no commit.
+  const unrelated = (sha: string): boolean => {
+    try { execFileSync("git", ["-C", hunchDir, "merge-base", localHead, sha], { stdio: "ignore", env, timeout: pullLocalGitTimeoutMs() }); return false; }
+    catch (error) { return (error as { status?: number }).status === 1; }
+  };
+  return unrelated(fetched) && (!seen || seen === fetched || unrelated(seen));
+}
+
 function mergeRemote(
   hunchDir: string,
   env: NodeJS.ProcessEnv,
@@ -2059,8 +2077,10 @@ function mergeRemote(
     if (heads.length === 0) return "unconfigured";
     if (heads.length !== 1 || heads[0]!.ref !== contract.ref) return failed("remote-heads", null);
     lastPullGitError = undefined;
+    const seen = localHead ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env) : "";
     fetchedHead = fetchContractRef(hunchDir, contract, env, timeoutMs);
     if (!fetchedHead) return failed("fetch");
+    if (localHead) allowUnrelatedHistories ||= mayJoinFirstWriter(hunchDir, overlayRoot, localHead, seen, fetchedHead, env);
   } else {
     if (!tryGit(["rev-parse", "--abbrev-ref", "@{upstream}"], pullLocalGitTimeoutMs())) return "unconfigured";
     if (!tryGit(["fetch", "--no-tags"])) return failed("fetch");
@@ -2098,6 +2118,7 @@ function mergeRemote(
       ["remote-contract-after-merge", () => contractReady(contract)],
       ["merged-tree-safe", () => overlayGitTreeIsSafe(hunchDir, headShaWithEnv(hunchDir, env), env)],
     ]);
+    if (!bad && contract) noteJoinedTeam(hunchDir);
     return bad ? failed(bad) : "merged";
   }
   const mergeError = lastPullGitError;
@@ -2186,6 +2207,7 @@ function tryPush(hunchDir: string, env: NodeJS.ProcessEnv, timeoutMs: number, co
       : ["-C", hunchDir, "-c", `core.hooksPath=${hooksDir}`, ...observeArgs, "push", ...porcelain];
     const output = runObservedPush(args, contract ? boundedTeamEnv(env) : env, timeoutMs, !!observe);
     if (!contractReady(contract)) return false;
+    if (contract) noteJoinedTeam(hunchDir);
     if (observe && output !== null) observePushResult(hunchDir, contract ? boundedTeamEnv(env) : env, output, observe);
     return true;
   } catch {
@@ -2271,10 +2293,13 @@ function establishEmptyRemoteUpstream(
   }
 }
 
-/** Push once, then retry exactly once only when a bounded pull proves the upstream
- *  advanced during the first push seam. Offline/auth/hook failures with an unchanged
- *  upstream never loop, and every remote mutation re-proves the publication boundary. */
-function pushWithOneRemoteAdvanceRetry(
+/** How often a push that lost to a teammate's is tried again. */
+const PUSH_RETRIES = 6;
+
+/** Push, and try again only when a bounded pull proves that a teammate's push came first.
+ *  Offline/auth/hook failures with an unchanged upstream never loop, and every remote
+ *  mutation re-proves the publication boundary. */
+function pushAgainWhenBeaten(
   hunchDir: string,
   env: NodeJS.ProcessEnv,
   protectedRepoRoot: string,
@@ -2282,20 +2307,25 @@ function pushWithOneRemoteAdvanceRetry(
   contract?: HunchRemoteContract,
   observe?: GitMemoryObserver,
 ): boolean {
-  if (unsafeOverlayPublication(hunchDir, protectedRepoRoot) || !contractReady(contract)) return false;
-  const before = contract
+  const safe = (): boolean => !unsafeOverlayPublication(hunchDir, protectedRepoRoot) && contractReady(contract);
+  const remoteHead = (): string => contract
     ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env)
     : upstreamSha(hunchDir, env);
-  if (!before) return establishEmptyRemoteUpstream(hunchDir, env, protectedRepoRoot, timeoutMs, contract, observe);
-  if (tryPush(hunchDir, env, timeoutMs, contract, observe)) return true;
-  if (unsafeOverlayPublication(hunchDir, protectedRepoRoot) || !contractReady(contract)) return false;
-  const merged = mergeRemote(hunchDir, env, timeoutMs, contract);
-  const after = contract
-    ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env)
-    : upstreamSha(hunchDir, env);
-  if (merged !== "merged" || !before || !after || before === after) return false;
-  if (unsafeOverlayPublication(hunchDir, protectedRepoRoot) || !contractReady(contract)) return false;
-  return tryPush(hunchDir, env, timeoutMs, contract, observe);
+  if (!safe()) return false;
+  let before = remoteHead();
+  if (before ? tryPush(hunchDir, env, timeoutMs, contract, observe) : establishEmptyRemoteUpstream(hunchDir, env, protectedRepoRoot, timeoutMs, contract, observe)) return true;
+  if (!before && !contract) return false;
+  for (let attempt = 1; attempt <= PUSH_RETRIES; attempt++) {
+    if (!safe()) return false;
+    const merged = mergeRemote(hunchDir, env, timeoutMs, contract), after = remoteHead();
+    if (merged !== "merged" || !after || before === after) return false;
+    before = after;
+    if (!safe()) return false;
+    if (tryPush(hunchDir, env, timeoutMs, contract, observe)) return true;
+    // Several people pushing at once would meet again at the same moment.
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.random() * 200 * attempt);
+  }
+  return false;
 }
 
 /** Best-effort READ-side sync: merge the overlay's remote into the local branch (e.g. on MCP
@@ -2318,6 +2348,39 @@ export interface PullHunchOptions {
   remote?: HunchRemoteContract;
   /** Setup-only convergence for an existing standalone memory repository. */
   allowUnrelatedHistories?: boolean;
+  /** Take the answer of a pull that finished within this many ms (by any process on this
+   *  machine, from the same remote and ref) instead of asking the network again. Only for
+   *  reads that may be a moment behind; never for a strict check or a write. */
+  reuseWithinMs?: number;
+}
+
+/** Where a clone notes its last pull: inside its own .git, so it is never committed. */
+function lastPullFile(remote: HunchRemoteContract): string | null {
+  try {
+    const gitDir = join(remote.urlCwd, ".git");
+    return lstatSync(gitDir).isDirectory() ? join(gitDir, "hunch-last-pull.json") : null;
+  } catch { return null; }
+}
+const pullKey = (remote: HunchRemoteContract): string =>
+  createHash("sha256").update(JSON.stringify([remote.fetchUrl, remote.pushUrl, remote.ref])).digest("hex");
+const REUSABLE_PULLS: readonly HunchPullStatus[] = ["updated", "current", "empty", "failed"];
+
+function recentPull(remote: HunchRemoteContract, withinMs: number): HunchPullStatus | null {
+  try {
+    const file = lastPullFile(remote);
+    if (!file) return null;
+    const note = JSON.parse(readFileSync(file, "utf8")) as { key?: string; at?: number; status?: HunchPullStatus };
+    const age = Date.now() - (note.at ?? 0);
+    if (note.key !== pullKey(remote) || !(age >= 0 && age < withinMs) || !REUSABLE_PULLS.includes(note.status!)) return null;
+    return note.status === "updated" ? "current" : note.status!;
+  } catch { return null; }
+}
+function notePull(remote: HunchRemoteContract, status: HunchPullStatus): void {
+  if (!REUSABLE_PULLS.includes(status)) return;
+  try {
+    const file = lastPullFile(remote);
+    if (file) writeFileAtomic(file, JSON.stringify({ key: pullKey(remote), at: Date.now(), status }));
+  } catch { /* the next read asks the network */ }
 }
 
 export function pullHunchStatus(hunchDir: string, opts: PullHunchOptions = {}): HunchPullStatus {
@@ -2333,6 +2396,16 @@ export interface HunchPullResult {
 /** pullHunchStatus plus a diagnosable reason for a "failed" pull. The remote budget is
  *  the caller's (default 5s) unless HUNCH_PULL_GIT_TIMEOUT_MS overrides it. */
 export function pullHunchStatusDetailed(hunchDir: string, opts: PullHunchOptions = {}): HunchPullResult {
+  if (opts.remote && opts.reuseWithinMs) {
+    const status = recentPull(opts.remote, opts.reuseWithinMs);
+    if (status) return { status };
+  }
+  const result = pullHunchNow(hunchDir, opts);
+  if (opts.remote) notePull(opts.remote, result.status);
+  return result;
+}
+
+function pullHunchNow(hunchDir: string, opts: PullHunchOptions): HunchPullResult {
   const env = foreignRepoEnv({
     ...process.env,
     ...opts.env,
@@ -2389,7 +2462,7 @@ export function syncExistingHunch(
     const merged = mergeRemote(hunchDir, env, timeoutMs, remote);
     if (merged === "failed" || unsafeOverlayPublication(hunchDir, protectedRepoRoot) || !contractReady(remote)) return "failed";
     if (merged === "unconfigured") {
-      return pushWithOneRemoteAdvanceRetry(hunchDir, env, protectedRepoRoot, timeoutMs, remote) ? "pushed" : "failed";
+      return pushAgainWhenBeaten(hunchDir, env, protectedRepoRoot, timeoutMs, remote) ? "pushed" : "failed";
     }
     const upstream = remote
       ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env)
@@ -2407,7 +2480,7 @@ export function syncExistingHunch(
       return "failed";
     }
     if (!ahead) return "current";
-    return pushWithOneRemoteAdvanceRetry(hunchDir, env, protectedRepoRoot, timeoutMs, remote) ? "pushed" : "failed";
+    return pushAgainWhenBeaten(hunchDir, env, protectedRepoRoot, timeoutMs, remote) ? "pushed" : "failed";
   } finally {
     try { rmSync(lock, { recursive: true, force: true }); } catch { /* released best-effort */ }
   }
@@ -2908,6 +2981,11 @@ export function pathKnownToHistory(root: string, file: string): boolean {
 
 /** Current branch name (e.g. "main", "feat/x"), or "" in detached HEAD / non-repo.
  *  Stamped onto auto-captured decisions so branch-scoped work stays filterable. */
+/** `user.name` as Git would sign a commit here, or "". */
+export function gitUserName(cwd: string): string {
+  return process.env.GIT_AUTHOR_NAME?.trim() || gitSafe(["config", "--get", "user.name"], cwd);
+}
+
 export function currentBranch(cwd: string): string {
   const b = gitSafe(["rev-parse", "--abbrev-ref", "HEAD"], cwd);
   return b === "HEAD" ? "" : b; // detached HEAD reports "HEAD" — treat as no branch
