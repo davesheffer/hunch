@@ -166,7 +166,7 @@ test("hunch switches: shows sources, sets and resets a switch in .hunch/config.j
   for (const n of NAMES) delete env[n];
   const run = (...args: string[]) => execFileSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "switches", ...args], { cwd: root, env, encoding: "utf8" });
   const shown = JSON.parse(run("--json")) as { switches: { name: string; value: unknown; source: string }[] };
-  assert.deepEqual(shown.switches.map((s) => [s.name, s.value, s.source]), [["lean_grounding", true, "default"], ["quiet_empty", true, "default"], ["daemon", true, "default"], ["loop", false, "default"], ["rule_files", true, "default"], ["chat_notes", false, "default"], ["resume", true, "default"], ["resume_private", true, "default"], ["save_nudge", true, "default"]]);
+  assert.deepEqual(shown.switches.map((s) => [s.name, s.value, s.source]), [["lean_grounding", true, "default"], ["quiet_empty", true, "default"], ["daemon", true, "default"], ["loop", false, "default"], ["rule_files", true, "default"], ["chat_notes", false, "default"], ["resume", true, "default"], ["resume_private", true, "default"], ["save_nudge", true, "default"], ["sibling_fixes", false, "default"]]);
   run("daemon", "off");
   run("lean_grounding", "preserve");
   let cfg = JSON.parse(readFileSync(join(root, ".hunch", "config.json"), "utf8"));
