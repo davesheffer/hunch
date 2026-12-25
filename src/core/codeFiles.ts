@@ -69,10 +69,27 @@ const NOT_WRITTEN_HERE = new RegExp([
 /** Lock files, vendored code and tool output: nobody wrote the change in them. */
 export const isGeneratedPath = (file: string): boolean => NOT_WRITTEN_HERE.test(file);
 
+/** The list of settings a project commits for others to fill in. Its change counts; its contents are not read, like any `.env`. */
+const ENV_EXAMPLE = /(?:^|\/)(?:\.env(?:\.[\w-]+)*\.(?:example|sample|template|dist|defaults?)|[\w-]+\.env\.(?:example|sample|template|dist)|(?:example|sample)\.env)$/i;
 /** A file whose change is worth remembering: someone wrote it, and it holds no keys. `head`: its first lines, for a file only they can tell. */
-export const isAuthored = (file: string, head = ""): boolean => !isGeneratedPath(file) && !isKeyFile(file) && codeLanguage(file, head) !== null && !looksLikeData(file, head);
+export const isAuthored = (file: string, head = ""): boolean => ENV_EXAMPLE.test(file) || !isGeneratedPath(file) && !isKeyFile(file) && codeLanguage(file, head) !== null && !looksLikeData(file, head);
 
 const SETTINGS = /\.(?:json[c5]?|toml|xml|ya?ml|cfg|ini|properties|gradle|kts|sbt|gemspec|\w+proj|props|targets|lock|mod|sum|txt)$|(?:^|\/)(?:Gemfile|\w*Dockerfile\w*|Podfile|Brewfile)$/i;
+/** Files that list packages: a bare number there is a version. */
+const MANIFEST = /(?:^|\/)(?:(?:package|composer|deno|bower|app)\.jsonc?|pubspec\.ya?ml|(?:cargo|pyproject|pipfile)(?:\.toml)?|[^/]*versions\.toml|gemfile|podfile|brewfile)$|\.(?:gradle|kts|sbt|gemspec|\w+proj|props|targets|lock|mod|sum|txt|xml)$/i;
+const VERSION_LINE = /version|image|\btag\b|\brev(?:ision)?s?\b|release|\buses:|runs-on|build|sdk|\bFROM\b|digest|\bsha|chart/i;
+const VERSION = /[\^~<>=]*v?\d+(?:\.[\dx*]+)*(?:[-.+]?(?:dev|a|b|rc|alpha|beta|pre|post|snapshot|final|release)[-.]?\d*)*(?:\.[\dx*]+)*/gi;
+/** A line with its version numbers blanked out. A limit, a port, a schedule or an address (`replicas: 4`, `512Mi`,
+ *  `--port 443`, `0.5`) is a choice and stays. */
+function withoutVersions(line: string, file: string): string {
+  const all = MANIFEST.test(file) || VERSION_LINE.test(line);
+  return line.replace(/\b[0-9a-f]{40,}\b/g, "#").replace(VERSION, (m, at: number) => {
+    if (all) return "#";
+    const unit = /^(?:[KMGTP]i?B?|ms|s|m|h|d|w|%)(?![\w.])/i.test(line.slice(at + m.length));
+    const parts = m.replace(/^[\^~<>=]*v?/i, "").split(".").length;
+    return /^[\^~]|^[<>=]*v\d/i.test(m) || line[at - 1] === "@" || (!unit && (parts === 3 || (parts === 2 && !/^0\./.test(m)))) ? "#" : m;
+  }).replace(/\s+/g, "");
+}
 /** Among the files that count, settings and manifests moved version numbers and nothing else: a bump or a release, not a choice. */
 export function onlyVersionsMoved(diff: string, written: ReadonlySet<string>): boolean {
   const count: Record<string, string[]> = { "+": [], "-": [] };
@@ -82,8 +99,7 @@ export function onlyVersionsMoved(diff: string, written: ReadonlySet<string>): b
     if (!file || !written.has(file)) continue;
     if (!SETTINGS.test(file)) return false;
     seen = true;
-    for (const line of part.slice(part.search(/^@@ /m)).split("\n")) count[line[0]!]?.push(line.slice(1)
-      .replace(/\b[0-9a-f]{40,}\b/g, "#").replace(/[\^~<>=]*v?\d+(?:\.[\dx*]+)*(?:[-.+]?(?:dev|a|b|rc|alpha|beta|pre|post|snapshot|final|release)[-.]?\d*)*(?:\.[\dx*]+)*/gi, "#").replace(/\s+/g, ""));
+    for (const line of part.slice(part.search(/^@@ /m)).split("\n")) count[line[0]!]?.push(withoutVersions(line.slice(1), file));
   }
   const plain = (sign: string): string => count[sign]!.filter(Boolean).sort().join("\n");
   return seen && plain("-") !== "" && plain("-") === plain("+");
