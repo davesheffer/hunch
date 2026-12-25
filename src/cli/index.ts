@@ -1634,7 +1634,7 @@ function unpushedLine(store: HunchStore): string {
 
 /** The store in a folder a person named: the folder itself when it is one already, else a `.hunch` in it. */
 function overlayDirIn(named: string): string {
-  return basename(named) === ".hunch" || existsSync(join(named, "manifest.json")) || existsSync(join(named, "decisions")) ? named : join(named, ".hunch");
+  return basename(realpathNorm(named)) === ".hunch" || existsSync(join(named, "manifest.json")) || existsSync(join(named, "decisions")) ? named : join(named, ".hunch");
 }
 
 /** Why a store can't be made here, or null. Its repository is the folder around it, so that folder
@@ -1643,7 +1643,7 @@ function overlayUnfit(root: string, hunchDir: string, named: string | undefined)
   const code = realpathNorm(root), store = realpathNorm(hunchDir), around = dirname(store);
   const holds = (outer: string, inner: string): boolean => { const r = relative(outer, inner); return !r || (!r.startsWith("..") && !isAbsolute(r)); };
   const elsewhere = `Choose a folder outside this repository, or run \`hunch private\` for the ignored .hunch-private/ folder in it.`;
-  if (holds(store, code)) return `${named ?? hunchDir} is this code repository, or holds it: memory saved there would be published with the code. ${elsewhere}`;
+  if (holds(store, code) || (named && realpathNorm(resolve(root, named)) === code)) return `${named ?? hunchDir} is this code repository, or holds it: memory saved there would be published with the code. ${elsewhere}`;
   if (existsSync(around) && isGitRepoRoot(around) && around !== code) return null;
   if (holds(around, code)) return `${around} holds this code repository, so it can't become the memory's own Git repository. ${elsewhere}`;
   if (holds(code, around) && basename(around) !== ".hunch-private"
@@ -1786,10 +1786,10 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   // 2) create the layout (decisions/, manifest, …) so it's queryable immediately.
   // Resolve final-component symlinks before choosing the overlay repository root:
   // setup and later commits must operate on the same physical repository.
-  if (realpathNorm(hunchDir) === realpathNorm(paths.hunch)) {
+  const unfit = opts.repo ? null : overlayUnfit(root, hunchDir, dir);
+  if (realpathNorm(hunchDir) === realpathNorm(paths.hunch) && !(unfit && dir && realpathNorm(resolve(root, dir)) === realpathNorm(root))) {
     return fail("the private/shared overlay must not resolve to the public .hunch directory");
   }
-  const unfit = opts.repo ? null : overlayUnfit(root, hunchDir, dir);
   if (unfit) return fail(unfit);
   mkdirSync(dirname(hunchDir), { recursive: true });
   new JsonStore(hunchPathsForDir(hunchDir)).ensureDirs();
@@ -1915,6 +1915,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     // Without a policy a record not marked private still landed in the public store: gitignored,
     // so it never left this machine, while a rule's text went into the committed AGENTS.md.
     if (memoryPolicy(readConfig(paths)).home !== "overlay") writeConfig(paths, { memory: { home: "overlay", public_kinds: [] } });
+    ensureSharedOverlayPointer(root, hunchDir, !!opts.autoCommit, mode); // this clone keeps the policy too, for older branches
     const gstore = new HunchStore(paths); // public store is empty → grounding shows no memory
     const grounding = regenerateGrounding(root, gstore);
     gstore.close();

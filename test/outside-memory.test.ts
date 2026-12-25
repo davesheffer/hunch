@@ -167,7 +167,7 @@ test("a record that is not JSON any more is never sent over the good one, and st
     execFileSync("git", ["-C", join(store, "decisions"), "checkout", "HEAD", "--", `${id}.json`], { env: dana.env });
     assert.doesNotMatch(cli(dana, ["status"]), /can't be read/);
     // The overlay wiki's pages stay on the machine that made them; elsewhere that is not staleness.
-    cli(dana, ["wiki", "--private", "--no-llm"]);
+    cli(dana, ["index"]); cli(dana, ["wiki", "--private", "--no-llm"]);
     cli(dana, ["shared", "--sync"]); cli(eli, ["now"]);
     assert.match(cli(eli, ["wiki", "--check", "--private"]), /made on another machine/);
     // Said for what it is, and only a rule or a decision can be signed.

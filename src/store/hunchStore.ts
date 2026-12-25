@@ -378,7 +378,7 @@ export class HunchStore {
     const command = mode === "shared" ? "shared" : "private";
     let url = "";
     try { url = String((JSON.parse(readFileSync(join(this.paths.hunch, "team.json"), "utf8")) as { shared_repo?: unknown }).shared_repo ?? ""); } catch { /* no team store */ }
-    return url && command === "shared" ? "`hunch shared --trust`" : `\`hunch ${command} --repo <url>\` if it has a remote, or \`hunch ${command}\` to start with an empty one`;
+    return url && command === "shared" ? "`hunch shared --trust`" : `\`hunch ${command} --repo <url>\` if it has a remote, or \`hunch ${command}\` to start an empty standalone overlay repository`;
   }
 
   /** Why an unregistered per-worktree pointer blocks this store, with the exact command
