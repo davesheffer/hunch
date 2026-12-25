@@ -450,8 +450,8 @@ export function summarizeDiff(a: DiffAnalysis): string {
   if (a.addedSymbols.length) parts.push(`added ${names(a.addedSymbols)}`);
   if (a.removedSymbols.length) parts.push(`removed ${names(a.removedSymbols)}`);
   if (a.changedSymbols.length) parts.push(`changed ${names(a.changedSymbols)}`);
-  if (a.addedDeps.length) parts.push(`new dep(s): ${a.addedDeps.slice(0, 6).join(", ")}`);
-  if (a.removedDeps.length) parts.push(`dropped dep(s): ${a.removedDeps.slice(0, 6).join(", ")}`);
+  if (a.addedDeps.length) parts.push(`new import(s): ${a.addedDeps.slice(0, 6).join(", ")}`);
+  if (a.removedDeps.length) parts.push(`dropped import(s): ${a.removedDeps.slice(0, 6).join(", ")}`);
   if (a.filesRenamed.length) parts.push(`renamed ${a.filesRenamed.map((r) => `${r.from}→${r.to}`).slice(0, 4).join(", ")}`);
   if (a.filesAdded.length) parts.push(`${a.filesAdded.length} new file(s)`);
   if (a.filesDeleted.length) parts.push(`${a.filesDeleted.length} deleted file(s)`);

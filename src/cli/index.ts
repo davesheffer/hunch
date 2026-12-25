@@ -5848,8 +5848,8 @@ program
     const r = writeCiWorkflow(root);
     if (r.action === "created") {
       console.log(`✓ wrote ${rel(root, r.path)}`);
-      console.log("  Runs on every PR: comments the affected invariants/decisions and fails on a direct,");
-      console.log("  high-confidence, non-stale blocking invariant. Commit it, then (optionally) make");
+      console.log("  Runs on every pull request. It comments only when something is wrong, and fails when a");
+      console.log("  signed blocking rule or decision is broken. Commit it, then (optionally) make");
       console.log('  "Hunch Guard" a required status check in branch protection to enforce on merge.');
     } else {
       console.log(`· ${rel(root, r.path)} already exists — left untouched. Delete it to regenerate.`);
@@ -8109,7 +8109,10 @@ program
       if (unlisted > 0) console.log(`\n  (${unlisted} private decision(s) not listed: hunch now --private)`);
       if (pendingReview > 0) console.log(`\n  (${pendingReview} legacy un-vouched draft(s) — \`hunch adopt-drafts\` to auto-trust them as advisory)`);
       // Task-record ranking: evaluated automatically on every task write; the kill rule applies itself.
-      try { console.log(`\n📊 ${rankingStatusLine(resolveTaskRankingMode(store.publicRoot, store))}`); } catch { /* no task records or no cache dir: nothing to say */ }
+      try {
+        const ranking = resolveTaskRankingMode(store.publicRoot, store);
+        if (ranking.cache?.report?.split.evaluated || ranking.source === "override") console.log(`\n📊 ${rankingStatusLine(ranking)}`);
+      } catch { /* no task records or no cache dir: nothing to say */ }
       // Workspace ledger, from stored records only (no git) so the hot view stays fast.
       const ws = workspaceSummaryLine(opts.private ? store.allRecs("workspaces") : store.inUseRecs("workspaces"), workspacesConfig(readConfig(hunchPaths(store.publicRoot))));
       if (ws) console.log(`\n${ws}`);
