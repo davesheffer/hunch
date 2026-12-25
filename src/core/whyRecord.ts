@@ -115,6 +115,7 @@ export function formatWhyRecord(byId: WhyById): string[] {
     }
   }
   const p = hit.record.provenance;
+  for (const o of p.other_edits ?? []) out.push(`  ⚠ someone else changed ${o.field} at the same time (unsettled, ask the user which stands): ${clip(o.text)}`);
   out.push(`  provenance: ${p.source}, confidence ${p.confidence}`);
   return out;
 }

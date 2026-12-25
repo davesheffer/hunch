@@ -13,6 +13,8 @@ export const ProvenanceSchema = z.object({
   confidence: z.number().min(0).max(1),
   evidence: z.array(z.string()).default([]).describe("file paths, commit ids, test ids backing the claim"),
   last_verified: z.string().optional().describe("ISO timestamp of last re-validation"),
+  // Two people rewrote the same words before syncing: the merge kept one text and this holds the other.
+  other_edits: z.array(z.object({ field: z.string(), text: z.string() })).optional().describe("text a merge did not keep, until someone settles it"),
 });
 export type Provenance = z.infer<typeof ProvenanceSchema>;
 

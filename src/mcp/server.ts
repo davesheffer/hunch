@@ -103,7 +103,7 @@ import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts } fro
 import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
 import { me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
 import { formatWhyRecord, more, WHY_CAP, WHY_RECORD_ID } from "../core/whyRecord.js"; // WHY_CAP: per record-type cap in hunch_why
-import { pendingEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, type Escalation } from "../core/escalations.js";
+import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, type Escalation } from "../core/escalations.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { scanRecord, publicationWarning, loadVocabulary } from "../core/publication.js";
 import { premiseEscalations } from "../core/premises.js";
@@ -2288,6 +2288,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       escalations.push(...premiseEscalations(store.advisoryRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
       // Liveness is checked against the FULL store (the title stays scoped to advisory
       // records), so an overlay decision's repair does not go silent.
+      escalations.push(...editConflictEscalations([...store.advisoryRecs("decisions"), ...store.advisoryRecs("constraints"), ...store.advisoryRecs("bugs"), ...store.advisoryRecs("findings")]));
       const repairQueue = readActivePendingRepairs(root);
       escalations.push(...commitRepairEscalations(repairQueue, store.advisoryRecs("decisions"), store.recs("decisions"), withheldRewrites(root, repairQueue)));
       // A duplicate-id commit-repair follower whose own answer is "act on a different
@@ -2371,6 +2372,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       // like every entry here — authority never changes until the human answers.
       items.push(...premiseEscalations(store.advisoryRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
       // Live set is the full store, for the reason given in the sibling hunch_now handler.
+      items.push(...editConflictEscalations([...store.advisoryRecs("decisions"), ...store.advisoryRecs("constraints"), ...store.advisoryRecs("bugs"), ...store.advisoryRecs("findings")]));
       const repairQueue = readActivePendingRepairs(root);
       items.push(...commitRepairEscalations(repairQueue, store.advisoryRecs("decisions"), store.recs("decisions"), withheldRewrites(root, repairQueue)));
       try {

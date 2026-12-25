@@ -190,7 +190,7 @@ import { DEFAULT_HLD_EXPORT, answerQuestion as answerHldQuestion, approvalState 
 import { applyImportedAdrReview, carryImportedAdrReview, importedAdrReviewHash, importedAdrSourceHash, isImportedAdrDecision, pendingImportedAdrReviews } from "../core/importReview.js";
 import { exportMadrCorpus, isRegenerableMadr } from "../integrations/madrExport.js";
 import { buildMadrManifest, writeMadrManifest, refreshMadrCorpus } from "../integrations/madrManifest.js";
-import { pendingEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, relevantEscalations, type Escalation } from "../core/escalations.js";
+import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, relevantEscalations, type Escalation } from "../core/escalations.js";
 import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
@@ -5944,8 +5944,9 @@ program
   .option("--text <text>", "new decision / statement / symptom / observation")
   .option("--context <text>", "new context (decisions only)")
   .option("--rationale <text>", "new rationale (constraints only)")
+  .option("--keep-current", "two people changed it at once: keep the text as it is and drop the other")
   .option("--json", "print { changed, id, kind, home, before, after, flush } as one JSON object")
-  .action(async (id: string, opts: { title?: string; text?: string; context?: string; rationale?: string; json?: boolean }) => {
+  .action(async (id: string, opts: { title?: string; text?: string; context?: string; rationale?: string; keepCurrent?: boolean; json?: boolean }) => {
     return runMemoryMove("edit", id, opts, (kind, rec, _store, now) => editRecord(kind, rec, opts, now));
   });
 
@@ -6987,6 +6988,7 @@ program
       // Premise decay rides the same inline surface: a decision whose recorded
       // reason died is a QUESTION for the human — authority never changes here.
       items.push(...premiseEscalations(decisionsForEsc, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+      items.push(...editConflictEscalations([...decisionsForEsc, ...store.recs("constraints"), ...store.recs("bugs"), ...store.recs("findings")]));
       const queuedRepairs = readActivePendingRepairs(root);
       items.push(...commitRepairEscalations(queuedRepairs, decisionsForEsc, decisionsForEsc, withheldRewrites(root, queuedRepairs)));
       // Constitution moments ride the same inline surface (§59.5.3) — never a queue.

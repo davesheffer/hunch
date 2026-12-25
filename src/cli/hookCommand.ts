@@ -41,7 +41,7 @@ import { contextHookOutput, deliversCommandOutcome, deliversPostToolBlock, deliv
 import { MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, onLessonsDelivered, lessonReminder, unverifiedNag, type PipelineState } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
 import { nowData } from "../wiki/wiki.js";
-import { pendingEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, relevantEscalations, type Escalation } from "../core/escalations.js";
+import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, relevantEscalations, type Escalation } from "../core/escalations.js";
 import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
@@ -989,6 +989,9 @@ async function actionableEscalationsWithAnchors(root: string, store: HunchStore)
   const anchors = new Map<string, readonly string[]>(all.map((d) => [d.id, d.related_files] as const));
   const escalations = pendingEscalations(decisions);
   escalations.push(...premiseEscalations(decisions, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+  const worded = [...store.advisoryRecs("constraints"), ...store.advisoryRecs("bugs"), ...store.advisoryRecs("findings")];
+  for (const r of worded) if (r.provenance.other_edits) anchors.set(r.id, "scope" in r ? r.scope : r.affected_files);
+  escalations.push(...editConflictEscalations([...decisions, ...worded]));
   const queue = readActivePendingRepairs(root);
   escalations.push(...commitRepairEscalations(queue, decisions, all, withheldRewrites(root, queue)));
   try {
