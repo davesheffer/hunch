@@ -247,7 +247,7 @@ test("single-file RMW lock: a queue of short writers is waited out, though toget
   const lock = join(root, ".hunch", "edges", ".rmw-lock");
   const child = spawn(process.execPath, ["-e", `const fs=require("fs"),p=require("path");const lock=process.argv[1];
     const hold=(n)=>{fs.mkdirSync(lock);fs.writeFileSync(p.join(lock,"owner.tmp.json"),JSON.stringify({pid:process.pid,host:require("os").hostname()}));
-      if(n===5)console.log("held");setTimeout(()=>{fs.rmSync(lock,{recursive:true,force:true});if(n>1)try{hold(n-1)}catch{}},700)};hold(5)`, lock], { stdio: ["ignore", "pipe", "inherit"] });
+      if(n===5)console.log("held");setTimeout(()=>{fs.rmSync(lock,{recursive:true,force:true});/* // rmSync-ok: the other process releases its lock */if(n>1)try{hold(n-1)}catch{}},700)};hold(5)`, lock], { stdio: ["ignore", "pipe", "inherit"] });
   const gone = new Promise((done) => child.once("exit", done));
   try {
     await new Promise<void>((ready) => child.stdout!.once("data", () => ready()));

@@ -230,7 +230,7 @@ test("a pull that must be fresh waits for another process's save instead of answ
   const lock = join(hunchDir, ".hunch-commit.lock");
   mkdirSync(hunchDir, { recursive: true });
   const child = spawn(process.execPath, ["-e", `const fs=require("fs");const lock=process.argv[1];fs.mkdirSync(lock+"/owner-"+process.pid,{recursive:true});console.log("held");
-    setTimeout(()=>fs.rmSync(lock,{recursive:true,force:true}),1000)`, lock], { stdio: ["ignore", "pipe", "inherit"] });
+    setTimeout(()=>fs.rmSync(lock,{recursive:true,force:true}),1000)`, lock], { stdio: ["ignore", "pipe", "inherit"] }); // rmSync-ok: the other process releases its lock
   const gone = new Promise((done) => child.once("exit", done));
   try {
     await new Promise<void>((ready) => child.stdout!.once("data", () => ready()));
