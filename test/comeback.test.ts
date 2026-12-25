@@ -26,6 +26,8 @@ test("a rejected package is noticed in the code and the manifests of every langu
     ["Redux: too much boilerplate", "package.json", '{\n  "dependencies": {\n    "react-redux": "^9.0.0"\n  }\n}\n'],
     ["Django: we only need a small API", "svc/urls.py", "from django.urls import path\n"],
     ["Celery", "requirements.txt", "celery[redis]==5.3\n"],
+    ["Celery", "requirements/prod.txt", "celery==5.3\n"],
+    ["OpenSSL", "CMakeLists.txt", "find_package(OpenSSL REQUIRED)\n"],
     ["Poetry, we standardised on uv", "pyproject.toml", '[build-system]\nbuild-backend = "poetry.core.masonry.api"\n'],
     ["gorm: hides the queries", "db/db.go", 'package db\n\nimport (\n\t"gorm.io/gorm"\n)\n'],
     ["Hibernate", "app/src/A.java", "package a;\nimport org.hibernate.Session;\n"],

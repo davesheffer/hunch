@@ -205,7 +205,7 @@ export function vetoInScope(store: HunchStore, file: string, edit: string[] | Ed
 export function vetoDenial(file: string, hit: VetoHit): BlockingHit {
   const found = hit.evidence.filter((e) => !hit.files.includes(e));
   return {
-    reason: `Hunch stopped this edit. ${comebackLine(hit, file)}`,
+    reason: `Hunch stopped this edit. ${comebackLine(hit, file, true)}`,
     event: { kind: "veto", decision: hit.decision },
     detail: {
       statement: `decision ${hit.decision} rejected "${hit.alternative}" and chose "${hit.chosen}"`,

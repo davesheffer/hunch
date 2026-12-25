@@ -152,7 +152,7 @@ test("vetoInScope denies a live edit that re-introduces a rejected dependency (c
     seedVeto(store, "src/**");
     const hit = vetoInScope(store, fileOf("charge"), ['import axios from "axios";']);
     assert.ok(hit, "confirmed veto denies the edit before staging");
-    assert.match(hit!.reason, /REVERSE decision dec_ext/);
+    assert.match(hit!.reason, /This project decided against .*\[dec_ext, confirmed by a person/);
     assert.match(hit!.reason, /extension queries MCP\/API server for data/);
   } finally { cleanup(); }
 });
@@ -203,7 +203,7 @@ test("vetoInScope denies a MultiEdit whose edits[] re-introduce a rejected depen
     const lines = proposedEditLines({ edits: [{ new_string: "const a = 1;" }, { new_string: 'import axios from "axios";' }] });
     const hit = vetoInScope(store, fileOf("charge"), lines);
     assert.ok(hit, "the forbidden import in a later MultiEdit chunk is caught");
-    assert.match(hit!.reason, /REVERSE decision dec_ext/);
+    assert.match(hit!.reason, /This project decided against .*\[dec_ext, confirmed by a person/);
   } finally { cleanup(); }
 });
 

@@ -166,10 +166,11 @@ export function decidedBy(d: Pick<Decision, "provenance"> & { date?: string; val
 
 const one = (s: string, n: number): string => { const t = s.replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t; };
 /** One line that makes sense to someone who never heard of Hunch: what came back, that it was
- *  turned down and why, what was chosen, and how to go on when the change is on purpose. */
-export function comebackLine(hit: { decision: string; alternative: string; chosen: string; evidence: string[]; files: string[]; by: string }, where = hit.files.slice(0, 2).join(", ")): string {
+ *  turned down and why, what was chosen, and how to go on when the change is on purpose
+ *  (a stopped edit doesn't tell the assistant how to change the decision itself). */
+export function comebackLine(hit: { decision: string; alternative: string; chosen: string; evidence: string[]; files: string[]; by: string }, where = hit.files.slice(0, 2).join(", "), stopped = false): string {
   const found = hit.evidence.filter((e) => !hit.files.includes(e)).slice(0, 2).map((e) => one(e, 90)).join(", ");
-  return `This project decided against ${JSON.stringify(one(hit.alternative, 180))}, and this change${where ? ` to ${where}` : ""} brings it back (${found}). Chosen instead: ${one(hit.chosen, 160)} [${hit.decision}, ${hit.by}]. Keep to that choice. If bringing it back is on purpose, ask the user first, then record a new decision that supersedes ${hit.decision}.`;
+  return `This project decided against ${JSON.stringify(one(hit.alternative, 180))}, and this change${where ? ` to ${where}` : ""} brings it back (${found}). Chosen instead: ${one(hit.chosen, 160)} [${hit.decision}, ${hit.by}]. Keep to that choice. If bringing it back is on purpose, ask the user first${stopped ? ": only they can change this decision" : `, then record a new decision that supersedes ${hit.decision}`}.`;
 }
 
 const SHOWN: Partial<Record<Fact["kind"], (f: Fact) => string>> = {

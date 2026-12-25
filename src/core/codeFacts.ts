@@ -14,7 +14,9 @@ export interface Fact { kind: FactKind; name: string; /** Image tag or Kubernete
 const LOCK = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock|poetry\.lock|pdm\.lock|uv\.lock|pipfile\.lock|go\.sum|composer\.lock|gemfile\.lock|cargo\.lock|mix\.lock|pubspec\.lock|podfile\.lock|package\.resolved|packages\.lock\.json|gradle\.lockfile|\.terraform\.lock\.hcl|chart\.lock|flake\.lock)$/i;
 const FOREIGN = /(?:^|\/)(?:node_modules|vendor|third_party|dist|\.git|\.hunch|\.hunch-cache|__snapshots__)\/|\.(?:min\.js|map|snap|svg|csv|ipynb|patch|diff)$/i;
 /** A file whose words say nothing about what the project uses. */
-export const saysNothing = (file: string): boolean => isProse(file) || LOCK.test(file) || FOREIGN.test(file);
+/** Text files that hold packages, not prose. */
+const PACKAGES_TXT = /(?:^|\/)(?:(?:requirements|constraints)(?![\w.-]*lock)[\w.-]*\.(?:txt|in)|requirements\/[\w.-]+\.(?:txt|in)|cmakelists\.txt)$/i;
+export const saysNothing = (file: string): boolean => (isProse(file) && !PACKAGES_TXT.test(file)) || LOCK.test(file) || FOREIGN.test(file);
 
 const ext = (f: string): string => (/\.([A-Za-z0-9]+)$/.exec(f)?.[1] ?? "").toLowerCase();
 const base = (f: string): string => f.slice(f.lastIndexOf("/") + 1).toLowerCase();
@@ -44,7 +46,7 @@ export function factsIn(file: string, text: string, part = false): Fact[] {
   if (name === "composer.json") { for (const m of text.matchAll(/"([a-z0-9_.-]+\/[a-z0-9_.-]+)"\s*:\s*"[^"]*\d|"([a-z0-9_.-]+\/[a-z0-9_.-]+)"\s*:\s*"(?:\*|dev-[^"]*)"/gi)) out.push({ kind: "composer", name: m[1] ?? m[2]! }); return out; }
   if (e === "json" || e === "jsonc") return out;
   const lines = CODE_FILE.has(e) && !part ? codeView(file, text).code : text.split(/\r?\n/).map((l) => lineCode(l, file));
-  if (!manifest(name, e, lines, text, out)) {
+  if (!manifest(file, name, e, lines, text, out)) {
     if (isDockerfile(file)) dockerfile(lines, out);
     else if (isYaml(file)) yaml(file, lines, out);
     else if (e === "tf" || e === "hcl" || e === "tofu") terraform(lines, out);
@@ -82,9 +84,10 @@ function fromPackageJson(text: string, part: boolean, out: Fact[]): void {
   }
 }
 
-function manifest(name: string, e: string, lines: readonly string[], text: string, out: Fact[]): boolean {
+function manifest(file: string, name: string, e: string, lines: readonly string[], text: string, out: Fact[]): boolean {
   const each = (kind: FactKind, re: RegExp): true => { for (const l of lines) for (const m of l.matchAll(re)) out.push({ kind, name: m[1]! }); return true; };
-  if (/^(?:requirements|constraints)[\w.-]*\.(?:txt|in)$/.test(name)) return each("pypi", /^\s*([A-Za-z][\w.-]*)(?=\s*(?:\[|[=<>!~;@]|$))/g);
+  if (name === "cmakelists.txt" || e === "cmake") return each("c", /^\s*(?:find_package|FetchContent_Declare)\s*\(\s*([A-Za-z][\w-]*)/gi);
+  if (PACKAGES_TXT.test(file)) return each("pypi", /^\s*([A-Za-z][\w.-]*)(?=\s*(?:\[|[=<>!~;@]|$))/g);
   if (name === "pyproject.toml" || name === "pipfile" || name === "setup.cfg") {
     let section = "";
     for (const l of lines) {
