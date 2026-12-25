@@ -604,7 +604,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const L: string[] = [];
           const served: Array<{ kind: string; record_id: string; token_cost: number }> = [];
           const route = routedCwd && tools
-            ? `Worktree routing: call hunch_context first with cwd: ${JSON.stringify(routedCwd)}, and pass the same cwd to hunch_task, hunch_report, and every Hunch capture/write call in this delegated task.`
+            ? `Worktree routing: call hunch_context first with cwd: ${JSON.stringify(routedCwd)}, and pass the same cwd to hunch_task and every Hunch capture/write call in this delegated task.`
             : null;
           const activeProvider = provider;
           const emitRouteOnly = (): void => { if (route) emitContext(activeProvider, "SubagentStart", route); };

@@ -21,7 +21,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
-import { MCP_MERGED_TOOLS, MCP_TOOL_GROUPS } from "../src/mcp/toolset.js";
+import { MCP_MERGED_TOOLS, MCP_RARE_TOOLS, MCP_TOOL_GROUPS } from "../src/mcp/toolset.js";
 import { listReportTasks } from "../src/core/taskReport.js";
 
 const PROJECT_ROOT = process.cwd();
@@ -819,7 +819,7 @@ test("every optional parameter observably changes the result (or is a reasoned n
 test("hidden tool groups: the default toolset hides specialist tools; config mcp_tools exposes exactly its groups", async () => {
   const all = tools.map((t) => t.name);
   const specialist = new Set<string>(Object.values(MCP_TOOL_GROUPS).flat());
-  const core = all.filter((n) => !specialist.has(n) && !(n in MCP_MERGED_TOOLS));
+  const core = all.filter((n) => !specialist.has(n) && !(n in MCP_MERGED_TOOLS) && !(n in MCP_RARE_TOOLS));
   const bare = tempDir("hunch-mcp-params-bare-");
   dirs.push(bare);
   git(bare, "init", "-q", "-b", "main");
@@ -834,7 +834,8 @@ test("hidden tool groups: the default toolset hides specialist tools; config mcp
     assert.deepEqual(def.names, [...core].sort(), "default toolset = core only (no state records, no policies)");
     const hidden = await call("hunch_project_dna", {}, def.client);
     assert.ok(hidden instanceof Error || hidden.isError === true, "a hidden tool is not callable");
-    assert.ok(ok(await call("hunch_now", {}, def.client)), "a core tool is callable");
+    assert.ok(ok(await call("hunch_now", {}, def.client)), "a tool left out of the list is still callable");
+    assert.ok(ok(await call("hunch_findings", {}, def.client)), "a core tool is callable");
   } finally { await def.client.close(); }
   const cfg = await listed("core,analysis");
   try {

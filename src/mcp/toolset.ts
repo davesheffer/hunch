@@ -49,6 +49,18 @@ export const MCP_MERGED_TOOLS: Readonly<Record<string, string>> = {
   hunch_policy_proof: 'hunch_policy(view: "proof")',
   hunch_policy_evaluate: 'hunch_policy(view: "evaluate")',
 };
+/** Tools an assistant seldom needs, each with a command that does the same. Registered and
+ * callable by name, but left out of tools/list, except with `HUNCH_MCP_TOOLS=all`. */
+export const MCP_RARE_TOOLS: Readonly<Record<string, string>> = {
+  hunch_report: "hunch report",
+  hunch_now: "hunch now",
+  hunch_policy_plan: "hunch policy plan",
+  hunch_policy_upgrade_correction: "hunch policy upgrade-correction",
+  /** Listed while an imported design is not approved yet (server.ts). */
+  hunch_hld: "hunch import-hld",
+  /** Listed while an imported ADR waits for the user's answer (server.ts). */
+  hunch_review_imported_adr: "hunch review --approve-import",
+};
 
 export type McpToolGroup = keyof typeof MCP_TOOL_GROUPS;
 export const MCP_TOOL_GROUP_NAMES = Object.keys(MCP_TOOL_GROUPS) as McpToolGroup[];
@@ -57,8 +69,10 @@ export interface McpToolset {
   enabled: (group: McpToolGroup) => boolean;
   groups: McpToolGroup[];
   hidden: string[];
-  /** Registered, but left out of tools/list (MCP_MERGED_TOOLS). */
+  /** Registered, but left out of tools/list (MCP_MERGED_TOOLS, MCP_RARE_TOOLS). */
   unlisted: ReadonlySet<string>;
+  /** `HUNCH_MCP_TOOLS=all`: tools/list carries titles, output schemas and value limits too. */
+  all: boolean;
   /** Where the selection came from, for the startup log and doctor. */
   source: "env" | "config" | "default";
 }
@@ -105,5 +119,7 @@ export function resolveMcpToolset(root: string, opts: { env?: NodeJS.ProcessEnv;
   }
   const set = new Set(groups);
   const hidden = MCP_TOOL_GROUP_NAMES.filter(g => !set.has(g)).flatMap(g => [...MCP_TOOL_GROUPS[g]]);
-  return { enabled: g => set.has(g), groups: [...set], hidden, unlisted: new Set(set.size === MCP_TOOL_GROUP_NAMES.length ? [] : Object.keys(MCP_MERGED_TOOLS)), source };
+  const all = set.size === MCP_TOOL_GROUP_NAMES.length;
+  const unlisted = new Set(all ? [] : [...Object.keys(MCP_MERGED_TOOLS), ...Object.keys(MCP_RARE_TOOLS)]);
+  return { enabled: g => set.has(g), groups: [...set], hidden, unlisted, all, source };
 }

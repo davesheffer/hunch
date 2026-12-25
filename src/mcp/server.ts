@@ -167,19 +167,13 @@ const invalid = (text: string): ToolResult => err(`Invalid: ${text}`);
  *  agent-driven directory change or worktree entry, so a stdio server's cached root never
  *  moves by itself; this field is the client-agnostic fallback, resolved fresh on every
  *  call by the generic tool wrapper. */
-const cwdHintField = z.string().optional().describe(
-  "Your directory, if not where the session started (e.g. a worktree); writes commit there.",
-);
+const cwdHintField = z.string().optional();
 
-/** Shared by hunch_record_decision/correction/finding — identical text repeated 3x
- *  otherwise. hunch_context's task_id field differs (delivery vs. save) and keeps its
- *  own description. */
-const saveTaskIdField = TaskIdSchema.optional().describe(
-  "Task ID, to attribute this save to it; never affects capture authority.",
-);
+/** Attributes a save to its task; never affects who may decide. */
+const saveTaskIdField = TaskIdSchema.optional();
 
-/** The everyday tools that answer for one checkout without describing `cwd` themselves. They get
- *  it bare: the name says enough, and each schema is read every session. Without it an agent in
+/** The everyday tools that answer for one checkout without naming `cwd` themselves. They get
+ *  it bare: hunch_context says what it is, and each schema is read every session. Without it an agent in
  *  another worktree would hear the home checkout's memory. */
 const BARE_CWD_TOOLS: ReadonlySet<string> = new Set([
   "hunch_query", "hunch_why", "hunch_check_constraints", "hunch_blast_radius", "hunch_findings", "hunch_structure",
@@ -1503,7 +1497,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   const hiddenTools = new Set(toolset.hidden);
   if (toolset.hidden.length) process.stderr.write(`[hunch-mcp] tool groups: ${toolset.groups.length ? toolset.groups.join(", ") : "core only"} (${toolset.source}); ${toolset.hidden.length} specialist tool(s) hidden — HUNCH_MCP_TOOLS=all or .hunch/config.json mcp_tools to expose\n`);
   const server = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: mcpInstructions(root) });
-  installLeanToolList(server, () => toolset.unlisted);
+  installLeanToolList(server, () => {
+    const left = new Set(toolset.unlisted);
+    // Two rare tools are listed while the user has something to answer with them.
+    try { if (pendingImportedAdrReviews(store.recs("decisions")).length) left.delete("hunch_review_imported_adr"); } catch { /* unreadable memory: not listed */ }
+    try { if (allDesigns(store, root).some(({ draft }) => draft.status !== "approved")) left.delete("hunch_hld"); } catch { /* unreadable design: not listed */ }
+    return left;
+  }, toolset.all);
   let activeRequests = 0;
   let pendingRoot: string | null = null;
   let closed = false;
@@ -1747,10 +1747,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_query",
     {
-      title: "Query Hunch",
+      title: "Search memory",
       description:
-        "Full-text + graph search across the engineering memory (decisions, bugs, constraints, components, symbols). Returns ranked records with provenance. Use this to ask 'why' questions about the codebase. Not for orienting on a known file or symbol (hunch_context / hunch_why give the curated slice with its blast radius) or for finding where code lives (hunch_structure).",
-      inputSchema: { query: z.string().describe("A natural-language question or keywords.") },
+        "Search decisions, bugs, constraints and code symbols by words. Not for a known file or symbol (hunch_why) or where code lives (hunch_structure).",
+      inputSchema: { query: z.string() },
     },
     async ({ query }): Promise<ToolResult> => {
       const hits = await store.hybridSearch(query, QUERY_HITS, { embedder: await embedderReady });
@@ -1769,10 +1769,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_runbook",
     {
-      title: "Find a runbook for a task",
+      title: "Find a runbook",
       description:
-        "Look up the proven 'how-to' (ordered steps + files) for a recurring task — runbook-SCOPED retrieval (searches within runbooks, not the whole graph). Use at the START of a task to reuse a known procedure instead of re-deriving it. Advisory. Not for design rationale (hunch_why) or free-text memory search (hunch_query).",
-      inputSchema: { task: z.string().describe("The task/intent, e.g. 'add an MCP tool' or 'cut a release'.") },
+        "Known steps for a recurring task; call before working them out again. Not for rationale (hunch_why).",
+      inputSchema: { task: z.string().describe("e.g. 'cut a release'") },
     },
     async ({ task }): Promise<ToolResult> => {
       const hits = await store.searchRunbooks(task, 5, { embedder: await embedderReady });
@@ -1792,14 +1792,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_why",
     {
-      title: "Explain why a file/symbol is the way it is",
+      title: "Why code is this way",
       description:
-        "The decisions, bugs, and constraints that explain a file, symbol, or one record by id (dec_/con_/bug_/fnd_/cmp_), with evidence and what was rejected. Views: `current` = the single live decision for a topic; `timeline` = how the decisions on a target changed and what superseded them; `bugs` = past bugs like a symptom, with cause, fix and recurrence (call it before fixing a failure). `as_of` (commit/tag/branch) shows what was believed then. Not for a budgeted task brief (hunch_context), keyword search (hunch_query), or where-is-it questions (hunch_structure).",
+        "The decisions, bugs and constraints behind code, with what was rejected. current = a topic's live decision; timeline = how decisions changed; bugs = past bugs like a symptom (call before fixing a failure). Not for a task brief (hunch_context) or search (hunch_query).",
       inputSchema: {
-        target: z.string().describe("A file path, symbol name, or record id; a topic for `current`; a symptom, symbol or file for `bugs`."),
-        view: z.enum(["why", "current", "timeline", "bugs"]).optional().describe("Default why."),
-        as_of: z.string().optional().describe("Time-travel ref: a commit sha, tag, or branch (e.g. v0.7.0). Omit for the current view."),
-        page: z.number().int().min(1).optional().describe("Next page of a long list (default 1)."),
+        target: z.string().describe("file, symbol or record id; a topic for current, a symptom for bugs"),
+        view: z.enum(["why", "current", "timeline", "bugs"]).optional(),
+        as_of: z.string().optional().describe("as believed at this commit, tag or branch"),
+        page: z.number().int().min(1).optional(),
       },
     },
     async ({ target, view, as_of, page = 1 }, extra): Promise<ToolResult> => {
@@ -1883,10 +1883,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_check_constraints",
     {
-      title: "Check invariants in scope",
+      title: "Rules in scope",
       description:
-        "Return constraints whose scope matches a glob/path, sorted by severity. Call this BEFORE editing code to avoid breaking intentional invariants. Returns each constraint's id, severity, enforcement, statement, and rationale. Not for what depends on the target, or invariants reached only through dependents (hunch_blast_radius).",
-      inputSchema: { scope: z.string().describe("A path or glob, e.g. src/auth/** or src/auth/session.ts; several may be comma-separated") },
+        "The rules on a path. Call BEFORE editing code. Not for rules reached through dependents (hunch_blast_radius).",
+      inputSchema: { scope: z.string().describe("path or glob; several comma-separated") },
     },
     async ({ scope }): Promise<ToolResult> => {
       // A changed-file list ("a.ts, b.ts") used to match as ONE literal path and
@@ -1942,13 +1942,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_blast_radius",
     {
-      title: "Blast radius + near-violations for a file",
+      title: "What a change can break",
       description:
-        "What a change here can break: the files whose code depends on the target AND the invariants reached THROUGH them, which you could break without touching their own scope. Call before editing a widely-used file. view `dependents` = every transitive dependent, nearest first, with depth and edge kind; `to` = the shortest dependency path from the target to another symbol, file or component. Not for constraints scoped to the target itself (hunch_check_constraints) or a change already made (hunch_merge_verdict).",
+        "What depends on a file or symbol, and the rules reached THROUGH it. Call before editing widely used code. Not for its own rules (hunch_check_constraints) or a change already made (hunch_merge_verdict).",
       inputSchema: {
-        target: z.string().describe("A file path (e.g. src/auth/jwt.ts) or symbol."),
-        view: z.enum(["impact", "dependents"]).optional().describe("Default impact."),
-        to: z.string().optional().describe("The other end of a path."),
+        target: z.string(),
+        view: z.enum(["impact", "dependents"]).optional().describe("dependents: all of them"),
+        to: z.string().optional().describe("dependency path to this"),
       },
     },
     async ({ target, view, to }, extra): Promise<ToolResult> => {
@@ -2147,18 +2147,18 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_context",
     {
-      title: "Assemble the minimal relevant Hunch slice for a task",
+      title: "Brief for a task",
       description:
-        "Given a file, symbol, or task phrase you're about to work on, return the MINIMAL relevant memory — invariants, decisions, bug history, blast radius — as a compact brief. Call FIRST when starting work, unless the host's prompt hook opened the task: then the same memory arrives by itself with each file. A task phrase with no file/symbol match falls back to the closest graph matches. Returns a budgeted brief plus a delivery receipt. Not for exhaustive rationale on one file (hunch_why) or keyword search (hunch_query).",
+        "A short brief of the rules, decisions, past bugs and blast radius that matter. Call FIRST when starting work, unless the host's prompt hook opened the task: then it arrives with each file. Not for one file's rationale (hunch_why).",
       inputSchema: {
-        target: z.string().describe("A file path, symbol, or task phrase you're about to work on."),
-        budget_tokens: z.number().optional().describe("Rough token budget for the brief (default 1500)."),
-        profile: z.enum(DELIVERY_PROFILES).optional().describe("Delivery role: builder (default), reviewer, or architect. Changes non-blocking order only."),
-        as_of: z.string().optional().describe("Time-travel ref (commit/tag/branch): assemble the slice as it stood then."),
-        task_id: TaskIdSchema.optional().describe("The open task's exact ID; records this delivery for its contribution report."),
-        title: z.string().min(1).max(200).optional().describe("With no open task: a short title for the work. Starts the task in this same call and returns its task_id."),
-        include: z.array(z.enum(["recent_tasks", "project_dna"])).optional().describe("Opt-in extras; omitted by default to keep the brief small."),
-        cwd: cwdHintField,
+        target: z.string().describe("file, symbol or task phrase"),
+        budget_tokens: z.number().optional().describe("default 1500"),
+        profile: z.enum(DELIVERY_PROFILES).optional(),
+        as_of: z.string().optional().describe("as at this commit, tag or branch"),
+        task_id: TaskIdSchema.optional(),
+        title: z.string().min(1).max(200).optional().describe("no open task: starts one, returns its id"),
+        include: z.array(z.enum(["recent_tasks", "project_dna"])).optional(),
+        cwd: cwdHintField.describe("every tool: your worktree, if not the session's"),
       },
       outputSchema: DELIVERY_ADVERTISED_OUTPUT_SCHEMA,
     },
@@ -2247,12 +2247,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_now",
     {
-      title: "Recent activity + the roadmap (the hot view)",
+      title: "Recent activity and roadmap",
       description:
-        "What just happened and what is next, straight from the graph: the last N decisions, the ROADMAP, and any inline human question. Call at session start to orient, or before planning. Same data as the wiki's now.md. Public store only.",
+        "The last decisions, the roadmap and any question for the human. Public store only.",
       inputSchema: {
-        recent_limit: z.number().optional().describe("How many recent decisions to include (default 5)."),
-        roadmap_limit: z.number().optional().describe("How many roadmap entries to include (default 2); the rest are counted."),
+        recent_limit: z.number().optional().describe("Decisions to show (default 5)."),
+        roadmap_limit: z.number().optional().describe("Roadmap entries to show (default 2)."),
       },
     },
     async ({ recent_limit, roadmap_limit }): Promise<ToolResult> => {
@@ -2302,14 +2302,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_workspaces",
     {
-      title: "Worktrees and branches across machines",
+      title: "Worktrees and branches",
       description:
-        "Worktrees per machine and every local branch with a deterministic verdict — merged (ancestry / squash / rebase), never pushed, upstream gone, dirty — plus a recommended action; inventory flags files dirty in two worktrees. Use INSTEAD of git branch / git worktree list to see what is open, stale, or deletable. This machine is read live; others from memory. Read-only. Not for design rationale (hunch_why) or code structure (hunch_structure).",
+        "Worktrees on every machine, and local branches: merged, unpushed, gone or dirty. Use INSTEAD of git branch / git worktree list. Read-only. Not for code (hunch_structure).",
       inputSchema: {
-        view: z.enum(["inventory", "branches"]).optional().describe("inventory = one row per worktree (default); branches = one row per branch with its verdict and action."),
-        machine: z.string().optional().describe("Only this machine label."),
-        branch: z.string().optional().describe("Only this branch name."),
-        merged_only: z.boolean().optional().describe("branches view: only branches proven merged."),
+        view: z.enum(["inventory", "branches"]).optional().describe("default inventory: worktrees"),
+        machine: z.string().optional(),
+        branch: z.string().optional(),
+        merged_only: z.boolean().optional().describe("with branches"),
       },
     },
     async ({ view, machine, branch, merged_only }): Promise<ToolResult> => {
@@ -2355,9 +2355,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_escalations",
     {
-      title: "Decisions the human must make now (ask inline, not a queue)",
+      title: "Questions for the user",
       description:
-        "Decisions only the human can make, so you ASK THE USER before acting: topic conflicts (>1 live decision per topic), premise-stale decisions (the recorded reason no longer holds; authority is unchanged until the human re-attests, supersedes, or retires), a queued commit-provenance repair (`hunch repair-provenance --apply`, never applied unattended), and Constitution policies awaiting review or activation. Normally empty. Never decide an entry for the user — silence is never approval.",
+        "What only the human can decide: conflicting decisions, one whose reason no longer holds, a waiting repair or policy. ASK THE USER before acting; silence is never approval.",
       inputSchema: {},
     },
     async (): Promise<ToolResult> => {
@@ -2391,15 +2391,15 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_hld",
     {
-      title: "Import and grill a high-level design",
+      title: "Import a high-level design",
       description:
-        "Bring a high-level design (Markdown with Mermaid, a .mmd file, or a draw.io diagram) into Hunch and close its gaps with the human. action:\"import\" parses it deterministically and returns the questions protocol plus the first question; \"next\" returns the next open question; \"answer\" records the HUMAN's answer to one question (never your own guess; skip:true only when the human says to skip); \"status\" lists drafts or shows one. Ask ONE question at a time. Approval is human-only, in a terminal: hunch hld-approve <file> --reviewed-by <name>, which locks the design.",
+        "Import a design (Markdown with Mermaid, .mmd, draw.io) and close its gaps with the human, ONE question at a time: import returns the protocol and first question, next the next one, answer records the HUMAN's answer (never your guess), status lists drafts. Only a human approves: `hunch hld-approve <file> --reviewed-by <name>`.",
       inputSchema: {
         action: z.enum(["import", "next", "answer", "status"]),
-        file: z.string().max(1024).optional().describe("repo-relative HLD file (required except for status)"),
-        question_id: z.string().regex(/^q_[a-f0-9]{8}$/).optional().describe("for answer: the question being answered"),
-        answer: z.string().max(4000).optional().describe("for answer: the human's answer, in their words"),
-        skip: z.boolean().optional().describe("for answer: the human chose to skip this question"),
+        file: z.string().max(1024).optional().describe("repo-relative; required except for status"),
+        question_id: z.string().regex(/^q_[a-f0-9]{8}$/).optional().describe("for answer"),
+        answer: z.string().max(4000).optional().describe("in the human's words"),
+        skip: z.boolean().optional().describe("only when the human says to skip"),
         cwd: cwdHintField,
       },
     },
@@ -2451,15 +2451,15 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_review_imported_adr",
     {
-      title: "Apply the human's exact imported-ADR answer",
+      title: "Apply the human's imported-ADR answer",
       description:
-        "Use ONLY after the human explicitly answers the imported-ADR question that `hunch review` prints (with both hashes) with approve or decline, in this conversation. Never infer approval from silence, continued work, an earlier generic sign-off, or the ADR file's own status. The source and review hashes bind the answer to the exact bytes and mapped meaning shown. Approve grants human-confirmed authority; decline records review but keeps the ADR advisory.",
+        "Use ONLY after the human answers, in this conversation, the imported-ADR question `hunch review` prints. Never infer approval from silence, an earlier sign-off or the ADR's own status. approve makes it human-confirmed; decline keeps it advisory.",
       inputSchema: {
         decision_id: z.string().regex(/^dec_[A-Za-z0-9_-]+$/),
         expected_source_hash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-        expected_review_hash: z.string().regex(/^sha256:[a-f0-9]{64}$/).describe("Mapped-decision hash printed with the question; catches importer-semantic changes even when source bytes are unchanged."),
+        expected_review_hash: z.string().regex(/^sha256:[a-f0-9]{64}$/).describe("Both hashes: as printed with the question."),
         disposition: z.enum(["approve", "decline"]),
-        reviewed_by: z.string().min(1).max(128).optional().describe("Credential-free reviewer label; defaults to human:interactive-chat for a direct answer in this chat."),
+        reviewed_by: z.string().min(1).max(128).optional().describe("Reviewer label; default human:interactive-chat."),
         cwd: cwdHintField,
       },
     },
@@ -2573,13 +2573,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_capture_decision",
     {
-      title: "Capture a decision (grilling interview)",
+      title: "Interview for a decision",
       description:
-        "Start a decision-capture interview ('/capture', 'grill me'): returns the protocol — ONE question at a time until resolved — and a capture-session token; writes nothing. Then commit via hunch_record_decision with the token + confirmed topic. The token is NOT a human signature: human-confirmed authority needs the human's own confirmation (client prompt, or `hunch review --confirm <id>`). Not for corrections (hunch_record_correction) or observations (hunch_record_finding).",
+        "Interview the user about a decision ('/capture', 'grill me'); writes nothing. Then hunch_record_decision with the token, NOT a human signature. Not for corrections (hunch_record_correction).",
       inputSchema: {
-        topic: z.string().optional().describe("proposed topic anchor (confirm with the human before committing)"),
-        seed: z.string().optional().describe("what the decision is about, to focus the first question"),
-        deciding: z.boolean().optional().describe("the choice is NOT yet made — prepend the verdict loop (candidates → evidenced attacks → convergence → tripwires) so alternatives_rejected come from attacks that actually ran, then grill and record as usual"),
+        topic: z.string().optional().describe("confirm it with the human"),
+        seed: z.string().optional(),
+        deciding: z.boolean().optional().describe("not chosen yet: attack the candidates first"),
       },
     },
     async ({ topic, seed, deciding }): Promise<ToolResult> => {
@@ -2630,9 +2630,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_record_decision",
     {
-      title: "Record a decision (write-back)",
+      title: "Record a decision",
       description:
-        "Persist a Decision (ADR) with provenance when the human makes or confirms one in conversation; routine choices are captured from commits. private:true keeps it in the HUNCH_PRIVATE_DIR overlay, never committed here. Returns id, home, status. Not for an agent-obeyed rule (hunch_record_correction) or an observation (hunch_record_finding). Errors: 'Refused:' a gate held (don't retry); 'Invalid:' fix arguments; 'Failed to' internal.",
+        "Save a decision the human makes or confirms; routine ones come from commits. Not for a rule (hunch_record_correction) or an observation (hunch_record_finding).",
       inputSchema: {
         decision: z.object({
           title: z.string(),
@@ -2640,10 +2640,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           decision: z.string().optional(),
           consequences: z.array(z.string()).optional(),
           alternatives_rejected: z.array(z.string()).optional(),
-          comeback: z.array(z.string()).optional().describe('per rejected alternative, in the same order: what in code or config would bring it back, "" if nothing would. Packages count anywhere (npm: pypi: go: composer: gem: crate: maven: nuget: image: action: tf: chart:), e.g. "npm:moment npm:moment-timezone", "go:github.com/spf13/viper"; code in a folder, as wide as the decision: "symbol:localStorage in src", "pattern:^export default in src/ui"'),
+          comeback: z.array(z.string()).optional().describe("per rejected alternative, same order: what in code or config would bring it back, \"\" if nothing. Packages anywhere (npm: pypi: go: composer: gem: crate: maven: nuget: image: action: tf: chart:), e.g. \"npm:moment npm:moment-timezone\", \"go:github.com/spf13/viper\"; code in a folder, as wide as the decision: \"symbol:localStorage in src\", \"pattern:^export default in src/ui\""),
           related_files: z.array(z.string()).optional(),
           related_components: z.array(z.string()).optional(),
-          topic: z.string().optional().describe("one topic per decision; lets Hunch catch docs that drift from it"),
+          topic: z.string().optional().describe("one live decision each"),
           // FLAT, matching PremiseSchema exactly. A nested { check: {...} } shape is
           // silently STRIPPED by Zod, leaving a claim-only premise — and a claim-only
           // premise is "documented only (no check attached)", which ALWAYS HOLDS. An
@@ -2651,20 +2651,20 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           // the exact fail-open this feature exists to prevent. Keep in lockstep with
           // PremiseSchema in src/core/types.ts.
           premises: z.array(z.object({
-            claim: z.string().min(1).describe("human-readable reason"),
-            path_absent: z.string().optional().describe("holds while this repo-relative path does NOT exist; requires `under`. Prefer path_exists."),
-            under: z.string().optional().describe("required with path_absent: an EXISTING repo-relative ancestor ('src/gateway' -> under 'src')."),
-            path_exists: z.string().optional().describe("holds while this repo-relative path exists"),
-            review_by: z.string().optional().describe("holds until this ISO date, then needs re-attesting"),
-            attested: z.string().optional().describe("ISO date a human last attested (informational)"),
-          })).optional().describe("checkable reasons this decision rests on, one check each. A dead premise only raises a question for the human. Omit on re-record to keep the existing ones."),
+            claim: z.string().min(1),
+            path_absent: z.string().optional().describe("must NOT exist; needs under"),
+            under: z.string().optional().describe("its existing ancestor"),
+            path_exists: z.string().optional().describe("must exist"),
+            review_by: z.string().optional().describe("ISO date"),
+            attested: z.string().optional().describe("ISO date"),
+          })).optional().describe("checkable reasons, one check each; omit to keep existing ones"),
           status: z.enum(["proposed", "accepted", "rejected", "superseded"]).optional(),
           commit: z.string().optional(),
-          supersedes: z.string().optional().describe("id of a decision this replaces — closes its valid-time window (invalidate, don't delete)"),
-          settles: z.string().optional().describe("tht_* id or question of the thinking this decides"),
-          private: z.boolean().optional().describe("keep it private: in the private overlay, or only on this machine when memory is shared with a team. If the user wants to work privately from now on, run `hunch work private`"),
+          supersedes: z.string().optional().describe("id it replaces"),
+          settles: z.string().optional().describe("tht_* it decides"),
+          private: z.boolean().optional().describe("keep out of the public repo"),
         }),
-        capture_token: z.string().optional().describe("token from hunch_capture_decision: this write follows an interview. Not a signature; the client may still ask the human to confirm."),
+        capture_token: z.string().optional(),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
       },
@@ -2989,20 +2989,20 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_record_correction",
     {
-      title: "Capture a correction as an enforced constraint (Never Twice)",
+      title: "Turn a correction into a rule",
       description:
-        "When a human corrects the agent ('never call X here'), persist it as a SCOPED Constraint with provenance, so the pre-edit hook and CI Constraint Guard hold every assistant to it. severity:'blocking' only when the human said never/must; applies_to_all:true only for a genuinely repo-wide rule (else scoped to scope_hint_file). supersedes:[con_*] challenges a rule this one reverses (a person replaces it with `hunch replace`). Returns the constraint id, scope, and other active rules on that scope. Not for a design choice (hunch_record_decision) or an observed gap with no rule yet (hunch_record_finding).",
+        "When a human corrects you ('never call X here'), save it as a rule every assistant is held to. Not for a design choice (hunch_record_decision) or a gap (hunch_record_finding).",
       inputSchema: {
-        rule: z.string().describe("The invariant in the human's words, e.g. \"never call the pay-per-token API here\"."),
-        scope_hint_file: z.string().optional().describe("Repo-relative file the correction was about; the rule is scoped to it. A path outside the repo is ignored."),
-        severity: z.enum(["advisory", "warning", "blocking"]).optional().describe("Default 'warning'. Use 'blocking' only for a hard never/must rule."),
-        applies_to_all: z.boolean().optional().describe("True ONLY if the rule is genuinely repo-wide (scopes to **); required to make a repo-wide rule blocking."),
+        rule: z.string().describe("in the human's words"),
+        scope_hint_file: z.string().optional().describe("file it was about"),
+        severity: z.enum(["advisory", "warning", "blocking"]).optional().describe("blocking only when the human said never/must"),
+        applies_to_all: z.boolean().optional().describe("ONLY for a truly repo-wide rule"),
         type: z.enum(["security", "performance", "correctness", "architecture", "compliance"]).optional(),
-        rationale: z.string().optional().describe("Why it must hold."),
-        source_decision: z.string().optional().describe("id of a decision this correction derives from."),
-        private: z.boolean().optional().describe("keep it private: in the private overlay, or only on this machine when memory is shared with a team; enforced locally, never in a public PR comment"),
-        capture_token: z.string().optional().describe("token from hunch_capture_decision. Either way the rule is agent testimony, capped at 'warning' until a person confirms it."),
-        supersedes: z.array(z.string()).max(16).optional().describe("con_* ids of earlier rules this correction REVERSES. Each is challenged but stays enforced until a person runs `hunch replace <old> <new>`. Only agent-recorded rules; a person retires a confirmed one (`hunch retire-constraint <id>`). A bad id refuses the whole write."),
+        rationale: z.string().optional(),
+        source_decision: z.string().optional().describe("id of a decision"),
+        private: z.boolean().optional(),
+        capture_token: z.string().optional(),
+        supersedes: z.array(z.string()).max(16).optional().describe("con_* this REVERSES, once a person agrees"),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
       },
@@ -3201,12 +3201,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_challenge",
     {
-      title: "Challenge a rule you believe is wrong",
+      title: "Challenge a wrong rule",
       description:
-        "Any agent may challenge a rule it believes is wrong or blocking legitimate work. The rule stays enforced until a person clears the challenge; the challenge and your reason are recorded for review. Returns the rule id and state. Errors: 'Refused:' unknown or retired rule; 'Invalid:' empty reason.",
+        "Dispute a rule that is wrong or blocks legitimate work. It holds until a person decides.",
       inputSchema: {
-        rule_id: z.string().min(1).describe("constraint id (con_...)"),
-        reason: z.string().min(1).describe("why the rule is wrong; no prompts, transcripts or code"),
+        rule_id: z.string().min(1).describe("con_*"),
+        reason: z.string().min(1).describe("no prompts, transcripts or code"),
       },
     },
     async ({ rule_id, reason }) => {
@@ -3232,19 +3232,19 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Manage memory with the user",
       description:
-        "Use when the user wants to approve, reword, retire, mark stale or bring back memory. The user answers in their own message or menu; NEVER answer for them. Never stop other work to ask.",
+        "When the user wants to approve, reword, retire, mark stale or bring back memory. The user answers in their own message or menu; NEVER answer for them. Never stop other work to ask.",
       inputSchema: {
-        action: z.enum(["next", "show", "revise", "ask", "list", "plan"]).default("next").describe("next waiting; show any id; list waiting or about; revise: propose a redraft; plan several; ask: client form if chat answers aren't read"),
-        id: z.string().optional().describe("con_* or dec_*"),
+        action: z.enum(["next", "show", "revise", "ask", "list", "plan"]).default("next").describe("list: waiting, or about; revise: propose a redraft; plan: several; ask: form if chat answers aren't read"),
+        id: z.string().optional(),
         about: z.string().optional().describe("words to list by"),
         plan: z.array(z.object({ id: z.string(), answer: z.enum(["apply", "discard", "archive"]), note: z.string().optional() })).optional().describe("apply takes the latest redraft, reopens a closed one"),
         skip: z.array(z.string()).optional(),
-        optional: z.boolean().optional().describe("advisory ones too"),
+        optional: z.boolean().optional().describe("advisory too"),
         revision: z.object({
           title: z.string().optional(), text: z.string().optional(), context: z.string().optional(),
           rationale: z.string().optional(), scope: z.array(z.string()).optional(),
           severity: z.enum(["advisory", "warning", "blocking"]).optional(),
-          forbids: z.object({ deps: z.array(z.string()).optional(), symbols: z.array(z.string()).optional(), patterns: z.array(z.string()).optional() }).optional().describe("what breaks the rule; else it only warns"),
+          forbids: z.object({ deps: z.array(z.string()).optional(), symbols: z.array(z.string()).optional(), patterns: z.array(z.string()).optional() }).optional().describe("what breaks it; else it only warns"),
         }).optional(),
         cwd: cwdHintField,
       },
@@ -3355,34 +3355,34 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_record_finding",
     {
-      title: "Record a finding (an observation with no code change)",
+      title: "Record a finding",
       description:
-        "Persist an OBSERVATION with no code change — an audit gap, a measured number, a platform fact, an incident — anchored to a date + evidence, not a commit. Advisory: grounds future edits to the affected files (pre-edit hook, hunch_context) and is listed by hunch_findings; never blocks. Re-record the SAME title to update triage (e.g. triage:'resolved' + resolved_commit). If it violates an unrecorded rule, record the rule first (hunch_record_correction) and link it via violates_constraint. Not for a rule to enforce (hunch_record_correction) or a choice between alternatives (hunch_record_decision).",
+        "Save something observed with no code change: a gap, a measurement, an incident. Shown when its files are edited, never blocks. The SAME title updates it. Not for a rule (hunch_record_correction) or a choice (hunch_record_decision).",
       inputSchema: {
         finding: z.object({
-          title: z.string().describe("stable one-line name — re-recording the same title updates the finding"),
-          observation: z.string().describe("what was observed, in plain words"),
-          evidence: z.array(z.string()).optional().describe("query/command run + representative output — a finding without evidence is an opinion"),
-          method: z.string().optional().describe("rb_* runbook that re-runs the audit (makes it re-verifiable)"),
+          title: z.string(),
+          observation: z.string(),
+          evidence: z.array(z.string()).optional(),
+          method: z.string().optional().describe("rb_* to re-run it"),
           severity: z.enum(["low", "medium", "high", "critical"]).optional(),
-          triage: z.enum(["open", "accepted-risk", "scheduled", "resolved", "stale"]).optional().describe("default 'open'. 'resolved' should carry resolved_commit."),
-          affected_files: z.array(z.string()).optional().describe("paths or globs the observation concerns"),
-          affected_symbols: z.array(z.string()).optional().describe("symbols/objects concerned (e.g. dbo.GetOrders)"),
-          violates_constraint: z.string().optional().describe("con_* this finding is a known violation of"),
-          spawned_decision: z.string().optional().describe("dec_* recorded in response"),
-          resolved_commit: z.string().optional().describe("the commit that fixed it (with triage:'resolved')"),
-          private: z.boolean().optional().describe("keep it private: in the private overlay, or only on this machine when memory is shared with a team"),
+          triage: z.enum(["open", "accepted-risk", "scheduled", "resolved", "stale"]).optional(),
+          affected_files: z.array(z.string()).optional(),
+          affected_symbols: z.array(z.string()).optional(),
+          violates_constraint: z.string().optional().describe("con_*"),
+          spawned_decision: z.string().optional().describe("dec_*"),
+          resolved_commit: z.string().optional(),
+          private: z.boolean().optional().describe("keep out of the public repo"),
         }).optional(),
         thinking: z.object({
-          question: z.string().min(1).describe("what is being worked out, or the tht_* id of thinking to join"),
-          considering: z.string().optional().describe("what is being weighed, in a sentence or two"),
+          question: z.string().min(1).describe("or a tht_* id to join"),
+          considering: z.string().optional(),
           leaning: z.string().optional(),
-          ruled_out: z.array(z.object({ option: z.string(), reason: z.string().optional() })).optional().describe("added to what was ruled out before"),
-          files: z.array(z.string()).optional().describe("paths or globs it is about"),
+          ruled_out: z.array(z.object({ option: z.string(), reason: z.string().optional() })).optional().describe("added to earlier ones"),
+          files: z.array(z.string()).optional(),
           state: z.enum(["open", "dropped"]).optional(),
-          settled_by: z.string().optional().describe("dec_* that answered it"),
-          private: z.boolean().optional().describe("as for a finding"),
-        }).optional().describe("instead of finding: what the user is weighing and has not decided. Teammates see it as being considered, not agreed. A summary, never the chat. Save when a way is ruled out or the talk pauses, not after each message."),
+          settled_by: z.string().optional().describe("dec_*"),
+          private: z.boolean().optional(),
+        }).optional().describe("instead: what the user weighs, undecided; never the chat. Save when a way is ruled out or the talk pauses"),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
       },
@@ -3659,14 +3659,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_findings",
     {
-      title: "Open findings for a scope",
+      title: "Open findings",
       description:
-        "List LIVE findings (observed gaps/debt with no fix yet — triage open/accepted-risk/scheduled) for a file, glob, or symbol; omit scope for the whole ledger. Call before planning work in an area to inherit past audits instead of re-discovering them. Lists each finding's first sentence; pass id for one finding's full observation. Advisory; resolved/stale findings are excluded unless all:true. Not for invariants (hunch_check_constraints) or bug history (hunch_why view `bugs`): findings are observations, never rules.",
+        "Known gaps and debt with no fix yet. Call before planning work in an area. Not for rules (hunch_check_constraints) or past bugs (hunch_why).",
       inputSchema: {
-        scope: z.string().optional().describe("a path, glob, or symbol (e.g. src/procs/** or dbo.GetOrders); omit for all"),
-        all: z.boolean().optional().describe("include resolved/stale findings (the full history)"),
-        id: z.string().optional().describe("one finding id (fnd_*) — returns its full observation, whatever its triage; scope/all/limit are ignored"),
-        limit: z.number().int().min(1).max(FINDINGS_MAX).optional().describe(`how many to list (default ${FINDINGS_CAP}, max ${FINDINGS_MAX})`),
+        scope: z.string().optional().describe("path, glob or symbol"),
+        all: z.boolean().optional().describe("resolved and stale too"),
+        id: z.string().optional().describe("fnd_*: in full"),
+        limit: z.number().int().min(1).max(FINDINGS_MAX).optional(),
       },
     },
     async ({ scope, all, id, limit }): Promise<ToolResult> => {
@@ -3806,14 +3806,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_merge_verdict",
     {
-      title: "Causal merge verdict: is this change safe against the recorded WHY?",
+      title: "Is this change safe to merge?",
       description:
-        "Before opening or merging a PR, replay a diff against memory and return ONE verdict — BLOCK / WARN / PASS — citing the decision and bug behind each invariant in scope, plus advisory blast-radius invariants, re-introduced retired code, and symbols already defined elsewhere. Deterministic, no LLM. Default: staged changes; working:true for all local changes, base (e.g. origin/main) for a PR range, commit for one commit. view `impact` = the same diff's advisory surface (dependents, invariants, decisions on touched files), no verdict; `conformance` = needs no diff: which recorded intent the code no longer satisfies. Not for a file you have not changed yet (hunch_blast_radius).",
+        "BLOCK / WARN / PASS for a diff (default: staged), citing why each rule exists. Call before opening or merging a PR. impact = what the diff touches; conformance = recorded intent the code no longer meets. Not for a file you have not changed yet (hunch_blast_radius).",
       inputSchema: {
-        view: z.enum(["verdict", "impact", "conformance"]).optional().describe("Default verdict."),
-        base: z.string().optional().describe("Diff against this base ref (e.g. origin/main) — for a PR/branch."),
-        commit: z.string().optional().describe("Diff a single commit (sha/ref). Omit base AND commit to check staged changes."),
-        working: z.boolean().optional().describe("Include all working-tree changes vs HEAD (staged, unstaged, and untracked files)."),
+        view: z.enum(["verdict", "impact", "conformance"]).optional(),
+        base: z.string().optional().describe("PR range, e.g. origin/main"),
+        commit: z.string().optional(),
+        working: z.boolean().optional().describe("all local changes"),
       },
     },
     async ({ view, base, commit, working }, extra): Promise<ToolResult> => {
@@ -3847,11 +3847,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_structure",
     {
-      title: "The indexed shape of the repo / a dir / a file / a symbol",
+      title: "Shape of the code",
       description:
-        "Orient WITHOUT grep/glob rounds: the graph already holds the repo's structure. No target → repo map (components + directories by symbol weight). A directory → its files with their symbols. A file → its outline (symbols, fan-in/out, callers). An exact symbol name → its definition site(s) with one-hop neighbors. Call this FIRST when exploring unfamiliar code — it tells you exactly which file to read, instead of searching for it. Returns shape only (files, symbols, one-hop neighbors), never why. Not for rationale (hunch_why) or memory search (hunch_query).",
+        "Call FIRST in unfamiliar code instead of grep/glob: repo map, a directory's files, a file's outline, or a symbol's definition and neighbors. Not for rationale (hunch_why) or search (hunch_query).",
       inputSchema: {
-        target: z.string().optional().describe("A directory, file path, or exact symbol name. Omit for the repo map."),
+        target: z.string().optional().describe("omit for the repo map"),
       },
     },
     async ({ target }): Promise<ToolResult> => ok(formatStructure(store.structure(target), store.graphMissing())),
@@ -3920,12 +3920,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_compare",
     {
-      title: "Rank candidate solutions by architectural fit",
+      title: "Rank candidate solutions",
       description:
-        "Given several candidate branches/commits (e.g. N solutions to one task), replay each against engineering memory and RANK them best-fit first — the candidate that trips the fewest in-force invariants, reverses no decisions, and adds the least sprawl wins. Deterministic (the same merge-verdict per candidate, no LLM). Use to choose among multiple solutions before committing to one.",
+        "Rank branches or commits that solve one task by fit with memory.",
       inputSchema: {
-        candidates: z.array(z.string()).describe("Refs to compare — branches or commits, e.g. ['feat-a','feat-b','feat-c']."),
-        base: z.string().optional().describe("Base to diff each candidate against (3-dot; default: main)."),
+        candidates: z.array(z.string()),
+        base: z.string().optional().describe("default main"),
       },
     },
     async ({ candidates, base }): Promise<ToolResult> => {
@@ -3954,14 +3954,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Read Constitution policies",
       description:
-        "Read-only views of the deterministic policies. candidates = every compiled/proposed policy. For one policy_id: card = assertion, scope, evidence, readiness and next actions; proof = the full proof artifact; shadow = shadow evaluations and their precision. evaluate = verdicts (satisfied, violated, not_applicable, unknown, error) for one or all policies, from the evaluator strict CI uses. Grants no authority; only a human activates a policy. Not for a proof plan (hunch_policy_plan).",
+        "Read the repo's policies. candidates = all; for one policy_id: card = what it asserts and next steps, proof, shadow = trial results; evaluate = verdicts as in strict CI. Only a human activates a policy.",
       inputSchema: {
         view: z.enum(["candidates", "card", "proof", "shadow", "evaluate"]),
-        policy_id: z.string().optional().describe("pol_*; required for card, proof and shadow."),
+        policy_id: z.string().optional().describe("pol_*"),
         public_only: z.boolean().optional().describe("Leave out the private overlay."),
-        active_only: z.boolean().optional().describe("evaluate: active policies only."),
-        workspace: z.enum(["staged", "working"]).optional().describe("evaluate: which source; default working."),
-        commit: z.string().optional().describe("evaluate: at this commit instead."),
+        active_only: z.boolean().optional().describe("with evaluate"),
+        workspace: z.enum(["staged", "working"]).optional().describe("with evaluate; default working"),
+        commit: z.string().optional().describe("with evaluate"),
       },
     },
     async ({ view, policy_id, public_only, active_only, workspace, commit }, extra): Promise<ToolResult> => {
@@ -3997,12 +3997,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_policy_plan",
     {
-      title: "Generate or inspect a Constitution proof plan",
+      title: "Proof plan of a policy",
       description:
-        "Return the canonical Git-native ProofPlan for a policy candidate: immutable source/current commits, known-good/bad corpus, mutation operators, expectations, and budgets. Planning executes no replay, model, test, or authority transition.",
+        "How a policy candidate would be proven: commits, good and bad examples, mutations, expected results, budgets. Runs nothing and changes nothing.",
       inputSchema: {
-        policy_id: z.string().describe("Policy id (pol_*)."),
-        public_only: z.boolean().optional().describe("Exclude private-overlay policy and evidence records."),
+        policy_id: z.string().describe("pol_*"),
+        public_only: z.boolean().optional().describe("Leave out the private overlay."),
         cwd: cwdHintField,
       },
     },

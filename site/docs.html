@@ -633,7 +633,7 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
       <div class="note tip watch"><span class="ic">▶</span><b>Watch:</b> <a class="link" href="https://www.youtube.com/watch?v=8n71JIqmnwk" target="_blank" rel="noopener">Ep 4 · Stop re-explaining your code</a> (2:21) · <a class="link" href="https://www.youtube.com/playlist?list=PLIXqtdE0LcNI" target="_blank" rel="noopener">full series</a></div>
       <p>The tools your assistant calls. Read tools answer “why”, “what must not break” and “what does this reach”. Write tools persist new memory.</p>
       <h3 id="mcp-core">Everyday tools</h3>
-      <p>Every Hunch MCP server lists these. Names from older releases, such as <code>hunch_bug_lineage</code> or <code>hunch_get_dependents</code>, still answer; they are views of the tools below now, so the list a host loads stays short. <code>HUNCH_MCP_TOOLS=all</code> lists them too.</p>
+      <p>Every Hunch MCP server lists these. Names from older releases, such as <code>hunch_bug_lineage</code> or <code>hunch_get_dependents</code>, still answer; they are views of the tools below now, so the list a host loads stays short. <code>HUNCH_MCP_TOOLS=all</code> lists them too, with every tool’s output schema and value limits.</p>
       <table class="tbl">
         <thead><tr><th>Tool</th><th>What it does</th></tr></thead>
         <tbody>
@@ -642,7 +642,6 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
           <tr><td><code>hunch_structure</code></td><td>The indexed shape of the repo, a directory, a file or a symbol — orient from the graph instead of grep rounds.</td></tr>
           <tr><td><code>hunch_workspaces</code></td><td>Worktrees and branches across machines.</td></tr>
           <tr><td><code>hunch_runbook</code></td><td>The proven steps for a recurring task.</td></tr>
-          <tr><td><code>hunch_now</code></td><td>Recent activity and the roadmap.</td></tr>
           <tr><td><code>hunch_escalations</code></td><td>The decisions a human must make now — asked inline, not queued.</td></tr>
           <tr><td><code>hunch_why</code></td><td>Decisions, bugs and constraints behind a file, symbol or record id, including what was rejected (accepts <code>as_of</code>). Views: <code>current</code> for a topic’s one live decision, <code>timeline</code> for its history, <code>bugs</code> for past bugs like a symptom.</td></tr>
           <tr><td><code>hunch_compare</code></td><td>Rank candidate branches or commits by architectural fit.</td></tr>
@@ -655,10 +654,9 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
           <tr><td><code>hunch_record_decision</code></td><td>Persist a decision. Refuses a second live decision on a topic, and refuses to change a human-confirmed decision unless the human confirms it.</td></tr>
           <tr><td><code>hunch_record_correction</code></td><td>Save a human correction as a scoped rule (see <a class="link" href="#never-twice">Never Twice</a>). <code>supersedes: [con_*]</code> retires the rule it reverses.</td></tr>
           <tr><td><code>hunch_record_finding</code></td><td>Persist an observation with no code change, anchored to a date and evidence.</td></tr>
-          <tr><td><code>hunch_review_imported_adr</code></td><td>Apply the human’s exact answer to an imported-ADR question.</td></tr>
-          <tr><td><code>hunch_report</code></td><td>Inspect the evidence for Hunch’s contribution to a task.</td></tr>
         </tbody>
       </table>
+      <p>Some tools are seldom needed, so they answer when called by name but are left out of the list. Each has a command that does the same: <code>hunch_report</code> (<code>hunch report</code>), <code>hunch_now</code> (<code>hunch now</code>), <code>hunch_policy_plan</code> (<code>hunch policy plan</code>) and <code>hunch_policy_upgrade_correction</code> (<code>hunch policy upgrade-correction</code>). Two join the list while you have something to answer: <code>hunch_hld</code> after <code>hunch import-hld</code>, and <code>hunch_review_imported_adr</code> while an imported ADR waits.</p>
       <h3 id="mcp-groups">Specialist groups</h3>
       <p>Specialist tools are hidden until they are needed, so a host doesn’t pay for their schemas on every session. A hidden tool is not registered at all.</p>
       <table class="tbl">
