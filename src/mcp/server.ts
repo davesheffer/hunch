@@ -1579,11 +1579,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   /** Overlay text says once per process that it stays out of commits; the merge views, whose text
    *  is shaped like a PR comment, say it every time. A capture's own reply shows nothing new. */
   let keepOutSaid = false;
+  /** A tool that answers in JSON is read by programs too, so no sentence is added after it. */
+  const isJson = (text = ""): boolean => { if (!/^\s*[[{]/.test(text)) return false; try { JSON.parse(text); return true; } catch { return false; } };
   const keepOut = <T>(name: string, result: T): T => {
     const always = name === "hunch_merge_verdict" || name === "hunch_pr_impact";
     if ((keepOutSaid && !always) || /^hunch_(record|capture)/.test(name)) return result;
     const content = (result as { content?: Array<{ type: string; text?: string }>; isError?: boolean } | undefined)?.content;
-    if (!Array.isArray(content) || !showsOverlayMemory(store, content.map((c) => c.text ?? "").join("\n"))) return result;
+    if (!Array.isArray(content) || isJson(content[0]?.text) || !showsOverlayMemory(store, content.map((c) => c.text ?? "").join("\n"))) return result;
     if (!always) keepOutSaid = true;
     return { ...result, content: [...content, { type: "text", text: KEEP_OUT }] };
   };
@@ -1686,7 +1688,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           return refused("The team-memory route changed while the tool was running. Its startup destination was not published; reconnect Hunch before retrying.");
         }
         const answer = keepOut(name, explicitEmpty(name, args[0], result)) as ToolResult;
-        const label = privateNote(root, (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n"));
+        const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : privateNote(root, (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n"));
         return label ? { ...answer, content: [...answer.content, { type: "text" as const, text: label }] } : answer;
       } finally {
         activeRequests--;

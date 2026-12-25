@@ -80,7 +80,7 @@ test("shared mode: supersede of a PUBLIC incumbent is REFUSED (never a silent tw
   const r = await record(client, { title: "successor", topic: "guard.pub", status: "accepted", decision: "new", supersedes: "dec_pubaaaaaa" });
   assert.equal(r.isError, true, `guard must refuse, got: ${r.text}`);
   assert.match(r.text, /already has a live decision/);
-  assert.match(r.text, /private store this write lands in/);
+  assert.match(r.text, /hunch shared --migrate/, "the refusal names the way out");
 
   const store = new HunchStore(hunchPaths(s.root));
   t.after(() => store.close());

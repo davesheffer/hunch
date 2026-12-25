@@ -515,6 +515,26 @@
             "last_verified": {
               "description": "ISO timestamp of last re-validation",
               "type": "string"
+            },
+            "other_edits": {
+              "description": "text a merge did not keep, until someone settles it",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -724,6 +744,26 @@
             "last_verified": {
               "description": "ISO timestamp of last re-validation",
               "type": "string"
+            },
+            "other_edits": {
+              "description": "text a merge did not keep, until someone settles it",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -1184,6 +1224,26 @@
             "last_verified": {
               "description": "ISO timestamp of last re-validation",
               "type": "string"
+            },
+            "other_edits": {
+              "description": "text a merge did not keep, until someone settles it",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -1441,6 +1501,26 @@
             "last_verified": {
               "description": "ISO timestamp of last re-validation",
               "type": "string"
+            },
+            "other_edits": {
+              "description": "text a merge did not keep, until someone settles it",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "field": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "field",
+                  "text"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [

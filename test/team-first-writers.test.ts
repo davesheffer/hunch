@@ -2,7 +2,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { cli, makeTeam, mcp } from "./team-fixture.js";
 import { cleanupDir } from "./fixtures.js";
@@ -18,7 +17,7 @@ test("no first record stays behind, and a replaced memory repository is still re
     for (const m of team.members) assert.ok(all.includes(`first from ${m.name}`), all);
 
     // Someone swaps the repository behind the same address: nobody's memory is poured into it.
-    rmSync(team.memory, { recursive: true, force: true });
+    cleanupDir(team.memory);
     const env = team.members[0]!.env, other = join(team.base, "other");
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", team.memory], { env });
     execFileSync("git", ["init", "-q", "-b", "main", other], { env });

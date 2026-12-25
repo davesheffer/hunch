@@ -313,7 +313,7 @@ test("syncCommit drafts via an openai-compat endpoint end to end", async () => {
   appendFileSync(join(root, "src/a.ts"), "export function b(){ return 2; }\n");
   // Stage only src/a.ts: `-A` would sweep in the .hunch/ manifest and trip the .hunch/** guard.
   execFileSync("git", ["add", "src/a.ts"], { cwd: root, stdio: "ignore" });
-  execFileSync("git", ["commit", "-m", "feat: add b"], { cwd: root, stdio: "ignore" });
+  execFileSync("git", ["commit", "-m", "feat: add b", "-m", "Callers need the second value because the first one is cached."], { cwd: root, stdio: "ignore" });
   const server = createServer((req, res) => {
     req.on("data", () => {});
     req.on("end", () => {

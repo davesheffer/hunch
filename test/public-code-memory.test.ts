@@ -48,6 +48,7 @@ test("after private --migrate every new record goes to the overlay, and no rule 
       assert.equal(store.captureHome(false, "constraints"), "private");
       store.putCapture("constraints", rule);
       store.putCapture("decisions", DecisionSchema.parse({ id: "dec_zz", title: "ZSECRET rounding", status: "accepted", date: "2026-01-01T00:00:00Z", provenance: { source: "agent_recorded", confidence: 0.8 } }));
+      store.putCapture("decisions", DecisionSchema.parse({ id: "dec_draft", title: "Draft of a retry", status: "proposed", date: "2026-01-01T00:00:00Z", provenance: { source: "llm_draft", confidence: 0.4 } }));
       regenerateGrounding(root, store);
       assert.ok(existsSync(join(overlay, "constraints", `${rule.id}.json`)), "the memory repository has it");
     } finally { store.close(); }
@@ -59,7 +60,11 @@ test("after private --migrate every new record goes to the overlay, and no rule 
     const now = cli("now").stdout;
     assert.match(now, /ZSECRET rounding/);
     assert.match(now, /do not paste publicly/);
-    assert.match(cli("stats").stdout, /1 decision/);
+    assert.match(cli("stats").stdout, /decisions:  2 /);
+    assert.match(cli("status").stdout, /TO CONFIRM   0 ready · 1 need/);
+    assert.match(cli("review").stdout, /dec_draft/);
+    assert.match(cli("adopt-drafts").stdout, /Adopted 1 draft/);
+    assert.doesNotMatch(cli("status").stdout, /TO CONFIRM/);
     const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
     assert.match(agents, /memory is kept outside this repository/);
     assert.doesNotMatch(agents, /0 decisions/);

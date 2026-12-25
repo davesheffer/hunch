@@ -6324,8 +6324,8 @@ program
     const blocking = store.recs("constraints").filter((c) => c.status === "active" && c.severity === "blocking" && vouchedSrc(c.provenance?.source));
     const precise = blocking.filter((c) => !!effectiveForbids(c));
     const scopeOnly = blocking.filter((c) => !effectiveForbids(c));
-    const drafts = store.json.loadAll("decisions").filter(isReviewDraft);
-    const importedReviews = pendingImportedAdrReviews(store.json.loadAll("decisions"));
+    const drafts = store.inUseRecs("decisions").filter(isReviewDraft);
+    const importedReviews = pendingImportedAdrReviews(store.inUseRecs("decisions"));
     const { ready, scrutiny } = partitionReview(drafts, READY_MIN_GROUNDED);
     const stale = (await staleBatched(store, root)).filter((s) => s.kind === "constraint");
 
@@ -6543,6 +6543,7 @@ program
     const { store, root } = storeFor();
     try {
       if (opts.private && !store.readsPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
+      if (store.memoryOverlayDir) opts.private = true; // the drafts are where the memory is
       const all = opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions");
       const drafts = all.filter(isReviewDraft);
       if (!drafts.length) { console.log("✓ No un-vouched drafts — the graph is already fully auto-trusted."); return; }
@@ -6596,6 +6597,7 @@ program
     const { store, root } = storeFor();
     const minGrounded = Number.isFinite(Number(opts.minGrounded)) ? Number(opts.minGrounded) : READY_MIN_GROUNDED;
     if (opts.private && !store.readsPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
+    if (store.memoryOverlayDir) opts.private = true; // the drafts are where the memory is
     const actionCount = [opts.accept, opts.reject, opts.confirm, opts.confirmFile, opts.unconfirm, opts.approveImport, opts.declineImport, opts.acceptVerified, opts.rejectDuplicates].filter(Boolean).length;
     if (actionCount > 1) { store.close(); return fail("choose exactly one review action at a time"); }
     if (opts.severity && !opts.confirm && !opts.unconfirm) { store.close(); return fail("--severity applies only with --confirm or --unconfirm on a correction"); }

@@ -26,9 +26,6 @@ export function workLine(store: HunchStore, root: string): string | null {
   return `memory: WORKING PRIVATELY${since ? ` since ${since}` : ""}, nothing new is shared; ${count} (hunch work)`;
 }
 
-/** What the assistant is told at session start while the switch is on. */
-export const PRIVATE_SESSION_LINE = "Hunch: this clone is working privately. What you record stays on this machine and the team does not see it. Don't put it in commits, PRs or shared docs. Only the user can switch back.";
-
 const share = (store: HunchStore, root: string, id: string): string => {
   const found = kept(store).find((r) => r.id === id);
   if (!found) throw new Error(`no private record ${id} on this machine (hunch work lists them)`);

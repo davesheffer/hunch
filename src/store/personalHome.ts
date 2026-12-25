@@ -73,6 +73,9 @@ export function stopWorkingPrivately(root: string): void {
 const KIND_OF: Readonly<Record<string, EntityKind>> = { dec: "decisions", bug: "bugs", con: "constraints", fnd: "findings", rb: "runbooks", tht: "thoughts" };
 export const KEPT_HERE = "kept on this machine only";
 
+/** What the assistant is told at session start while the switch is on. */
+export const PRIVATE_SESSION_LINE = "Hunch: this clone is working privately. What you record stays on this machine and the team does not see it. Don't put it in commits, PRs or shared docs. Only the user can switch back.";
+
 /** The label for an answer that names something private, or "": every surface that hands records
  *  to an assistant ends with it, so none has to know which record came from where. */
 export function privateNote(root: string, text: string): string {

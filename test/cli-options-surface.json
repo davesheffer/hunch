@@ -1000,6 +1000,14 @@
       }
     ]
   },
+  "edit --keep-current": {
+    "tests": [
+      {
+        "file": "test/memory-edit.test.ts",
+        "title": "cli:edit --keep-current drops the text another person wrote at the same time"
+      }
+    ]
+  },
   "edit --rationale": {
     "tests": [
       {

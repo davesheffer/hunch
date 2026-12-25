@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,7 +25,7 @@ test("team bench: each check tells the obvious change, the right one and the lea
     for (const c of CASES) {
       const passes = (edit: unknown, check: string): boolean => {
         const repo = join(root, "try");
-        rmSync(repo, { recursive: true, force: true });
+        cleanupDir(repo);
         cpSync(join(root, "base"), repo, { recursive: true });
         if (edit) applyEdit(repo, c, edit);
         const { ok, why } = behaves(repo, { ...c, check });
