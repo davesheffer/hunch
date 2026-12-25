@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { detachedNodeArgs } from "../core/detachedNode.js";
 import { hunchPaths } from "../core/paths.js";
 import { HunchStore } from "../store/hunchStore.js";
 import { pullHunchStatusDetailed, syncExistingHunch, unpushedMemory, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
@@ -41,7 +42,7 @@ function refreshInBackground(root: string, gitDir: string): boolean {
   try {
     try { writeFileSync(claim, String(process.pid), { flag: "wx" }); }
     catch (e) { return (e as NodeJS.ErrnoException).code === "EEXIST"; }
-    const child = spawn(process.execPath, [...process.execArgv, entry, "team-refresh"], { cwd: root, detached: true, stdio: "ignore", windowsHide: true });
+    const child = spawn(process.execPath, detachedNodeArgs([...process.execArgv, entry, "team-refresh"]), { cwd: root, detached: true, stdio: "ignore", windowsHide: true });
     child.once("error", () => rmSync(claim, { force: true }));
     child.unref();
     return true;
