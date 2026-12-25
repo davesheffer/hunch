@@ -278,7 +278,7 @@ export function buildImportGraph(root: string, files: string[] = listRepoFiles(r
 const SPAWN_RE = /child_process|\bexeca\b|cli-invocation|hunchCliArgs|StdioClientTransport|(?<![\w$])(?:spawn|spawnSync|execFile|execFileSync|execSync|exec|fork)\s*\(/;
 
 /** Entries whose import closure (edges included) keys map-entry trust. */
-export const CLOSURE_ROOTS: readonly string[] = ["src/cli/index.ts", "src/mcp/server.ts", "src/cli/dna.ts"];
+export const CLOSURE_ROOTS: readonly string[] = ["src/cli/index.ts", "src/mcp/server.ts"];
 
 const PATH_TOKEN_RE = /[\w.@-]+(?:\/[\w.@-]+)+/g;
 const JOIN_CALL_RE = /\b(?:join|resolve)\s*\(/g;
