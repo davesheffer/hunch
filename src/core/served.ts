@@ -13,7 +13,7 @@
  * a blocked edit is a broken product.
  */
 import { createRequire } from "node:module";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { assertReportPath } from "./taskReportPaths.js";
 
@@ -127,7 +127,42 @@ function openServedDb(root: string, busyTimeoutMs = 100): DatabaseSync {
   sqlite ??= loadSqlite();
   const dir = join(root, ".hunch-cache");
   mkdirSync(dir, { recursive: true });
-  const db = new sqlite.DatabaseSync(join(dir, "served.db"));
+  const file = join(dir, "served.db");
+  const before = inode(file);
+  try { return openLedger(file, busyTimeoutMs); }
+  catch (error) {
+    if (!isDamaged(error)) throw error;
+    setAsideDamaged(file, before);
+    return openLedger(file, busyTimeoutMs);
+  }
+}
+
+/** SQLITE_CORRUPT (11) or SQLITE_NOTADB (26). A file another process holds is neither. */
+function isDamaged(error: unknown): boolean {
+  const code = (error as { errcode?: unknown } | null)?.errcode;
+  return typeof code === "number" && ((code & 0xff) === 11 || (code & 0xff) === 26);
+}
+
+function inode(file: string): number | null {
+  try { return statSync(file).ino; } catch { return null; }
+}
+
+/** Every later hook, task and card would fail on a damaged ledger, so a new one is started. The
+ *  old file is kept beside it (the last one only): it can't be rebuilt from the records. When
+ *  another process replaced it since `seen`, there is nothing to do. */
+function setAsideDamaged(file: string, seen: number | null): void {
+  if (seen === null || inode(file) !== seen) return;
+  renameSync(file, `${file}.damaged`);
+  // A leftover journal belongs to the old file; replayed into a new one it would damage that too.
+  rmSync(`${file}-journal`, { force: true });
+}
+
+function openLedger(file: string, busyTimeoutMs: number): DatabaseSync {
+  const db = new sqlite!.DatabaseSync(file);
+  try { prepareLedger(db, busyTimeoutMs); return db; } catch (error) { try { db.close(); } catch { /* the open error matters */ } throw error; }
+}
+
+function prepareLedger(db: DatabaseSync, busyTimeoutMs: number): void {
   // Rollback-journal mode is deliberate: WAL would create and delete -wal/-shm
   // siblings on every open, which file watchers on `.hunch-cache/served.db*` see
   // as ledger changes.
@@ -142,7 +177,6 @@ function openServedDb(root: string, busyTimeoutMs = 100): DatabaseSync {
   );
   CREATE INDEX IF NOT EXISTS served_record ON served (record_id);`);
   ensureReceiptColumns(db);
-  return db;
 }
 
 /** Shared observation ledger. Explicit report operations surface failures and may
@@ -150,8 +184,17 @@ function openServedDb(root: string, busyTimeoutMs = 100): DatabaseSync {
  * 100 ms default and may degrade to best-effort recording. */
 export function withServedDatabase<T>(root: string, run: (db: DatabaseSync) => T, options: { busyTimeoutMs?: number } = {}): T {
   assertReportPath(root, ".hunch-cache", "served.db");
-  const db = openServedDb(root, options.busyTimeoutMs);
-  try { return run(db); } finally { db.close(); }
+  const file = join(root, ".hunch-cache", "served.db");
+  for (let retried = false; ; retried = true) {
+    const db = openServedDb(root, options.busyTimeoutMs);
+    const opened = inode(file);
+    let damage: unknown;
+    try { return run(db); }
+    catch (error) { if (retried || !isDamaged(error)) throw error; damage = error; }
+    finally { db.close(); }
+    // The first pages were fine and a later one was not: the work starts over on a new ledger.
+    if (damage) setAsideDamaged(file, opened);
+  }
 }
 
 /** Append delivery receipts. Never throws — a receipt must never cost a delivery. */
