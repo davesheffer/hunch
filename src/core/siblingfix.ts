@@ -26,6 +26,8 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { parseSource } from "../extractors/parse.js";
 import { languageFor } from "../extractors/languages.js";
+import { isGeneratedPath, looksGenerated } from "./codeFiles.js";
+import { isTestFile } from "./testFiles.js";
 
 export interface SiblingCommit {
   sha: string;
@@ -72,13 +74,16 @@ interface IndexedSymbol { file: string; name: string; kind: string }
 interface FnRange { name: string; start: number; end: number; body: string }
 
 const FN_KINDS = new Set(["function", "method"]);
-const TEST_PATH = /(^|\/)(test|tests|__tests__|spec|fixtures?)\/|\.(test|spec)\.[a-z]+$/i;
+/** Holds no copy worth fixing: a test, or a file some tool writes. */
+const setAside = (file: string): boolean => isTestFile(file) || isGeneratedPath(file);
 const MIN_NAME_JACCARD = 0.5;
 const MIN_BODY_OVERLAP = 0.5;
 /** Mean of name and body similarity. Measured on this repo's own history:
  *  below 0.6 the pairs were mostly unrelated helpers sharing a verb. */
 const MIN_SIMILARITY = 0.6;
 const MIN_BODY_LINES = 3;
+/** A copy still has much of the original's text; two functions that only use the same words don't. */
+const MIN_SHARED_LINES = 0.4;
 /** Containment is shared / SMALLER set, so a small body is "contained" in any
  *  larger one that uses its words: a 6-line console.log renderer (26 tokens)
  *  scored 0.7 against the 53-line planner whose output it prints (59 tokens).
@@ -98,11 +103,11 @@ const MAX_CHANGE_LINES = 12;
  *  half of a two-commit fix (trap-310 v5 carried one commit, missed the other). */
 const MAX_FIX_CHANGE_LINES = 32;
 /** Bumped when the cached lesson shape or the divergence filter changes. */
-const CACHE_VERSION = 11;
+const CACHE_VERSION = 13;
 /** Cached answers kept; past it the least recently written go (pruned on write). */
 const MAX_CACHE_ENTRIES = 256;
 const INVENTORY_FILE = "inventory.json";
-const INVENTORY_VERSION = 1;
+const INVENTORY_VERSION = 2;
 /** Candidate files whose bodies are parsed (best name match first). */
 const MAX_CANDIDATE_FILES = 8;
 /** Same-named files across this many sibling directories, each defining the
@@ -186,6 +191,8 @@ export interface LineLogCommit {
   diff: string[];
   /** Largest old/new line span of any hunk — how far git's range reached. */
   span: number;
+  /** The change with the unchanged lines around it, one entry per hunk. */
+  hunks?: string[][];
   /** Every hunk starts from nothing (`@@ -0,0 …`): the function was created here. */
   created: boolean;
 }
@@ -198,7 +205,7 @@ export function parseLineLog(output: string): LineLogCommit[] {
     const head = nl < 0 ? chunk : chunk.slice(0, nl);
     const m = /^C ([0-9a-f]{40})\x1f(.*)$/.exec(head);
     if (!m) continue;
-    const commit: LineLogCommit = { sha: m[1]!, subject: m[2]!.trim(), added: [], removed: [], diff: [], span: 0, created: false };
+    const commit: LineLogCommit = { sha: m[1]!, subject: m[2]!.trim(), added: [], removed: [], diff: [], span: 0, created: false, hunks: [] };
     let hunks = 0, fromNothing = 0;
     for (const line of (nl < 0 ? "" : chunk.slice(nl + 1)).split("\n")) {
       if (line.startsWith("+++") || line.startsWith("---")) continue;
@@ -207,8 +214,10 @@ export function parseLineLog(output: string): LineLogCommit[] {
         commit.span = Math.max(commit.span, Number(hunk[1] ?? 1), Number(hunk[2] ?? 1));
         hunks++;
         if (hunk[1] === "0") fromNothing++;
+        commit.hunks!.push([]);
         continue;
       }
+      if (/^[-+ ]/.test(line)) commit.hunks!.at(-1)?.push(line);
       if (line.startsWith("+")) { commit.added.push(line.slice(1)); commit.diff.push(line); }
       else if (line.startsWith("-")) { commit.removed.push(line.slice(1)); commit.diff.push(line); }
     }
@@ -258,20 +267,86 @@ export function isSubstantive(commit: LineLogCommit, file = ""): boolean {
   return norm(commit.added) !== norm(commit.removed);
 }
 
-/** Whether this copy still lacks the change: a line the sibling still has from it is not here (a
- *  declaration may stand within a longer one), or a line it took out of the sibling is. A line the
- *  sibling itself lost since says nothing. */
-export function stillLacks(commit: Pick<LineLogCommit, "added" | "removed">, target: string, sibling: string): boolean {
-  const lines = (text: readonly string[]): string[] => text.map((l) => l.replace(/\s+/g, "")).filter((l) => /\w/.test(l));
-  const count = (text: string): Map<string, number> => {
-    const n = new Map<string, number>();
-    for (const t of text.match(/\w+|[^\s\w]/g) ?? []) n.set(t, (n.get(t) ?? 0) + 1);
-    return n;
-  };
-  const here = new Set(lines(target.split("\n"))), there = new Set(lines(sibling.split("\n")));
-  const counted = target.split("\n").map(count);
-  const within = (line: string): boolean => { if (!/^\s*(?:const|let|var|import)\b/.test(line)) return here.has(line.replace(/\s+/g, "")); const need = [...count(line)]; return counted.some((l) => need.every(([t, n]) => (l.get(t) ?? 0) >= n)); };
-  return commit.added.some((l) => /\w/.test(l) && there.has(l.replace(/\s+/g, "")) && !within(l)) || lines(commit.removed).some((l) => !there.has(l) && here.has(l));
+/** Code as a sequence of tokens: spacing, comments, quote style, semicolons and trailing commas say nothing. The
+ *  function's own name is `@` in both copies. */
+function sequence(text: string, name: string): string[] {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !/^\s*(?:\/\/|#(?!\[)|--\s|\*(?:\s|\/|$))/.test(l)).map((l) => l.replace(/\s\/\/ .*$/, "")).join("\n");
+  const tokens = code.replace(/['`]/g, '"').match(/[\w$]+|[^\s\w$]/g) ?? [];
+  return tokens.filter((t, i) => t !== ";" && !(t === "," && /^[)\]}]$/.test(tokens[i + 1] ?? ""))).map((t) => (t === name ? "@" : t));
+}
+const joined = (tokens: readonly string[]): string => ` ${tokens.join(" ")} `;
+/** Enough to recognise a place by: several words that are the code's own, not a brace or `return null`; in a longer run
+ *  two will do. */
+function telling(tokens: readonly string[]): boolean {
+  const words = new Set(tokens.filter((t) => /^[A-Za-z_$][\w$]{2,}$/.test(t) && !STOP.has(t.toLowerCase()))).size;
+  return (tokens.length >= 6 && words >= 3) || (tokens.length >= 12 && words >= 2);
+}
+
+/** The parts of a commit's hunks that changed, each with the code just before and after it. */
+function changedParts(commit: Pick<LineLogCommit, "hunks">, name: string): Array<{ before: string[]; removed: string[]; added: string[]; after: string[] }> {
+  return (commit.hunks ?? []).flatMap((lines) => {
+    const parts: Array<{ before: string[]; removed: string[]; added: string[]; after: string[] }> = [];
+    for (let i = 0; i < lines.length;) {
+      if (lines[i]![0] === " ") { i++; continue; }
+      const start = i;
+      while (i < lines.length && lines[i]![0] !== " ") i++;
+      const of = (sign: string): string[] => sequence(lines.slice(start, i).filter((l) => l[0] === sign).map((l) => l.slice(1)).join("\n"), name);
+      const near = (from: number, to: number): string[] => sequence(lines.slice(Math.max(0, from), to).filter((l) => l[0] === " ").map((l) => l.slice(1)).join("\n"), name);
+      parts.push({ before: near(start - 3, start), removed: of("-"), added: of("+"), after: near(i, i + 3) });
+    }
+    return parts;
+  });
+}
+
+/** Whether this copy still has the very code the commit replaced in the sibling, and not what replaced it. For added code:
+ *  whether it still has the two neighbours the code was put between, side by side. A copy without that code was
+ *  never open to the fault, or handles it in its own way; code the sibling itself lost since says nothing. */
+export function stillLacks(commit: Pick<LineLogCommit, "hunks">, target: Pick<FnRange, "name" | "body">, sibling: Pick<FnRange, "name" | "body">): boolean {
+  const here = joined(sequence(target.body, target.name)), there = joined(sequence(sibling.body, sibling.name));
+  let open = 0, closed = 0;
+  for (const { before, removed, added, after } of changedParts(commit, sibling.name)) {
+    if (joined(removed) === joined(added)) continue;
+    if (added.length ? !there.includes(joined(added)) : there.includes(joined([...before.slice(-6), ...removed, ...after.slice(0, 6)]))) continue;
+    if (added.length && here.includes(joined(added))) { closed++; continue; }
+    let old = removed;
+    // Too little to go by: its surroundings have to match too.
+    if (!telling(old)) old = [...before.slice(-12), ...removed, ...after.slice(0, 12)];
+    if (telling(old) && here.includes(joined(old))) open++; else closed++;
+  }
+  return open > closed;
+}
+
+/** Share of the smaller function's own lines that stand in the other one too, word for word. */
+export function sharedLines(a: Pick<FnRange, "name" | "body">, b: Pick<FnRange, "name" | "body">): number {
+  const lines = (fn: Pick<FnRange, "name" | "body">): Set<string> => new Set(fn.body.split("\n").slice(1).map((l) => sequence(l, fn.name)).filter((t) => t.length >= 4).map(joined));
+  const [few, many] = [lines(a), lines(b)].sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
+  return few.size ? [...few].filter((l) => many.has(l)).length / few.size : 0;
+}
+
+/** Declared parameter types, in order, where the language writes them; null where it doesn't. */
+export function parameterTypes(fn: Pick<FnRange, "name" | "body">): string[] | null {
+  const at = new RegExp(`(?<![\\w$])${fn.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*(?:<[^(]*>)?\\s*\\(`).exec(fn.body);
+  if (!at) return null;
+  const parts: string[] = [""];
+  let depth = 0;
+  for (let i = at.index + at[0].length; i < fn.body.length; i++) {
+    const c = fn.body[i]!;
+    if (c === ")" && depth === 0) break;
+    if ("([{<".includes(c)) depth++; else if (")]}".includes(c) || (c === ">" && fn.body[i - 1] !== "=")) depth--;
+    if (c === "," && depth === 0) parts.push(""); else parts[parts.length - 1] += c;
+  }
+  const params = parts.map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const types = params.map((p) => (/^[^:=]*?:\s*(.+)$/.exec(p.replace(/=(?!>).*$/, "")) ?? /^\??([\w\\|.?]+) [&.]*\$/.exec(p) ?? /^\w+ (\S.*)$/.exec(p.replace(/=.*$/, "")))?.[1]?.replace(/\s/g, "") ?? "");
+  return params.length && types.some(Boolean) ? types : null;
+}
+
+/** Copies take the same things: one's declared types all appear among the other's. A fix for an upload's file headers says
+ *  nothing about a map of form values. */
+function sameInputs(a: FnRange, b: FnRange): boolean {
+  const x = parameterTypes(a), y = parameterTypes(b);
+  if (!x || !y) return true;
+  const [few, many] = x.length <= y.length ? [x, [...y]] : [y, [...x]];
+  return few.every((t) => { const at = many.indexOf(t); if (at < 0) return false; many.splice(at, 1); return true; });
 }
 
 function gitEnv(): NodeJS.ProcessEnv {
@@ -310,7 +385,7 @@ function functionsAt(root: string, file: string, env: NodeJS.ProcessEnv, budget:
 }
 
 function functionsIn(file: string, source: string): FnRange[] {
-  const parsed = parseSource(file, source);
+  const parsed = looksGenerated(source) ? null : parseSource(file, source);
   if (!parsed) return [];
   // tree-sitter's node indices here are string offsets (parse.ts slices
   // bodyText the same way), so lines are counted on the string itself.
@@ -433,7 +508,7 @@ function functionInventory(root: string, target: string, blobs: ReadonlyMap<stri
     } catch { /* rebuild */ }
   }
   const proximity = proximityTo(target);
-  const files = [...blobs.keys()].filter((f) => f !== target && !TEST_PATH.test(f) && languageFor(f))
+  const files = [...blobs.keys()].filter((f) => f !== target && !setAside(f) && languageFor(f))
     .sort((a, b) => proximity(b) - proximity(a) || a.localeCompare(b));
   const deadline = Math.min(Date.now() + scanMs, budget.deadline);
   const next: InventoryCache["files"] = {};
@@ -447,7 +522,7 @@ function functionInventory(root: string, target: string, blobs: ReadonlyMap<stri
     let source: string;
     // An unreadable path is recorded empty, or every call would rewrite the cache.
     try { source = readFileSync(join(root, f), "utf8"); } catch { next[f] = { blob, fns: [] }; continue; }
-    const fns = source.length > 400_000 ? [] : (parseSource(f, source)?.symbols ?? []).filter((s) => FN_KINDS.has(s.kind)).map((s) => ({ name: s.name, kind: s.kind }));
+    const fns = source.length > 400_000 || looksGenerated(source) ? [] : (parseSource(f, source)?.symbols ?? []).filter((s) => FN_KINDS.has(s.kind)).map((s) => ({ name: s.name, kind: s.kind }));
     next[f] = { blob, fns };
   }
   // A path gone from HEAD is dropped too.
@@ -469,7 +544,7 @@ export const siblingCounters = { candidateScans: 0, lessonComputes: 0, inventory
  *  `inventoryDigest` so the two can't drift — a symbol the scan ignores must
  *  not be able to invalidate a cached digest. */
 function matchable(s: IndexedSymbol): boolean {
-  return FN_KINDS.has(s.kind) && !TEST_PATH.test(s.file) && nameTokens(s.name).size >= 2;
+  return FN_KINDS.has(s.kind) && !setAside(s.file) && nameTokens(s.name).size >= 2;
 }
 
 /** What decides the candidate set besides the target's own names: every
@@ -698,7 +773,7 @@ export function siblingLessonsFor(
   const maxLessons = options.maxLessons ?? DEFAULT_MAX_LESSONS;
   const budget: Budget = { deadline: Date.now() + (options.budgetMs ?? TOTAL_BUDGET_MS), timeoutMs: options.timeoutMs ?? 2_000, exhausted: false };
   const target = file.replace(/\\/g, "/");
-  if (TEST_PATH.test(target)) return [];
+  if (setAside(target)) return [];
   const cacheDir = join(root, ".hunch-cache", "siblingfix");
   const cacheFile = join(cacheDir, `${cacheKeyFor(target, maxPairs, maxLessons)}.json`);
   // The worker warms the default-limits key only, so only that key may schedule it.
@@ -825,6 +900,7 @@ function computeLessons(
         if (small < MIN_BODY_TOKENS || small / Math.max(a.size, b.size) <= MIN_SIZE_RATIO) continue;
         const bodySim = overlap(a, b);
         if (bodySim < MIN_BODY_OVERLAP) continue;
+        if (sharedLines(fn, sibling) < MIN_SHARED_LINES || !sameInputs(fn, sibling)) continue;
         const similarity = Math.round(((nameSim + bodySim) / 2) * 100) / 100;
         if (similarity < MIN_SIMILARITY) continue;
         pairs.push({ target: fn, sibling, siblingFile, similarity });
@@ -874,7 +950,7 @@ function computeLessons(
       if (!complete) continue;
       divergent = divergent.filter((c) => !modifiedTarget.has(c.sha));
     }
-    divergent = divergent.filter((c) => stillLacks(c, pair.target.body, pair.sibling.body));
+    divergent = divergent.filter((c) => stillLacks(c, pair.target, pair.sibling));
     if (!divergent.some((c) => isFixSubject(c.subject))) continue;
     const commits = divergent.slice(0, MAX_COMMITS_SHOWN).map((c) => ({ sha: c.sha, subject: c.subject, fix: isFixSubject(c.subject), change: changeLines(c.diff, isFixSubject(c.subject)), tests: commitTests(root, c.sha, env, budget) }));
     lessons.push({
@@ -948,7 +1024,7 @@ const MAX_TESTS_SHOWN = 2;
 /** Test files a commit changed (best effort: a failed call just shows none). */
 function commitTests(root: string, sha: string, env: NodeJS.ProcessEnv, budget: Budget): string[] {
   const files = git(root, ["show", "--no-color", "--name-only", "--format=", sha], env, budget);
-  return (files ?? "").split("\n").map((f) => f.trim()).filter((f) => f && TEST_PATH.test(f)).slice(0, MAX_TESTS_SHOWN);
+  return (files ?? "").split("\n").map((f) => f.trim()).filter((f) => f && isTestFile(f)).slice(0, MAX_TESTS_SHOWN);
 }
 
 

@@ -1,5 +1,6 @@
 /** Which older commits said why, kept in the local cache so no hook has to ask git. A commit
  *  never changes, so an answer never goes stale; a missing one means the draft is shown. */
+import { isReadBug } from "../core/unreadBug.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../core/io.js";
@@ -44,5 +45,5 @@ export function learnStatedReasons(root: string, decisions: readonly Decision[])
 /** What the rule files and the opened-file notice say about a file. */
 export function fileHistory(root: string, store: HunchStore): FileHistory {
   const decisions = store.told(store.advisoryRecs("decisions"));
-  return { decisions, bugs: store.advisoryRecs("bugs"), heldBack: heldBack(root, decisions) };
+  return { decisions, bugs: store.advisoryRecs("bugs").filter(isReadBug), heldBack: heldBack(root, decisions) };
 }

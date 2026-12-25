@@ -12,6 +12,7 @@
  * nothing: the edit hook shows a file's rules as before. Written at session start and with
  * the other grounding docs; `rule_files` in core/hookSwitches.ts turns them off.
  */
+import { isReadBug } from "../core/unreadBug.js";
 import { testsLine, testsOf } from "../core/testFiles.js";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync } from "node:fs";
@@ -152,7 +153,7 @@ function historyLines({ decisions, bugs, heldBack }: FileHistory, fixes: Fixes =
   };
   const newest = <T extends { id: string }>(at: (r: T) => string) => (a: T, b: T): number => at(b).localeCompare(at(a)) || (a.id < b.id ? -1 : 1);
   for (const d of decisions.filter((r) => !heldBack?.has(r.id) && speaks(r, fixes)).sort(newest((r) => r.date))) add(d.related_files, "decisions", decisionLine(d, fixes), MAX_DECISIONS);
-  for (const b of bugs.filter((r) => r.root_cause.trim()).sort(newest(() => ""))) add(b.affected_files, "bugs", bugLine(b), MAX_BUGS);
+  for (const b of bugs.filter((r) => r.root_cause.trim() && isReadBug(r)).sort(newest(() => ""))) add(b.affected_files, "bugs", bugLine(b), MAX_BUGS);
   return new Map([...byFile].slice(0, MAX_HISTORY_FILES).map(([file, e]) => [file, [...e.decisions, ...e.bugs]]));
 }
 

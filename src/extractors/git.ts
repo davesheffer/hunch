@@ -13,6 +13,8 @@ import { writeFileAtomic } from "../core/io.js";
 import { hunchAttributesAreSafe, hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { safeRepoScope } from "../core/paths.js";
+import { diffWithoutSecrets } from "../core/secrets.js";
+import { notebookSource } from "../core/codeFiles.js";
 import { DIFF_TRUNCATED_LINE } from "./diff.js";
 import { initiatorChildEnv } from "../synthesis/initiator.js";
 
@@ -3555,6 +3557,39 @@ export function fileAtRef(ref: string, file: string, cwd: string): string | null
   return gitRawSafe(["show", `${ref}:${file}`], cwd);
 }
 
+/** How each of these files begins at a commit (at its parent when the commit deleted it). */
+export function headsAt(ref: string, files: readonly string[], cwd: string): Map<string, string> {
+  return new Map(files.map((file) => [file, (fileAtRef(ref, file, cwd) ?? fileAtRef(`${ref}^`, file, cwd) ?? "").slice(0, 600)] as const));
+}
+
+/** What a commit changed in a notebook's own cells, as a diff's body; "" when only outputs, counts or metadata moved. */
+export function notebookChange(ref: string, file: string, cwd: string): string {
+  const cells = (at: string): string[] => (notebookSource(fileAtRef(at, file, cwd) ?? "") ?? "").split("\n");
+  const was = cells(`${ref}^`), is = cells(ref);
+  let head = 0, tail = 0;
+  while (head < was.length && head < is.length && was[head] === is[head]) head++;
+  while (tail < was.length - head && tail < is.length - head && was.at(-1 - tail) === is.at(-1 - tail)) tail++;
+  const gone = was.slice(head, was.length - tail), come = is.slice(head, is.length - tail);
+  return gone.length || come.length ? `@@ -${head + 1},${gone.length} +${head + 1},${come.length} @@\n${[...gone.map((l) => `-${l}`), ...come.map((l) => `+${l}`)].join("\n")}\n` : "";
+}
+
+/** The files that still use each of these names, as a whole word, at a commit. Null when git could not tell. */
+export function filesNaming(ref: string, names: readonly string[], cwd: string): Map<string, Set<string>> | null {
+  const out = new Map<string, Set<string>>(names.map((name) => [name, new Set<string>()]));
+  if (!names.length) return out;
+  try {
+    const text = execFileSync("git", ["-C", cwd, "-c", "core.quotePath=false", "-c", "grep.lineNumber=false", "-c", "grep.column=false", "grep", "-IowzF", "--no-color", "--full-name", ...names.flatMap((name) => ["-e", name]), ref, "--"],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 30_000, stdio: ["ignore", "pipe", "ignore"] });
+    for (const line of text.split("\n")) {
+      const cut = line.indexOf("\0");
+      if (cut > 0) out.get(line.slice(cut + 1))?.add(line.slice(ref.length + 1, cut));
+    }
+    return out;
+  } catch (error) {
+    return (error as { status?: number }).status === 1 ? out : null; // 1: no match anywhere
+  }
+}
+
 /** Name-status records for one commit, rename-aware and NUL-delimited so paths
  * with whitespace cannot corrupt the parser. */
 export function commitChanges(sha: string, cwd: string): CommitFileChange[] {
@@ -3928,10 +3963,17 @@ export function commitGateDiff(sha: string, cwd: string): GateDiff {
 /** The unified diff for a commit, truncated to keep SYNTHESIS prompts bounded.
  *  Machine-generated noise (see DIFF_NOISE) is excluded so the model spends its
  *  budget on code that encodes intent, not on regenerated lockfiles/build output.
+ *  Secret values are taken out (and put in `found`), a notebook shows its cells only.
  *  Not for gating: use commitGateDiff. */
-export function commitDiff(sha: string, cwd: string, maxBytes = SYNTHESIS_DIFF_BUDGET): string {
-  const out = gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--format=", "--unified=2", "--", ...DIFF_NOISE], cwd);
-  return capDiff(out, maxBytes);
+export function commitDiff(sha: string, cwd: string, maxBytes = SYNTHESIS_DIFF_BUDGET, found?: Set<string>): string {
+  let out = gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--format=", "--unified=2", "--", ...DIFF_NOISE], cwd);
+  if (out.includes(".ipynb")) out = out.split(/^(?=diff --git )/m).map((part) => {
+    const file = /^diff --git a\/.*? b\/(.*\.ipynb)$/m.exec(part)?.[1], at = part.search(/^@@ /m);
+    return file && at >= 0 ? part.slice(0, at) + notebookChange(sha, file, cwd) : part;
+  }).join("");
+  const clean = diffWithoutSecrets(out);
+  for (const value of clean.found) found?.add(value);
+  return capDiff(clean.diff, maxBytes);
 }
 
 const MAX_FIX_FILES = 20;

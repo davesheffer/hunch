@@ -301,7 +301,7 @@ test("an SVG-only commit is skipped", async () => {
   store.json.ensureDirs();
   const r = await syncCommit(store, root);
   assert.equal(r.status, "skipped");
-  assert.equal(r.reason, "no code or markdown files changed");
+  assert.equal(r.reason, "no file someone wrote changed (only generated, vendored, lock, data or key files)");
   store.close();
   cleanupDir(root);
 });

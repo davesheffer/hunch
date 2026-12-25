@@ -7,9 +7,11 @@
  * the same commit updates rather than duplicates. New records are LOW-confidence
  * and `proposed` until confirmed — advisory and cheap to discard.
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import { amendsTags, revertsTags, unmergedTag } from "../extractors/landing.js";
-import { isInstallCommit, branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
+import { isInstallCommit, branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, filesNaming, headsAt, notebookChange, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
 import { isFixSubject, mainOrigins, repairEvidence, rewriteEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
@@ -25,6 +27,10 @@ import { prContextFor, type PrContext } from "./prContext.js";
 import type { Decision, Bug, Constraint, Component, Symbol } from "../core/types.js";
 import type { TestReport } from "../extractors/testreport.js";
 import { isSubstantive } from "../extractors/languages.js";
+import { codeLanguage, isBotBump, isGeneratedPath, needsHead, onlyVersionsMoved } from "../core/codeFiles.js";
+import { isTestFile } from "../core/testFiles.js";
+import { summaryResult } from "../core/observedCheck.js";
+import { withoutValues } from "../core/secrets.js";
 
 // Subjects that signal mechanical churn. `chore(deps):` is matched as a literal
 // prefix on its own: a word-boundary check after the closing parenthesis would
@@ -75,6 +81,16 @@ export function isSignificant(meta: { body: string }, a: DiffAnalysis, files: st
   return false;
 }
 
+/** What a file is said to have retired: a name some other code still uses was not. */
+function goneFromCode(retired: DiffAnalysis["retired"], sha: string, root: string): Decision["retired"] {
+  const { by_file: byFile, ...all } = retired;
+  if (!byFile) return all;
+  const naming = filesNaming(sha, [...new Set(Object.values(byFile).flat())].slice(0, 200), root);
+  const gone = (name: string): boolean => { const files = naming?.get(name); return !!files && ![...files].some((f) => codeLanguage(f) !== null && !isTestFile(f) && !isGeneratedPath(f)); };
+  const left = Object.entries(byFile).map(([file, names]) => [file, names.filter(gone)] as const).filter(([, names]) => names.length);
+  return left.length ? { ...all, by_file: Object.fromEntries(left) } : all;
+}
+
 /** Capture a Decision from a commit. Defaults to HEAD. Pass `{ force: true }` to
  *  re-synthesize a commit that already has an (auto-drafted) decision. */
 export async function syncCommit(
@@ -106,8 +122,9 @@ export async function syncCommit(
   if (files.length < meta.files.length && files.every(isGroundingPath)) {
     return { status: "skipped", reason: "commit changes only Hunch's own store (.hunch/**) and its docs, which is circular and never synthesis input" };
   }
-  const substantiveFiles = files.filter(isSubstantive);
-  if (!substantiveFiles.length) return { status: "skipped", reason: "no code or markdown files changed" };
+  const heads = headsAt(meta.sha, files.filter(needsHead).slice(0, 50), root);
+  const substantiveFiles = files.filter((f) => isSubstantive(f, heads.get(f)) && !(f.endsWith(".ipynb") && !notebookChange(meta.sha, f, root)));
+  if (!substantiveFiles.length) return { status: "skipped", reason: "no file someone wrote changed (only generated, vendored, lock, data or key files)" };
   // A grounding refresh is Hunch's own output too (#658): capturing it records a
   // decision about the stats line, and that decision then bumps the count it describes.
   // Only the managed region may differ; a human edit to AGENTS.md's own text stays eligible.
@@ -170,8 +187,10 @@ export async function syncCommit(
     && substantiveFiles.filter((f) => d.related_files.includes(f)).length * 2 >= substantiveFiles.length) : undefined;
   if (stated && !opts.force) return { status: "skipped", reason: `already covered by ${stated.id}, which this commit carries: "${stated.title}" (--force to draft anyway)` };
 
-  const diff = commitDiff(target, root);
-  const analysis = analyzeDiff(diff);
+  const secrets = new Set<string>();
+  const diff = commitDiff(target, root, undefined, secrets);
+  if (!opts.force && onlyVersionsMoved(diff, new Set(substantiveFiles)) && (isBotBump(meta.body) || !messageSaysWhy(meta, true))) return { status: "skipped", reason: "only version numbers changed" };
+  const analysis = analyzeDiff(diff, new Set(substantiveFiles));
   // Significance gate: reserve the paid LLM for substantive commits; trivial ones
   // get the FREE deterministic draft (honestly labeled "inferred"/low-confidence,
   // so the Hunch stays accurate-by-provenance). --force always uses the provider.
@@ -197,7 +216,7 @@ export async function syncCommit(
     : opts.force || wantVerify || chat || isSignificant(meta, analysis, substantiveFiles)
       ? await selectProvider({ root })
       : new DeterministicProvider();
-  const input: CommitInput = { subject: meta.subject, body: meta.body, files: substantiveFiles, diff, analysis };
+  const input: CommitInput = { subject: withoutValues(meta.subject, secrets), body: withoutValues(meta.body, secrets), files: substantiveFiles, diff, analysis };
   // The merged PR's description often holds the why a squash commit drops (#562). Fetch
   // it only when a model will read it: never for a local-only capture (no PR text goes
   // to any provider) and not for the free deterministic draft.
@@ -215,6 +234,10 @@ export async function syncCommit(
   // (BEFORE they scaffold tripwires below) and consequences, and lower confidence on weak
   // grounding. No-ops when no assistant CLI is available; never raises trust (dec_9a2f2fe72a).
   if (wantVerify) draft = await verifyDecisionSafe(await selectVerifier({ root }), input, draft);
+
+  // Whatever a model or a message repeated of a secret stays out of the record too.
+  const plain = (text: string): string => withoutValues(text, secrets);
+  draft = { ...draft, title: plain(draft.title), context: plain(draft.context), decision: plain(draft.decision), consequences: draft.consequences.map(plain), alternatives_rejected: draft.alternatives_rejected.map(plain) };
 
   // Every telemetry/return value below must report the provider that ACTUALLY drafted
   // the record (backfill's LLM-vs-heuristic tally reads it from the return value).
@@ -311,7 +334,7 @@ export async function syncCommit(
     valid_to: existing?.valid_to ?? null,
     // What this commit DELETED — the Regression Guard later matches a re-adding
     // diff against this (recompute from the fresh analysis, even on --force).
-    retired: analysis.retired,
+    retired: goneFromCode(analysis.retired, meta.sha, root),
     provenance: {
       source: draft.source,
       confidence: draft.confidence,
@@ -360,16 +383,12 @@ function putConstraintInHome(store: HunchStore, constraint: Constraint, home: Sy
 export async function recordFailure(
   store: HunchStore,
   root: string,
-  failure: { test: string; message: string; recentDiff?: string },
+  failure: { test: string; message: string; recentDiff?: string; file?: string; command?: string },
   opts: { private?: boolean; byPerson?: boolean } = {},
 ): Promise<FailureResult> {
   const symbols = store.json.loadAll("symbols");
-  const ranked = rankSuspects(symbols, failure.message);
-  // Prefer symbols actually named in the failure — so unrelated failures don't
-  // get the same boilerplate suspect list (which would fake a recurrence).
-  const msg = failure.message.toLowerCase();
-  const mentioned = ranked.filter((s) => msg.includes(s.name.toLowerCase()));
-  const suspects = (mentioned.length ? mentioned : ranked).slice(0, 6);
+  const testFile = failure.file ? ownPath(failure.file, root, symbols) : undefined;
+  const suspects = rankSuspects(symbols, failure.message, testFile).slice(0, 6);
 
   // A private bug may contain a stack trace, customer data, or secrets. Keep the
   // whole capture local unless the caller deliberately routes it through a shared
@@ -397,7 +416,7 @@ export async function recordFailure(
   // Query text mirrors the corpus side (title+symptom+root_cause) for symmetry.
   const prior = findRecurrence(store, `${draft.title} ${draft.symptom} ${draft.root_cause}`, id, home);
 
-  const affectedFiles = [...new Set(suspects.map((s) => s.file))];
+  const affectedFiles = [...new Set([...suspects.map((s) => s.file), ...(testFile ? [testFile] : [])])];
   const bug: Bug = {
     id,
     title: known?.title ?? draft.title,
@@ -418,7 +437,7 @@ export async function recordFailure(
     provenance: known?.provenance.source.split("+").includes("human_confirmed") ? known.provenance : {
       source: draft.source,
       confidence: draft.confidence,
-      evidence: [`test:${failure.test}`, ...affectedFiles.slice(0, 6)],
+      evidence: [`test:${failure.test}`, ...(failure.command ? [`${RUN_WITH}${failure.command.replace(/\s+/g, " ").trim()}`.slice(0, 200)] : []), ...affectedFiles.slice(0, 6)],
     },
   };
   putBugInHome(store, bug, home);
@@ -455,8 +474,8 @@ export interface TestRunCapture {
   results: CapturedFailure[];
   /** Bugs resolved because their test now passes. */
   fixed: Bug[];
-  /** True when the output wasn't recognized TAP/spec and we captured one coarse bug. */
-  fallback: boolean;
+  /** True when the run failed and no failing test could be read from its output: nothing was recorded. */
+  unread: boolean;
   touchedHomes: Array<"public" | "private">;
 }
 
@@ -487,20 +506,14 @@ export async function captureTestRun(
   input: { report: TestReport; status: number | null; cmd: string; output: string; private?: boolean; byPerson?: boolean },
 ): Promise<TestRunCapture> {
   const { report, status } = input;
-  // Unrecognized output that still failed → one coarse bug from the tail, rather
-  // than silently reporting success (the worst failure mode for a learning loop).
-  let failures = report.failures;
-  let fallback = false;
-  if (!report.recognized && status !== 0) {
-    const tail = input.output.trim().split(/\r?\n/).slice(-40).join("\n");
-    failures = [{ test: input.cmd, message: `Test run failed (exit ${status}); output not TAP/spec.\n${tail}` }];
-    fallback = true;
-  }
+  // A failed run nobody could read says nothing about any test: no record, and the caller says so.
+  const failures = report.failures;
+  const unread = status !== 0 && !failures.length;
 
   const results: CapturedFailure[] = [];
   const touchedHomes = new Set<SynthesisHome>();
   for (const f of failures) {
-    const r = await recordFailure(store, root, f, { private: input.private, byPerson: input.byPerson });
+    const r = await recordFailure(store, root, { ...f, command: input.cmd }, { private: input.private, byPerson: input.byPerson });
     r.touchedHomes.forEach((home) => touchedHomes.add(home));
     results.push({ bug: r.bug, constraint: r.constraint, constraintKept: r.constraintKept });
   }
@@ -509,7 +522,7 @@ export async function captureTestRun(
   try { sha = headSha(root); } catch { /* not a git repo / no HEAD — leave null */ }
   const fixed: Bug[] = [];
   const home = store.captureHome(!!input.private, "bugs");
-  for (const name of report.passed) {
+  for (const name of new Set([...report.passed, ...passedUnnamed(store, home, report, status === 0 && (report.recognized || summaryResult(input.output) === true), input.cmd)])) {
     const b = home === "private" ? store.getPrivateRec("bugs", bugId(name)) : store.json.get("bugs", bugId(name));
     if (b && (b.status === "open" || b.status === "regressed")) {
       // What the fix replaced says which commit brought the bug in.
@@ -521,7 +534,22 @@ export async function captureTestRun(
     }
   }
 
-  return { results, fixed, fallback, touchedHomes: [...touchedHomes] };
+  return { results, fixed, unread, touchedHomes: [...touchedHomes] };
+}
+
+const RUN_WITH = "run:";
+/** Open bugs whose test passed though the runner never printed its name: its whole file, package or class was green, or the
+ *  command that showed the failure (or the same one over more tests) now passes with nothing skipped or left out. */
+function passedUnnamed(store: HunchStore, home: SynthesisHome, report: TestReport, green: boolean, cmd: string): string[] {
+  const command = cmd.replace(/\s+/g, " ").trim(), groups = report.passedGroups ?? [];
+  const chosen = /::|\s(?:-k|-m|-run|-t|-e|--(?:filter|only|testNamePattern|grep|example|exact|tests?|deselect))(?:[=\s]|$)|-Dtest=/.test(command.replace(/^\S+ -m \S+/, ""));
+  return store.recsInHome("bugs", home).filter((b) => b.status === "open" || b.status === "regressed").flatMap((b) => {
+    const test = b.lineage.detected ?? "";
+    if (!test) return [];
+    if (!chosen && groups.some((g) => test.startsWith(`${g}::`) || test.startsWith(`${g}.`))) return [test];
+    const before = b.provenance.evidence.find((e) => e.startsWith(RUN_WITH))?.slice(RUN_WITH.length);
+    return green && !report.partial && before && (before === command || (!chosen && before.startsWith(`${command} `))) ? [test] : [];
+  });
 }
 
 /** Whether a bug should auto-promote a regression Constraint (a do-not-break
@@ -627,17 +655,29 @@ function raiseFragility(store: HunchStore, files: string[], home: SynthesisHome)
   }
 }
 
-/** churn × recency × fan_in, boosted if the symbol name appears in the message. */
-function rankSuspects(symbols: Symbol[], message: string): Symbol[] {
-  const msg = message.toLowerCase();
-  return symbols
-    .map((s) => {
-      const mentioned = msg.includes(s.name.toLowerCase()) || msg.includes(s.file.toLowerCase());
-      const score = (s.metrics.churn_90d + 1) * (s.metrics.fan_in + 1) * (mentioned ? 5 : 1);
-      return { s, score };
-    })
-    .sort((a, b) => b.score - a.score)
-    .map((x) => x.s);
+/** The path a runner printed, as this repository knows it: absolute paths and bare names (`FooTest.java`) included. */
+function ownPath(printed: string, root: string, symbols: readonly Symbol[]): string | undefined {
+  const path = printed.replace(/\\/g, "/").replace(/^\.\//, "");
+  const rel = path.startsWith(`${root.replace(/\\/g, "/")}/`) ? path.slice(root.length + 1) : path;
+  if (!rel.startsWith("/") && existsSync(join(root, rel)) && !rel.split("/").includes("..")) return rel;
+  const hits = new Set(symbols.map((s) => s.file).filter((f) => rel === f || f.endsWith(`/${rel}`) || rel.endsWith(`/${f}`)));
+  return hits.size === 1 ? [...hits][0] : undefined;
+}
+
+/** A word that is code, not English: `parseConfig`, `parse_config`, `Money::round`, `round(`. */
+const CODE_NAME = /[a-z][A-Z]|_[A-Za-z]|^[A-Z][a-z]+[A-Z]|\d/;
+/** The symbols a failure points at, by churn and fan-in: those of a product file in its stack, and those it names as code.
+ *  A word of the output that happens to be a symbol's name ("run", "fail") points at nothing. */
+function rankSuspects(symbols: readonly Symbol[], message: string, testFile?: string): Symbol[] {
+  const words = new Set(message.match(/[A-Za-z_$][\w$]*/g) ?? []), called = new Set([...message.matchAll(/([A-Za-z_$][\w$]*)\s*\(/g)].map((m) => m[1]!));
+  const paths = (message.match(/[\w@.\-/\\]+\.\w+(?=[:"'),\s]|$)/g) ?? []).map((p) => p.replace(/\\/g, "/").replace(/^\.\//, ""));
+  const inStack = new Map<string, boolean>();
+  const shown = (file: string): boolean => { let hit = inStack.get(file); if (hit === undefined) inStack.set(file, hit = paths.some((p) => p === file || p.endsWith(`/${file}`))); return hit; };
+  const named = (name: string): boolean => words.has(name) && (CODE_NAME.test(name) || (name.length >= 4 && called.has(name) && !STOPWORDS.has(name.toLowerCase())));
+  const found = symbols.filter((s) => s.file !== testFile && !isTestFile(s.file)).map((s) => ({ s, score: (named(s.name) ? 5 : 0) + (shown(s.file) ? 3 : 0) })).filter((x) => x.score);
+  // Named and in the stack says it best; a name alone counts when no file is shown with it.
+  const best = Math.max(0, ...found.map((x) => x.score));
+  return found.filter((x) => best < 8 || x.score === best || x.score === 5).sort((a, b) => b.score - a.score || (b.s.metrics.churn_90d + 1) * (b.s.metrics.fan_in + 1) - (a.s.metrics.churn_90d + 1) * (a.s.metrics.fan_in + 1)).map((x) => x.s);
 }
 
 // Boilerplate/stopwords that must not drive recurrence matching — includes the

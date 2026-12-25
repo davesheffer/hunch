@@ -31,6 +31,7 @@ import { boundedSpawn } from "../core/boundedSpawn.js";
 import { writeFileAtomic } from "../core/io.js";
 import { summarizeDiff, type DiffAnalysis } from "../extractors/diff.js";
 import { languageFor } from "../extractors/languages.js";
+import { codeLanguage } from "../core/codeFiles.js";
 import type { Decision } from "../core/types.js";
 import { assertInitiatorProvider, currentInitiator, initiatorChildEnv } from "./initiator.js";
 import { discoverAgentClis, readAgentCliConfig, type AgentCliAdapter } from "./cliAdapter.js";
@@ -827,7 +828,7 @@ export class DeterministicProvider implements SynthProvider {
     const a = input.analysis;
     const summary = a ? summarizeDiff(a) : "";
     // A commit touching no code (issue #12) must not be described as "code".
-    const noun = input.files.some((f) => languageFor(f) !== null) ? "code" : "content";
+    const noun = input.files.some((f) => languageFor(f) !== null || codeLanguage(f) !== null) ? "code" : "content";
     const verb = /^(add|introduce|create|feat)/i.test(input.subject) ? "introduced"
       : /^(remove|delete|drop)/i.test(input.subject) ? "removed"
       : /^(refactor|rework|restructure)/i.test(input.subject) ? "refactored"

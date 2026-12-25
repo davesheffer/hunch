@@ -1,4 +1,5 @@
 /** Gathers what core/resumeBrief.ts says when a session picks up a branch it didn't start. */
+import { isReadBug } from "../core/unreadBug.js";
 import { lastChat } from "../core/chatNotes.js";
 import { injectionMode, noteOpened, sessionFiles } from "../core/hookcache.js";
 import { branchThinking, resumeBrief } from "../core/resumeBrief.js";
@@ -27,7 +28,7 @@ export function resumeForSession(openStore: () => HunchStore, root: string, sess
   // marked as private. `hunch switches resume_private off` leaves it out.
   const read = <K extends "decisions" | "findings" | "bugs" | "thoughts">(kind: K) => (include.private ? store.allRecs(kind) : store.advisoryRecs(kind));
   const recorded = store.told(read("decisions")), quiet = heldBack(root, recorded);
-  const decisions = recorded.filter((d) => !quiet.has(d.id)), findings = read("findings"), bugs = read("bugs");
+  const decisions = recorded.filter((d) => !quiet.has(d.id)), findings = read("findings"), bugs = read("bugs").filter(isReadBug);
   const privateIds = !include.private ? undefined : new Set((["decisions", "findings", "bugs", "thoughts"] as const).flatMap((k) => [...(store.unified ? [] : store.recsInHome(k, "private")), ...store.personalRecs(k)].map((r) => r.id)));
   const thinking = threadsOf(read("thoughts"));
   const brief = resumeBrief({

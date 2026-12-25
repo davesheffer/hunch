@@ -6,6 +6,8 @@
  * after the check can hide it (`npm test | tail`, `npm test; git status`). Otherwise the
  * runner's own summary line decides, and without one nothing is recorded.
  */
+import { runnerKind } from "./testRunners.js";
+
 export interface ObservedCheck {
   /** The check itself, without the commands around it. */
   command: string;
@@ -14,19 +16,8 @@ export interface ObservedCheck {
   basis: "exit-status" | "summary";
 }
 
-const RUNNERS = [
-  /^(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:t|test|tests|typecheck|type-check|check|lint|build)(?:[:\-][\w:-]+)?(?:\s|$)/,
-  /^(?:vitest|jest|mocha|ava|tsc|vue-tsc|eslint|biome|pytest|tox|ruff|mypy|pyright|rspec|phpunit|ctest|playwright\s+test|cypress\s+run|tsx\s+--test)(?:\s|$)/,
-  /^python[\d.]*\s+-m\s+(?:pytest|unittest|mypy|ruff)(?:\s|$)/,
-  /^node(?:\s+--?[\w-]+(?:=\S+)?|\s+(?:--import|--require|-r|--loader)\s+\S+)*\s+--(?:test|check)(?:\s|$)/,
-  /^go\s+(?:test|vet|build)(?:\s|$)/,
-  /^cargo\s+(?:test|check|clippy|build|nextest)(?:\s|$)/,
-  /^(?:mix|dotnet|swift|deno|bun|zig\s+build)\s+test(?:\s|$)/,
-  /^(?:mvn|\.?\/?mvnw|gradle|\.?\/?gradlew)\s+(?:\S+\s+)*(?:test|verify|check|build)(?:\s|$)/,
-  /^make\s+(?:test|tests|check|lint)(?:\s|$)/,
-];
-/** Commands that ask a runner about itself, or keep it running. */
-const NOT_A_RUN = /\s(?:--help|-h|--version|--watch|--watchAll|--ui|--list|--listTests|--collect-only)(?:[=\s]|$)/;
+/** Inside a loop or a condition: how often it ran, or whether, is not told. */
+const IN_A_BLOCK = /^(?:do|then|if|else|elif|while|until|[({!])(?:\s|$)/;
 /** Commands that may stand before a check without being the reason it failed. */
 const SETUP = /^(?:cd|export|set|source|\.|unset|pushd)(?:\s|$)/;
 
@@ -58,20 +49,11 @@ export function shellSegments(command: string): Segment[] | null {
   return out.filter((s) => s.text);
 }
 
-/** The program a segment runs, without variables, `time`, `timeout 60` or `npx` in front. */
-function program(text: string): string {
-  let rest = text, prior = "";
-  while (rest !== prior) {
-    prior = rest;
-    rest = rest
-      .replace(/^[A-Za-z_]\w*=(?:"[^"]*"|'[^']*'|[^\s'"]*)\s+/, "")
-      .replace(/^(?:env|time|command)\s+/, "")
-      .replace(/^timeout\s+(?:-\S+\s+)*\d+[smh]?\s+/, "")
-      .replace(/^(?:npx|bunx|pnpm\s+(?:exec|dlx)|yarn\s+(?:exec|dlx)|uv\s+run|poetry\s+run|bundle\s+exec)\s+(?:(?:--no-install|--yes|-y|--)\s+)*/, "")
-      .replace(/^['"]?(?:[^\s'"]*\/)?(node|python[\d.]*)['"]?\s/, "$1 ")
-      .replace(/^(?:\.\/)?node_modules\/\.bin\//, "");
-  }
-  return rest;
+/** Does this command line run a check anywhere in it? A shape this cannot follow is cut at its operators. */
+export function runsCheck(command: string): boolean {
+  if (command.length > 20_000) return false;
+  const parts = shellSegments(command)?.map((s) => s.text) ?? command.split(/&&|\|\||[;|\n]/);
+  return parts.some((part) => runnerKind(part) !== null);
 }
 
 /** What a runner's closing summary says, or null when there is none to trust. */
@@ -86,6 +68,12 @@ export function summaryResult(output: string): boolean | null {
     else if ((m = /^test result: (ok|FAILED)\b/.exec(line))) { if (m[1] === "FAILED") return false; passed = true; }
     else if (/^(?:FAIL|--- FAIL:)\s/.test(line) || /^\s+[1-9]\d* failing\b/.test(line)) return false;
     else if (/^ok\s+\S+\s+(?:[\d.]+s|\(cached\))/.test(line) || /^\s+[1-9]\d* passing\b/.test(line)) passed = true;
+    // PHPUnit, Pest, RSpec, minitest, ExUnit, unittest, dotnet, Maven, Gradle, nextest, ctest
+    else if (/^(?:FAILURES!|ERRORS!|FAILED \((?:failures|errors)=.*|BUILD FAILED\b.*|\[(?:INFO|ERROR)\] BUILD FAILURE|\s*Failed!\s+-\s.*)$/.test(line)) return false;
+    else if (/^(?:OK \(\d+ tests?.*\)|OK(?: \(.*\))?|BUILD SUCCESSFUL\b.*|\[INFO\] BUILD SUCCESS|\s*Passed!\s+-\s.*|OK, but .*)\s*$/.test(line)) passed = true;
+    else if ((m = /^(?:\d+ (?:doctests?|propert(?:y|ies)), )*\d+ (?:examples?|tests?|runs?)(?:, \d+ assertions)?, (\d+) failures?(?:, (\d+) errors?)?/.exec(line))) { if (Number(m[1]) || Number(m[2] ?? 0)) return false; passed = true; }
+    else if ((m = /^\s*Summary \[.*\] +\d+(?:\/\d+)? tests? run: \d+ passed.*?(?:, (\d+) failed)?/.exec(line))) { if (/[1-9]\d* (?:failed|timed out)/.test(line)) return false; passed = true; }
+    else if ((m = /^\d+% tests passed, (\d+) tests failed/.exec(line))) { if (m[1] !== "0") return false; passed = true; }
   }
   return passed ? true : null;
 }
@@ -94,7 +82,7 @@ export function observedCheck(command: string, outcome: { status: "success" | "f
   if (command.length > 20_000) return null;
   const parts = shellSegments(command);
   if (!parts || parts.some((s) => s.after === "&")) return null;
-  const at = parts.map((s, i) => (RUNNERS.some((r) => r.test(program(s.text))) && !NOT_A_RUN.test(s.text) ? i : -1)).filter((i) => i >= 0);
+  const at = parts.map((s, i) => (!IN_A_BLOCK.test(s.text) && runnerKind(s.text) ? i : -1)).filter((i) => i >= 0);
   if (!at.length) return null;
   const last = at.at(-1)!;
   const name = at.map((i) => parts[i]!.text.replace(/\s+\d?>>?&?\s*\S+/g, "").replace(/\s+/g, " ").trim()).join(" && ").slice(0, 200);

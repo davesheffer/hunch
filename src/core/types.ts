@@ -284,6 +284,7 @@ export type Symbol = z.infer<typeof SymbolSchema>;
 export const RetiredSignalSchema = z.object({
   symbols: z.array(z.string()).default([]).describe("symbol names this decision removed"),
   deps: z.array(z.string()).default([]).describe("external deps this decision dropped"),
+  by_file: z.record(z.string(), z.array(z.string())).optional().describe("the same names by the file each was taken out of, only those the project's code no longer had"),
 });
 export type RetiredSignal = z.infer<typeof RetiredSignalSchema>;
 

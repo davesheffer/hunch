@@ -3,6 +3,7 @@
  * the hook-only bundle (hookMain.ts) can run it without loading the whole CLI.
  * MUST NOT import ./index.js (directly or transitively).
  */
+import { isReadBug } from "../core/unreadBug.js";
 import { testsLine, testsOf } from "../core/testFiles.js";
 import { historyInFiles, linesForFiles, rulesInFiles, saysLittle, syncRuleFiles } from "../integrations/ruleFiles.js";
 import { fileHistory, heldBack } from "../integrations/statedReasons.js";
@@ -246,7 +247,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             // The store opens only once the output parses as a failing test report.
             recall = recallFailures(evt.tool_outcome.output, () => {
               const opened = openStore();
-              return stale ? [] : opened.allRecs("bugs");
+              return stale ? [] : opened.allRecs("bugs").filter(isReadBug);
             }, seen);
           } catch { recall = { text: "", bugs: [] }; }
         }
@@ -1056,7 +1057,7 @@ async function actionableEscalationsWithAnchors(root: string, store: HunchStore)
   const anchors = new Map<string, readonly string[]>(all.map((d) => [d.id, d.related_files] as const));
   const escalations = pendingEscalations(decisions);
   escalations.push(...premiseEscalations(decisions, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
-  const worded = [...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")];
+  const worded = [...store.inUseRecs("constraints"), ...store.inUseRecs("bugs").filter(isReadBug), ...store.inUseRecs("findings")];
   for (const r of worded) if (r.provenance.other_edits) anchors.set(r.id, "scope" in r ? r.scope : r.affected_files);
   escalations.push(...editConflictEscalations([...decisions, ...worded]));
   const queue = readActivePendingRepairs(root);
@@ -1105,7 +1106,7 @@ function scorePromptSelection(root: string, store: HunchStore, provider: HookPro
   const quiet = heldBack(root, decisions);
   return selectForTask(liveSelectionRecords({
     decisions: quiet.size ? decisions.filter((d) => !quiet.has(d.id)) : decisions,
-    bugs: store.allRecs("bugs"),
+    bugs: store.allRecs("bugs").filter(isReadBug),
     constraints: store.allRecs("constraints"),
     findings: store.allRecs("findings"),
   }), stripHostBlocks(evt.prompt ?? ""), { root, pathExists: (p) => existsSync(join(root, p)) });

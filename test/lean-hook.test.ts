@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { testsOf } from "../src/core/testFiles.js";
 import { analyzeDiff } from "../src/extractors/diff.js";
-import { isFixSubject, stillLacks } from "../src/core/siblingfix.js";
+import { isFixSubject, parameterTypes, stillLacks } from "../src/core/siblingfix.js";
 import { selectForTask } from "../src/core/taskSelection.js";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
 import { hooksLeftBehind } from "../src/integrations/health.js";
@@ -72,7 +72,7 @@ test("retired names: what the code no longer has, not a test's helper and not wh
     removed("lib/a.js", "function oldTotal() {}"), removed("lib/b.js", "function movedTotal() {}"), added("lib/c.js", "function movedTotal() {}"),
     removed("test/a.test.js", "function makeCart() {}"), removed("test/b.test.js", 'import x from "sinon";'), removed("lib/d.js", 'import y from "left-pad";'),
   ].join(""));
-  assert.deepEqual(retired, { symbols: ["oldTotal"], deps: ["left-pad"] });
+  assert.deepEqual(retired, { symbols: ["oldTotal"], deps: ["left-pad"], by_file: { "lib/a.js": ["oldTotal"], "lib/d.js": ["left-pad"] } }, "each under the file it was taken out of");
 });
 
 test("a checkout whose hooks git left behind says so; one that has them, or whose project never ignored them, doesn't", (t) => {
@@ -95,13 +95,27 @@ test("a checkout whose hooks git left behind says so; one that has them, or whos
   assert.deepEqual(hooksLeftBehind(root, join(root, "nobody")), []);
 });
 
-test("a fix this copy already has, or its sibling lost again, is no missing fix", () => {
-  const fix = { added: ["  this.callback = null", "  run(callback, null, err)"], removed: ["  callback(err)"] };
-  const sibling = "function a (err) {\n  this.callback = null\n  run(callback, null, err)\n}";
-  assert.equal(stillLacks(fix, "function b (err) {\n  callback(err)\n}", sibling), true);
-  assert.equal(stillLacks(fix, "function b (err) {\n    this.callback = null\n    run(callback, null, err)\n  close()\n}", sibling), false, "already here");
-  assert.equal(stillLacks(fix, "function b (err) {\n  later(err)\n}", "function a (err) {\n  other(err)\n}"), false, "the sibling moved on");
-  const wider = { added: ["  const { callback, opaque } = this"], removed: ["  const { callback } = this"] };
-  assert.equal(stillLacks(wider, "  const { res, callback, body, opaque } = this", "  const { callback, opaque } = this"), false, "here within a longer line");
-  assert.equal(stillLacks({ added: ["  if (x) stop()"], removed: ["  if (!x) stop()"] }, "  if (!x) stop()", "  if (x) stop()"), true, "a turned condition is still wrong here");
+test("a fix is missing only where the code it replaced still stands", () => {
+  const fn = (name: string, ...lines: string[]) => ({ name, body: `function ${name} (err) {\n${lines.map((l) => `  ${l}`).join("\n")}\n}` });
+  const fix = { hunks: [[" function a (err) {", "-  notifyWaiting(this.callback, err)", "+  const { callback } = this", "+  this.callback = null", "+  notifyWaiting(callback, err)", " }"]] };
+  const sibling = fn("a", "const { callback } = this", "this.callback = null", "notifyWaiting(callback, err)");
+  const lacks = (...lines: string[]) => stillLacks(fix, fn("b", ...lines), sibling);
+  assert.equal(lacks("notifyWaiting(this.callback, err)"), true);
+  assert.equal(lacks("notifyWaiting(", "  this.callback,", "  err,", ");"), true, "however it is laid out");
+  assert.equal(lacks("const { callback } = this;", "this.callback = null;", "notifyWaiting(callback,", "  err);"), false, "already here, formatted differently");
+  assert.equal(lacks("queueMicrotask(() => close(err))"), false, "never had what the fix replaced");
+  assert.equal(stillLacks(fix, fn("b", "notifyWaiting(this.callback, err)"), fn("a", "other(err)")), false, "the sibling moved on");
+  const turned = { hunks: [["   const limit = readLimit(options)", "-  if (!limit) stop()", "+  if (limit) stop()", "   return limit"]] };
+  assert.equal(stillLacks(turned, fn("b", "const limit = readLimit(options)", "if (!limit) stop()", "return limit"), fn("a", "const limit = readLimit(options)", "if (limit) stop()", "return limit")), true, "a turned condition is still wrong here");
+  const guard = { hunks: [["   const raw = readFile(path)", "+  if (raw === null) return emptyConfig()", "   return parseConfig(raw)"]] };
+  const guarded = fn("a", "const raw = readFile(path)", "if (raw === null) return emptyConfig()", "return parseConfig(raw)");
+  assert.equal(stillLacks(guard, fn("b", "const raw = readFile(path)", "return parseConfig(raw)"), guarded), true, "a guard between the same two lines");
+  assert.equal(stillLacks(guard, fn("b", "const raw = await fetchText(url)", "return parseConfig(raw)"), guarded), false, "another place altogether");
+});
+
+test("a copy takes the same things: declared parameter types are compared where a language has them", () => {
+  assert.deepEqual(parameterTypes({ name: "set", body: "func set(value reflect.Value, files []*multipart.FileHeader) error {" }), ["reflect.Value", "[]*multipart.FileHeader"]);
+  assert.deepEqual(parameterTypes({ name: "read", body: "function read(path: string, opts: { a: number } = {}): void {" }), ["string", "{a:number}"]);
+  assert.deepEqual(parameterTypes({ name: "read", body: "public function read(Request $request, $next) {" }), ["Request", ""]);
+  assert.equal(parameterTypes({ name: "read", body: "function read(path, opts) {" }), null);
 });

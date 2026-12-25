@@ -167,7 +167,7 @@ ${doc}    out = []
         out.append((key, entry.get("value")))
     return sorted(out)
 `;
-test("a `# type:` comment change is no lesson; the same line inside a docstring is", t => {
+test("a change to a `# type:` comment or a docstring is no lesson: no copy is wrong for lack of it", t => {
   const root = mkdtempSync(join(tmpdir(), "hunch-sibling-"));
   t.after(() => cleanupDir(root));
   execFileSync("git", ["init", "-q", root]);
@@ -191,9 +191,7 @@ ${pyFn("collect_entries_all", "# type: (tuple) -> list", docA("# type: (list) ->
   writeFileSync(join(root, "pkg", "b.py"), `
 ${pyFn("collect_entries_all", "# type: (tuple) -> list", docA("# type: (tuple) -> list", "  "))}`);
   commit(root, "fix: docstring example");
-  const lessons = siblingLessonsFor(root, "pkg/a.py", [], opts);
-  assert.equal(lessons.length, 1);
-  assert.equal(lessons[0]?.siblingFile, "pkg/b.py");
+  assert.deepEqual(siblingLessonsFor(root, "pkg/a.py", [], opts), []);
 });
 
 test("an interface every variant implements is an override, not a copy; two copies stay a copy", t => {
@@ -319,7 +317,7 @@ test("a truncated inventory keeps what it parsed and the next call carries on", 
   // A zero scan budget parses nothing: no candidates, no lesson.
   assert.deepEqual(siblingLessonsFor(root, "a/x.ts", [], { inventoryBudgetMs: 0 }), []);
   const inventoryFile = join(root, ".hunch-cache", "siblingfix", "inventory.json");
-  assert.deepEqual(JSON.parse(readFileSync(inventoryFile, "utf8")), { version: 1, files: {} });
+  assert.deepEqual(JSON.parse(readFileSync(inventoryFile, "utf8")), { version: 2, files: {} });
   // The next call parses what is missing and finds z's sibling.
   const lessons = siblingLessonsFor(root, "z/x.ts", [], { budgetMs: 60_000 });
   assert.deepEqual(lessons.map((l) => `${l.symbol}~${l.sibling}`), ["isOurZClaudeHook~isOurZProviderHook"]);

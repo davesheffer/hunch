@@ -10,7 +10,8 @@
  *   - bugLineage():     bugs matching a symptom/symbol + their lineage
  *   - fragility():      ranked fragility report with evidence
  */
-import { TEST_FILE } from "../core/testFiles.js";
+import { isTestFile } from "../core/testFiles.js";
+import { isReadBug } from "../core/unreadBug.js";
 import { memoized } from "../core/hookMemo.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -1066,7 +1067,7 @@ export class HunchStore {
         insBug.run({ id: b.id, title: b.title, symptom: b.symptom, rc: b.root_cause, sev: b.severity, status: b.status,
           af: JSON.stringify(b.affected_files), as: JSON.stringify(b.affected_symbols), lin: JSON.stringify(b.lineage),
           ps: b.provenance.source, pc: b.provenance.confidence, pe: JSON.stringify(b.provenance.evidence) });
-        fts(b.id, "bugs", b.title, bugSearchBody(b));
+        if (isReadBug(b)) fts(b.id, "bugs", b.title, bugSearchBody(b));
       }
       counts.bugs = bugs.length;
     }
@@ -1936,7 +1937,7 @@ export class HunchStore {
     const byId = lookup && (WHY_GENERATED_ID.test(target) || (opts.asOf && this.whyRecord(target, opts.canRead).record))
       ? lookup : undefined;
     const decisions = this.told(this.allRecs("decisions")).filter(opts.canRead ?? (() => true));
-    const bugs = this.allRecs("bugs").filter(opts.canRead ?? (() => true));
+    const bugs = this.allRecs("bugs").filter(isReadBug).filter(opts.canRead ?? (() => true));
     const constraints = this.allRecs("constraints").filter(opts.canRead ?? (() => true));
     const symbols = this.allRecs("symbols").filter(opts.canRead ?? (() => true));
     const components = this.allRecs("components").filter(opts.canRead ?? (() => true));
@@ -2430,7 +2431,7 @@ export class HunchStore {
     if (!c) return out;
     const dec = c.source_decision ? get("decisions", c.source_decision) : null;
     if (dec) out.decision = { id: dec.id, title: dec.title, decision: dec.decision };
-    const bugs = this.suppressPrivate ? this.json.loadAll("bugs") : this.allRecs("bugs");
+    const bugs = (this.suppressPrivate ? this.json.loadAll("bugs") : this.allRecs("bugs")).filter(isReadBug);
     // Deterministic when several bugs link one constraint (the verdict claims to be
     // deterministic): highest severity first, then lowest id — never filesystem order.
     const SEV: Record<string, number> = { critical: 3, high: 2, medium: 1, low: 0 };
@@ -2601,7 +2602,7 @@ export class HunchStore {
     const topLevel = (name: string): boolean => {
       if (!opts.addedLines) return true;
       const word = new RegExp(`^(?=\\S)(?:[^\\s=(]+\\s+)+[*&]?${name.replace(/\$/g, "\\$")}(?![\\w$])`);
-      return [...opts.addedLines].some(([file, lines]) => !TEST_FILE.test(file) && lines.some((l) => word.test(l)));
+      return [...opts.addedLines].some(([file, lines]) => !isTestFile(file) && lines.some((l) => word.test(l)));
     };
     const symbols = this.allRecs("symbols");
     const out: Array<{ name: string; kind: string; existingFile: string }> = [];
@@ -2611,7 +2612,7 @@ export class HunchStore {
       if (seen.has(name) || name.length < 4 || !KINDS.has(sc.kind) || STOP.has(name.toLowerCase())) continue;
       if (removedNames.has(name)) continue; // the same name was removed in this diff → moved, not duplicated
       if (!topLevel(name)) continue;
-      const hit = symbols.find((s) => s.name === name && !TEST_FILE.test(s.file) && !changed.has(s.file) && EXISTING_KINDS.has(s.kind) && roots.has(s.file.split("/")[0]));
+      const hit = symbols.find((s) => s.name === name && !isTestFile(s.file) && !changed.has(s.file) && EXISTING_KINDS.has(s.kind) && roots.has(s.file.split("/")[0]));
       if (hit) {
         seen.add(name);
         out.push({ name, kind: sc.kind, existingFile: hit.file });
@@ -2803,18 +2804,20 @@ export class HunchStore {
    *  available at edit time, so this surfaces the risk as context, not a block. */
   retiredForFile(file: string): RetiredNote[] {
     const out: RetiredNote[] = [];
+    const defined = this.db.prepare(`SELECT 1 FROM symbols WHERE name = ? LIMIT 1`);
     for (const d of this.told(this.allRecs("decisions"))) {
       if (!isInForce(d)) continue;
-      if (!d.retired.symbols.length && !d.retired.deps.length) continue;
-      if (!d.related_files.some((f) => pathsRelated(f, file))) continue;
-      out.push({ decision: d.id, title: d.title, symbols: d.retired.symbols, deps: d.retired.deps, files: d.related_files.length });
+      // Only what this very file lost, and only while no code has it back. An older record doesn't say which file.
+      const names = (d.retired.by_file?.[file] ?? []).filter((name) => !defined.get(name));
+      if (!names.length) continue;
+      out.push({ decision: d.id, title: d.title, symbols: names.filter((n) => !d.retired.deps.includes(n)), deps: names.filter((n) => d.retired.deps.includes(n)), files: d.related_files.length });
     }
     return out;
   }
 
   /** Bugs matching a symptom (FTS over bugs) or a symbol, with lineage (hunch_bug_lineage). */
   bugLineage(symptomOrSymbol: string, canRead?: (record: unknown) => boolean): Bug[] {
-    const bugs = this.allRecs("bugs").filter(canRead ?? (() => true));
+    const bugs = this.allRecs("bugs").filter(isReadBug).filter(canRead ?? (() => true));
     const direct = bugs.filter(
       (b) => b.affected_symbols.includes(symptomOrSymbol) || b.affected_files.includes(symptomOrSymbol),
     );
@@ -2840,7 +2843,7 @@ export class HunchStore {
   /** Ranked fragility report (hunch fragile). fragility = weighted churn + bugs + fan-in. */
   fragility(limit = 15): FragileNode[] {
     const syms = this.allRecs("symbols");
-    const bugs = this.allRecs("bugs");
+    const bugs = this.allRecs("bugs").filter(isReadBug);
     // bug counts per symbol from actual bug records (authoritative over stale metric)
     const bugBySym = new Map<string, number>();
     for (const b of bugs) for (const s of b.affected_symbols) bugBySym.set(s, (bugBySym.get(s) ?? 0) + 1);

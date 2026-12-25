@@ -5214,6 +5214,7 @@ program
   });
 
 // ---- test (failure-learning loop) -----------------------------------------
+const UNREAD_RUN = "The run failed, but its output names no failing test Hunch can read, so no bug was recorded.";
 program
   .command("test")
   .description("Run the test suite; capture failures as Bugs (suspects + recurrence → Constraints), mark passing tests' bugs fixed.")
@@ -5241,11 +5242,9 @@ program
     const report = parseTestReport(output);
 
     if (opts.dryRun) {
-      const willFallback = !report.recognized && run.status !== 0;
-      const n = willFallback ? 1 : report.failures.length;
-      console.log(`DRY RUN — exit ${run.status}, ${report.passed.length} passed, ${n} failure(s)${willFallback ? " (fallback: output not TAP/spec)" : ""}:`);
+      const unread = !report.failures.length && run.status !== 0;
+      console.log(`DRY RUN — exit ${run.status}, ${report.passed.length} passed, ${report.failures.length} failure(s)${unread ? `. ${UNREAD_RUN}` : ":"}`);
       for (const f of report.failures) console.log(`  ✗ ${f.test}`);
-      if (willFallback) console.log(`  ✗ ${cmdStr} (whole-suite)`);
       store.close();
       return;
     }
@@ -5256,6 +5255,7 @@ program
       else if (constraint) console.log(`  ⚠ ${bug.id} "${bug.title}" → promoted constraint ${constraint.id} [${constraint.severity}]${constraint.status === "draft" ? ` as a DRAFT: approve with \`hunch review --confirm ${constraint.id}\` to activate` : ""}`);
       else console.log(`  ✗ ${bug.id} "${bug.title}" [${bug.severity}]${bug.lineage.recurrence_of ? ` ↳ recurrence of ${bug.lineage.recurrence_of}` : ""}`);
     }
+    if (cap.unread) console.log(`  ${UNREAD_RUN}`);
     for (const b of cap.fixed) console.log(`  ✓ ${b.id} "${b.title}" → fixed (test passing)`);
 
     store.reindex();

@@ -13,37 +13,60 @@
  *  - A failure's `message` is the test name plus its indented diagnostic block —
  *    exactly the context recordFailure() feeds the synthesizer for root-cause and
  *    suspect ranking.
- *  - If NEITHER shape is recognized, we return empty lists + recognized=false so
- *    the caller falls back to a coarse "the suite failed" bug from the raw tail —
- *    never silently reports success.
+ *  - Other runners (pytest, go test, PHPUnit, …) are read in testOutputs.ts.
+ *  - If no shape is recognized, we return empty lists + recognized=false so the
+ *    caller can say it did not understand the output — never silently reports success.
  *  - Results are deduped by name (a spec reporter can echo a failing test in its
  *    end-of-run recap).
  */
+
+import { readRunnerOutput } from "./testOutputs.js";
 
 export interface TestFailure {
   /** Stable test identifier (the description) — seeds the bug id. */
   test: string;
   /** Name + diagnostic block; the root-cause/suspect context for synthesis. */
   message: string;
+  /** The test's own file, as the runner printed it. */
+  file?: string;
 }
 
 export interface TestReport {
   failures: TestFailure[];
   /** Names of tests that passed — used to mark previously-open bugs as fixed. */
   passed: string[];
-  /** True iff at least one result line (TAP or spec) was recognized. */
+  /** Files, packages or classes in which every test that ran passed (runners that don't name each pass). */
+  passedGroups?: string[];
+  /** Tests were skipped or left out, so a green run doesn't mean each of them passed. */
+  partial?: boolean;
+  /** True iff at least one test's result was recognized. */
   recognized: boolean;
 }
 
 // TAP: `ok 12 - desc` / `not ok 3 - desc` (the "- " separator is optional).
 const TAP = /^(not ok|ok)\s+\d+\s*-?\s*(.*)$/;
 // spec: `✔ desc (1.2ms)` (pass) or `✖ desc (1.2ms)` (fail). ✓/✗ accepted too.
-const SPEC = /^([✔✓✖✗])\s+(.*)$/;
-const DURATION = /\s+\(\d+(?:\.\d+)?ms\)\s*$/; // trailing " (1.2ms)" spec suffix
+const SPEC = /^([✔✓✖✗✕×⨯])\s+(.*)$/;
+const DURATION = /\s+(?:\(\d+(?:\.\d+)?\s?m?s\))\s*$|\s{2,}\d+(?:\.\d+)?m?s\s*$/; // trailing " (1.2ms)" spec suffix
 const DIRECTIVE = /#\s*(SKIP|TODO)\b/i;
 
 /** Parse TAP-or-spec text. Pure + synchronous so it's trivially unit-testable. */
 export function parseTestReport(output: string): TestReport {
+  // A runner that names its own shape is read by that; marks and TAP are what is left.
+  const read = readRunnerOutput(output), marks = parseMarks(output);
+  if (!read.length) return LEFT_OUT.test(output) ? { ...marks, partial: true } : marks;
+  const failures = new Map(read.flatMap((r) => r.failures).map((f) => [f.test, f]));
+  // jest prints `✕ name` in the list and `● suite › name` with the message: one test.
+  const told = (name: string): boolean => [...failures.keys()].some((t) => t === name || t.endsWith(` › ${name}`) || t.endsWith(name));
+  for (const f of marks.failures) if (!told(f.test)) failures.set(f.test, f);
+  const passed = new Set([...read.flatMap((r) => r.passed), ...marks.passed].filter((name) => !failures.has(name)));
+  return { failures: [...failures.values()], passed: [...passed], passedGroups: [...new Set(read.flatMap((r) => r.passedGroups))], partial: LEFT_OUT.test(output), recognized: true };
+}
+
+const LEFT_OUT = /\b[1-9]\d* (?:tests? )?(?:deselected|skipped|pending|filtered out|excluded|ignored|todo)\b|\bSkipped: *[1-9]|\bIncomplete: *[1-9]|no tests (?:to run|ran)/i;
+
+/** TAP lines and pass/fail marks, whoever prints them. */
+function parseMarks(output: string): TestReport {
   const lines = output.split(/\r?\n/);
   const failMap = new Map<string, TestFailure>();
   const passSet = new Set<string>();
@@ -58,9 +81,10 @@ export function parseTestReport(output: string): TestReport {
     if (!tap && !spec) continue;
     recognized = true;
 
-    const isFail = tap ? tap[1] === "not ok" : (spec![1] === "✖" || spec![1] === "✗");
+    const isFail = tap ? tap[1] === "not ok" : !"✔✓".includes(spec![1]!);
     let name = (tap ? tap[2] : spec![2]) ?? "";
     name = name.replace(DURATION, "").trim();
+    if (spec?.[1] === "×") name = name.replace(/ \d+m?s$/, "").split(" > ").join(" › "); // vitest
     if (!name) name = `test #${i + 1}`;
     if (DIRECTIVE.test(name)) continue; // skipped/todo — neither pass nor fail
     name = stripDirective(name);

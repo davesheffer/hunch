@@ -27,6 +27,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compareCodeUnits } from "./canonicalOrder.js";
+import { runsCheck } from "./observedCheck.js";
 
 export type Firmness = "off" | "advisory" | "firm" | "strict";
 
@@ -992,7 +993,9 @@ export function environmentExecutableProbes(value = process.env.HUNCH_EXECUTABLE
 
 // ------------------------------------------------------------------ profiles
 /** What counts as verification, per domain. Paths activate a domain; verify
- *  patterns are matched against Bash/PowerShell commands run AFTER an edit. */
+ *  patterns are matched against Bash/PowerShell commands run AFTER an edit.
+ *  Test, build and lint commands of any language count everywhere (testRunners.ts);
+ *  `verify` adds what else shows the change works in that domain. */
 export interface DomainProfile {
   paths: RegExp;
   verify: RegExp;
@@ -1000,16 +1003,16 @@ export interface DomainProfile {
 
 export const DEFAULT_PROFILES: Record<string, DomainProfile> = {
   backend: {
-    paths: /(^|\/)(src|lib|server|api|core|store|services?)\/|\.(ts|mts|cts|js|mjs|cjs|py|go|rs|java|rb|php|ex|exs)$/i,
-    verify: /vitest|jest|pytest|go test|cargo test|mix test|tsx --test|npm (run )?test|pnpm (run )?test|tsc|typecheck/i,
+    paths: /(^|\/)(src|lib|server|api|core|store|services?)\/|\.(ts|mts|cts|js|mjs|cjs|py|go|rs|java|kt|scala|cs|fs|rb|php|ex|exs|erl|c|cc|cpp|h|hpp|swift|dart|zig|lua|hs)$/i,
+    verify: /\btypecheck\b/i,
   },
   frontend: {
     paths: /\.(tsx|jsx|css|scss|html|vue|svelte)$|(^|\/)(components|pages|site|app|ui)\//i,
-    verify: /vite|next (build|dev)|npm run (build|dev)|pnpm (run )?(build|dev)|playwright|storybook|tsc/i,
+    verify: /\bvite(?=\s|$)|next (build|dev)|npm run (build|dev)|pnpm (run )?(build|dev)|\bplaywright (?!install)|storybook/i,
   },
   tests: {
-    paths: /(^|\/)(test|tests|__tests__|e2e|spec)\/|\.(test|spec)\.|_test\.exs$/i,
-    verify: /vitest|jest|pytest|mix test|tsx --test|npm (run )?test|pnpm (run )?test|playwright/i,
+    paths: /(^|\/)(test|tests|__tests__|e2e|spec)\/|\.(test|spec)\.|_test\.(exs|go|py|rb|dart)$|Tests?\.(php|java|kt|cs|swift)$|(^|\/)test_[^/]+\.py$/i,
+    verify: /\bplaywright (?!install)/i,
   },
   infra: {
     paths: /Dockerfile|docker-compose|\.tf$|\.tfvars$|(^|\/)(\.github|k8s|helm|terraform|infra|deploy)\/|\.ya?ml$/i,
@@ -1127,7 +1130,7 @@ export function onCommand(
     const base = f.replace(/\\/g, "/").split("/").pop();
     return !!base && command.includes(base);
   });
-  const verifyShaped = verifyPattern(state, profiles).test(command) || NODE_CHECK.test(command) || TASK_VERIFY_LAUNCHER.test(command);
+  const verifyShaped = runsCheck(command) || verifyPattern(state, profiles).test(command) || NODE_CHECK.test(command) || TASK_VERIFY_LAUNCHER.test(command);
   if ((verifyShaped || editedFileNamed) && outcome.status !== "failure") return { ...state, obligations, verifyAfterEdit: true };
   return { ...state, obligations };
 }
@@ -1290,9 +1293,10 @@ export function unverifiedNag(state: PipelineState): string {
 
 const MAX_LESSONS = 6;
 const MAX_RECALLED = 50;
+const PROFILE_CHECK = new RegExp([...Object.values(DEFAULT_PROFILES).map((p) => p.verify.source), NODE_CHECK_SOURCE].join("|"), "i");
 /** Any profile's check shape: the reminder fires when the agent starts proving
  *  its work, whatever the domain. */
-export const CHECK_SHAPE = new RegExp([...Object.values(DEFAULT_PROFILES).map((p) => p.verify.source), NODE_CHECK_SOURCE].join("|"), "i");
+export const CHECK_SHAPE = { test: (command: string): boolean => runsCheck(command) || PROFILE_CHECK.test(command) };
 
 /** Record lessons the grounding just delivered (dedup by id; first delivery keeps its baseline). */
 export function onLessonsDelivered(state: PipelineState, lessons: readonly Omit<PendingLesson, "reminded">[]): PipelineState {
