@@ -44,6 +44,8 @@ Decided since this branch started:
 | Windsurf | Through its rules file, and when the assistant asks Hunch |
 | Another assistant with MCP tools | When it asks Hunch |
 
+Windsurf can't show its assistant anything after a command. An edit there is checked as everywhere else, but when a command writes files, such as a generator, nothing is said about a rejected choice that comes back. The check at your commit still finds it.
+
 In every case the assistant can also ask by itself. `hunch integrations check` shows what was seen working on your machine.
 
 ## Ready-made commands in Claude Code

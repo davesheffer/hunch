@@ -25,6 +25,15 @@
 - **Private means private.** `hunch private` now moves all of this project's memory out of the repository and commits none of it here any more. It used to need `--migrate`, and without it most records were still committed in the open. To keep the memory in the repository and send only what is marked private, use `--keep-public`. A project that already says which kinds stay public keeps that choice.
 - **Merging worktrees no longer stops on Hunch's own file.** After a commit its record waits as a new file for the next one. A worktree's commit took it along, and Git then refused to merge that branch back over the waiting file. The waiting copy now steps aside.
 - **A review job no longer reads a note as a breakdown.** With memory in another repository, `hunch check --format sarif --public-only` printed a note on the error stream, and a job that treats that as a failure went red. The note is now inside the report.
+- **A prompt typed above your projects brings its memory.** In a session started in the folder that holds your projects, "deploy the shop to production" now brings the shop's rules, as it does inside the shop.
+- **Notebook edits are checked.** Claude Code changes notebooks with a tool of its own, and Hunch never saw it, so even a blocking rule in strict mode let the change through. An existing project gets this with `hunch update`.
+- **A rule about one helper arrives in time.** "Today is always computed with todayInShop" stayed away when your prompt only said "today" and the work was in another file. The word such a rule is about is now enough.
+- **The first file in a new folder gets the folder's rules.** A rule for `migrations/**` stayed silent until the folder held a file.
+- **When a command writes many files, no rule is missed.** Only the first three files were looked at, and a rule for all of them was told three times. Now each rule comes once, and folders with rules of their own come first.
+- **A file's own past bug is no longer pushed out by general rules.** With eight rules for every file it dropped off the list. A list that was cut now always says how many more there are and how to see them.
+- **Asking in German, French or any other language.** Your words alone don't find a rule saved in English. Your assistant is now told so and looks in English as well; before, it only heard this for other scripts, such as Hebrew.
+- **Codex in a subfolder follows the right rules.** Started in `packages/api`, its changes were judged as if they were made at the top of the project, so rules and refusals didn't apply.
+- **Codex saves a rule without an extra step.** As in Claude Code, a rule you state goes into its closing message and Hunch saves it from there. Other assistants are no longer asked for a line that nobody read; they are asked to save it with the tool.
 
 ## 2.2.0 — 2026-12-26
 
