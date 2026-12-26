@@ -3306,9 +3306,15 @@ export class HunchStore {
     const asked = (id: string): boolean => !only || only.has(id);
     const all = new Set<string>();
     for (const d of this.allRecs("decisions")) if (asked(d.id) && d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
-    for (const c of this.allRecs("constraints")) if (asked(c.id) && c.provenance.last_verified) included(c.scope).forEach((f) => all.add(f));
+    for (const c of this.allRecs("constraints")) if (asked(c.id) && c.provenance.last_verified) this.filesNamedBy(c).forEach((f) => all.add(f));
     for (const f of this.allRecs("findings")) if (asked(f.id) && f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
     return [...all];
+  }
+
+  /** The files a rule names one by one. A rule for a folder or for everything is about whatever
+   *  comes there: any commit at all would make it look out of date. */
+  private filesNamedBy(c: Constraint): string[] {
+    return included(c.scope).filter((g) => !/[*?{]/.test(g) && !this.isFolder(g.replace(/\/+$/, "")));
   }
 
   /** Drift detection (DESIGN §9 "staleness kills trust"): a decision/constraint
@@ -3330,7 +3336,7 @@ export class HunchStore {
       if (newest) out.push({ kind, id, last_verified: verified, changed_at: newest, files: files.slice(0, 8) });
     };
     for (const d of decisions) check("decision", d.id, d.related_files, d.provenance.last_verified);
-    for (const c of this.allRecs("constraints")) check("constraint", c.id, included(c.scope), c.provenance.last_verified);
+    for (const c of this.allRecs("constraints")) check("constraint", c.id, this.filesNamedBy(c), c.provenance.last_verified);
     // A LIVE finding whose affected files changed after it was observed/verified may
     // be silently fixed (or worse) — flag for re-verification (re-run its method).
     for (const f of this.allRecs("findings")) {

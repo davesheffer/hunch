@@ -183,6 +183,15 @@ test("staleness flags a record whose file changed after last_verified", () => {
   cleanup();
 });
 
+test("a rule for a folder or for every file is not out of date because of a commit", () => {
+  const { store, cleanup } = tempStore();
+  const rule = (id: string, scope: string[]) => store.json.put("constraints", { id, type: "security", statement: id, scope, severity: "warning", enforcement: "advisory_v1", rationale: "", source_decision: null, violations: [], provenance: { source: "derived", confidence: 0.9, evidence: [], last_verified: "2026-01-01T00:00:00Z" } } as never);
+  rule("con_all", ["**"]); rule("con_folder", ["src/**"]); rule("con_file", ["src/auth.ts"]);
+  assert.deepEqual(store.staleness(() => "2026-03-01T00:00:00Z").map((s) => s.id), ["con_file"]);
+  assert.deepEqual(store.stalenessFiles(), ["src/auth.ts"]);
+  cleanup();
+});
+
 test("assembleContext orders invariants first, then decisions/bugs/blast radius", () => {
   const { store, cleanup } = tempStore();
   store.json.replaceAll("symbols", [

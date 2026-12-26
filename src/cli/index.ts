@@ -4837,7 +4837,7 @@ program
       return;
     }
     const staleIds = new Set((await staleBatched(store, root, shown)).map((s) => s.id));
-    const drift = (id: string) => (staleIds.has(id) ? " ⚠STALE" : "");
+    const drift = (id: string) => (staleIds.has(id) ? " (its file changed since)" : "");
     console.log(asOf ? `Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n` : `Why "${target}":\n`);
     if (w.decisions.length) {
       console.log("DECISIONS:");
