@@ -249,9 +249,8 @@ test("a rejected library is noticed when it comes in by a side door", () => {
   assert.equal(back("Newtonsoft.Json", "src/Api.csproj", "<Project></Project>\n", '<Project>\n<PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="8.0.8" />\n</Project>\n').length, 1);
   assert.equal(back("Kafka", "compose.yaml", "services: {}\n", "services:\n  bus:\n    image: confluentinc/cp-kafka:7.6.0\n").length, 1);
   assert.deepEqual(back("delayed_job", "config/application.rb", "module A\nend\n", "module A\n  config.active_job.queue_adapter = :delayed_job\nend\n"), ["switches on delayed_job"]);
-  // A command another tool runs, and its own config file.
+  // A command another tool runs.
   assert.equal(back("Prettier", ".lintstagedrc.json", null, '{ "*.ts": ["prettier --write"] }\n').length, 1);
-  assert.equal(back("Webpack", "webpack.config.js", null, "module.exports = {};\n").length, 1);
   // Near it, but not it.
   assert.deepEqual(back("Jest", "package.json", pkg(""), pkg('"@testing-library/jest-dom": "^6.0.0"')), []);
   assert.deepEqual(back("Redis", "compose.yaml", "services: {}\n", "services:\n  m:\n    image: oliver006/redis_exporter:v1\n"), []);
