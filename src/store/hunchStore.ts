@@ -21,7 +21,6 @@ import { sweepLeftoverWrites } from "../core/io.js";
 import { graphMissing } from "../core/graphStatus.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { conflictSides } from "./merge.js";
 import { cannotWriteIn } from "../core/io.js";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, samePlace, type HunchPaths } from "../core/paths.js";
 import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extractors/unread.js";
@@ -193,7 +192,9 @@ export const cameAlong = (s: StaleRecord, lastChange: (file: string) => string):
 const isMemoryFile = (path: string): boolean => path.startsWith(".hunch/");
 /** Said of a record file that Git's conflict markers were committed in, or null. */
 function heldTwice(file: string): string | null {
-  try { return conflictSides(readFileSync(file, "utf8")) ? "a Git merge left two versions in it; `hunch sync` puts them together" : null; } catch { return null; }
+  // Without the merge code, which every hook would then load: the last marker is one that closes.
+  const complete = (text: string): boolean => /^>/.test(text.match(/^(?:<{7}|>{7})(?= |\r?$)/gm)?.at(-1) ?? "");
+  try { return complete(readFileSync(file, "utf8")) ? "a Git merge left two versions in it; `hunch sync` puts them together" : null; } catch { return null; }
 }
 
 /** Kinds that say which files they are about. */

@@ -42,6 +42,11 @@ const bundles = [
   // Hook daemon client (default on; HUNCH_HOOK_DAEMON=0 opts out): loads neither handler nor store.
   { entry: `${cli}hookClient.js`, bundle: `${cli}hook-client.bundle.js` },
 ];
+// Zod brings its messages in forty languages and sets all of them up at every start; Hunch uses English.
+const englishOnly = {
+  name: "zod-english-only",
+  setup: (b) => b.onLoad({ filter: /zod[\\/]v4[\\/]locales[\\/]index\.js$/ }, () => ({ contents: 'export { default as en } from "./en.js";', loader: "js" })),
+};
 for (const { entry: input, bundle: output } of bundles) {
   await build({
     entryPoints: [input],
@@ -55,6 +60,7 @@ for (const { entry: input, bundle: output } of bundles) {
     // no require, so give the bundle one.
     banner: { js: "import { createRequire as __hunchCreateRequire } from \"node:module\"; const require = __hunchCreateRequire(import.meta.url);" },
     legalComments: "inline",
+    plugins: [englishOnly],
     // Keep module paths as seen from the project. Resolving a symlinked
     // node_modules (the Matrix release verifier links the workspace's into its
     // clone) to its real path changes every `// <path>` comment, so the clone's
