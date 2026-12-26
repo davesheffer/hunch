@@ -44,7 +44,7 @@ import {
   sameGitPublication,
   scopedLastChangeDates, unreadableRecordFile,
 } from "../extractors/git.js";
-import { MAX_PATH_CHARS, included, isExclusion, leavesOut, pathMatchesGlob, scopeCovers, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
+import { MAX_PATH_CHARS, holdsEverywhere, included, isExclusion, leavesOut, pathMatchesGlob, scopeCovers, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
 import { cochangeFor } from "../core/cochange.js";
 import { withServedDatabase } from "../core/served.js";
 import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectTaskSlots, type RankingContext, type RankingQuery, type RankingWeights, type SlotOptions, type TaskSelection } from "../core/taskRanking.js";
@@ -3355,7 +3355,7 @@ export class HunchStore {
    *  shares a word with the phrase must not stand in for every decision and rule about it. */
   contextFor(target: string, budget = 1500, opts: { asOf?: string } = {}): { ctx: AssembledContext; hits: SearchHit[]; named: boolean; files?: string[] } {
     const ctx = this.assembleContext(target, budget, opts);
-    const named = !!(ctx.constraints.length || ctx.decisions.length || (ctx.bugs.length && !ctx.bugs_by_text) || ctx.blast_radius.length
+    const named = !!(ctx.constraints.some((c) => !holdsEverywhere(c.scope)) || ctx.decisions.length || (ctx.bugs.length && !ctx.bugs_by_text) || ctx.blast_radius.length
       || ctx.findings.length || ctx.landscape?.resources.length || ctx.landscape?.relationships.length);
     if (named || opts.asOf || this.isPathTarget(ctx.target)) return { ctx, hits: [], named };
     const files = promptPaths(target, this.paths.root).filter((f) => this.isKnownPath(f)).slice(0, 3);
@@ -3369,7 +3369,7 @@ export class HunchStore {
       files,
       ctx: {
         ...ctx,
-        constraints: found("constraints") as Constraint[],
+        constraints: [...new Map([...found("constraints") as Constraint[], ...ctx.constraints].map((c) => [c.id, c])).values()],
         decisions: found("decisions") as Decision[],
         bugs: found("bugs") as Bug[],
         findings: found("findings") as Finding[],
@@ -3402,6 +3402,13 @@ export class HunchStore {
   }
 
   /** Whether `target` names a place in the repository, on record or not, rather than text to search for. */
+  /** Whether a target is a word or a question: no file, symbol or component, so the rules for the
+   *  whole project are no answer to it. */
+  isQuestion(target: string, w: WhyResult): boolean {
+    return !w.byId && !w.decisions.length && !w.bugs.length && !w.symbols.length && !w.components.length
+      && w.constraints.every((c) => holdsEverywhere(c.scope)) && !this.isPathTarget(target) && !this.isFolder(target);
+  }
+
   private isPathTarget(target: string): boolean {
     if (target.length > MAX_PATH_CHARS || /\s/.test(target)) return false;
     return this.isKnownPath(target) || (target.includes("/") && (/\.[a-z0-9]{1,8}$/i.test(target) || existsSync(join(this.paths.root, target))));

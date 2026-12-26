@@ -35,7 +35,7 @@ import { registerStateCommands } from "./state.js";
 import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } from "./serve.js";
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
-import { noSuchFile, whyLine } from "../core/whyNothing.js";
+import { noSuchFile, noSuchFileFor, whyLine } from "../core/whyNothing.js";
 import { answeredAbove, hasMemory, homeCard } from "./homeCommand.js";
 import { notHereYet, putInOrder } from "./putInOrder.js";
 import { runDailyCheck } from "../core/leftovers.js";
@@ -4820,6 +4820,7 @@ program
     const w = store.why(target, { asOf });
     // A topic names its current decision (two of them, when the topic is contested).
     if (!asOf && !w.byId?.record) w.decisions.unshift(...liveForTopic(store.told(store.allRecs("decisions")), target).filter((d) => !w.decisions.some((x) => x.id === d.id)));
+    if (!asOf && store.isQuestion(target, w)) w.constraints = [];
     const shown = new Set([...w.decisions, ...w.constraints].map((r) => r.id));
     if (opts.json) {
       const stale = new Set((await staleBatched(store, root, shown)).map((x) => x.id));
@@ -4843,6 +4844,8 @@ program
       for (const d of w.decisions) console.log(`  • ${d.id} [${standing(d)}]${priv(d.id)}${drift(d.id)} ${d.title}\n      ${whyLine(d)} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
     }
     if (w.constraints.length) {
+      const typo = asOf ? null : noSuchFileFor(root, target, w);
+      if (typo) console.log(`${typo} These rules hold for every file:\n`);
       console.log("CONSTRAINTS (must not break):");
       for (const c of w.constraints) console.log(`  • ${c.id} [${c.severity}${ruleStateTag(c)}]${priv(c.id)}${drift(c.id)} ${c.statement}`);
     }

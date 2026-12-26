@@ -113,3 +113,17 @@ test("a list of results works out the decisions once, not once per result", (t) 
   assert.deepEqual(refs.map((ref) => (record(ref) as Decision).id), refs);
   assert.equal(times, 1);
 });
+
+test("a rule for the whole project is no answer to a question: what is about it still comes", (t) => {
+  const store = memory(t);
+  store.json.put("constraints", ConstraintSchema.parse({ id: "con_all", type: "correctness", statement: "Every page has a title", scope: ["**"], severity: "warning", provenance, date: "2026-01-01" }));
+  store.json.put("constraints", ConstraintSchema.parse({ id: "con_part", type: "correctness", statement: "No default exports", scope: ["src/ui/**"], severity: "warning", provenance, date: "2026-01-01" }));
+  store.reindex();
+  const { ctx, named } = store.contextFor("which runtime packages may the browser client use");
+  assert.equal(named, false);
+  assert.ok(ctx.decisions.some((d) => d.id === "dec_deps"));
+  assert.ok(ctx.constraints.some((c) => c.id === "con_all"), "the rule still holds for the work");
+  assert.equal(store.contextFor("src/ui/card.ts").named, true);
+  assert.equal(store.isQuestion("cents", store.why("cents")), true);
+  assert.equal(store.isQuestion("src/ui/card.ts", store.why("src/ui/card.ts")), false);
+});

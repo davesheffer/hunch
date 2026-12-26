@@ -20,7 +20,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { callerArgs, withNested } from "./callerArgs.js";
-import { noSuchFile, whyLine } from "../core/whyNothing.js";
+import { noSuchFile, noSuchFileFor, whyLine } from "../core/whyNothing.js";
 import { hunchPaths, findRoot, repoFiles, toPosixTarget, repoRelativeTarget } from "../core/paths.js";
 import { matchSymbolsTiered } from "../core/glob.js";
 import { resolveMcpToolset } from "./toolset.js";
@@ -1868,6 +1868,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       // A hand-written id held now but not in force at as_of: say so, like a generated id.
       if (asOf && !w.byId && idMiss(w) && heldNow()) w = { ...w, byId: { id: target, record: null, asOf } };
       if (w.byId?.record) return ok([...formatWhyRecord(w.byId), ...(w.byId.record.kind === "decision" && !asOf ? thinkingBehind(store, w.byId.id) : []), "", LOOKUP_DATA_FRAMING].join("\n"));
+      const question = !asOf && store.isQuestion(target, w), typo = asOf ? null : noSuchFileFor(root, target, w);
+      if (question) w = { ...w, constraints: [] };
       // store.why orders the lists: the most severe rules first, then signed, then the newest.
       const decisions = whyPage(w.decisions, page, target), constraints = whyPage(w.constraints, page, target), bugs = whyPage(w.bugs, page, target);
       if (page > 1 && !decisions.shown.length && !constraints.shown.length && !bugs.shown.length) return ok(`Nothing more recorded for "${target}": page ${page - 1} or an earlier one is the last.`);
@@ -1881,6 +1883,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       };
       const parts: string[] = [`Why for "${target}"${page > 1 ? ` (page ${page})` : ""}:`];
       if (w.byId) parts.push(`\n${formatWhyRecord(w.byId).join("\n")}`);
+      if (typo && w.constraints.length) parts.push(`\n${typo} These rules hold for every file.`);
       const full = records(Infinity);
       parts.push(...(full.join("").length <= ANSWER_CHARS ? full : [...records(240), "\nLong texts are cut; hunch_why(<id>) shows a record in full."]));
       if (page > 1) return ok(parts.join("\n"));
@@ -1892,7 +1895,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (recentTasks.length) {
         parts.push(`\nRECENT TASKS (agent work that touched this):\n${recentTasks.map((t) => `  • ${t.id} ${t.finished_at.slice(0, 10)} ${t.title} — ${t.lessons.length} lesson(s), ${t.applied.length} applied, ${t.saved.length} saved${t.conformance.some((c) => c.outcome === "violated") ? ", rule VIOLATED" : ""}`).join("\n")}`);
       }
-      if (parts.length === 1) parts.push(memoryElsewhere(root) ? `\n${ELSEWHERE}` : `\n(${((none) => (none ? `${none} ` : ""))(noSuchFile(root, target))}No recorded decisions/bugs/constraints yet for this target.)`);
+      const hits = parts.length === 1 && question ? store.rankedSearch(target, 5) : [], record = hits.length ? store.toldRecords() : null;
+      if (record) {
+        parts[0] += ` ${LOOKUP_DATA_FRAMING}`;
+        parts.push("\nIt names no file, symbol or record. What the memory has on it:\n", ...hits.map((h) => formatSearchHit(h, record(h.ref))));
+      } else if (parts.length === 1) parts.push(memoryElsewhere(root) ? `\n${ELSEWHERE}` : `\n(${((none) => (none ? `${none} ` : ""))(noSuchFile(root, target))}No recorded decisions/bugs/constraints yet for this target.)`);
       else parts[0] += ` ${LOOKUP_DATA_FRAMING}`;
       return ok(parts.join("\n") + (w.decisions.length ? "" : unreadable(store)));
     },

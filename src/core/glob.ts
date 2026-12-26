@@ -120,6 +120,8 @@ export const leavesOut = (path: string, scope: readonly string[]): boolean => sc
 /** Does a scope cover this path? The one matcher for every reader of a rule. An empty scope covers
  *  nothing here: a caller that reads it as "every file" asks for that first. */
 export const scopeCovers = (path: string, scope: readonly string[]): boolean => scope.some((g) => !isExclusion(g) && pathMatchesGlob(path, g)) && !leavesOut(path, scope);
+/** A scope that names no part of the project. Such a rule holds for a file as for any other, and says nothing about a word or a question. */
+export const holdsEverywhere = (scope: readonly string[]): boolean => included(scope).some((g) => /^(?:\*\*?\/?)+$/.test(norm(g)));
 /** A scope as a person reads it: "src/**, except src/old.ts". */
 export function scopeWords(scope: readonly string[]): string {
   const out = scope.filter(isExclusion).map((g) => g.slice(1));
