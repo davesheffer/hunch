@@ -28,6 +28,7 @@ const TF = ["**/*.{tf,tofu,hcl}"];
 export const SHELLS = ["**/*.{sh,bash,yml,yaml}", "**/Makefile", "**/package.json", ...DOCKER];
 
 export const IDIOMS: readonly Idiom[] = [
+  { when: /\bdocker ?hub\b/i, deps: ["image:docker.io/*"], words: "an image from Docker Hub" },
   // JavaScript, TypeScript, React
   { when: /\bdefault[- ]exports?\b|\bexport default\b/i, patterns: ["^\\s*export\\s+default\\b", "^\\s*export\\s*\\{[^}]*\\bas\\s+default\\b"], words: "`export default`", in: JS },
   { when: /\bclass(?:-based)?[- ]components?\b/i, patterns: ["\\bextends\\s+(?:React\\.)?(?:Pure)?Component\\b"], words: "`class … extends Component`", in: JS },

@@ -144,8 +144,10 @@ const HOLDS_DATA = /(?:^|\/)(?!(?:package|composer|tsconfig[\w.-]*|jsconfig|deno
 
 /** A line that takes the rejected thing out, or only tells about it: `localStorage.removeItem(…)`,
  *  `drop column deleted_at`, `echo "don't run kubectl apply yourself"`. */
-const takesAway = (line: string): boolean => /\.(?:remove|delete|clear|unset)(?:Item|Key|Cookie)?\(|\bdrop\s+(?:column|table|index|constraint|view|trigger|function|schema|extension)\b|^\s*delete\s+from\b|\b(?:uninstall|unregister|unsubscribe)\b|\b(?:rm|del|unset|remove|purge|prune)\s+-?\S|\bsystemctl\s+(?:--\S+\s+)*(?:disable|stop|mask)\b/i.test(line)
-  || /^[\s@-]*(?:echo|printf|write-host|puts|print|console\.(?:log|warn|info|error)|logger?\.\w+)\b[\s(]*(["'`])(?:(?!\1).)*\1[\s);]*$/i.test(line);
+const takesAway = (line: string): boolean => !RUNS_IT.test(line) && (/\.(?:remove|delete|clear|unset)(?:Item|Key|Cookie)?\(|\bdrop\s+(?:column|table|index|constraint|view|trigger|function|schema|extension)\b|^\s*delete\s+from\b|\b(?:uninstall|unregister|unsubscribe)\b|\b(?:rm|del|unset|remove|purge|prune)\s+-?\S|\bsystemctl\s+(?:--\S+\s+)*(?:disable|stop|mask)\b/i.test(line)
+  || /^[\s@-]*(?:echo|printf|write-host|puts|print|console\.(?:log|warn|info|error)|logger?\.\w+)\b[\s(]*(["'`])(?:(?!\1).)*\1[\s);]*$/i.test(line));
+/** `os.system("rm -rf …")` takes out files, not itself. */
+const RUNS_IT = /\b(?:system|popen|exec\w*|spawn\w*|run|call|check_\w+|Command|sh|shell)\s*\(/i;
 
 const had = new WeakMap<ChangeContent, Map<string, Fact[]>>();
 /** Without what the file used before in the same way: one more import of the same package, a

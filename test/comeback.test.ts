@@ -353,3 +353,32 @@ test("a library named in full is meant, whatever its family; a namesake in data 
   assert.deepEqual(back(toast, added("src/menu.json", '[{ "name": "French toast" }]\n')), []);
   assert.equal(back(toast, added("src/ui/b.tsx", "showToast('Saved');\n")).length, 1);
 });
+
+test("one maker's other library, another use and a brand-new table bring nothing back", () => {
+  const ws = given({ title: "coder/websocket for sockets", decision: "Sockets use github.com/coder/websocket.", alternatives_rejected: ["gorilla/websocket"] }, "go:github.com/gorilla/websocket");
+  assert.deepEqual(back(ws, added("go.mod", "module x\n\nrequire github.com/gorilla/csrf v1.7.2\n")), []);
+  assert.deepEqual(back(ws, added("go.mod", "module x\n\nrequire github.com/gorilla/websocket v1.5.0\n")), ["github.com/gorilla/websocket"]);
+  const http = given({ title: "HTTP calls use java.net.http", decision: "No third client library.", alternatives_rejected: ["Apache HttpClient"] }, "maven:org.apache.httpcomponents:httpclient");
+  assert.deepEqual(back(http, added("src/A.java", "import org.apache.commons.csv.CSVFormat;\n")), []);
+  const live = given({ title: "StateFlow", decision: "ViewModels expose StateFlow.", alternatives_rejected: ["LiveData"] }, "maven:androidx.lifecycle:lifecycle-livedata");
+  assert.deepEqual(back(live, added("src/A.kt", "import androidx.lifecycle.ViewModel\n")), []);
+  const index = given({ title: "Indexes are built CONCURRENTLY", alternatives_rejected: ["Plain CREATE INDEX on an existing table"], related_files: ["db/1.sql"] }, "pattern:CREATE INDEX (?!CONCURRENTLY)");
+  assert.deepEqual(back(index, added("db/2.sql", "CREATE TABLE ratings (id int);\nCREATE INDEX r_idx ON ratings (id);\n")), []);
+  assert.equal(back(index, added("db/3.sql", "CREATE INDEX t_idx ON trips (id);\n")).length, 1);
+  const retry = given({ title: "Retries go through tenacity", alternatives_rejected: ["hand-written retry loops with time.sleep"], related_files: ["ship/a.py"] }, "pattern:time\\.sleep\\( in ship");
+  assert.deepEqual(back(retry, added("ship/n.py", "for group in groups:\n    send(group)\n    time.sleep(1)\n")), []);
+  assert.equal(back(retry, added("ship/m.py", "for attempt in range(3):\n    send()\n    time.sleep(1)\n")).length, 1);
+});
+
+test("a switched-off check, a generator that is run and an image from Docker Hub are seen", () => {
+  const ignore = given({ title: "Type errors get fixed", alternatives_rejected: ["@ts-ignore comments"], related_files: ["src/a.ts"] }, "pattern:@ts-ignore");
+  assert.equal(back(ignore, added("src/b.ts", "// @ts-ignore\nrun(1);\n")).length, 1);
+  const bindata = given({ title: "Files are embedded", alternatives_rejected: ["go-bindata"] }, "go:github.com/go-bindata/go-bindata");
+  assert.deepEqual(back(bindata, added("Makefile", "assets:\n\tgo run github.com/go-bindata/go-bindata/v3/go-bindata -pkg x\n")), ["github.com/go-bindata/go-bindata/v3/go-bindata"]);
+  const shell = given({ title: "Argument lists", alternatives_rejected: ["os.system"], related_files: ["app/a.py"] }, "pattern:os\\.system");
+  assert.equal(back(shell, added("app/b.py", 'os.system(f"rm -rf {d}")\n')).length, 1);
+  const hub = given({ title: "Images come from our own registry", decision: "Images are pulled from registry.acme.example.", alternatives_rejected: ["Pulling images straight from Docker Hub"] });
+  assert.equal(back(hub, added("Dockerfile", "FROM node:22-slim\n")).length, 1);
+  assert.deepEqual(back(hub, added("Dockerfile", "FROM registry.acme.example/mirror/node:22-slim\n")), []);
+  assert.deepEqual(back(hub, added("compose.yaml", "services:\n  web:\n    image: shop-web:local\n")), []);
+});

@@ -1581,6 +1581,7 @@ function configureExistingValidatedOverlay(
     const pulled = pullHunchStatus(hunchDir, {
       remote: contract,
       allowUnrelatedHistories: true,
+      waitForLockMs: 5_000, // a save of a moment ago may still be on its way
     });
     if (pulled !== "updated" && pulled !== "current") {
       rollback();

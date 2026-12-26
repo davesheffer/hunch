@@ -297,7 +297,7 @@ gin: github.com/gin-gonic/gin github.com/gin-contrib
 echo: github.com/labstack/echo
 fiber: github.com/gofiber/fiber
 chi: github.com/go-chi/chi
-gorilla, gorilla mux, gorilla/mux: github.com/gorilla/mux github.com/gorilla
+gorilla mux, gorilla/mux: github.com/gorilla/mux
 logrus: github.com/sirupsen/logrus
 zap: go.uber.org/zap
 zerolog: github.com/rs/zerolog
@@ -418,7 +418,7 @@ launchdarkly, launch darkly: launchdarkly-* @launchdarkly/* ldclient github.com/
 s3, amazon s3, aws s3: @aws-sdk/client-s3 @aws-sdk/lib-storage multer-s3 s3fs github.com/aws/aws-sdk-go-v2/service/s3 software.amazon.awssdk.services.s3 com.amazonaws.services.s3 league/flysystem-aws-s3-v3 awssdk.s3 aws-sdk-s3 tf:aws_s3_bucket*
 minio: github.com/minio/minio-go io.minio image:minio
 aws sdk, aws-sdk, boto3, boto: @aws-sdk/* aws-sdk boto3 botocore github.com/aws/aws-sdk-go github.com/aws/aws-sdk-go-v2 software.amazon.awssdk com.amazonaws
-lambda, aws lambda, lambdas: @types/aws-lambda aws-lambda aws-cdk-lib/aws-lambda github.com/aws/aws-lambda-go com.amazonaws.services.lambda tf:aws_lambda_function
+lambda, aws lambda, lambdas: @types/aws-lambda aws-lambda aws-cdk-lib/aws-lambda github.com/aws/aws-lambda-go com.amazonaws.services.lambda tf:aws_lambda_function file:serverless.yml file:serverless.yaml
 serverless, serverless framework: serverless-* file:serverless.yml file:serverless.yaml file:serverless.ts cmd:serverless cmd:sls action:serverless/github-action
 sharp
 imagemagick: imagemagick gm wand magick cmd:convert cmd:magick rmagick mini_magick image:imagemagick imagick

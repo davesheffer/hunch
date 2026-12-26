@@ -428,13 +428,7 @@ test("a failed fresh setup in a --separate-git-dir checkout leaves no back-link 
   try {
     const checkout = join(f.base, "separate");
     const gitDir = join(f.base, "separate-git");
-    git(f.base, "init", "-q", "-b", "main", `--separate-git-dir=${gitDir}`, checkout);
-    git(checkout, "config", "user.name", "Pointer Test");
-    git(checkout, "config", "user.email", "pointer@test.invalid");
-    git(checkout, "config", "commit.gpgsign", "false");
-    writeFileSync(join(checkout, "README.md"), "# separate\n");
-    git(checkout, "add", "-A");
-    git(checkout, "commit", "-qm", "init");
+    git(f.base, "clone", "-q", `--separate-git-dir=${gitDir}`, join(f.base, "victim"), checkout); // the memory belongs to this project
     // Fails after the shared pointer (and the back-link claim) are written.
     const failed = cli(checkout, { ...f.env, HUNCH_TEST_FAIL_OVERLAY_MIGRATION_AFTER_PUBLIC_DROP: "1" },
       ["private", "--repo", f.remote, "--migrate", "--no-hook"]);
@@ -454,13 +448,7 @@ test("a --separate-git-dir checkout registers through setup and opens private; a
   try {
     const checkout = join(f.base, "separate");
     const gitDir = join(f.base, "separate-git");
-    git(f.base, "init", "-q", "-b", "main", `--separate-git-dir=${gitDir}`, checkout);
-    git(checkout, "config", "user.name", "Pointer Test");
-    git(checkout, "config", "user.email", "pointer@test.invalid");
-    git(checkout, "config", "commit.gpgsign", "false");
-    writeFileSync(join(checkout, "README.md"), "# separate\n");
-    git(checkout, "add", "-A");
-    git(checkout, "commit", "-qm", "init");
+    git(f.base, "clone", "-q", `--separate-git-dir=${gitDir}`, join(f.base, "victim"), checkout); // the memory belongs to this project
     assert.equal(checkoutCommonDir(checkout), "", "Git alone records no back-link for a separate git dir");
     const setup = cli(checkout, f.env, ["private", "--repo", f.remote, "--no-hook"]);
     assert.equal(setup.status, 0, setup.stdout + setup.stderr);

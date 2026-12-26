@@ -65,7 +65,7 @@ function like(text: string, glob: string): boolean {
 const under = (text: string, name: string, sep: string): boolean => like(text, name) || (!name.endsWith("*") && text.startsWith(name + sep));
 
 /** One group for many libraries. */
-const WIDE_GROUP = /^(?:org\.(?:springframework|apache|eclipse|jetbrains)|com\.(?:google|amazonaws|github|microsoft|azure)|software\.amazon\.awssdk|io\.quarkus|io\.micronaut|jakarta|javax)(?:\.\w+)?$/;
+const WIDE_GROUP = /^(?:org\.(?:springframework|apache|eclipse|jetbrains)|com\.(?:google|amazonaws|github|microsoft|azure)|software\.amazon\.awssdk|io\.quarkus|io\.micronaut|jakarta|javax|androidx(?:\.\w+)*)(?:\.\w+)?$/;
 /** Who only packs what others make: `bitnami/redis` is turned down for who packs it. */
 const PACKERS = /^(?:bitnami\w*|library|linuxserver|docker|amd64|arm64v8|cimg|circleci|ubuntu|rapidfort|chainguard|public)$/;
 /** `nickfedor/watchtower` is Watchtower too, when `containrrr/watchtower` is turned down. */
@@ -75,6 +75,7 @@ const forked = (name: string, want: string): boolean => { const w = want.split("
  *  around it. A choice for Rails doesn't choose `rspec-rails`. */
 export function factMatches(spec: Spec, fact: Fact, itself = false): boolean {
   const name = fact.name.toLowerCase();
+  if (name.startsWith("docker.io/") && !spec.name.startsWith("docker.io/")) return false; // the same image a second time, for who pulls from there
   if (!itself && LIBRARY.has(spec.kind) && !spec.name.includes("*") && inside(spec, fact, name)) return true;
   if (spec.kind === "pkg") return FILEISH.has(fact.kind) ? named(fact, name, spec.name) : named(fact, name, spec.name);
   if (!(FAMILY[spec.kind] ?? [spec.kind]).includes(fact.kind)) return false;
@@ -210,6 +211,7 @@ function listed(words: readonly string[]): Found[] {
     for (let n = Math.min(longestName(), words.length - i); n > 0 && !hit; n--) {
       const name = words.slice(i, i + n).join(" ").toLowerCase();
       const entry = libraryNamed(name) ?? (n === 1 && name.endsWith(".js") ? libraryNamed(name.slice(0, -3)) : undefined);
+      if (name === "apache" && /^[A-Z]/.test(words[i + 1] ?? "")) continue; // Apache HttpClient is not the web server
       if (entry && !homonym(words, i, n)) hit = { entry, name, at: i, words: n };
     }
     if (!hit && words[i]!.includes("/") && !/^[@.]|\.\w+\//.test(words[i]!)) {
@@ -634,6 +636,7 @@ export function reach(d: Told, tw: RejectedTripwire): RejectedTripwire["scope"] 
   const area = new Set(areaOf(d.related_files).flatMap((a) => a.split("/").slice(0, -1)).concat(d.related_files.map((f) => f.split("/").at(-1)!)));
   const folders = tw.scope.flatMap((g) => g.split("/").filter((s) => s && !/[*{?]/.test(s)));
   if (!folders.length || folders.some((f) => !area.has(f))) return tw.scope;
+  if (/[^\u0000-\u024F\u2000-\u2BFF]/.test(tw.alternative.replace(/\p{Emoji}/gu, ""))) return tw.scope; // folder names can't be found in another script
   const said = ` ${[d.title, d.decision, tw.alternative].join(" ").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `;
   const told = (f: string): boolean => f.toLowerCase().split(/[^a-z0-9]+/).some((w) => w.length > 1 && !EVERYWHERE.has(w) && said.includes(` ${w.replace(/s$/, "")}`));
   return folders.some(told) ? tw.scope : [];
@@ -646,6 +649,8 @@ const FOR_ONE_USE: ReadonlyArray<[RegExp, RegExp]> = [
   [/\b(?:md5|sha1)\b/i, /passw|secret|token|login|credential|plain|\bsalt|signature|auth/],
   [/\bDate\\?\.now|\btime\(\)/i, /\bid\b|[a-z]id\b|token|code|key|date|day/],
   [/\\\.Result\b/, /async|task<|\btask\b|await/],
+  [/\bsleep\b|setTimeout/i, /retry|retri|attempt|backoff|\btries\b/],
+  [/lru_?cache|functools/i, /^\b$/],
 ];
 const FILLER = new Set("also always another anything because before being between both code calls called every everything file files from function goes have inside instead into itself just keep like line lines made make makes method more most must need never none number once only other over same should some such than that their them then there these they thing things this those through time under used uses using value values were what when where which while will with without would your return string export const class public static import".split(" "));
 /** Is this text about what the option was rejected for? "Never md5 for passwords" says nothing
@@ -655,7 +660,9 @@ export function aboutIt(d: Told, tw: RejectedTripwire, text: string): boolean {
   if (!uses.length || uses.length > 2) return true;
   const low = text.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   if (uses.some(([, use]) => use.test(low))) return true;
-  const told = new Set(`${d.title} ${tw.alternative} ${d.decision}`.replace(/\S*[.(_]\S*/g, " ").toLowerCase().match(/[a-z]{4,}/g)?.filter((w) => !FILLER.has(w)).map((w) => w.replace(/(?:ies|es|s)$/, "")).filter((w) => w.length > 3));
+  if (uses.some(([fn, use]) => /sleep/i.test(fn.source) && use.test(tw.alternative.toLowerCase()))) return false; // a pause that repeats nothing
+  const itself = tw.forbids.patterns.join(" ").toLowerCase();
+  const told = new Set(`${d.title} ${tw.alternative} ${d.decision}`.replace(/\S*[.(_]\S*/g, " ").toLowerCase().match(/[a-z]{4,}/g)?.filter((w) => !FILLER.has(w)).map((w) => w.replace(/(?:ies|es|s)$/, "")).filter((w) => w.length > 3 && !itself.includes(w)));
   return low.split(/[^a-z]+/).some((w) => told.has(w) || told.has(w.replace(/(?:ies|es|s)$/, "")));
 }
 /** One use of a thing: "Redis sessions", "JWT in localStorage". Only when the words end there:
@@ -703,6 +710,8 @@ export function passing(alternative: string, evidence: readonly string[], file: 
   // "time.Sleep outside a synctest bubble", "fetch without a timeout": here it has one.
   const lacks = /\b(?:outside|without)\s+(?:of\s+)?(?:an?\s+|the\s+|any\s+)?`?([a-z][\w.-]{4,})/i.exec(alternative)?.[1]?.toLowerCase();
   if (lacks && !FILLER.has(lacks) && text.toLowerCase().includes(lacks)) return true;
+  // A table nobody has used yet can take a plain index.
+  if (/\bexist|\blive\b|\blarge\b|\bbig\b/i.test(alternative)) { const on = /\bcreate\s+(?:unique\s+)?index\b.*?\bon\s+(?:only\s+)?([\w."]+)/i.exec(said)?.[1]; if (on && new RegExp(`\\bcreate\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?${escape(on)}(?![\\w.])`, "i").test(text)) return true; }
   if (/\bUSER\s+(?:root|0)\b/.test(said) && /(?:docker|container)file/i.test(file)) { const last = [...text.matchAll(/^\s*USER\s+(\S+)/gim)].at(-1)?.[1] ?? "root"; return !/^(?:root|0)(?::|$)/.test(last); }
   if (/postgres|mysql|mariadb|mongo|redis/i.test(said)) return /(?:\b(?:command|entrypoint|args|run|script)\b|\bdocker run\b)[^#]*?\b(?:psql|pg_dump|pg_restore|pg_isready|mysql|mysqldump|redis-cli|mongosh|mongodump|mongorestore)\b/i.test(text.replace(/\n\s*(?:-\s*)?/g, " ")) && !/statefulset|volumeclaim|\bports?:|containerPort|POSTGRES_(?:PASSWORD|DB|USER)|MYSQL_ROOT|\bservices:/i.test(text);
   if (/^\+?(?:local|session)Storage$/i.test(said.trim())) return /storage\.(?:removeItem|clear)\(/i.test(text) && !/storage(?:\.setItem\(|\s*\[[^\]]+\]\s*=[^=]|\.(?!removeItem|clear|getItem|length|key\b)\w+\s*=[^=])/i.test(text);

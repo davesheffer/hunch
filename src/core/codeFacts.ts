@@ -159,7 +159,15 @@ export function imageFact(ref: string): Fact | null {
   const m = /^(.*?)(?::([\w][\w.-]*))?$/.exec(r)!;
   return m[1] ? { kind: "image", name: m[1].replace(/^(?:docker\.io|index\.docker\.io)\//, "").replace(/^library\//, "").toLowerCase(), ...(m[2] ? { qual: m[2].toLowerCase() } : {}) } : null;
 }
-const image = (ref: string, out: Fact[]): void => { const f = imageFact(ref); if (f) out.push(f); };
+/** Images every project pulls from Docker Hub under a bare name. */
+const OFFICIAL = /^(?:alpine|amazoncorretto|busybox|caddy|debian|docker|eclipse-temurin|elasticsearch|elixir|golang|gradle|haproxy|httpd|influxdb|kong|mariadb|maven|memcached|mongo|mysql|nats|nextcloud|nginx|node|openjdk|php|postgres|python|rabbitmq|redis|registry|ruby|rust|sonarqube|swift|tomcat|traefik|ubuntu|vault|wordpress|zookeeper)$/;
+const image = (ref: string, out: Fact[]): void => {
+  const f = imageFact(ref);
+  if (!f) return;
+  out.push(f);
+  const [first = "", rest] = f.name.split("/");
+  if (rest ? !/[.:]|^localhost$/.test(first) : OFFICIAL.test(first)) out.push({ kind: "image", name: `docker.io/${f.name}`, ...(f.qual ? { qual: f.qual } : {}) });
+};
 
 function dockerfile(lines: readonly string[], out: Fact[]): void {
   const stages = new Set<string>(), given = new Map<string, string>();
@@ -227,7 +235,7 @@ const INSTALLS: ReadonlyArray<[RegExp, FactKind]> = [
   [/^(?:npm\s+(?:i|install|add)|yarn\s+(?:global\s+)?add|pnpm\s+(?:add|i|install)|bun\s+(?:add|i|install)|npx\s+expo\s+install|deno\s+add)\s+(.+)$/, "npm"],
   [/^(?:python3?\s+-m\s+)?(?:uv\s+)?pip3?\s+install\s+(.+)$/, "pypi"],
   [/^(?:uv\s+(?:add|tool\s+install)|poetry\s+add|pipenv\s+install|pdm\s+add|pipx\s+install|(?:conda|mamba)\s+install)\s+(.+)$/, "pypi"],
-  [/^go\s+(?:get|install)\s+(.+)$/, "go"], [/^cargo\s+(?:add|install)\s+(.+)$/, "crate"],
+  [/^go\s+(?:get|install|run)\s+(?:-\S+\s+)*(\S+\.\w+\/\S+|(?<=(?:get|install)\s+).+)(?:\s.*)?$/, "go"], [/^cargo\s+(?:add|install)\s+(.+)$/, "crate"],
   [/^(?:gem\s+install|bundle\s+add)\s+(.+)$/, "gem"], [/^composer\s+(?:global\s+)?require\s+(.+)$/, "composer"],
   [/^dotnet\s+add\s+(?:\S+\s+)?package\s+(.+)$/, "nuget"], [/^(?:flutter|dart)\s+pub\s+add\s+(.+)$/, "pub"],
   [/^(?:brew\s+install|apt(?:-get)?\s+(?:-\S+\s+)*install|apk\s+add|(?:yum|dnf|microdnf)\s+(?:-\S+\s+)*install|pacman\s+-S\w*|choco\s+install)\s+(.+)$/, "sys"],

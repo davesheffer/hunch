@@ -71,8 +71,11 @@ function annotated(lines: readonly string[]): string[] {
   return out;
 }
 
-/** Every place `view` breaks the rule. `alone`: the lines are not a whole file. */
-function breaks(f: Forbids, view: CodeView, alone: boolean, used = false): Item[] {
+/** What a comment can switch off: a rule against `@ts-ignore` is about comments. */
+const DIRECTIVE = /@ts-|eslint-|type\s*:?(?:\\s\*?|\s)*:?(?:\\s\*?|\s)*ignore|\bnoqa\b|\bnolint\b|\bnosec\b|NOSONAR|pylint|rubocop|phpstan-|psalm-|phpcs|noinspection|prettier-ignore|stylelint-|(?:istanbul|c8|v8) ignore|pragma:? no/i;
+
+/** Every place `view` breaks the rule. `alone`: the lines are not a whole file. `raw`: them with their comments. */
+function breaks(f: Forbids, view: CodeView, alone: boolean, used = false, raw?: readonly string[]): Item[] {
   const out: Item[] = [];
   if (used) { // Rust keeps a file's tests at its end
     const at = view.code.findIndex((l) => /^\s*#\[cfg\(test\)\]/.test(l));
@@ -91,7 +94,8 @@ function breaks(f: Forbids, view: CodeView, alone: boolean, used = false): Item[
   }
   for (const p of f.patterns) {
     const re = pattern(p);
-    if (re) for (const l of used ? [...view.text, ...annotated(view.text)] : view.text) if (re.test(l)) out.push({ tier: "pattern", key: `p ${p} ${squash(l)}`, line: squash(l), raw: l, evidence: `/${p}/ matched: ${l.trim().slice(0, 80)}` });
+    const lines = raw && DIRECTIVE.test(p) ? raw : used ? [...view.text, ...annotated(view.text)] : view.text;
+    if (re) for (const l of lines) if (re.test(l)) out.push({ tier: "pattern", key: `p ${p} ${squash(l)}`, line: squash(l), raw: l, evidence: `/${p}/ matched: ${l.trim().slice(0, 80)}` });
   }
   return out;
 }
@@ -171,7 +175,7 @@ export class ChangeContent {
   private gain(f: Forbids, c: FileChange, was: string | null | undefined, now: string | null | undefined, reversed = false, used = false): Item[] {
     if (typeof was === "string" && typeof now === "string") {
       const items = (text: string, side: string): Item[] =>
-        mayBreak(f, text.split(/\r?\n/), c.file) ? breaks(f, this.view(c.file, text, side), false, used) : [];
+        mayBreak(f, text.split(/\r?\n/), c.file) ? breaks(f, this.view(c.file, text, side), false, used, text.split(/\r?\n/)) : [];
       const [here, there] = reversed ? ["was", "now"] as const : ["now", "was"] as const;
       const found = items(now, here);
       if (!found.length) return found;
@@ -179,7 +183,7 @@ export class ChangeContent {
       if (!old.length) return found;
       return [...without(found, old), ...this.copies(found, old, () => [this.view(c.file, now, here).text, this.view(c.file, was, there).text])];
     }
-    const alone = (lines: string[]): Item[] => { const code = isProse(c.file) ? lines : lines.map((l) => lineCode(l, c.file)); return breaks(f, { code, text: code }, true, used); };
+    const alone = (lines: string[]): Item[] => { const code = isProse(c.file) ? lines : lines.map((l) => lineCode(l, c.file)); return breaks(f, { code, text: code }, true, used, lines); };
     const found = alone(c.added);
     return found.length ? without(found, alone(c.removed)) : found;
   }

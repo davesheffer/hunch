@@ -59,7 +59,9 @@ test("each commit is captured for itself and its branch, however fast HEAD moves
   // The first record may have made it into the second commit, on feature.
   const record = (sha: string): Decision | null => {
     const show = spawnSync("git", ["-C", r.root, "show", `feature:.hunch/decisions/${decisionId(sha)}.json`], { env, encoding: "utf8" });
-    return r.record(sha) ?? (show.status === 0 ? JSON.parse(show.stdout) as Decision : null);
+    if (show.status === 0) return JSON.parse(show.stdout) as Decision;
+    const store = new HunchStore(hunchPaths(r.root)); // on main its file is put aside, and read from the copy
+    try { return r.record(sha) ?? store.told().find((d) => d.id === decisionId(sha)) ?? null; } finally { store.close(); }
   };
   await r.until(() => !!record(one) && !!record(two), "both commits left their record");
   assert.deepEqual([one, two].map((sha) => record(sha)!.provenance.evidence.find((e) => e.startsWith("branch:"))), ["branch:feature", "branch:feature"]);
