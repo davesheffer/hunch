@@ -102,12 +102,13 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     const signed = isHumanConfirmed(tripwire.provenance.source);
     // The use may be in another file of the same change: the client here, the session store there.
     const elsewhere = (f: string): boolean => !signed && otherUse(tripwire, `${f} ${content.texts?.after([f]).get(f) ?? ""} ${[...content.changes].map(([file, c]) => `${file} ${c.added.join("\n")}`).join("\n")}`);
+    const said = tripwire.alternative.toLowerCase();
     const fine = signed ? [] : allowedIn(d, tripwire.alternative);
     const excusedIn = (f: string, evidence: string[]): boolean => fine.some((x) => f.startsWith(`${x}/`) || f === x) || passing(tripwire.alternative, evidence, f, content.texts?.after([f]).get(f) ?? content.changes.get(f)?.added.join("\n") ?? "");
     const specs = tripwire.forbids.deps.map(parseSpec).filter((s): s is Spec => !!s);
     if (specs.length && gained.length) {
       const hits = new Set(specs.flatMap((s) => matching(s, gained)));
-      const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || specs.some((s) => /[/\\:.]/.test(s.name) && !s.name.includes("*") && factMatches(s, f) && !(chosen ??= chosenFact(d))(f, true)) || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
+      const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || specs.some((s) => (/[/\\:.]/.test(s.name) || (s.name.includes("-") && said.includes(s.name))) && !s.name.includes("*") && factMatches(s, f) && !(chosen ??= chosenFact(d))(f, true)) || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
         .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length && !elsewhere(g.file) && (signed || !excusedIn(g.file, g.facts.map(factWords))));
       if (found.length) {
         out.push({ tripwire, tier: "dep", evidence: [...new Set(found.flatMap((g) => g.facts.map(factWords)))].slice(0, 4), files: found.map((g) => g.file) });
@@ -119,7 +120,7 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     const forbids = { deps: older, symbols: tripwire.forbids.symbols, patterns: tripwire.forbids.patterns };
     if (!older.length && !forbids.symbols.length && !forbids.patterns.length) continue;
     // Tools demand their own way of writing in their config files and stories.
-    const shaped = (f: string): boolean => !signed && /\.(?:config|stories)\.\w+$|\.d\.ts$/.test(f);
+    const shaped = (f: string): boolean => !signed && (/\.(?:config|stories)\.\w+$|\.d\.ts$/.test(f) || (HOLDS_DATA.test(f) && !tripwire.scope.some((g) => /json/i.test(g))));
     const scope = reach(d, tripwire);
     const testsToo = tripwire.scope.some((g) => /test|spec/i.test(g)) || /\btests?\b/i.test(tripwire.alternative);
     const here = files.filter((f) => inScope({ ...tripwire, scope }, f) && !saysNothing(f) && !shaped(f) && (testsToo || older.length || !isTestFile(f)));
@@ -137,6 +138,9 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
   }
   return out;
 }
+
+/** Records and translations: "French toast" on a menu is no toast. Settings are JSON too. */
+const HOLDS_DATA = /(?:^|\/)(?!(?:package|composer|tsconfig[\w.-]*|jsconfig|deno|app|settings|appsettings[\w.-]*|[\w.-]*(?:config|rc))\.jsonc?$)[^/]+\.json$/i;
 
 /** A line that takes the rejected thing out, or only tells about it: `localStorage.removeItem(…)`,
  *  `drop column deleted_at`, `echo "don't run kubectl apply yourself"`. */

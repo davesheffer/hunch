@@ -54,7 +54,7 @@ firebase, firestore: firebase-admin firebase_admin @firebase/* firebase-function
 supabase: @supabase/*
 elasticsearch, elastic search, elastic, elk: @elastic/elasticsearch elasticsearch elasticsearch-dsl elasticsearch_dsl github.com/elastic/go-elasticsearch github.com/olivere/elastic co.elastic org.elasticsearch spring-boot-starter-data-elasticsearch org.springframework.data.elasticsearch elastic.clients.elasticsearch searchkick image:elasticsearch image:logstash image:kibana tf:aws_elasticsearch* tf:elasticstack
 opensearch: @opensearch-project/opensearch opensearch-py opensearchpy org.opensearch image:opensearch tf:aws_opensearch*
-algolia: algoliasearch react-instantsearch instantsearch.js @algolia/*
+algolia: algoliasearch @algolia/*
 meilisearch, meili: image:meilisearch
 typesense: image:typesense
 solr: pysolr org.apache.solr image:solr

@@ -342,3 +342,14 @@ test("a product of a framework is not the framework, a fork is the same tool, an
   assert.equal(back(field, added("src/B.java", "class B {\n    @Autowired\n    private Billing billing;\n}\n")).length, 1);
   assert.deepEqual(back(field, added("src/C.java", "class C {\n    @Autowired\n    C(Billing billing) {\n    }\n}\n")), []);
 });
+
+test("a library named in full is meant, whatever its family; a namesake in data or in a wide group is not", () => {
+  const jose = given({ title: "PyJWT for tokens", decision: "Tokens are signed with PyJWT. One JWT library is enough.", alternatives_rejected: ["python-jose"] }, "pypi:python-jose");
+  assert.deepEqual(back(jose, added("requirements.txt", "python-jose[cryptography]==3.3.0\n")), ["python-jose"]);
+  assert.deepEqual(back(jose, added("requirements.txt", "pyjwt==2.10.0\n")), []);
+  const flux = given({ title: "Blocking code on virtual threads", decision: "We write Spring MVC.", alternatives_rejected: ["Spring WebFlux"] }, "maven:org.springframework:spring-webflux");
+  assert.deepEqual(back(flux, added("src/A.java", "import org.springframework.stereotype.Service;\n")), []);
+  const toast = given({ alternatives_rejected: ["Toast notifications"], related_files: ["src/ui/a.tsx"] }, "pattern:[Tt]oast in src");
+  assert.deepEqual(back(toast, added("src/menu.json", '[{ "name": "French toast" }]\n')), []);
+  assert.equal(back(toast, added("src/ui/b.tsx", "showToast('Saved');\n")).length, 1);
+});

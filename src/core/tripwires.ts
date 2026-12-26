@@ -64,6 +64,8 @@ function like(text: string, glob: string): boolean {
 /** `a` itself or something below it (`lodash` covers `lodash/debounce`). */
 const under = (text: string, name: string, sep: string): boolean => like(text, name) || (!name.endsWith("*") && text.startsWith(name + sep));
 
+/** One group for many libraries. */
+const WIDE_GROUP = /^(?:org\.(?:springframework|apache|eclipse|jetbrains)|com\.(?:google|amazonaws|github|microsoft|azure)|software\.amazon\.awssdk|io\.quarkus|io\.micronaut|jakarta|javax)(?:\.\w+)?$/;
 /** Who only packs what others make: `bitnami/redis` is turned down for who packs it. */
 const PACKERS = /^(?:bitnami\w*|library|linuxserver|docker|amd64|arm64v8|cimg|circleci|ubuntu|rapidfort|chainguard|public)$/;
 /** `nickfedor/watchtower` is Watchtower too, when `containrrr/watchtower` is turned down. */
@@ -91,7 +93,10 @@ export function factMatches(spec: Spec, fact: Fact, itself = false): boolean {
     case "go": return under(name, spec.name, "/");
     case "pypi": return under(dist(name), dist(spec.name), ".");
     case "crate": return like(dist(name), dist(spec.name));
-    case "java": return under(name, spec.name.split(":")[0]!, "."); // `org.json:json` brings org.json.JSONObject
+    case "java": { // `org.json:json` brings org.json.JSONObject; `org.springframework:spring-webflux` not all of Spring
+      const [group = "", artifact = ""] = spec.name.split(":");
+      return under(name, group, ".") && (!artifact || !WIDE_GROUP.test(group) || artifact.split("-").filter((w) => !group.includes(w) && !/^(?:core|api|all|impl|clients?|boot|starter)$/.test(w)).every((w) => name.includes(w)));
+    }
     case "nuget": case "hex": return under(name, spec.name, ".");
     case "maven": return mavenNamed(name, spec.name);
     case "php": return under(name.replace(/\//g, "\\"), spec.name.replace(/\//g, "\\"), "\\");
