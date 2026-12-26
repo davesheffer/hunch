@@ -86,6 +86,7 @@ const EXPECTED: Record<string, Kind> = {
   "verify --map": "output",
   "check --comment": "output",
   "wiki --dir": "confined",
+  "specs --mark": "confined",
   "repair-ref --from": "input",
   "repair-ref --to": "input",
   "merge-driver <path>": "exempt",

@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { prov, tempStore } from "./helpers.js";
+import { cleanupDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { computeDrift, docsLeftBehind, DRIFT_KINDS } from "../src/core/drift.js";
 import { DRIFT_ADVICE, driftLines } from "../src/core/driftAdvice.js";
@@ -218,6 +219,6 @@ test("the session start of every assistant reads the specs, and asks after them 
   assert.doesNotMatch(start("claude", "resume"), /read like specs/);
   assert.match(start("claude", "startup"), /read like specs: docs\/pay-spec\.md/);
   assert.doesNotMatch(start("codex", "startup"), /read like specs/, "one clone, one question");
-  rmSync(join(r.root, ".hunch-cache"), { recursive: true });
+  cleanupDir(join(r.root, ".hunch-cache"));
   assert.match(start("codex", "startup"), /read like specs: docs\/pay-spec\.md/);
 });
