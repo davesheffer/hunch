@@ -52,6 +52,7 @@ test("update: always is said once and holds in every project; each update is a c
   assert.equal(git("site", "log", "-1", "--format=%s"), "Update Hunch to 2.3.0");
   assert.equal(JSON.parse(readFileSync(join(at("site"), ".hunch", "config.json"), "utf8")).update, undefined, "only the project it was said in keeps it");
   assert.match(npm(), /^exec --yes --package=hunch-exact@npm:@davesheffer\/hunch@2\.3\.0 -- hunch integrations repair-pins$/m);
+  assert.match(npm(), /hunch@2\.3\.0 -- hunch init --all-assistants$/m, "always adds what an older setup never had");
 });
 
 test("update: a new cloud machine knows it from the project, and it can be taken back", (t) => {
@@ -84,6 +85,12 @@ test("update: no commit of its own on a branch others build on, or where the pro
     assert.match(r.stdout, /go along with the next commit/, name); assert.equal(git(name, "log", "--format=%s"), "a", name); assert.match(git(name, "status", "--porcelain"), /settings\.json/, name);
   }
   for (const [name, branch, config] of [["six", "dev", { auto_commit: { branches: ["dev"] } }], ["seven", "work", { auto_commit: "next-commit" }]] as const) { repo(name, branch, config); assert.match(run("always", name).stdout, /in a commit of its own/, name); }
+});
+
+test("update: a project without Hunch is not touched, and a plain yes adds nothing new", (t) => {
+  const { at, put, git, repo, run, npm } = place(t); repo("shop"); put(join(at("bare"), "a.js"), "1\n"); git("bare", "init", "-q", "-b", "work"); git("bare", "add", "-A"); git("bare", "commit", "-qm", "a");
+  const r = run("always", "bare"); assert.equal(r.status, 1); assert.match(r.stderr, /bare has no Hunch yet/); assert.equal(git("bare", "status", "--porcelain"), "");
+  assert.equal(run("update", "shop").status, 0); assert.doesNotMatch(npm(), /hunch init/);
 });
 
 test("update: a plain yes leaves the commit to the person, and a refused commit leaves nothing staged", (t) => {

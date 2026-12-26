@@ -55,7 +55,7 @@ export function registerQuietCommand(program: Command): void {
         if (r.indexBlocker) console.log(`  ⚠ ${r.indexBlocker}`);
         else console.log(`  ✓ derived code graph is local${r.untracked.length ? ` (${r.untracked.length} file(s) untracked, kept on disk)` : ""}`);
         console.log("\nReview and commit: git add .gitignore .hunch/config.json && git commit -m \"chore: keep hunch out of git history\"");
-        console.log("Teammates: pull, then run `hunch init` once per clone (it installs the pre-commit hook).");
+        console.log("Teammates only have to pull: the first assistant session in a clone adds the pre-commit hook. Without an assistant, run `hunch init` there once.");
         if (r.untracked.length) console.log("Open branches that still change the graph conflict on it one last time; keep the deletion (git rm --cached).");
       } catch (error) {
         console.error(`✗ ${(error as Error).message}`);

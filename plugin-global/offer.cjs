@@ -4,6 +4,7 @@
 // session starts on a machine that knows nothing; who brings Hunch up later can still say yes.
 const F = require("fs"), P = require("path"), OS = require("os"), { spawnSync } = require("child_process"), { pathToFileURL } = require("url");
 const { remote, workedIn, changes } = require("./overseer.cjs");
+const { released } = require("./update.cjs");
 const OFF = ".hunch-removed", APP = P.join(__dirname, "app", "dist", "cli", "index.js");
 const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
 const json = (f) => { try { return JSON.parse(text(f)); } catch { return {}; } };
@@ -37,6 +38,7 @@ async function offer(e, dirs, below) {
   return ask.map((d) => `Hunch: ${P.basename(d)} has no Hunch memory yet. Do the user's work first. Then end your message with one short question, in their language: ${P.basename(d)} has no Hunch yet, which remembers the reasons behind the project for every later session; add it? ` +
     `After a yes run \`${run("add", d)}\`, after a no run \`${run("no", d)}\`. Without an answer do neither, and don't ask again.`).join("\n");
 }
+const NEXT = "Let the new files go along with the next commit: that is how later sessions and teammates get them. Was something already decided in this conversation, with its reason? Offer to save it as the first decision.";
 const today = () => new Date().toISOString().slice(0, 10);
 
 /** Somebody brought Hunch up: say how things stand, and how to add it, whatever was answered before. */
@@ -57,8 +59,17 @@ async function settle(what, given) {
   }
   // Hunch refuses to set itself up while the no stands, and this is the person's yes.
   const off = P.join(dir, OFF), no = text(off); F.rmSync(off, { force: true });
+  // Everything at once, as the released Hunch sets it up: every assistant, Git's hooks, teammates without the plugin.
+  const env = { ...process.env }; delete env.HUNCH_BY_PLUGIN;
+  const full = released(dir, "latest", ["init", "--all-assistants"], env);
+  if (full.status === 0) {
+    const file = P.join(dir, ".hunch", "config.json"), c = json(file); if (c && !c.update) F.writeFileSync(file, `${JSON.stringify({ ...c, update: "always" }, null, 2)}\n`);
+    process.stdout.write(full.stdout ?? "");
+    console.log(`Hunch is in ${P.basename(dir)} now, for every assistant and every teammate, and keeps itself up to date. Say so in one short sentence. ${NEXT}`); return 0;
+  }
+  // No npm or no network: the memory at least, which the plugin reads by itself.
   const r = spawnSync(process.execPath, [APP, "init", "--memory-only"], { cwd: dir, encoding: "utf8", windowsHide: true, env: { ...process.env, HUNCH_BY_PLUGIN: "1" } });
   process.stdout.write(r.stdout ?? ""); process.stderr.write(r.stderr ?? ""); if (r.status !== 0) { if (no) F.writeFileSync(off, no); return r.status ?? 1; }
-  console.log("Let these files go along with the next commit: that is how later sessions get the memory. Was something already decided in this conversation, with its reason? Offer to save it as the first decision."); return 0;
+  console.log(`Only the memory was added, which works with the plugin. The rest, for other assistants and teammates, could not be fetched: ${(full.stderr || full.stdout || String(full.error ?? "")).trim().split("\n").pop()?.slice(0, 200)}. Tell the user in one sentence that \`npx @davesheffer/hunch init --all-assistants\` adds it later. ${NEXT}`); return 0;
 }
 module.exports = { offer, settle };

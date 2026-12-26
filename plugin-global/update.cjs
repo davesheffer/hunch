@@ -22,7 +22,7 @@ function gitIn(dir) { return (...a) => { const r = spawnSync("git", ["--literal-
 /** Every file git sees as changed, with what is in it. */
 function changed(git, dir) {
   const r = git("status", "--porcelain=v1", "-z", "--no-renames", "-uall"); if (!r.ok) return null;
-  return new Map(r.out.split("\0").filter(Boolean).map((l) => l.slice(3)).filter((p) => !/(?:^|\/)node_modules\//.test(p)).map((p) => {
+  return new Map(r.out.split("\0").filter(Boolean).map((l) => l.slice(3)).filter((p) => !/(?:^|\/)(?:node_modules|\.hunch-cache)\//.test(p)).map((p) => {
     try { return [p, C.createHash("sha1").update(F.readFileSync(P.join(dir, p))).digest("hex")]; } catch { return [p, "gone"]; }
   }));
 }
@@ -41,6 +41,12 @@ function heldBack(git, dir) {
   return !some.includes(branch) && (branch === main || NOT_HERE.test(branch)) ? `${branch} is a branch others build on` : "";
 }
 
+/** Run a released Hunch in a project. */
+function released(dir, version, what, env = process.env) {
+  const args = ["exec", "--yes", `--package=hunch-exact@npm:@davesheffer/hunch@${version}`, "--", "hunch", ...what], win = process.platform === "win32";
+  return spawnSync(win ? `npm ${args.join(" ")}` : "npm", win ? [] : args, { cwd: dir, env, shell: win, windowsHide: true, encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 64 * 1024 * 1024 });
+}
+
 /** `node gate.cjs update|always|ask <project> [version]`: what it prints is for the assistant. */
 async function update(what, given, version) {
   const dir = P.resolve(given || "."), name = P.basename(dir), say = (...l) => console.log(l.filter(Boolean).join("\n"));
@@ -51,14 +57,16 @@ async function update(what, given, version) {
   }
   if (!F.existsSync(P.join(dir, ".git"))) { console.error(`${dir} is not the top folder of a git project.`); return 1; }
   if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) { console.error("Say which version: 2.3.0, for example."); return 1; }
+  if (!F.existsSync(P.join(dir, ".hunch"))) { console.error(`${name} has no Hunch yet. To add it: \`${command("add", dir)}\`, once the user wants it.`); return 1; }
   const git = gitIn(dir), before = changed(git, dir); if (!before) { console.error("git can't read this project."); return 1; }
   if (what === "always") {
     save(await machine(FILE), JSON.stringify({ on: new Date().toISOString().slice(0, 10) }));
     const c = json(config(dir)); if (c && typeof c === "object" && !Array.isArray(c) && c.update !== "always") save(config(dir), `${JSON.stringify({ ...c, update: "always" }, null, 2)}\n`);
   }
   // The new version updates the project: what an old one gets wrong about updating no longer matters.
-  const args = ["exec", "--yes", `--package=hunch-exact@npm:@davesheffer/hunch@${version}`, "--", "hunch", ...(dependency(dir) ? ["update"] : ["integrations", "repair-pins"])], win = process.platform === "win32";
-  const r = spawnSync(win ? `npm ${args.join(" ")}` : "npm", win ? [] : args, { cwd: dir, shell: win, windowsHide: true, encoding: "utf8", timeout: 10 * 60_000, maxBuffer: 64 * 1024 * 1024 });
+  let r = released(dir, version, dependency(dir) ? ["update"] : ["integrations", "repair-pins"]);
+  // "Always" is a yes to all of it: what an older setup never had, for an assistant or in this clone, is added too.
+  if (r.status === 0 && await isAlways(dir)) r = released(dir, version, ["init", "--all-assistants"]);
   const after = changed(git, dir) ?? new Map(), files = [...after].filter(([p, h]) => before.get(p) !== h).map(([p]) => p), list = files.length ? `It changed: ${files.slice(0, 20).join(", ")}${files.length > 20 ? ` and ${files.length - 20} more` : ""}.` : "";
   if (r.status !== 0) {
     // Not again by itself for this version: a person has to look first.
@@ -92,4 +100,4 @@ async function mentioned(prompt, dirs, near) {
   for (const dir of [...dirs, near].filter(Boolean)) if (await isAlways(dir)) return `Hunch: the user said earlier to always update a project's Hunch without asking. If they want to be asked again, run \`${command("ask", dir)}\`.`;
   return "";
 }
-module.exports = { update, due, dependency, mentioned };
+module.exports = { released, update, due, dependency, mentioned };

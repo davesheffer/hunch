@@ -1351,7 +1351,7 @@ export const MCP_INSTRUCTIONS_LEAN = [
 export function mcpInstructions(root?: string): string {
   const text = leanGroundingEnabled(root) ? MCP_INSTRUCTIONS_LEAN : MCP_INSTRUCTIONS;
   const behind = root ? hooksLeftBehind(root) : [];
-  const stranded = root && memoryStranded(root) ? "\nNew memory is not reaching this repository's commits: its pre-commit hook lacks Hunch's lines (a hook manager may have rewritten it). Tell the user once: `hunch init` puts them back or prints what to add." : "";
+  const stranded = root && !process.env.HUNCH_BY_PLUGIN && memoryStranded(root) ? "\nNew memory is not reaching this repository's commits: its pre-commit hook lacks Hunch's lines (a hook manager may have rewritten it). Tell the user once: `hunch init` puts them back or prints what to add." : "";
   return behind.length ? `${text}${stranded}\nGit ignores ${behind.join(" and ")}, so this checkout may have no lifecycle hooks. If no prompt hook opened a task, tell the user once: running \`hunch init\` here makes memory arrive by itself.` : text + stranded;
 }
 

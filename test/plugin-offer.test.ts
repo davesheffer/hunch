@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { cleanupDir } from "./helpers.js";
 import { closeFirst, tidyUp } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
@@ -12,6 +12,10 @@ import { hunchCliArgs } from "./cli-invocation.js";
 const STUB = `import { mkdirSync, writeFileSync } from "node:fs"; import { createInterface } from "node:readline";
 if (process.argv[2] === "init") { mkdirSync(".hunch"); writeFileSync(".hunch/config.json", "{}"); console.log("added " + process.argv.slice(3).join(" ")); }
 else if (process.argv[2] === "mcp") createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id !== undefined) console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result: m.method === "tools/list" ? { tools: [{ name: "hunch_why", inputSchema: { type: "object", properties: {} } }] } : {} })); });`;
+
+// npm is stood in for too: it cannot fetch anything, unless the test says it can.
+const NPM = `const fs = require("fs"); if (!process.env.NPM_WORKS) { console.error("npm error network"); process.exit(1); }
+fs.mkdirSync(".hunch"); fs.writeFileSync(".hunch/config.json", JSON.stringify({ firmness: "advisory", said: process.argv.slice(2).join(" "), plugin: process.env.HUNCH_BY_PLUGIN || "" })); console.log("set up");`;
 
 function place(t: { after: (f: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "hunch-removeder-"));
@@ -24,7 +28,9 @@ function place(t: { after: (f: () => void) => void }) {
   writeFileSync(join(plugin, "app", "dist", "core", "updatecheck.js"), 'export const defaultCacheFile = () => process.env.TMPDIR + "/" + (process.env.MACHINE ?? "one") + "/update-check.json"; export const scheduleUpdateCheck = () => null; export const isNewerVersion = () => false;');
   const git = (cwd: string, ...a: string[]) => { const r = spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...a], { cwd, encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); };
   const repo = (p: string) => { mkdirSync(at(p), { recursive: true }); git(at(p), "init", "-q", "-b", "main"); writeFileSync(join(at(p), "a.js"), "1\n"); git(at(p), "add", "-A"); git(at(p), "commit", "-qm", "a"); };
-  const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_REMOTE: "", CLAUDE_CODE_ENTRYPOINT: "cli", CI: "", HUNCH_PRIVATE_DIR: "", HUNCH_ASK: "" };
+  const bin = join(dir, "bin"), path = Object.keys(process.env).find((k) => k.toLowerCase() === "path")!; mkdirSync(bin);
+  writeFileSync(join(bin, "npm.js"), NPM); writeFileSync(join(bin, "npm"), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, "npm.js")}" "$@"\n`); chmodSync(join(bin, "npm"), 0o755); writeFileSync(join(bin, "npm.cmd"), `@"${process.execPath}" "${join(bin, "npm.js")}" %*\r\n`);
+  const env = { ...process.env, [path]: `${bin}${delimiter}${process.env[path]}`, NPM_WORKS: "", TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_REMOTE: "", CLAUDE_CODE_ENTRYPOINT: "cli", CI: "", HUNCH_PRIVATE_DIR: "", HUNCH_ASK: "" };
   const say = (home: string, event: object, extra: object = {}): string => {
     const r = spawnSync(process.execPath, [join(plugin, "gate.cjs"), "hook"], { cwd: home, encoding: "utf8", env: { ...env, CLAUDE_PROJECT_DIR: home, ...extra }, input: JSON.stringify({ session_id: "s", cwd: home, ...event }) });
     assert.equal(r.status, 0, r.stderr);
@@ -58,7 +64,7 @@ test("offer: a no stays in the project, so a new machine doesn't ask either; bri
   assert.match(again, /An earlier no doesn't stand in the way/);
   mkdirSync(join(at("clone"), ".hunch")); assert.equal(settle("add", "clone", cloud).status, 1, "a failed yes leaves the no"); assert.ok(existsSync(join(at("clone"), ".hunch-removed")));
   cleanupDir(join(at("clone"), ".hunch"));
-  assert.match(settle("add", "clone", cloud).stdout, /added --memory-only[^]*next commit/);
+  assert.match(settle("add", "clone", cloud).stdout, /added --memory-only[^]*could not be fetched: npm error network[^]*next commit/, "without a network, the memory at least");
   assert.equal(existsSync(join(at("clone"), ".hunch-removed")), false);
   assert.equal(say(at("clone"), prompt("fix the total", "d"), cloud), "");
 });
@@ -116,4 +122,11 @@ test("hunch init --memory-only adds the memory folder and nothing else", (t) => 
   assert.ok(added.includes(".hunch/config.json"));
   assert.equal(existsSync(join(at("shop"), ".git", "hooks", "post-commit")), false);
   assert.match(init().stdout, /has Hunch memory already/);
+});
+
+test("offer: a yes sets up everything, for every assistant, and keeps it up to date", (t) => {
+  const { at, repo, say, settle } = place(t); repo("shop");
+  assert.match(settle("add", "shop", { NPM_WORKS: "1", HUNCH_BY_PLUGIN: "1" }).stdout, /set up[^]*every assistant and every teammate[^]*next commit/);
+  assert.deepEqual(JSON.parse(readFileSync(join(at("shop"), ".hunch", "config.json"), "utf8")), { firmness: "advisory", said: "exec --yes --package=hunch-exact@npm:@davesheffer/hunch@latest -- hunch init --all-assistants", plugin: "", update: "always" });
+  assert.equal(say(at("shop"), prompt("fix the total", "e")), "");
 });

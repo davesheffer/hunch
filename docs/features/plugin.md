@@ -22,7 +22,7 @@ There is nothing to set up. When you work in a project that has no Hunch, your a
 
 > shop has no Hunch yet, which remembers the reasons behind the project for every later session. Add it?
 
-- **Yes** adds it on the spot: a `.hunch` folder and a few lines in `.gitignore`. Your assistant can save decisions right away. Commit the files, and every later session has the memory.
+- **Yes** sets up everything on the spot: the memory, the hooks and tools for every supported assistant (Claude Code, Cursor, VS Code, Codex, Windsurf, Antigravity and more) and the Git hooks. It works right away, in the same session, and keeps itself up to date. Commit the files, and every teammate and every cloud session has Hunch too, with or without the plugin. Without a network only the memory is added; your assistant tells you how to add the rest later.
 - **No** leaves one small file, `.hunch-removed`, that only holds your answer. Commit it, and nobody is asked again in that project, in the cloud either. You can delete it whenever you like.
 - **No answer** counts as "not now". You are not asked again on that computer. A cloud session starts on a new machine, so it may ask once more there.
 
@@ -50,7 +50,7 @@ A project whose name is an everyday word, like `web` or `docs`, is recognised wh
 
 When you change something in a project whose own Hunch is behind, your assistant does your work first and then asks once whether to update it. You have three answers:
 
-- **Always** updates this project and, from then on, every other project you work in on this computer, without asking. You see one line: "Hunch updated to 2.3.0".
+- **Always** updates this project and, from then on, every other project you work in on this computer, without asking. It also adds what an older setup never had, such as hooks for another assistant. You see one line: "Hunch updated to 2.3.0".
 - **Yes** updates this project now and shows you the files. You commit them.
 - **No**, or no answer, changes nothing. On your computer you are not asked again until the next version.
 
@@ -66,6 +66,8 @@ To never be asked, set `HUNCH_NO_UPDATE_CHECK=1`.
 
 ## Good to know
 
+- Nobody has to run `hunch init` in a new copy of a project. Git doesn't copy its own hooks when somebody clones, so the first Claude Code session, or another assistant's, adds them to that copy and says so in one line. If you take them out, they stay out.
+- The check on GitHub pull requests is a separate step, because it adds a workflow file: `hunch ci`. Once it is there, "always" keeps it up to date too.
 - Started above your projects, your assistant can also ask each project's memory and save to it. Say which project you mean. The less used tools, such as comparing branches, are there when a session starts inside a project.
 - In a cloud session, only the projects you added to that session are there.
 - Memory in a separate private repository needs `hunch shared --trust` once per machine. A cloud session is a new machine each time.

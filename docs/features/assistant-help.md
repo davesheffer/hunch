@@ -89,6 +89,6 @@ The level belongs to the project and applies to the whole team. The smaller swit
 
 **My assistant doesn't seem to know anything.** Restart it after `hunch init`. In Codex, open `/hooks` and trust the commands. Then run `hunch doctor`.
 
-**It works for me and not for a colleague.** They have to pull the setup files and run `hunch init` once.
+**It works for me and not for a colleague.** They have to pull the setup files and start a new session. In Codex they also have to trust the hooks once, in `/hooks`. If it still doesn't work, `hunch doctor` says what is missing.
 
 **The conversation feels heavy.** See [Project DNA and footprint](dna-and-footprint.md) to measure it.

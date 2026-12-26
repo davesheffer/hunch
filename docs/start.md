@@ -113,7 +113,7 @@ The memory is part of your repository, so everybody can read it. That is often w
 
 ## For a team
 
-**The simple way:** commit the files from step 4 and push. Each teammate installs Hunch, pulls and runs `hunch init` once. The memory travels with the code, branch by branch.
+**The simple way:** commit the files from step 4 and push. Teammates only have to pull. In a new copy of the project, the first assistant session adds the Git hooks by itself. The memory travels with the code, branch by branch.
 
 **One memory for everybody, at once:** put the memory in its own private git repository. A decision then reaches the others without waiting for a merge. The first person connects it, before `hunch init`:
 

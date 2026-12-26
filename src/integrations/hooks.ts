@@ -1383,7 +1383,10 @@ export function refreshGitHooks(root: string, invocation: string): string[] {
   if (isLinkedWorktree(root)) return changed;
   const report = hookReport(root);
   const run = (entry: HookReportEntry): string | null => {
-    if (entry.state !== "installed" || entry.manager !== "none") return null;
+    // npm cleans its cache: a hook that pointed into it is dead, and ours to point anew.
+    const gone = entry.state === "stale" && /[\\/]_npx[\\/]/.test(readText(entry.path) ?? "");
+    if ((entry.state !== "installed" && !gone) || entry.manager !== "none") return null;
+    if (gone) return invocation;
     if (!entry.invocation || entry.invocation.includes(" · ")) return invocation;
     return /[\\/]_npx[\\/]|@davesheffer\/hunch@\d/.test(entry.invocation) ? invocation : entry.invocation;
   };

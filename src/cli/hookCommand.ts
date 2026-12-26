@@ -74,6 +74,10 @@ import type { MemoryRecord } from "../core/memoryEdit.js";
 import { openTeamStore } from "./teamStore.js";
 import { PRIVATE_SESSION_LINE, personalDir, privateNote, workingPrivately } from "../store/personalHome.js";
 import { usesHunch } from "../core/repoProfile.js";
+import { foldHeldCaptures } from "../integrations/sync.js";
+import { memoryStranded } from "../integrations/gitFootprint.js";
+import { resolveInvocation } from "./invocation.js";
+import { addCloneHooks, cloneHooksPending } from "../integrations/cloneHooks.js";
 import { UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
 import { leftoverNote } from "../core/leftovers.js";
 import { newsForSession } from "../integrations/thinking.js";
@@ -153,6 +157,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       if (unconnected) {
         if (evt.hook_event_name === "SessionStart" || evt.hook_event_name === "UserPromptSubmit") sayUnconnected(provider, evt.hook_event_name, evt.session_id, unconnected);
         return;
+      }
+
+      // Where no pre-commit hook of ours runs (a plugin, a hook manager), saved memory joins the commit here.
+      if (evt.hook_event_name === "PreToolUse" && (evt.tool_name === "Bash" || evt.tool_name === "PowerShell")) {
+        const command = (evt.tool_input as { command?: unknown } | undefined)?.command;
+        if (typeof command === "string" && /\bgit\b[^|;&\n]*\scommit\b/.test(command) && memoryStranded(root)) foldHeldCaptures(paths.hunch);
       }
 
       // Verification pipeline (delivery enforced, not hoped for — see core/pipeline.ts).
@@ -730,6 +740,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         const host = provider;
         let lead = [s.workingPrivately ? PRIVATE_SESSION_LINE : "",
           evt.source === "compact" || evt.source === "resume" ? unsavedTalk(evt.session_id, root, null, () => s) : ""].filter(Boolean).join("\n\n");
+        if (cloneHooksPending(root) && hasOwnHooks(root, host)) lead = [lead, addCloneHooks(root, resolveInvocation().shell, s)].filter(Boolean).join("\n\n");
         const emitStart = (text: string): void => emitContext(host, "SessionStart", [lead, text].filter(Boolean).join("\n\n"));
         try {
           if (provider === "claude") {
