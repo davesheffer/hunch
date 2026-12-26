@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/devops.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevOps files — Hunch docs</title>
+<meta name="description" content="The same memory for containers, pipelines and infrastructure." />
+<meta property="og:title" content="DevOps files" />
+<meta property="og:description" content="The same memory for containers, pipelines and infrastructure." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/devops" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>DevOps files</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops" aria-current="page">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="devops-files">DevOps files<a class="anchor" href="#devops-files" aria-label="Link to DevOps files">#</a></h1>
+<p>Decisions about how your software runs are kept like any other: containers, pipelines, infrastructure and database changes.</p>
+<h2 id="when-you-use-it">When you use it<a class="anchor" href="#when-you-use-it" aria-label="Link to When you use it">#</a></h2>
+<ul><li>Someone asks at night why this base image was chosen.</li><li>An assistant wants to add a service you decided against.</li><li>A pipeline has a rule that nobody can see from the file.</li></ul>
+<h2 id="in-chat">In chat<a class="anchor" href="#in-chat" aria-label="Link to In chat">#</a></h2>
+<blockquote><p>Save as a decision: we keep the queue in Postgres and don't run Redis. One service less to look after at night.</p></blockquote>
+<blockquote><p>Pin every action to a released version, never to a branch. Remember that.</p></blockquote>
+<h2 id="example">Example<a class="anchor" href="#example" aria-label="Link to Example">#</a></h2>
+<p>A commit message that explains itself is enough to start with:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch why Dockerfile
+hunch why dec_1fc24ef10e">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch why Dockerfile</b>
+DECISIONS:
+  • dec_1fc24ef10e [accepted] Run the shop in containers
+
+<i>$</i> <b>hunch why dec_1fc24ef10e</b>
+  context: We use Alpine images because the registry quota is small. Debian images were turned down for their size.
+  files: .github/workflows/deploy.yml, Dockerfile, compose.yaml, infra/main.tf, migrations/001_cents.sql</code></pre></div>
+<p>A new service that brings back something rejected:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch check --working">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch check --working</b>
+  ⚠ “One Postgres, no Redis” (dec_f5b7209041) (a warning)
+      rejected: Redis for the queue
+      seen in:  image redis:7, compose.yaml</code></pre></div>
+<p>And the rule for the pipeline:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch why .github/workflows/deploy.yml">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch why .github/workflows/deploy.yml</b>
+CONSTRAINTS (must not break):
+  • con_29042c8a63 [warning · draft, not in force] Pin every action to a released version, never to a branch</code></pre></div>
+<p>Before your assistant runs a command such as <code>terraform apply</code> or <code>docker compose up</code>, it hears what is recorded for the files that command uses:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>Hunch: what is recorded for the files this command uses.
+- Decided: We stay on one db.t3.small. Rejected: Redis for the queue. (dec_c7d5e4fed3)</code></pre></div>
+<h2 id="how-to-do-it">How to do it<a class="anchor" href="#how-to-do-it" aria-label="Link to How to do it">#</a></h2>
+<p>Everything works as on the other pages: <a href="/docs/memory">save</a>, <a href="/docs/ask-hunch">ask</a>, <a href="/docs/sign-off">sign</a>, <a href="/docs/hunch-guard">check</a>. Give a rule the files it is about, for example <code>--scope &quot;infra/**&quot;</code> or <code>--scope &quot;.github/workflows/**&quot;</code>.</p>
+<p>To keep the steps of a release or a restore, save a <a href="/docs/ask-hunch#recurring-work">runbook</a>.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>Decisions, rules and checks work for every file. For Dockerfiles, SQL and Terraform Hunch doesn't know what depends on what. For YAML it knows more. <code>hunch index</code> lists the files it can't read.</li><li>Hunch looks at files. It doesn't see your servers, your cloud account or what is deployed.</li><li>Never put a password or key into a record. Hunch leaves out what looks like one and writes <code>[secret]</code> in its place, but it can miss some.</li></ul>
+<nav class="turn" aria-label="More pages"><a href="/docs/health-and-care"><span>Before</span>Health and care</a><a class="next" href="/docs/state-server"><span>Next</span>State server</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/devops.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#when-you-use-it">When you use it</a><a href="#in-chat">In chat</a><a href="#example">Example</a><a href="#how-to-do-it">How to do it</a><a href="#limits">Limits</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

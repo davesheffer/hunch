@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/tasks.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tasks — Hunch docs</title>
+<meta name="description" content="Shows what Hunch did for each piece of work." />
+<meta property="og:title" content="Tasks" />
+<meta property="og:description" content="Shows what Hunch did for each piece of work." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/tasks" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Tasks</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks" aria-current="page">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="tasks">Tasks<a class="anchor" href="#tasks" aria-label="Link to Tasks">#</a></h1>
+<p>For each piece of work, Hunch notes what it handed to your assistant, what was saved, what was stopped and which checks ran.</p>
+<h2 id="when-you-use-it">When you use it<a class="anchor" href="#when-you-use-it" aria-label="Link to When you use it">#</a></h2>
+<ul><li>You want to know whether Hunch did anything.</li><li>You want to see which tests ran after an assistant's work, without taking its word.</li></ul>
+<h2 id="in-chat">In chat<a class="anchor" href="#in-chat" aria-label="Link to In chat">#</a></h2>
+<p>When a prompt is finished and something happened, you see one line:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>Hunch: saved &quot;Totals are rounded to 5 cents&quot;. Details: hunch report htask_…</code></pre></div>
+<p>If nothing was saved, stopped or failed, you see nothing.</p>
+<h2 id="in-the-terminal">In the terminal<a class="anchor" href="#in-the-terminal" aria-label="Link to In the terminal">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch task list">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch task list</b>
+2026-12-25 23:53  htask_170906b7…  completed  Hunch · no delivery · npm test: failed
+2026-12-25 23:52  htask_60504ef4…  completed  Hunch · 1 lesson recalled · 1 saved · npm test: passed</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch report &lt;id&gt;</code></td><td>Show one task</td></tr><tr><td><code>hunch report &lt;id&gt; --html</code></td><td>Write it as a page and print where it is</td></tr><tr><td><code>hunch task status</code></td><td>One line about the current task, for a status line</td></tr><tr><td><code>hunch task verify &lt;id&gt; -- npm test</code></td><td>Run a check and keep its result with the task</td></tr><tr><td><code>hunch task forget &lt;id&gt;</code></td><td>Delete one report</td></tr><tr><td><code>hunch task prune --days 30</code></td><td>Delete old reports</td></tr></tbody></table></div>
+<p>A report keeps three things apart: what was handed over, what the assistant says it used, and what Hunch saw run.</p>
+<h2 id="settings">Settings<a class="anchor" href="#settings" aria-label="Link to Settings">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Setting, Effect"><table><thead><tr><th scope="col">Setting</th><th scope="col">Effect</th></tr></thead><tbody><tr><td><code>hunch task presentation on</code></td><td>One line, when something happened. This is the default</td></tr><tr><td><code>hunch task presentation full</code></td><td>A card after each prompt</td></tr><tr><td><code>hunch task presentation off</code></td><td>Nothing</td></tr><tr><td><code>&quot;task_records&quot;: &quot;shared&quot;</code> in <code>.hunch/config.json</code></td><td>Teammates get a short record of finished tasks</td></tr></tbody></table></div>
+<h2 id="in-a-team">In a team<a class="anchor" href="#in-a-team" aria-label="Link to In a team">#</a></h2>
+<p>Reports stay on your machine. With <code>task_records</code> shared, a short record of each finished task is committed with the rest of the memory.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>Tasks are followed when your assistant tells Hunch about its work, as Claude Code does. Otherwise your assistant has to start and close the task itself.</li><li>&quot;Recalled&quot; means that it was handed over. It is no proof that the assistant acted on it.</li></ul>
+<nav class="turn" aria-label="More pages"><a href="/docs/hunch-guard"><span>Before</span>Hunch Guard</a><a class="next" href="/docs/team"><span>Next</span>Team</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/tasks.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#when-you-use-it">When you use it</a><a href="#in-chat">In chat</a><a href="#in-the-terminal">In the terminal</a><a href="#settings">Settings</a><a href="#in-a-team">In a team</a><a href="#limits">Limits</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

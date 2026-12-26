@@ -103,6 +103,8 @@
 </style>
 <link rel="stylesheet" href="/navigation.css" />
 <script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
 </head>
 <body>
   <nav class="nav" aria-label="التنقل الرئيسي">
@@ -110,7 +112,7 @@
       <a class="brand" href="/ar"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
       <div class="nav-links">
         <a href="/ar/#how" class="hide-s">كيف يعمل</a>
-        <a href="/ar/#inside" class="hide-s">ما وراء الكواليس</a>
+        <a href="/ar/#signoff" class="hide-s">اعتماد القواعد</a>
         <a href="/docs" class="hide-xs">الوثائق</a>
         <a href="/ar/blog" class="hide-xs" aria-current="page">المدونة</a>
         <a href="/ar/changelog" class="hide-s">سجل التغييرات</a>
@@ -131,7 +133,8 @@
   </nav>
 
   <main class="wrap">
-    <div class="masthead">
+    <div class="masthead" data-pose="hero">
+      <canvas id="dna" data-hold="hero" aria-hidden="true"></canvas>
       <span class="eyebrow"><span>●</span> مدونة Hunch</span>
       <h1>نحافظ على استمرارية العمل بين الوكلاء.</h1>
       <p>قياسات وحجج وملاحظات ميدانية عن الذاكرة الهندسية والحالة الحتمية والفحوص التي تربط القرارات والعمل المنجز والالتزامات بمصادرها.</p>
@@ -204,5 +207,6 @@
   </script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
+<script defer src="/dna-hero.js?v=night-2"></script>
 </body>
 </html>

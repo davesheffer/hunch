@@ -48,7 +48,7 @@ test("every static-site local route and asset reference resolves", () => {
       }
     }
   }
-  assert.equal(pages.length, 30, "new or missing generated pages should be reviewed explicitly");
+  assert.equal(pages.length, 53, "new or missing generated pages should be reviewed explicitly");
   assert.ok(localReferences >= 428, "the validator must keep exercising the complete current site surface");
   assert.deepEqual(missing, []);
 });

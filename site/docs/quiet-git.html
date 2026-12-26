@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/quiet-git.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Quiet git — Hunch docs</title>
+<meta name="description" content="Decides how memory gets into your git history." />
+<meta property="og:title" content="Quiet git" />
+<meta property="og:description" content="Decides how memory gets into your git history." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/quiet-git" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Quiet git</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git" aria-current="page">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="quiet-git">Quiet git<a class="anchor" href="#quiet-git" aria-label="Link to Quiet git">#</a></h1>
+<p>Memory lives in git. This page is about how it gets there without filling your history.</p>
+<h2 id="see-where-you-stand">See where you stand<a class="anchor" href="#see-where-you-stand" aria-label="Link to See where you stand">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch quiet">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch quiet</b>
+Hunch in this repository's git history:
+  commits, last 30 days: 0 of 3 non-merge commits were made by Hunch
+  separate commits:      no, memory rides your next commit
+  derived code graph:    not committed</code></pre></div>
+<p>If Hunch adds more than you like, it says so and suggests a better way.</p>
+<h2 id="choose-a-way">Choose a way<a class="anchor" href="#choose-a-way" aria-label="Link to Choose a way">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Way, What happens, Good for"><table><thead><tr><th scope="col">Way</th><th scope="col">What happens</th><th scope="col">Good for</th></tr></thead><tbody><tr><td><strong>With your next commit</strong></td><td>Hunch makes no commits. New memory joins your next one</td><td>Most projects. A new project starts this way</td></tr><tr><td><strong>One per milestone</strong></td><td>One commit when a piece of work is finished, never on the main or a deployment branch</td><td>People who want code and memory in separate commits</td></tr><tr><td><strong>After each save</strong></td><td>A commit for every record, never on the main branch</td><td>Teams that want each step on its own</td></tr><tr><td><strong>Never</strong></td><td>You commit <code>.hunch/</code> yourself</td><td>Full control</td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy" data-copy="hunch quiet --apply --style milestones">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch quiet --apply --style milestones</b>
+✓ Hunch makes one commit when an operation is finished, never on the default or a deployment branch
+✓ derived code graph is local
+Review and commit: git add .gitignore .hunch/config.json …</code></pre></div>
+<p>Use <code>--style next-commit</code> for the first way. The others are set with <a href="/docs/settings#auto_commit"><code>auto_commit</code></a>.</p>
+<p>In chat: &quot;Hunch makes too many commits. Can you make that quieter?&quot;</p>
+<h2 id="examples">Examples<a class="anchor" href="#examples" aria-label="Link to Examples">#</a></h2>
+<p>With your next commit, the memory files simply come along:</p>
+<div class="code"><button type="button" class="copy" data-copy="git commit -m &quot;Move the session to the server&quot;">Copy</button><pre tabindex="0"><code><i>$</i> <b>git commit -m &quot;Move the session to the server&quot;</b>
+ 5 files changed, …
+ create mode 100644 .hunch/decisions/dec_4729ea9f4a.json</code></pre></div>
+<p>With milestones you can also say when:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch milestone coupon">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch milestone coupon</b>
+memory committed at this milestone (1 decisions); not pushed</code></pre></div>
+<p>The commit is called <code>hunch: milestone - coupon (1 decisions)</code>.</p>
+<h2 id="in-a-team">In a team<a class="anchor" href="#in-a-team" aria-label="Link to In a team">#</a></h2>
+<p>The choice is in <code>.hunch/config.json</code>, so it holds for everybody once you commit it. To stop Hunch's commits on your own machine only, run <code>hunch init --no-auto-commit</code>.</p>
+<p>With a <a href="/docs/team">shared memory</a>, records don't touch your code repository at all. They are committed and pushed in the memory's own repository.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>Hunch doesn't clean up commits it made earlier.</li><li><code>hunch push</code> pushes your branch, code and memory. Hunch never pushes your code by itself.</li></ul>
+<h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
+<p><strong>&quot;not auto-committed: your next commit carries it&quot;.</strong> This is the first way at work. Nothing is wrong.</p>
+<p><strong>I have files in <code>.hunch/</code> after a commit.</strong> Hunch learned something from that commit. It goes along with the next one, or run <code>git add .hunch</code> and commit now.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/private-work"><span>Before</span>Private work</a><a class="next" href="/docs/dna-and-footprint"><span>Next</span>Project DNA and footprint</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/quiet-git.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#see-where-you-stand">See where you stand</a><a href="#choose-a-way">Choose a way</a><a href="#examples">Examples</a><a href="#in-a-team">In a team</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

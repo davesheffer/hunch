@@ -24,6 +24,7 @@
       "has": [{ "type": "host", "value": "hunch-pi.vercel.app" }],
       "destination": "https://www.hunchmemory.com/:path*",
       "permanent": true
-    }
+    },
+    { "source": "/cookbook", "destination": "/docs/start", "permanent": true }
   ]
 }

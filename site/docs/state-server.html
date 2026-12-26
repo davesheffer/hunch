@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/state-server.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>State server — Hunch docs</title>
+<meta name="description" content="Shares records between agents that don't work in one repository." />
+<meta property="og:title" content="State server" />
+<meta property="og:description" content="Shares records between agents that don't work in one repository." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/state-server" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>State server</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server" aria-current="page">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="state-server">State server<a class="anchor" href="#state-server" aria-label="Link to State server">#</a></h1>
+<p>Lets several agents share records when they don't work in one repository. For example: a support agent notes a promise to a customer, and another agent can see that it is still open.</p>
+<p>If you only want memory for a code project, you don't need this. See <a href="/docs/team">Team</a>.</p>
+<h2 id="start-one">Start one<a class="anchor" href="#start-one" aria-label="Link to Start one">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch serve init --partition organization:acme --root ./acme --principal support-agent
+hunch serve">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch serve init --partition organization:acme --root ./acme --principal support-agent</b>
+token for support-agent (shown once — only its sha256 is stored): …
+<i>$</i> <b>hunch serve</b>
+hunch 2.2.0 serving nuryel.state/1 on http://127.0.0.1:7474 — organization/acme (1 principal(s))
+Shared state view: http://127.0.0.1:7474/operator</code></pre></div>
+<p><code>--partition</code> says whose records these are: <code>organization</code>, <code>team</code>, <code>user</code> or <code>repository</code>, and a name. <code>--principal</code> is the agent that gets the token.</p>
+<p>Open <code>/operator</code> in a browser to look at the records. It is read-only.</p>
+<h2 id="write-and-read">Write and read<a class="anchor" href="#write-and-read" aria-label="Link to Write and read">#</a></h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>export HUNCH_STATE_TOKEN=&lt;the token&gt;</code></pre></div>
+<p><code>promise.json</code>:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>{
+  &quot;scope&quot;: { &quot;kind&quot;: &quot;organization&quot;, &quot;id&quot;: &quot;acme&quot; },
+  &quot;facet&quot;: &quot;commitments&quot;,
+  &quot;idempotency_key&quot;: &quot;northwind-export-1&quot;,
+  &quot;record&quot;: {
+    &quot;schema&quot;: &quot;nuryel.commitment/1&quot;,
+    &quot;scope&quot;: { &quot;kind&quot;: &quot;organization&quot;, &quot;id&quot;: &quot;acme&quot; },
+    &quot;subject&quot;: &quot;customer:northwind&quot;,
+    &quot;title&quot;: &quot;Send Northwind the export&quot;,
+    &quot;owner&quot;: &quot;support-agent&quot;,
+    &quot;due&quot;: &quot;2027-01-15&quot;,
+    &quot;status&quot;: &quot;open&quot;,
+    &quot;valid_from&quot;: &quot;2026-12-25T10:00:00Z&quot;,
+    &quot;valid_to&quot;: null,
+    &quot;provenance&quot;: { &quot;source&quot;: &quot;agent_recorded&quot;, &quot;confidence&quot;: 0.8, &quot;evidence&quot;: [] }
+  }
+}</code></pre></div>
+<div class="code"><button type="button" class="copy" data-copy="hunch state write --input promise.json
+hunch state --pretty read --scope organization:acme --subject customer:northwind">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch state write --input promise.json</b>
+{&quot;schema&quot;:&quot;nuryel.state.write/1&quot;,&quot;record_id&quot;:&quot;ncm_f0dd16313e5e3ae15986d615&quot;, … &quot;outcome&quot;:&quot;created&quot;, …}
+
+<i>$</i> <b>hunch state --pretty read --scope organization:acme --subject customer:northwind</b>
+  &quot;in_force&quot;: [ { &quot;facet&quot;: &quot;commitments&quot;, &quot;id&quot;: &quot;ncm_f0dd16313e5e3ae15986d615&quot;, … } ]</code></pre></div>
+<p><code>idempotency_key</code> is a name you choose for this write. If the same write is sent twice, it is stored once.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch state subscribe --scope organization:acme --after 0</code></td><td>What changed since a point</td></tr><tr><td><code>hunch state records --scope organization:acme --ids &lt;id&gt;</code></td><td>Fetch records by id</td></tr><tr><td><code>hunch serve revoke --principal support-agent</code></td><td>Take away an agent's access</td></tr></tbody></table></div>
+<p>Agents reach the same records through MCP, at <code>/nuryel/v1/mcp</code>, and programs through the TypeScript client <code>@davesheffer/hunch/state</code>.</p>
+<h2 id="kinds-of-records">Kinds of records<a class="anchor" href="#kinds-of-records" aria-label="Link to Kinds of records">#</a></h2>
+<p><code>decisions</code>, <code>constraints</code>, <code>bugs</code>, <code>findings</code>, <code>receipts</code> (work that was done), <code>commitments</code> (promises), <code>derived</code> (summaries), <code>entities</code>, <code>relationships</code> and <code>conventions</code>.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>The server listens only on its own machine. To reach it from elsewhere, you put a secure connection in front of it.</li><li>You run it and make backups yourself. There is no hosted version.</li><li>It stores what agents write. It doesn't check whether it is true.</li></ul>
+<nav class="turn" aria-label="More pages"><a href="/docs/devops"><span>Before</span>DevOps files</a><a class="next" href="/docs/settings"><span>Next</span>Settings</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/state-server.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#start-one">Start one</a><a href="#write-and-read">Write and read</a><a href="#kinds-of-records">Kinds of records</a><a href="#limits">Limits</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

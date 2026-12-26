@@ -11,7 +11,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="/brand.css" />
-<link rel="stylesheet" href="/upgrade.css?v=refresh-152" />
+<link rel="stylesheet" href="/upgrade.css?v=night-2" />
 <link rel="stylesheet" href="/navigation.css" />
 <script defer src="/navigation.js"></script>
 <link rel="canonical" href="https://www.hunchmemory.com/compare" />
@@ -127,6 +127,7 @@
   footer a:hover{color:var(--ink)}
   @media (prefers-reduced-motion:reduce){.skip,th,td,.cta .btn{transition:none}.cta .btn:hover{transform:none}}
 </style>
+<link rel="stylesheet" href="/night.css" />
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -135,7 +136,7 @@
       <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
       <div class="nav-links">
         <a href="/#how" class="hide-s">How it works</a>
-        <a href="/#inside" class="hide-s">Under the hood</a>
+        <a href="/#signoff" class="hide-s">Sign-off</a>
         <a href="/docs" class="hide-xs">Docs</a>
         <a href="/blog" class="hide-xs">Blog</a>
         <a href="/changelog" class="hide-s">Changelog</a>
@@ -146,11 +147,12 @@
   </nav>
 
   <main id="main" class="wrap" tabindex="-1">
-    <header class="masthead">
+    <header class="masthead" data-pose="hero">
+      <canvas id="dna" data-hold="hero" aria-hidden="true"></canvas>
       <div class="eyebrow">compare</div>
       <h1>How Hunch compares</h1>
       <p class="lede">Four kinds of tools touch engineering memory for AI-assisted code. Each is good at something. Hunch is the only column below that both <strong>records the why</strong> and <strong>enforces it without a model</strong>.</p>
-      <p class="note">Compared by category, on purpose: tools within a category differ, and all of them ship faster than any table. Where a property varies inside a category, we say so. Categories: August 2026 snapshot. Hunch column: v1.52.0, November 2026.</p>
+      <p class="note">Compared by category, on purpose: tools within a category differ, and all of them ship faster than any table. Where a property varies inside a category, we say so. Categories: August 2026 snapshot. Hunch column: version 2.2, December 2026.</p>
     </header>
 
     <section aria-label="The difference at a glance">
@@ -285,8 +287,8 @@
         </div>
         <div class="route">
           <h3>The one-line difference</h3>
-          <p>An event → curated rationale → human-scoped authority → deterministic change receipt.</p>
-          <p>Hunch also ships a <a href="/docs#shared-state">self-hosted shared-state service</a>. Its broader cross-agent impact is still being measured.</p>
+          <p>Others help an assistant recall. Hunch also checks the change against what a person decided.</p>
+          <p>Agents that don’t work in one repository can share records through the <a href="/docs/state-server">state server</a>.</p>
         </div>
       </div>
     </section>
@@ -294,11 +296,12 @@
     <section aria-labelledby="since-title">
       <div class="sec-head"><h2 id="since-title">New in the Hunch column since August</h2></div>
       <ul class="since">
-        <li><span>1.52</span><div>Elixir is indexed with symbol-level dependency edges.</div></li>
-        <li><span>1.51</span><div>One memory home per repository, across worktrees and clones.</div></li>
-        <li><span>1.49</span><div><code>hunch derive-rules</code>: rules written in markdown become constraints, and <code>--check</code> gates CI.</div></li>
-        <li><span>1.46</span><div><code>hunch verify</code> runs only the tests a change needs. Doubt means more tests.</div></li>
-        <li><span>1.44</span><div><code>hunch uninstall</code>: a clean opt-out that keeps your memory.</div></li>
+        <li><span>2.2</span><div>Rules, past decisions and old bugs arrive when a file is opened, before the change is written.</div></li>
+        <li><span>2.2</span><div>A warning when a change brings back an approach you turned down.</div></li>
+        <li><span>2.1</span><div>Many agents share one checkout, and one <code>hunch update</code> brings the whole repository up to date.</div></li>
+        <li><span>2.0</span><div>Rules are signed off one at a time in the chat. Memory goes along with your own commits.</div></li>
+        <li><span>1.49</span><div><code>hunch derive-rules</code>: rules written in markdown become rules that Hunch checks.</div></li>
+        <li><span>1.46</span><div><code>hunch verify</code> runs the tests a change can affect. Doubt means more tests.</div></li>
       </ul>
       <p class="since-more"><a href="/changelog">Read the full changelog →</a></p>
     </section>
@@ -325,6 +328,7 @@
 
   <script defer src="/_vercel/insights/script.js"></script>
   <script defer src="/_vercel/speed-insights/script.js"></script>
-  <script src="/upgrade.js?v=refresh-152"></script>
+  <script src="/upgrade.js?v=night-2"></script>
+<script defer src="/dna-hero.js?v=night-2"></script>
 </body>
 </html>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/sign-off.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sign-off — Hunch docs</title>
+<meta name="description" content="Lets a person approve, change or drop what was written down." />
+<meta property="og:title" content="Sign-off" />
+<meta property="og:description" content="Lets a person approve, change or drop what was written down." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/sign-off" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Sign-off</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off" aria-current="page">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="sign-off">Sign-off<a class="anchor" href="#sign-off" aria-label="Link to Sign-off">#</a></h1>
+<p>Your assistant writes things down. You decide what counts. A sign-off is a short conversation in which you go through what was written and say what should happen with it.</p>
+<h2 id="what-needs-you">What needs you<a class="anchor" href="#what-needs-you" aria-label="Link to What needs you">#</a></h2>
+<p>A <strong>blocking rule</strong> needs your signature, because it can stop other people's work. Decisions, reminders and findings work without one. You may sign those too, if you want to stand behind them.</p>
+<h2 id="in-chat">In chat<a class="anchor" href="#in-chat" aria-label="Link to In chat">#</a></h2>
+<p>Say &quot;let's do a sign-off&quot;, or type <code>/signoff</code> in Claude Code. Hunch shows one record at a time:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>Sign-off con_0442e056c6 - a draft rule: it is only mentioned until you apply it
+Says: Never use a date library, format dates with Intl
+Why: two libraries disagreed about time zones
+Covers: src/checkout.js
+If applied: Hunch warns when these files are edited. It never stops the edit.
+Asked for: blocking. A plain apply keeps it a reminder; say &quot;apply as blocking&quot; to let it block</code></pre></div>
+<p>Your assistant explains it in plain words, gives its honest view, and ends with the question:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>con_0442e056c6 (4477) - apply, discard, change or archive?</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Your answer, What happens"><table><thead><tr><th scope="col">Your answer</th><th scope="col">What happens</th></tr></thead><tbody><tr><td><strong>apply</strong></td><td>The rule counts, as a reminder</td></tr><tr><td><strong>apply as blocking</strong></td><td>The rule may stop a change</td></tr><tr><td><strong>discard</strong></td><td>It is dropped</td></tr><tr><td><strong>change</strong></td><td>You say what should be different. Your assistant proposes a new wording and asks again</td></tr><tr><td><strong>archive</strong></td><td>It is put away and stays readable</td></tr></tbody></table></div>
+<p>For records that can't block, short everyday words do, in English or Hebrew: &quot;yes&quot;, or &quot;keep the first, drop the second&quot;. For a blocking rule Hunch always asks once more. To take back the last answer, say &quot;undo sign-off&quot;.</p>
+<p>You don't have to wait for a session. Say &quot;that rule about dates is out of date&quot;, and the same questions follow.</p>
+<h2 id="in-the-terminal">In the terminal<a class="anchor" href="#in-the-terminal" aria-label="Link to In the terminal">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch signoff --list">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch signoff --list</b>
+1 waiting for you:
+  con_0442e056c6  Never use a date library, format dates with Intl
+1 other record(s) only inform or remind; signing them is optional (--all).</code></pre></div>
+<p><code>hunch signoff</code> goes through them one by one. For a single record you know:</p>
+<div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch review --confirm &lt;id&gt;</code></td><td>Sign it as it stands</td></tr><tr><td><code>hunch review --confirm &lt;id&gt; --severity blocking</code></td><td>Sign a rule and let it block</td></tr><tr><td><code>hunch review --accept &lt;id&gt;</code></td><td>Accept a decision, and let it stop a change that brings back what it rejected</td></tr><tr><td><code>hunch review --unconfirm &lt;id&gt;</code></td><td>Take your signature back</td></tr><tr><td><code>hunch review --reject &lt;id&gt;</code></td><td>Drop a draft decision</td></tr></tbody></table></div>
+<p>Hunch shows the record and asks you to type its id.</p>
+<h2 id="why-your-assistant-cant-do-it">Why your assistant can't do it<a class="anchor" href="#why-your-assistant-cant-do-it" aria-label="Link to Why your assistant can't do it">#</a></h2>
+<p>These commands ask for a person. When an assistant or a script runs one, it stops there:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch review --confirm con_0442e056c6">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch review --confirm con_0442e056c6</b>
+error: Only a person can approve a draft or countersign a record. Run this in your own terminal …</code></pre></div>
+<p>In chat, only the message you typed yourself counts. The full list is in <a href="/docs/person-actions">Which actions need a person</a>.</p>
+<p>If typing an id each time is too much, make a token for your own shell. Run this in your terminal:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch person-token init</code></pre></div>
+<p>It is shown once. Put it in the variable <code>HUNCH_PERSON_TOKEN</code> in a shell that only you use. An assistant that can read it could sign in your name, so don't put it in the project or in the assistant's settings.</p>
+<h2 id="in-a-team">In a team<a class="anchor" href="#in-a-team" aria-label="Link to In a team">#</a></h2>
+<p>Everyone can sign. A signature belongs to the exact text. If you change the wording yourself, it stays; if an assistant changes a signed decision, the signature is gone and you are asked to sign again. To object to a signed rule, use <code>hunch challenge &lt;id&gt; --reason &quot;...&quot;</code>. The rule stays in force until a person decides.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<p>Sign-off in chat works when your assistant passes your messages to Hunch, as Claude Code does. It doesn't work with <code>hunch firmness off</code>. The terminal always works. A question in chat stays open for 12 hours.</p>
+<h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
+<p><strong>I answered and nothing happened.</strong> Answer with the id from the question: <code>con_0442e056c6 apply</code>.</p>
+<p><strong><code>hunch signoff</code> only prints a list.</strong> It was not started in a terminal where you can type.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/ask-hunch"><span>Before</span>Ask Hunch</a><a class="next" href="/docs/veto"><span>Next</span>Veto</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/sign-off.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#what-needs-you">What needs you</a><a href="#in-chat">In chat</a><a href="#in-the-terminal">In the terminal</a><a href="#why-your-assistant-cant-do-it">Why your assistant can't do it</a><a href="#in-a-team">In a team</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

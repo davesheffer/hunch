@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/assistant-help.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Help for your assistant — Hunch docs</title>
+<meta name="description" content="Gives your assistant the right memory by itself." />
+<meta property="og:title" content="Help for your assistant" />
+<meta property="og:description" content="Gives your assistant the right memory by itself." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/assistant-help" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Help for your assistant</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help" aria-current="page">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="help-for-your-assistant">Help for your assistant<a class="anchor" href="#help-for-your-assistant" aria-label="Link to Help for your assistant">#</a></h1>
+<p>Your assistant gets the right part of the memory by itself, at the moment it matters. You don't have to remind it.</p>
+<h2 id="what-arrives-and-when">What arrives, and when<a class="anchor" href="#what-arrives-and-when" aria-label="Link to What arrives, and when">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Moment, What your assistant gets"><table><thead><tr><th scope="col">Moment</th><th scope="col">What your assistant gets</th></tr></thead><tbody><tr><td>You ask something</td><td>The decisions and rules that fit your words, and news from your team</td></tr><tr><td>You return to a branch</td><td>What was decided on it, and what is still open</td></tr><tr><td>It opens or changes a file</td><td>The rules, decisions, past bugs and findings of that file</td></tr><tr><td>It runs a command that applies files, such as <code>terraform apply</code></td><td>The same, for the files the command uses</td></tr><tr><td>A change breaks a rule, or brings back something you turned down</td><td>A warning, or a refusal if you <a href="#how-firm-hunch-is">chose that</a></td></tr><tr><td>You correct it, or tell it a rule</td><td>A request to save it as a rule. In Claude Code that is one line at the end of its answer, <code>Hunch rule: ...</code></td></tr><tr><td>A prompt is finished</td><td>One line for you, if something was saved, stopped or failed</td></tr></tbody></table></div>
+<h2 id="example">Example<a class="anchor" href="#example" aria-label="Link to Example">#</a></h2>
+<p>The project decided against signed tokens. Weeks later an assistant is about to import <code>jsonwebtoken</code>, and gets this first:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>⚠ This project decided against &quot;jsonwebtoken: signed tokens stay valid until they expire&quot;,
+and this change to src/session.js brings it back (jsonwebtoken).
+Chosen instead: A session lives on the server and is ended there. The browser only keeps its id.
+Keep to that choice. If bringing it back is on purpose, ask the user first,
+then record a new decision that supersedes dec_4729ea9f4a.</code></pre></div>
+<p>And after a day away from a branch:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>🧠 Hunch - picking up gift-cards (1 commit, last under an hour ago).
+Decided since this branch started:
+- Add gift cards (dec_71172a60c8)</code></pre></div>
+<h2 id="which-assistants">Which assistants<a class="anchor" href="#which-assistants" aria-label="Link to Which assistants">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Assistant, How memory arrives"><table><thead><tr><th scope="col">Assistant</th><th scope="col">How memory arrives</th></tr></thead><tbody><tr><td>Claude Code, Codex</td><td>With your prompt, and before each change</td></tr><tr><td>Cursor, VS Code with Copilot</td><td>With the first answer of a tool after your prompt, when a file is opened, and right after a change</td></tr><tr><td>Antigravity</td><td>With your prompt, when a file is opened, and right after a change</td></tr><tr><td>Windsurf</td><td>Through its rules file, and when the assistant asks Hunch</td></tr><tr><td>Another assistant with MCP tools</td><td>When it asks Hunch</td></tr></tbody></table></div>
+<p>In every case the assistant can also ask by itself. <code>hunch integrations check</code> shows what was seen working on your machine.</p>
+<h2 id="ready-made-commands-in-claude-code">Ready-made commands in Claude Code<a class="anchor" href="#ready-made-commands-in-claude-code" aria-label="Link to Ready-made commands in Claude Code">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Type, To"><table><thead><tr><th scope="col">Type</th><th scope="col">To</th></tr></thead><tbody><tr><td><code>/hunch-why &lt;file&gt;</code></td><td>Hear why a file is the way it is</td></tr><tr><td><code>/hunch-fix</code></td><td>Repair a bug with its history at hand</td></tr><tr><td><code>/hunch-fragile</code></td><td>See the weak spots</td></tr><tr><td><code>/capture</code></td><td>Be interviewed about a decision</td></tr><tr><td><code>/signoff</code></td><td>Go through what waits for you</td></tr><tr><td><code>/audit</code></td><td>Look for problems and save them as findings</td></tr><tr><td><code>/heal</code></td><td>Repair documents that no longer match the memory</td></tr><tr><td><code>/worktrees</code></td><td>See which worktrees and branches are open</td></tr></tbody></table></div>
+<h2 id="how-firm-hunch-is">How firm Hunch is<a class="anchor" href="#how-firm-hunch-is" aria-label="Link to How firm Hunch is">#</a></h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch firmness advisory</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Level, Effect"><table><thead><tr><th scope="col">Level</th><th scope="col">Effect</th></tr></thead><tbody><tr><td><code>off</code></td><td>Silent</td></tr><tr><td><code>advisory</code></td><td>Informs. This is the default</td></tr><tr><td><code>firm</code></td><td>Also names the rules of a file, and asks the assistant to run a check before it stops</td></tr><tr><td><code>strict</code></td><td>Refuses a change that breaks a blocking rule a person signed</td></tr></tbody></table></div>
+<p>A refusal looks like this:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>Hunch: this edit of src/store/notes.ts breaks a BLOCKING invariant …</code></pre></div>
+<p>The level belongs to the project and applies to the whole team. The smaller switches are in <a href="/docs/settings#hooks">Settings</a>.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>Hunch hands over the memory. It can't force an assistant to follow it. What must hold belongs in a signed rule and in <a href="/docs/hunch-guard">Hunch Guard</a>.</li><li>Only what was recorded can arrive.</li></ul>
+<h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
+<p><strong>My assistant doesn't seem to know anything.</strong> Restart it after <code>hunch init</code>. In Codex, open <code>/hooks</code> and trust the commands. Then run <code>hunch doctor</code>.</p>
+<p><strong>It works for me and not for a colleague.</strong> They have to pull the setup files and run <code>hunch init</code> once.</p>
+<p><strong>The conversation feels heavy.</strong> See <a href="/docs/dna-and-footprint">Project DNA and footprint</a> to measure it.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/thinking"><span>Before</span>Thinking</a><a class="next" href="/docs/ask-hunch"><span>Next</span>Ask Hunch</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/assistant-help.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#what-arrives-and-when">What arrives, and when</a><a href="#example">Example</a><a href="#which-assistants">Which assistants</a><a href="#ready-made-commands-in-claude-code">Ready-made commands in Claude Code</a><a href="#how-firm-hunch-is">How firm Hunch is</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

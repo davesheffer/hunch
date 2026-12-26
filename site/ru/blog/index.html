@@ -103,6 +103,8 @@
 </style>
 <link rel="stylesheet" href="/navigation.css" />
 <script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
 </head>
 <body>
   <nav class="nav" aria-label="Основная навигация">
@@ -110,7 +112,7 @@
       <a class="brand" href="/ru"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
       <div class="nav-links">
         <a href="/ru/#how" class="hide-s">Как это работает</a>
-        <a href="/ru/#inside" class="hide-s">Что внутри</a>
+        <a href="/ru/#signoff" class="hide-s">Утверждение</a>
         <a href="/docs" class="hide-xs">Документация</a>
         <a href="/ru/blog" class="hide-xs" aria-current="page">Блог</a>
         <a href="/ru/changelog" class="hide-s">История изменений</a>
@@ -131,7 +133,8 @@
   </nav>
 
   <main class="wrap">
-    <div class="masthead">
+    <div class="masthead" data-pose="hero">
+      <canvas id="dna" data-hold="hero" aria-hidden="true"></canvas>
       <span class="eyebrow"><span>●</span> Блог Hunch</span>
       <h1>Сохраняем непрерывность работы между агентами.</h1>
       <p>Тесты, аргументы и полевые заметки об инженерной памяти, детерминированном состоянии и проверках, которые связывают решения, выполненную работу и обязательства с источниками.</p>
@@ -204,5 +207,6 @@
   </script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
+<script defer src="/dna-hero.js?v=night-2"></script>
 </body>
 </html>

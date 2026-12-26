@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/health-and-care.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Health and care — Hunch docs</title>
+<meta name="description" content="Finds what is broken or out of date." />
+<meta property="og:title" content="Health and care" />
+<meta property="og:description" content="Finds what is broken or out of date." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/health-and-care" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Health and care</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care" aria-current="page">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="health-and-care">Health and care<a class="anchor" href="#health-and-care" aria-label="Link to Health and care">#</a></h1>
+<p>Keeps Hunch and the memory in good order.</p>
+<h2 id="is-it-working">Is it working?<a class="anchor" href="#is-it-working" aria-label="Link to Is it working?">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Command, Answers"><table><thead><tr><th scope="col">Command</th><th scope="col">Answers</th></tr></thead><tbody><tr><td><code>hunch doctor</code></td><td>Is everything set up, and what repairs it?</td></tr><tr><td><code>hunch status</code></td><td>What is enforced, what waits for you, and what is out of date?</td></tr><tr><td><code>hunch integrations check</code></td><td>Does each assistant really get the memory?</td></tr><tr><td><code>hunch signoff --list</code></td><td>Is something waiting for me?</td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy" data-copy="hunch doctor">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch doctor</b>
+hooks:      ⚠ missing post-commit, post-merge — run `hunch init` for the full setup
+drift:      ✓ no stale refs, dangling supersedes, or stale &quot;proposed&quot; docs</code></pre></div>
+<h2 id="is-the-memory-still-true">Is the memory still true?<a class="anchor" href="#is-the-memory-still-true" aria-label="Link to Is the memory still true?">#</a></h2>
+<p>Files are renamed, decisions replaced, documents forgotten. Hunch finds the places that no longer match:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch drift">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch drift</b>
+· [doc-anchor-stale] docs.md — line 3: prose pinned to superseded dec_e290237499 …
+1 finding(s), 1 doc≠graph (anchor-stale).</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch drift</code></td><td>List what doesn't match. Fails when something is wrong, so it can run in CI</td></tr><tr><td><code>hunch heal</code></td><td>The same list, with what to do about each</td></tr><tr><td><code>hunch stale</code></td><td>Records whose files changed since they were last checked</td></tr><tr><td><code>hunch repair-ref &lt;id&gt; --from old.js --to new.js</code></td><td>Correct a file name in a decision</td></tr><tr><td><code>hunch reconcile-topics</code></td><td>Topics with two current decisions, for example after a merge</td></tr></tbody></table></div>
+<p>In chat: <code>/heal</code>, or &quot;check whether our documents still match the decisions&quot;.</p>
+<h2 id="look-for-problems">Look for problems<a class="anchor" href="#look-for-problems" aria-label="Link to Look for problems">#</a></h2>
+<p><code>/audit</code> in Claude Code lets your assistant look through the code and save what it finds, with evidence. <code>hunch findings</code> shows the list. When one is solved, tell your assistant.</p>
+<p><code>hunch fragile</code> lists the parts that change often, are used in many places and had bugs.</p>
+<h2 id="update-and-remove">Update and remove<a class="anchor" href="#update-and-remove" aria-label="Link to Update and remove">#</a></h2>
+<p><code>hunch update</code> brings everything to the latest version, <code>hunch uninstall</code> takes it away. Both are explained in <a href="/docs/start#update">Start</a>.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>Hunch reports. It changes neither your documents nor your code.</li><li>It finds a contradiction only where a record names a file or a topic.</li><li><code>hunch compact</code> shows old drafts. It can't delete them yet.</li></ul>
+<h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
+<p><strong>&quot;config.json cannot be parsed&quot;.</strong> There is a typing error in <code>.hunch/config.json</code>. Nothing is saved until it is repaired. The message names the line.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/policies"><span>Before</span>Policies</a><a class="next" href="/docs/devops"><span>Next</span>DevOps files</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/health-and-care.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#is-it-working">Is it working?</a><a href="#is-the-memory-still-true">Is the memory still true?</a><a href="#look-for-problems">Look for problems</a><a href="#update-and-remove">Update and remove</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

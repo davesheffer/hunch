@@ -128,10 +128,13 @@ void main(){float d=length(gl_PointCoord-.5)*2.,a=smoothstep(1.,.25,d)*vColor.a;
   const uniform = {};
   for (const name of "TADFMGWEPQV") uniform[name] = gl.getUniformLocation(program, name);
 
-  let dpr = 1, pose = null, time = 6, last = 0, handle = 0, flare = 0, turned = 0, lost = false;
+  let away = false, dpr = 1, pose = null, time = 6, last = 0, handle = 0, flare = 0, turned = 0, lost = false;
   const mouse = { x: 0, y: 0, tx: 0, ty: 0, vx: 0, vy: 0, energy: 0, seen: false };
 
+  // A page with one opening picture keeps this pose and lets it scroll away.
+  const held = POSES[canvas.dataset.hold];
   const target = () => {
+    if (held) return held;
     const middle = innerHeight / 2;
     const centers = stops.map((el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2 - middle; });
     const next = centers.findIndex((v) => v > 0);
@@ -178,11 +181,11 @@ void main(){float d=length(gl_PointCoord-.5)*2.,a=smoothstep(1.,.25,d)*vColor.a;
   const frame = (now) => {
     draw(last ? Math.min(.05, (now - last) / 1000) : 0);
     last = now;
-    handle = document.hidden || lost ? 0 : requestAnimationFrame(frame);
+    handle = document.hidden || lost || away ? 0 : requestAnimationFrame(frame);
   };
   const start = () => {
     if (still) { draw(0, true); return; }
-    if (!handle && !document.hidden) { last = 0; handle = requestAnimationFrame(frame); }
+    if (!handle && !document.hidden && !away) { last = 0; handle = requestAnimationFrame(frame); }
   };
 
   const resize = new ResizeObserver(() => {
@@ -203,6 +206,7 @@ void main(){float d=length(gl_PointCoord-.5)*2.,a=smoothstep(1.,.25,d)*vColor.a;
   addEventListener("dna:flare", (event) => { if (!still) flare = event.detail || 1; });
   canvas.addEventListener("webglcontextlost", () => { lost = true; canvas.hidden = true; });
   document.addEventListener("visibilitychange", start);
+  if (held) new IntersectionObserver(([entry]) => { away = !entry.isIntersecting; start(); }).observe(canvas);
   root.classList.add("dna-webgl");
   start();
 })();

@@ -103,6 +103,8 @@
 </style>
 <link rel="stylesheet" href="/navigation.css" />
 <script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
 </head>
 <body>
   <nav class="nav" aria-label="ניווט ראשי">
@@ -110,7 +112,7 @@
       <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
       <div class="nav-links">
         <a href="/he/#how" class="hide-s">כך זה עובד</a>
-        <a href="/he/#inside" class="hide-s">מאחורי הקלעים</a>
+        <a href="/he/#signoff" class="hide-s">אישור כללים</a>
         <a href="/docs" class="hide-xs">תיעוד</a>
         <a href="/he/blog" class="hide-xs" aria-current="page">בלוג</a>
         <a href="/he/changelog" class="hide-s">יומן שינויים</a>
@@ -131,7 +133,8 @@
   </nav>
 
   <main class="wrap">
-    <div class="masthead">
+    <div class="masthead" data-pose="hero">
+      <canvas id="dna" data-hold="hero" aria-hidden="true"></canvas>
       <span class="eyebrow"><span>●</span> הבלוג של Hunch</span>
       <h1>שומרים על רציפות בעבודה בין סוכנים.</h1>
       <p>מדדים, טיעונים והערות מהשטח על זיכרון הנדסי, מצב דטרמיניסטי והבדיקות שמחברות החלטות, עבודה שהושלמה והתחייבויות למקורות.</p>
@@ -204,5 +207,6 @@
   </script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
+<script defer src="/dna-hero.js?v=night-2"></script>
 </body>
 </html>

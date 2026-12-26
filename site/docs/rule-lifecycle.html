@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/rule-lifecycle.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>The life of a rule — Hunch docs</title>
+<meta name="description" content="Draft, active, challenged and retired." />
+<meta property="og:title" content="The life of a rule" />
+<meta property="og:description" content="Draft, active, challenged and retired." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/rule-lifecycle" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>The life of a rule</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle" aria-current="page">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">Look something up</p>
+<h1 id="the-life-of-a-rule">The life of a rule<a class="anchor" href="#the-life-of-a-rule" aria-label="Link to The life of a rule">#</a></h1>
+<p>A rule starts as a draft, a person puts it in force, anyone can object to it, and one day it is replaced or retired.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="State, Meaning, Effect"><table><thead><tr><th scope="col">State</th><th scope="col">Meaning</th><th scope="col">Effect</th></tr></thead><tbody><tr><td>Draft</td><td>Somebody proposed it, often your assistant</td><td>Reminds. Never blocks</td></tr><tr><td>Active</td><td>In force</td><td>Reminds, warns or blocks, as you chose</td></tr><tr><td>Challenged</td><td>Somebody thinks it is wrong</td><td>Stays in force until a person decides</td></tr><tr><td>Retired</td><td>Put away or replaced</td><td>None. You can still read it</td></tr></tbody></table></div>
+<h2 id="what-you-can-do">What you can do<a class="anchor" href="#what-you-can-do" aria-label="Link to What you can do">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="To, Who, Command"><table><thead><tr><th scope="col">To</th><th scope="col">Who</th><th scope="col">Command</th></tr></thead><tbody><tr><td>See all rules</td><td>Anyone</td><td><code>hunch rules</code></td></tr><tr><td>Read one</td><td>Anyone</td><td><code>hunch rule show &lt;id&gt;</code></td></tr><tr><td>Put a draft in force</td><td>A person</td><td><code>hunch review --confirm &lt;id&gt;</code></td></tr><tr><td>Object</td><td>Anyone</td><td><code>hunch challenge &lt;id&gt; --reason &quot;...&quot;</code></td></tr><tr><td>Settle an objection, the rule stays</td><td>A person</td><td><code>hunch challenge clear &lt;id&gt; --reason &quot;...&quot;</code></td></tr><tr><td>Replace it with another rule</td><td>A person</td><td><code>hunch replace &lt;old&gt; --with &lt;new&gt; --reason &quot;...&quot;</code></td></tr><tr><td>Retire it</td><td>A person</td><td><code>hunch remove &lt;id&gt; --reason &quot;...&quot;</code></td></tr><tr><td>Bring it back</td><td>A person</td><td><code>hunch restore &lt;id&gt;</code></td></tr></tbody></table></div>
+<p>A person can also do all of this in chat: &quot;that retry rule is too strict, make it a warning&quot;, or &quot;bring back the rule about migrations&quot;. See <a href="/docs/sign-off">Sign-off</a>. The full list of what needs a person is in <a href="/docs/person-actions">Which actions need a person</a>.</p>
+<p>The reason you give stays with the rule. A rule that is brought back returns to the state it had: a draft is a draft again.</p>
+<h2 id="when-a-rule-stops-a-change">When a rule stops a change<a class="anchor" href="#when-a-rule-stops-a-change" aria-label="Link to When a rule stops a change">#</a></h2>
+<p>A change is stopped only when all of this is true:</p>
+<ul><li>The rule is blocking, and a person signed it.</li><li>It says what to look for: <code>--forbid-dep</code> for a package, <code>--forbid-symbol</code> for a name in the code, <code>--match</code> for a piece of text.</li><li>The new lines contain it. Lines that were there before don't count.</li></ul>
+<p>Your assistant's change is then refused at <code>hunch firmness strict</code>, and a commit or pull request fails with <code>hunch check --strict</code>. A rule without anything to look for is shown, and you check it yourself.</p>
+<p>An example with output is in <a href="/docs/hunch-guard">Hunch Guard</a>.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/person-actions"><span>Before</span>Which actions need a person</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/rule-lifecycle.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#what-you-can-do">What you can do</a><a href="#when-a-rule-stops-a-change">When a rule stops a change</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

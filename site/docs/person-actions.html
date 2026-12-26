@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/person-actions.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Which actions need a person — Hunch docs</title>
+<meta name="description" content="The full list, and how Hunch checks it." />
+<meta property="og:title" content="Which actions need a person" />
+<meta property="og:description" content="The full list, and how Hunch checks it." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/person-actions" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Which actions need a person</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions" aria-current="page">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">Look something up</p>
+<h1 id="which-actions-need-a-person">Which actions need a person<a class="anchor" href="#which-actions-need-a-person" aria-label="Link to Which actions need a person">#</a></h1>
+<p>An assistant may suggest, write drafts and object. A few things only you can do. This page lists them, and says how Hunch knows it is you.</p>
+<h2 id="the-list">The list<a class="anchor" href="#the-list" aria-label="Link to The list">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="What, Command"><table><thead><tr><th scope="col">What</th><th scope="col">Command</th></tr></thead><tbody><tr><td>Sign a record, or take the signature back</td><td><code>hunch review --confirm &lt;id&gt;</code>, <code>--confirm-file &lt;file&gt;</code>, <code>--unconfirm &lt;id&gt;</code></td></tr><tr><td>Accept or drop a draft decision</td><td><code>hunch review --accept &lt;id&gt;</code>, <code>--accept-verified</code>, <code>--reject &lt;id&gt;</code></td></tr><tr><td>Let Hunch accept or drop drafts for you</td><td><code>hunch auto-review --apply</code></td></tr><tr><td>Settle imported decision documents and doubles</td><td><code>hunch review --approve-import</code>, <code>--decline-import</code>, <code>--reject-duplicates</code></td></tr><tr><td>Change, remove or bring back a rule</td><td><code>hunch edit</code>, <code>hunch link</code>, <code>hunch remove</code>, <code>hunch restore</code>, <code>hunch retire-constraint</code>, <code>hunch replace</code></td></tr><tr><td>Record a rule, or a structure check, that exists already</td><td><code>hunch record-constraint</code>, <code>hunch conform --add</code></td></tr><tr><td>End an objection to a rule</td><td><code>hunch challenge clear &lt;id&gt;</code></td></tr><tr><td>Accept, change or drop rules taken from documents</td><td><code>hunch derive-rules --accept</code>, <code>--accept-changes</code>, <code>--drop</code></td></tr><tr><td>Switch a policy on, weaken it, end it, or link an exception</td><td><code>hunch policy accept</code>, <code>demote</code>, <code>withdraw</code>, <code>retire</code>, <code>exception</code></td></tr><tr><td>Lock, unlock or approve a design file</td><td><code>hunch lock</code>, <code>hunch unlock</code>, <code>hunch hld-approve</code></td></tr><tr><td>Stop working privately, or share a private record</td><td><code>hunch work shared</code>, <code>hunch work share &lt;id&gt;</code></td></tr></tbody></table></div>
+<p>What an assistant writes without you is a draft. It can be read and it can warn. It never blocks.</p>
+<p>Open to assistants: saving decisions, findings and draft rules, objecting to a rule with <code>hunch challenge</code>, and switching to private work.</p>
+<p>When an assistant or a script runs one of these commands, nothing changes. The command says why and ends with exit code 4 (the design commands with 1):</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch review --confirm con_0442e056c6">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch review --confirm con_0442e056c6</b>
+error: Only a person can approve a draft or countersign a record. Run this in your own terminal …</code></pre></div>
+<h2 id="three-ways-to-show-it-is-you">Three ways to show it is you<a class="anchor" href="#three-ways-to-show-it-is-you" aria-label="Link to Three ways to show it is you">#</a></h2>
+<ol><li><strong>Type the id.</strong> Run the command in your own terminal. Hunch shows the record and asks you to type its id.</li><li><strong>A token.</strong> For your own shell, if typing ids is too much. See <a href="/docs/sign-off#why-your-assistant-cant-do-it">Sign-off</a>. <code>hunch person-token init --rotate</code> replaces it, and the old one stops working.</li><li><strong>Answer in chat.</strong> For <a href="/docs/sign-off">sign-off</a> only: rules and decisions, one at a time or several as a plan.</li></ol>
+<h2 id="several-records-at-once">Several records at once<a class="anchor" href="#several-records-at-once" aria-label="Link to Several records at once">#</a></h2>
+<p>Ask for more than one thing, for example &quot;retire the old payment decisions but keep the one about refunds&quot;. You get a numbered plan. Nothing is written until you answer:</p>
+<div class="tbl" tabindex="0" role="region" aria-label="You say, What happens"><table><thead><tr><th scope="col">You say</th><th scope="col">What happens</th></tr></thead><tbody><tr><td><code>apply</code></td><td>Every step is carried out</td></tr><tr><td><code>apply except con_x and dec_y</code></td><td>Those two stay as they are</td></tr><tr><td><code>change: &lt;what should be different&gt;</code></td><td>Nothing is written. You get a new plan</td></tr><tr><td><code>discard</code></td><td>The plan is dropped</td></tr></tbody></table></div>
+<p><code>undo sign-off</code> takes the whole plan back.</p>
+<h2 id="in-everyday-words">In everyday words<a class="anchor" href="#in-everyday-words" aria-label="Link to In everyday words">#</a></h2>
+<p>For decisions, and for rules that only remind, you don't need the exact words. Right after the question you can type or dictate, in English or Hebrew:</p>
+<ul><li><code>yes</code>, <code>keep both</code>, <code>keep the first, drop the second</code>, <code>drop rule 2 and keep the rest</code></li><li><code>כן</code>, <code>תשאיר את הראשון ותמחק את השני</code>, <code>תשאיר הכל חוץ מהשני</code></li></ul>
+<p>&quot;Keep&quot; applies and &quot;drop&quot; discards. A step you don't name stays as it is. If Hunch doesn't understand every word, it records nothing: <code>keep both?</code>, <code>yes I think so</code> and <code>keep the first if CI passes</code> are not answers.</p>
+<p>A rule that blocks, or stops blocking, needs one more step. Choose from the menu, or type exactly <code>apply</code>.</p>
+<h2 id="exact-words">Exact words<a class="anchor" href="#exact-words" aria-label="Link to Exact words">#</a></h2>
+<p>These always work. The id may come first or last.</p>
+<ul><li><code>apply</code>, <code>apply con_x</code>, <code>apply as warning</code>, <code>apply as blocking</code></li><li><code>discard</code>, <code>discard: we dropped that service</code></li><li><code>archive</code>, <code>archive con_x</code></li><li><code>change con_x &lt;what to change&gt;</code></li><li><code>undo sign-off</code></li></ul>
+<h2 id="what-counts-as-your-answer">What counts as your answer<a class="anchor" href="#what-counts-as-your-answer" aria-label="Link to What counts as your answer">#</a></h2>
+<ul><li>A message you typed in the chat, right after the question. In assistants other than Claude Code, name the record too: <code>apply con_x</code>.</li><li>A choice in the menu, or in a form your assistant shows.</li><li>An answer to <code>hunch signoff</code> in a terminal.</li></ul>
+<p>These don't count: anything the assistant writes, text in quotes, code or a pasted block, and a message from another agent. An answer is refused when the question is older than 12 hours, or when the record changed after you were asked.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>This keeps an assistant from signing by mistake or in passing. It doesn't stop a hostile program that runs under your user account.</li><li>In chat, your assistant tells you what the record says, and can get it wrong. After your answer Hunch shows what was saved. Read that line.</li><li>Don't schedule a message that is only <code>apply</code>. Hunch can't tell it from your typing.</li></ul>
+<nav class="turn" aria-label="More pages"><a href="/docs/reference"><span>Before</span>Reference</a><a class="next" href="/docs/rule-lifecycle"><span>Next</span>The life of a rule</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/person-actions.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#the-list">The list</a><a href="#three-ways-to-show-it-is-you">Three ways to show it is you</a><a href="#several-records-at-once">Several records at once</a><a href="#in-everyday-words">In everyday words</a><a href="#exact-words">Exact words</a><a href="#what-counts-as-your-answer">What counts as your answer</a><a href="#limits">Limits</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

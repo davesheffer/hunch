@@ -11,7 +11,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { cleanupDir, tempDir } from "./fixtures.js";
@@ -313,4 +313,37 @@ test("gate: every tooling/*.mjs is referenced by a test or listed with a reason"
     assert.ok(scripts.includes(script), `stale exemption ${script}`);
     assert.ok(reason.trim().length > 10, `exemption for ${script} needs a reason`);
   }
+});
+
+// ---------------------------------------------------------------- generate-site-docs.mjs
+test("generate-site-docs.mjs: the website's documentation is docs/ at this version", (t) => {
+  const root = stage(t, "generate-site-docs.mjs", { "package.json": readFileSync(join(PROJECT_ROOT, "package.json"), "utf8"), "site/docs/gone.html": "" });
+  cpSync(join(PROJECT_ROOT, "docs"), join(root, "docs"), { recursive: true });
+  const r = run(root, "generate-site-docs.mjs"); assert.equal(r.status, 0, r.out);
+  const names = readdirSync(join(root, "site/docs")).sort();
+  assert.deepEqual(readdirSync(join(PROJECT_ROOT, "site/docs")).sort(), names, "run `npm run docs:site`");
+  for (const file of ["docs.html", ...names.map((n) => `docs/${n}`)])
+    assert.ok(lf(readFileSync(join(PROJECT_ROOT, "site", file), "utf8")) === lf(readFileSync(join(root, "site", file), "utf8")), `site/${file} is behind docs/: run \`npm run docs:site\``);
+  const sitemap = readFileSync(join(PROJECT_ROOT, "site/sitemap.xml"), "utf8");
+  for (const name of names.filter((n) => n.endsWith(".html"))) assert.ok(sitemap.includes(`/docs/${name.slice(0, -5)}</loc>`), `${name} is not in the sitemap`);
+  const old = /const moved = \{(.*?)\};/s.exec(readFileSync(join(PROJECT_ROOT, "site/docs.js"), "utf8"))![1]!;
+  for (const [, to] of old.matchAll(/: '([^']+)'/g)) {
+    const [file, id] = to!.split("#"); assert.ok(names.includes(`${file}.html`), to);
+    if (id) assert.ok(readFileSync(join(root, "site/docs", `${file}.html`), "utf8").includes(`id="${id}"`), to);
+  }
+});
+
+test("generate-site-docs.mjs: a broken link and a page missing from the menu stop it; text stays text", (t) => {
+  const root = stage(t, "generate-site-docs.mjs", { "package.json": '{"version":"9.9.9"}' }), put = (file: string, text: string) => { mkdirSync(dirname(join(root, "docs", file)), { recursive: true }); writeFileSync(join(root, "docs", file), text); };
+  const rows = ["start", "how-it-fits", "settings", "reference", "person-actions", "rule-lifecycle", "features/a"];
+  const readme = (names: string[]) => `# Docs\n\n## All\n\n| Page | What |\n| --- | --- |\n${names.map((n) => `| [${n}](${n}.md) | About ${n} |`).join("\n")}\n`;
+  for (const name of rows) put(`${name}.md`, `# ${name}\n\nWords.\n`);
+  put("README.md", readme(rows));
+  put("features/a.md", "# A & B\n\nUse `<b>` or `a | b`, see [start](../start.md#start).\n\n| One | Two |\n| --- | --- |\n| `x \\| y` | **bold** |\n\n1. First\n   ```bash\n   run this\n   ```\n2. Second\n\n```console\n$ hunch why\n<out>\n```\n");
+  const good = run(root, "generate-site-docs.mjs"); assert.equal(good.status, 0, good.out);
+  const html = readFileSync(join(root, "site/docs/a.html"), "utf8");
+  assert.match(html, /<h1 id="a--b">A &amp; B/); assert.match(html, /<code>&lt;b&gt;<\/code> or <code>a \| b<\/code>, see <a href="\/docs\/start#start">/); assert.match(html, /<td><code>x \| y<\/code><\/td><td><strong>bold<\/strong>/);
+  assert.match(html, /<ol><li>First<div class="code">.*run this.*<\/div><\/li><li>Second<\/li><\/ol>/); assert.match(html, /data-copy="hunch why"/); assert.match(html, /&lt;out&gt;/); assert.match(html, /For version 9\.9\.9/);
+  put("features/a.md", "# A\n\n[gone](../start.md#nowhere)\n"); assert.match(run(root, "generate-site-docs.mjs").out, /no such heading/);
+  put("features/a.md", "# A\n"); put("README.md", readme(rows.slice(0, -1))); assert.match(run(root, "generate-site-docs.mjs").out, /does not list features\/a\.md/);
 });

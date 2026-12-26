@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/designs-and-documents.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Designs and documents — Hunch docs</title>
+<meta name="description" content="Reads your designs and decision documents, and writes new ones." />
+<meta property="og:title" content="Designs and documents" />
+<meta property="og:description" content="Reads your designs and decision documents, and writes new ones." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/designs-and-documents" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Designs and documents</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents" aria-current="page">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="designs-and-documents">Designs and documents<a class="anchor" href="#designs-and-documents" aria-label="Link to Designs and documents">#</a></h1>
+<p>Hunch reads decisions and designs you already have, and can write documents from its memory.</p>
+<h2 id="decision-documents">Decision documents<a class="anchor" href="#decision-documents" aria-label="Link to Decision documents">#</a></h2>
+<p>Many teams keep decisions as files, often called ADRs, in a folder such as <code>docs/adr</code>. Hunch can read them:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch import-adr docs/adr --dry-run
+hunch import-adr docs/adr">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch import-adr docs/adr --dry-run</b>
+<i>$</i> <b>hunch import-adr docs/adr</b>
+✓ imported 2 ADR(s) … 2 of them work as unsigned advice</code></pre></div>
+<p>From then on they work like other decisions: your assistant knows them, and what they rejected is <a href="/docs/veto">watched for</a>. If you change a file, run the import again.</p>
+<p>The other way round, <code>hunch export-adr docs/decisions</code> writes your decisions as such files. Don't edit those by hand. They are written again next time.</p>
+<h2 id="rules-inside-your-documents">Rules inside your documents<a class="anchor" href="#rules-inside-your-documents" aria-label="Link to Rules inside your documents">#</a></h2>
+<p>Mark a paragraph, and it becomes a rule:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>&lt;!-- hunch:rule id=intl-dates scope=src/** severity=warning --&gt;
+Dates are formatted with Intl. We don't use a date library.</code></pre></div>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>git add docs/style.md
+hunch derive-rules docs</code></pre></div>
+<p><code>hunch derive-rules docs --check</code> fails when the document and the rule no longer agree, which is useful in CI. <code>--accept-changes</code> takes over what you changed. Only a person can run that.</p>
+<h2 id="a-design">A design<a class="anchor" href="#a-design" aria-label="Link to A design">#</a></h2>
+<p>Hunch reads a design in Markdown with Mermaid diagrams, a <code>.mmd</code> file or a draw.io diagram. It then asks about what the design leaves open.</p>
+<p>In chat: &quot;Import design/checkout.md and go through the open questions with me.&quot;</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch import-hld design/checkout.md      # 4 components, 3 connections, 17 questions
+hunch hld design/checkout.md             # shows the questions
+hunch hld-answer design/checkout.md --question q_… &quot;Orders are kept for ten years&quot;
+hunch hld-answer design/checkout.md --question q_… --skip
+hunch hld-approve design/checkout.md     # when every question is answered">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch import-hld design/checkout.md      # 4 components, 3 connections, 17 questions</b>
+<i>$</i> <b>hunch hld design/checkout.md             # shows the questions</b>
+<i>$</i> <b>hunch hld-answer design/checkout.md --question q_… &quot;Orders are kept for ten years&quot;</b>
+<i>$</i> <b>hunch hld-answer design/checkout.md --question q_… --skip</b>
+<i>$</i> <b>hunch hld-approve design/checkout.md     # when every question is answered</b></code></pre></div>
+<p>Only a person can approve a design, in a terminal. The approved file is then locked.</p>
+<p><code>hunch export-hld</code> writes one design document from the memory, to <code>docs/hld/HLD.md</code>. <code>hunch export-hld --check</code> tells you when it is out of date.</p>
+<h2 id="lock-a-file">Lock a file<a class="anchor" href="#lock-a-file" aria-label="Link to Lock a file">#</a></h2>
+<p>A lock ties a file to your approval. Your assistant can't change it, and any other change is noticed.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch lock design/checkout.md</code></td><td>Lock it. Asks you in the terminal</td></tr><tr><td><code>hunch locks --check</code></td><td>Fail when a locked file changed</td></tr><tr><td><code>hunch unlock design/checkout.md</code></td><td>Release it. Asks you in the terminal</td></tr></tbody></table></div>
+<h2 id="keep-a-document-true">Keep a document true<a class="anchor" href="#keep-a-document-true" aria-label="Link to Keep a document true">#</a></h2>
+<p>Put a marker above a paragraph that repeats a decision:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>&lt;!-- hunch:topic cart-life dec_e290237499 --&gt;
+We keep a cart for 24 hours.
+&lt;!-- /hunch:topic --&gt;</code></pre></div>
+<p>When the decision is replaced, you hear about it:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch heal">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch heal</b>
+· docs.md — line 3: prose pinned to superseded dec_e290237499 (topic &quot;cart-life&quot;);
+  the current decision is dec_a97788f0df — &quot;Cart kept for a week&quot;.
+  Reconcile the prose with it, then re-pin.</code></pre></div>
+<p>Hunch doesn't change your text.</p>
+<h2 id="a-wiki">A wiki<a class="anchor" href="#a-wiki" aria-label="Link to A wiki">#</a></h2>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch wiki --no-llm</code></pre></div>
+<p>This writes a small wiki to <code>wiki/</code>: an overview, what is current, a page per part of the code, and a map you can open in a browser. Without <code>--no-llm</code>, your assistant's subscription writes the introductions. <code>hunch wiki --check</code> says which pages are out of date, <code>hunch wiki --heal</code> writes those again.</p>
+<p>Look at it before you publish it. It contains what your memory contains.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>An imported document is advice until a person signs it.</li><li>A file with rule markers is read only after it was added to git.</li><li>Hunch reads diagrams as text. It can't read a picture.</li></ul>
+<nav class="turn" aria-label="More pages"><a href="/docs/dna-and-footprint"><span>Before</span>Project DNA and footprint</a><a class="next" href="/docs/smart-testing"><span>Next</span>Smart testing</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/designs-and-documents.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#decision-documents">Decision documents</a><a href="#rules-inside-your-documents">Rules inside your documents</a><a href="#a-design">A design</a><a href="#lock-a-file">Lock a file</a><a href="#keep-a-document-true">Keep a document true</a><a href="#a-wiki">A wiki</a><a href="#limits">Limits</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

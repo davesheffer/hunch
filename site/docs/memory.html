@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/memory.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Memory — Hunch docs</title>
+<meta name="description" content="Keeps decisions, rules, bugs and findings." />
+<meta property="og:title" content="Memory" />
+<meta property="og:description" content="Keeps decisions, rules, bugs and findings." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/memory" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Memory</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory" aria-current="page">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="memory">Memory<a class="anchor" href="#memory" aria-label="Link to Memory">#</a></h1>
+<p>Hunch keeps what a project learns, so that nobody has to explain it twice.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="Kind, Example"><table><thead><tr><th scope="col">Kind</th><th scope="col">Example</th></tr></thead><tbody><tr><td>Decision</td><td>&quot;Sessions stay on the server&quot;, with the reason and what was turned down</td></tr><tr><td>Rule</td><td>&quot;Dates are formatted with Intl, without a date library&quot;</td></tr><tr><td>Bug</td><td>&quot;Prices showed one decimal&quot;, with cause and fix</td></tr><tr><td>Finding</td><td>&quot;Checkout accepts a negative count&quot;, observed and not fixed yet</td></tr></tbody></table></div>
+<p>A <a href="/docs/thinking">thought</a> is kept apart from these, because it isn't agreed.</p>
+<h2 id="when-you-use-it">When you use it<a class="anchor" href="#when-you-use-it" aria-label="Link to When you use it">#</a></h2>
+<ul><li>You chose between two ways and don't want to have the discussion again.</li><li>You corrected your assistant and want it to hold next time too.</li><li>You saw a problem that isn't today's work.</li><li>You join a project and want to know why things are as they are.</li></ul>
+<h2 id="in-chat">In chat<a class="anchor" href="#in-chat" aria-label="Link to In chat">#</a></h2>
+<p>Say it in your own words. Your assistant chooses the right kind.</p>
+<blockquote><p>Save as a decision: the checkout total is rounded to 5 cents. Rounding each item was off by a few cents.</p></blockquote>
+<blockquote><p>Never use a date library here. Remember that.</p></blockquote>
+<blockquote><p>Write down that checkout accepts a negative count. We'll fix it later.</p></blockquote>
+<p>In Claude Code a rule is saved without an extra step. Your assistant ends its answer with one line, and Hunch keeps it, as a draft until you <a href="/docs/sign-off">sign it</a>:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>Hunch rule: Dates are formatted with Intl, without a date library. Why: the last one doubled the bundle (src)</code></pre></div>
+<p>What stands in the brackets is the file or folder it covers, or <code>everywhere</code>.</p>
+<p>For a decision that matters, type <code>/capture</code> in Claude Code, or ask to be interviewed about it. Your assistant then asks one question at a time: the reason, the alternatives, what would break.</p>
+<p>Commits are remembered too. When you commit, Hunch drafts a decision from the message and the change. A commit message that says why gives a good one.</p>
+<h2 id="in-the-terminal">In the terminal<a class="anchor" href="#in-the-terminal" aria-label="Link to In the terminal">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch new decision --title &quot;Sessions stay on the server&quot; \
+hunch record-constraint &quot;Dates are formatted with Intl, without a date library&quot; \
+hunch new finding --title &quot;Slow start&quot; --text &quot;The first page takes 4 s.&quot; --file src/checkout.js">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch new decision --title &quot;Sessions stay on the server&quot; \</b>
+    --text &quot;A session lives on the server and is ended there. The browser only keeps its id.&quot; \
+    --rejected &quot;Signed tokens in the browser: they stay valid until they expire&quot; \
+    --feature sessions --file src/session.js
+✓ added decision dec_4729ea9f4a (unconfirmed).
+
+<i>$</i> <b>hunch record-constraint &quot;Dates are formatted with Intl, without a date library&quot; \</b>
+    --scope &quot;src/**&quot; --forbid-dep moment,dayjs
+
+<i>$</i> <b>hunch new finding --title &quot;Slow start&quot; --text &quot;The first page takes 4 s.&quot; --file src/checkout.js</b>
+✓ added finding fnd_92e85ab332</code></pre></div>
+<p><code>--feature</code> gives a decision a topic. A topic has one current decision, so two can't contradict each other:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch new decision --title &quot;Cart kept for a week&quot; --text &quot;A cart is kept for 7 days.&quot; --feature cart-life">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch new decision --title &quot;Cart kept for a week&quot; --text &quot;A cart is kept for 7 days.&quot; --feature cart-life</b>
+error: topic &quot;cart-life&quot; already has a live decision: dec_e290237499 (&quot;Cart kept for a day&quot;) — supersede it first</code></pre></div>
+<h2 id="change-your-mind">Change your mind<a class="anchor" href="#change-your-mind" aria-label="Link to Change your mind">#</a></h2>
+<p>Nothing is overwritten. The old answer stays readable as history.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="You want to, Command"><table><thead><tr><th scope="col">You want to</th><th scope="col">Command</th></tr></thead><tbody><tr><td>Correct the wording</td><td><code>hunch edit &lt;id&gt; --text &quot;...&quot;</code></td></tr><tr><td>Connect it to a file or a topic</td><td><code>hunch link &lt;id&gt; --add-file src/cart.js</code></td></tr><tr><td>Replace an old decision by a new one</td><td><code>hunch supersede &lt;old&gt; --by &lt;new&gt;</code></td></tr><tr><td>Retire a record</td><td><code>hunch remove &lt;id&gt; --reason &quot;...&quot;</code></td></tr><tr><td>Bring it back</td><td><code>hunch restore &lt;id&gt;</code></td></tr><tr><td>Say that a rule is wrong</td><td><code>hunch challenge &lt;id&gt; --reason &quot;...&quot;</code></td></tr><tr><td>Retire a rule</td><td><code>hunch retire-constraint &lt;id&gt;</code></td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy" data-copy="hunch why src/checkout.js">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch why src/checkout.js</b>
+DECISIONS:
+  • dec_a97788f0df [accepted] Cart kept for a week
+      A cart is kept for 7 days.
+  • dec_e290237499 [superseded → dec_a97788f0df] Cart kept for a day
+      A cart is kept for 24 hours.</code></pre></div>
+<p>Some of these need a person once a record is signed. See <a href="/docs/sign-off">Sign-off</a>.</p>
+<h2 id="from-what-you-already-have">From what you already have<a class="anchor" href="#from-what-you-already-have" aria-label="Link to From what you already have">#</a></h2>
+<ul><li><strong>Git history:</strong> <code>hunch backfill --since 90d</code> drafts decisions from past commits.</li><li><strong>Pull request reviews:</strong> <code>hunch review-memory auto --repository acme/shop --dry-run</code> looks for review comments that could be rules. This uses your assistant.</li><li><strong>Comments in code:</strong> after <code>hunch-why:</code> or <code>hunch-rule:</code> in a comment, <code>hunch capture-comments</code> saves the text.</li><li><strong>Decision documents:</strong> see <a href="/docs/designs-and-documents">Designs and documents</a>.</li></ul>
+<h2 id="in-a-team">In a team<a class="anchor" href="#in-a-team" aria-label="Link to In a team">#</a></h2>
+<p>Records are committed with your code or kept in a <a href="/docs/team">shared memory</a>. When two people change the same record at once, Hunch merges what it can and asks about the rest.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>A draft made from a commit knows only what the commit says. It is marked as uncertain.</li><li>Hunch doesn't judge whether a decision is good or a record is true. It shows who wrote it down and whether a person confirmed it.</li><li>A bug record can't be removed. It can be edited.</li></ul>
+<h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
+<p><strong>Nothing was saved from my commit.</strong> Small changes without an explanation are skipped. Write down why in the commit message, or save the decision yourself.</p>
+<p><strong>The record is not in git.</strong> In a new project it goes along with your next commit. See <a href="/docs/quiet-git">Quiet git</a>.</p>
+<p><strong>A record says <code>[secret]</code>.</strong> The text held something that looks like a password or key. Hunch left it out and told you so.</p>
+<p><strong>A warning says &quot;publication risk&quot;.</strong> The record holds a path on your machine or one of <a href="/docs/settings#words-that-should-not-be-published">your own words</a>, and it would be committed. Change the text, or <a href="/docs/private-work">keep it private</a>.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/how-it-fits"><span>Before</span>How Hunch fits together</a><a class="next" href="/docs/thinking"><span>Next</span>Thinking</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/memory.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#when-you-use-it">When you use it</a><a href="#in-chat">In chat</a><a href="#in-the-terminal">In the terminal</a><a href="#change-your-mind">Change your mind</a><a href="#from-what-you-already-have">From what you already have</a><a href="#in-a-team">In a team</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>
