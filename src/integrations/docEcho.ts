@@ -90,5 +90,5 @@ export function offerSpecs(root: string): string {
   const ask = had.offered ? fresh.filter((rel) => writtenByMe(rel, root)) : fresh;
   if (!ask.length) return "";
   const more = ask.length - MAX_OFFERED;
-  return `These documents read like specs: ${ask.slice(0, MAX_OFFERED).join(", ")}${more > 0 ? ` and ${more} more (\`hunch specs\`)` : ""}. Marked as one, a spec's sentences reach you with the code they name. Once the user's request is done, ask in one line which of them still hold, then run \`hunch specs --mark <files...>\` for those. Don't mark any without a yes.`;
+  return `These documents read like specs: ${ask.slice(0, MAX_OFFERED).join(", ")}${more > 0 ? ` and ${more} more (\`hunch specs\`)` : ""}. Marked as one, a spec's sentences reach you with the code they name. Once the user's request is done, ask in one line which of them still hold, then put \`hunch: spec\` in the front matter of those (the \`---\` block at the very top). Don't mark any without a yes.`;
 }
