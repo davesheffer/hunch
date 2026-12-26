@@ -50,7 +50,7 @@ from your team … "Should the cart survive signing out?" (dana, just now; being
 
 ## Submodules and repositories inside a project
 
-A submodule with its own Hunch memory is answered from that memory, also when you work from the main project. Its rules arrive when you edit its files or run a command there, a blocking rule in strict mode stops the edit, and `hunch why vendor/lib/src/date.ts` shows both what the main project and what the submodule says. The same goes for any other repository inside the project's folder. There is nothing to set up.
+A submodule with its own Hunch memory is answered from that memory, also when you work from the main project. Its rules arrive when you edit its files or run a command there, a blocking rule in strict mode stops the edit, and `hunch why vendor/lib/src/date.ts` shows both what the main project and what the submodule says. The same goes for another repository inside the project's folder in which you use Hunch yourself; somebody else's clone that lies there isn't asked. There is nothing to set up.
 
 ## Sparse checkouts
 
