@@ -83,6 +83,12 @@ function usedBy(program: string, args: string[], cwd: string): string[] {
   return [];
 }
 
+/** Where a command works: its own `cd` first, else where the shell stands. */
+export function worksIn(command: string, cwd: string): string {
+  const to = /^\s*cd\s+(?:"([^"$`\n]+)"|'([^'\n]+)'|((?:[^\s"'$`;&|<>()\\]|\\.)+))\s*(?:&&|;|\n)/.exec(command);
+  return to ? resolve(cwd, to[1] ?? to[2] ?? to[3]!.replace(/\\(.)/g, "$1")) : cwd;
+}
+
 /** Absolute paths, in the order the command names them. */
 export function usedFiles(command: string, cwd: string): string[] {
   if (command.length > 4_000 || !MAYBE.test(command)) return [];

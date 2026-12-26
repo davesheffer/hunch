@@ -178,3 +178,19 @@ test("a script that brings a rejected package back is answered right after it; m
   assert.match(run("node setup.js", () => p.put("package.json", '{"dependencies":{"axios":"^1"}}\n'), "codex", session), /decided against .*axios.* to package\.json .*dec_undici00001/s);
   assert.doesNotMatch(run("node setup.js", () => p.put("src/more.js", 'import axios from "axios";\n'), "codex", session), /decided against/, "once a session");
 });
+
+test("a command that works in another worktree gets that worktree's rules", { timeout: 120_000 }, (t) => {
+  const p = project(t);
+  p.rule("con_queue000001", "Queue jobs are idempotent", ["src/queue/**"]);
+  p.put("src/queue/worker.js", "1\n"); p.commit();
+  const side = join(p.above, "side");
+  execFileSync("git", ["worktree", "add", "-q", "-b", "side", side], { cwd: p.root, stdio: "ignore" });
+  const write = (command: string, cwd: string): string => {
+    const shell = { tool_name: "Bash", tool_input: { command }, session_id: randomUUID(), cwd };
+    p.hook({ hook_event_name: "PreToolUse", ...shell });
+    appendFileSync(join(side, "src/queue/worker.js"), "more\n");
+    return p.hook({ hook_event_name: "PostToolUse", ...shell, tool_response: { stdout: "" } });
+  };
+  assert.match(write(`cd ${side} && echo more >> src/queue/worker.js`, p.root), /con_queue000001/);
+  assert.match(write("echo more >> src/queue/worker.js", side), /con_queue000001/);
+});

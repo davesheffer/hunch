@@ -63,7 +63,7 @@ import { isReadOnlyCommand, onlyChecks } from "../core/readOnlyCommand.js";
 import { noteChat } from "../core/chatNotes.js";
 import { resumeForSession } from "../integrations/resume.js";
 import { loadsRulesOnCat, shownFiles, showsOneFile } from "../core/shownFiles.js";
-import { usedFiles } from "../core/usedFiles.js";
+import { usedFiles, worksIn } from "../core/usedFiles.js";
 import { answeredAlready, inNested, nestedProjects, nestedSession, type Aside } from "../core/nestedProject.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { observedCheck } from "../core/observedCheck.js";
@@ -1222,7 +1222,7 @@ function toRepoRel(root: string, abs: string): string {
 
 /** The repository root a hook event belongs to. Normally the process root, but an
  *  edit to a file in another LINKED worktree of the same repository (or a subagent
- *  started in one) belongs to that worktree's memory: grounded against the process
+ *  started in one, or a shell command that works there) belongs to that worktree's memory: grounded against the process
  *  root it was dropped as "outside the repo", with no output at all. Re-roots only
  *  to a worktree sharing this repository's git common dir that carries its own
  *  .hunch/; one without it is reported as ungrounded rather than skipped silently.
@@ -1232,7 +1232,9 @@ function toRepoRel(root: string, abs: string): string {
  *  different checkout than the process root's. */
 function hookEventRoot(processRoot: string, evt: HunchHookInput): { root: string; ungrounded?: string } {
   const toolEvent = evt.hook_event_name === "PreToolUse" || evt.hook_event_name === "PostToolUse" || evt.hook_event_name === "PostToolUseFailure";
+  const command = evt.tool_name === "Bash" || evt.tool_name === "PowerShell" ? evt.tool_input?.command : undefined;
   const subject = evt.hook_event_name === "SubagentStart" ? evt.cwd
+    : toolEvent && typeof command === "string" ? join(worksIn(command, evt.cwd ?? processRoot), "x")
     : toolEvent ? (evt.tool_input?.patch_files?.[0]?.path ?? evt.tool_input?.file_path) : undefined;
   if (!subject || !isAbsolute(subject)) return { root: processRoot };
   try {
