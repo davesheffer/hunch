@@ -145,3 +145,18 @@ test("the first prompt starts the check in the background and a later one tells 
   p.hunch(["daily-check"]);
   assert.doesNotMatch(prompt("three"), /daily check/);
 });
+
+test("the daily check reaches assistants that take a prompt hook's text later, and isn't used up by one that never does", (t) => {
+  const p = project(t);
+  p.put("docs/auth.md", `# Sessions\n\nKept in Redis (${OLD}).\n`);
+  p.inStore((s) => { replaced(s); runDailyCheck(s, p.dir); });
+  const env = isolatedCliEnv({ HUNCH_DAILY_CHECK: "1", HUNCH_HOOK_DAEMON: "0", CI: "1", CLAUDE_CODE_REMOTE: "" });
+  const hook = (provider: string, input: object): string => {
+    const r = spawnSync(process.execPath, hunchCliArgs("hook", "--provider", provider), { cwd: p.dir, encoding: "utf8", env, input: JSON.stringify({ cwd: p.dir, workspace_roots: [p.dir], ...input }) });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  assert.doesNotMatch(hook("windsurf", { agent_action_name: "pre_user_prompt", trajectory_id: "w1", tool_info: { user_prompt: "add a price column to the invoice table" } }), /daily check/);
+  hook("cursor", { hook_event_name: "beforeSubmitPrompt", conversation_id: "c1", generation_id: "g1", prompt: "add a price column to the invoice table" });
+  assert.match(hook("cursor", { hook_event_name: "postToolUse", conversation_id: "c1", generation_id: "g1", tool_name: "Read", tool_input: { file_path: join(p.dir, "docs/auth.md") }, tool_output: "ok" }), /daily check[\s\S]*docs\/auth\.md/);
+});

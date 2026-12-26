@@ -579,7 +579,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           if (!reply && !evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
             const news = newsForSession(store ??= new HunchStore(paths), root, evt.session_id, { prompt: stripHostBlocks(evt.prompt ?? "") });
             if (news) parts.push(news);
-            const left = provider === "claude" || provider === "codex" ? leftoverNote(root) : "";
+            const left = contextReach(provider, "UserPromptSubmit") !== "never" ? leftoverNote(root) : "";
             if (left) parts.push(left);
           }
         } catch { /* the work goes on without it */ }
