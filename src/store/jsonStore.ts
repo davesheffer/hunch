@@ -208,6 +208,15 @@ function lockIdentity(lock: string): string {
   try { const { ino, mtimeMs } = lstatSync(lock); return `${ino}:${mtimeMs}`; } catch { return ""; }
 }
 
+/** Who has a lock and for how long, for the message of a save that gave up. */
+function lockState(lock: string): string {
+  try {
+    const age = `${((Date.now() - lstatSync(lock).mtimeMs) / 1000).toFixed(1)} s old`;
+    const owner = readRmwOwner(lock);
+    return owner ? `by process ${owner.pid}${rmwPidAlive(owner.pid) ? "" : ", which has ended"}, ${age}` : `no owner named, ${age}`;
+  } catch (error) { return (error as NodeJS.ErrnoException).code ?? "unreadable"; }
+}
+
 function rmwLockIsStale(lock: string, startedAt: StartedAtProbe): boolean {
   let stat: FileStat;
   try {
@@ -1010,7 +1019,7 @@ export class JsonStore {
     // Two seconds for one holder. Several short writers in a row each get their turn, up to a total.
     const giveUpAt = Date.now() + 15_000;
     let deadline = Date.now() + 2_000;
-    let holder: string | undefined;
+    let holder: string | undefined, judgeAt = 0;
     const nonce = randomBytes(8).toString("hex");
     // The creation-time probe spawns; ask it once per pid for this acquisition,
     // not on every poll nor again under the takeover claim (as writelock.ts).
@@ -1043,14 +1052,20 @@ export class JsonStore {
         break;
       } catch (error) {
         if (!lockIsTaken(error)) throw error;
-        if (rmwLockIsStale(lock, startedAt) && takeOverRmwLock(lock, startedAt)) continue;
-        const held = lockIdentity(lock);
-        if (holder !== undefined && held !== holder) deadline = Math.min(Date.now() + 2_000, giveUpAt);
+        // Judging opens the owner's file, and on Windows an open file keeps the owner from releasing
+        // its lock. So a holder is judged when it is first seen and then now and then.
+        let held = lockIdentity(lock);
+        if (held !== holder || Date.now() >= judgeAt) {
+          if (rmwLockIsStale(lock, startedAt) && takeOverRmwLock(lock, startedAt)) continue;
+          judgeAt = Date.now() + 200;
+          held = lockIdentity(lock);
+        }
+        if (held !== holder) deadline = Math.min(Date.now() + 2_000, giveUpAt);
         holder = held;
         // The deadline is checked only AFTER an acquire has been attempted: with
         // the check at the top of the loop, a successful takeover could still be
         // followed immediately by a spurious timeout.
-        if (Date.now() >= deadline) throw new Error(`[hunch] timed out acquiring the ${kind} index lock (still held: ${lock})`, { cause: error });
+        if (Date.now() >= deadline) throw new Error(`[hunch] timed out acquiring the ${kind} index lock (still held: ${lock}, ${lockState(lock)})`, { cause: error });
         Atomics.wait(RMW_LOCK_WAITER, 0, 0, 25);
       }
     }

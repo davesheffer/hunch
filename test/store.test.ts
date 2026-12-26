@@ -782,6 +782,29 @@ test("single-file RMW lock: a release that a waiter's open file delays is tried 
   }
 });
 
+test("single-file RMW lock: a release held up for half a second still frees the lock", () => {
+  // Several waiters on a busy machine can keep the owner file open for longer than a few tries.
+  const { store, root, cleanup } = seed();
+  const originalRmSync = fs.rmSync;
+  let until = 0;
+  fs.rmSync = ((path, options) => {
+    if (String(path).endsWith(".rmw-lock")) {
+      until ||= Date.now() + 500;
+      if (Date.now() < until) throw Object.assign(new Error("simulated open handle"), { code: "EPERM" });
+    }
+    return originalRmSync(path, options);
+  }) as typeof fs.rmSync;
+  syncBuiltinESMExports();
+  try {
+    store.json.put("edges", { id: "e_slow_release", from: "sym_a", to: "sym_b", type: "calls", reason: "", strength: 1, provenance: prov() } as never);
+    assert.equal(existsSync(join(root, ".hunch", "edges", ".rmw-lock")), false);
+  } finally {
+    fs.rmSync = originalRmSync;
+    syncBuiltinESMExports();
+    cleanup();
+  }
+});
+
 test("single-file RMW lock: a lock folder that Windows is still removing is waited for", () => {
   const { store, root, cleanup } = seed();
   const originalMkdirSync = fs.mkdirSync;

@@ -144,18 +144,21 @@ function renameWithContentionRetry(from: string, to: string): void {
   }
 }
 
+/** Well under the two seconds a waiter gives one holder. */
+const LOCK_RELEASE_MS = 1_200;
 /** Release a lock folder this process owns. Windows refuses to remove a folder while a waiter
  *  (or a virus scanner) has a file in it open for a moment. Giving up there would leave a lock
  *  whose owner is alive, so nobody could take it over until this process ends. */
 export function removeLockDir(lock: string): void {
-  for (let attempt = 0; ; attempt++) {
+  const giveUpAt = Date.now() + LOCK_RELEASE_MS;
+  for (;;) {
     try {
       rmSync(lock, { recursive: true, force: true });
       return;
     } catch (error) {
-      const delayMs = renameRetryDelaysMs[attempt];
-      if (delayMs === undefined || !(isRenameContention(error) || (error as NodeJS.ErrnoException).code === "ENOTEMPTY")) throw error;
-      Atomics.wait(renameRetryWaiter, 0, 0, delayMs);
+      if (Date.now() >= giveUpAt || !(isRenameContention(error) || (error as NodeJS.ErrnoException).code === "ENOTEMPTY")) throw error;
+      // Uneven, so it doesn't keep step with waiters who look at a fixed interval.
+      Atomics.wait(renameRetryWaiter, 0, 0, 3 + Math.random() * 12);
     }
   }
 }
