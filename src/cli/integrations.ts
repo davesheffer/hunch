@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
-import { findRoot } from "../core/paths.js";
+import { findRoot, hunchPaths } from "../core/paths.js";
 import { CAPABILITIES, HARNESSES, expectedVersion, hooksToRenew, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
 import { refreshCiWorkflows } from "../integrations/ciAction.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
@@ -65,6 +65,8 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
         refresh("slash commands", () => refreshSlashCommands(root));
         refresh("git hooks (this clone only)", () => refreshGitHooks(root, resolveInvocation().shell));
       }
+      // A folder without Hunch: nothing below has a place here.
+      if (!setUp && !existsSync(hunchPaths(root).hunch)) return;
       if (files.includes(".codex/hooks.json")) {
         console.log("Codex: open /hooks to review and trust the changed commands, then start a new session.");
       }

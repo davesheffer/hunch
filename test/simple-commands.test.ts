@@ -69,7 +69,7 @@ test("hunch alone: what it remembers, what it did this week and what needs the p
 test("hunch alone counts a rule that nobody signed yet: the assistant hears it already", (t) => {
   const p = project(t);
   p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", status: "draft", valid_from: new Date().toISOString() })));
-  assert.match(p.hunch([]), /Remembers {4}1 rule not signed yet \(hunch signoff --all\)\n {2}This week {4}1 saved\n/);
+  assert.match(p.hunch([]), /Remembers {4}1 rule not signed yet\n {2}This week {4}1 saved\n/);
   p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", status: "retired" })));
   assert.match(p.hunch([]), /Remembers {4}nothing yet/);
 });

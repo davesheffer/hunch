@@ -3,6 +3,7 @@ import { DRIFT_PLAIN } from "../core/driftAdvice.js";
 import { computeDrift, type DriftFinding } from "../core/drift.js";
 import { isImportedAdrDecision } from "../core/importReview.js";
 import { configNeeds, savingStopped } from "../core/config.js";
+import { cannotWriteIn } from "../core/io.js";
 import { hunchPaths } from "../core/paths.js";
 import { notEnglish } from "../core/saidRules.js";
 import { topicCollisions } from "../core/topics.js";
@@ -37,7 +38,9 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   const attempt = async (what: string, step: () => void | Promise<void>): Promise<void> => {
     try { await step(); } catch (e) { failed.push(`${what}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`); }
   };
-  const paths = hunchPaths(root), stopped = !!savingStopped(paths);
+  const paths = hunchPaths(root);
+  if (cannotWriteIn(paths.hunch)) return `🧠 hunch sync in ${basename(root)}\n\n  ⚠ Nothing can be written in this folder, so nothing was put in order. What is remembered can still be read.`;
+  const stopped = !!savingStopped(paths);
   const alone = store.workingPrivately || stopped, git = isGitRepo(root), homes = new Set<MemoryHome>();
 
   if (pulled === "updated") did.push("Got your team's latest memory");
@@ -106,7 +109,7 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   });
 
   if (!stopped) await attempt("Generated documents", () => {
-    const refreshed = refreshExistingGrounding(root, store, { asked: true });
+    const refreshed = refreshExistingGrounding(root, store, { outdated: true });
     if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}`);
     const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
     if (adr && (adr.written || adr.removed)) did.push(`Updated the decision documents in ${adr.dir}/`);

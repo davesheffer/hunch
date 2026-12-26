@@ -149,5 +149,7 @@ test("hunch sync typed in a fresh clone adds the Git hooks and brings the instru
   assert.match(first, /✓ Updated AGENTS\.md/);
   assert.doesNotMatch(first, /hunch grounding/);
   assert.match(readFileSync(join(clone, "AGENTS.md"), "utf8"), /^# Ours\n[^]*hunch_/);
-  assert.match(sync(), /✓ Everything is in order\n$/);
+  git(clone, "add", "-A"); git(clone, "commit", "-qm", "docs again");
+  assert.equal(spawnSync(process.execPath, hunchCliArgs("record-constraint", "ZZ prices are whole cents", "--scope", "a.js"), { cwd: clone, encoding: "utf8", env }).status, 0);
+  assert.match(sync(), /✓ Everything is in order\n$/, "one more record in the count is no reason to change the file");
 });

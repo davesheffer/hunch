@@ -61,7 +61,7 @@ export async function homeCard(store: HunchStore, root: string, now = Date.now()
   const events = [...readEvents(hunchPaths(root)), ...(store.privateDir ? readEvents(hunchPathsForDir(store.privateDir)) : [])];
   const stopped = events.filter((e) => /^(?:constraint|veto|lock)$/.test(e.kind) && Date.parse(e.at) >= since).length;
   const told = deliveredSince(root, new Date(since).toISOString());
-  const knows = list([decisions.length > 0 && many(decisions.length, "decision"), rules.length > 0 && many(rules.length, "rule"), unsigned > 0 && `${many(unsigned, "rule")} not signed yet (hunch signoff --all)`, findings.length > 0 && many(findings.length, "open finding"), open > 0 && `${many(open, "thing")} not decided yet (hunch thoughts)`]);
+  const knows = list([decisions.length > 0 && many(decisions.length, "decision"), rules.length > 0 && many(rules.length, "rule"), unsigned > 0 && `${many(unsigned, "rule")} not signed yet`, findings.length > 0 && many(findings.length, "open finding"), open > 0 && `${many(open, "thing")} not decided yet (hunch thoughts)`]);
   const week = list([
     saved > 0 && `${saved} saved`,
     told.records > 0 && `${told.records} shown to your assistant in ${many(told.sessions, "conversation")}`,

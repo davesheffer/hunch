@@ -312,6 +312,9 @@ export interface GroundingWriteOptions extends SectionWriteOptions {
    *  Without it (or `exact`/`force`), a repository whose memory rides the user's own commits keeps its
    *  docs as they are: the commit that carries the record would leave them behind as changed files. */
   asked?: boolean;
+  /** refreshExistingGrounding only: `hunch sync` was typed. In such a repository it rewrites a doc whose
+   *  text no longer matches the memory, and still leaves one that only counts fewer records. */
+  outdated?: boolean;
 }
 
 /** The block for a wholly-owned rule file, never downgrading newer prose (unless forced). */
@@ -854,8 +857,8 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
       const before = readFileSync(file, "utf8");
       if (ridesAlong) {
         const next = plans.get(rel)!();
-        if (next !== before && !onlyCountsDiffer(before, next)) noteGroundingSkip(root, store, rel, "outdated");
-        continue;
+        if (next === before || onlyCountsDiffer(before, next)) continue;
+        if (!opts?.outdated) { noteGroundingSkip(root, store, rel, "outdated"); continue; }
       }
       if (!opts?.force && lowersUntrackedCounts(root, before, plans.get(rel)!())) {
         noteGroundingSkip(root, store, rel);
