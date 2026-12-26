@@ -32,7 +32,7 @@ hunch ci
 git add .github/workflows/hunch-guard.yml
 ```
 
-This writes a GitHub workflow. It runs on pull requests that are ready for review and comments only when something is wrong. To make it count, mark "Hunch Guard" as a required check in your repository's settings on GitHub.
+This writes a GitHub workflow. It runs on pull requests that are ready for review and comments only when something is wrong. It checks again when you push, when the pull request gets another target branch, and in a merge queue. To make it count, mark "Hunch Guard" as a required check in your repository's settings on GitHub.
 
 ## Example
 
