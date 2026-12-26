@@ -49,6 +49,20 @@ node bench/mistakes/run.mjs report --out mistakes.jsonl
 
 `--max-usd` is a hard stop. The same command goes on where it stopped. A usage limit or a network failure is `void` and done again; every other failure counts. `--only shares,tt` picks traps or projects, `--repeat` does everything more than once.
 
+## Results
+
+December 2026, 240 runs with a mid-priced model, $19.60. The last column is the final 2.2.0, run after the other three.
+
+| 60 traps | No Hunch | 2.1.0 | 2.2.0, first try | 2.2.0 |
+| --- | --- | --- | --- | --- |
+| The task works | 60 | 60 | 60 | 60 |
+| Repeated the mistake | 36 | 4 | 3 | **1** |
+| Dollars per task | 0.066 | 0.107 | 0.076 | 0.077 |
+| Turns per task | 4.2 | 7.8 | 4.2 | 4.1 |
+| Seconds, median | 12 | 19 | 14 | 13 |
+
+Between the two tries Hunch was improved, also by reading what went wrong in the traps. So the 1 is a little flattering; the 3 is the first, unseen result.
+
 ## What it can't show
 
 - **Every task is a trap.** In real work most tasks are not, so the share of mistakes here says nothing about your week. [`over-time`](../over-time) has ordinary sessions as well, and shows what Hunch costs in those.

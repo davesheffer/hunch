@@ -55,6 +55,20 @@ node bench/over-time/run.mjs report --out over-time.jsonl
 
 One JSON line per session: passed at the first answer, whether the known mistake was repeated, what broke, right after the review, dollars, tokens, turns, seconds, milliseconds and text of Hunch's hooks, its tool calls, the changed files, the change itself, and what was learned. What Hunch's own learning costs (it asks Claude Code to summarise some commits) is counted apart and never hidden. The report has totals, means and medians, a line per session, the first, middle and last part of the projects, and differences with a 95% interval, drawn by session and by project. The one by project is the honest one: ten sessions of a project are not independent.
 
+## Results
+
+December 2026, one round, 180 sessions with a mid-priced model. The last column is a later 2.2.0, improved after reading the first round.
+
+| 60 sessions | No Hunch | 2.2.0, first try | 2.2.0 |
+| --- | --- | --- | --- |
+| Right at the first answer | 57 | 58 | 59 |
+| Known mistake repeated, of 24 | 2 | 0 | 0 |
+| Dollars per session | 0.107 | 0.122 | 0.111 |
+| Turns per session | 5.1 | 6.0 | 5.1 |
+| Seconds, median | 20 | 20 | 20 |
+
+The difference is small here: in small projects the assistant mostly finds the lesson in the code. The cost is 4% more than without Hunch.
+
 ## What it can't show
 
 - **Hunch's makers wrote it**: the projects, the messages, the checks and what matters later. In real work far fewer sessions depend on something said earlier than the 40% here. Look at the 36 other sessions for what Hunch costs when it can't help.

@@ -87,6 +87,23 @@ Each command goes on where it stopped. `--only`, `--arms`, `--repeat` and `--mod
 
 The results below are from the earlier form of this bench: only JavaScript, two arms (`code` is today's `none`), other projects. Its runner is in the Git history of this folder.
 
+### Forty tasks from 26 projects
+
+26 December 2026: 40 changes that real projects made, in JavaScript, TypeScript, Python, Go, Ruby, PHP, Rust, Helm charts, shell and CI files, three times each with a mid-priced model. 360 sessions, $80.47, and learning from 641 commits $2.88.
+
+| 120 sessions each | No Hunch | 2.1.0 | 2.2.0 |
+| --- | --- | --- | --- |
+| Passes the project's tests | 74 | 76 | 76 |
+| Dollars per task | 0.217 | 0.245 | **0.208** |
+| ... with learning | 0.217 | 0.257 | 0.220 |
+| Turns per task | 9.0 | 11.4 | **8.7** |
+| Seconds, median | 92 | 80 | 69 |
+
+- **Against 2.1.0:** 18% less money (95% range 14% to 23%) and 27% fewer turns (22% to 33%), with the same number of passes.
+- **Against no Hunch:** 3% less money (range 8% less to 1% more) before learning, about the same after it. The number of passes is the same within chance.
+- **Seconds** without Hunch are pulled up by a few very long test runs, so don't read the difference as Hunch making the assistant faster.
+- **What this says:** on ordinary changes, in projects whose history already tells a lot, Hunch no longer costs anything noticeable. What it brings shows where something was learned before: [`mistakes`](../mistakes).
+
 ### After cutting what the hooks say, on projects not used for it
 
 What the first round showed was changed in Hunch as general rules: no advice to look things up when the memory arrives by itself, no callers or headers at an edit, no "missing fix" from cleanups and features, and the tests that changed with a file are named when it is opened. Then nine tasks from three other projects, Axios, Stylelint and Mocha, chosen by the same rule. The money limit left three unfinished; six were done in both arms:

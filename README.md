@@ -22,7 +22,7 @@ The memory lives in your git repository, as files. It works with Claude Code, Co
 
 We gave an assistant tasks in which the obvious first try was one that a teammate had already ruled out, found or decided. It repeated the known mistake in **60 of 69 runs without Hunch, and in 0 of 68 runs with it**.
 
-We wrote those tasks ourselves, and each is a trap on purpose. The assistant without Hunch had the code and the commit messages. The runs show that the memory arrives and is used. They don't show how often your team would hit such a mistake, and on a small task Hunch adds a few cents. [How it was measured](bench/team-ab/README.md), so that you can run it yourself.
+We wrote those tasks ourselves, and each is a trap on purpose. The assistant without Hunch had the code and the commit messages. The runs show that the memory arrives and is used. They don't show how often your team would hit such a mistake, and on a small task Hunch adds a few cents. [How it was measured](bench/team-ab/README.md), so that you can run it yourself. [All measurements of 2.2.0](bench/README.md), with ordinary tasks from real projects too: there Hunch costs about the same as no Hunch.
 
 ## Start
 
