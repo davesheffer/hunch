@@ -533,12 +533,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           parts.push(HOOK_REMINDER, ...(closing ? [`This looks like a correction.${injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full" ? ` ${SAY_THE_RULE}` : " If it should hold next time too, end your reply with its `Hunch rule:` line."}`] : [CORRECTION_NUDGE]));
         } else if (!quiet && injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER) === "full") parts.push(HOOK_REMINDER);
         const person = !reply && !evt.agent_id && !!stripHostBlocks(evt.prompt ?? "").trim() && !nonTaskPromptReason(evt.prompt);
-        const foreign = person && notEnglish(stripHostBlocks(evt.prompt ?? "")) && injectionMode(evt.session_id, "in-english", IN_ENGLISH_TOO) === "full";
-        if (foreign) parts.push(IN_ENGLISH_TOO + (closing ? ENGLISH_IN_RULE_LINE : ""));
+        if (person && notEnglish(stripHostBlocks(evt.prompt ?? "")) && injectionMode(evt.session_id, "in-english", IN_ENGLISH_TOO) === "full") parts.push(IN_ENGLISH_TOO + (closing ? ENGLISH_IN_RULE_LINE : ""));
         if (closing) { if (!isCorrection && person && injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full") parts.push(SAY_THE_RULE); }
         else if (isCorrection) injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH);
-        // What marks a correction is mostly known in English, so another language is told with its first prompt.
-        else if (person && (foreign || sessionFiles(evt.session_id).length || injectionMode(evt.session_id, "had-prompt", "1") === "delta") && injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH) === "full") parts.push(CORRECTION_WATCH);
+        else if (person && (sessionFiles(evt.session_id).length || injectionMode(evt.session_id, "had-prompt", "1") === "delta") && injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH) === "full") parts.push(CORRECTION_WATCH);
         // Reporting failure must not suppress the existing correction/policy reminder.
         try {
           const report = startHookReport(root, provider, evt, quiet ? { minimal: true } : undefined);

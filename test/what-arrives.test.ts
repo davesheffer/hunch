@@ -66,7 +66,7 @@ test("a command that writes many files: each rule once, the folders with rules o
   for (const f of ["aa/f1", "aa/f2", "aa/f3", "aa/f4", "coupons/check", "invoices/no"]) p.put(`src/${f}.js`, "x\n");
   const said = p.hook({ hook_event_name: "PostToolUse", ...shell, tool_response: { stdout: "" } });
   for (const id of ["con_every000001", "con_coupon00001", "con_invoice0001"]) assert.equal(said.split(`- ${id} `).length - 1, 1, id);
-  assert.match(said, /this shell command wrote src\/coupons\/check\.js, src\/invoices\/no\.js and 4 more file\(s\)\./);
+  assert.match(said, /this shell command wrote src\/coupons\/check\.js, src\/invoices\/no\.js, src\/aa\/f1\.js and 3 more file\(s\)\./);
 });
 
 test("Codex: a rule in the closing message is saved; elsewhere nobody is asked for that line", { timeout: 120_000 }, (t) => {
@@ -77,7 +77,8 @@ test("Codex: a rule in the closing message is saved; elsewhere nobody is asked f
   p.hook({ hook_event_name: "Stop", last_assistant_message: "בוצע.\n\nHunch rule: מחירים תמיד עם שתי ספרות. English: Prices always have two decimals. (src/price.ts)" }, "codex");
   const dir = join(p.root, ".hunch/constraints");
   assert.match(existsSync(dir) ? readdirSync(dir).map((f) => readFileSync(join(dir, f), "utf8")).join() : "", /Prices always have two decimals/);
-  const devin = p.hook({ ...hebrew, session_id: randomUUID() }, "devin");
-  assert.match(devin, /doesn't write in English[^]*hunch_record_correction/);
+  const other = randomUUID(), devin = p.hook({ ...hebrew, session_id: other }, "devin");
+  assert.match(devin, /doesn't write in English/);
+  assert.match(p.hook({ ...hebrew, session_id: other, prompt_id: "p2" }, "devin"), /hunch_record_correction/);
   assert.doesNotMatch(devin, /Hunch rule:/);
 });
