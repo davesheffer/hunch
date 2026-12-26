@@ -159,6 +159,7 @@ Run `hunch update` in each repository to get it.
 - **A script that brings back something you decided against is noticed too,** right after it ran.
 - Rejected packages are noticed in notebooks, and a rejected package manager by the lock file it leaves.
 - A rule for "*.sql" covers SQL files in every folder.
+- Searching two words finds the records about one of them when no record holds the other.
 - Name a file by its short name ("fix total.ts") and its memory comes along.
 - Commands that work in another worktree get its memory.
 - In assistants without rule files, a rule for the whole project is said once a session instead of at every file.

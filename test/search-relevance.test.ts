@@ -143,3 +143,10 @@ test("Japanese, Chinese and Korean are found by a word inside the sentence, in s
   assert.deepEqual(selectForTask(records, "税込価格の表示を直してください").qualifying, ["dec_ja"]);
   assert.deepEqual(selectForTask(records, "환불을 정수로 고쳐 주세요").qualifying, ["dec_ko"]);
 });
+
+test("a word no record holds doesn't hide what the other word finds", async (t) => {
+  const store = memory(t);
+  const refs = async (q: string): Promise<string[]> => (await store.hybridSearch(q, 8, { embedder: null })).map((h) => h.ref);
+  assert.ok((await refs("floating kubernetes")).includes("fnd_tax"));
+  assert.deepEqual(await refs("kubernetes helm"), []);
+});

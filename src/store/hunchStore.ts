@@ -1518,6 +1518,8 @@ export class HunchStore {
       for (const term of terms) {
         const match = this.matchFor([term]);
         const refs = match ? uses.all(match) as Array<{ ref: string }> : [];
+        // Two words, one of them in no record: the other one is what there is to find.
+        if (!refs.length && terms.length <= 2) continue;
         const weight = Math.log(1 + (total - refs.length + 0.5) / (refs.length + 0.5));
         asked += weight;
         for (const { ref } of refs) {
@@ -1525,6 +1527,7 @@ export class HunchStore {
           matched.set(ref, { weight: seen.weight + weight, terms: seen.terms + 1 });
         }
       }
+      if (!asked) return [];
       const rows = this.db.prepare(
         `SELECT ref, kind, title, snippet(search, 3, '[', ']', '…', 12) AS snippet, bm25(search) AS score
          FROM search WHERE search MATCH ? AND kind IN (${kinds}) ORDER BY score LIMIT ?`,
