@@ -9,7 +9,7 @@
  * prove safe simply isn't in the plan. Pure — no store, no git, no IO; the sync path,
  * the pre-commit fold and `hunch repair` share it.
  */
-import { pathMatchesGlob } from "./glob.js";
+import { isExclusion, pathMatchesGlob, scopeCovers } from "./glob.js";
 import type { Bug, Constraint, Decision, Finding } from "./types.js";
 
 export interface RenamePair {
@@ -39,6 +39,7 @@ export type MovedWhole = (from: string, to: string) => boolean;
 
 /** What an entry stands on: its path, or the folder before the first wildcard. "" for the whole project. */
 export function footing(entry: string): string {
+  if (isExclusion(entry)) return footing(entry.slice(1));
   const at = entry.search(/[*?]|\{[^{}]*,/);
   return at < 0 ? entry.replace(/\/+$/, "") : entry.slice(0, Math.max(0, entry.lastIndexOf("/", at)));
 }
@@ -57,13 +58,16 @@ export function follower(renames: readonly RenamePair[], movedWhole: MovedWhole 
     folders.set(folder, to);
     return to;
   };
-  return (entry) => {
+  const follow = (entry: string): string | null => {
+    // What a scope leaves out follows its file too, or the move would put it under the rule.
+    if (isExclusion(entry)) { const to = follow(entry.slice(1)); return to && `!${to}`; }
     const file = files.get(entry);
     if (file) return file;
     const folder = files.size ? footing(entry) : "";
     const to = folder && folderTo(folder);
     return to ? to + entry.slice(folder.length) : null;
   };
+  return follow;
 }
 
 /** Files that left a rule's folders in one commit, of how many it covered before. `add`: the entries
@@ -72,19 +76,17 @@ export interface ScopeGrowth { moved: number; of: number; from: string[]; places
 export type FilesUnder = (folder: string, when: "before" | "after") => readonly string[] | null;
 
 const MAX_ADDED = 20;
-const covers = (file: string, scope: readonly string[]): boolean =>
-  scope.some((e) => !e.startsWith("!") && pathMatchesGlob(file, e)) && !scope.some((e) => e.startsWith("!") && pathMatchesGlob(file, e.slice(1)));
 
 /** What a rule loses when at least half of its files leave a folder that stays: usually a package made
  *  of it, with a re-export left behind. Fewer than that is somebody taking a file out of the rule. */
 export function scopeGrowth(scope: readonly string[], renames: readonly RenamePair[], movedWhole: MovedWhole, under: FilesUnder): ScopeGrowth | null {
-  if (!renames.some((r) => covers(r.before, scope))) return null;
+  if (!renames.some((r) => scopeCovers(r.before, scope))) return null;
   const follow = follower(renames, movedWhole);
   const now = scope.map((e) => follow(e) ?? e);
-  const left = renames.filter((r) => covers(r.before, scope) && !covers(r.after, now));
+  const left = renames.filter((r) => scopeCovers(r.before, scope) && !scopeCovers(r.after, now));
   const folders = left.length ? scope.filter((e, i) => !e.startsWith("!") && now[i] === e && footing(e) && left.some((r) => r.before.startsWith(`${footing(e)}/`) && pathMatchesGlob(r.before, e))) : [];
   if (!folders.length) return null;
-  const had = new Set(folders.flatMap((e) => (under(footing(e), "before") ?? []).filter((f) => covers(f, scope))));
+  const had = new Set(folders.flatMap((e) => (under(footing(e), "before") ?? []).filter((f) => scopeCovers(f, scope))));
   const gone = left.filter((r) => had.has(r.before));
   if (!gone.length || gone.length * 2 < had.size) return null;
   const add = new Map<string, string>();
@@ -116,8 +118,9 @@ export function withEarlierNames(entries: readonly string[], renames: readonly R
   for (const entry of entries) {
     const folder = footing(entry);
     if (!folder) continue;
+    const bang = isExclusion(entry) ? "!" : "", place = entry.slice(bang.length);
     for (const r of renames) {
-      if (r.before === entry || (r.before.startsWith(`${folder}/`) && pathMatchesGlob(r.before, entry) && gone(folder))) out.add(r.after);
+      if (r.before === place || (r.before.startsWith(`${folder}/`) && pathMatchesGlob(r.before, place) && gone(folder))) out.add(bang + r.after);
     }
   }
   return out.size === entries.length ? entries as string[] : [...out];

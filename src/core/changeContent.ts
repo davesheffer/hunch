@@ -12,7 +12,7 @@
  *  lines could matter. Without the files (a bare diff) the changed lines are judged alone. */
 import type { Forbids, ForbidMatch } from "./constraintmatch.js";
 import { codeView, isProse, lineCode, namesProse, type CodeView } from "./codeView.js";
-import { expandBraces, pathMatchesGlob } from "./glob.js";
+import { expandBraces, included, scopeCovers } from "./glob.js";
 
 /** One changed file, as a diff tells it. */
 export interface FileChange {
@@ -125,7 +125,7 @@ function without(a: Item[], b: Item[]): Item[] {
 /** Code words in a document are not code. A rule reaches documents when its scope names them,
  *  or when it is only about text: no import, no identifier, no pattern of a call (`name\(`). */
 function judgesProse(f: Forbids, scope: readonly string[]): boolean {
-  return scope.some((g) => expandBraces(g).some(namesProse)) || (!f.deps.length && !f.symbols.length && !f.patterns.some((p) => /[\w$](?:\\s[*+?]?|\\b)*\\\(/.test(p)));
+  return included(scope).some((g) => expandBraces(g).some(namesProse)) || (!f.deps.length && !f.symbols.length && !f.patterns.some((p) => /[\w$](?:\\s[*+?]?|\\b)*\\\(/.test(p)));
 }
 
 export class ChangeContent {
@@ -137,7 +137,7 @@ export class ChangeContent {
    *  only where code uses it, not inside a string or the text of a page. */
   judge(f: Forbids, scope: readonly string[], files: Iterable<string>, used = false, excused?: (line: string) => boolean): { broken: BrokenFile[]; unseen: string[] } {
     const prose = judgesProse(f, scope);
-    const covers = (file: string): boolean => !OWN_STATE.test(file) && (prose || !isProse(file)) && (!scope.length || scope.some((g) => pathMatchesGlob(file, g)));
+    const covers = (file: string): boolean => !OWN_STATE.test(file) && (prose || !isProse(file)) && (!scope.length || scopeCovers(file, scope));
     const moved = (c: FileChange): boolean => !!c.copied || (!!c.from && !covers(c.from));
     const suspects: FileChange[] = [];
     for (const file of files) {

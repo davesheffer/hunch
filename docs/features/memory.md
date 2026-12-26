@@ -58,6 +58,8 @@ $ hunch new finding --title "Slow start" --text "The first page takes 4 s." --fi
 ✓ added finding fnd_92e85ab332
 ```
 
+`--scope` says which files a rule covers. A `!` in front leaves files out: `--scope "src/**,!src/old/**"`.
+
 `--feature` gives a decision a topic. A topic has one current decision, so two can't contradict each other:
 
 ```console

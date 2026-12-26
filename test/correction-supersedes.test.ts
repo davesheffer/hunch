@@ -18,6 +18,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildServer } from "../src/mcp/server.js";
 import { constraintId } from "../src/core/ids.js";
+import { hunchPaths } from "../src/core/paths.js";
+import { HunchStore } from "../src/store/hunchStore.js";
 import { replacedNote } from "../src/core/standing.js";
 import { planRuleFiles } from "../src/integrations/ruleFiles.js";
 
@@ -247,5 +249,10 @@ test("a draft that a newer one reverses is told as such, everywhere the two are 
     assert.match([...planRuleFiles(rules).values()].join(), new RegExp(`integer cents \\(being replaced by ${next}\\)`));
     const signed = (readConstraints(join(s.root, ".hunch", "constraints")).find((c) => c.id === old)!);
     assert.equal(replacedNote({ ...signed, provenance: { ...signed.provenance, source: "human_confirmed" } } as never), "", "only a person says that about a signed rule");
+    // Once the newer one is thrown away, the older one stands as before.
+    const store = new HunchStore(hunchPaths(s.root));
+    try { store.retireConstraint(store.json.get("constraints", next)!); assert.equal(store.json.get("constraints", old)!.challenge, null); } finally { store.close(); }
+    const gone = rules.map((c) => ((c as Con).id === next ? { ...(c as Con), status: "retired" } : c)) as never[];
+    assert.doesNotMatch([...planRuleFiles(gone).values()].join(), /being replaced/);
   } finally { s.cleanup(); }
 });

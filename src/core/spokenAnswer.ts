@@ -65,7 +65,13 @@ export function parseSpoken(text: string, count: number, one = false): Map<numbe
   if (count < 1 || text.length > 300 || /[?？]/.test(text)) return null;
   const raw = text.toLowerCase().replace(/[\u0591-\u05c7]/g, "").split(/[\s,.;:!،–—-]+/).filter(Boolean);
   const tokens: Token[] = [];
-  for (const w of raw) {
+  for (const [i, w] of raw.entries()) {
+    const past = tokens.at(-1), ahead = raw[i + 1];
+    if (w === "but" && past && ahead && !VERBS[ahead]) {
+      if ("ref" in past && past.ref === "all") { tokens.push({ except: true }); continue; }
+      // "yes, but the third": the third too, or all but the third?
+      if (tokens.length === 1 && "bare" in past) return null;
+    }
     if (FILLER.has(w)) continue;
     const t = read(w);
     if (!t) return null;
@@ -94,6 +100,12 @@ export function parseSpoken(text: string, count: number, one = false): Map<numbe
     else if (t.ref === "both") { if (count !== 2) return null; flat.push({ refs: "all" }); }
     else if (t.ref === "all" || t.ref === "rest") flat.push({ refs: t.ref });
     else flat.push({ refs: [t.ref === "last" ? count : t.ref] });
+  }
+  // "yes, but not the third" and "yes, except the third": all of it, without that one.
+  const [lead, then, ...named] = flat;
+  if (lead && "bare" in lead && then && ("except" in then || ("verb" in then && then.verb === "leave" && !("bare" in then)))) {
+    if (!named.length || !named.every((f) => "refs" in f && typeof f.refs !== "string")) return null;
+    flat.splice(1, 1, { refs: "all" }, { except: true });
   }
   // A yes in front of a full answer adds nothing: "yes, keep both".
   while (flat.length > 1 && "bare" in flat[0]! && "verb" in flat[1]!) flat.shift();
@@ -142,6 +154,27 @@ export function parseSpoken(text: string, count: number, one = false): Map<numbe
   }
   if (rest) for (let n = 1; n <= count; n++) if (!out.has(n)) out.set(n, rest);
   return out.size ? out : null;
+}
+
+const ANSWER_WORDS = new Set(("yes yeah yep yup ok okay okey sure fine good great agreed agree correct right exactly lgtm no nope nah not now never maybe later both all everything them first second third fourth fifth last rest except " +
+  "ja jawohl nein alles beide oui non d'accord tout sí si claro vale todo todos no sì va bene tutto sim não tudo tak nie да нет все хорошо ладно כן לא בסדר אוקי הכל כולם שניהם אחר מאוחר סבבה").split(" "));
+const SMALL_WORDS = new Set("the a an one ones two three and but is are was it that this those these of to me for i you we".split(" "));
+const LEADS = /^(?:yes|yeah|yep|yup|ok|okay|sure|agreed|agree|correct|exactly|lgtm|no|nope|nah|ja|nein|oui|sí|да|нет|כן|לא|אוקי|בסדר)$/;
+const WORK_WORDS = new Set("add build change check clean commit continue create debug deploy explain find fix help implement install let let's list look make merge move now open please push put read refactor rename run show start stop test thanks thank update use write what why how where when who which can could would".split(" "));
+
+/** Could this be meant as an answer, though it isn't one that can be read? Only to tell the
+ *  assistant that nothing was recorded; never to record anything. "sure" for words of consent or
+ *  refusal, "maybe" for a word or two in any language, null for a reply about something else. */
+export function maybeMeantAsAnswer(text: string): "sure" | "maybe" | null {
+  const said = text.trim().toLowerCase();
+  const all = said.split(/[\s,.;:!،–—]+/).filter(Boolean);
+  if (!all.length || said.includes("\n") || /[?？/\\`{}<>()=]|\w\.\w/.test(said)) return null;
+  if (/^(?:go ahead|do it|do that|sounds good|looks good|that's right|please do)\b/.test(said) && all.length <= 8) return "sure";
+  // "ok, now run the tests" may answer the question or just go on.
+  if (LEADS.test(all[0]!)) return all.some((w) => WORK_WORDS.has(w)) ? "maybe" : "sure";
+  if (all.some((w) => ANSWER_WORDS.has(w)) && all.every((w) => ANSWER_WORDS.has(w) || SMALL_WORDS.has(w) || read(w))) return "sure";
+  if (WORK_WORDS.has(all[0]!)) return null;
+  return all.length <= 2 ? "maybe" : null;
 }
 
 /** "undo that", in the words people use for it. Only means a sign-off right after one. */

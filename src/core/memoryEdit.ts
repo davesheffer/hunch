@@ -14,7 +14,9 @@
  * they guard. last_verified is stamped on every change.
  */
 import type { Bug, Constraint, Decision, Finding } from "./types.js";
-import { safeRepoScope, toPosixTarget } from "./paths.js";
+import { safeRepoScope, safeScopeEntry, toPosixTarget } from "./paths.js";
+import { isExclusion } from "./glob.js";
+import { onlyExclusions } from "./ruleInput.js";
 import { captureConflicts, isLive } from "./topics.js";
 import { retireRecord } from "./lifecycle.js";
 import { isHumanConfirmed } from "./strictgate.js";
@@ -161,15 +163,16 @@ export function topicConflict(rec: Decision, topic: string, decisions: readonly 
 }
 
 /** A file link as stored, or a refusal: repo-relative only, and `private:` only from the
- *  private home (a public record must not depend on unsharable files). */
-export function fileLink(raw: string, home: LinkChange["home"]): { ok: true; link: string } | { ok: false; reason: string } {
+ *  private home (a public record must not depend on unsharable files). `leaveOut`: a rule's scope,
+ *  where "!src/old/**" takes files out. */
+export function fileLink(raw: string, home: LinkChange["home"], leaveOut = false): { ok: true; link: string } | { ok: false; reason: string } {
   const value = toPosixTarget(raw.trim());
   if (value.startsWith("private:")) {
     if (home !== "private") return refuse(`"${raw}" is a private reference; only a record in the private overlay can link one`);
     const rest = safeRepoScope(value.slice("private:".length));
     return rest ? { ok: true, link: `private:${rest}` } : refuse(`"${raw}" must be a path relative to the overlay repo (no absolute path, no "..")`);
   }
-  const link = safeRepoScope(value);
+  const link = isExclusion(value) && !leaveOut ? null : safeScopeEntry(value);
   return link ? { ok: true, link } : refuse(`"${raw}" must be a path relative to the repo root (no absolute path, no "..")`);
 }
 
@@ -177,7 +180,7 @@ export function linkRecord(kind: MemoryKind, rec: MemoryRecord, change: LinkChan
   const addFiles: string[] = [];
   for (const raw of change.addFiles ?? []) {
     if (!raw.trim()) continue;
-    const r = fileLink(raw, change.home);
+    const r = fileLink(raw, change.home, kind === "constraint");
     if (!r.ok) return r;
     addFiles.push(r.link);
   }
@@ -201,6 +204,8 @@ export function linkRecord(kind: MemoryKind, rec: MemoryRecord, change: LinkChan
     const next = applyList(before[field] ?? [], addFiles, removeFiles);
     // An empty scope matches no file, yet grounding would still list the rule as enforced.
     if (kind === "constraint" && !next.length) return refuse("a constraint needs at least one file or glob in its scope — remove the constraint instead");
+    const uncovered = kind === "constraint" && onlyExclusions(next);
+    if (uncovered) return refuse(uncovered);
     if (next.join("\n") !== (before[field] ?? []).join("\n")) patch[field] = next;
   }
 

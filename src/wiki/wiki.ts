@@ -26,6 +26,7 @@
  * missing/failed CLI degrades to a complete template page, and the input hash
  * covers graph inputs only — LLM nondeterminism can never fake staleness.
  */
+import { included } from "../core/glob.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, mkdirSync, rmSync } from "node:fs";
 import { join, dirname, isAbsolute, relative, resolve, sep } from "node:path";
@@ -217,7 +218,7 @@ export function assemblePack(
   // page, not repeated on every component page.
   const constraints = read("constraints")
     .filter((c) => c.status !== "retired")
-    .filter((c) => c.scope.some((g) => { const p = globPrefix(g); return p !== "" && prefixes.some((q) => q !== "" && (p.startsWith(q) || q.startsWith(p))); }))
+    .filter((c) => included(c.scope).some((g) => { const p = globPrefix(g); return p !== "" && prefixes.some((q) => q !== "" && (p.startsWith(q) || q.startsWith(p))); }))
     .sort((a, b) => (SEV[b.severity] ?? 0) - (SEV[a.severity] ?? 0) || compareCodeUnits(a.id, b.id))
     .slice(0, 8)
     .map((c) => ({ id: c.id, severity: c.severity, statement: clip(c.statement, 300), rationale: clip(c.rationale, 200) }));
@@ -700,7 +701,7 @@ export function wikiStatus(store: HunchStore, home: WikiHome, srcRoot: string): 
   // constraint change or a component rename re-renders it — and deleting or
   // hand-editing it grades stale instead of staying invisible forever.
   const repoWide = (home.source === "all" ? store.recs("constraints") : store.json.loadAll("constraints"))
-    .filter((c) => c.status !== "retired" && c.scope.every((g) => globPrefix(g) === ""))
+    .filter((c) => c.status !== "retired" && included(c.scope).every((g) => globPrefix(g) === ""))
     .sort((a, b) => (SEV[b.severity] ?? 0) - (SEV[a.severity] ?? 0) || compareCodeUnits(a.id, b.id))
     .slice(0, 10);
   const indexPage = `${home.dir}/README.md`;

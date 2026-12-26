@@ -79,14 +79,14 @@ import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
 import { footing, planRepair, repairAffected, repairDecision, repairConstraint, type RepairPlan } from "../core/repair.js";
 import { commitMoves, followMoves, movedWhole, rulesWithoutFiles, stagedMoves, under, type Moves } from "../extractors/moves.js";
 import { orphanedCommitDecisions, planCommitRepair, recordedPatchId, repairDecisionCommit, pickRewrite, commitRepairReviewHash, mergeRewrites, firstFor, deadRewrites, resolvedRewriteIds, withoutDropped, addDropped, withheldForUnresolvableTo, type CommitRewrite, type DroppedRewrite } from "../core/commitrepair.js";
-import { readPendingRepairs, writePendingRepairs, readDroppedRepairs, writeDroppedRepairs, readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
+import { readPendingRepairs, writePendingRepairs, readDroppedRepairs, writeDroppedRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { planPolicyRepair, repairPolicySpec, type PolicyBindingRewrite } from "../constitution/repairPolicies.js";
 import { ELSEWHERE, memoryElsewhere, writeTeamConfig, migrateCommand, unconnectedTeam, UNCONNECTED_LINE, ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, trustTeamStore, teamTrustFile, untrustedTeamStoreMessage, safeGitUrl, safeTeamRef, overlayMatchesTeamRemote, advertisedTeamRemoteContract, boundedTeamGitEnv, cloneValidatedTeamOverlay, explicitTeamRemoteContract, teamRemoteContract } from "../integrations/team.js";
 import { runbookId, decisionId } from "../core/ids.js";
 import { deriveForbids, effectiveForbids } from "../core/constraintmatch.js";
 import type { EntityFor, Runbook } from "../core/types.js";
 import { EXIT_PERSON_REQUIRED, requirePerson, personTokenVerified, personTokenHome, initPersonToken, takePersonToken } from "../core/personGate.js";
-import { appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
+import { replacedRules, appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
 import { extractInlineIntent } from "../extractors/comments.js";
 import { parseDocRules, planDocRules, docRulePlanIsDirty, withoutMarkedRules, recordedDocRuleKey, recordedDocRuleSource, recordedDocRuleHash, docRuleHash, type DocRule, type DocRuleIssue } from "../extractors/docRules.js";
 import { currentBranch, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
@@ -212,8 +212,8 @@ import { exportMadrCorpus, isRegenerableMadr } from "../integrations/madrExport.
 import { claimMemory, memoryFits } from "../integrations/memoryOwner.js";
 import { refreshExportsAfterMove, renderPublicHld } from "../integrations/generatedExports.js";
 import { buildMadrManifest, writeMadrManifest, refreshMadrCorpus } from "../integrations/madrManifest.js";
-import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, relevantEscalations, type Escalation } from "../core/escalations.js";
-import { premiseEscalations } from "../core/premises.js";
+import { actionableEscalations, escalationHeadline } from "../core/escalations.js";
+import { openQuestions } from "./openQuestions.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { listUnread, notIndexed, unreadLanguages } from "../extractors/unread.js";
@@ -6173,6 +6173,8 @@ async function runMemoryMove(
       result.record = resign(target.kind, existing, result.record);
     }
     const after = store.putWhereItLives(target.collection, withReason(result.record, { edit: "edited", link: "relinked", remove: "removed", restore: "restored" }[verb], opts.reason) as never) as MemoryRecord;
+    // What a removed rule was going to replace stands as before.
+    if (verb === "remove" && target.collection === "constraints") for (const old of replacedRules(store, id)) store.putWhereItLives("constraints", { ...old, challenge: null });
     store.reindex();
     // Same grounding gap retire-constraint closes: a public flush that won't commit the
     // tracked grounding docs must still refresh them on disk.
@@ -6922,6 +6924,7 @@ program
         const repoWide = next.scope.length === 1 && next.scope[0] === "**";
         if (!opts.json && signing) {
           console.log(`✓ confirmed ${next.severity} constraint ${id} as human_confirmed (scope: ${next.scope.join(", ")})`);
+          for (const old of replacedRules(store, id)) console.log(`  ⚠ it was recorded to replace ${old.id} ("${old.statement}"), which still counts too. To end that one: hunch replace ${old.id} --with ${id} --reason "<why>"`);
           if (next.severity === "blocking" && repoWide && effectiveForbids(next)) console.log("  ⚠ repo-wide blocking rule: at strict firmness it denies any edit that breaks it, and hunch check --strict fails.");
         } else if (!opts.json) {
           console.log(`✓ unconfirmed ${next.severity} constraint ${id}: agent testimony again (scope: ${next.scope.join(", ")})`);
@@ -7281,20 +7284,7 @@ program
   .action(async (opts: { json?: boolean }) => {
     const { store, root } = storeFor();
     try {
-      const decisionsForEsc = store.told();
-      const items = pendingEscalations(decisionsForEsc);
-      // Premise decay rides the same inline surface: a decision whose recorded
-      // reason died is a QUESTION for the human — authority never changes here.
-      items.push(...premiseEscalations(decisionsForEsc, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
-      items.push(...editConflictEscalations([...store.recs("decisions"), ...store.recs("constraints"), ...store.recs("bugs"), ...store.recs("findings")]));
-      const queuedRepairs = readActivePendingRepairs(root);
-      items.push(...commitRepairEscalations(queuedRepairs, decisionsForEsc, decisionsForEsc, withheldRewrites(root, queuedRepairs)));
-      // Constitution moments ride the same inline surface (§59.5.3) — never a queue.
-      // Fail open: a broken policy store must not take the memory escalations down.
-      try {
-        const { ConstitutionService: CS } = await import("../constitution/service.js");
-        items.push(...policyEscalations(new CS(store, root).list().map((p) => ({ ...p, last_action: p.audit.at(-1)?.action ?? null }))));
-      } catch { /* constitution unavailable — memory escalations still surface */ }
+      const items = await openQuestions(store, root);
       // The exit code and tallies gate only on the actionable subset: a duplicate-id
       // commit-repair follower whose own resolution says to act on a different entry
       // first still surfaces for transparency, but is not its own decision. --json
@@ -8724,10 +8714,10 @@ process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code === "EPIPE
 program
   .command("home", { hidden: true })
   .description("What Hunch remembers, what it did this week and what needs you: the same as `hunch` alone.")
-  .action(() => {
+  .action(async () => {
     if (answeredAbove(findRoot(), [])) return;
     const { store, root } = storeFor();
-    try { console.log(homeCard(store, root)); } finally { store.close(); }
+    try { console.log(await homeCard(store, root)); } finally { store.close(); }
   });
 
 shortenHelp(program, process.argv.slice(2));

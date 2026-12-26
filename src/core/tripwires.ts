@@ -19,7 +19,7 @@ import { imageFact, OFFICIAL, type Fact, type FactKind } from "./codeFacts.js";
 import { IDIOMS, SHELLS } from "./rejectedIdioms.js";
 import { libraryNamed, longestName, type NameEntry } from "./libraryNames.js";
 import { isHumanConfirmed } from "./strictgate.js";
-import { pathMatchesGlob } from "./glob.js";
+import { pathMatchesGlob, scopeCovers } from "./glob.js";
 import { safeRepoScope, toPosixTarget } from "./paths.js";
 
 type Told = Pick<Decision, "title" | "decision" | "alternatives_rejected" | "related_files" | "rejected_tripwires">;
@@ -766,4 +766,4 @@ export function passing(alternative: string, evidence: readonly string[], file: 
 const EVERYWHERE = new Set("src lib app apps packages internal pkg cmd main source code index js ts py go rb php java tf yml yaml sh css".split(" "));
 
 /** Does any of these files fall where the tripwire's identifiers and patterns apply? */
-export const inScope = (tw: RejectedTripwire, file: string): boolean => !tw.scope.length || tw.scope.some((g) => pathMatchesGlob(file, g));
+export const inScope = (tw: RejectedTripwire, file: string): boolean => !tw.scope.length || scopeCovers(file, tw.scope);

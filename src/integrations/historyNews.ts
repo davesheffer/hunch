@@ -6,7 +6,7 @@
  */
 import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { pathMatchesGlob } from "../core/glob.js";
+import { scopeCovers } from "../core/glob.js";
 import { noteOpened, sessionNote, unopened } from "../core/hookcache.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { quoteRecord } from "../core/injectionScan.js";
@@ -112,7 +112,7 @@ export function correctionsFor(root: string, store: HunchStore, session: string 
   sessionNote(session, SEEN, String(fresh.at(-1)!.at));
   const files = opened();
   const wasTold = (line: string): boolean => !!line && !unopened(session, openedKey, [line]).length;
-  const read = fresh.filter((c) => wasTold(c.old) || c.files.some((g) => files.some((f) => f === g || pathMatchesGlob(f, g))));
+  const read = fresh.filter((c) => wasTold(c.old) || files.some((f) => c.files.includes(f) || scopeCovers(f, c.files)));
   if (!read.length) return "";
   noteOpened(session, UNREAD, read.map((c) => c.id));
   const own = (id: string | undefined): boolean => !!id && !unopened(session, OWN, [id]).length;

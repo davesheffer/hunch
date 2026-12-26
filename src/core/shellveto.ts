@@ -23,7 +23,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
-import { pathMatchesGlob } from "./glob.js";
+import { scopeCovers } from "./glob.js";
 import { constraintInLines, forbidsCover, vetoInScope, type BlockingHit } from "./hookpolicy.js";
 import type { EditedFile } from "./changeContent.js";
 import { effectiveForbids } from "./constraintmatch.js";
@@ -271,7 +271,7 @@ const moveKey = (b: Buffer): string => {
   const text = decodeText(b) ?? bomlessUtf16(b);
   return text !== null ? "t:" + contentKey(splitLines(text)) : "b:" + b.toString("latin1");
 };
-const inScope = (file: string, scope: readonly string[]): boolean => !scope.length || scope.some((g) => pathMatchesGlob(file, g));
+const inScope = (file: string, scope: readonly string[]): boolean => !scope.length || scopeCovers(file, scope);
 
 /** Lines each of `files` (Hunch-root-relative, POSIX) gains against HEAD: the
  *  SCREEN: every working line whose trimmed text occurs more often than in HEAD
@@ -535,7 +535,7 @@ export function vetoForWrittenFiles(store: HunchStore, root: string, files: read
   const scopes = blockingTripwireScopes(store);
   const deadline = Date.now() + budgetMs;
   if (!scopes.length) return null;
-  const inScope = files.filter((f) => !OWN_STATE.test(f) && scopes.some((s) => !s.length || s.some((g) => pathMatchesGlob(f, g))));
+  const inScope = files.filter((f) => !OWN_STATE.test(f) && scopes.some((s) => !s.length || scopeCovers(f, s)));
   return judgeWrittenFiles(root, inScope, scopes, (target, edit) => vetoInScope(store, target, edit), deadline, opts);
 }
 

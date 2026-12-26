@@ -66,6 +66,8 @@ function hook(root: string, event: Record<string, unknown>, said = ""): { ctx: s
 }
 /** The exact line the assistant ends its message with for the open question. */
 const ask = (root: string, id: string): string => askLine(id, loadSignoff(root).open[id]?.hash ?? "0000");
+/** The code of the only plan still waiting. */
+const openPlanHash = (root: string): string => { const all = Object.values(loadSignoff(root).plans); assert.equal(all.length, 1); return all[0]!.hash; };
 const says = (root: string, prompt: string, said: string, extra: Record<string, unknown> = {}) => hook(root, { hook_event_name: "UserPromptSubmit", prompt, ...extra }, said);
 
 test("the answer grammar takes a clear verdict and nothing that hedges", () => {
@@ -267,6 +269,30 @@ test("strict lets a harmless edit through a signed rule's file, says the rule on
   writeFileSync(join(root, "src", "board.ts"), 'import m from "moment";\nexport const a = 1;\n');
   assert.doesNotMatch(edit('import m from "moment";\nexport const a = 2;', 'import m from "moment";\nexport const a = 1;').raw, /"deny"/, "what was already there isn't this edit's doing");
   assert.doesNotMatch(edit('import axios from "axios";').raw, /"deny"/);
+});
+
+test("a rule can leave files out: read back as an exception, and an edit there isn't stopped", (t) => {
+  const forbids = { deps: ["moment"], symbols: [], patterns: [] };
+  const { root, store } = repo(t, (s) => {
+    s.json.put("constraints", rule({ id: "con_draft", scope: ["src/a.ts"] }));
+    s.json.put("constraints", rule({ id: "con_dep", scope: ["src/**", "!src/legacy.ts"], status: "active", provenance: prov("human_confirmed"), forbids }));
+  });
+  writeFileSync(join(root, ".hunch", "config.json"), '{"firmness":"strict"}\n');
+  mkdirSync(join(root, "src"));
+  for (const f of ["a.ts", "legacy.ts"]) writeFileSync(join(root, "src", f), "export const a = 1;\n");
+  const edit = (f: string) => hook(root, { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, "src", f), old_string: "export const a = 1;", new_string: 'import moment from "moment";' } });
+  assert.match(edit("a.ts").raw, /"deny"[\s\S]*con_dep/);
+  assert.doesNotMatch(edit("legacy.ts").raw, /con_dep/);
+  const s = store();
+  try {
+    const asked = openSignoff(s, root, { id: "con_draft", revision: { scope: ["src/**", "!src/legacy.ts"] } });
+    assert.match(asked.ok ? asked.value!.brief : asked.reason, /Covers: src\/\*\*, except src\/legacy\.ts/);
+    const none = openSignoff(s, root, { id: "con_draft", revision: { scope: ["!src/legacy.ts"] } });
+    assert.match(none.ok ? "" : none.reason, /only leaves files out/);
+    const away = openSignoff(s, root, { id: "con_draft", revision: { scope: ["src/**", "!../x"] } });
+    assert.equal(away.ok, false);
+    assert.deepEqual(s.why("src/legacy.ts").constraints.map((c) => c.id), []);
+  } finally { s.close(); }
 });
 
 test("the index is rebuilt when memory changed, not on every edit", (t) => {
@@ -605,10 +631,10 @@ test("everyday words settle reminders, and a blocking rule is asked once more", 
   assert.deepEqual([r.con("con_warn").status, r.con("con_old").status, r.con("con_block").status], ["active", "retired", "draft"]);
   assert.match(r.con("con_warn").provenance.evidence.join(), /said at sign-off .*Keep the first and the third/);
   // Loose words never settle the blocking part, however often they are said.
-  const again = planLine(loadSignoff(r.root).plan!.hash);
+  const again = planLine(openPlanHash(r.root));
   assert.match(says(r.root, "yes", again).notice, /still needs one tap/);
   assert.equal(r.con("con_block").status, "draft");
-  const question = `Shall this block? plan (${askCode(loadSignoff(r.root).plan!.hash)})`;
+  const question = `Shall this block? plan (${askCode(openPlanHash(r.root))})`;
   hook(r.root, { hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_input: { questions: [{ question, options: [{ label: "Apply" }, { label: "Change" }] }] }, tool_response: { answers: { [question]: "Apply" } } });
   assert.equal(r.con("con_block").status, "active");
   // "Undo that" is about the sign-off only right after it.
@@ -635,4 +661,132 @@ test("everyday words about one record: Hebrew works, unclear or blocking ones re
   open(r.root, "con_warn");
   assert.match(says(r.root, "כן, תשאיר אותו", ask(r.root, "con_warn")).notice, /con_warn applied as warning/);
   assert.equal(r.con("con_warn").status, "active");
+});
+
+test("a reply Hunch can't read is never silent: the assistant hears that nothing was recorded", (t) => {
+  const r = repo(t, (s) => { for (const id of ["con_a1", "con_b2"]) s.json.put("constraints", rule({ id, severity: "warning", statement: `rule ${id}` })); });
+  const lay = (by: string, ...ids: string[]) => { const s = r.store(); try { const p = openPlan(s, r.root, ids.map((id) => ({ id, verdict: "apply" as const })), by); assert.ok(p.ok, JSON.stringify(p)); return planLine(p.value.hash); } finally { s.close(); } };
+  const TOLD = /nothing was recorded[\s\S]*Never take the reply as a yes/;
+  open(r.root, "con_a1");
+  const line = ask(r.root, "con_a1");
+  for (const vague of ["ok", "sounds good"]) {
+    const heard = says(r.root, vague, `It is about moment. ${line}`);
+    assert.match(heard.ctx, TOLD, vague);
+    assert.ok(heard.ctx.includes(line), "says which line to ask with again");
+  }
+  // Going on with other work is not an answer, and "ok, now ..." is mentioned once at most.
+  for (const work of ["fix the login page", "why does the build fail?", "the build is red since this morning"]) assert.doesNotMatch(says(r.root, work, line).ctx, /nothing was recorded/, work);
+  assert.match(says(r.root, "ok, now run the tests", line).ctx, TOLD);
+  assert.doesNotMatch(says(r.root, "ok, now run the tests", line).ctx, /nothing was recorded/);
+  assert.doesNotMatch(says(r.root, "ok", "I renamed the button.").ctx, /nothing was recorded/);
+  assert.equal(r.con("con_a1").status, "draft");
+
+  // Two conversations each keep their own plan; a new plan in one replaces only its own.
+  const first = lay("one", "con_a1"), second = lay("two", "con_b2");
+  assert.match(says(r.root, "apply", first).notice, /con_a1 applied/);
+  const third = lay("two", "con_b2", "con_a1");
+  const gone = says(r.root, "apply", second);
+  assert.match(gone.ctx, /no longer open/);
+  assert.match(gone.notice, /nothing was recorded, because that question is no longer open/);
+  assert.equal(r.con("con_b2").status, "draft");
+  assert.match(says(r.root, "yes, but not the second", third).notice, /con_b2 applied[\s\S]*left as it was: con_a1/);
+});
+
+const beingReplaced = (over: Partial<Constraint> & { id: string }, by: string): Constraint =>
+  rule({ status: "active", severity: "warning", challenge: { reason: `superseded by ${by}`, by_session: null, by_run: null, at: "2026-12-01" }, ...over });
+test("a rule that replaces another says so in its question, and one answer settles both", (t) => {
+  const r = repo(t, (s) => {
+    s.json.put("constraints", beingReplaced({ id: "con_old", statement: "use yarn" }, "con_new"));
+    s.json.put("constraints", beingReplaced({ id: "con_signed", statement: "use npm", provenance: signedBy }, "con_new"));
+    s.json.put("constraints", rule({ id: "con_new", statement: "use pnpm", severity: "warning" }));
+  });
+  const brief = (): string => { const s = r.store(); try { const a = openSignoff(s, r.root, { id: "con_new" }); assert.ok(a.ok && a.value); return a.value.brief; } finally { s.close(); } };
+  assert.match(brief(), /Replaces.*con_old "use yarn"/);
+  assert.doesNotMatch(brief(), /con_signed/);
+  const done = says(r.root, "apply", ask(r.root, "con_new"));
+  assert.match(done.notice, /con_new applied as warning.*It replaces con_old \("use yarn"\)/);
+  assert.deepEqual([r.con("con_old").status, r.con("con_signed").status], ["retired", "active"]);
+  assert.match(r.con("con_old").rationale, /Superseded by con_new/);
+  says(r.root, "undo sign-off", "");
+  assert.deepEqual([r.con("con_old").status, r.con("con_old").challenge?.reason, r.con("con_new").status], ["active", "superseded by con_new", "draft"]);
+  // Throwing the new one away leaves the old one as it was, without the mark.
+  brief();
+  says(r.root, "discard", ask(r.root, "con_new"));
+  assert.deepEqual([r.con("con_new").status, r.con("con_old").status, r.con("con_old").challenge], ["retired", "active", null]);
+});
+
+test("a plan names the rule that ends, keeps one the person leaves out, and a blocking one takes the exact word", (t) => {
+  const r = repo(t, (s) => {
+    s.json.put("constraints", beingReplaced({ id: "con_old", statement: "use yarn", severity: "blocking" }, "con_new"));
+    s.json.put("constraints", beingReplaced({ id: "con_kept", statement: "use npm" }, "con_other"));
+    s.json.put("constraints", rule({ id: "con_new", statement: "use pnpm", severity: "warning" }));
+    s.json.put("constraints", rule({ id: "con_other", statement: "use bun", severity: "warning" }));
+  });
+  const lay = (steps: Array<{ id: string; verdict: "apply" | "archive" }>) => { const s = r.store(); try { return openPlan(s, r.root, steps, "one"); } finally { s.close(); } };
+  const both = lay([{ id: "con_old", verdict: "apply" }, { id: "con_new", verdict: "apply" }]);
+  assert.ok(!both.ok && /con_new replaces con_old: only one can stand/.test(both.reason));
+  const one = lay([{ id: "con_new", verdict: "apply" }]);
+  assert.ok(one.ok);
+  assert.match(one.value.brief, /Replaces con_old: use yarn\. That one stops applying/);
+  assert.match(one.value.aloud, /It ends the rule "use yarn"/);
+  assert.match(says(r.root, "yes", planLine(one.value.hash)).notice, /still needs one tap/);
+  assert.deepEqual([r.con("con_new").status, r.con("con_old").status], ["draft", "active"]);
+  const two = lay([{ id: "con_other", verdict: "apply" }, { id: "con_kept", verdict: "archive" }]);
+  assert.ok(two.ok);
+  says(r.root, "apply except con_kept", planLine(two.value.hash));
+  assert.deepEqual([r.con("con_other").status, r.con("con_kept").status], ["active", "active"]);
+});
+
+test("a decision whose reason ran out is asked in chat: still right gives it a new date, archive ends it", (t) => {
+  const past = { claim: "no ops team", review_by: "2026-06-01", attested: "2026-03-03T00:00:00Z" };
+  const r = repo(t, (s) => {
+    s.json.put("decisions", dec({ id: "dec_due", provenance: signedBy, premises: [past] }));
+    s.json.put("decisions", dec({ id: "dec_path", title: "no queue", provenance: signedBy, premises: [{ claim: "no worker yet", path_absent: "src/worker", under: "src" }, past] }));
+    s.json.put("decisions", dec({ id: "dec_fine", title: "fine", provenance: signedBy, premises: [{ ...past, review_by: "2099-01-01" }] }));
+  });
+  mkdirSync(join(r.root, "src", "worker"), { recursive: true });
+  const get = (id: string): Decision => { const s = r.store(); try { return s.json.get("decisions", id)!; } finally { s.close(); } };
+  const cli = (...args: string[]) => spawnSync(process.execPath, hunchCliArgs(...args), { cwd: r.root, env, encoding: "utf8" });
+  const listed = cli("signoff").stdout;
+  assert.match(listed, /dec_due/);
+  assert.doesNotMatch(listed, /dec_fine/);
+  assert.match(cli("home").stdout, /Needs you {4}2 rules or decisions to sign/);
+  const s = r.store(); const asked = openSignoff(s, r.root, { id: "dec_due" }); s.close();
+  assert.ok(asked.ok && asked.value);
+  assert.match(asked.value.brief, /no ops team: due for another look since 2026-06-01[\s\S]*Is it still right\? Apply keeps it/);
+  // Only the answer writes; other talk leaves it as it is.
+  says(r.root, "I suppose", ask(r.root, "dec_due"));
+  assert.deepEqual(get("dec_due").premises, [past]);
+  assert.match(says(r.root, "yes", ask(r.root, "dec_due")).notice, /dec_due applied.*asks again in about 90 days/);
+  const due = get("dec_due").premises![0]!;
+  assert.ok(Date.parse(due.review_by!) > Date.now() + 80 * 86_400_000);
+  assert.equal(get("dec_due").status, "accepted");
+  open(r.root, "dec_path");
+  says(r.root, "apply", ask(r.root, "dec_path"));
+  assert.equal(get("dec_path").premises![0]!.path_absent, undefined);
+  assert.match(get("dec_path").context, /no longer holds: no worker yet/);
+  assert.equal(cli("escalations").status, 0);
+  says(r.root, "undo sign-off", "");
+  assert.equal(get("dec_path").premises![0]!.path_absent, "src/worker");
+  open(r.root, "dec_path");
+  says(r.root, "archive", ask(r.root, "dec_path"));
+  assert.equal(get("dec_path").status, "superseded");
+});
+
+test("where the client has no form, a refused change to a signed decision names the way that works", async (t) => {
+  const { root, store } = repo(t, (s) => s.json.put("decisions", dec({ id: "dec_old", topic: "storage", provenance: signedBy })));
+  const server = buildServer(root);
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(st), client.connect(ct)]);
+  closeFirst(t, async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
+  const call = async (name: string, args: Record<string, unknown>) => ((await client.callTool({ name, arguments: args })) as { content: Array<{ text?: string }> }).content.map((c) => c.text ?? "").join("\n");
+  const token = async () => /capture_token:"([^"]+)"/.exec(await call("hunch_capture_decision", { topic: "storage" }))![1]!;
+  const next = { title: "use postgres", topic: "storage", decision: "postgres", context: "it grew" };
+  const refusal = await call("hunch_record_decision", { decision: { ...next, supersedes: "dec_old" }, capture_token: await token() });
+  assert.match(refusal, /hunch_signoff\(action:"plan", plan:\[\{id:"dec_old", answer:"archive"/);
+  const laid = await call("hunch_signoff", { action: "plan", plan: [{ id: "dec_old", answer: "archive", note: "postgres instead" }] });
+  says(root, "apply", /plan \([0-9a-f]{4}\) - apply or change\?/.exec(laid)![0]);
+  assert.doesNotMatch(await call("hunch_record_decision", { decision: next, capture_token: await token() }), /Refused/);
+  const s = store(); try { assert.deepEqual(s.json.loadAll("decisions").map((d) => [d.title, d.status]).sort(), [["use postgres", "accepted"], ["use sqlite", "superseded"]]); } finally { s.close(); }
 });

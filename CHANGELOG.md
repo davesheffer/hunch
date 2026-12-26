@@ -87,6 +87,10 @@
 - **Passwords and keys you say in chat stay out of the memory.** Only some kinds were recognised: a Stripe, Google, GitLab, npm or SendGrid key, a Slack webhook address or "the password is …" was saved and committed word for word. They are now left out of every record, also one made from a commit message, a failing test or a rule you type yourself. The rest of the sentence stays and Hunch tells you in one line. What is already saved isn't changed: if a key is in there, replace the key.
 - **"No Alpine" also counts when the decision names its image.** With "use `python:3.12-slim`, not Alpine", a change to `python:3.12-alpine` went by without a word. An option that names an exact image, such as `node:22-alpine`, is checked too.
 - A rejected library is also noticed in every form of a Gradle version catalog, and where a build file uses the catalog's name for it.
+- **A rule can leave files out.** `--scope "src/**,!src/old/**"` covers everything in `src` except the old folder. Such an exception was accepted at sign-off before and then ignored, so the rule still stopped edits there.
+- **A sign-off answer is never lost without a word.** When a reply to the question can't be read, or the question is no longer open, your assistant hears that nothing was recorded and asks again. "Yes, but not the third" is understood, and two conversations can each have their own list waiting.
+- **Signing a rule that replaces another ends the old one.** The question names it. Before, both stayed in force. If you discard the new rule, the old one is no longer marked as being replaced.
+- **"Is it still right?" can be answered in chat and with `hunch signoff`.** Saying yes to a decision whose review date passed gives it a new date. `hunch` now also counts every open question that `hunch escalations` lists.
 
 ## 2.2.0 — 2026-12-26
 

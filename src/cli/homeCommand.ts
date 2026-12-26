@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { basename, join } from "node:path";
 import { pendingSignoffs } from "../integrations/signoffSession.js";
+import { actionableEscalations } from "../core/escalations.js";
 import { readEvents } from "../core/events.js";
 import { findLeftovers } from "../core/leftovers.js";
 import { hunchPaths, hunchPathsForDir } from "../core/paths.js";
@@ -10,6 +11,7 @@ import { unpushedMemory } from "../extractors/git.js";
 import { memoryStranded } from "../integrations/gitFootprint.js";
 import { memoryElsewhere } from "../integrations/team.js";
 import type { HunchStore } from "../store/hunchStore.js";
+import { openQuestions } from "./openQuestions.js";
 
 const WEEK_MS = 7 * 86_400_000;
 const MAX_PROJECTS = 40;
@@ -28,20 +30,23 @@ export function projectsBelow(dir: string): string[] {
 }
 
 /** What needs a person, in plain words. */
-export function needsYou(store: HunchStore, root: string): string[] {
+export async function needsYou(store: HunchStore, root: string): Promise<string[]> {
   const sign = pendingSignoffs(store).needed.length, left = findLeftovers(store, root).length;
+  // Sign-off already counts a decision whose reason ran out.
+  const open = actionableEscalations(await openQuestions(store, root)).filter((e) => e.kind !== "premise-stale").length;
   const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0, broken = store.damagedFiles().length;
   return [
     ...(broken ? [`${many(broken, "saved record")} can't be read and ${broken === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken === 1 ? "it" : "them"} back`] : []),
     ...(memoryElsewhere(root) ? ["this project's memory, kept in a private place, isn't connected on this computer: hunch private --repo <its address>"] : []),
     ...(sign ? [`${many(sign, "rule or decision", "rules or decisions")} to sign: tell your assistant "what needs my sign-off?"`] : []),
+    ...(open ? [`${many(open, "open question")} only you can settle: hunch escalations shows ${open === 1 ? "it" : "them"}`] : []),
     ...(left ? [`${many(left, "place")} still ${left === 1 ? "follows" : "follow"} a replaced decision: hunch sync shows ${left === 1 ? "it" : "them"}`] : []),
     ...(memoryStranded(root) ? ["what was just saved goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager"] : []),
     ...(waiting ? [`${many(waiting, "saved change")} your team does not have yet: hunch sync sends ${waiting === 1 ? "it" : "them"}`] : []),
   ];
 }
 
-export function homeCard(store: HunchStore, root: string, now = Date.now()): string {
+export async function homeCard(store: HunchStore, root: string, now = Date.now()): Promise<string> {
   const since = now - WEEK_MS;
   const decisions = store.told(store.allRecs("decisions")).filter((d) => d.status === "accepted" && !d.superseded_by);
   const rules = store.allRecs("constraints").filter((c) => c.status === "active");
@@ -56,7 +61,7 @@ export function homeCard(store: HunchStore, root: string, now = Date.now()): str
     told.records > 0 && `${told.records} shown to your assistant in ${many(told.sessions, "conversation")}`,
     stopped > 0 && `${many(stopped, "change")} stopped`,
   ]);
-  const needs = needsYou(store, root);
+  const needs = await needsYou(store, root);
   return [
     `🧠 Hunch in ${basename(root)}`, "",
     `  Remembers    ${decisions.length + rules.length + findings.length ? knows : memoryElsewhere(root) ? "nothing on this computer" : "nothing yet. Tell your assistant what you decided and why."}`,

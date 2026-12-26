@@ -312,7 +312,7 @@ export const OPTIONS = {
   "new --component": "The part of the code it is about, by id. Can be given more than once",
   "new --severity": "For a rule: `advisory` or `warning`. For a finding: `low`, `medium`, `high` or `critical`",
   "new --status": "For a decision: `accepted`, or `proposed` for something planned",
-  "record-constraint --scope": "The files it covers, for example `src/store/**`. Separate several with commas",
+  "record-constraint --scope": "The files it covers, for example `src/store/**`. Separate several with commas; `!src/store/old/**` leaves files out",
   "record-constraint --severity": "`advisory`, `warning` or `blocking`. It blocks only after a person approves it",
   "record-constraint --type": "`security`, `performance`, `correctness`, `architecture` or `compliance`",
   "record-constraint --source-decision": "The decision it comes from",

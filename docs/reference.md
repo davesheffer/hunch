@@ -351,7 +351,7 @@ hunch record-constraint <statement> [options]
 
 | Option | What it does |
 | --- | --- |
-| `--scope <globs>` | The files it covers, for example `src/store/**`. Separate several with commas. |
+| `--scope <globs>` | The files it covers, for example `src/store/**`. Separate several with commas; `!src/store/old/**` leaves files out. |
 | `--severity <s>` | `advisory`, `warning` or `blocking`. It blocks only after a person approves it. Default: `warning`. |
 | `--type <t>` | `security`, `performance`, `correctness`, `architecture` or `compliance`. Default: `correctness`. |
 | `--rationale <text>` | Why it must hold. |
