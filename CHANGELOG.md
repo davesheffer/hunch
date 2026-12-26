@@ -163,6 +163,12 @@ Run `hunch update` in each repository to get it.
 - Name a file by its short name ("fix total.ts") and its memory comes along.
 - Commands that work in another worktree get its memory.
 - In assistants without rule files, a rule for the whole project is said once a session instead of at every file.
+- **An older Hunch no longer takes a team's project back to its own version.** `hunch init` with an older one on one computer changed the settings for everybody. It now refuses and says what to install.
+- **`hunch` and `hunch sync` see more that is wrong:** assistants that still use an older Hunch, a settings file with a typing error, and a fresh clone without Git hooks, which `hunch sync` adds.
+- **In a folder that can't be written to,** Hunch still answers from memory and says why it saves nothing.
+- `hunch init` sets nothing up in your home folder, and what lies there no longer affects the folders below it.
+- After a no to the plugin's question, Hunch says that it was a no and how to change it.
+- Shorter endings: `hunch update` says in one line what to do next, `hunch init` names the step that fits the project, and `hunch doctor` is one line where Hunch isn't set up.
 
 ## 2.2.0 — 2026-12-26
 
