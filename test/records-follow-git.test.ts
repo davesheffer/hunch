@@ -296,6 +296,55 @@ test("a linked worktree can be removed after a commit, and its record is not los
   assert.equal(r.carried().length, 1);
 });
 
+test("a record waiting in the main checkout doesn't stop the merge of worktrees that carry it", async (t) => {
+  const r = repo(t);
+  await r.work("one");
+  const decisions = join(r.root, ".hunch", "decisions");
+  const [waiting] = readdirSync(decisions);
+  assert.match(r.git("status", "--porcelain", "-uall"), /^\?\? \.hunch\/decisions\//);
+  const add = (name: string): string => {
+    const wt = join(r.base, name);
+    r.git("worktree", "add", "-q", wt, "-b", name);
+    writeFileSync(join(wt, "src", `${name}.ts`), `export const ${name} = 1;\n`);
+    execFileSync("git", ["-C", wt, "add", "src"], { env: r.env });
+    execFileSync("git", ["-C", wt, "commit", "-qm", `feat: add ${name}`], { env: r.env, stdio: "ignore" });
+    assert.deepEqual(r.carried(name), [`.hunch/decisions/${waiting}`]);
+    return wt;
+  };
+  add("wa");
+  assert.equal(existsSync(join(decisions, waiting!)), false, "the same file is not left in the way");
+  assert.equal(r.live("one").length, 1, "and is still told here");
+  add("wb");
+  r.git("merge", "-q", "--no-edit", "wa");
+  r.git("merge", "-q", "--no-edit", "wb");
+  assert.equal(r.live("one").length, 1);
+  assert.equal(r.git("status", "--porcelain", "-uall"), "");
+});
+
+test("a record a worktree took along still goes with the next commit here, and an edited one stays put", async (t) => {
+  const r = repo(t);
+  await r.work("one");
+  const file = join(r.root, ".hunch", "decisions", readdirSync(join(r.root, ".hunch", "decisions"))[0]!);
+  const side = (name: string): void => {
+    const wt = join(r.base, name);
+    r.git("worktree", "add", "-q", wt, "-b", name);
+    writeFileSync(join(wt, "src", `${name}.ts`), `export const ${name} = 1;\n`);
+    execFileSync("git", ["-C", wt, "add", "src"], { env: r.env });
+    execFileSync("git", ["-C", wt, "commit", "-qm", `feat: add ${name}`], { env: r.env, stdio: "ignore" });
+  };
+  const text = readFileSync(file, "utf8");
+  writeFileSync(file, text.replace(/\n$/, " \n"));
+  side("wa");
+  assert.equal(readFileSync(file, "utf8"), text.replace(/\n$/, " \n"), "somebody's own edit is never taken away");
+  writeFileSync(file, text);
+  side("wb");
+  assert.equal(existsSync(file), false);
+  r.commit("two");
+  assert.equal(r.carried().length, 1, "the commit here carries it as before");
+  r.git("merge", "-q", "--no-edit", "wb");
+  assert.equal(r.live("one").length, 1);
+});
+
 test("copies stay in this clone and hold nothing private", async (t) => {
   const r = repo(t);
   const overlay = join(r.base, "overlay", ".hunch");

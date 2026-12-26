@@ -38,12 +38,12 @@
 import { noteSaved } from "../core/saveNudge.js";
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { HunchStore, Privacy } from "../store/hunchStore.js";
 import type { EntityKind } from "../core/types.js";
 import { holdsEveryWrite, readAutoCommitPolicy } from "../core/config.js";
-import { checkedOutBranch, commitRepairStatus, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, unreadableRecordFile, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
+import { checkedOutBranch, commitRepairStatus, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, unreadableRecordFile, worktreePaths, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
 import { createdAfterLock, ownerInstance, selfStartToken } from "../core/procstart.js";
 import { lockIsTaken, takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
@@ -582,6 +582,36 @@ export function stowWaiting(publicHunchDir: string): void {
   } catch { /* they stay where they are */ }
 }
 
+/** The other checkouts of this repository may still have these records waiting as untracked files, and
+ *  Git refuses a merge or a switch that would bring the same path. Once a commit here carries them,
+ *  an identical one there goes back to its copy, which the store there goes on reading. */
+function stowElsewhere(publicHunchDir: string, paths: readonly string[]): void {
+  try {
+    const root = realpathSync(dirname(publicHunchDir));
+    const dirs = gitDirs(root);
+    if (!dirs || !existsSync(join(dirs.common, "worktrees"))) return;
+    const tops = worktreePaths(root).map((top) => { try { return realpathSync(top); } catch { return ""; } }).filter(Boolean);
+    const inside = (top: string): boolean => root === top || root.startsWith(top + sep);
+    const mine = tops.filter(inside).sort((a, b) => b.length - a.length)[0];
+    if (!mine) return;
+    for (const top of tops) {
+      if (top === mine) continue;
+      const other = join(top, relative(mine, root));
+      const dir = join(other, ".hunch");
+      const waiting = paths.filter((p) => SAID.has(p.split("/")[0]!) && existsSync(join(dir, p)));
+      if (!waiting.length || readAutoCommitPolicy(dir).kind !== "next-commit") continue;
+      // In its index the file is that checkout's own, staged or committed.
+      const index = foldGit(dir, foreignRepoEnv(process.env), ["--literal-pathspecs", "ls-files", "-z", "--", ...waiting]);
+      const kept = keptStore(dir)?.kept;
+      if (index === null || !kept) continue;
+      const tracked = new Set(index.toString("utf8").split("\0"));
+      const safe = waiting.filter((p) => !tracked.has(p)).flatMap((p) => { const e = kept.read(p); return e && e.text === worktreeBytes(dir, p)?.toString("utf8") ? [e] : []; });
+      const told = keptHere(other, dir, headOf(other), safe);
+      for (const e of safe) if (told.has(e.path)) rmSync(join(dir, e.path), { force: true });
+    }
+  } catch { /* they stay where they are */ }
+}
+
 /** The pre-commit fold (`hunch fold-held`): stage the held public .hunch/ files into the
  *  commit being made. All or nothing, and it never throws: any doubt stages nothing. */
 export function foldHeldCaptures(publicHunchDir: string): FoldResult {
@@ -699,6 +729,7 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
       writeHeldCaptures(publicHunchDir, held, newStaged);
       result = { staged: paths, reason: null, ...notice };
     });
+    if (result.staged.length) stowElsewhere(publicHunchDir, result.staged);
     // Not carried after all: back to the copy, so no file is left behind that nobody asked for.
     for (const path of restored) if (!result.staged.includes(path)) rmSync(join(publicHunchDir, path), { force: true });
     return locked ? result : none("held .hunch/ files not staged: the held list is busy");
