@@ -17,7 +17,8 @@ const NOT_HERE = /^(?:main|master|prod|production|live|stage|staging|preprod|pre
 /** The project's own dependency on Hunch, if it has one. */
 const dependency = (dir) => { const pkg = json(P.join(dir, "package.json")); return ["dependencies", "devDependencies", "optionalDependencies"].map((k) => pkg?.[k]?.["@davesheffer/hunch"]).find((v) => typeof v === "string"); };
 
-function gitIn(dir) { return (...a) => { const r = spawnSync("git", ["--literal-pathspecs", "-C", dir, ...a], { encoding: "utf8", windowsHide: true, timeout: 60_000, maxBuffer: 64 * 1024 * 1024 }); return { ok: r.status === 0, out: r.stdout ?? "", err: (r.stderr ?? "").trim() }; }; }
+// HUNCH_SYNC: Hunch's own commit hook has nothing to learn from an update of Hunch.
+function gitIn(dir) { return (...a) => { const r = spawnSync("git", ["--literal-pathspecs", "-C", dir, ...a], { encoding: "utf8", windowsHide: true, timeout: 60_000, env: { ...process.env, HUNCH_SYNC: "1" }, maxBuffer: 64 * 1024 * 1024 }); return { ok: r.status === 0, out: r.stdout ?? "", err: (r.stderr ?? "").trim() }; }; }
 /** Every file git sees as changed, with what is in it. */
 function changed(git, dir) {
   const r = git("status", "--porcelain=v1", "-z", "--no-renames", "-uall"); if (!r.ok) return null;
@@ -25,7 +26,8 @@ function changed(git, dir) {
     try { return [p, C.createHash("sha1").update(F.readFileSync(P.join(dir, p))).digest("hex")]; } catch { return [p, "gone"]; }
   }));
 }
-/** Why no commit of its own belongs here; empty when it does. The team's `auto_commit` decides as it does for memory. */
+/** Why no commit of its own belongs here; empty when it does. The team's `auto_commit` decides as it does for memory,
+ * except "next-commit", the start of every new project: it says how memory travels, and "always" is a yes to this commit. */
 function heldBack(git, dir) {
   const branch = git("symbolic-ref", "--short", "-q", "HEAD").out.trim(); if (!branch) return "no branch is checked out";
   const at = git("rev-parse", "--path-format=absolute", "--git-dir").out.trim();
@@ -34,7 +36,7 @@ function heldBack(git, dir) {
   const a = rule.auto_commit, named = a && typeof a === "object" ? a : {};
   if (Array.isArray(named.branches)) return named.branches.includes(branch) ? "" : `the project keeps such commits off ${branch}`;
   const some = Array.isArray(named.milestones) ? named.milestones : [];
-  if (some.includes(`!${branch}`) || !(a === undefined || a === true || a === "milestones" || Array.isArray(named.milestones))) return "the project's settings want no commits by Hunch here";
+  if (some.includes(`!${branch}`) || !(a === undefined || a === true || a === "milestones" || a === "next-commit" || Array.isArray(named.milestones))) return "the project's settings want no commits by Hunch here";
   const main = git("symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD").out.trim().replace(/^origin\//, "");
   return !some.includes(branch) && (branch === main || NOT_HERE.test(branch)) ? `${branch} is a branch others build on` : "";
 }

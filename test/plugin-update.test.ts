@@ -37,12 +37,14 @@ function place(t: { after: (f: () => void) => void }) {
 }
 
 test("update: always is said once and holds in every project; each update is a commit of its own", (t) => {
-  const { at, git, repo, say, run, npm } = place(t); repo("shop"); repo("site");
+  const { at, put, git, repo, say, run, npm } = place(t); repo("shop"); repo("site");
   assert.match(say("shop", "s1"), /yes, no, or always/);
+  put(join(at("shop"), ".git", "hooks", "post-commit"), `#!/bin/sh\n[ -z "$HUNCH_SYNC" ] && echo learned > "$(git rev-parse --show-toplevel)/learned"\nexit 0\n`); chmodSync(join(at("shop"), ".git", "hooks", "post-commit"), 0o755);
   const first = run("always", "shop"); assert.equal(first.status, 0, first.stderr);
   assert.match(first.stdout, /updated to 2\.3\.0 in shop, in a commit of its own; nothing was pushed[^]*every project they work in/);
   assert.equal(git("shop", "log", "-1", "--format=%s"), "Update Hunch to 2.3.0");
   assert.deepEqual(git("shop", "show", "--name-only", "--format=").split("\n").sort(), [".claude/commands/sync.md", ".claude/settings.json", ".hunch/config.json"]);
+  assert.equal(git("shop", "status", "--porcelain"), "?? node_modules/", "and Hunch's own commit hook learned nothing from it");
   assert.equal(say("shop", "s2"), "", "it is up to date");
   // The next project is not asked about.
   const next = say("site", "s2"); assert.match(next, /said to always update\. Don't ask\..*gate\.cjs" update ".*site" 2\.3\.0`/); assert.doesNotMatch(next, /yes, no/);
@@ -77,11 +79,11 @@ test("update: the person's unfinished work is never committed", (t) => {
 
 test("update: no commit of its own on a branch others build on, or where the project wants none", (t) => {
   const { git, repo, run } = place(t);
-  for (const [name, branch, config] of [["one", "main", {}], ["two", "staging", {}], ["three", "work", { auto_commit: false }], ["four", "work", { auto_commit: "next-commit" }], ["five", "work", { auto_commit: { branches: ["dev"] } }]] as const) {
+  for (const [name, branch, config] of [["one", "main", {}], ["two", "staging", {}], ["three", "work", { auto_commit: false }], ["four", "main", { auto_commit: "next-commit" }], ["five", "work", { auto_commit: { branches: ["dev"] } }]] as const) {
     repo(name, branch, config); const r = run("always", name); assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /go along with the next commit/, name); assert.equal(git(name, "log", "--format=%s"), "a", name); assert.match(git(name, "status", "--porcelain"), /settings\.json/, name);
   }
-  repo("six", "dev", { auto_commit: { branches: ["dev"] } }); assert.match(run("always", "six").stdout, /in a commit of its own/);
+  for (const [name, branch, config] of [["six", "dev", { auto_commit: { branches: ["dev"] } }], ["seven", "work", { auto_commit: "next-commit" }]] as const) { repo(name, branch, config); assert.match(run("always", name).stdout, /in a commit of its own/, name); }
 });
 
 test("update: a plain yes leaves the commit to the person, and a refused commit leaves nothing staged", (t) => {

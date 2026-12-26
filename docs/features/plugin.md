@@ -54,7 +54,7 @@ When you change something in a project whose own Hunch is behind, your assistant
 - **Yes** updates this project now and shows you the files. You commit them.
 - **No**, or no answer, changes nothing. On your computer you are not asked again until the next version.
 
-With "always", each update gets a small commit of its own. Nothing is pushed, and your own unfinished changes stay out of it. On `main`, on a branch you deploy from, or where the project's [`auto_commit`](../settings.md#auto_commit) setting wants no commits by Hunch, there is no separate commit: the files go along with your next one.
+With "always", each update gets a small commit of its own. Nothing is pushed, and your own unfinished changes stay out of it. On `main`, on a branch you deploy from, or where the project's [`auto_commit`](../settings.md#auto_commit) setting is `false` or leaves your branch out, there is no separate commit: the files go along with your next one.
 
 If something needs your hand, such as a workflow file you changed yourself, your assistant tells you what it is and commits nothing.
 
