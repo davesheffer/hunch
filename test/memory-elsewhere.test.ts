@@ -57,6 +57,7 @@ test("documents Hunch made from the memory go when the memory goes, and one it c
   try {
     const ann = computer(base, "Ann").on("shop");
     cli(ann, ["init", "--no-index", "--no-providers"]);
+    git(ann, "config", "core.hooksPath", join(base, "none")); // a capture still running after the commit would tidy up first
     record(ann, "decisions", DECISION("dec_away000001", "KESTREL cents"));
     record(ann, "constraints", RULE("con_away000001", "Never KESTREL round tax"));
     cli(ann, ["export-adr"]); cli(ann, ["export-hld"]); cli(ann, ["export-hld", "docs/other.md"]);
