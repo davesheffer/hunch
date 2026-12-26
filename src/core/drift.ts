@@ -30,8 +30,9 @@ import { scanDocAnchors } from "./docanchors.js";
 import { markdownDocs, STALE_MARKER, SRC_REF } from "./docscan.js";
 import { computeWikiDrift } from "../wiki/wiki.js";
 import { readSpecs } from "../integrations/docEcho.js";
-import { computeMadrDrift } from "../integrations/madrManifest.js";
-import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo } from "../extractors/git.js";
+import { ADR_FILE_RE } from "../extractors/adrImport.js";
+import { computeMadrDrift, readMadrManifest } from "../integrations/madrManifest.js";
+import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo, lastRemovalOf } from "../extractors/git.js";
 
 export const DRIFT_KINDS = ["dead-ref", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
 export type DriftKind = typeof DRIFT_KINDS[number];
@@ -45,7 +46,12 @@ export interface DriftFinding {
 
 export interface DriftReport {
   findings: DriftFinding[];
+  /** Records saved elsewhere about a commit or file that has not reached this clone: early, not wrong. */
+  early: string[];
 }
+
+/** How long a record may be ahead of the code it is about before that needs somebody. */
+const EARLY_MS = 14 * 86_400_000;
 
 function followsReplaced(doc: Doc, replaced: ReadonlyMap<string, Decision>, byId: ReadonlyMap<string, Decision>, all: readonly Decision[]): DriftFinding[] {
   return (replaced.size ? namesReplaced(doc, replaced) : []).flatMap(({ line, id }) => {
@@ -99,6 +105,22 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
     commitResolvable = (sha) => !inRepo || resolvable === null || resolvable.has(sha);
   }
 
+  // Memory kept outside the repository arrives when it is saved, the code only when it is pushed.
+  const outside = new Set(recordsOnly ? [] : [...store.recsInHome("decisions", "private"), ...store.recsInHome("findings", "private")].map((r) => r.id));
+  const early = new Set<string>(), known = new Map<string, boolean>();
+  const isEarly = (id: string, at: string, file: string | null): boolean => {
+    if (!outside.has(id) || !(Date.now() - Date.parse(at) < EARLY_MS)) return false;
+    if (file !== null) {
+      if (!known.has(file)) known.set(file, !isGitRepo(root) || !!lastRemovalOf(file, root));
+      if (known.get(file)) return false;
+    }
+    early.add(id);
+    return true;
+  };
+  // An exported ADR gets a new number, so a new name, whenever a decision joins or leaves the export.
+  const exported = readMadrManifest(root)?.dir;
+  const renumbered = (file: string): boolean => !!exported && file.startsWith(`${exported}/`) && ADR_FILE_RE.test(file.slice(exported.length + 1));
+
   // A draft learned from the commit that removed or renamed a file names that file rightly.
   const gone = recordsOnly ? new Set<string>() : absentInCommit(decisions.filter(isBareDraft).flatMap((d) => d.related_files
     .filter((f) => f && !f.includes("*") && !existsSync(join(root, f))).map((file) => ({ commit: d.commit!, file }))), root);
@@ -107,10 +129,11 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
     //    a since-deleted file is legitimate history, not drift.
     //    Work that is still on another branch may name files and a commit this checkout lacks.
     const inForce = d.status !== "superseded" && !d.superseded_by && !elsewhere(d);
-    if (inForce) {
+    const lost = !!d.commit && !commitResolvable(d.commit);
+    if (inForce && !(lost && isEarly(d.id, d.date, null))) {
       for (const f of d.related_files ?? []) {
-        if (!f || f.includes("*")) continue; // skip globs / empties
-        if (!referenceExists(store, root, "decisions", d.id, f) && !(isBareDraft(d) && gone.has(`${d.commit}:${f}`))) {
+        if (!f || f.includes("*") || renumbered(f)) continue; // skip globs / empties
+        if (!referenceExists(store, root, "decisions", d.id, f) && !(isBareDraft(d) && gone.has(`${d.commit}:${f}`)) && !isEarly(d.id, d.date, f)) {
           findings.push({ kind: "dead-ref", id: d.id, detail: `references missing file "${f}"`, path: f });
         }
       }
@@ -121,7 +144,7 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
       //    signal and is never auto-fixed. Same live-records-only rule as the repair
       //    module, hence the explicit rejected exclusion (a never-adopted decision
       //    also has superseded_by null).
-      if (d.commit && d.status !== "rejected" && !commitResolvable(d.commit)) {
+      if (lost && d.status !== "rejected") {
         findings.push({
           kind: "commit-unresolvable",
           id: d.id,
@@ -254,7 +277,7 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
     if (f.triage === "resolved" || f.triage === "stale") continue;
     for (const file of f.affected_files) {
       if (!file || file.includes("*")) continue; // globs can't dead-ref
-      if (!referenceExists(store, root, "findings", f.id, file)) {
+      if (!referenceExists(store, root, "findings", f.id, file) && !isEarly(f.id, f.observed_at, file)) {
         findings.push({ kind: "finding-stale", id: f.id, detail: `live finding "${f.title}" references missing file "${file}" — re-verify${f.method ? ` (${f.method})` : ""} and re-record, or mark it stale`, path: file });
       }
     }
@@ -268,7 +291,7 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
     }
   }
 
-  return { findings };
+  return { findings, early: [...early] };
 }
 
 /** Resolve a decision file reference without making private-memory paths depend on
