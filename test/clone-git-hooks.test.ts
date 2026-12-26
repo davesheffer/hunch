@@ -6,6 +6,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { ATTR_LINES } from "../src/integrations/mergeDriver.js";
+import { memoryStranded } from "../src/integrations/gitFootprint.js";
+import { preCommitFoldMissing } from "../src/integrations/hooks.js";
+import { foldHeldCaptures } from "../src/integrations/sync.js";
 import { installClaudeHooks } from "../src/integrations/scaffold.js";
 import { claudeHookLauncherCommand } from "../src/integrations/hookLauncher.js";
 import { isolatedCliEnv, tempDir, tidyUp } from "./fixtures.js";
@@ -106,7 +109,7 @@ test("the settings `hunch init` writes for Claude Code count as the project's ow
   assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /Hunch did not check this commit/);
   // The assistant's own commit carries the rule along meanwhile, and the next session repairs the hooks.
   before("git commit -m d");
-  assert.match(git(clone, "diff", "--cached", "--name-only"), /con_\w+\.json/);
+  assert.match(git(clone, "diff", "--cached", "--name-only"), /con_\w+\.json/, JSON.stringify({ status: git(clone, "status", "--porcelain"), stranded: memoryStranded(clone), missing: preCommitFoldMissing(clone), fold: foldHeldCaptures(join(clone, ".hunch")), hook: hook("pre-commit") }));
   start();
   assert.doesNotMatch(hook("pre-commit") + hook("post-commit") + hook("post-merge") + hook("post-checkout"), /\/opt\/old/);
 });

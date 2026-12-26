@@ -33,7 +33,7 @@ import { blockingInScope, editChange, signatureEditReason, vetoDenial, vetoInSco
 import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { holdContext, isOwnStopReason, noteStopReason, takeHeld } from "../core/hookHold.js";
-import { hasAnyHooks, hasOwnHooks } from "../integrations/health.js";
+import { hasOwnHooks } from "../integrations/health.js";
 import { postCompactRules } from "../core/compactRules.js";
 import { answerFromPrompt, answersFromMenu, type HumanReply } from "../integrations/signoffSession.js";
 import { brokenRuleNote, signedRuleNote } from "../core/hookpolicy.js";
@@ -76,8 +76,7 @@ import { PRIVATE_SESSION_LINE, personalDir, privateNote, workingPrivately } from
 import { usesHunch } from "../core/repoProfile.js";
 import { foldHeldCaptures } from "../integrations/sync.js";
 import { memoryStranded } from "../integrations/gitFootprint.js";
-import { resolveInvocation } from "./invocation.js";
-import { addCloneHooks, cloneHooksPending } from "../integrations/cloneHooks.js";
+import { cloneHooksLine } from "../integrations/cloneHooks.js";
 import { UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
 import { leftoverNote } from "../core/leftovers.js";
 import { newsForSession } from "../integrations/thinking.js";
@@ -481,7 +480,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // nag below, the one nag that must repeat.
         const parts: string[] = [];
         // Not every assistant says when a session starts.
-        if (provider === "windsurf" && cloneHooksPending(root) && hasAnyHooks(root)) { const line = addCloneHooks(root, resolveInvocation().shell, store ??= new HunchStore(paths)); if (line) parts.push(line); }
+        if (provider === "windsurf") { const line = cloneHooksLine(root, () => (store ??= new HunchStore(paths))); if (line) parts.push(line); }
         // The person's own reply to an open sign-off question (core/signoff.ts). Only a
         // main-session prompt that the host didn't generate can be one.
         let reply: HumanReply | null = null;
@@ -742,7 +741,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         const host = provider;
         let lead = [s.workingPrivately ? PRIVATE_SESSION_LINE : "",
           evt.source === "compact" || evt.source === "resume" ? unsavedTalk(evt.session_id, root, null, () => s) : ""].filter(Boolean).join("\n\n");
-        if (cloneHooksPending(root) && hasAnyHooks(root)) lead = [lead, addCloneHooks(root, resolveInvocation().shell, s)].filter(Boolean).join("\n\n");
+        lead = [lead, cloneHooksLine(root, () => s)].filter(Boolean).join("\n\n");
         const emitStart = (text: string): void => emitContext(host, "SessionStart", [lead, text].filter(Boolean).join("\n\n"));
         try {
           if (provider === "claude") {

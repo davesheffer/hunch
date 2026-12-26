@@ -15,6 +15,8 @@ import type { HunchStore } from "../store/hunchStore.js";
 import { checkoutCommonDir } from "../extractors/git.js";
 import { hookReport, programFiles, installPostCheckoutHook, installPostCommitHook, installPostMergeHook, installPreCommitHook, refreshGitHooks } from "./hooks.js";
 import { installMergeDriver } from "./mergeDriver.js";
+import { resolveInvocation } from "../cli/invocation.js";
+import { hasAnyHooks } from "./health.js";
 import { branchHasHunch } from "./setUpHere.js";
 
 export const CLONE_HOOKS_LINE = "Hunch added its Git hooks to this copy of the project, as `hunch init` does: what is saved here now goes along with the commits. Tell the user in one short line.";
@@ -43,8 +45,15 @@ export function cloneHooksPending(root: string): boolean {
   return last?.version !== HUNCH_VERSION || (Array.isArray(last.runs) && last.runs.some((f) => !existsSync(String(f))));
 }
 
+/** Both steps, where the project has assistant hooks of its own: the line to say, or "". */
+export function cloneHooksLine(root: string, store: () => Overlay): string {
+  return cloneHooksPending(root) && hasAnyHooks(root) ? addCloneHooks(root, resolveInvocation().shell, store()) : "";
+}
+
+type Overlay = Pick<HunchStore, "privateDir" | "autoCommit" | "mode">;
+
 /** Adds the hooks. Returns the line for the assistant, or "" when they were there already. */
-export function addCloneHooks(root: string, invocation: string, store: Pick<HunchStore, "privateDir" | "autoCommit" | "mode">): string {
+export function addCloneHooks(root: string, invocation: string, store: Overlay): string {
   try {
     const common = checkoutCommonDir(root);
     if (!common) return "";

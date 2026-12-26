@@ -263,7 +263,7 @@ test("hunch index heals a missing post-merge hook even when the post-commit bloc
     // read by hunch here, never run.
     const gone = join(r, "no-such-dir");
     const pc = join(r, ".git", "hooks", "post-commit");
-    const dead = `  ( ${JSON.stringify(join(gone, "node"))} ${JSON.stringify(join(gone, "cli", "index.js"))} sync --from-hook --quiet \|\| true \) >/dev/null 2>&1 || true ) &`;
+    const dead = `  ( ${JSON.stringify(join(gone, "node"))} ${JSON.stringify(join(gone, "cli", "index.js"))} sync --from-hook --quiet >/dev/null 2>&1 || true ) &`;
     writeFileSync(pc, readFileSync(pc, "utf8").split("\n").map((l) => (/sync\s+--from-hook/.test(l) ? dead : l)).join("\n"));
     const run = runCli(r, "index", "--no-auto-commit");
     assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);

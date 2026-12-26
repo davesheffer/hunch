@@ -47,9 +47,7 @@ import { localWorktreeChanges, scanWorktreesAsync } from "../extractors/siblingW
 import { workspaceLedgerView, localChangeRows, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
 import { workspacesConfig } from "../core/config.js";
 import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, readGate, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
-import { addCloneHooks, cloneHooksPending } from "../integrations/cloneHooks.js";
-import { hasAnyHooks } from "../integrations/health.js";
-import { resolveInvocation } from "../cli/invocation.js";
+import { cloneHooksLine } from "../integrations/cloneHooks.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
 import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
@@ -225,7 +223,7 @@ const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public"
   const { mode, privateDir } = store;
   // A fresh clone has no Git hooks, and this may be the first anybody hears of it: a host without
   // session hooks, or one whose hooks are not trusted yet.
-  const added = flush === "held" && cloneHooksPending(root) && hasAnyHooks(root) ? addCloneHooks(root, resolveInvocation().shell, store) : "";
+  const added = flush === "held" ? cloneHooksLine(root, () => store) : "";
   return flush === "held" ? ` (${heldNotice(hunchPaths(root).hunch)})${added ? ` ${added}` : ""}`
   : flush === "pushed" ? ` (committed + pushed to the ${mode === "shared" ? "shared team store" : "private repo"})`
     : flush === "committed"
