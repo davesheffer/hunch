@@ -30,7 +30,7 @@ test("grounding tool signatures match the real MCP param names (no agent-mislead
   assert.match(md, /hunch_runbook\(task\)/, "hunch_runbook is advertised so agents can discover it");
   assert.match(md, /hunch_compare\(candidates\)/, "hunch_compare is advertised");
   assert.match(md, /views `impact` and `conformance`/, "conformance is advertised");
-  assert.match(md, /hunch_policy_plan\(policy_id\)/, "the canonical ProofPlan is discoverable before proof review");
+  assert.match(md, /`hunch policy plan <id>`/, "the canonical ProofPlan is discoverable before proof review");
   assert.match(md, /hunch_policy\(view, policy_id\?\)/, "the deterministic proof-card review surface is discoverable across clients");
   assert.match(md, /only a human activates a policy/, "grounding separates proof evidence from authority");
   assert.match(md, /hunch_why\(target\)/);

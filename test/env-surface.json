@@ -81,6 +81,16 @@
       }
     ]
   },
+  "DEVIN_PROJECT_DIR": {
+    "class": "platform",
+    "purpose": "Project root Devin sets for hook commands; tells the hook which assistant is calling and where the project is",
+    "tests": [
+      {
+        "file": "test/hook-contracts.test.ts",
+        "title": "DEVIN_PROJECT_DIR names the calling assistant whatever the hook was installed for"
+      }
+    ]
+  },
   "GIT_AUTHOR_EMAIL": {
     "class": "git",
     "purpose": "Respected before Hunch supplies a machine commit identity",
@@ -514,30 +524,6 @@
       }
     ]
   },
-  "HUNCH_SIBLING_WARM": {
-    "class": "hunch-config",
-    "purpose": "Set to 0 to stop the pre-edit hook spawning the detached sibling-fix cache warm worker (the test runner sets it)",
-    "tests": [
-      {
-        "file": "test/siblingfix.test.ts",
-        "title": "HUNCH_SIBLING_WARM=0: a cold hook-path call spawns no worker and leaves no marker"
-      },
-      {
-        "file": "test/siblingfix.test.ts",
-        "title": "the real pre-edit hook on a cold cache answers without computing lessons"
-      }
-    ]
-  },
-  "HUNCH_SIBLING_WARM_FAIL": {
-    "class": "test-hook",
-    "purpose": "Set to 1 to make the sibling-fix warm worker's compute throw, so a test can prove the spent entry is still written",
-    "tests": [
-      {
-        "file": "test/siblingfix.test.ts",
-        "title": "a worker whose compute throws leaves a spent entry, so the hook stops respawning it"
-      }
-    ]
-  },
   "HUNCH_TEAM_REFRESH": {
     "class": "hunch-config",
     "purpose": "Set to 0 to make an edit hook wait for the team memory pull instead of starting a detached one (the test runner sets it)",
@@ -779,6 +765,16 @@
       {
         "file": "test/hook-daemon.test.ts",
         "title": "a relative NODE_OPTIONS preload does not keep the daemon from starting"
+      }
+    ]
+  },
+  "NO_COLOR": {
+    "class": "platform",
+    "purpose": "Conventional opt-out for colour codes in terminal output (no-color.org)",
+    "tests": [
+      {
+        "file": "test/cli-answers.test.ts",
+        "title": "dim text is for a terminal without NO_COLOR"
       }
     ]
   },
@@ -1126,6 +1122,16 @@
       {
         "file": "test/save-nudge.test.ts",
         "title": "the hook asks once, after a long unsaved talk, and the switch turns it off (HUNCH_SAVE_NUDGE)"
+      }
+    ]
+  },
+  "HUNCH_WITH_HELD": {
+    "class": "internal",
+    "purpose": "Set by the pre-commit hook: the check also stages the held records, in one process",
+    "tests": [
+      {
+        "file": "test/next-commit.test.ts",
+        "title": "cli:check --staged stages the held records in the same run only when the pre-commit hook asks it to"
       }
     ]
   }

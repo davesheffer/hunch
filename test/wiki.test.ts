@@ -147,6 +147,16 @@ test("assemblePack source boundary: 'public' never sees overlay records; 'all' u
   assert.deepEqual(all.decisions.map((d) => d.id).sort(), ["dec_atomic", "dec_priv"]);
 });
 
+test("assemblePack: a decision of a branch that isn't merged is no page content yet", (t) => {
+  const { store, cleanup } = overlayStore();
+  t.after(cleanup);
+  seed(store);
+  for (const mark of ["unmerged", "dropped", "landed"]) {
+    store.putPrivate("decisions", DEC({ id: `dec_${mark}`, title: mark, provenance: { ...prov(0.9), evidence: [`${mark}:feat/x`] } }) as never);
+  }
+  assert.deepEqual(assemblePack(store, CMP() as never, "all").decisions.map((d) => d.id).sort(), ["dec_atomic", "dec_landed"]);
+});
+
 test("packHash: stable across identical graphs, changes when a decision changes", (t) => {
   const a = tempStore(); t.after(a.cleanup);
   const b = tempStore(); t.after(b.cleanup);

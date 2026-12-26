@@ -5,15 +5,15 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { delimiter, join } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
-import { prov } from "./helpers.js";
+import { mkConstraint, prov } from "./helpers.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { findingId } from "../src/core/ids.js";
 import type { Decision, Finding } from "../src/core/types.js";
 
 /** Black-box coverage for a second batch of miscellaneous CLI flags (init setup
- *  switches, task-report lesson paging/export, grounding --force, shortlist
- *  --evidence, wiki prose opt-ins, findings --all, path --max-depth, footprint
+ *  switches, task-report lesson paging/export, grounding --force,
+ *  wiki prose opt-ins, findings --all, path --max-depth, footprint
  *  --target, impact --working, check --blast, import-adr --private, runbook
  *  --semantic). Every run is on a temp repo with the deterministic provider and no
  *  embedder; no model or network is reached. */
@@ -201,19 +201,6 @@ test("grounding --force is ignored without --refresh and accepted with it", () =
   }
 });
 
-test("shortlist --evidence validates the receipt before diagnosing; without it no optimization runs", () => {
-  const f = makeRepo("shortlist", { files: CHAIN });
-  try {
-    const plain = ok(hunch(f, {}, "shortlist", "c returns the wrong number"), "shortlist");
-    assert.match(plain, /Optimization: no verified evidence receipt supplied/);
-    const bad = join(f.sandbox, "receipt.json");
-    writeFileSync(bad, JSON.stringify({ version: 1 }));
-    refused(hunch(f, {}, "shortlist", "c returns the wrong number", "--evidence", bad), /invalid verified-evidence receipt/, "shortlist --evidence with an invalid receipt");
-  } finally {
-    cleanupDir(f.sandbox);
-  }
-});
-
 test("wiki --prose-heal needs the LLM and is skipped without a provider; wiki --private-prose lifts the private prose block", () => {
   const f = makeRepo("wiki", { files: CHAIN });
   try {
@@ -316,6 +303,34 @@ test("check --blast prints the dependency blast radius of the changed files", ()
     const blast = ok(hunch(f, {}, "check", "--blast"), "check --blast");
     assert.match(blast, /Blast radius of 1 changed file\(s\):/);
     assert.match(blast, /src\/c\.ts → [1-9]\d* dependent file\(s\): .*src\/b\.ts/);
+  } finally {
+    cleanupDir(f.sandbox);
+  }
+});
+
+test("check --comment writes only what somebody must act on, and needs --public-only", () => {
+  const f = makeRepo("comment", { files: { "src/pay.ts": "export const pay = 1;\n" } });
+  try {
+    const comment = join(f.sandbox, "comment.md");
+    writeFileSync(join(f.root, ".hunch", "constraints", "con_nomoment.json"), `${JSON.stringify(mkConstraint({
+      id: "con_nomoment", statement: "never import moment", severity: "blocking", scope: ["src/**"],
+      forbids: { deps: ["moment"], symbols: [], patterns: [] },
+      provenance: { source: "human_confirmed", confidence: 1, evidence: [] },
+    }), null, 2)}\n`);
+    refused(hunch(f, {}, "check", "--comment", comment), /add --public-only/, "check --comment without --public-only");
+    assert.equal(existsSync(comment), false, "a refused check writes nothing");
+
+    writeFileSync(join(f.root, "src", "pay.ts"), "export const pay = 2;\n");
+    git(f.root, f.env, "add", "src/pay.ts");
+    ok(hunch(f, {}, "check", "--public-only", "--comment", comment), "check --comment, nothing broken");
+    assert.equal(readFileSync(comment, "utf8").trim(), "", "a rule that only covers the file is not worth a comment");
+
+    writeFileSync(join(f.root, "src", "pay.ts"), 'import moment from "moment";\nexport const pay = moment();\n');
+    git(f.root, f.env, "add", "src/pay.ts");
+    const broken = hunch(f, {}, "check", "--public-only", "--strict", "--comment", comment);
+    assert.equal(broken.status, 1, broken.out);
+    assert.match(readFileSync(comment, "utf8"), /con_nomoment/);
+    assert.match(readFileSync(comment, "utf8"), /src\/pay\.ts/);
   } finally {
     cleanupDir(f.sandbox);
   }

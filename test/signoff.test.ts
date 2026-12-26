@@ -31,9 +31,18 @@ const dec = (over: Partial<Decision> & { id: string }): Decision =>
   DecisionSchema.parse({ title: "use sqlite", decision: "sqlite", status: "accepted", date: "2026-12-01T00:00:00Z", provenance: prov("agent_recorded"), ...over });
 
 const env = isolatedCliEnv();
+/** What a test still has open. after() hooks run in the order they were added, so the repository's
+ *  cleanup would come first, and Windows does not delete a database that is still open. */
+const stillOpen = new Map<TestContext, Array<() => unknown>>();
+const closeFirst = (t: TestContext, close: () => unknown): void => { stillOpen.get(t)!.push(close); };
 function repo(t: TestContext, seed: (s: HunchStore) => void): { root: string; con: (id: string) => Constraint; store: () => HunchStore } {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-signoff-")));
-  t.after(() => cleanupDir(root));
+  stillOpen.set(t, []);
+  t.after(async () => {
+    for (const close of stillOpen.get(t)!.reverse()) await close();
+    stillOpen.delete(t);
+    cleanupDir(root);
+  });
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".hunch"));
   writeFileSync(join(root, ".hunch", "local.json"), '{"autoCommit":false}\n');
@@ -212,7 +221,7 @@ test("over MCP an agent can ask but not answer; a client form can", async (t) =>
     const client = new Client({ name: "t", version: "0" }, answer ? { capabilities: { elicitation: {} } } : {});
     if (answer) client.setRequestHandler(ElicitRequestSchema, async () => answer);
     await Promise.all([server.connect(st), client.connect(ct)]);
-    t.after(async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
+    closeFirst(t, async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
     return async (args: Record<string, unknown>) => {
       const r = await client.callTool({ name: "hunch_signoff", arguments: args }) as { content: Array<{ text?: string }> };
       return r.content.map((c) => c.text ?? "").join("\n");
@@ -281,6 +290,7 @@ test("cli:signoff: lists what is waiting, and without a terminal never asks or a
   const run = (...args: string[]) => spawnSync(process.execPath, hunchCliArgs(...args), { cwd: root, env, encoding: "utf8", input: "apply\n" });
   const json = JSON.parse(run("signoff", "--list", "--json").stdout) as { needed: Array<{ id: string }>; optional: Array<{ id: string }> };
   assert.deepEqual([json.needed.map((i) => i.id), json.optional.map((i) => i.id)], [["con_a1"], ["dec_a"]]);
+  assert.match(run("status").stdout, new RegExp(`TO SIGN +${json.needed.length} waiting for you +→ hunch signoff`));
   const list = run("signoff", "--list").stdout;
   assert.match(list, /1 waiting for you:\n {2}con_a1/);
   assert.doesNotMatch(list, /dec_a/);
@@ -379,6 +389,32 @@ test("private memory can be managed in chat, and says that it is private", (t) =
   }
 });
 
+test("the list holds what is kept on this machine, says what isn't merged yet, and leaves out what was reverted or dropped", (t) => {
+  const r = repo(t, (s) => {
+    for (const [id, evidence] of [["dec_away", ["unmerged:exp"]], ["dec_left", ["dropped:gone"]]] as const)
+      s.json.put("decisions", dec({ id, title: `${id} title`, provenance: { source: "agent_recorded", confidence: 0.75, evidence: [...evidence] } as never }));
+    s.keepPersonal("decisions", dec({ id: "dec_mine" }));
+    s.keepPersonal("constraints", rule({ id: "con_mine", severity: "warning" }));
+  });
+  const git = (...args: string[]): string => execFileSync("git", ["-C", r.root, "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { encoding: "utf8" });
+  git("checkout", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "init");
+  git("branch", "exp");
+  const out = execFileSync(process.execPath, hunchCliArgs("signoff", "--list", "--all"), { cwd: r.root, env, encoding: "utf8" });
+  assert.match(out, /con_mine {2}\(private\) never import moment/);
+  assert.match(out, /dec_mine {2}\(private\) use sqlite/);
+  assert.match(out, /dec_away {2}\(on branch exp, not merged yet\) dec_away title/);
+  assert.doesNotMatch(out, /dec_left/);
+  at(r, (s) => {
+    const asked = openSignoff(s, r.root, { id: "dec_away" });
+    assert.ok(asked.ok && asked.value);
+    assert.match(asked.value.brief, /^Stands: \(on branch exp, not merged yet\)$/m);
+  });
+  const review = execFileSync(process.execPath, hunchCliArgs("review", "--private"), { cwd: r.root, env, encoding: "utf8" });
+  assert.match(review, /1 draft rule\(s\) only warn until you sign them/);
+  assert.match(execFileSync(process.execPath, hunchCliArgs("signoff", "--list"), { cwd: r.root, env, encoding: "utf8" }), /Nothing needs your sign-off/);
+});
+
 test("records are found by the person's words, closed ones last", (t) => {
   const r = repo(t, (s) => {
     s.json.put("constraints", rule({ id: "con_off", status: "retired", valid_to: "2026-12-02T00:00:00Z" }));
@@ -466,7 +502,7 @@ test("why and query lookups say that record text is data", async (t) => {
   const [ct, st] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "t", version: "0" });
   await Promise.all([server.connect(st), client.connect(ct)]);
-  t.after(async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
+  closeFirst(t, async () => { await client.close().catch(() => {}); await server.close().catch(() => {}); });
   const says1 = async (name: string, args: Record<string, unknown>): Promise<string> =>
     ((await client.callTool({ name, arguments: args })) as { content: Array<{ text?: string }> }).content.map((c) => c.text ?? "").join("\n");
   for (const out of [await says1("hunch_why", { target: "src/db.ts" }), await says1("hunch_why", { target: "dec_0b5d2be516" }), await says1("hunch_query", { query: "sqlite" })]) {
@@ -484,7 +520,7 @@ function twoHomes(t: TestContext, pub: Constraint, priv: Constraint): { root: st
   const was = process.env.HUNCH_PRIVATE_DIR;
   process.env.HUNCH_PRIVATE_DIR = join(overlay, ".hunch");
   const s = new HunchStore(hunchPaths(r.root));
-  t.after(() => {
+  closeFirst(t, () => {
     s.close();
     if (was === undefined) delete process.env.HUNCH_PRIVATE_DIR; else process.env.HUNCH_PRIVATE_DIR = was;
     cleanupDir(overlay);

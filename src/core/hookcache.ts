@@ -25,6 +25,22 @@ import { writeFileAtomic } from "./io.js";
 const MAX_KEYS = 300;
 const SWEEP_AGE_MS = 48 * 3600 * 1000;
 
+const sleeper = new Int32Array(new SharedArrayBuffer(4));
+/** Tools that run side by side fire their hooks side by side, and each reads and rewrites the
+ *  session's file: one after the other, or one hook forgets what another just told. A hook that
+ *  waited too long goes ahead; a lock left by a killed one is removed. */
+function oneAtATime<T>(file: string, change: () => T): T {
+  const lock = `${file}.lock`;
+  let held = false;
+  for (let tries = 0; !held && tries < 100; tries++) {
+    try { mkdirSync(lock); held = true; } catch {
+      try { if (Date.now() - statSync(lock).mtimeMs > 2_000) rmSync(lock, { recursive: true, force: true }); } catch { /* just released */ }
+      Atomics.wait(sleeper, 0, 0, 5);
+    }
+  }
+  try { return change(); } finally { if (held) rmSync(lock, { recursive: true, force: true }); }
+}
+
 /** Decide whether this injection should be the FULL grounding block or a delta
  *  one-liner. Records the content hash as a side effect (so the next identical
  *  call dedups). Never throws.
@@ -40,22 +56,25 @@ export function injectionMode(sessionId: string | undefined, key: string, conten
     if (!sessionId || process.env.HUNCH_HOOK_DEDUP === "0") return "full";
     const dir = hookCacheDir();
     mkdirSync(dir, { recursive: true });
-    sweep(dir);
     const file = join(dir, `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}.json`);
     const hash = createHash("sha256").update(hashInput).digest("hex").slice(0, 16);
-    let map: Record<string, string>;
-    try {
-      const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
-      map = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, string>) : {};
-    } catch {
-      map = {};
-    }
-    if (map[key] === hash) return "delta";
-    map[key] = hash;
-    const keys = Object.keys(map);
-    if (keys.length > MAX_KEYS) for (const k of keys.slice(0, keys.length - MAX_KEYS)) delete map[k];
-    writeFileSync(file, JSON.stringify(map));
-    return "full";
+    return oneAtATime(file, () => {
+      let map: Record<string, string>;
+      try {
+        const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
+        map = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, string>) : {};
+      } catch {
+        map = {};
+        // Once per session: with many old sessions, a look at every file costs more than the answer.
+        sweep(dir);
+      }
+      if (map[key] === hash) return "delta";
+      map[key] = hash;
+      const keys = Object.keys(map);
+      if (keys.length > MAX_KEYS) for (const k of keys.slice(0, keys.length - MAX_KEYS)) delete map[k];
+      writeFileSync(file, JSON.stringify(map));
+      return "full";
+    });
   } catch {
     return "full"; // grounded beats deduped, always
   }
@@ -84,17 +103,36 @@ export function unopened(sessionId: string | undefined, key: string, lines: read
   return seen ? lines.filter((l) => !seen.marks.has(openedMark(l))) : [...lines];
 }
 
-/** Remember lines as told. False when that failed, so the caller keeps silent rather than repeat. */
-export function noteOpened(sessionId: string | undefined, key: string, lines: readonly string[]): boolean {
+/** Remember lines as told, and return those nobody had told before. Null when that failed, so the
+ *  caller keeps silent rather than repeat. */
+export function noteOpened(sessionId: string | undefined, key: string, lines: readonly string[]): string[] | null {
   try {
-    const seen = openedMarks(sessionId, key);
-    if (!seen) return false;
+    const file = openedMarks(sessionId, key)?.file;
+    if (!file) return null;
     mkdirSync(hookCacheDir(), { recursive: true });
-    for (const l of lines) seen.marks.add(openedMark(l));
-    seen.map[key] = [...seen.marks].slice(-MAX_OPENED).join(" ");
-    writeFileSync(seen.file, JSON.stringify(seen.map));
-    return true;
-  } catch { return false; }
+    return oneAtATime(file, () => {
+      const { map, marks } = openedMarks(sessionId, key)!;
+      const fresh = lines.filter((l) => !marks.has(openedMark(l)));
+      for (const l of lines) marks.add(openedMark(l));
+      map[key] = [...marks].slice(-MAX_OPENED).join(" ");
+      writeFileSync(file, JSON.stringify(map));
+      return fresh;
+    });
+  } catch { return null; }
+}
+
+/** A value kept for a session; with `value`, set it. Undefined when there is none to be had. */
+export function sessionNote(sessionId: string | undefined, key: string, value?: string): string | undefined {
+  const seen = openedMarks(sessionId, key);
+  if (!seen) return undefined;
+  if (value === undefined) return seen.map[key];
+  try {
+    mkdirSync(hookCacheDir(), { recursive: true });
+    return oneAtATime(seen.file, () => {
+      writeFileSync(seen.file, JSON.stringify({ ...openedMarks(sessionId, key)!.map, [key]: value }));
+      return value;
+    });
+  } catch { return undefined; }
 }
 
 /** Forget everything injected into a session. Compaction summarizes injected

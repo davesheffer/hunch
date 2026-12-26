@@ -4,12 +4,15 @@ The other benches use tasks, lessons and checks that Hunch's makers wrote. Here 
 
 | Arm | What the assistant gets |
 | --- | --- |
-| `code` | The project as it was before the commit, with its whole Git history |
-| `hunch` | The same, plus Hunch set up as its README says, having learned from earlier commits |
+| `none` | The project as it was before the commit, with its Git history |
+| `old` | The same, plus an earlier Hunch, set up with `hunch init`, having learned from earlier commits |
+| `new` | The same with the Hunch being measured |
 
-## How a task is chosen
+## The tasks
 
-`pick.mjs` takes a commit when all of this holds, in the order of the commit ids, so nobody chooses:
+`tasks.json` holds 40: 8 JavaScript, 10 TypeScript, 9 Python, 6 Go, one each in Ruby, PHP and Rust, and 4 DevOps (two Helm charts, a shell tool, a CI workflow). They were chosen before any run, and none is from a project Hunch was tuned on. The file has only names, commit ids and paths, and counts every commit that was left out, by reason.
+
+`pick.mjs` puts all commits of a language in the order of their ids and takes the first ones for which all of this holds, at most two from one project, so nobody chooses:
 
 - It is a `fix`, `feat` or `perf` from the last weeks (`--since`), so a model is unlikely to have learned it.
 - It changes one to three source files, needs no new package, and brings a test that runs on its own.
@@ -18,39 +21,88 @@ The other benches use tasks, lessons and checks that Hunch's makers wrote. Here 
 
 The assistant is asked for the change in the commit's own words, without links and issue numbers.
 
+Where a rule doesn't fit:
+
+| Where | Instead of | The rule is |
+| --- | --- | --- |
+| Projects that don't write `fix:` or `feat:` (`plain` in `projects.mjs`) | the word at the start | any subject that doesn't start as documentation, tests, clean-up, a version or a merge |
+| All | | the message has at least six words |
+| Helm charts, shell, CI | an earlier revert, crash, leak | an earlier fix counts too; subjects there hardly ever say more |
+| Helm charts | the project's own test command | its own chart tests (`helm unittest`), which render the chart and compare values |
+| CI workflow | a test that fails before | the file is compared by meaning (`meaning.mjs`): what the commit added is there, what it took away is gone, nothing else is taken away; order, comments and step names don't matter, and `actionlint` finds nothing new |
+| CI workflow | | every value the commit adds is in its message or already in the file, so the request tells what to do |
+
 ## What keeps it fair
 
-- The clone holds no later commit, branch or tag. Packages are installed as of that day (`npm install --before`).
+- The arms differ only in Hunch: same words, model, start, packages and tools, in a mixed order. Every run has its own copy of the project and its own HOME. Only Claude Code's login is shared.
+- The history ends at the task's commit: later ones are not in the copy at all. The folders that hold them are hidden from the session.
+- Packages come from the project's lock file, or are those of that day. They are installed once per task and shared under every copy, and no run can change them (an overlay). Ruby has no "as of that day", so there it is today's gems, the same for every arm.
 - The commit's tests are put in place only after the assistant is done. It is never told about them.
-- Web tools are off. A shell command that could look the answer up is reported as "looked outside".
-- Hunch learns with its usual provider from the ten newest commits in the task's files, five older ones there that tell of trouble, and the five newest anywhere. A team that used Hunch all along would have these and many more; the others mostly don't reach the task. Choosing by the task's files uses knowledge of where the change goes, which only decides what is learned, not what is shown.
-- Learning costs money too and is reported apart.
+- Web tools are off, and package managers, Git and `curl` are kept off the network in the session. A command that tries is reported as "looked outside".
+- Every run counts. Out of money, out of time or a crash is a failed task. Only a usage limit or a lost connection makes a run `void`; it is done again, and what it cost is shown.
+- Hunch learns with its usual provider from the ten newest commits in the task's files, five older ones there that tell of trouble, and the five newest anywhere. Choosing by the task's files uses knowledge of where the change goes, which only decides what is learned, not what is shown.
+- Learning costs money too and is reported apart. Each version learns by itself, once per task, and all repeats use it. Learning stops when Hunch would use, or did use, another provider than the one asked for, or when a call failed and Hunch went on without it.
+- Both versions are installed from their package file and started the way `hunch init` sets them up, through `npx`.
 
 ## Run it
 
-It uses your own Claude Code account and downloads the projects (about 650 MB) and their packages (about 2 GB).
+Needs Linux and root (a container will do), Node, Python with `uv`, Go, Ruby, PHP with Composer and Rust, and about 17 GB of disk. h3 refuses other versions of Node than 24, so its tasks get that one, in every arm. The first three steps are free.
 
 ```bash
-npm run build
+node bench/real-repos/run.mjs setup --home ~/real-repos --old hunch-2.1.0.tgz --new hunch-2.2.0.tgz
 ```
 
 ```bash
-node bench/real-repos/pick.mjs --home ~/real-repos --out tasks.json
+node bench/real-repos/run.mjs prove --home ~/real-repos
+```
+
+A trial of everything but the assistant: a stand-in starts Hunch's server, fires its hooks and copies in the real change. All have to pass; with `--stub nothing` all have to fail.
+
+```bash
+node bench/real-repos/run.mjs learn --by deterministic --home ~/real-repos --out learn-free.jsonl
+node bench/real-repos/run.mjs run --stub solve --home ~/real-repos --out stub.jsonl
+```
+
+The paid part uses your own Claude Code account:
+
+```bash
+node bench/real-repos/run.mjs learn --home ~/real-repos --out learn.jsonl --max-usd 10
 ```
 
 ```bash
-node bench/real-repos/run.mjs run --home ~/real-repos --tasks tasks.json --out results.jsonl --max-usd 20
+node bench/real-repos/run.mjs run --home ~/real-repos --out results.jsonl --repeat 3 --parallel 3 --max-usd 300
 ```
 
-The same command goes on where it stopped. `--only`, `--arms` and `--repeat` narrow or widen a run.
+Each command goes on where it stopped. `--only`, `--arms`, `--repeat` and `--model` narrow or widen a run; `report --out results.jsonl` prints the tables again. `pick.mjs --home <folder> --out tasks.json` chooses tasks anew.
 
 ## Limits
 
-- A project's test may insist on a detail the commit message doesn't mention, such as which characters an error marks. A good change can fail, in both arms.
-- Ordinary tasks are noisy: the same assistant passes one day and fails the next. A dozen tasks can show cost, not a small difference in accuracy.
-- Only JavaScript projects.
+- A project's test may insist on a detail the commit message doesn't mention, such as which characters an error marks. A good change can fail, in every arm.
+- Ordinary tasks are noisy: the same assistant passes one day and fails the next. That is what the repeats and the ranges are for.
+- One task each in Ruby, PHP, Rust, shell and CI says nothing about that language.
+- What is measured is the change to one commit's files, not work over weeks, and the memory comes from commits, which every arm can read in Git as well.
+- The hooks are timed by a small wrapper that adds a few hundredths of a second to each, in the Hunch arms only.
 
 ## Results
+
+The results below are from the earlier form of this bench: only JavaScript, two arms (`code` is today's `none`), other projects. Its runner is in the Git history of this folder.
+
+### Forty tasks from 26 projects
+
+26 December 2026: 40 changes that real projects made, in JavaScript, TypeScript, Python, Go, Ruby, PHP, Rust, Helm charts, shell and CI files, three times each with a mid-priced model. 360 sessions, $80.47, and learning from 641 commits $2.88.
+
+| 120 sessions each | No Hunch | 2.1.0 | 2.2.0 |
+| --- | --- | --- | --- |
+| Passes the project's tests | 74 | 76 | 76 |
+| Dollars per task | 0.217 | 0.245 | **0.208** |
+| ... with learning | 0.217 | 0.257 | 0.220 |
+| Turns per task | 9.0 | 11.4 | **8.7** |
+| Seconds, median | 92 | 80 | 69 |
+
+- **Against 2.1.0:** 18% less money (95% range 14% to 23%) and 27% fewer turns (22% to 33%), with the same number of passes.
+- **Against no Hunch:** 3% less money (range 8% less to 1% more) before learning, about the same after it. The number of passes is the same within chance.
+- **Seconds** without Hunch are pulled up by a few very long test runs, so don't read the difference as Hunch making the assistant faster.
+- **What this says:** on ordinary changes, in projects whose history already tells a lot, Hunch no longer costs anything noticeable. What it brings shows where something was learned before: [`mistakes`](../mistakes).
 
 ### After cutting what the hooks say, on projects not used for it
 

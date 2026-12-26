@@ -11,7 +11,7 @@
  * a later refinement. The point this proves: code can be checked AGAINST intent.
  */
 import type { HunchStore } from "../store/hunchStore.js";
-import { externalImportNodeId } from "./externalImports.js";
+import { externalImportNodeId, withFileImports } from "./externalImports.js";
 import { isInForce } from "./topics.js";
 import type { Decision, ConformancePredicate, Edge, Symbol as HunchSymbol } from "./types.js";
 
@@ -23,6 +23,8 @@ export interface ConformanceResult {
   object?: string;
   satisfied: boolean;
   detail: string;
+  /** Nobody signed it yet: shown, never fails a check. */
+  draft?: true;
 }
 
 export type ConformanceGraph = { symbols: HunchSymbol[]; edges: Edge[] };
@@ -124,18 +126,20 @@ function evalPredicate(graph: ConformanceGraph, d: Decision, p: ConformancePredi
 /** Check every in-force decision's conformance predicates against the CURRENT graph.
  *  `.satisfied === false` means the code drifted from the recorded intent. Deterministic.
  *  `publicOnly` selects every input at the JSON read boundary so a private decision,
- *  symbol, or edge can never influence (or be rendered into) a public CI receipt. */
+ *  symbol, or edge can never influence (or be rendered into) a public CI receipt.
+ *  `decisions`: these instead of the stored ones. */
 export function checkConformance(
   store: HunchStore,
-  opts: { publicOnly?: boolean; graph?: ConformanceGraph } = {},
+  opts: { publicOnly?: boolean; graph?: ConformanceGraph; decisions?: Decision[] } = {},
 ): ConformanceResult[] {
   const load = <K extends "decisions" | "symbols" | "edges">(kind: K) =>
     opts.publicOnly ? store.json.loadAll(kind) : store.recs(kind);
-  const graph: ConformanceGraph = opts.graph ?? { symbols: load("symbols"), edges: load("edges") };
+  const given: ConformanceGraph = opts.graph ?? { symbols: load("symbols"), edges: load("edges") };
+  const graph: ConformanceGraph = { symbols: given.symbols, edges: withFileImports(given.symbols, given.edges) };
   const out: ConformanceResult[] = [];
-  for (const d of load("decisions")) {
+  for (const d of store.told(opts.decisions ?? load("decisions"))) {
     if (!isInForce(d)) continue; // in-force only — a REJECTED intent is not an intent
-    for (const p of d.conformance ?? []) out.push(evalPredicate(graph, d, p));
+    for (const p of d.conformance ?? []) out.push({ ...evalPredicate(graph, d, p), ...(d.status === "proposed" ? { draft: true as const } : {}) });
   }
   return out;
 }

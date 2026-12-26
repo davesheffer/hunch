@@ -52,6 +52,7 @@ test("policyEscalations: candidates and proposals surface as questions; active/r
   assert.equal(items.length, 3, "only candidate + the two proposals ask; active/retired never do");
   assert.equal(items[0]!.kind, "policy-candidate");
   assert.match(items[0]!.resolution, /policy prove pol_a/);
+  for (const i of items.slice(0, 2)) assert.match(i.resolution, /hunch policy retire pol_[ab] --actor human:<you> --reason/, "the way to say no is a command that exists");
   assert.equal(items[1]!.kind, "policy-proposal");
   assert.match(items[1]!.question, /activate it \(advisory\/blocking\) or reject/);
   assert.match(items[1]!.resolution, /policy accept pol_b/);

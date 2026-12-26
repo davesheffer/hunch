@@ -199,7 +199,7 @@ test("strict antigravity (no post-tool event): Stop judges every file that diffe
   writeFileSync(join(r.root, LIST), readFileSync(join(r.root, LIST), "utf8") + "const s = localStorage.getItem('s');\n");
   const stop = ag({ executionNum: 1 });
   assert.match(String(stop?.reason), /differs from HEAD with a rejected approach/);
-  assert.match(String(stop?.reason), /REVERSE decision dec_storage/);
+  assert.match(String(stop?.reason), /This project decided against .*\[dec_storage, confirmed by a person/);
 });
 
 test("strict antigravity tree mode: 51 changed files, the violation in the first tracked one → Stop holds", t => {
@@ -222,4 +222,40 @@ test("strict antigravity tree mode: 51 changed files, the violation in the first
   writeFileSync(files[0]!, "export const t = localStorage.getItem('t');\n");
   const stop = ag({ executionNum: 1 });
   assert.match(String(stop?.reason), /src\/users\/t00\.ts differs from HEAD with a rejected approach/);
+});
+
+test("strict: a shell command that writes and commits in one go is still judged, after it and at Stop", t => {
+  const r = repo(t);
+  r.prompt();
+  r.bash();
+  writeFileSync(join(r.root, "src", "users", "other.ts"), "export const o = localStorage.getItem('o');\n");
+  r.git("add", "src/users/other.ts");
+  r.git("commit", "-q", "-m", "x");
+  const post = r.bash();
+  assert.equal(post?.decision, "block", JSON.stringify(post));
+  assert.match(String(post?.reason), /src\/users\/other\.ts/);
+  assert.ok(isVetoStop(r.stop()), "committing it does not end the matter");
+  // Taken out in a later commit: settled.
+  writeFileSync(join(r.root, "src", "users", "other.ts"), "export const o = 2;\n");
+  r.git("commit", "-qam", "y");
+  assert.notEqual(r.bash()?.decision, "block");
+  assert.ok(!isVetoStop(r.stop()));
+});
+
+test("strict: a person's uncommitted file that a command commits, and work a pull brings, are not the command's writing", t => {
+  const r = repo(t);
+  writeFileSync(join(r.root, "src", "users", "other.ts"), "export const o = sessionStorage.getItem('o');\n");
+  r.prompt();
+  r.bash();
+  r.git("commit", "-qam", "theirs");
+  assert.notEqual(r.bash()?.decision, "block");
+  r.git("checkout", "-qb", "side");
+  writeFileSync(join(r.root, "src", "users", "side.ts"), "export const s = localStorage.getItem('s');\n");
+  r.git("add", "src/users/side.ts");
+  r.git("commit", "-qm", "side");
+  r.git("checkout", "-q", "-");
+  r.bash();
+  r.git("merge", "-q", "--no-ff", "-m", "merge", "side");
+  assert.notEqual(r.bash()?.decision, "block");
+  assert.ok(!isVetoStop(r.stop()));
 });

@@ -134,6 +134,7 @@ test("pre-commit framework: install writes nothing, returns a repo: local snippe
     assert.match(res.snippet ?? "", /- repo: local/);
     assert.match(res.snippet ?? "", /id: hunch-pre-commit/);
     assert.match(res.snippet ?? "", /stages: \[pre-commit\]/);
+    assert.match(res.snippet ?? "", /verbose: true/, "a warning is seen although the hook passes");
     assert.ok((res.snippet ?? "").includes(PORTABLE_HOOK_INVOCATION));
     assert.ok(!(res.snippet ?? "").includes(process.execPath), "tracked config never gets this machine's node path");
     assert.equal(existsSync(join(r, ".pre-commit-config.yaml")), false, "Hunch never edits the manager's config itself");

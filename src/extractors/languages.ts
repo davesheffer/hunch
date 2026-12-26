@@ -8,6 +8,7 @@ import { basename } from "node:path";
 import { loadNativeTreeSitter } from "./nativeTreeSitter.js";
 import type { SyntaxNode } from "tree-sitter";
 import type { Edge } from "../core/types.js";
+import { isAuthored, isGeneratedPath, looksLikeData } from "../core/codeFiles.js";
 
 export type ParsedSymbolKind = "function" | "method" | "class" | "interface" | "trait" | "enum" | "type" | "variable" | "file";
 
@@ -140,6 +141,8 @@ const TSX_QUERY = `${TS_QUERY}
 /** Module-object bindings: \`import * as ns\`, \`const m = require()\`, \`const m = await import()\`. */
 const TS_BINDING_QUERY = `
   (import_statement (import_clause (namespace_import (identifier) @bind.local)) source: (string) @bind.src)
+  (import_statement (import_clause (named_imports (import_specifier !alias name: (identifier) @bind.name))) source: (string) @bind.src)
+  (import_statement (import_clause (named_imports (import_specifier name: (identifier) @bind.name alias: (identifier) @bind.local))) source: (string) @bind.src)
   (variable_declarator
      name: (identifier) @bind.local
      value: (call_expression function: (identifier) @_require arguments: (arguments . (string) @bind.src .))
@@ -569,7 +572,8 @@ export function languageFor(file: string): LanguageSpec | null {
 /** Prose formats eligible as synthesis input but never parsed. */
 export const PROSE_EXTENSIONS: string[] = [".md"];
 
-/** True for parseable code or prose. Deliberately broader than parseability. */
-export function isSubstantive(file: string): boolean {
-  return languageFor(file) !== null || PROSE_EXTENSIONS.some((ext) => file.endsWith(ext));
+/** True for what a person writes to build the software, in any language, or prose: what a decision can be about. Broader
+ *  than parseability. `head`: the file's first lines, for one whose name doesn't tell (needsHead). */
+export function isSubstantive(file: string, head = ""): boolean {
+  return isAuthored(file, head) || PROSE_EXTENSIONS.some((ext) => file.endsWith(ext) && !isGeneratedPath(file)) || (languageFor(file) !== null && !isGeneratedPath(file) && !looksLikeData(file, head));
 }

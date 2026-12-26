@@ -2,7 +2,7 @@ import { cleanupDir } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
@@ -15,6 +15,7 @@ import type { RankEvalReport } from "../src/core/taskRankEval.js";
 import { finishReportTask, recordTaskDelivery, reportHash, startReportTask } from "../src/core/taskReport.js";
 import { HunchStore, type AssembledContext } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
+import { FindingSchema } from "../src/core/types.js";
 
 function report(over: Partial<RankEvalReport> & { verdict: RankEvalReport["verdict"] }): RankEvalReport {
   return {
@@ -87,35 +88,30 @@ test("the evaluation refreshes itself when a task record is written, is cached, 
   assert.match(taskSelectionSupplements(sel, "src/config.js")[0]!.text, /ranking off: it lost its evaluation/);
 });
 
-test("a verdict change is recorded once as a finding through the normal capture path", t => {
+// Replaces two tests that expected the change to become a finding: Hunch's measurements of itself
+// were filling the user's memory, and `drift` then reported Hunch's own source files as missing.
+test("a verdict change stays in the cache and writes nothing into the project's memory", t => {
   const { root, store } = fixture(t);
-  // Seed a cache whose verdict differs from what the (empty) corpus produces.
   const seeded: RankEvalCache = { schema: "hunch.task-rank-eval-cache/1", computed_at: "2026-09-14T00:00:00.000Z", records: 999, corpus_hash: "sha256:stale", report: report({ verdict: "ranked-better" }) };
   writeFileSync(join(root, ".hunch-cache", "task-rank-eval.json"), JSON.stringify(seeded));
   const next = refreshRankEval(root, store, { now: () => "2026-09-15T12:00:00.000Z" })!;
   assert.equal(next.report.verdict, "insufficient-data");
-  const findings = store.recs("findings");
-  assert.equal(findings.length, 1);
-  assert.match(findings[0]!.title, /verdict changed: ranked-better → insufficient-data/);
-  assert.equal(findings[0]!.provenance.source, "task_rank_eval");
-  // Same corpus again: cached, no second finding.
-  refreshRankEval(root, store);
-  assert.equal(store.recs("findings").length, 1);
-  assert.equal(JSON.parse(readFileSync(join(root, ".hunch-cache", "task-rank-eval.json"), "utf8")).report.verdict, "insufficient-data");
+  assert.equal(readRankEvalCache(root)!.report.verdict, "insufficient-data");
+  assert.deepEqual(existsSync(join(root, ".hunch", "findings")) ? readdirSync(join(root, ".hunch", "findings")).filter((f) => f.endsWith(".json")) : [], []);
 });
 
-test("a verdict change the memory policy refuses to write is said on stderr, not swallowed", t => {
-  const { root } = fixture(t);
-  writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ memory: { home: "overlay" } }));
-  const store = new HunchStore(hunchPaths(root));
-  t.after(() => store.close());
-  const seeded: RankEvalCache = { schema: "hunch.task-rank-eval-cache/1", computed_at: "2026-09-14T00:00:00.000Z", records: 999, corpus_hash: "sha256:stale", report: report({ verdict: "ranked-better" }) };
-  writeFileSync(join(root, ".hunch-cache", "task-rank-eval.json"), JSON.stringify(seeded));
-  const written: string[] = [];
-  t.mock.method(process.stderr, "write", (chunk: unknown) => { written.push(String(chunk)); return true; });
-  const next = refreshRankEval(root, store, { now: () => "2026-09-15T12:00:00.000Z" })!;
-  t.mock.restoreAll();
-  assert.equal(next.report.verdict, "insufficient-data", "the cache still carries the verdict");
-  assert.equal(store.recs("findings").length, 0);
-  assert.match(written.join(""), /Refused:/, written.join(""));
+test("a finding an earlier version wrote about its own ranking is not read as memory, and its file stays", t => {
+  const { root, store } = fixture(t);
+  const own = FindingSchema.parse({
+    id: "fnd_00000000aa", title: "Task ranking evaluation verdict changed: insufficient-data → inconclusive at 9 task records", observation: "o",
+    evidence: [], severity: "low", triage: "open", affected_files: ["src/core/taskRanking.ts", "src/core/taskRankingMode.ts"], observed_at: "2026-09-15T12:00:00.000Z",
+    provenance: { source: "task_rank_eval", confidence: 0.9, evidence: ["hunch task rank-eval"], last_verified: "2026-09-15T12:00:00.000Z" },
+  });
+  store.json.put("findings", own);
+  // Someone's own finding about the same subject is theirs.
+  store.json.put("findings", { ...own, id: "fnd_00000000bb", provenance: { ...own.provenance, source: "human_confirmed" } });
+  store.reindex();
+  assert.deepEqual(store.allRecs("findings").map((f) => f.id), ["fnd_00000000bb"]);
+  assert.deepEqual(store.search("ranking evaluation verdict", 10).map((h) => h.ref), ["fnd_00000000bb"]);
+  assert.ok(existsSync(join(root, ".hunch", "findings", "fnd_00000000aa.json")));
 });

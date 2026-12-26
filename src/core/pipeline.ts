@@ -26,7 +26,7 @@ import { hookSwitch } from "./hookSwitches.js";
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compareCodeUnits } from "./canonicalOrder.js";
+import { observedCheck, runsCheck, shellSegments, summaryResult } from "./observedCheck.js";
 
 export type Firmness = "off" | "advisory" | "firm" | "strict";
 
@@ -41,9 +41,6 @@ export const EXECUTION_OBLIGATION_CATEGORIES = [
 export type ExecutionObligationCategory = (typeof EXECUTION_OBLIGATION_CATEGORIES)[number];
 export type ExecutionObligationPhase = "before-edit" | "session" | "after-edit";
 export type ExecutionObligationOrigin = "memory" | "episode" | "manual";
-
-export const CONTRACT_AXES = ["runtime", "static", "serialization", "compatibility"] as const;
-export type ContractAxis = (typeof CONTRACT_AXES)[number];
 
 export interface ExecutionExpectation {
   /** Whether the tool call itself must succeed or fail. */
@@ -67,99 +64,6 @@ export interface ExecutableProbe {
   command_alternatives: string[][];
   expected_before: ExecutionExpectation;
   expected_after: ExecutionExpectation;
-}
-
-export interface ContractAxisAudit {
-  /** Axes promised by the supplied after-edit proof plan. */
-  required: ContractAxis[];
-  /** Axes already exercised by the executable contrast. */
-  covered: ContractAxis[];
-  /** Required axes not closed by the contrast itself. */
-  missing: ContractAxis[];
-}
-
-export interface ContractAxisProbeClosure extends ContractAxisAudit {
-  /** Independently red→green probes selected for uncovered axes. */
-  probes: ExecutableProbe[];
-}
-
-export interface ContractAxisDisclosure {
-  category: ExecutionObligationCategory;
-  claim: string;
-  falsifier: string;
-}
-
-export interface ContractAxisRiskHint {
-  probe_id: string;
-  category: ExecutionObligationCategory;
-  owner: string;
-}
-
-export interface ContractAxisOwnerSource {
-  path: string;
-  content: string;
-}
-
-interface OwnerDeclaration {
-  kind: string;
-  symbol: string;
-  index: number;
-}
-
-function ownerSourcePath(path: string): boolean {
-  return /^[A-Za-z0-9._/-]+\.(?:tsx?|php)$/.test(path)
-    && !/(?:^|\/)(?:tests?|__tests__)(?:\/|$)|\.test\.(?:tsx?|php)$/.test(path);
-}
-
-/** Extract top-level declarations for the bounded correction diagnostic. PHP
- * declarations deliberately require column-zero PSR-style layout so methods or
- * nested conditional declarations cannot masquerade as repository owners. */
-function ownerDeclarations(path: string, content: string): OwnerDeclaration[] {
-  const declaration = path.endsWith(".php")
-    ? /^(?:(?:#\[[^\r\n]*\])\r?\n)*(?:(abstract|final|readonly)\s+)*(class|interface|trait|enum|function)\s+&?\s*([A-Za-z_][A-Za-z0-9_]*)/gm
-    : /(?:^|\n)\s*(?:export\s+)?(?:declare\s+)?(interface|class|function|const|type)\s+([$A-Za-z_][$\w]*)/g;
-  return [...content.matchAll(declaration)].map((match) => path.endsWith(".php")
-    ? { kind: match[2]!, symbol: match[3]!, index: match.index ?? 0 }
-    : { kind: match[1]!, symbol: match[2]!, index: match.index ?? 0 });
-}
-
-export interface ContractAxisOwnerInference {
-  hint: ContractAxisRiskHint;
-  level: "symbol" | "file";
-  anchor: string;
-  score: number;
-  runner_up_score: number | null;
-}
-
-export interface ContractAxisOwnerRanking {
-  probe_id: string;
-  category: ExecutionObligationCategory;
-  candidates: Array<{ owner: string; anchor: string; score: number }>;
-}
-
-export interface ImplementationOwnerRanking {
-  candidates: Array<{
-    owner: string;
-    score: number;
-    lexical_score: number;
-    symbol_disclosed: boolean;
-    path_disclosed: boolean;
-  }>;
-}
-
-export interface ImplementationOwnerInference {
-  owner: string;
-  score: number;
-  runner_up_score: number | null;
-  symbol_disclosed: boolean;
-  path_disclosed: boolean;
-}
-
-export interface AdaptiveContractAxisProbeClosure extends ContractAxisProbeClosure {
-  /** One staged probe: main contrast first, uncovered consumers only once main is green. */
-  probe: ExecutableProbe | null;
-  /** Design-time consumer contracts, deliberately excluding executable commands. */
-  disclosures: ContractAxisDisclosure[];
 }
 
 export interface ExecutionProbeBinding {
@@ -212,6 +116,10 @@ export interface PipelineState {
   /** Absolute POSIX paths this session's shell commands wrote: the only files the
    *  Stop-time shell Veto judges (a human's own uncommitted work never is). */
   shellWritten?: string[];
+  /** A check still running when last seen, and the edits it can speak for. */
+  running?: { command: string; generation: number };
+  /** Files a shell command committed with a broken rule, and where HEAD stood before. */
+  committedHits?: Array<{ file: string; base: string }>;
   /** `<decision>:<file>` Veto hits already logged to events.log THIS turn. */
   vetoLogged?: string[];
   /** Pre-edit evidence denials THIS turn; bounded separately from Stop. */
@@ -230,30 +138,12 @@ export interface PipelineState {
   /** Activity index and count for bounded mid-flight reminders. */
   proofReminderActivity: number;
   proofReminders: number;
-  /** Sibling-fix lessons delivered this session (see core/siblingfix.ts). */
-  lessons: PendingLesson[];
   /** `<agent_id|main>:<bug id>` entries a failed check already recalled this session (see core/failureRecall.ts). */
   recalled: string[];
   /** The current run of IDENTICAL pre-edit blocks (same rule, same file) this
    *  session; escalates the deny text at REPEAT_BLOCK_THRESHOLD (core/hookpolicy.ts).
    *  Session-scoped, not reset per prompt. Optional: older state. */
   blockStreak?: { key: string; count: number };
-}
-
-/** A delivered lesson the agent has not visibly acted on yet. `hash` is the
- *  target function's body at delivery; a different body later means the agent
- *  touched it, so the lesson is no longer pending. */
-export interface PendingLesson {
-  id: string;
-  file: string;
-  symbol: string;
-  sibling: string;
-  siblingFile: string;
-  /** "<sha8> <subject>" of the change the sibling received. */
-  change: string;
-  callers: string[];
-  hash: string | null;
-  reminded: boolean;
 }
 
 export const emptyState = (): PipelineState => ({
@@ -269,7 +159,6 @@ export const emptyState = (): PipelineState => ({
   proofActivity: 0,
   proofReminderActivity: 0,
   proofReminders: 0,
-  lessons: [],
   recalled: [],
 });
 
@@ -414,421 +303,6 @@ export function normalizeExecutableProbes(value: unknown): ExecutableProbe[] {
     });
   }
   return probes;
-}
-
-const CONTRACT_AXIS_BY_CATEGORY: Partial<Record<ExecutionObligationCategory, ContractAxis>> = {
-  behavior: "runtime",
-  types: "static",
-  serialization: "serialization",
-  compatibility: "compatibility",
-};
-
-function markerAssignments(expectation: ExecutionExpectation): Map<string, string> {
-  const assignments = new Map<string, string>();
-  for (const marker of expectation.output_includes ?? []) {
-    const match = marker.match(/^([^=\s]+)=([^\s]+)$/);
-    if (match) assignments.set(match[1]!.toLowerCase(), match[2]!.toLowerCase());
-  }
-  return assignments;
-}
-
-/** Infer which contract consumers an immutable executable contrast actually
- * exercises. This is deliberately conservative: static coverage requires both
- * type-shaped source and a typechecking command, while compatibility requires
- * at least one key=value control that stays identical across red and green. */
-export function discoverExecutableProbeContractAxes(value: unknown): ContractAxis[] {
-  const probe = normalizeExecutableProbes([value])[0];
-  if (!probe) return [];
-  const source = probe.artifact?.content ?? "";
-  const command = [probe.command, ...probe.command_alternatives.flat()].join(" ");
-  const axes = new Set<ContractAxis>();
-  if (probe.category === "behavior" || /\.(?:safeParse|parse|parseAsync)\s*\(/.test(source)) axes.add("runtime");
-  if (/\b(?:tsc|typecheck)\b|--typecheck\b/i.test(command)
-    && /expectTypeOf|\bz\.(?:input|output)\b|\[\s*["']_zod["']\s*\]|\b(?:Input|Output)\s*</.test(source)) {
-    axes.add("static");
-  }
-  if (/toJSONSchema|jsonSchema|serialize|deserialize|openapi/i.test(source)) axes.add("serialization");
-  const before = markerAssignments(probe.expected_before);
-  const after = markerAssignments(probe.expected_after);
-  const stableControls = [...before].filter(([key, result]) => key !== "state" && after.get(key) === result);
-  if (probe.category === "compatibility" || stableControls.length > 0) axes.add("compatibility");
-  return CONTRACT_AXES.filter((axis) => axes.has(axis));
-}
-
-/** Compare a contrast with its broader proof plan. This audit is diagnostic:
- * category-labelled regression tests are not proof that an axis is closed. */
-export function auditExecutableProbeContractAxes(probeValue: unknown, obligationValue: unknown): ContractAxisAudit {
-  const obligations = normalizeExecutionObligations(obligationValue);
-  const requiredSet = new Set<ContractAxis>();
-  for (const obligation of obligations) {
-    if (obligation.phase !== "after-edit") continue;
-    const axis = CONTRACT_AXIS_BY_CATEGORY[obligation.category];
-    if (axis) requiredSet.add(axis);
-  }
-  const coveredSet = new Set(discoverExecutableProbeContractAxes(probeValue));
-  const required = CONTRACT_AXES.filter((axis) => requiredSet.has(axis));
-  const covered = CONTRACT_AXES.filter((axis) => coveredSet.has(axis));
-  const missing = required.filter((axis) => !coveredSet.has(axis));
-  return { required, covered, missing };
-}
-
-/** Promote only independently falsifiable red→green probes for uncovered axes.
- * A passing neighboring test is intentionally ineligible: the V experiment
- * showed that it can resolve every receipt while leaving the claimed static
- * contract wrong. */
-export function compileContractAxisProbeClosure(
-  contrastValue: unknown,
-  obligationValue: unknown,
-  candidateValue: unknown,
-): ContractAxisProbeClosure {
-  const audit = auditExecutableProbeContractAxes(contrastValue, obligationValue);
-  const missing = new Set(audit.missing);
-  const chosen = new Map<ContractAxis, ExecutableProbe>();
-  for (const probe of normalizeExecutableProbes(candidateValue)) {
-    const axis = CONTRACT_AXIS_BY_CATEGORY[probe.category];
-    if (!axis || !missing.has(axis) || chosen.has(axis)) continue;
-    const before = new Set((probe.expected_before.output_includes ?? []).map((marker) => marker.toLowerCase()));
-    const after = new Set((probe.expected_after.output_includes ?? []).map((marker) => marker.toLowerCase()));
-    if (!before.has("state=red") || !after.has("state=green")) continue;
-    chosen.set(axis, probe);
-  }
-  return {
-    ...audit,
-    probes: CONTRACT_AXES.flatMap((axis) => {
-      const probe = chosen.get(axis);
-      return probe ? [probe] : [];
-    }),
-  };
-}
-
-/** Collapse a qualified axis closure into one staged red→green probe. The main
- * contrast runs first on both passes. While it is red, consumer probes are
- * skipped; once it turns green, only then are the independently qualified
- * static/serialization/compatibility commands executed. This keeps the biting
- * closure of W without forcing every baseline into the agent's pre-edit loop. */
-export function compileAdaptiveContractAxisProbeClosure(
-  contrastValue: unknown,
-  obligationValue: unknown,
-  candidateValue: unknown,
-): AdaptiveContractAxisProbeClosure {
-  const closure = compileContractAxisProbeClosure(contrastValue, obligationValue, candidateValue);
-  const disclosures = closure.probes.map(({ category, claim, falsifier }) => ({ category, claim, falsifier }));
-  const contrast = normalizeExecutableProbes([contrastValue])[0];
-  if (!contrast || closure.probes.length === 0) return { ...closure, probe: null, disclosures };
-
-  const slug = contrast.id.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 80);
-  const artifactPath = `.hunch-probes/${slug}-adaptive.mjs`;
-  const specs = [contrast, ...closure.probes].map((probe, index) => ({
-    label: index === 0 ? "main" : probe.category,
-    command: probe.command,
-    expected: probe.expected_after,
-  }));
-  const artifactContent = [
-    `import { spawnSync } from "node:child_process";`,
-    `const specs=${JSON.stringify(specs)};`,
-    `const run=(spec)=>{const p=spawnSync(spec.command,{shell:true,encoding:"utf8",env:process.env});const output=String(p.stdout??"")+String(p.stderr??"");if(output)process.stdout.write(output.endsWith("\\n")?output:output+"\\n");const text=output.toLowerCase();const ok=((p.status===0)===spec.expected.success)&&(spec.expected.output_includes??[]).every(x=>text.includes(x.toLowerCase()))&&!(spec.expected.output_excludes??[]).some(x=>text.includes(x.toLowerCase()));return ok;};`,
-    `const main=run(specs[0]);if(!main){console.log("HUNCH_ADAPTIVE state=red stage=main axes=skipped");}else{const failed=[];for(const spec of specs.slice(1)){if(!run(spec))failed.push(spec.label);}console.log("HUNCH_ADAPTIVE state="+(failed.length?"red":"green")+" stage="+(failed.length?"axes":"closed")+" axes="+(specs.length-1)+" failed="+(failed.join(",")||"none"));}`,
-  ].join("\n");
-  const probe: ExecutableProbe = {
-    id: `${contrast.id}:adaptive`,
-    origin: contrast.origin,
-    category: contrast.category,
-    claim: `Make the main contrast green, then close ${closure.probes.length} independently qualified missing consumer axis${closure.probes.length === 1 ? "" : "es"}.`,
-    falsifier: "Reject the fix if the main behavior remains red or any qualified consumer contract stays red after the main behavior turns green.",
-    command: `node ${artifactPath}`,
-    artifact: { path: artifactPath, content: artifactContent },
-    command_alternatives: [["node", artifactPath]],
-    expected_before: {
-      success: true,
-      output_includes: ["HUNCH_ADAPTIVE", "state=red", "stage=main", "axes=skipped"],
-    },
-    expected_after: {
-      success: true,
-      output_includes: ["HUNCH_ADAPTIVE", "state=green", "stage=closed", `axes=${closure.probes.length}`, "failed=none"],
-      output_excludes: ["state=red"],
-    },
-  };
-  return { ...closure, probe: normalizeExecutableProbes([probe])[0] ?? null, disclosures };
-}
-
-/** Compile one author-ranked consumer risk into a bounded design hint. The
- * selected probe must already belong to the independently qualified closure.
- * Commands, claims, and falsifiers are deliberately excluded: this hint names
- * where to leave design room without turning the deferred consumer into work. */
-export function compileContractAxisRiskHint(
-  closure: ContractAxisProbeClosure,
-  value: unknown,
-): ContractAxisRiskHint | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const raw = value as Record<string, unknown>;
-  const probeId = boundedText(raw.probe_id, 100);
-  const owner = boundedText(raw.owner, 240);
-  if (!probeId || !owner || owner.startsWith("/") || owner.split("::")[0]!.split("/").includes("..")) return null;
-  if (!/^[A-Za-z0-9._/-]+(?:::[A-Za-z0-9_$.-]+)?$/.test(owner)) return null;
-  const selected = closure.probes.find((probe) => probe.id === probeId);
-  return selected ? { probe_id: selected.id, category: selected.category, owner } : null;
-}
-
-const OWNER_ANCHOR_STOP_WORDS = new Set([
-  "array", "classic", "core", "decode", "encode", "false", "input", "mini", "number", "object", "optional",
-  "output", "parse", "required", "safeparse", "schema", "string", "tostring", "true",
-  "type", "undefined", "unknown", "value",
-]);
-
-/** Infer one bounded risk owner using only qualified probes and pre-edit source
- * text supplied by the caller. Compatibility is ranked ahead of static and
- * serialization because it most often crosses a public-surface owner. Within
- * the chosen probe, public identifiers nominate existing declarations; an
- * explicit package surface in the probe breaks ties without reading future
- * changes. */
-export function rankContractAxisRiskOwners(
-  closure: ContractAxisProbeClosure,
-  sourceValue: unknown,
-): ContractAxisOwnerRanking | null {
-  if (!Array.isArray(sourceValue) || closure.probes.length === 0) return null;
-  const categoryRisk: Partial<Record<ExecutionObligationCategory, number>> = {
-    compatibility: 30,
-    types: 20,
-    serialization: 10,
-    behavior: 5,
-  };
-  const probe = closure.probes
-    .map((candidate, index) => ({ candidate, index, risk: categoryRisk[candidate.category] ?? 0 }))
-    .sort((a, b) => b.risk - a.risk || a.index - b.index)[0]?.candidate;
-  if (!probe) return null;
-
-  const artifact = probe.artifact?.content ?? "";
-  const words = `${probe.id} ${probe.claim} ${probe.falsifier}`.match(/[A-Za-z_$][A-Za-z0-9_$-]{3,}/g) ?? [];
-  const publicMembers = [...artifact.matchAll(/(?:\bz|\bvalue|\boriginal|\bcodec)\.([A-Za-z_$][A-Za-z0-9_$]*)/g)].map((match) => match[1]!);
-  const calledMembers = [...artifact.matchAll(/(?:\bz|\bvalue|\boriginal|\bcodec)\.([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/g)]
-    .map((match) => match[1]!);
-  const calledAnchors = new Set(calledMembers.map((member) => member.toLowerCase().replace(/[^a-z0-9]/g, "")));
-  const candidates = new Map<string, number>();
-  for (const [raw, weight] of [
-    ...words.map((word) => [word, 1] as const),
-    ...publicMembers.map((member) => [member, 4] as const),
-    ...calledMembers.map((member) => [member, 12] as const),
-  ]) {
-    const token = raw.replace(/-/g, "").toLowerCase();
-    if (token.length < 4 || OWNER_ANCHOR_STOP_WORDS.has(token)) continue;
-    candidates.set(token, (candidates.get(token) ?? 0) + weight);
-  }
-  if (candidates.size === 0) return null;
-
-  const scope = artifact.match(/packages\/[A-Za-z0-9._-]+\/src\/(?:v\d+\/)?(classic|mini|core)\//)?.[1] ?? null;
-  const sources: ContractAxisOwnerSource[] = [];
-  const seen = new Set<string>();
-  for (const raw of sourceValue.slice(0, 4_000)) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const item = raw as Record<string, unknown>;
-    const path = boundedText(item.path, 240);
-    const content = typeof item.content === "string" && item.content.length <= 1_000_000 ? item.content : null;
-    if (!path || !content || seen.has(path) || path.startsWith("/") || path.split("/").includes("..")) continue;
-    if (!ownerSourcePath(path)) continue;
-    seen.add(path);
-    sources.push({ path, content });
-  }
-
-  const ranked: Array<{ owner: string; anchor: string; score: number }> = [];
-  for (const source of sources) {
-    for (const { kind, symbol } of ownerDeclarations(source.path, source.content)) {
-      const normalized = symbol.toLowerCase().replace(/[^a-z0-9]/g, "");
-      for (const [anchor, evidenceWeight] of candidates) {
-        if (!normalized.includes(anchor)) continue;
-        let score = normalized === anchor
-          ? probe.category === "compatibility" ? 120 : 130
-          : 90;
-        if (kind === "interface" || kind === "class") score += probe.category === "compatibility" ? 55 : 35;
-        else score += 10;
-        if (scope && source.path.includes(`/${scope}/`)) score += 50;
-        if (source.path.endsWith("/schemas.ts") || source.path.endsWith("/schema.ts")) score += 20;
-        if (probe.category === "compatibility" && scope && source.path.includes(`/${scope}/`)) score += 20;
-        if (probe.category === "types" && /\/(?:classic|mini)\//.test(source.path)) score += 10;
-        if (calledAnchors.has(anchor)) score += 45;
-        score += Math.min(10, Math.floor(normalized.length / 4));
-        score += Math.min(40, evidenceWeight * 5);
-        ranked.push({ owner: `${source.path}::${symbol}`, anchor, score });
-      }
-    }
-  }
-  ranked.sort((a, b) => b.score - a.score || compareCodeUnits(a.owner, b.owner));
-  const ownerScores = new Map<string, { owner: string; anchor: string; score: number }>();
-  for (const item of ranked) {
-    if (!ownerScores.has(item.owner)) ownerScores.set(item.owner, item);
-  }
-  const uniqueOwners = [...ownerScores.values()];
-  return {
-    probe_id: probe.id,
-    category: probe.category,
-    candidates: uniqueOwners.slice(0, 20),
-  };
-}
-
-export function inferContractAxisRiskHint(
-  closure: ContractAxisProbeClosure,
-  sourceValue: unknown,
-): ContractAxisOwnerInference | null {
-  const ranking = rankContractAxisRiskOwners(closure, sourceValue);
-  if (!ranking) return null;
-  const uniqueOwners = ranking.candidates;
-  const best = uniqueOwners[0];
-  if (!best || best.score < 120) return null;
-  const runnerUp = uniqueOwners[1];
-  if (!runnerUp || best.score - runnerUp.score >= 5) {
-    return {
-      hint: { probe_id: ranking.probe_id, category: ranking.category, owner: best.owner },
-      level: "symbol",
-      anchor: best.anchor,
-      score: best.score,
-      runner_up_score: runnerUp?.score ?? null,
-    };
-  }
-
-  const fileScores = new Map<string, { owner: string; anchor: string; score: number }>();
-  for (const item of uniqueOwners) {
-    const path = item.owner.split("::")[0]!;
-    if (!fileScores.has(path)) fileScores.set(path, { ...item, owner: path });
-  }
-  const files = [...fileScores.values()];
-  const bestFile = files[0];
-  const runnerUpFile = files[1];
-  if (!bestFile || (runnerUpFile && bestFile.score - runnerUpFile.score < 5)) return null;
-  return {
-    hint: { probe_id: ranking.probe_id, category: ranking.category, owner: bestFile.owner },
-    level: "file",
-    anchor: bestFile.anchor,
-    score: bestFile.score,
-    runner_up_score: runnerUpFile?.score ?? null,
-  };
-}
-
-const IMPLEMENTATION_OWNER_STOP_WORDS = new Set([
-  "about", "after", "again", "also", "because", "before", "being", "classic", "could", "does", "error", "expected",
-  "from", "have", "input", "into", "issue", "json", "mini", "object", "output", "parse", "result", "safe", "schema",
-  "should", "string", "that", "their", "there", "these", "this", "type", "typescript", "using", "value", "version", "when",
-  "where", "which", "with", "would", "zod",
-]);
-
-function implementationOwnerTokens(value: string): string[] {
-  const expanded = value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2");
-  return (expanded.toLowerCase().match(/[a-z_$][a-z0-9_$-]{2,}/g) ?? [])
-    .map((token) => token.replace(/^[$_-]+|[$_-]+$/g, ""))
-    .filter((token) => token.length >= 3 && !IMPLEMENTATION_OWNER_STOP_WORDS.has(token));
-}
-
-/** Rank likely implementation declarations from issue/reproduction prose. This
- * is deliberately separate from contract-axis owner inference: a public API
- * can own a deferred consumer contract while an internal declaration owns the
- * smallest patch. The ranker is deterministic BM25 over bounded pre-edit
- * declaration text, with literal path/symbol disclosure recorded separately. */
-export function rankIssueImplementationOwners(
-  issueValue: unknown,
-  sourceValue: unknown,
-  candidateLimit = 20,
-): ImplementationOwnerRanking | null {
-  const issue = boundedText(issueValue, 100_000);
-  if (!issue || !Array.isArray(sourceValue)) return null;
-  const issueLower = issue.toLowerCase();
-  const queryTokens = implementationOwnerTokens(issue);
-  if (queryTokens.length === 0) return null;
-  const queryCounts = new Map<string, number>();
-  for (const token of queryTokens) queryCounts.set(token, (queryCounts.get(token) ?? 0) + 1);
-
-  const sources: ContractAxisOwnerSource[] = [];
-  const seen = new Set<string>();
-  for (const raw of sourceValue.slice(0, 4_000)) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const item = raw as Record<string, unknown>;
-    const path = boundedText(item.path, 240);
-    const content = typeof item.content === "string" && item.content.length <= 1_000_000 ? item.content : null;
-    if (!path || !content || seen.has(path) || path.startsWith("/") || path.split("/").includes("..")) continue;
-    if (!ownerSourcePath(path)) continue;
-    seen.add(path);
-    sources.push({ path, content });
-  }
-
-  const declarations: Array<{
-    owner: string;
-    path: string;
-    symbol: string;
-    tokens: string[];
-    counts: Map<string, number>;
-    length: number;
-  }> = [];
-  for (const source of sources) {
-    const matches = ownerDeclarations(source.path, source.content);
-    for (let index = 0; index < matches.length; index++) {
-      const match = matches[index]!;
-      const symbol = match.symbol;
-      const start = match.index;
-      const end = matches[index + 1]?.index ?? source.content.length;
-      const text = `${symbol} ${symbol} ${source.content.slice(start, end)}`.slice(0, 80_000);
-      const tokens = implementationOwnerTokens(text);
-      const counts = new Map<string, number>();
-      for (const token of tokens) counts.set(token, (counts.get(token) ?? 0) + 1);
-      declarations.push({ owner: `${source.path}::${symbol}`, path: source.path, symbol, tokens, counts, length: Math.max(1, tokens.length) });
-    }
-  }
-  if (declarations.length === 0) return null;
-
-  const documentFrequency = new Map<string, number>();
-  for (const item of declarations) {
-    for (const token of new Set(item.tokens)) documentFrequency.set(token, (documentFrequency.get(token) ?? 0) + 1);
-  }
-  const averageLength = declarations.reduce((sum, item) => sum + item.length, 0) / declarations.length;
-  const genericBasenames = new Set(["api.ts", "index.ts", "schemas.ts", "types.ts", "util.ts"]);
-  const candidates = declarations.map((item) => {
-    let lexicalScore = 0;
-    for (const [token, queryFrequency] of queryCounts) {
-      const frequency = item.counts.get(token) ?? 0;
-      if (!frequency) continue;
-      const documentsWithToken = documentFrequency.get(token) ?? 0;
-      const inverseDocumentFrequency = Math.log(1 + (declarations.length - documentsWithToken + 0.5) / (documentsWithToken + 0.5));
-      const saturation = (frequency * 2.2) / (frequency + 1.2 * (0.25 + 0.75 * (item.length / averageLength)));
-      lexicalScore += inverseDocumentFrequency * saturation * Math.min(3, queryFrequency);
-    }
-    const normalizedSymbol = item.symbol.toLowerCase().replace(/^\$+/, "");
-    const symbolPattern = new RegExp(`(^|[^a-z0-9_$])\\$?${normalizedSymbol.replace(/[$]/g, "\\$")}([^a-z0-9_$]|$)`, "i");
-    const symbolDisclosed = normalizedSymbol.length >= 3 && symbolPattern.test(issue);
-    const path = item.path.toLowerCase();
-    const suffix = path.replace(/^packages\/[^/]+\//, "");
-    const file = path.split("/").at(-1)!;
-    const pathDisclosed = issueLower.includes(path) || issueLower.includes(suffix)
-      || (!genericBasenames.has(file) && issueLower.includes(file));
-    let score = lexicalScore;
-    if (symbolDisclosed) score += 24;
-    if (pathDisclosed) score += 32;
-    if (new RegExp(`(?:\\.|\\b)${normalizedSymbol.replace(/[$]/g, "\\$")}\\s*\\(`, "i").test(issue)) score += 8;
-    return {
-      owner: item.owner,
-      score: Math.round(score * 100) / 100,
-      lexical_score: Math.round(lexicalScore * 100) / 100,
-      symbol_disclosed: symbolDisclosed,
-      path_disclosed: pathDisclosed,
-    };
-  }).sort((a, b) => b.score - a.score || compareCodeUnits(a.owner, b.owner));
-  const limit = Number.isSafeInteger(candidateLimit) ? Math.max(1, Math.min(4_000, candidateLimit)) : 20;
-  return { candidates: candidates.slice(0, limit) };
-}
-
-/** Conservative delivery gate for implementation-owner retrieval. Thresholds
- * are intentionally exposed in the result and require an absolute score plus
- * a stable lead; benchmark policy may impose stricter external promotion. */
-export function inferIssueImplementationOwner(
-  issueValue: unknown,
-  sourceValue: unknown,
-): ImplementationOwnerInference | null {
-  const ranking = rankIssueImplementationOwners(issueValue, sourceValue);
-  const best = ranking?.candidates[0];
-  const runnerUp = ranking?.candidates[1];
-  if (!best || best.score < 18 || (runnerUp && best.score - runnerUp.score < 3)) return null;
-  return {
-    owner: best.owner,
-    score: best.score,
-    runner_up_score: runnerUp?.score ?? null,
-    symbol_disclosed: best.symbol_disclosed,
-    path_disclosed: best.path_disclosed,
-  };
 }
 
 /** Compile one probe into two independently observed receipts. The baseline is
@@ -992,7 +466,9 @@ export function environmentExecutableProbes(value = process.env.HUNCH_EXECUTABLE
 
 // ------------------------------------------------------------------ profiles
 /** What counts as verification, per domain. Paths activate a domain; verify
- *  patterns are matched against Bash/PowerShell commands run AFTER an edit. */
+ *  patterns are matched against Bash/PowerShell commands run AFTER an edit.
+ *  Test, build and lint commands of any language count everywhere (testRunners.ts);
+ *  `verify` adds what else shows the change works in that domain. */
 export interface DomainProfile {
   paths: RegExp;
   verify: RegExp;
@@ -1000,16 +476,16 @@ export interface DomainProfile {
 
 export const DEFAULT_PROFILES: Record<string, DomainProfile> = {
   backend: {
-    paths: /(^|\/)(src|lib|server|api|core|store|services?)\/|\.(ts|mts|cts|js|mjs|cjs|py|go|rs|java|rb|php|ex|exs)$/i,
-    verify: /vitest|jest|pytest|go test|cargo test|mix test|tsx --test|npm (run )?test|pnpm (run )?test|tsc|typecheck/i,
+    paths: /(^|\/)(src|lib|server|api|core|store|services?)\/|\.(ts|mts|cts|js|mjs|cjs|py|go|rs|java|kt|scala|cs|fs|rb|php|ex|exs|erl|c|cc|cpp|h|hpp|swift|dart|zig|lua|hs)$/i,
+    verify: /\btypecheck\b/i,
   },
   frontend: {
     paths: /\.(tsx|jsx|css|scss|html|vue|svelte)$|(^|\/)(components|pages|site|app|ui)\//i,
-    verify: /vite|next (build|dev)|npm run (build|dev)|pnpm (run )?(build|dev)|playwright|storybook|tsc/i,
+    verify: /\bvite(?=\s|$)|next (build|dev)|npm run (build|dev)|pnpm (run )?(build|dev)|\bplaywright (?!install)|storybook/i,
   },
   tests: {
-    paths: /(^|\/)(test|tests|__tests__|e2e|spec)\/|\.(test|spec)\.|_test\.exs$/i,
-    verify: /vitest|jest|pytest|mix test|tsx --test|npm (run )?test|pnpm (run )?test|playwright/i,
+    paths: /(^|\/)(test|tests|__tests__|e2e|spec)\/|\.(test|spec)\.|_test\.(exs|go|py|rb|dart)$|Tests?\.(php|java|kt|cs|swift)$|(^|\/)test_[^/]+\.py$/i,
+    verify: /\bplaywright (?!install)/i,
   },
   infra: {
     paths: /Dockerfile|docker-compose|\.tf$|\.tfvars$|(^|\/)(\.github|k8s|helm|terraform|infra|deploy)\/|\.ya?ml$/i,
@@ -1070,8 +546,33 @@ export const NODE_CHECK = new RegExp(NODE_CHECK_SOURCE);
 /** Hunch's own verify launcher: `<launcher> task verify [options] <id> [options] -- <cmd>`. */
 export const TASK_VERIFY_LAUNCHER = /\btask\s+verify(?:\s+(?!--(?:\s|$))\S+)*?\s+--(?:\s|$)/;
 
-/** A shell command ran. After an edit, it counts as verification when it is
- *  verify-shaped for an active domain, a generic runner (`node --test`,
+/** Programs that show, move, store or fetch files: naming a file or a test runner to one checks nothing. */
+const NO_CHECK = /^(?:cat|bat|head|tail|less|more|ls|tree|stat|wc|file|du|grep|egrep|fgrep|rg|ag|find|fd|sed|awk|sort|cut|diff|cmp|echo|printf|tee|cp|mv|rm|ln|mkdir|touch|chmod|chown|cd|pushd|popd|pwd|which|type|export|code|vim?|nano|open|git|gh|curl|wget|(?:npm|pnpm|yarn|bun|pip3?|cargo|go|gem|composer|apt(?:-get)?|brew)\s+(?:i|install|ci|add|remove|uninstall|update|upgrade|view|info|get)|Get-Content|Select-String|Copy-Item|Move-Item|Set-Content)(?:\s|$)/i;
+/** Asking a runner about itself. */
+const ABOUT = /\s(?:--help|-h|--version)(?:\s|$)/;
+/** The parts of a command line that could be a check. */
+function checkingParts(command: string): string[] {
+  const parts = (command.length > 20_000 ? null : shellSegments(command)?.map((s) => s.text)) ?? command.split(/&&|\|\||[;|\n]/);
+  return parts.map((p) => p.trim()).filter((p) => p && !NO_CHECK.test(p.replace(/^(?:sudo\s+|\w+=\S*\s+)+/, "")) && !ABOUT.test(p));
+}
+/** What a finished check's output gives away when the host says nothing of its result. */
+const FAILED_OUTPUT = /\berror TS\d+:|^npm (?:ERR!|error) /m;
+/** `state` once a check passed: every file edited so far is covered. */
+function verified(state: PipelineState): PipelineState {
+  return { ...state, verifyAfterEdit: true, editedFiles: [], domains: {}, running: undefined };
+}
+
+/** The host reports that a background command ended (Claude Code's task notification, its own
+ *  words and not the user's). It speaks for the edits made before the check started. */
+export function onBackgroundResult(state: PipelineState, notice: string | undefined): PipelineState {
+  if (!state.running || !notice || !/^\s*<task-notification>/i.test(notice)) return state;
+  const code = /\(exit code (-?\d+)\)/.exec(notice)?.[1];
+  if (code === undefined) return state;
+  return code === "0" && state.running.generation === state.editGeneration ? verified(state) : { ...state, running: undefined };
+}
+
+/** A shell command ran. After an edit, it counts as verification when it finished
+ *  without failing and is verify-shaped for an active domain, a generic runner (`node --test`,
  *  `node -e` assertions), or names an edited file — a bespoke check on the
  *  thing you changed is verification, and uncredited real checks are how a
  *  gate gets disabled out of annoyance (first live false-negative: an HTML
@@ -1079,14 +580,14 @@ export const TASK_VERIFY_LAUNCHER = /\btask\s+verify(?:\s+(?!--(?:\s|$))\S+)*?\s
 export function onCommand(
   state: PipelineState,
   command: string,
-  outcome: { status: "success" | "failure" | "unknown"; output: string } = { status: "unknown", output: "" },
+  outcome: { status: "success" | "failure" | "unknown"; output: string; running?: true } = { status: "unknown", output: "" },
   profiles = DEFAULT_PROFILES,
 ): PipelineState {
   const normalizedCommand = command.replace(/\s+/g, " ").trim().toLowerCase();
   const obligations = state.obligations.map((item): TrackedExecutionObligation => {
     const eligible = item.phase === "session"
       || (item.phase === "before-edit" && state.editGeneration === 0)
-      || (item.phase === "after-edit" && state.editedFiles.length > 0);
+      || (item.phase === "after-edit" && state.editGeneration > 0);
     const matched = eligible && item.command_alternatives.some((alternative) =>
       alternative.every((token) => normalizedCommand.includes(token.toLowerCase()))
     );
@@ -1123,18 +624,25 @@ export function onCommand(
     };
   });
   if (!state.editedFiles.length) return { ...state, obligations };
-  const editedFileNamed = state.editedFiles.some((f) => {
-    const base = f.replace(/\\/g, "/").split("/").pop();
-    return !!base && command.includes(base);
-  });
-  const verifyShaped = verifyPattern(state, profiles).test(command) || NODE_CHECK.test(command) || TASK_VERIFY_LAUNCHER.test(command);
-  if ((verifyShaped || editedFileNamed) && outcome.status !== "failure") return { ...state, obligations, verifyAfterEdit: true };
-  return { ...state, obligations };
+  const parts = checkingParts(command);
+  const names = state.editedFiles.map((f) => f.replace(/\\/g, "/").split("/").pop()).filter((n): n is string => !!n);
+  const editedFileNamed = parts.some((part) => names.some((name) => part.includes(name)));
+  const verifyShaped = TASK_VERIFY_LAUNCHER.test(command) || parts.some((part) => runsCheck(part) || verifyPattern(state, profiles).test(part) || NODE_CHECK.test(part));
+  if (!verifyShaped && !editedFileNamed) {
+    // The output file of a check that ran in the background, read once it was done.
+    const result = state.running?.generation === state.editGeneration ? summaryResult(outcome.output) : null;
+    return result === null ? { ...state, obligations } : result ? verified({ ...state, obligations }) : { ...state, obligations, running: undefined };
+  }
+  if (outcome.running || shellSegments(command)?.some((s) => s.after === "&")) return { ...state, obligations, running: { command: command.slice(0, 120), generation: state.editGeneration } };
+  const check = observedCheck(command, outcome);
+  const passed = check ? check.passed
+    : outcome.status !== "failure" && summaryResult(outcome.output) !== false && !(outcome.status === "unknown" && FAILED_OUTPUT.test(outcome.output));
+  return passed ? verified({ ...state, obligations }) : { ...state, obligations };
 }
 
 /** A verification-class skill ran (/verify, /code-review) — counts as coverage. */
 export function onSkill(state: PipelineState, skill: string): PipelineState {
-  if (/code-review|verify|review/i.test(skill)) return { ...state, verifyAfterEdit: true };
+  if (/code-review|verify|review/i.test(skill)) return verified(state);
   return state;
 }
 
@@ -1288,53 +796,7 @@ export function unverifiedNag(state: PipelineState): string {
   return `${generic} Controller obligations still pending: ${pending.slice(0, 4).map((item) => `[${item.category}] ${item.description}`).join("; ")}.`;
 }
 
-const MAX_LESSONS = 6;
 const MAX_RECALLED = 50;
-/** Any profile's check shape: the reminder fires when the agent starts proving
- *  its work, whatever the domain. */
-export const CHECK_SHAPE = new RegExp([...Object.values(DEFAULT_PROFILES).map((p) => p.verify.source), NODE_CHECK_SOURCE].join("|"), "i");
-
-/** Record lessons the grounding just delivered (dedup by id; first delivery keeps its baseline). */
-export function onLessonsDelivered(state: PipelineState, lessons: readonly Omit<PendingLesson, "reminded">[]): PipelineState {
-  const known = new Set(state.lessons.map((l) => l.id));
-  const added = lessons.filter((l) => !known.has(l.id)).map((l) => ({ ...l, reminded: false }));
-  return added.length ? { ...state, lessons: [...state.lessons, ...added].slice(-MAX_LESSONS) } : state;
-}
-
-/** The one follow-up an advisory lesson gets. It fires when the agent runs a
- *  check (test/build/typecheck) while a delivered lesson's function is still
- *  untouched: the moment the agent thinks it is done, which is when an ignored
- *  lesson would otherwise ship. Once per lesson, never a block. `hashOf`
- *  returns the function's current body hash (null: cannot tell, stay silent). */
-export function lessonReminder(
-  state: PipelineState,
-  command: string,
-  hashOf: (lesson: PendingLesson) => string | null,
-): { state: PipelineState; reminder: string } {
-  if (!CHECK_SHAPE.test(command) || !state.lessons.some((l) => !l.reminded)) return { state, reminder: "" };
-  const due: PendingLesson[] = [];
-  const lessons = state.lessons.map((l) => {
-    if (l.reminded) return l;
-    const now = hashOf(l);
-    if (now === null || l.hash === null) return l;
-    if (now !== l.hash) return { ...l, reminded: true };
-    due.push(l);
-    return { ...l, reminded: true };
-  });
-  if (!due.length) return { state: { ...state, lessons }, reminder: "" };
-  const lines = due.map((l) => {
-    const via = l.callers.length ? ` ${l.callers.slice(0, 3).map((c) => `\`${c}\``).join(", ")} call${l.callers.length === 1 ? "s" : ""} it, so your change runs through the copy that lacks the fix.` : "";
-    return `- \`${l.symbol}\` (${l.file}) is unchanged since Hunch showed you the change its same-shaped sibling \`${l.sibling}\` (${l.siblingFile}) received: ${l.change}.${via}`;
-  });
-  return {
-    state: { ...state, lessons },
-    reminder: [
-      "Hunch — before you finish: a lesson delivered earlier is still open.",
-      ...lines,
-      "The checks you are running were written before this lesson; unless one feeds this function the input the sibling's change handles, they do not show it is covered. Carry the change with a test. It does not apply only if that input cannot reach the function or is already handled another way; then say which in your final answer. \"Pre-existing\" or \"outside this task\" does not count: your change runs through this copy, so leaving it ships the gap again inside your change.",
-    ].join("\n"),
-  };
-}
 
 /** Stop-gate verdict. Blocks only at firm/strict, only with unverified product
  *  edits, and once per turn: a reminder, not a wall. */
@@ -1351,7 +813,7 @@ export function stopVerdict(state: PipelineState, firmness: Firmness): { block: 
     block: true,
     state: { ...state, blocks: state.blocks + 1 },
     reason:
-      `Hunch pipeline gate — VERIFY unsatisfied.${genericPending ? ` Product files were edited (${state.editedFiles.slice(-5).join(", ")}) but no verifying command ran afterwards (domain: ${domains}).` : ""}` +
+      `Hunch pipeline gate — VERIFY unsatisfied.${genericPending ? ` Product files were edited (${state.editedFiles.slice(-5).join(", ")}) but ${state.running?.generation === state.editGeneration ? `\`${state.running.command}\` was still running: wait for its result` : "no check has passed since"} (domain: ${domains}).` : ""}` +
       obligationReason.replace("Run command evidence matching the supplied alternatives", "Run a supplied command and obtain its expected result") + ` Do now, in order: ` +
       `(1) run the relevant test/build/typecheck for those files; ` +
       `(2) one honest paragraph attacking your own conclusion — what would make it wrong; ` +
@@ -1386,6 +848,7 @@ export function loopEnabled(root?: string): boolean {
 /** Load session state; on ANY problem return a fresh state (never throw). */
 /** Session shell-written paths kept for the Stop-time Veto. */
 export const MAX_SHELL_WRITTEN = 500;
+export const MAX_COMMITTED_HITS = 20;
 
 export function loadPipelineState(sessionId: string): PipelineState {
   try {
@@ -1396,15 +859,13 @@ export function loadPipelineState(sessionId: string): PipelineState {
     state.proofReminders = Number.isSafeInteger(raw.proofReminders) && raw.proofReminders! >= 0 ? raw.proofReminders! : 0;
     state.probeBlocks = Number.isSafeInteger(raw.probeBlocks) && raw.probeBlocks! >= 0 ? raw.probeBlocks! : 0;
     state.vetoBlocks = Number.isSafeInteger(raw.vetoBlocks) && raw.vetoBlocks! >= 0 ? raw.vetoBlocks! : 0;
+    state.running = typeof raw.running?.command === "string" && Number.isSafeInteger(raw.running.generation) ? raw.running : undefined;
+    state.committedHits = (Array.isArray(raw.committedHits) ? raw.committedHits : []).filter((h) => typeof h?.file === "string" && /^[0-9a-f]+$/.test(h?.base)).slice(-MAX_COMMITTED_HITS);
     state.shellWritten = (Array.isArray(raw.shellWritten) ? raw.shellWritten : []).filter((f): f is string => typeof f === "string").slice(-MAX_SHELL_WRITTEN);
     state.blockStreak = raw.blockStreak && typeof raw.blockStreak === "object" && typeof raw.blockStreak.key === "string"
       && Number.isSafeInteger(raw.blockStreak.count) && raw.blockStreak.count > 0
       ? { key: raw.blockStreak.key, count: raw.blockStreak.count } : undefined;
     state.vetoLogged = (Array.isArray(raw.vetoLogged) ? raw.vetoLogged : []).filter((k): k is string => typeof k === "string");
-    state.lessons = (Array.isArray(raw.lessons) ? raw.lessons : []).filter((l): l is PendingLesson => !!l && typeof l === "object"
-      && typeof l.id === "string" && typeof l.file === "string" && typeof l.symbol === "string" && typeof l.sibling === "string"
-      && typeof l.siblingFile === "string" && typeof l.change === "string" && Array.isArray(l.callers)
-      && (l.hash === null || typeof l.hash === "string") && typeof l.reminded === "boolean").slice(-MAX_LESSONS);
     state.recalled = (Array.isArray(raw.recalled) ? raw.recalled : []).filter((id): id is string => typeof id === "string").slice(-MAX_RECALLED);
     const specs = normalizeExecutionObligations(raw.obligations);
     const tracked = new Map((Array.isArray(raw.obligations) ? raw.obligations : []).map((item) => {

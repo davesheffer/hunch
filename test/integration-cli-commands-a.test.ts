@@ -188,6 +188,9 @@ describe("CLI subcommands A (wiki, heal, context, adr, why, stats, bootstrap)", 
 
     const byId = ok(f, "why", DEC_ID);
     assert.ok(byId.stdout.includes("Order controllers must use OrderService for persistence"), byId.stdout);
+
+    const byTopic = ok(f, "why", "orders.controller-db-boundary");
+    assert.match(byTopic.stdout, new RegExp(`DECISIONS:\\n {2}• ${DEC_ID} `), byTopic.stdout);
   });
 
   test("cli:why: an unresolvable --as-of ref fails with a clear message", () => {

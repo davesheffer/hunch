@@ -231,6 +231,14 @@
       }
     ]
   },
+  "check --comment": {
+    "tests": [
+      {
+        "file": "test/cli-flags-misc-2.test.ts",
+        "title": "check --comment writes only what somebody must act on, and needs --public-only"
+      }
+    ]
+  },
   "check --commit": {
     "tests": [
       {
@@ -240,6 +248,14 @@
       {
         "file": "test/check-base-veto-freshness.test.ts",
         "title": "#426: a human-confirmed veto blocks the same in --staged, --commit and --base under --strict"
+      }
+    ]
+  },
+  "check --comment": {
+    "tests": [
+      {
+        "file": "test/guard-change.test.ts",
+        "title": "only removing a signed rule passes, and the report and the comment name it"
       }
     ]
   },
@@ -984,6 +1000,14 @@
       }
     ]
   },
+  "drift --public-only": {
+    "tests": [
+      {
+        "file": "test/outside-memory.test.ts",
+        "title": "--public-only needs no shared memory, reads none, and says what it did not check"
+      }
+    ]
+  },
   "edit --context": {
     "tests": [
       {
@@ -1113,14 +1137,6 @@
       {
         "file": "test/cli-flags-misc.test.ts",
         "title": "embed --batch embeds with the stub model"
-      }
-    ]
-  },
-  "evidence-map --json": {
-    "tests": [
-      {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:evidence-map: compiles an authenticated receipt to JSON and refuses an invalid one"
       }
     ]
   },
@@ -1324,6 +1340,14 @@
       }
     ]
   },
+  "fold-held --stow": {
+    "tests": [
+      {
+        "file": "test/records-follow-git.test.ts",
+        "title": "on a branch without Hunch nothing is committed or left behind"
+      }
+    ]
+  },
   "footprint --json": {
     "tests": [
       {
@@ -1481,6 +1505,14 @@
       {
         "file": "test/grounding-capture-commit.test.ts",
         "title": "hunch index --no-auto-commit refreshes the graph without moving HEAD"
+      }
+    ]
+  },
+  "index --public-only": {
+    "tests": [
+      {
+        "file": "test/outside-memory.test.ts",
+        "title": "--public-only needs no shared memory, reads none, and says what it did not check"
       }
     ]
   },
@@ -3420,30 +3452,6 @@
       }
     ]
   },
-  "shortlist --evidence": {
-    "tests": [
-      {
-        "file": "test/cli-flags-misc-2.test.ts",
-        "title": "shortlist --evidence validates the receipt"
-      }
-    ]
-  },
-  "shortlist --json": {
-    "tests": [
-      {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit"
-      }
-    ]
-  },
-  "shortlist --limit": {
-    "tests": [
-      {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit"
-      }
-    ]
-  },
   "signoff --all": {
     "tests": [
       {
@@ -3944,22 +3952,6 @@
       }
     ]
   },
-  "ui --no-open": {
-    "tests": [
-      {
-        "file": "test/ui.test.ts",
-        "title": "cli:ui: hunch ui --port --no-open prints a keyed loopback link and serves the API with that key only"
-      }
-    ]
-  },
-  "ui --port": {
-    "tests": [
-      {
-        "file": "test/ui.test.ts",
-        "title": "cli:ui: hunch ui --port --no-open prints a keyed loopback link and serves the API with that key only"
-      }
-    ]
-  },
   "uninstall --dry-run": {
     "tests": [
       {
@@ -4083,6 +4075,14 @@
       {
         "file": "test/cli-flags-gaps.test.ts",
         "title": "veto --staged, --commit and --format each check their own file set and keep a clean verdict at exit 0"
+      }
+    ]
+  },
+  "veto --public-only": {
+    "tests": [
+      {
+        "file": "test/outside-memory.test.ts",
+        "title": "--public-only needs no shared memory, reads none, and says what it did not check"
       }
     ]
   },
@@ -4315,6 +4315,22 @@
       {
         "file": "test/team-thinking.test.ts",
         "title": "two people think about one question at once, a third reads both, and a decision settles it"
+      }
+    ]
+  },
+  "init --auto-commit": {
+    "tests": [
+      {
+        "file": "test/hooks-only-where-set-up.test.ts",
+        "title": "a plain init keeps the strict guard and auto-commit off, and says which is which"
+      }
+    ]
+  },
+  "init --no-enforce-strict": {
+    "tests": [
+      {
+        "file": "test/hooks-only-where-set-up.test.ts",
+        "title": "a plain init keeps the strict guard and auto-commit off, and says which is which"
       }
     ]
   }

@@ -126,7 +126,7 @@ export function withGroundingRenderMemo<T>(store: HunchStore, fn: () => T): T {
 
 /** Judged by committed files only, so every clone writes the same sentence whether or not it can
  *  reach that memory. */
-function memoryKeptElsewhere(root: string): boolean {
+export function memoryKeptElsewhere(root: string): boolean {
   return existsSync(join(root, ".hunch", "team.json")) || memoryPolicy(readConfig(hunchPaths(root))).home === "overlay";
 }
 
@@ -191,7 +191,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
   lines.push("- **Edit:** `hunch_check_constraints(scope)`, `hunch_blast_radius(target)`, `hunch_findings(scope?)`.");
   lines.push(
     "- **Merge:** `hunch_merge_verdict(base?)`, with views `impact` and `conformance`." +
-      (policyTools ? " Policy review: `hunch_policy(view, policy_id?)`, `hunch_policy_plan(policy_id)`; only a human activates a policy." : ""),
+      (policyTools ? " Policy review: `hunch_policy(view, policy_id?)`, `hunch policy plan <id>`; only a human activates a policy." : ""),
   );
   lines.push("- **Record:** `hunch_capture_decision` → `hunch_record_decision`; `hunch_record_correction` turns a human correction into an enforced rule; `hunch_record_finding` keeps an observation with evidence, or `thinking` the user has not decided yet. Pass the task_id.");
   lines.push("- **Finish:** when a `task verify` command was printed, run checks through it; otherwise run them as usual. When the prompt hook said the stop hook closes the task, you are done; otherwise, or for a task you started, call `hunch_task(action: \"finish\", task_id)` and show its card verbatim. Its `applications` schema carries the claim rules.");

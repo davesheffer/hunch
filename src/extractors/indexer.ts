@@ -11,6 +11,9 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
+import { IndexTooLargeError } from "../store/jsonStore.js";
+import { clearGraphFailure, noteGraphFailure } from "../core/graphStatus.js";
+import { parseAhead, PARSE_AHEAD_FILES } from "./parseAhead.js";
 import { openParseCache, type ParseCache } from "./parseCache.js";
 import { parseSource, attributeCalls, attributeQualifiedCalls, attributeRelations, MAX_BODY_TEXT_CHARS, type ParsedRelation, type QualifiedCall } from "./parse.js";
 import { isParserLoadError } from "./nativeTreeSitter.js";
@@ -20,10 +23,11 @@ import { symbolId, componentId, edgeId, sha1 } from "../core/ids.js";
 import { supersedesEdge } from "../core/edges.js";
 import { indexIsLocal } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
-import { externalImportNodeId, externalPackage } from "../core/externalImports.js";
+import { externalImportNodeId, externalPackage, importingFileId } from "../core/externalImports.js";
+import { passedOn, workspacePackages } from "./packageEntry.js";
 import { resolveRelativeImport } from "../core/relativeImports.js";
 import { compareCodeUnits } from "../core/canonicalOrder.js";
-import { extracted, inferred, type Symbol, type Edge, type Component } from "../core/types.js";
+import { extracted, inferred, type Symbol, type Edge, type Component, type EntityFor } from "../core/types.js";
 import { isGitRepo, fileGitMetrics, revExists } from "./git.js";
 import { languageFor } from "./languages.js";
 import { analyzeElixirFile, elixirExpandAt, elixirImportsIn, parseElixirDirective, type ElixirFileAnalysis } from "./elixir.js";
@@ -104,20 +108,65 @@ export function assertCompleteRepoScan(scan: RepoScan): void {
   throw new Error(`incomplete semantic source scan rejected ${scan.issues.length} file(s): ${sample}${more}`);
 }
 
+/** The languages of which not one file could be parsed. */
+const unreadLanguages = (result: Pick<IndexResult, "coverage">): IndexResult["coverage"] =>
+  result.coverage.filter((item) => item.eligible > 0 && item.reasons.parse_failed === item.eligible);
+
+/** One line per language left out of the graph because none of its files could be parsed. */
+export function describeUnreadLanguages(result: Pick<IndexResult, "coverage">): string[] {
+  return unreadLanguages(result).map((item) =>
+    `${item.language} is not in the code graph: ${item.eligible === 1 ? "its only file" : `none of its ${item.eligible} files`} could be parsed (syntax errors). Everything else is.`);
+}
+
+/** The refusal of assertNoTotalParseFailure: fixing a source file is enough to get past it. */
+export class LanguageUnreadableError extends Error {
+  constructor(message: string) { super(message); this.name = "LanguageUnreadableError"; }
+}
+
 /** A whole-language failure can be a broken grammar, not a set of bad files.
  * Refuse the entire publication so cross-language edges and curated components
- * remain consistent with the previous symbols. Read-only scans retain coverage
- * and issues for diagnostics; a valid empty scan is still publishable. */
-export function assertNoTotalParseFailure(scan: RepoScan): void {
-  const failed = scan.result.coverage.filter((item) =>
-    item.eligible > 0 && item.reasons.parse_failed === item.eligible);
+ * remain consistent with the previous symbols. A language the stored graph holds
+ * nothing of has nothing to lose: it is left out and the rest is published. Read-only
+ * scans retain coverage and issues for diagnostics; a valid empty scan is still publishable. */
+export function assertNoTotalParseFailure(scan: { result: Pick<IndexResult, "coverage">; issues: RepoSourceIssue[] }, store: HunchStore): void {
+  let failed = unreadLanguages(scan.result);
+  if (!failed.length) return;
+  const stored = new Set<string>();
+  eachStored(store, "symbols", (symbol) => {
+    const language = languageFor(symbol.file)?.id;
+    if (language) stored.add(language);
+  }, () => stored.clear());
+  failed = failed.filter((item) => stored.has(item.language));
   if (!failed.length) return;
   const details = failed.map((item) => {
     const first = scan.issues.find((issue) =>
       issue.code === "parse_failed" && languageFor(issue.path)?.id === item.language);
     return `${item.language}: all ${item.eligible} eligible file(s) failed to parse; ${first?.detail ?? "unknown parse failure"}`;
   });
-  throw new Error(`index refused — ${details.join("; ")}. Previous graph preserved.`);
+  throw new LanguageUnreadableError(`index refused — ${details.join("; ")}. Previous graph preserved.`);
+}
+
+/** The same refusal without a scan: each language is read only until one of its files parses. */
+export function assertParserReads(store: HunchStore, root: string): void {
+  const read = new Set<string>();
+  const failed = new Map<string, RepoSourceIssue[]>();
+  for (const file of repoSourceInventory(root).entries) {
+    const language = languageFor(file.path)?.id;
+    if (!language || read.has(language)) continue;
+    const { absent, source } = file.read();
+    if (absent) continue;
+    let detail = `${file.path} contains syntax errors`;
+    try {
+      // A file that can't be read says nothing about the parser.
+      if (source === null || parseSource(file.path, source, { throwOnParseError: true })?.parseable) { read.add(language); failed.delete(language); continue; }
+    } catch (error) {
+      if (isParserLoadError(error)) throw error;
+      detail = `${file.path} could not be parsed: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    failed.set(language, [...(failed.get(language) ?? []), { path: file.path, code: "parse_failed", detail }]);
+  }
+  const coverage = [...failed].map(([language, { length }]) => ({ language, eligible: length, parsed: 0, skipped: length, reasons: { parse_failed: length } }));
+  assertNoTotalParseFailure({ result: { coverage }, issues: [...failed.values()].flat() }, store);
 }
 
 /** Derive the current repository graph without writing JSON or rebuilding SQLite.
@@ -125,15 +174,18 @@ export function assertNoTotalParseFailure(scan: RepoScan): void {
  * the durable graph merely by inspecting it. Existing public graph records remain
  * inputs for the same churn/component enrichment semantics as a persisted index. */
 export function scanRepo(store: HunchStore, root: string, opts: ScanRepoOptions = {}): RepoScan {
-  const parseCache = opts.parseCache === false ? null : openParseCache(root);
+  const answers: ParseAnswers = { cache: opts.parseCache === false ? null : openParseCache(root) };
   try {
-    return scanWith(parseCache, store, root, opts);
+    return scanWith(answers, store, root, opts);
   } finally {
-    parseCache?.close();
+    answers.cache?.close();
   }
 }
 
-function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string, opts: ScanRepoOptions): RepoScan {
+/** Where this scan finds parsed files; replaced when the rest is parsed ahead without a cache. */
+interface ParseAnswers { cache: ParseCache | null }
+
+function scanWith(answers: ParseAnswers, store: HunchStore, root: string, opts: ScanRepoOptions): RepoScan {
   const inventory = repoSourceInventory(root, opts.source);
   const files = inventory.entries;
   const useGit = isGitRepo(root);
@@ -182,9 +234,9 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
   // the conservative zero default until the next full scan.
   const preservedChurn = new Map<string, number>();
   if (opts.churn === false) {
-    for (const symbol of store.json.loadAll("symbols")) {
+    eachStored(store, "symbols", (symbol) => {
       preservedChurn.set(symbol.file, Math.max(preservedChurn.get(symbol.file) ?? 0, symbol.metrics.churn_90d));
-    }
+    }, () => preservedChurn.clear());
   }
 
   // ---- pass 1: parse files -> symbols, remember per-file calls & imports ----
@@ -205,6 +257,8 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
   const k8sReferenceCandidates: Array<{ fromSymbolId: string; scope: string; refKind: string; nameKey: string; namespace: string | null; reason: string }> = [];
   const k8sSelectors: Array<{ symbolId: string; scope: string; namespace: string | null; selector: Record<string, string> }> = [];
   const k8sWorkloadLabels: Array<{ symbolId: string; scope: string; namespace: string | null; labels: Record<string, string> }> = [];
+  const goPackageOf = new Map<string, string>(); // directory and package clause
+  const passesOn = new Map<string, string[]>(); // file -> modules whose names it hands on as its own
   const phpNamespaces = new Map<string, string | null>();
   const phpUseDeclarations = new Map<string, string[]>();
   // Elixir: per-file module scopes/aliases, every module symbol by full name, and
@@ -243,7 +297,9 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
   }
   const kustomizeNamespaceFor = kustomizeNamespaces(kustomizations, new Set(rels));
 
-  for (const file of files) {
+  let parsedHere = 0;
+  let handedOver = false;
+  for (const [index, file] of files.entries()) {
     const rel = file.path;
     const read = preRead.get(rel) ?? file.read();
     if (read.absent) {
@@ -264,8 +320,12 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
     // one bad/oversized file must never abort the whole index run
     let parsed;
     try {
-      const parse = () => parseSource(rel, src, { throwOnParseError: true });
-      parsed = parseCache ? parseCache.parsed(rel, src, parse) : parse();
+      const parse = () => { parsedHere++; return parseSource(rel, src, { throwOnParseError: true }); };
+      parsed = answers.cache ? answers.cache.parsed(rel, src, parse) : parse();
+      if (parsedHere >= PARSE_AHEAD_FILES && !handedOver && files.length - index > PARSE_AHEAD_FILES) {
+        handedOver = true;
+        answers.cache = parseAhead(answers.cache, root, opts.source, rel);
+      }
     } catch (error) {
       // …but a dead PARSER is not a bad file. The native addons load on first
       // parse, so a broken load (unwritable TMPDIR, missing prebuild, an addon
@@ -398,6 +458,10 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
       if (doc.labels) k8sWorkloadLabels.push({ symbolId: fromId, scope, namespace, labels: doc.labels });
     }
     fileSymbols.set(rel, idsInFile);
+    const goPackage = rel.endsWith(".go") ? /^package\s+(\w+)/m.exec(src)?.[1] : undefined;
+    if (goPackage) goPackageOf.set(rel, `${posix.dirname(rel)}\0${goPackage}`);
+    const onward = passedOn(rel, src);
+    if (onward.length) passesOn.set(rel, onward);
     fileSymbolIndexId.set(rel, indexToId);
     const elixirAnalysis = languageFor(rel)?.id === "elixir" ? analyzeElixirFile(parsed) : null;
     perFileCalls.push({
@@ -433,13 +497,8 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
   const pyRoots = [...fileSymbols.keys()].some((f) => f.startsWith("src/")) ? ["", "src"] : [""];
   const goModule = readGoModulePath(root);
   const trackedFiles = new Set(fileSymbols.keys());
-  // A Go spec resolves the same from every importing file: scan once per package.
-  const goPackages = new Map<string, string[]>();
-  const goFilesOf = (spec: string): string[] => {
-    let files = goPackages.get(spec);
-    if (!files) goPackages.set(spec, files = goPackageFiles(spec, fileSymbols, goModule));
-    return files;
-  };
+  const goPackages = goFilesByDir(fileSymbols.keys());
+  const goFilesOf = (spec: string): string[] => goPackages.get(goPackageDir(spec, goModule)) ?? [];
   // A module defined more than once (duplicated across apps or test support) is
   // ambiguous: no edge rather than a guess.
   const elixirModuleId = (fqn: string | null): string | null => {
@@ -478,6 +537,21 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
     }
     return [file, targets] as const;
   }));
+
+  // The files a module's names may really be defined in: a package of this repository by its name, and the files an index
+  // passes on.
+  const packages = workspacePackages(root, trackedFiles);
+  const behind = (file: string, module: string): Set<string> => {
+    const seen = new Set<string>();
+    let next = resolveImportTargets(file, module);
+    if (!next.length) next = packages(module);
+    for (let depth = 0; depth < 4 && next.length; depth++) {
+      const fresh = next.filter((f) => !seen.has(f));
+      for (const f of fresh) seen.add(f);
+      next = fresh.flatMap((f) => (passesOn.get(f) ?? []).flatMap((spec) => resolveImportTargets(f, spec)));
+    }
+    return seen;
+  };
 
   // ---- pass 2: resolve calls -> symbol-level edges -------------------------
   const edges: Edge[] = [];
@@ -524,6 +598,25 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
           resolvedName = reference.symbolName;
           for (const target of reference.files) candidates.add(target);
         }
+        // A bare Go name is the package's own, whichever file holds it, and never a method. Several are one per platform.
+        const own = goPackageOf.get(file);
+        if (own && !memberOnly) {
+          const named = (nameIndex.get(calleeName) ?? []).map((id) => byId.get(id)!).filter((s) => s.kind !== "method" && goPackageOf.get(s.file) === own);
+          const here = named.filter((s) => s.file === file);
+          for (const { id: calleeId } of here.length ? here : named) {
+            if (calleeId === callerId) continue;
+            addEdge({
+              schema: "hunch.edge/1",
+              id: edgeId(callerId, calleeId, edgeType),
+              from: callerId, to: calleeId, type: edgeType,
+              reason: `${callerName} ${edgeType} ${calleeName}`, strength: 0.8,
+              provenance: extracted(0.8, [file]),
+              environment: null,
+              metadata: {},
+            });
+          }
+          continue;
+        }
         const calleeId = resolveName(resolvedName, file, candidates, nameIndex, byId);
         if (!calleeId || calleeId === callerId) continue;
         // A member call `x.foo()` only yields an edge when `foo` resolves to a
@@ -550,6 +643,7 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
     // `helper` over a same-named class method `Foo.helper`; a sole method match still
     // binds, since `module.exports = { helper() {} }` parses as a method too.
     const moduleFiles = new Map<string, Set<string>>(); // resolve each module once per file
+    const furtherFiles = new Map<string, Set<string>>();
     for (const [callerIndex, targets] of qualified) {
       const callerId = indexToId.get(callerIndex);
       if (!callerId) continue;
@@ -577,10 +671,15 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
           const targets = languageFor(file)?.id === "go" ? goFilesOf(module) : resolveImportTargets(file, module);
           moduleFiles.set(module, files = new Set(targets));
         }
-        const inModule = (nameIndex.get(callee) ?? []).filter((id) => {
+        const within = (files: ReadonlySet<string>): string[] => (nameIndex.get(callee) ?? []).filter((id) => {
           const sym = byId.get(id);
           return !!sym && files.has(sym.file);
         });
+        let inModule = within(files);
+        if (!inModule.length && nameIndex.has(callee) && languageFor(file)?.id !== "go") {
+          if (!furtherFiles.has(module)) furtherFiles.set(module, behind(file, module));
+          inModule = within(furtherFiles.get(module)!);
+        }
         const nonMethods = inModule.filter((id) => byId.get(id)!.kind !== "method");
         const matches = nonMethods.length > 0 ? nonMethods : inModule;
         if (matches.length !== 1 || matches[0] === callerId) continue;
@@ -774,19 +873,17 @@ function scanWith(parseCache: ParseCache | null, store: HunchStore, root: string
       const externalSpecifier = langId === "php" ? phpExternalSpecifier(spec) : langId === "elixir" ? null : spec;
       const dependency = externalSpecifier ? externalPackage(externalSpecifier) : null;
       const external = externalSpecifier ? externalImportNodeId(externalSpecifier) : null;
-      const anchors = [...(fileSymbols.get(file) ?? [])].sort();
-      if (!dependency || !external || !anchors.length) continue;
-      for (const anchor of anchors) {
-        addEdge({
-          schema: "hunch.edge/1",
-          id: edgeId(anchor, external, "imports"),
-          from: anchor, to: external, type: "imports",
-          reason: `${file} imports external package ${dependency}`, strength: 1,
-          provenance: extracted(1, [`${file}:imports:${spec}`]),
-          environment: null,
-          metadata: {},
-        });
-      }
+      if (!dependency || !external || !fileSymbols.get(file)?.length) continue;
+      const importer = importingFileId(file);
+      addEdge({
+        schema: "hunch.edge/1",
+        id: edgeId(importer, external, "imports"),
+        from: importer, to: external, type: "imports",
+        reason: `${file} imports external package ${dependency}`, strength: 1,
+        provenance: extracted(1, [`${file}:imports:${spec}`]),
+        environment: null,
+        metadata: {},
+      });
     }
   }
 
@@ -847,23 +944,35 @@ export function mergeScannedEdges(stored: Edge[], scanned: Edge[]): Edge[] {
   return [...carried, ...scanned.filter((edge) => !carriedIds.has(edge.id))];
 }
 
-/** The stored edges plus any `supersedes` edge a decision implies but the index lacks. A
- *  local (gitignored) graph starts empty on every clone, and only the machine that recorded a
- *  supersession ever wrote its edge; the decision itself is committed and says the same. */
-function withSupersedesEdges(store: HunchStore): Edge[] {
-  const stored = store.json.loadAll("edges");
-  const ids = new Set(stored.map((edge) => edge.id));
-  const implied: Edge[] = [];
-  for (const old of store.json.loadAll("decisions")) {
+/** Every stored record of an index kind; not kept in memory when the index is large. */
+function eachStored<K extends "symbols" | "edges">(store: HunchStore, kind: K, each: (record: EntityFor[K]) => void, restart: () => void): void {
+  if (store.json.isLargeIndex(kind)) store.json.visitIndex(kind, each, restart);
+  else for (const record of store.json.loadAll(kind)) each(record);
+}
+
+/** The stored edges a scan cannot derive again (see mergeScannedEdges), plus, for a local
+ *  graph, any `supersedes` edge a decision implies but the index lacks. A local (gitignored)
+ *  graph starts empty on every clone, and only the machine that recorded a supersession ever
+ *  wrote its edge; the decision itself is committed and says the same. */
+function carriedEdges(store: HunchStore, local: boolean): Edge[] {
+  const implied = new Map<string, Edge>();
+  if (local) for (const old of store.json.loadAll("decisions")) {
     if (!old.superseded_by) continue;
     const edge = supersedesEdge(old.superseded_by, old.id);
-    if (!ids.has(edge.id)) implied.push(edge);
+    implied.set(edge.id, edge);
   }
-  return [...stored, ...implied];
+  const stored: Edge[] = [];
+  const present = new Set<string>();
+  eachStored(store, "edges", (edge) => {
+    if (implied.has(edge.id)) present.add(edge.id);
+    if (!isExtractorEdge(edge)) stored.push(edge);
+  }, () => { stored.length = 0; present.clear(); });
+  return [...stored, ...[...implied.values()].filter((edge) => !present.has(edge.id))];
 }
 
 /** Persist one pure scan into the Git-native source of truth. */
 export function indexRepo(store: HunchStore, root: string, opts: IndexRepoOptions = {}): IndexResult {
+  store.sweepLeftovers();
   if (opts.requireClean) {
     assertCleanIndexedCode(root);
     assertCleanAuxiliarySources(root, ["composer.json"]);
@@ -875,10 +984,19 @@ export function indexRepo(store: HunchStore, root: string, opts: IndexRepoOption
     ? { kind: "commit" as const, ref: "HEAD" }
     : opts.source;
   const scan = scanRepo(store, root, { churn: opts.churn, source });
-  assertNoTotalParseFailure(scan);
+  assertNoTotalParseFailure(scan, store);
   if (opts.requireComplete) assertCompleteRepoScan(scan);
-  store.json.replaceAll("symbols", scan.symbols);
-  store.json.replaceAll("edges", mergeScannedEdges(indexIsLocal(hunchPaths(root)) ? withSupersedesEdges(store) : store.json.loadAll("edges"), scan.edges));
+  try {
+    // The larger file first: when it does not fit, nothing was replaced yet.
+    store.json.replaceAll("edges", mergeScannedEdges(carriedEdges(store, indexIsLocal(hunchPaths(root))), scan.edges));
+    store.json.replaceAll("symbols", scan.symbols);
+  } catch (error) {
+    if (!(error instanceof IndexTooLargeError)) throw error;
+    const reason = `its code graph is larger than Hunch can store (${scan.symbols.length} symbols, ${scan.edges.length} links)`;
+    noteGraphFailure(root, reason);
+    throw new Error(`the project was not indexed: ${reason}. Decisions, rules and past bugs work without it.`, { cause: error });
+  }
+  clearGraphFailure(root);
   if (!opts.graphOnly) store.json.replaceAll("components", scan.components);
   return scan.result;
 }
@@ -1034,15 +1152,17 @@ function readGoModulePath(root: string): string | null {
  *  suffix guessing, a wrong depends_on edge is worse than a missing one. A Go
  *  import names a PACKAGE (directory): its first file identifies the component
  *  for a depends_on edge, and a package-qualified call may land in any of them. */
-function goPackageFiles(spec: string, fileSymbols: Map<string, string[]>, goModule: string | null): string[] {
+function goPackageDir(spec: string, goModule: string | null): string {
   const dir = goModule && spec === goModule ? "" : goModule && spec.startsWith(`${goModule}/`) ? spec.slice(goModule.length + 1) : spec;
-  const out: string[] = [];
-  for (const f of fileSymbols.keys()) {
-    if (!f.endsWith(".go")) continue;
-    const d = toPosix(dirname(f));
-    if (dir === "" ? d === "." : d === dir) out.push(f);
-  }
-  return out.sort(compareCodeUnits);
+  return dir === "" ? "." : dir;
+}
+
+/** The .go files of each directory: read once, however many packages are imported. */
+function goFilesByDir(files: Iterable<string>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const f of files) if (f.endsWith(".go")) pushInto(out, toPosix(dirname(f)), f);
+  for (const list of out.values()) list.sort(compareCodeUnits);
+  return out;
 }
 
 interface ComponentDraft extends Component {

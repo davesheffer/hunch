@@ -64,7 +64,7 @@ test("merge lag: identical count lines merge silently, the doc lags by one, and 
     execFileSync("git", ["init", "-q", "-b", "main", root], { env });
     git("config", "commit.gpgsign", "false");
     writeFileSync(join(root, "CLAUDE.md"), "# Project\n\nUser prose stays.\n");
-    writeFileSync(join(root, ".gitignore"), ".hunch/hunch.sqlite*\n");
+    writeFileSync(join(root, ".gitignore"), ".hunch/hunch.sqlite*\n.hunch-cache/\n");
     git("add", "-A");
     git("commit", "-qm", "init");
     capture("dec_a", "first");

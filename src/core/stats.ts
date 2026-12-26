@@ -10,6 +10,7 @@
  *  `related_components`; `bugs_reprevented` is 0 until a bug reaches `regressed`;
  *  catches come only from real gate events, never a hypothetical. A skeptic running
  *  this on a young graph SHOULD see zeros — that's the honest state, not a bug. */
+import { isDisputed } from "./standing.js";
 import type { Bug, Constraint, Decision } from "./types.js";
 import type { HunchEvent } from "./events.js";
 
@@ -42,7 +43,7 @@ export interface Stats {
   generated_at: string;
   window: { since: string; from: string; to: string };
   stock: {
-    decisions: { total: number; accepted: number; superseded: number; proposed: number; rejected: number };
+    decisions: { total: number; accepted: number; superseded: number; proposed: number; rejected: number; /** Of the accepted ones: more than one live on a topic. */ disputed: number };
     invariants: { total: number; locked: number; advisory: number; stale: number };
     components: number;
     bugs: { total: number; open: number; investigating: number; fixed: number; regressed: number };
@@ -123,6 +124,7 @@ export function computeStats(input: StatsInput): Stats {
         superseded: byStatus(decisions, "superseded"),
         proposed: byStatus(decisions, "proposed"),
         rejected: byStatus(decisions, "rejected"),
+        disputed: decisions.filter(isDisputed).length,
       },
       invariants: { total: activeConstraints.length, locked, advisory: activeConstraints.length - locked, stale: input.staleConstraints },
       components: componentsTotal,
@@ -153,7 +155,7 @@ export function formatStats(s: Stats): string {
   const pct = Math.round(s.stock.coverage.pct * 100);
   L.push(`\n🧠 Hunch — engineering-memory stats\n`);
   L.push(`  STOCK (accumulated)`);
-  L.push(`    decisions:  ${s.stock.decisions.total}  (${s.stock.decisions.accepted} accepted · ${s.stock.decisions.proposed} proposed · ${s.stock.decisions.superseded} superseded)`);
+  L.push(`    decisions:  ${s.stock.decisions.total}  (${s.stock.decisions.accepted} accepted${s.stock.decisions.disputed ? `, ${s.stock.decisions.disputed} of them UNRESOLVED` : ""} · ${s.stock.decisions.proposed} proposed · ${s.stock.decisions.superseded} superseded)`);
   L.push(`    invariants: ${s.stock.invariants.total}  (${s.stock.invariants.locked} locked · ${s.stock.invariants.advisory} advisory${s.stock.invariants.stale ? ` · ${s.stock.invariants.stale} stale` : ""})`);
   L.push(`    components: ${s.stock.components}   ·   bugs: ${s.stock.bugs.total}   ·   runbooks: ${s.stock.runbooks}`);
   L.push(`    coverage:   ${pct}% of components explained by ≥1 decision  (${s.stock.coverage.components_with_decision}/${s.stock.coverage.components_total})`);

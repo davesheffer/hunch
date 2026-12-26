@@ -284,6 +284,7 @@ export type Symbol = z.infer<typeof SymbolSchema>;
 export const RetiredSignalSchema = z.object({
   symbols: z.array(z.string()).default([]).describe("symbol names this decision removed"),
   deps: z.array(z.string()).default([]).describe("external deps this decision dropped"),
+  by_file: z.record(z.string(), z.array(z.string())).optional().describe("the same names by the file each was taken out of, only those the project's code no longer had"),
 });
 export type RetiredSignal = z.infer<typeof RetiredSignalSchema>;
 
@@ -533,6 +534,8 @@ export const FindingSchema = z.object({
   provenance: ProvenanceSchema,
 });
 export type Finding = z.infer<typeof FindingSchema>;
+/** Still true of the code: neither fixed nor out of date. */
+export const isUnsettled = (f: Pick<Finding, "triage">): boolean => f.triage === "open" || f.triage === "accepted-risk" || f.triage === "scheduled";
 
 /** Thinking that is not decided yet: one person's view of one question, on one clone. People
  * who think about the same question each have their own record, so two of them writing at once

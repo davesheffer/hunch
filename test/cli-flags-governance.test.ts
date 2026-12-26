@@ -147,10 +147,9 @@ describe("cli flags: governance commands", { timeout: 900_000 }, () => {
     assert.match(custom, /"max_commits": 7/);
     assert.match(custom, /"max_mutations": 1/);
     assert.match(custom, /"max_minutes": 9/);
-    const msg = /history\/mutation budgets must be non-negative and minutes must be positive/;
-    refused(f, msg, "policy", "plan", policyId, "--history", "-1");
-    refused(f, msg, "policy", "plan", policyId, "--mutations", "nope");
-    refused(f, msg, "policy", "plan", policyId, "--minutes", "0");
+    refused(f, /--history must be a number, 0 or more \(got "-1"\)/, "policy", "plan", policyId, "--history", "-1");
+    refused(f, /--mutations must be a number, 0 or more \(got "nope"\)/, "policy", "plan", policyId, "--mutations", "nope");
+    refused(f, /minutes must be positive/, "policy", "plan", policyId, "--minutes", "0");
     commit(f, "chore: plan");
   });
 

@@ -88,8 +88,9 @@ export class PolicyRepository {
   private readonly publicHome: string;
   private readonly privateHome?: string;
 
-  constructor(root: string, private readonly store: HunchStore) {
-    this.publicHome = join(root, ".hunch");
+  /** `publicHome`: read the public records from here instead of the checkout's `.hunch/`. */
+  constructor(root: string, private readonly store: HunchStore, publicHome = join(root, ".hunch")) {
+    this.publicHome = publicHome;
     this.privateHome = store.privateDir;
   }
 

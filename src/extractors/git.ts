@@ -6,14 +6,18 @@ import { availableParallelism, devNull, tmpdir } from "node:os";
 import { isAbsolute, resolve, join, basename, dirname, relative, sep, posix } from "node:path";
 import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync, writeFileSync, lstatSync, realpathSync, readFileSync, renameSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { BASELINE_VERSION } from "../core/migrate.js";
 import { MEMLOG_FORMAT } from "../core/memorylog.js";
 import { HUNCH_COMMIT_SUBJECT, HUNCH_MANAGED_FILES, configListingFromZ } from "../core/taskTouched.js";
 import { boundedExecFileSync } from "../core/boundedSpawn.js";
-import { writeFileAtomic } from "../core/io.js";
+import { memoryWriteRefusal, removeLockDir, writeFileAtomic } from "../core/io.js";
 import { hunchAttributesAreSafe, hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
-import { safeRepoScope } from "../core/paths.js";
-import { DIFF_TRUNCATED_LINE } from "./diff.js";
+import { samePlace } from "../core/paths.js";
+import { diffWithoutSecrets } from "../core/redaction.js";
+import { notebookSource } from "../core/codeFiles.js";
+import { DIFF_TRUNCATED_LINE, type DiffStatus, type RuleFileChange } from "./diff.js";
+import type { ChangeTexts } from "../core/changeContent.js";
 import { initiatorChildEnv } from "../synthesis/initiator.js";
 
 export interface CommitMeta {
@@ -195,7 +199,7 @@ export function isGitRepo(cwd: string): boolean {
  * "malformed/unknown Git state" instead of treating both as safe. */
 export function gitWorktreeRoot(cwd: string): string | null {
   const top = gitSafeIsolated(["rev-parse", "--show-toplevel"], cwd);
-  return top ? canonicalPath(top) : null;
+  return top ? samePlace(top) : null;
 }
 
 /** True only when `cwd` is the repository's actual worktree root. Unlike
@@ -205,10 +209,6 @@ export function gitWorktreeRoot(cwd: string): string | null {
 export function isGitRepoRoot(cwd: string): boolean {
   const raw = gitSafeIsolated(["rev-parse", "--show-toplevel"], cwd);
   return !!raw && sameFilesystemEntry(raw, cwd);
-}
-
-function canonicalPath(path: string): string {
-  try { return realpathSync(path); } catch { return resolve(path); }
 }
 
 export function gitNullDevice(): string {
@@ -324,7 +324,7 @@ export function sameFilesystemEntry(left: string, right: string): boolean {
       return leftStat.dev === rightStat.dev && leftStat.ino === rightStat.ino;
     }
   } catch { /* fall back to canonical path text */ }
-  return canonicalPath(left) === canonicalPath(right);
+  return samePlace(left) === samePlace(right);
 }
 
 /** Whether two paths resolve to the same repository identity. Comparing only
@@ -348,7 +348,7 @@ function remoteIdentity(raw: string, cwd: string, purpose: "route" | "publicatio
   // Local repositories are filesystem identities, not provider aliases. Both
   // `/srv/memory` and `/srv/memory.git` may exist and publish unrelated graphs;
   // collapsing the conventional suffix is safe only for known network hosts.
-  const normalizeLocalPath = (path: string): string => canonicalPath(path).replace(/[\\/]+$/, "");
+  const normalizeLocalPath = (path: string): string => samePlace(path).replace(/[\\/]+$/, "");
   const normalizeNetworkPath = (host: string, path: string): string => {
     const normalized = trimRepoSuffix(path).replace(/^\/+/, "");
     return host === "github.com" || host === "www.github.com" ? normalized.toLowerCase() : normalized;
@@ -439,39 +439,42 @@ function localRemotePath(raw: string, cwd: string): string | null {
   const value = raw.trim();
   if (!value) return null;
   try {
-    if (value.startsWith("file://")) return canonicalPath(fileURLToPath(value));
+    if (value.startsWith("file://")) return samePlace(fileURLToPath(value));
   } catch { return null; }
   if (isAbsolute(value) || value.startsWith("./") || value.startsWith("../")) {
-    return canonicalPath(resolve(cwd, value));
+    return samePlace(resolve(cwd, value));
   }
   const scp = value.match(/^(?:[^@/]+@)?[^:/]+:.+$/);
-  if (!value.includes("://") && !scp) return canonicalPath(resolve(cwd, value));
+  if (!value.includes("://") && !scp) return samePlace(resolve(cwd, value));
   return null;
+}
+
+/** The root commits (in a shallow clone, the visible boundary) of a HEAD. They can't change while
+ *  HEAD stays the same, so they are read once per process. */
+const rootsOfHead = new Map<string, string[]>();
+function rootCommits(cwd: string, head: string): string[] {
+  const key = `${cwd}\0${head}`;
+  let roots = rootsOfHead.get(key);
+  if (!roots) {
+    roots = gitSafeIsolated(["rev-list", "--max-parents=0", head], cwd).split(/\r?\n/).filter((oid) => /^[0-9a-f]{40,64}$/i.test(oid));
+    if (roots.length) rootsOfHead.set(key, roots);
+  }
+  return roots;
 }
 
 function repositoriesShareCommitObjects(left: string, right: string): boolean {
   const leftHead = gitSafeIsolated(["rev-parse", "--verify", "HEAD^{commit}"], left);
   const rightHead = gitSafeIsolated(["rev-parse", "--verify", "HEAD^{commit}"], right);
   if (!leftHead || !rightHead) return false;
-  if (gitRawSafeIsolated(["cat-file", "-e", `${leftHead}^{commit}`], right) !== null
-    || gitRawSafeIsolated(["cat-file", "-e", `${rightHead}^{commit}`], left) !== null) return true;
-
   // Comparing only the tips misses a forked contamination: the code repo and
   // an overlay can each add a unique commit after sharing an older code
   // history. Pushing the overlay tip would still publish every reachable code
   // ancestor. Full repositories that share ancestry share at least one root;
   // for shallow repositories, also ask whether either visible boundary/root is
   // present in the other object database.
-  const roots = (cwd: string): string[] => gitSafeIsolated(["rev-list", "--max-parents=0", "HEAD"], cwd)
-    .split(/\r?\n/)
-    .filter((oid) => /^[0-9a-f]{40,64}$/i.test(oid));
-  const leftRoots = roots(left);
-  const rightRoots = roots(right);
-  if (!leftRoots.length || !rightRoots.length) return false;
-  const rightRootSet = new Set(rightRoots);
-  if (leftRoots.some((oid) => rightRootSet.has(oid))) return true;
-  return leftRoots.some((oid) => gitRawSafeIsolated(["cat-file", "-e", `${oid}^{commit}`], right) !== null)
-    || rightRoots.some((oid) => gitRawSafeIsolated(["cat-file", "-e", `${oid}^{commit}`], left) !== null);
+  const hasOneOf = (cwd: string, oids: string[]): boolean =>
+    !!gitRawSafeIsolated(["rev-list", "--no-walk", "--ignore-missing", ...oids.slice(0, 500), "--"], cwd)?.trim();
+  return hasOneOf(right, [leftHead, ...rootCommits(left, leftHead)]) || hasOneOf(left, [rightHead, ...rootCommits(right, rightHead)]);
 }
 
 function localRemoteTargets(cwd: string): string[] {
@@ -498,11 +501,11 @@ export function canonicalRemoteUrl(raw: string, cwd: string): string {
   const value = raw.trim();
   if (!value) return "";
   try {
-    if (value.startsWith("file://")) return canonicalPath(fileURLToPath(value));
+    if (value.startsWith("file://")) return samePlace(fileURLToPath(value));
   } catch { /* let Git report an invalid URL without weakening the boundary */ }
-  if (isAbsolute(value)) return canonicalPath(value);
+  if (isAbsolute(value)) return samePlace(value);
   const scp = value.match(/^(?:[^@/]+@)?[^:/]+:.+$/);
-  if (!value.includes("://") && !scp) return canonicalPath(resolve(cwd, value));
+  if (!value.includes("://") && !scp) return samePlace(resolve(cwd, value));
   return value;
 }
 
@@ -944,6 +947,8 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
   // before staging even one byte. Public `.hunch/` commits intentionally use
   // push:false and are allowed to resolve to the enclosing project repository.
   if (opts.push !== false) {
+    // Working privately (store/privateGate.ts): nothing leaves this machine.
+    if (memoryWriteRefusal(join(hunchDir, "decisions", "x.json"))) return null;
     if (unsafeOverlayPublication(hunchDir, opts.protectedRepoRoot)) {
       console.error(`hunch: refusing to auto-commit private memory at "${hunchDir}" — it is not a standalone Git repository distinct from the protected code repository. Nothing was staged, committed, or pushed. (Run \`hunch private\` or \`hunch shared --repo <url>\` to create a dedicated overlay repository.)`);
       return null;
@@ -1077,7 +1082,10 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
     // unstable tree, and it is exactly what `git reset -- .` used to clean up as a
     // side effect of the abort path these artifacts no longer take.
     if (staged.derived.length) run(["reset", "-q", "--", ...staged.derived]);
-    let memoryPaths = staged.memory;
+    // A record nobody can read never replaces a good one; `hunch status` names it.
+    const broken = staged.memory.filter((path) => unreadableRecordFile(join(hunchDir, path)));
+    for (let index = 0; index < broken.length; index += 128) run(["reset", "-q", "--", ...broken.slice(index, index + 128)]);
+    let memoryPaths = broken.length ? staged.memory.filter((path) => !broken.includes(path)) : staged.memory;
     if (memoryPaths.length === 0) return null;
     // Held captures (a state write under an active capture hold) are decided from what git
     // ACTUALLY staged, under this lock; any doubt commits everything, as base.
@@ -1264,7 +1272,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
     }
     return "committed";
   } finally {
-    try { rmSync(lock, { recursive: true, force: true }); } catch { /* released best-effort */ }
+    try { removeLockDir(lock); } catch { /* released best-effort */ }
   }
 }
 
@@ -1507,6 +1515,16 @@ function stagedMemoryPaths(
   return { memory: [...new Set(memoryPaths)], derived: [...new Set(derivedPaths)] };
 }
 
+/** Whether this record file holds something that is not JSON (cut short, conflict markers). Empty
+ *  is a merge tombstone. The code graph is rebuilt, never restored, so it isn't read here. */
+export function unreadableRecordFile(file: string): boolean {
+  if (!file.endsWith(".json") || /[\\/](?:symbols|edges)[\\/][^\\/]+$/.test(file)) return false;
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return false; }
+  if (!text.trim()) return false;
+  try { JSON.parse(text); return false; } catch { return true; }
+}
+
 /** Clone-local / DERIVED artifacts that legitimately sit inside a `.hunch` store but
  *  are never memory records: the SQLite index, temp files, and the strict hook's
  *  append-only catch-log. A store carrying one of these is a NORMAL store, not a
@@ -1523,7 +1541,8 @@ function isDerivedStoreArtifact(relativeName: string): boolean {
     // Clone-local scratch that must never ride a public flush or an overlay force-add into shared memory.
     || relativeName === "pending-commit-repairs.json"
     || relativeName === "dropped-commit-repairs.json"
-    || relativeName === "pending-doc-rules.json";
+    || relativeName === "pending-doc-rules.json"
+    || relativeName === "publication.local.json";
 }
 
 /** Case-folded, NFC-normalized match key. On a case-insensitive checkout the
@@ -1654,12 +1673,15 @@ function committableOverlayJsonPaths(hunchDir: string): string[] | null {
  *  and replace it with a higher-confidence remote record. */
 function hunchWorktreeClean(hunchDir: string, env: NodeJS.ProcessEnv): boolean {
   try {
-    return execFileSync("git", ["-C", hunchDir, "status", "--porcelain=v1", "--untracked-files=all", "--", "."], {
+    const changed = execFileSync("git", ["-C", hunchDir, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--", "."], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       env,
       timeout: pullLocalGitTimeoutMs(),
-    }).trim() === "";
+    }).split("\0").filter(Boolean);
+    // One unreadable record is left out of every commit; it must not stop everyone else's from
+    // coming and going. Git itself refuses a merge that would touch that file.
+    return changed.every((line) => /^(?: M|\?\?) /.test(line) && unreadableRecordFile(join(dirname(hunchDir), line.slice(3))));
   } catch (error) {
     notePullGitError(error);
     return false;
@@ -2004,14 +2026,54 @@ const joinedTeamFile = (overlayRoot: string): string => join(overlayRoot, ".git"
 function noteJoinedTeam(hunchDir: string): void {
   try { writeFileSync(joinedTeamFile(dirname(realpathSync(hunchDir))), "", { flag: "wx" }); } catch { /* already noted */ }
 }
+/** `merge-base` exits 1, and only 1, when the two share no commit. */
+function unrelatedHistories(hunchDir: string, a: string, b: string, env: NodeJS.ProcessEnv): boolean {
+  try { execFileSync("git", ["-C", hunchDir, "merge-base", a, b], { stdio: "ignore", env, timeout: pullLocalGitTimeoutMs() }); return false; }
+  catch (error) { return (error as { status?: number }).status === 1; }
+}
 function mayJoinFirstWriter(hunchDir: string, overlayRoot: string, localHead: string, seen: string, fetched: string, env: NodeJS.ProcessEnv): boolean {
   try { if (!statSync(join(overlayRoot, ".git")).isDirectory() || existsSync(joinedTeamFile(overlayRoot))) return false; } catch { return false; }
-  // `merge-base` exits 1, and only 1, when the two share no commit.
-  const unrelated = (sha: string): boolean => {
-    try { execFileSync("git", ["-C", hunchDir, "merge-base", localHead, sha], { stdio: "ignore", env, timeout: pullLocalGitTimeoutMs() }); return false; }
-    catch (error) { return (error as { status?: number }).status === 1; }
-  };
+  const unrelated = (sha: string): boolean => unrelatedHistories(hunchDir, localHead, sha, env);
   return unrelated(fetched) && (!seen || seen === fetched || unrelated(seen));
+}
+
+/** A remote whose history was replaced is refused, and that must not be silent. `remote`: its new
+ *  tip; `base`: the last commit it had in common with this clone, "" when unknown. Everything after
+ *  `base` is still waiting to be sent. Kept inside the clone's .git until a merge works again. */
+export interface ReplacedHistory { remote: string; base: string; /** The two still have older commits in common. */ related?: boolean }
+const replacedFile = (overlayRoot: string): string => join(overlayRoot, ".git", "hunch-history-replaced");
+export function replacedHistory(hunchDir: string): ReplacedHistory | null {
+  try {
+    const note = JSON.parse(readFileSync(replacedFile(dirname(hunchDir)), "utf8")) as ReplacedHistory;
+    const sha = (v: unknown): boolean => typeof v === "string" && /^[0-9a-f]{40,64}$/.test(v);
+    return sha(note.remote) ? { remote: note.remote, base: sha(note.base) ? note.base : "", related: note.related === true } : null;
+  } catch { return null; }
+}
+/** The last commit here that the team's repository is known to have had: the one furthest along
+ *  leaves the fewest commits to send again. "" when unknown. */
+function lastSharedCommit(hunchDir: string, localHead: string, seen: string, env: NodeJS.ProcessEnv): string {
+  const git = (...args: string[]): string => gitSafeWithEnv(args, hunchDir, env);
+  let pushed = "";
+  try { pushed = readFileSync(join(dirname(realpathSync(hunchDir)), ".git", PUSHED_NOTE), "utf8").trim(); } catch { /* never pushed */ }
+  const branch = git("symbolic-ref", "--short", "HEAD");
+  const shared = [...new Set([replacedHistory(hunchDir)?.base, seen, pushed, branch && git("rev-parse", "--verify", "--quiet", `refs/remotes/origin/${branch}`)])]
+    .filter((sha): sha is string => !!sha).map((sha) => git("merge-base", localHead, sha)).filter(Boolean)
+    .map((sha) => ({ sha, waiting: Number(git("rev-list", "--count", `${sha}..${localHead}`)) }))
+    .sort((a, b) => a.waiting - b.waiting);
+  return shared[0]?.sha ?? "";
+}
+function noteReplacedHistory(hunchDir: string, fetched: string, base: string, related: boolean): void {
+  try { writeFileAtomic(replacedFile(dirname(realpathSync(hunchDir))), JSON.stringify({ remote: fetched, base, related })); } catch { /* the merge step still fails */ }
+}
+/** Commits this clone shared before, which the fetched history has not: a force-push took them out.
+ *  Git would merge the two, and the next push would bring back what was removed. A repository that
+ *  only went back to an older commit (a restored backup) is filled up again. */
+function withoutSharedCommits(hunchDir: string, localHead: string, seen: string, fetched: string, env: NodeJS.ProcessEnv): string {
+  if (localHead === fetched) return "";
+  const meet = gitSafeWithEnv(["merge-base", localHead, fetched], hunchDir, env);
+  if (!meet || meet === fetched || meet === localHead) return "";
+  const base = lastSharedCommit(hunchDir, localHead, seen, env);
+  return base && gitSafeWithEnv(["merge-base", base, fetched], hunchDir, env) !== base ? base : "";
 }
 
 function mergeRemote(
@@ -2080,7 +2142,7 @@ function mergeRemote(
       return false;
     }
   };
-  let fetchedHead = "";
+  let fetchedHead = "", seen = "";
   if (contract) {
     lastPullGitError = undefined;
     const heads = contractRemoteHeads(hunchDir, contract, "fetch", env, timeoutMs);
@@ -2088,12 +2150,13 @@ function mergeRemote(
     if (heads.length === 0) return "unconfigured";
     if (heads.length !== 1 || heads[0]!.ref !== contract.ref) return failed("remote-heads", null);
     lastPullGitError = undefined;
-    const seen = localHead ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env) : "";
+    seen = localHead ? gitSafeWithEnv(["rev-parse", "--verify", TEAM_FETCH_REF], hunchDir, env) : "";
     fetchedHead = fetchContractRef(hunchDir, contract, env, timeoutMs);
     if (!fetchedHead) return failed("fetch");
     if (localHead) allowUnrelatedHistories ||= mayJoinFirstWriter(hunchDir, overlayRoot, localHead, seen, fetchedHead, env);
   } else {
     if (!tryGit(["rev-parse", "--abbrev-ref", "@{upstream}"], pullLocalGitTimeoutMs())) return "unconfigured";
+    seen = upstreamSha(hunchDir, env);
     if (!tryGit(["fetch", "--no-tags"])) return failed("fetch");
     lastPullGitError = undefined;
     fetchedHead = upstreamSha(hunchDir, env);
@@ -2122,6 +2185,11 @@ function mergeRemote(
     lastPullGitError = undefined;
     return adoptContractHead(hunchDir, fetchedHead, contract, env, unbornFingerprint) ? "merged" : failed("adopt-remote-head");
   }
+  const removed = localHead && !allowUnrelatedHistories ? withoutSharedCommits(hunchDir, localHead, seen, fetchedHead, env) : "";
+  if (removed) {
+    noteReplacedHistory(hunchDir, fetchedHead, removed, true);
+    return failed("history-replaced", null);
+  }
   if (tryGit(["merge", "--no-edit", ...(allowUnrelatedHistories ? ["--allow-unrelated-histories"] : []), fetchedHead])) {
     bad = firstFailure([
       ["overlay-tree-safe-after-merge", () => safeOverlayTree(overlayRoot)],
@@ -2130,9 +2198,14 @@ function mergeRemote(
       ["merged-tree-safe", () => overlayGitTreeIsSafe(hunchDir, headShaWithEnv(hunchDir, env), env)],
     ]);
     if (!bad && contract) noteJoinedTeam(hunchDir);
+    if (!bad) rmSync(replacedFile(overlayRoot), { force: true });
     return bad ? failed(bad) : "merged";
   }
   const mergeError = lastPullGitError;
+  if (localHead && unrelatedHistories(hunchDir, localHead, fetchedHead, env)) {
+    noteReplacedHistory(hunchDir, fetchedHead, lastSharedCommit(hunchDir, localHead, seen, env), false);
+    return failed("history-replaced", mergeError);
+  }
   tryGit(["merge", "--abort"], pullLocalGitTimeoutMs()); // conflict/timeout → restore a clean tree
   return failed("merge", mergeError);
 }
@@ -2326,14 +2399,18 @@ function pushAgainWhenBeaten(
 
 /** The last commit this clone pushed: inside its own .git, never committed. */
 const PUSHED_NOTE = "hunch-pushed";
+/** Whether a memory clone has anywhere to send its commits. */
+export function hasRemote(hunchDir: string): boolean {
+  try { return /^\s*\[remote /m.test(readFileSync(join(dirname(hunchDir), ".git", "config"), "utf8")); } catch { return false; }
+}
 /** Commits of a memory clone its remote does not have yet, as far as this machine knows; 0 when
  *  it has no remote. `quick` reads files only and answers 1 for "maybe" (hooks ask on every edit). */
 export function unpushedMemory(hunchDir: string, quick = false): number {
   const git = join(dirname(hunchDir), ".git");
   const read = (file: string): string => { try { return readFileSync(join(git, file), "utf8").trim(); } catch { return ""; } };
-  if (!/^\s*\[remote /m.test(read("config"))) return 0;
+  if (!hasRemote(hunchDir)) return 0;
   const branch = /^ref: (.+)$/.exec(read("HEAD"))?.[1];
-  const known = [read(PUSHED_NOTE), read(TEAM_FETCH_REF), ...(branch ? [read(branch.replace("refs/heads/", "refs/remotes/origin/"))] : [])].filter(Boolean);
+  const known = [replacedHistory(hunchDir)?.base ?? "", read(PUSHED_NOTE), read(TEAM_FETCH_REF), ...(branch ? [read(branch.replace("refs/heads/", "refs/remotes/origin/"))] : [])].filter(Boolean);
   const head = branch ? read(branch) : "";
   if (head && known.includes(head)) return 0;
   if (quick) return head ? 1 : 0; // a packed branch has not moved since it was packed
@@ -2398,6 +2475,8 @@ export interface PullHunchOptions {
   /** Past that, for a last good pull younger than `withinMs`: when `refresh` says that a
    *  pull is under way in another process, answer from the local clone instead of waiting. */
   serveStale?: { withinMs: number; refresh: (gitDir: string) => boolean };
+  /** Wait this long for a save or pull of another process on this machine, instead of answering "busy". */
+  waitForLockMs?: number;
 }
 
 /** Where a clone notes its last pull: inside its own .git, so it is never committed. */
@@ -2470,7 +2549,8 @@ function pullHunchNow(hunchDir: string, opts: PullHunchOptions): HunchPullResult
   });
   const before = headShaWithEnv(hunchDir, env);
   const lock = join(hunchDir, ".hunch-commit.lock");
-  if (acquireCommitLock(lock).state !== "acquired") return { status: "busy" };
+  const first = acquireCommitLock(lock);
+  if (first.state !== "acquired" && !(opts.waitForLockMs && waitForCommitLockHandoff(lock, first, opts.waitForLockMs))) return { status: "busy" };
   const diag: RemoteMergeDiagnostics = {};
   try {
     const timeoutMs = pullRemoteTimeoutMs(opts.timeoutMs);
@@ -2487,7 +2567,7 @@ function pullHunchNow(hunchDir: string, opts: PullHunchOptions): HunchPullResult
     }
     return { status: headShaWithEnv(hunchDir, env) !== before ? "updated" : "current" };
   } finally {
-    try { rmSync(lock, { recursive: true, force: true }); } catch { /* released best-effort */ }
+    try { removeLockDir(lock); } catch { /* released best-effort */ }
   }
 }
 
@@ -2504,6 +2584,7 @@ export function syncExistingHunch(
   timeoutMs = CAPTURE_REMOTE_TIMEOUT_MS,
   remote?: HunchRemoteContract,
 ): "pushed" | "current" | "failed" {
+  if (memoryWriteRefusal(join(hunchDir, "decisions", "x.json"))) return "failed"; // working privately: nothing is sent
   if (unsafeOverlayPublication(hunchDir, protectedRepoRoot) || !contractReady(remote)) return "failed";
   const lock = join(hunchDir, ".hunch-commit.lock");
   if (acquireCommitLock(lock).state !== "acquired") return "failed";
@@ -2537,7 +2618,7 @@ export function syncExistingHunch(
     if (!ahead) return "current";
     return pushAgainWhenBeaten(hunchDir, env, protectedRepoRoot, timeoutMs, remote) ? "pushed" : "failed";
   } finally {
-    try { rmSync(lock, { recursive: true, force: true }); } catch { /* released best-effort */ }
+    try { removeLockDir(lock); } catch { /* released best-effort */ }
   }
 }
 
@@ -2790,7 +2871,7 @@ export function checkoutCommonDir(cwd: string): string {
     return "";
   }
   if (!insideDirectory(cwd, top)) return "";
-  return canonicalPath(common);
+  return samePlace(common);
 }
 
 /** Every directory Git could resolve as `cwd`'s common dir, read from the filesystem
@@ -2847,7 +2928,7 @@ export function commonDirCandidates(cwd: string): string[] | null {
  *  The walk starts from the resolved path: a symlink inside `dir` that leads elsewhere does
  *  not count as inside. */
 function insideDirectory(path: string, dir: string): boolean {
-  for (let at = canonicalPath(path); ; at = dirname(at)) {
+  for (let at = samePlace(path); ; at = dirname(at)) {
     if (sameFilesystemEntry(at, dir)) return true;
     if (dirname(at) === at) return false;
   }
@@ -2877,7 +2958,7 @@ function gitDirServesWorktree(
   // A linked worktree's back-link names its own `.git` file, and a symlink resolves to the
   // very file it points at, so the back-link cannot vouch for a symlinked `.git`.
   if (symlinked) return false;
-  const registry = dirname(canonicalPath(gitdir));
+  const registry = dirname(samePlace(gitdir));
   if (basename(registry) !== "worktrees" || !sameFilesystemEntry(dirname(registry), common)) return false;
   try {
     const backLink = readFileSync(join(gitdir, "gitdir"), "utf8").trim();
@@ -2925,7 +3006,7 @@ export function claimSeparateGitDir(cwd: string): string {
   try {
     const link = separateGitDirLink(candidate.gitDir);
     mkdirSync(dirname(link), { recursive: true });
-    writeFileAtomic(link, `${canonicalPath(candidate.top)}\n`);
+    writeFileAtomic(link, `${samePlace(candidate.top)}\n`);
   } catch {
     return "";
   }
@@ -2956,14 +3037,14 @@ export function separateGitDirCandidate(cwd: string): { gitDir: string; top: str
   if (gitSafeIsolated(["config", "--file", join(own, "config"), "--get", "core.worktree"], own)) return null;
   if (insideDirectory(own, top)) return null;
   try {
-    const parentDotGit = join(dirname(canonicalPath(own)), ".git");
+    const parentDotGit = join(dirname(samePlace(own)), ".git");
     if (lstatSync(parentDotGit).isDirectory() && sameFilesystemEntry(parentDotGit, own)) return null;
   } catch { /* not another checkout's embedded .git directory */ }
   try {
     const prior = readFileSync(separateGitDirLink(own), "utf8").trim();
     if (prior && !sameFilesystemEntry(prior, top) && namesOwn(join(prior, ".git"))) return null;
   } catch { /* no back-link yet */ }
-  return { gitDir: canonicalPath(own), top };
+  return { gitDir: samePlace(own), top };
 }
 
 /** True when `cwd` is inside a LINKED worktree (not the main checkout): its own git
@@ -3159,8 +3240,9 @@ export function gitHeadUnsettled(cwd: string): "git-operation-in-progress" | "de
 /** Files changed in a single commit. `--root` makes the initial commit (which
  *  has no parent) report its files as additions instead of returning nothing. */
 export function commitFiles(sha: string, cwd: string): string[] {
-  return nulPaths(gitOutputOrNull(["-c", "core.quotePath=false", "diff-tree", "--no-commit-id", "--name-only", "-z", "-r", "--root", sha], cwd));
+  return nulPaths(gitOutputOrNull(commitFilesArgs(sha), cwd));
 }
+const commitFilesArgs = (sha: string): string[] => ["-c", "core.quotePath=false", "diff-tree", "--no-commit-id", "--name-only", "-z", "-r", "--root", sha];
 
 /** Raw `git log` over `.hunch/`, paired with parseMemoryLog — the memory-move
  *  timeline (each commit that changed the graph). Newest first; empty on any error
@@ -3171,14 +3253,6 @@ export function gitMemoryLog(root: string, limit = 200, pathspecs: readonly stri
     ["log", `--max-count=${limit}`, "--no-color", "--relative", `--format=${MEMLOG_FORMAT}`, "--name-status", "--", ...pathspecs],
     root,
   );
-}
-
-/** The memory commits on HEAD that no remote-tracking branch has yet: what exists only
- *  on this machine. Same `limit` and `pathspecs` as the gitMemoryLog it pairs with, so
- *  every unpushed move of that log is in the set. Empty on any error. */
-export function gitUnpushedMemoryShas(root: string, limit: number, pathspecs: readonly string[]): Set<string> {
-  const out = gitSafe(["log", `--max-count=${limit}`, "--format=%H", "HEAD", "--not", "--remotes", "--", ...pathspecs], root);
-  return new Set(out.split("\n").filter(Boolean));
 }
 
 /** The diff of a single commit restricted to `.hunch/` — what one memory move
@@ -3555,6 +3629,39 @@ export function fileAtRef(ref: string, file: string, cwd: string): string | null
   return gitRawSafe(["show", `${ref}:${file}`], cwd);
 }
 
+/** How each of these files begins at a commit (at its parent when the commit deleted it). */
+export function headsAt(ref: string, files: readonly string[], cwd: string): Map<string, string> {
+  return new Map(files.map((file) => [file, (fileAtRef(ref, file, cwd) ?? fileAtRef(`${ref}^`, file, cwd) ?? "").slice(0, 600)] as const));
+}
+
+/** What a commit changed in a notebook's own cells, as a diff's body; "" when only outputs, counts or metadata moved. */
+export function notebookChange(ref: string, file: string, cwd: string): string {
+  const cells = (at: string): string[] => (notebookSource(fileAtRef(at, file, cwd) ?? "") ?? "").split("\n");
+  const was = cells(`${ref}^`), is = cells(ref);
+  let head = 0, tail = 0;
+  while (head < was.length && head < is.length && was[head] === is[head]) head++;
+  while (tail < was.length - head && tail < is.length - head && was.at(-1 - tail) === is.at(-1 - tail)) tail++;
+  const gone = was.slice(head, was.length - tail), come = is.slice(head, is.length - tail);
+  return gone.length || come.length ? `@@ -${head + 1},${gone.length} +${head + 1},${come.length} @@\n${[...gone.map((l) => `-${l}`), ...come.map((l) => `+${l}`)].join("\n")}\n` : "";
+}
+
+/** The files that still use each of these names, as a whole word, at a commit. Null when git could not tell. */
+export function filesNaming(ref: string, names: readonly string[], cwd: string): Map<string, Set<string>> | null {
+  const out = new Map<string, Set<string>>(names.map((name) => [name, new Set<string>()]));
+  if (!names.length) return out;
+  try {
+    const text = execFileSync("git", ["-C", cwd, "-c", "core.quotePath=false", "-c", "grep.lineNumber=false", "-c", "grep.column=false", "grep", "-IowzF", "--no-color", "--full-name", ...names.flatMap((name) => ["-e", name]), ref, "--"],
+      { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 30_000, stdio: ["ignore", "pipe", "ignore"] });
+    for (const line of text.split("\n")) {
+      const cut = line.indexOf("\0");
+      if (cut > 0) out.get(line.slice(cut + 1))?.add(line.slice(ref.length + 1, cut));
+    }
+    return out;
+  } catch (error) {
+    return (error as { status?: number }).status === 1 ? out : null; // 1: no match anywhere
+  }
+}
+
 /** Name-status records for one commit, rename-aware and NUL-delimited so paths
  * with whitespace cannot corrupt the parser. */
 export function commitChanges(sha: string, cwd: string): CommitFileChange[] {
@@ -3606,112 +3713,6 @@ export function mergeRangeChanges(oldRef: string, newRef: string, cwd: string, m
 }
 
 const HEX_COMMIT_RE = /^[0-9a-f]{7,64}$/i;
-const MAX_ALIVE_SPECS = 200_000;
-/** Every submodule entry in `cat-file --batch` output for these directories, in order. Raw tree
- *  format: `<mode> <name>\0<oid bytes>`. Throws on a header it can't read: callers fail open.
- *  Exported for tests: the header git prints for an absent submodule commit changed across versions. */
-export function gitlinksInTrees(output: Buffer, dirs: readonly string[]): Set<string> {
-  const links = new Set<string>();
-  let at = 0;
-  for (const dir of dirs) {
-    const end = output.indexOf(0x0a, at);
-    if (end < 0) throw new Error("cat-file answered too few objects");
-    const header = output.toString("utf8", at, end);
-    at = end + 1;
-    // No body follows these. Newer git (2.56 on CI) prints `<oid> submodule` for a submodule whose
-    // commit isn't here, where 2.48 said `<name> missing`.
-    if (/ (?:missing|submodule|ambiguous)$/.test(header)) continue;
-    const parts = /^([0-9a-f]+) (\w+) (\d+)$/.exec(header);
-    if (!parts) throw new Error(`cat-file header: ${header}`);
-    const stop = at + Number(parts[3]);
-    if (parts[2] === "tree") {
-      const oidBytes = parts[1]!.length / 2;
-      for (let p = at; p < stop;) {
-        const space = output.indexOf(0x20, p), nul = space < 0 ? -1 : output.indexOf(0, space);
-        if (nul < 0 || nul >= stop) throw new Error("cat-file tree entry");
-        const name = output.toString("utf8", space + 1, nul);
-        if (output.toString("latin1", p, space) === "160000") links.add(dir ? `${dir}/${name}` : name);
-        p = nul + 1 + oidBytes;
-      }
-    }
-    at = stop + 1;
-  }
-  return links;
-}
-const isAtOrUnder = (links: readonly string[], p: string): boolean => links.some((g) => p === g || p.startsWith(`${g}/`));
-
-/** Which of these repo-relative paths a checkout of this repo could still have: on the tip
- *  of any local or remote branch, or gitignored (so its absence here says nothing). Memory is
- *  shared across branches, so a file missing from this checkout may just not be merged here.
- *  Returns null when git itself could not answer: callers fail open. */
-export function pathsAliveInRepo(paths: readonly string[], cwd: string): Set<string> | null {
-  // `tip:../x` kills git's whole batch and a newline shifts every later answer, so only what
-  // can be a repo path gets asked. The rest can't be alive.
-  const at = new Map(paths.flatMap((p) => {
-    const path = safeRepoScope(p)?.replace(/\/(?:\.?\/)+/g, "/");
-    return path && !/[\r\n]/.test(path) && !/(?:^|\/)\.\.(?:\/|$)/.test(path) ? [[p, path] as const] : [];
-  }));
-  const asked = [...new Set(at.values())];
-  if (!asked.length) return new Set();
-  // A hook's exported GIT_DIR would outrank -C and answer for the wrong base.
-  const env = foreignRepoEnv(process.env);
-  const git = (args: string[], input?: string): string => execFileSync("git", ["-C", cwd, ...args], {
-    input, env, encoding: "utf8", timeout: 10_000, stdio: ["pipe", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024,
-  });
-  // Git's own directory is per checkout: a linked worktree's .git isn't even a directory.
-  const alive = new Set(asked.filter((p) => p === ".git" || p.startsWith(".git/")));
-  try {
-    const tips = [...new Set(git(["for-each-ref", "--format=%(objectname)", "refs/heads", "refs/remotes"]).split("\n").filter(Boolean))];
-    // Past this git would only run out its timeout, and the page waits on it.
-    if (tips.length * asked.length > MAX_ALIVE_SPECS) return null;
-    // `./`: stored paths are relative to the Hunch root; `tip:path` alone means the git toplevel.
-    const specs = tips.flatMap((tip) => asked.map((path) => ({ path, spec: `${tip}:./${path}` })));
-    if (specs.length) {
-      const lines = git(["cat-file", "--batch-check"], specs.map((a) => a.spec).join("\n") + "\n").split("\n");
-      specs.forEach((a, i) => { if (lines[i] !== undefined && !/\bmissing$/.test(lines[i]!.trim())) alive.add(a.path); });
-    }
-    // What sits in a submodule is that repo's to answer, and check-ignore dies on any path there.
-    const gitlinks = git(["ls-files", "--stage", "-z"]).split("\0").filter((e) => e.startsWith("160000 ")).map((e) => e.slice(e.indexOf("\t") + 1));
-    const inSubmodule = (p: string): boolean => isAtOrUnder(gitlinks, p);
-    for (const p of asked) if (inSubmodule(p)) alive.add(p);
-    // A submodule only another branch has: its commit isn't in this repo, so the batch called it
-    // missing, and a path under it can't be walked. Read the directories above each path still
-    // unanswered, on every tip, in one process: spawning per tip stalls a repo with many branches.
-    const unanswered = asked.filter((p) => !alive.has(p));
-    const above = [...new Set(unanswered.flatMap((p) => {
-      const parts = p.split("/");
-      return parts.map((_, i) => parts.slice(0, i).join("/"));
-    }))];
-    if (tips.length * above.length > MAX_ALIVE_SPECS) return null;
-    if (tips.length && above.length) {
-      const pairs = tips.flatMap((tip) => above.map((dir) => ({ dir, spec: `${tip}:./${dir}` })));
-      const output = execFileSync("git", ["-C", cwd, "cat-file", "--batch"], {
-        input: pairs.map((a) => a.spec).join("\n") + "\n", env, timeout: 10_000, stdio: ["pipe", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024,
-      });
-      const links = [...gitlinksInTrees(output, pairs.map((a) => a.dir))];
-      for (const p of unanswered) if (isAtOrUnder(links, p)) alive.add(p);
-    }
-    // A directory not on disk only matches a directory pattern through a path under it.
-    // One probe can answer for two paths: `dir/x` is also asked, and is dir's probe too.
-    const probes = new Map<string, string[]>();
-    for (const p of asked) {
-      if (inSubmodule(p)) continue;
-      for (const probe of [p, `${p}/x`]) probes.set(probe, [...(probes.get(probe) ?? []), p]);
-    }
-    let ignored = "";
-    try {
-      // -z: otherwise git quotes a non-ASCII path in its answer and the lookup misses it.
-      if (probes.size) ignored = git(["check-ignore", "--stdin", "-z"], [...probes.keys()].join("\0") + "\0");
-    } catch (error) {
-      // check-ignore exits 1 when nothing matched: an answer, not a failure.
-      if ((error as { status?: number }).status !== 1) throw error;
-    }
-    for (const line of ignored.split("\0")) for (const path of probes.get(line) ?? []) alive.add(path);
-    return new Set([...at].filter(([, path]) => alive.has(path)).map(([p]) => p));
-  } catch {
-    return null;
-  }
-}
 
 /** Which of `shas` resolve to a commit, via one `git cat-file --batch-check`.
  *  Malformed values are dropped before the stdin lines are built (positional mapping).
@@ -3735,6 +3736,17 @@ export function commitsExist(shas: readonly string[], cwd: string): Set<string> 
     if (lines[i] !== undefined && !/\bmissing$/.test(lines[i]!.trim())) found.add(sha);
   });
   return found;
+}
+
+/** Which of these files their commit itself does not hold, as `commit:file`. Empty when git can't tell. */
+export function absentInCommit(asked: readonly { commit: string; file: string }[], cwd: string): Set<string> {
+  const known = asked.length ? commitsExist([...new Set(asked.map((a) => a.commit))], cwd) : null;
+  const names = [...new Set(asked.filter((a) => known?.has(a.commit) && !/[\r\n]/.test(a.file)).map((a) => `${a.commit}:${a.file}`))];
+  if (!names.length) return new Set();
+  try {
+    const out = execFileSync("git", ["-C", cwd, "cat-file", "--batch-check"], { input: `${names.join("\n")}\n`, encoding: "utf8", timeout: 10_000, stdio: ["pipe", "pipe", "ignore"], maxBuffer: 16 * 1024 * 1024 }).split("\n");
+    return new Set(names.filter((_, i) => / missing$/.test(out[i] ?? "")));
+  } catch { return new Set(); }
 }
 
 export type CommitRepairStatus = "orphaned" | "missing" | "current" | "unresolvable" | "unknown";
@@ -3889,13 +3901,8 @@ const GATE_DIFF_FLAGS = ["--no-ext-diff", "--no-textconv", "--no-color", "--unif
  *  veto, PR impact). Complete — no byte budget and no noise exclusion — or explicitly
  *  marked incomplete, so content-matched constraints fail closed instead of reading a
  *  missing hunk as "nothing added". */
-export interface GateDiff {
+export interface GateDiff extends DiffStatus {
   diff: string;
-  /** Why the diff cannot be trusted as complete (git failed, or its output exceeded
-   *  the capture ceiling). Every file without a diff block is then unevaluable. */
-  incomplete?: string;
-  /** Files whose content could not be read into the diff; unevaluable individually. */
-  unreadFiles?: string[];
 }
 
 function gateDiff(args: string[], cwd: string, what: string): GateDiff {
@@ -3920,6 +3927,113 @@ function quoteDiffPath(path: string): string {
   return `"${out}"`;
 }
 
+/** What a gate judges: one commit, a branch against a base, the working tree, or (none set) the index. */
+export interface GateSource { commit?: string; base?: string; working?: boolean; head?: string }
+
+/** The changed files of a gate, its complete diff, and what judging it needs beside the diff.
+ *  Throws when git can't say what changed: a gate must never read that as "nothing changed". */
+export function readGate({ commit, base, working, head = "HEAD" }: GateSource, cwd: string): { files: string[]; gate: GateDiff } {
+  if (commit) {
+    const files = gitOutputOrNull(commitFilesArgs(commit), cwd);
+    if (files === null) throw new Error(`git could not list what commit ${commit} changed. ${FETCH_ALL}`);
+    return { files: nulPaths(files), gate: { ...commitGateDiff(commit, cwd), texts: changeTexts(cwd, `${commit}^`, commit), ...recordFileChanges(`${commit}^`, commit, `${commit}^`, cwd) } };
+  }
+  if (base) {
+    const start = gitSafe(["merge-base", base, head], cwd);
+    const files = start ? rangeFilesOrNull(base, cwd, head) : null;
+    if (files === null) throw new Error(`git could not compare ${head} with ${base}: this checkout does not hold their common history. ${FETCH_ALL}`);
+    return { files, gate: { ...rangeGateDiff(base, cwd, head), texts: changeTexts(cwd, start, head), ...recordFileChanges(base, head, start, cwd) } };
+  }
+  if (working) return { files: workingFiles(cwd), gate: { ...workingGateDiff(cwd), texts: changeTexts(cwd, "HEAD", null) } };
+  const staged = gitOutputOrNull(stagedFilesArgs, cwd);
+  if (staged === null && isGitRepo(cwd)) throw new Error("git could not list the staged files");
+  return { files: nulPaths(staged), gate: { ...stagedGateDiff(cwd), texts: changeTexts(cwd, "HEAD", ":0") } };
+}
+const FETCH_ALL = "Fetch the full history first (git fetch --unshallow, or fetch-depth: 0 in GitHub Actions).";
+
+/** Whole files on both sides of a change, read only when asked, many in one git call.
+ *  `after` null: the working tree. */
+function changeTexts(cwd: string, before: string, after: string | null): ChangeTexts {
+  const side = (read: (files: string[]) => Map<string, string | null>): ((files: readonly string[]) => Map<string, string | null>) => {
+    const known = new Map<string, string | null>();
+    return (files) => {
+      const missing = [...new Set(files)].filter((f) => !known.has(f));
+      if (missing.length) for (const [f, text] of read(missing)) known.set(f, text);
+      return known;
+    };
+  };
+  let readWorking: ((file: string) => string | null) | undefined;
+  // Git names changed files from the repository's top; from a folder below it, a path that isn't
+  // there says nothing about the file.
+  let gone: "" | null | undefined;
+  return {
+    before: side((files) => blobTexts(before, files, cwd)),
+    after: side((files) => {
+      if (after !== null) return blobTexts(after, files, cwd);
+      readWorking ??= createRepoFileReader(cwd);
+      const missing = (): "" | null => (gone === undefined ? (gone = isGitRepoRoot(cwd) ? "" : null) : gone);
+      return new Map(files.map((f) => [f, existsSync(join(cwd, f)) ? readWorking!(f) ?? (startsBinary(join(cwd, f)) ? "\0" : null) : missing()]));
+    }),
+  };
+}
+
+/** Whether a file too big to read whole is binary, by the measure git uses. */
+function startsBinary(path: string): boolean {
+  try {
+    if (!lstatSync(path).isFile()) return false;
+    const fd = openSync(path, "r");
+    try { const head = Buffer.alloc(8000); return head.subarray(0, readSync(fd, head, 0, 8000, 0)).includes(0); } finally { closeSync(fd); }
+  } catch { return false; }
+}
+
+/** `rev:file` for many files: "" when the file isn't there, null when git could not answer. */
+export function blobTexts(rev: string, files: readonly string[], cwd: string): Map<string, string | null> {
+  const out = new Map<string, string | null>(files.map((f) => [f, null]));
+  const asked = files.filter((f) => !/[\r\n]/.test(f));
+  for (let i = 0; i < asked.length; i += 200) {
+    const batch = asked.slice(i, i + 200);
+    let raw: Buffer;
+    try {
+      raw = execFileSync("git", ["cat-file", "--batch"], { cwd, env: initiatorChildEnv(), input: batch.map((f) => `${rev}:${f}\n`).join(""), maxBuffer: GATE_DIFF_MAX_BUFFER, stdio: ["pipe", "pipe", "ignore"] });
+    } catch { continue; }
+    let pos = 0;
+    for (const f of batch) {
+      const nl = raw.indexOf(10, pos);
+      if (nl < 0) break;
+      const size = /^[0-9a-f]+ (\w+) (\d+)$/.exec(raw.toString("utf8", pos, nl));
+      pos = nl + 1;
+      if (!size) { out.set(f, ""); continue; }
+      out.set(f, size[1] === "blob" ? raw.toString("utf8", pos, pos + Number(size[2])) : "");
+      pos += Number(size[2]) + 1;
+    }
+  }
+  return out;
+}
+
+/** The rules, decisions and policies that differ between `base` and `head`. `start`: where the
+ *  change began, so a record only the base changed since is told apart from one this change touched. */
+function recordFileChanges(base: string, head: string, start: string, cwd: string): Pick<DiffStatus, "rules" | "decisions" | "policies" | "baseRev"> {
+  const at = (rev: string): Map<string, string> => new Map(nulPaths(gitOutputOrNull(["ls-tree", "-z", rev, "--", ".hunch/constraints/", ".hunch/decisions/", ".hunch/policies/"], cwd))
+    .flatMap((row) => { const m = /^\d+ blob ([0-9a-f]+)\t(?:.*\/)?([^/]+\/[^/]+\.json)$/.exec(row); return m ? [[m[2]!, m[1]!] as const] : []; }));
+  const was = at(base), is = at(head);
+  const names = [...was.keys()].filter((n) => was.get(n) !== is.get(n));
+  if (!names.length) return {};
+  const began = start === base ? was : at(start);
+  const path = (name: string): string => `./.hunch/${name}`;
+  const before = blobTexts(base, names.map(path), cwd), after = blobTexts(head, names.filter((n) => is.has(n)).map(path), cwd);
+  let version = BASELINE_VERSION;
+  try { version = (JSON.parse(fileAtRef(base, "./.hunch/manifest.json", cwd) ?? "") as { schema_version?: number }).schema_version ?? version; } catch { /* a store from before the manifest */ }
+  const of = (kind: string): RuleFileChange[] => names.filter((n) => n.startsWith(`${kind}/`))
+    .map((n) => ({ name: n.slice(kind.length + 1), base: before.get(path(n)) ?? "", head: after.get(path(n)) ?? "", touched: began.get(n) !== is.get(n), version }));
+  return { rules: of("constraints"), decisions: of("decisions"), policies: of("policies"), baseRev: base };
+}
+
+/** The files of `dirs` as they were at `rev`: path and text. */
+export function filesAtRev(rev: string, dirs: readonly string[], cwd: string): Map<string, string | null> {
+  const names = nulPaths(gitOutputOrNull(["ls-tree", "-r", "-z", "--name-only", rev, "--", ...dirs], cwd));
+  return blobTexts(rev, names.map((n) => `./${n}`), cwd);
+}
+
 /** Complete gating diff of one commit (see GateDiff). */
 export function commitGateDiff(sha: string, cwd: string): GateDiff {
   return gateDiff(["show", sha, "--format=", ...GATE_DIFF_FLAGS], cwd, `commit ${sha}`);
@@ -3928,10 +4042,17 @@ export function commitGateDiff(sha: string, cwd: string): GateDiff {
 /** The unified diff for a commit, truncated to keep SYNTHESIS prompts bounded.
  *  Machine-generated noise (see DIFF_NOISE) is excluded so the model spends its
  *  budget on code that encodes intent, not on regenerated lockfiles/build output.
+ *  Secret values are taken out (and put in `found`), a notebook shows its cells only.
  *  Not for gating: use commitGateDiff. */
-export function commitDiff(sha: string, cwd: string, maxBytes = SYNTHESIS_DIFF_BUDGET): string {
-  const out = gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--format=", "--unified=2", "--", ...DIFF_NOISE], cwd);
-  return capDiff(out, maxBytes);
+export function commitDiff(sha: string, cwd: string, maxBytes = SYNTHESIS_DIFF_BUDGET, found?: Set<string>): string {
+  let out = gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--format=", "--unified=2", "--", ...DIFF_NOISE], cwd);
+  if (out.includes(".ipynb")) out = out.split(/^(?=diff --git )/m).map((part) => {
+    const file = /^diff --git a\/.*? b\/(.*\.ipynb)$/m.exec(part)?.[1], at = part.search(/^@@ /m);
+    return file && at >= 0 ? part.slice(0, at) + notebookChange(sha, file, cwd) : part;
+  }).join("");
+  const clean = diffWithoutSecrets(out);
+  for (const value of clean.found) found?.add(value);
+  return capDiff(clean.diff, maxBytes);
 }
 
 const MAX_FIX_FILES = 20;
@@ -4066,6 +4187,15 @@ export function checkFreshnessRevision(source: { base?: string; commit?: string 
   return undefined;
 }
 
+/** Paths this file had before git renames or moves; none when git can't say. */
+export function earlierPaths(file: string, cwd: string): string[] {
+  const raw = gitRawSafeIsolated(["log", "-z", "--follow", "--diff-filter=R", "--name-status", "--format=", "--", file], cwd, 1024 * 1024);
+  const parts = (raw ?? "").split("\0").filter(Boolean);
+  const out: string[] = [];
+  for (let i = 0; i + 2 < parts.length; i += 3) if (/^\s*R\d*$/.test(parts[i]!)) out.push(parts[i + 1]!);
+  return out;
+}
+
 /**
  * Newest author date for every changed path selected by a bounded set of repository-relative
  * Hunch scopes. One Git history walk replaces the per-file process loop used by `staleness()`.
@@ -4168,8 +4298,9 @@ export function fileGitMetrics(
  *  POSIX paths nor constraint scope globs — a blocking constraint over such a
  *  file graded as a vacuous PASS, and its churn/last-commit metrics read zero. */
 export function stagedFiles(cwd: string): string[] {
-  return nulPaths(gitOutputOrNull(["-c", "core.quotePath=false", "diff", "--cached", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--diff-filter=ACMR"], cwd));
+  return nulPaths(gitOutputOrNull(stagedFilesArgs, cwd));
 }
+const stagedFilesArgs = ["-c", "core.quotePath=false", "diff", "--cached", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--diff-filter=ACMR"];
 
 /** Files changed anywhere in the working tree compared with HEAD: both staged
  * and unstaged tracked files, plus untracked files. This powers the local,
@@ -4322,15 +4453,6 @@ export function trackedFiles(cwd: string, exts: string[]): string[] {
   const out = gitSafe(["-c", "core.quotePath=false", "ls-files"], cwd);
   const all = out ? out.split("\n").filter(Boolean) : [];
   return all.filter((f) => exts.some((e) => f.endsWith(e)));
-}
-
-const INSTALLED = /^(?:\.hunch\/|\.(?:claude|codex|cursor|vscode|gemini)\/|\.mcp\.json$|(?:AGENTS|CLAUDE|GEMINI)\.md$|\.git(?:ignore|attributes)$|\.github\/(?:workflows\/hunch|copilot-instructions))/;
-
-/** Whether a commit is the one that added Hunch: its config or manifest is new, and nothing but
- *  the files `hunch init` writes is in it. */
-export function isInstallCommit(sha: string, files: readonly string[], cwd: string): boolean {
-  if (!files.some((f) => /^\.hunch\/(?:config|manifest)\.json$/.test(f)) || !files.every((f) => INSTALLED.test(f))) return false;
-  return /^\.hunch\/(?:config|manifest)\.json$/m.test(gitSafe(["diff-tree", "--root", "-r", "--no-commit-id", "--name-only", "--diff-filter=A", sha], cwd));
 }
 
 /** One commit made in this worktree, as its HEAD log tells it. */

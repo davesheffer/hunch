@@ -280,6 +280,23 @@ test("verify-state-upgrade.mjs leaves no temp dir behind when it refuses", (t) =
   assert.deepEqual(readdirSync(tmp.dir), []);
 });
 
+// ---------------------------------------------------------------- package-smoke.mjs
+test("package-smoke.mjs refuses without a package, and a package that can't be installed is a failure", (t) => {
+  const root = stage(t, "package-smoke.mjs");
+  const tmp = isolatedTmp(t);
+  const bare = run(root, "package-smoke.mjs", [], tmp.env);
+  assert.equal(bare.status, 2, bare.out);
+  assert.match(bare.out, /usage: package-smoke\.mjs <package\.tgz>/);
+  assert.deepEqual(readdirSync(tmp.dir), [], "nothing is set up before the argument is checked");
+  // An empty PATH: neither npm nor an installed Hunch of this machine can be reached.
+  const empty = join(tmp.dir, "no-programs");
+  mkdirSync(empty);
+  const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === "path") ?? "PATH";
+  const failed = run(root, "package-smoke.mjs", ["missing.tgz"], { ...tmp.env, [pathKey]: empty });
+  assert.equal(failed.status, 1, failed.out);
+  assert.match(failed.out, /FAIL {2}installs from the package/);
+});
+
 // ---------------------------------------------------------------- coverage gate
 test("gate: every tooling/*.mjs is referenced by a test or listed with a reason", () => {
   const scripts = readdirSync(join(PROJECT_ROOT, "tooling")).filter((f) => f.endsWith(".mjs")).sort();

@@ -1,10 +1,12 @@
 import { spawn } from "node:child_process";
 import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { detachedNodeArgs } from "../core/detachedNode.js";
 import { hunchPaths } from "../core/paths.js";
 import { HunchStore } from "../store/hunchStore.js";
 import { pullHunchStatusDetailed, syncExistingHunch, unpushedMemory, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
 import { ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, untrustedTeamStoreMessage, overlayMatchesTeamRemote, advertisedTeamRemoteContract } from "../integrations/team.js";
+import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
 import { pinSharedRemote, sharedRemoteFor } from "../integrations/sharedRoute.js";
 
 let openStore: HunchStore | null = null;
@@ -16,6 +18,8 @@ export function clearTrackedStore(): void { openStore = null; }
 
 export type TeamStoreOptions = {
   requireFreshTeamMemory?: boolean;
+  /** Only what is committed here: no team store, overlay or personal record is needed or read. */
+  publicOnly?: boolean;
   /** An ordinary read may use what a pull of the last minute brought (hooks run on every
    *  edit). For ten minutes after that it still answers at once, while another process pulls. */
   reuseRecentPull?: boolean;
@@ -41,7 +45,7 @@ function refreshInBackground(root: string, gitDir: string): boolean {
   try {
     try { writeFileSync(claim, String(process.pid), { flag: "wx" }); }
     catch (e) { return (e as NodeJS.ErrnoException).code === "EEXIST"; }
-    const child = spawn(process.execPath, [...process.execArgv, entry, "team-refresh"], { cwd: root, detached: true, stdio: "ignore", windowsHide: true });
+    const child = spawn(process.execPath, detachedNodeArgs([...process.execArgv, entry, "team-refresh"]), { cwd: root, detached: true, stdio: "ignore", windowsHide: true });
     child.once("error", () => rmSync(claim, { force: true }));
     child.unref();
     return true;
@@ -87,6 +91,7 @@ export function openTeamStore(root: string, opts: TeamStoreOptions = {}): {
   // would turn a missing team rule into a false pass (and could publish a first
   // write in the code repository). An explicit HUNCH_PRIVATE_DIR remains the
   // documented per-process override and therefore owns its own availability.
+  if (opts.publicOnly) return { store: (openStore = new HunchStore(hunchPaths(root), { publicOnly: true })), teamWired: null, teamPullStatus: null };
   const explicitOverlay = !!process.env.HUNCH_PRIVATE_DIR?.trim();
   const teamFile = join(hunchPaths(root).hunch, "team.json");
   const teamAdvertised = !explicitOverlay && existsSync(teamFile);
@@ -98,6 +103,7 @@ export function openTeamStore(root: string, opts: TeamStoreOptions = {}): {
   const teamWired = ensureTeamOverlay(root);
   const store = new HunchStore(hunchPaths(root));
   openStore = store;
+  if (store.policyIsNews && store.privateDir) ensureSharedOverlayPointer(root, store.privateDir, store.privateAutoCommit, store.mode === "shared" ? "shared" : "private");
   const overlayWarning = store.overlayResolutionWarning(explicitOverlay && existsSync(teamFile));
   if (overlayWarning) console.error(`[hunch] ⚠ ${overlayWarning}`);
   if (advertisedTeam && (store.mode !== "shared"

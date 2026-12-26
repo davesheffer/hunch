@@ -248,7 +248,7 @@ test("a stale hook reports the Hunch options its block carried, so a re-install 
   } finally { cleanupDir(r); }
 });
 
-test("hunch doctor flags a dead strict pre-commit launcher as stale and says how to keep --strict", { timeout: 120_000 }, () => {
+test("hunch doctor flags a dead strict pre-commit launcher as stale, and the plain init it recommends keeps --strict", { timeout: 120_000 }, () => {
   const r = repo();
   try {
     writeFileSync(join(r, "app.ts"), "export const seed = 7;\n");
@@ -266,7 +266,13 @@ test("hunch doctor flags a dead strict pre-commit launcher as stale and says how
     });
     const out = `${run.stdout}${run.stderr}`;
     assert.match(out, /⚠ stale: pre-commit/);
-    assert.match(out, /--enforce-strict/, "the hint must name the init option that keeps the strict guard");
+    assert.doesNotMatch(out, /dropped/);
+    const init = spawnSync(process.execPath, [TSX, CLI, "init", "--no-index", "--no-providers", "--no-agent-hooks"], {
+      cwd: r, env: { ...process.env, HUNCH_PRIVATE_DIR: "", HUNCH_SYNTH_PROVIDER: "deterministic", NO_COLOR: "1" }, encoding: "utf8",
+    });
+    assert.equal(init.status, 0, init.stdout + init.stderr);
+    assert.deepEqual(hookReport(r).preCommit.flags, ["--strict"]);
+    assert.equal(hookReport(r).preCommit.state, "installed");
   } finally { cleanupDir(r); }
 });
 

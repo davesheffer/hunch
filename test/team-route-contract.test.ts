@@ -280,6 +280,8 @@ test("a CLI command refuses all handlers when its route changes during the start
     const stalledRemote = `${connection.rewriteBase.replace(/^https:/, "git:")}memory.git`;
     fixture.env = {
       ...fixture.env,
+      // The pull has to give up on this remote well inside the 20 s allowed below; CI sets 20 s.
+      HUNCH_PULL_GIT_TIMEOUT_MS: "8000",
       HTTP_PROXY: "", HTTPS_PROXY: "", ALL_PROXY: "",
       NO_PROXY: "127.0.0.1,localhost",
       http_proxy: "", https_proxy: "", all_proxy: "",
@@ -571,6 +573,7 @@ test("fresh team auto-discovery bounds a non-responsive transport and removes it
     const code = makeCodeFixture(base, "bounded-autojoin-code", `${connection.rewriteBase}memory.git`);
     code.env = {
       ...code.env,
+      HUNCH_PULL_GIT_TIMEOUT_MS: "", // the default bound is what this test measures; CI widens it
       HTTP_PROXY: "", HTTPS_PROXY: "", ALL_PROXY: "",
       NO_PROXY: "127.0.0.1,localhost",
       http_proxy: "", https_proxy: "", all_proxy: "",
@@ -842,7 +845,7 @@ test("a legacy team file derives a sole master branch without silently assuming 
       "--severity", "blocking",
       "--forbid-dep", "axios",
     ], 0);
-    assert.match(captured, /private memory committed \+ pushed/i, captured);
+    assert.match(captured, /shared memory committed \+ pushed/i, captured);
     assert.match(
       execFileSync("git", ["--git-dir", memoryRemote, "grep", "-F", rule, "refs/heads/master", "--", ".hunch/constraints"], { encoding: "utf8" }),
       new RegExp(rule),
@@ -988,7 +991,7 @@ test("strict PreToolUse is silent when the local overlay route mismatches commit
   try {
     const fixture = makeSharedFixture(base, "hook-mismatch");
     const recorded = recordBlockingRule(fixture, "STALE_OVERLAY_RULE: never import axios in src/app.ts");
-    assert.match(recorded, /private memory committed \+ pushed/, recorded);
+    assert.match(recorded, /shared memory committed \+ pushed/, recorded);
     const replacementRemote = makeMemoryRemote(base, "hook-replacement-memory");
     writeFileSync(join(fixture.root, ".hunch/team.json"), `${JSON.stringify({ shared_repo: replacementRemote }, null, 2)}\n`);
     writeFileSync(join(fixture.root, ".hunch/config.json"), "{\"firmness\":\"strict\"}\n");
@@ -1024,7 +1027,7 @@ test("strict PreToolUse is silent when a configured team overlay is stale and it
     const fixture = makeSharedFixture(base, "hook-stale-offline");
     const rule = "STALE_OFFLINE_RULE_MUST_NOT_DENY: never import axios in src/app.ts";
     const recorded = recordBlockingRule(fixture, rule);
-    assert.match(recorded, /private memory committed \+ pushed/i, recorded);
+    assert.match(recorded, /shared memory committed \+ pushed/i, recorded);
     writeFileSync(join(fixture.root, ".hunch/config.json"), "{\"firmness\":\"strict\"}\n");
     const unavailable = `${fixture.memoryRemote}.offline`;
     renameSync(fixture.memoryRemote, unavailable);

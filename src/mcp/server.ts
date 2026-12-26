@@ -1,9 +1,10 @@
+import { memoryStranded } from "../integrations/gitFootprint.js";
+import { leftOutNote, recordWithoutSecrets } from "../core/redaction.js";
 import { hooksLeftBehind } from "../integrations/health.js";
 import { conventionSupplements } from '../core/conventionDelivery.js';
-import { type HldDraft, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, canonicalSource as hldCanonicalSource, grillingProtocol as hldGrillingProtocol, importHld, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft } from "../core/hld.js";
+import { type HldDraft, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, canonicalSource as hldCanonicalSource, grillingProtocol as hldGrillingProtocol, importHld, reimportBlock as hldReimportBlock, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft } from "../core/hld.js";
 import { fieldCitationText } from "../core/fieldProvenance.js";
 import { canonicalJson } from "../constitution/canonical.js";
-import { siblingGrounding } from "../core/siblingfix.js";
 import type { DerivedState } from "../core/stateRecords.js";
 /**
  * MCP server — the structured two-way API into the Hunch (DESIGN.md §7 / App. A).
@@ -17,7 +18,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { hunchPaths, findRoot, toPosixTarget, repoRelativeTarget } from "../core/paths.js";
+import { hunchPaths, findRoot, repoFiles, toPosixTarget, repoRelativeTarget } from "../core/paths.js";
 import { matchSymbolsTiered } from "../core/glob.js";
 import { resolveMcpToolset } from "./toolset.js";
 import { installLeanToolList } from "./leanToolList.js";
@@ -26,6 +27,7 @@ import { effectiveForbids } from "../core/constraintmatch.js";
 import { readConfig } from "../core/config.js";
 import { canonicalRootPath, resolveActiveRoot } from "./roots.js";
 import { HunchStore } from "../store/hunchStore.js";
+import { allDesigns, designHome } from "../store/designHome.js";
 import { KEPT_HERE, privateNote } from "../store/personalHome.js";
 import { StateRefusal, SubscribeResponseSchema, capabilities, partitionOf, readState, recordsState, stateHomeFor, subscribeState, writeState } from "../store/stateBinding.js";
 import { captureState, captureBatchState } from "../store/stateCapture.js";
@@ -36,29 +38,21 @@ import { decisionId, findingId } from "../core/ids.js";
 import { buildCorrectionConstraint } from "../core/correction.js";
 import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
+import { givenTripwires, keptTripwires, watchNote } from "../core/tripwires.js";
 import { refreshExistingGrounding, takeGroundingSkipNotice } from "../integrations/providers.js";
 import { leanGroundingEnabled } from "../integrations/claudemd.js";
+import { notIndexed } from "../extractors/unread.js";
 import { localWorktreeChanges, scanWorktreesAsync } from "../extractors/siblingWorktrees.js";
 import { workspaceLedgerView, localChangeRows, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
 import { workspacesConfig } from "../core/config.js";
-import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, rangeFiles, rangeGateDiff, commitFiles, commitGateDiff, stagedFiles, stagedGateDiff, workingFiles, workingGateDiff, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
+import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, readGate, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
 import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
-import { formatSearchHit, formatStructure } from "../core/format.js";
+import { ANSWER_CHARS, fitLines, formatSearchHit, formatStructure, ruleStateTag } from "../core/format.js";
 import { isStateKind, stateSupplements } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
-import { diagnoseIssueCorrectionStage, formatCorrectionStageDiagnostic } from "../core/correctionStage.js";
-import {
-  compileVerifiedEvidenceMap,
-  EvidenceExecutionSchema,
-  EvidenceInterventionSchema,
-  EvidenceProbeSchema,
-  formatVerifiedEvidenceMap,
-  VerifiedEvidenceReceiptSchema,
-} from "../core/evidenceMap.js";
-import { collectCorrectionStageSources } from "../extractors/correctionSources.js";
 import {
   buildDeliveryEnvelope,
   ACCEPTED_DELIVERY_PROFILE_POLICIES,
@@ -95,18 +89,23 @@ import { ConstitutionService, policyEvaluationEnvelope } from "../constitution/s
 import { NOT_UPGRADABLE_REASON, isUpgradableCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { G2_RUNBOOK_CATEGORIES } from "../constitution/g2.js";
-import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
-import { renderMarkdown, renderImpact, verdict } from "../core/checkreport.js";
+import { KEEP_OUT, overlayNote, showsOverlayMemory } from "../integrations/keepOut.js";
+import { renderMarkdown, reportIsClean, renderImpact, verdict } from "../core/checkreport.js";
 import { nowData, wikiStatus, publicHome, readWikiManifestAt } from "../wiki/wiki.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/indexer.js";
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
 import { unmergedTag } from "../extractors/landing.js";
-import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, elsewhere } from "../core/topics.js";
+import { usesHunch } from "../core/repoProfile.js";
+import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, elsewhere, sameTopic } from "../core/topics.js";
 import { mayReplace } from "../core/dupdetect.js";
 import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
 import { me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, thinkingSupplements, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
-import { formatWhyRecord, more, WHY_CAP, WHY_RECORD_ID } from "../core/whyRecord.js"; // WHY_CAP: per record-type cap in hunch_why
+import { fitAnswer } from "./answerSize.js";
+import { listingOrder } from "../core/recordOrder.js";
+import { formatWhyRecord, more, WHY_CAP, WHY_RECORD_ID, whyPage } from "../core/whyRecord.js"; // WHY_CAP: per record-type cap in hunch_why
+import { replacedHistoryNote } from "../integrations/replacedHistory.js";
+import { bareTitle, standing, standingNote } from "../core/standing.js";
 import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, type Escalation } from "../core/escalations.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { scanRecord, publicationWarning, loadVocabulary } from "../core/publication.js";
@@ -131,6 +130,8 @@ type ToolResult = {
 const ok = (text: string): ToolResult => ({ content: [{ type: "text", text }] });
 const err = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
 
+/** Tools that save what the assistant hands in. */
+const SAVES_TEXT = /^hunch_(?:record_|signoff$|challenge$)/;
 /** Never hand the agent a blank answer. An empty observation reads as a signal in
  *  itself (an agent that sees nothing after a call guesses at what it means), so a
  *  tool result whose text is empty or whitespace-only is replaced by one sentence
@@ -169,16 +170,23 @@ const invalid = (text: string): ToolResult => err(`Invalid: ${text}`);
  *  agent-driven directory change or worktree entry, so a stdio server's cached root never
  *  moves by itself; this field is the client-agnostic fallback, resolved fresh on every
  *  call by the generic tool wrapper. */
-const cwdHintField = z.string().optional().describe(
-  "Your directory, if not where the session started (e.g. a worktree); writes commit there.",
-);
+const cwdHintField = z.string().optional();
 
-/** Shared by hunch_record_decision/correction/finding — identical text repeated 3x
- *  otherwise. hunch_context's task_id field differs (delivery vs. save) and keeps its
- *  own description. */
-const saveTaskIdField = TaskIdSchema.optional().describe(
-  "Task ID, to attribute this save to it; never affects capture authority.",
-);
+/** Attributes a save to its task; never affects who may decide. */
+const saveTaskIdField = TaskIdSchema.optional();
+
+/** The everyday tools that answer for one checkout without naming `cwd` themselves. They get
+ *  it bare: hunch_context says what it is, and each schema is read every session. Without it an agent in
+ *  another worktree would hear the home checkout's memory. */
+const BARE_CWD_TOOLS: ReadonlySet<string> = new Set([
+  "hunch_query", "hunch_why", "hunch_check_constraints", "hunch_blast_radius", "hunch_findings", "hunch_structure",
+  "hunch_merge_verdict", "hunch_compare", "hunch_runbook", "hunch_now", "hunch_escalations", "hunch_challenge",
+]);
+function withCwd(name: string, config: unknown): unknown {
+  if (!BARE_CWD_TOOLS.has(name)) return config;
+  const { inputSchema, ...rest } = config as { inputSchema?: object };
+  return { ...rest, inputSchema: { ...inputSchema, cwd: z.string().optional() } };
+}
 
 /** Pulls the cwd hint out of a tool call's already-parsed first argument. The wrapper
  *  runs for EVERY tool (read and write), so this assumes nothing about any one tool's
@@ -209,12 +217,12 @@ const overlayLabel = (store: HunchStore): string => store.unified
 /** Honest auto-commit suffix: reports only what flushCapture ACTUALLY did. A skipped
  *  commit (backstop/lock/nothing staged) says nothing — the record is on disk and the
  *  next flush sweeps it up; claiming "auto-committed" there would be a lie. */
-const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public" | "private", mode: string, publicHunchDir: string): string =>
+const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public" | "private", mode: string, publicHunchDir: string, privateDir: string | null | undefined): string =>
   flush === "held" ? ` (${heldNotice(publicHunchDir)})`
   : flush === "pushed" ? ` (committed + pushed to the ${mode === "shared" ? "shared team store" : "private repo"})`
     : flush === "committed"
       ? home === "private"
-        ? ` (saved on this machine, not pushed yet: offline, no upstream, or a merge conflict. Hunch keeps trying; \`hunch ${mode === "shared" ? "shared" : "private"} --sync\` tries now)`
+        ? privateDir && replacedHistoryNote(privateDir, mode) ? ` (saved on this machine, not pushed. Tell the user: ${replacedHistoryNote(privateDir, mode)})` : ` (saved on this machine, not pushed yet: offline, no upstream, or a merge conflict. Hunch keeps trying; \`hunch ${mode === "shared" ? "shared" : "private"} --sync\` tries now)`
         : " (auto-committed to .hunch/ — rides your next push)"
       : "";
 
@@ -651,6 +659,22 @@ function misrouteGuard(root: string, subject: string, relatedFiles: readonly str
   );
 }
 
+/** What was asked, for the first line of an answer; a pasted log is not sent back. */
+const echo = (asked: string): string => asked.length > 300 ? `${asked.slice(0, 299)}…` : asked;
+
+/** Decision files no answer can include, for the answers that say nothing is recorded: a file with
+ *  merge conflict markers may hold the very decision asked about. */
+const unreadable = (store: HunchStore): string => {
+  const files = store.unreadableDecisionFiles();
+  return files.length ? `\n⚠ ${files.length} decision file(s) could not be read, so this may be wrong: ${files.slice(0, 5).join(", ")}${files.length > 5 ? ", …" : ""}. Look for merge conflict markers.` : "";
+};
+
+/** Names the files repoFiles() did not keep, so a mistyped path is not dropped in silence. */
+const leftOut = (files: readonly string[] | undefined, root: string): string => {
+  const outside = (files ?? []).filter((f) => f.trim() && !repoFiles([f], root).length);
+  return outside.length ? ` Left out, not in this repository: ${outside.join(", ")}.` : "";
+};
+
 /** The file-evidence field, if any, each nuryel_write facet carries: related_files
  *  for decisions, affected_files for findings/bugs, and scope (the glob list a
  *  constraint applies to — the same role hunch_record_correction's
@@ -705,7 +729,13 @@ const destinationRoot = (home: "public" | "private", store: HunchStore, root: st
 // caller what was withheld rather than truncating silently.
 /** How long a call for another worktree waits for the calls already running. */
 const ROOT_WAIT_MS = 20_000;
+/** What the graph leaves out, wherever dependents are counted. */
+const NOT_FOLLOWED = "Calls through an object's methods may be missing.";
+/** Other worktrees kept ready beside the home root. */
+const PARKED_ROOTS = 4;
+const TIMELINE_CAP = 25;
 const DEP_CAP = 25; // dependents in hunch_get_dependents
+const NEAR_CAP = 12; // invariants of dependents in hunch_blast_radius, the most severe first
 const QUERY_HITS = 8; // hunch_query matches (was 12)
 const FINDINGS_CAP = 12; // hunch_findings listing
 const FINDINGS_MAX = 50; // hunch_findings limit ceiling
@@ -727,7 +757,6 @@ export const firstSentence = (text: string): string => {
   const gist = flat.slice(0, cut);
   return gist.length > FINDING_GIST_CHARS ? `${gist.slice(0, FINDING_GIST_CHARS - 1)}…` : gist;
 };
-const SEV_CONSTRAINT: Record<string, number> = { blocking: 3, warning: 2, advisory: 1 };
 const SEV_BUG: Record<string, number> = { critical: 4, high: 3, medium: 2, low: 1 };
 
 const EXECUTION_OBLIGATION_SCHEMA = z.object({
@@ -1191,6 +1220,7 @@ function rebuildFreshIndex(store: HunchStore): string | undefined {
   for (let attempt = 0; attempt < 2; attempt++) {
     const before = store.sourceStamp();
     store.reindexIfMoved();
+    if (store.indexBehind) return undefined; // the next call tries again
     const after = store.sourceStamp();
     if (before === after) return after;
   }
@@ -1322,7 +1352,8 @@ export const MCP_INSTRUCTIONS_LEAN = [
 export function mcpInstructions(root?: string): string {
   const text = leanGroundingEnabled(root) ? MCP_INSTRUCTIONS_LEAN : MCP_INSTRUCTIONS;
   const behind = root ? hooksLeftBehind(root) : [];
-  return behind.length ? `${text}\nGit ignores ${behind.join(" and ")}, so this checkout may have no lifecycle hooks. If no prompt hook opened a task, tell the user once: running \`hunch init\` here makes memory arrive by itself.` : text;
+  const stranded = root && memoryStranded(root) ? "\nNew memory is not reaching this repository's commits: its pre-commit hook lacks Hunch's lines (a hook manager may have rewritten it). Tell the user once: `hunch init` puts them back or prints what to add." : "";
+  return behind.length ? `${text}${stranded}\nGit ignores ${behind.join(" and ")}, so this checkout may have no lifecycle hooks. If no prompt hook opened a task, tell the user once: running \`hunch init\` here makes memory arrive by itself.` : text + stranded;
 }
 
 export function buildServerWithRootControl(initialRoot: string, options: RootControlOptions = {}): RootControlledServer {
@@ -1377,6 +1408,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     try {
       const pulled = pullHunchStatusDetailed(store.privateDir, {
         remote: startupTeamRoute ?? advertisedTeamRemoteContract(root, join(store.privateDir, "..")),
+        ...(force ? { waitForLockMs: 3_000 } : {}),
       });
       status = pulled.status;
       if (pulled.detail) console.error(`[hunch-mcp] team memory pull failed (${describePullFailure(pulled.detail)})`);
@@ -1394,7 +1426,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   };
   const FORCED_PULL_RETRY_MS = 2_000;
   const FORCED_FAILURE_LIMIT = 3;
-  let lastForcedFailure: { at: number; status: TeamMemoryPullStatus; subject: string } | null = null;
+  type ForcedFailure = { at: number; status: TeamMemoryPullStatus; subject: string } | null;
+  let lastForcedFailure: ForcedFailure = null;
   // True only during the synchronous prefix of a tool callback whose request
   // wrapper just pulled shared memory fresh (set/cleared around the callback).
   let requestPulledFresh = false;
@@ -1468,77 +1501,114 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   const hiddenTools = new Set(toolset.hidden);
   if (toolset.hidden.length) process.stderr.write(`[hunch-mcp] tool groups: ${toolset.groups.length ? toolset.groups.join(", ") : "core only"} (${toolset.source}); ${toolset.hidden.length} specialist tool(s) hidden — HUNCH_MCP_TOOLS=all or .hunch/config.json mcp_tools to expose\n`);
   const server = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: mcpInstructions(root) });
-  installLeanToolList(server, () => toolset.unlisted);
+  installLeanToolList(server, () => {
+    const left = new Set(toolset.unlisted);
+    // Two rare tools are listed while the user has something to answer with them.
+    try { if (pendingImportedAdrReviews(store.recs("decisions")).length) left.delete("hunch_review_imported_adr"); } catch { /* unreadable memory: not listed */ }
+    try { if (allDesigns(store, root).some(({ draft }) => draft.status !== "approved")) left.delete("hunch_hld"); } catch { /* unreadable design: not listed */ }
+    return left;
+  }, toolset.all);
   let activeRequests = 0;
   let pendingRoot: string | null = null;
-  let pendingScheduled = false;
   let closed = false;
-  const activateRoot = (next: string): void => {
-    // canonicalRootPath: a case/8.3 spelling difference must not read as a
-    // DIFFERENT repo — that closed the live store and re-prepared everything
-    // on every same-repo client connect (issue #54).
-    const canonical = canonicalRootPath(findRoot(next));
-    if (canonical === canonicalRootPath(root)) return;
-    const prepared = prepareRoot(canonical, explicitOverlay, true);
-    startupPullPending = false;
-    const previous = store;
-    root = prepared.root;
-    teamFile = prepared.teamFile;
-    teamAdvertised = prepared.teamAdvertised;
-    startupTeamConfig = prepared.startupTeamConfig;
-    startupTeamRoute = prepared.startupTeamRoute;
-    store = prepared.store;
-    nextRemotePullAt = prepared.nextRemotePullAt;
-    consecutivePullFailures = prepared.consecutivePullFailures;
-    indexedSourceStamp = prepared.indexedSourceStamp;
-    lastForcedFailure = null;
-    forcedFailureStreak = 0;
-    previous.close();
-    console.error(`[hunch-mcp] serving Hunch at ${root} (client root)`);
+  // `root`, `store` and the rest are the context of the calls running now. `home` is where a
+  // call without `cwd` belongs: the spawn root, or the root the client moved to. A `cwd` borrows
+  // the server for its own call; the context it displaced is parked (database handle closed) so
+  // coming back costs no pull and no rebuild.
+  // canonicalRootPath: a case/8.3 spelling difference must not read as a DIFFERENT repo — that
+  // closed the live store and re-prepared everything on every same-repo client connect (#54).
+  const rootKey = (path: string): string => canonicalRootPath(findRoot(path));
+  let active = canonicalRootPath(root);
+  let home = active;
+  let homeRoot = root;
+  type RootContext = PreparedRoot & {
+    startupPullPending: boolean; forcedFailureStreak: number; lastFreshPullAt: number; lastForcedFailure: ForcedFailure;
+  };
+  const parked = new Map<string, RootContext>();
+  const enterRoot = (target: string): void => {
+    if (target === active) return;
+    const next: RootContext = parked.get(target)
+      ?? { ...prepareRoot(target, explicitOverlay, true), startupPullPending: false, forcedFailureStreak: 0, lastFreshPullAt: 0, lastForcedFailure: null };
+    parked.delete(target);
+    // No stamp: whether the index is still current is asked again when the root comes back.
+    parked.set(active, { root, teamFile, teamAdvertised, startupTeamConfig, startupTeamRoute, store, nextRemotePullAt, consecutivePullFailures, indexedSourceStamp: undefined, startupPullPending, forcedFailureStreak, lastFreshPullAt, lastForcedFailure });
+    store.close();
+    const extra = [...parked.keys()].filter((key) => key !== home);
+    for (const key of extra.slice(0, Math.max(0, extra.length - PARKED_ROOTS))) parked.delete(key);
+    ({ root, teamFile, teamAdvertised, startupTeamConfig, startupTeamRoute, store, nextRemotePullAt, consecutivePullFailures, indexedSourceStamp, startupPullPending, forcedFailureStreak, lastFreshPullAt, lastForcedFailure } = next);
+    active = target;
   };
 
   const applyPendingRoot = (): void => {
-    pendingScheduled = false;
     if (closed || activeRequests || !pendingRoot) return;
     const next = pendingRoot;
     pendingRoot = null;
     try {
-      activateRoot(next);
+      moveHome(next);
     } catch (error) {
       console.error(`[hunch-mcp] client root change refused: ${(error as Error).message}`);
     }
   };
 
-  const schedulePendingRoot = (): void => {
-    if (closed || activeRequests || !pendingRoot || pendingScheduled) return;
-    pendingScheduled = true;
-    queueMicrotask(applyPendingRoot);
+  const moveHome = (target: string): void => {
+    enterRoot(target);
+    if (home !== target) parked.delete(home);
+    home = target;
+    homeRoot = root;
+    console.error(`[hunch-mcp] serving Hunch at ${root} (client root)`);
   };
 
   const setRoot = (next: string): void => {
     if (closed) throw new Error("MCP server is closed");
-    const canonical = findRoot(next);
-    if (canonical === root) {
-      pendingRoot = null;
-      return;
-    }
-    if (activeRequests) {
-      pendingRoot = canonical;
-      return;
-    }
+    const target = rootKey(next);
     pendingRoot = null;
-    activateRoot(canonical);
+    if (target === home) return;
+    if (activeRequests) pendingRoot = target;
+    else moveHome(target);
   };
+
+  /** Calls waiting for a root other than the active one, oldest first. Only one root is served at
+   *  a time, so every handler sees one stable root and store for its whole run. */
+  const waiting: Array<{ target: string | null; admit: (refusal: string | null) => void }> = [];
+  const admitWaiting = (): void => {
+    applyPendingRoot();
+    while (waiting.length) {
+      const next = waiting[0]!;
+      const target = next.target ?? home;
+      if (target !== active && activeRequests) return;
+      let refusal: string | null = null;
+      try {
+        enterRoot(target);
+        activeRequests++;
+      } catch (error) {
+        refusal = `Failed to switch Hunch to your working directory (${target}): ${(error as Error).message}`;
+      }
+      waiting.shift();
+      next.admit(refusal);
+    }
+  };
+  /** Take the server for one call at `target` (null: home). Resolves to the reason it could not. */
+  const takeRoot = (target: string | null): Promise<string | null> => new Promise((settle) => {
+    const entry = { target, admit: (refusal: string | null) => { clearTimeout(timer); settle(refusal); } };
+    const timer = setTimeout(() => {
+      waiting.splice(waiting.indexOf(entry), 1);
+      settle(`Hunch is serving ${root} and cannot safely switch to ${target ? `your working directory (${target})` : homeRoot} while another call is in flight. Retry once the other call completes.`);
+      admitWaiting();
+    }, ROOT_WAIT_MS);
+    waiting.push(entry);
+    admitWaiting();
+  });
 
   const dispose = (): void => {
     if (closed) return;
     closed = true;
     pendingRoot = null;
+    for (const entry of waiting.splice(0)) entry.admit("The MCP server is closed.");
     store.close();
   };
 
   const runStartupSync = (): void => {
-    if (closed || activeRequests || !startupPullPending) return;
+    if (closed || activeRequests || active !== home || !startupPullPending) return;
     startupPullPending = false;
     pullTeamMemory();
     try {
@@ -1592,46 +1662,24 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     if (!always) keepOutSaid = true;
     return { ...result, content: [...content, { type: "text", text: KEEP_OUT }] };
   };
-  const rootWaiters: Array<() => void> = [];
-  /** Wakes when the last running call ends, or after `ms`. Several calls can wake together, so
-   *  the caller checks activeRequests again and takes the root without another await between. */
-  const callEnded = (ms: number): Promise<void> => new Promise((wake) => {
-    const timer = setTimeout(wake, ms);
-    rootWaiters.push(() => { clearTimeout(timer); wake(); });
-  });
   /** Handlers by name, for the views that answer in another tool's words (MCP_MERGED_TOOLS). */
   const answers = new Map<string, UntypedToolHandler>();
   const answerAs = (name: string, args: Record<string, unknown>, extra: unknown): Promise<ToolResult> =>
     answers.get(name)!(args, extra) as Promise<ToolResult>;
   server.registerTool = ((name: string, config: unknown, callback: UntypedToolHandler) =>
-    !answers.set(name, callback) || hiddenTools.has(name) ? undefined : registerTool(name, config, async (...args: unknown[]) => {
+    !answers.set(name, callback) || hiddenTools.has(name) ? undefined : registerTool(name, withCwd(name, config), async (...args: unknown[]) => {
       // The Claude Code CLI never advertises roots/list_changed for an agent `cd` or worktree
-      // entry, so the cached root never moves and writes land where the process was spawned.
-      // Write tools therefore accept an optional `cwd` (see cwdHintField) as a client-agnostic
-      // fallback, resolved fresh on every call rather than cached, re-homing this stdio
-      // process the way a roots notification would. That is only safe when no other request
-      // is in flight, so that case is refused instead of risked.
-      const cwdHint = cwdHintOf(args[0]);
+      // entry, so the home root never moves by itself. Tools therefore accept `cwd`, a
+      // client-agnostic fallback that holds for that one call: several agents of one session
+      // share this process, each in its own worktree, and none may move the others.
       // A pinned root is the whole point of `hunch mcp --root`: a served partition must not
       // follow the caller's working directory into some other checkout.
-      if (cwdHint !== undefined && !pinned) {
-        const target = canonicalRootPath(findRoot(cwdHint));
-        if (target !== canonicalRootPath(root)) {
-          // Several agents of one session share this process, each in its own worktree, so the
-          // root is usually free again in a moment.
-          const deadline = Date.now() + ROOT_WAIT_MS;
-          while (activeRequests !== 0 && Date.now() < deadline) await callEnded(deadline - Date.now());
-          if (activeRequests !== 0) {
-            return err(`Hunch is serving ${root} and cannot safely switch to your working directory (${target}) while another call is in flight. Retry once the other call completes.`);
-          }
-          try {
-            setRoot(cwdHint);
-          } catch (error) {
-            return err(`Failed to switch Hunch to your working directory (${cwdHint}): ${(error as Error).message}`);
-          }
-        }
-      }
-      activeRequests++;
+      const cwdHint = pinned ? undefined : cwdHintOf(args[0]);
+      const target = cwdHint === undefined ? null : rootKey(cwdHint);
+      if (waiting.length || (target ?? home) !== active) {
+        const refusal = await takeRoot(target);
+        if (refusal) return err(refusal);
+      } else activeRequests++;
       try {
         // Routing is live state, not a startup constant. A branch switch or
         // `hunch shared` can add/remove team.json while this stdio process remains
@@ -1679,6 +1727,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         } catch { /* corrupt/churning local source — serve the last durable indexed view */ }
         // A shared-miss check in the callback's synchronous prefix may reuse this
         // request's fresh pull; any later (post-await) check falls back to a forced pull.
+        const leftOut = new Set<string>();
+        if (SAVES_TEXT.test(name)) args[0] = recordWithoutSecrets(args[0], leftOut);
         const result = await withInitiator(initiatorFromClient(server.server.getClientVersion()?.name), () => {
           requestPulledFresh = pulledFresh;
           try {
@@ -1690,13 +1740,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (teamAdvertised && !matchesStartupTeamRoute()) {
           return refused("The team-memory route changed while the tool was running. Its startup destination was not published; reconnect Hunch before retrying.");
         }
-        const answer = keepOut(name, explicitEmpty(name, args[0], result)) as ToolResult;
-        const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : privateNote(root, (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n"));
+        const answer = keepOut(name, fitAnswer(name, explicitEmpty(name, args[0], result), () => store.graphMissing())) as ToolResult;
+        if (leftOut.size) answer.content = [...(answer.content ?? []), { type: "text" as const, text: `Tell the user: ${leftOutNote(leftOut)}` }];
+        const said = (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n");
+        const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : [overlayNote(store, said), privateNote(root, said)].filter(Boolean).join("\n");
         return label ? { ...answer, content: [...answer.content, { type: "text" as const, text: label }] } : answer;
       } finally {
         activeRequests--;
-        for (const wake of activeRequests ? [] : rootWaiters.splice(0)) wake();
-        schedulePendingRoot();
+        admitWaiting();
       }
     })) as typeof server.registerTool;
 
@@ -1704,19 +1755,20 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_query",
     {
-      title: "Query Hunch",
+      title: "Search memory",
       description:
-        "Full-text + graph search across the engineering memory (decisions, bugs, constraints, components, symbols). Returns ranked records with provenance. Use this to ask 'why' questions about the codebase. Not for orienting on a known file or symbol (hunch_context / hunch_why give the curated slice with its blast radius) or for finding where code lives (hunch_structure).",
-      inputSchema: { query: z.string().describe("A natural-language question or keywords.") },
+        "Search decisions, bugs, constraints and code symbols by words. Not for a known file or symbol (hunch_why) or where code lives (hunch_structure).",
+      inputSchema: { query: z.string() },
     },
     async ({ query }): Promise<ToolResult> => {
       const hits = await store.hybridSearch(query, QUERY_HITS, { embedder: await embedderReady });
-      if (!hits.length) return ok(`No matches for "${query}".`);
+      if (!hits.length) return ok(`No matches for "${echo(query)}".`);
+      const record = store.toldRecords();
       const lines = hits.map((h) => {
-        const r = store.resolve(h.ref);
-        return `${formatSearchHit(h, r?.record)}${provLine(r?.record)}`;
+        const r = record(h.ref);
+        return `${formatSearchHit(h, r)}${provLine(r as Parameters<typeof provLine>[0])}`;
       });
-      return ok(`Top matches for "${query}": ${LOOKUP_DATA_FRAMING}\n\n${lines.join("\n")}`);
+      return ok(`Top matches for "${echo(query)}": ${LOOKUP_DATA_FRAMING}\n\n${lines.join("\n")}`);
     },
   );
 
@@ -1726,10 +1778,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_runbook",
     {
-      title: "Find a runbook for a task",
+      title: "Find a runbook",
       description:
-        "Look up the proven 'how-to' (ordered steps + files) for a recurring task — runbook-SCOPED retrieval (searches within runbooks, not the whole graph). Use at the START of a task to reuse a known procedure instead of re-deriving it. Advisory. Not for design rationale (hunch_why) or free-text memory search (hunch_query).",
-      inputSchema: { task: z.string().describe("The task/intent, e.g. 'add an MCP tool' or 'cut a release'.") },
+        "Known steps for a recurring task; call before working them out again. Not for rationale (hunch_why).",
+      inputSchema: { task: z.string().describe("e.g. 'cut a release'") },
     },
     async ({ task }): Promise<ToolResult> => {
       const hits = await store.searchRunbooks(task, 5, { embedder: await embedderReady });
@@ -1749,19 +1801,20 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_why",
     {
-      title: "Explain why a file/symbol is the way it is",
+      title: "Why code is this way",
       description:
-        "The decisions, bugs, and constraints that explain a file, symbol, or one record by id (dec_/con_/bug_/fnd_/cmp_), with evidence and what was rejected. Views: `current` = the single live decision for a topic; `timeline` = how the decisions on a target changed and what superseded them; `bugs` = past bugs like a symptom, with cause, fix and recurrence (call it before fixing a failure). `as_of` (commit/tag/branch) shows what was believed then. Not for a budgeted task brief (hunch_context), keyword search (hunch_query), or where-is-it questions (hunch_structure).",
+        "The decisions, bugs and constraints behind code, with what was rejected. current = a topic's live decision; timeline = how decisions changed; bugs = past bugs like a symptom (call before fixing a failure). Not for a task brief (hunch_context) or search (hunch_query).",
       inputSchema: {
-        target: z.string().describe("A file path, symbol name, or record id; a topic for `current`; a symptom, symbol or file for `bugs`."),
-        view: z.enum(["why", "current", "timeline", "bugs"]).optional().describe("Default why."),
-        as_of: z.string().optional().describe("Time-travel ref: a commit sha, tag, or branch (e.g. v0.7.0). Omit for the current view."),
+        target: z.string().describe("file, symbol or record id; a topic for current, a symptom for bugs"),
+        view: z.enum(["why", "current", "timeline", "bugs"]).optional(),
+        as_of: z.string().optional().describe("as believed at this commit, tag or branch"),
+        page: z.number().int().min(1).optional(),
       },
     },
-    async ({ target, view, as_of }, extra): Promise<ToolResult> => {
+    async ({ target, view, as_of, page = 1 }, extra): Promise<ToolResult> => {
       if (as_of && view && view !== "why") return invalid(`as_of works with the default view only, not view "${view}".`);
       if (view === "current") return answerAs("hunch_current_decision", { topic: target }, extra);
-      if (view === "timeline") return answerAs("hunch_timeline", { target }, extra);
+      if (view === "timeline") return answerAs("hunch_timeline", { target, page }, extra);
       if (view === "bugs") return answerAs("hunch_bug_lineage", { symptom_or_symbol: target }, extra);
       const thought = /^tht_[0-9a-f]+$/.test(target.trim()) ? threadFor(threads(store), target) : undefined;
       if (thought) return ok(`${threadText(thought, Date.now())}\n\n${LOOKUP_DATA_FRAMING}`);
@@ -1784,29 +1837,33 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       // A hand-written id held now but not in force at as_of: say so, like a generated id.
       if (asOf && !w.byId && idMiss(w) && heldNow()) w = { ...w, byId: { id: target, record: null, asOf } };
       if (w.byId?.record) return ok([...formatWhyRecord(w.byId), ...(w.byId.record.kind === "decision" && !asOf ? thinkingBehind(store, w.byId.id) : []), "", LOOKUP_DATA_FRAMING].join("\n"));
-      // Highest-signal first, then cap: invariants by severity, decisions by
-      // confidence, bugs by severity — so a hot file's trim drops the tail, not
-      // the records that matter most.
-      const decisions = [...w.decisions].sort((a, b) => (b.provenance.confidence ?? 0) - (a.provenance.confidence ?? 0));
-      const constraints = [...w.constraints].sort((a, b) => (SEV_CONSTRAINT[b.severity] ?? 0) - (SEV_CONSTRAINT[a.severity] ?? 0));
-      const bugs = [...w.bugs].sort((a, b) => (SEV_BUG[b.severity] ?? 0) - (SEV_BUG[a.severity] ?? 0));
-      const parts: string[] = [`Why for "${target}":`];
+      // store.why orders the lists: the most severe rules first, then signed, then the newest.
+      const decisions = whyPage(w.decisions, page, target), constraints = whyPage(w.constraints, page, target), bugs = whyPage(w.bugs, page, target);
+      if (page > 1 && !decisions.shown.length && !constraints.shown.length && !bugs.shown.length) return ok(`Nothing more recorded for "${target}": page ${page - 1} or an earlier one is the last.`);
+      const records = (max: number): string[] => {
+        const text = (value: string): string => value.length > max ? `${value.slice(0, max).trimEnd()}…` : value;
+        return [
+          ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${standing(d)}] ${d.date.slice(0, 10)} ${d.title}${d.decision === bareTitle(d.title) ? "" : `\n      ${text(d.decision)}`}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
+          ...(constraints.shown.length ? [`\nCONSTRAINTS (must not break):\n${constraints.shown.map((c) => `  • ${c.id} [${c.severity}${ruleStateTag(c)}] ${text(c.statement)}${provLine(c)}`).join("\n")}${constraints.note}`] : []),
+          ...(bugs.shown.length ? [`\nBUG HISTORY:\n${bugs.shown.map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}${b.root_cause === b.title ? "" : `\n      root cause: ${text(b.root_cause)}`}${provLine(b)}`).join("\n")}${bugs.note}`] : []),
+        ];
+      };
+      const parts: string[] = [`Why for "${target}"${page > 1 ? ` (page ${page})` : ""}:`];
       if (w.byId) parts.push(`\n${formatWhyRecord(w.byId).join("\n")}`);
-      if (decisions.length)
-        parts.push(`\nDECISIONS:\n${decisions.slice(0, WHY_CAP).map((d) => `  • ${d.id} [${d.status}] ${d.title}\n      ${d.decision}${provLine(d)}`).join("\n")}${more(decisions.length, WHY_CAP, "narrow the target")}`);
-      if (constraints.length)
-        parts.push(`\nCONSTRAINTS (must not break):\n${constraints.slice(0, WHY_CAP).map((c) => `  • ${c.id} [${c.severity}] ${c.statement}${provLine(c)}`).join("\n")}${more(constraints.length, WHY_CAP)}`);
-      if (bugs.length)
-        parts.push(`\nBUG HISTORY:\n${bugs.slice(0, WHY_CAP).map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}\n      root cause: ${b.root_cause}${provLine(b)}`).join("\n")}${more(bugs.length, WHY_CAP)}`);
+      const full = records(Infinity);
+      parts.push(...(full.join("").length <= ANSWER_CHARS ? full : [...records(240), "\nLong texts are cut; hunch_why(<id>) shows a record in full."]));
+      if (page > 1) return ok(parts.join("\n"));
       if (w.components.length) parts.push(`\nCOMPONENTS: ${w.components.map((c) => `${c.name} (${c.id})`).join(", ")}`);
       if (w.symbols.length) parts.push(`\nSYMBOLS: ${w.symbols.slice(0, WHY_CAP * 2).map((s) => `${s.name} [fan-in ${s.metrics.fan_in}, churn ${s.metrics.churn_90d}]`).join(", ")}${more(w.symbols.length, WHY_CAP * 2)}`);
+      const open = asOf ? [] : store.liveFindingsFor(target).filter((f) => f.triage === "open");
+      if (open.length) parts.push(`\nOPEN FINDINGS (known gaps):\n${open.slice(0, 5).map((f) => `  • ${f.id} [${f.severity}] ${f.title}`).join("\n")}${more(open.length, 5)}`);
       const recentTasks = store.tasksFor(target, 5);
       if (recentTasks.length) {
         parts.push(`\nRECENT TASKS (agent work that touched this):\n${recentTasks.map((t) => `  • ${t.id} ${t.finished_at.slice(0, 10)} ${t.title} — ${t.lessons.length} lesson(s), ${t.applied.length} applied, ${t.saved.length} saved${t.conformance.some((c) => c.outcome === "violated") ? ", rule VIOLATED" : ""}`).join("\n")}`);
       }
       if (parts.length === 1) parts.push("\n(No recorded decisions/bugs/constraints yet for this target.)");
       else parts[0] += ` ${LOOKUP_DATA_FRAMING}`;
-      return ok(parts.join("\n"));
+      return ok(parts.join("\n") + (w.decisions.length ? "" : unreadable(store)));
     },
   );
 
@@ -1823,25 +1880,25 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const bugs = store.bugLineage(symptom_or_symbol);
       const fixes = store.pastFixes(symptom_or_symbol)
         .map((d) => `• ${d.id} ${d.title}${d.commit ? ` (${d.commit.slice(0, 8)})` : ""}${d.context ? `\n    ${d.context.replace(/\s+/g, " ").slice(0, 300)}` : ""}${provLine(d)}`);
-      const fixed = fixes.length ? `Earlier fixes about this:\n\n${fixes.join("\n")}` : "";
-      if (!bugs.length) return ok(fixed || `No matching bugs for "${symptom_or_symbol}".`);
+      const found = store.pastFindings(symptom_or_symbol).map((f) => `• ${f.id} [${f.triage}/${f.severity}] ${f.title}\n    ${f.observation.replace(/\s+/g, " ").slice(0, 400)}${provLine(f)}`);
+      const fixed = [fixes.length ? `Earlier fixes about this:\n\n${fixes.join("\n")}` : "", found.length ? `Findings about this:\n\n${found.join("\n")}` : ""].filter(Boolean).join("\n\n");
+      if (!bugs.length) return ok(fixed || `No matching bugs for "${echo(symptom_or_symbol)}".`);
       const lines = bugs.map((b) => {
         const l = b.lineage;
         return `• ${b.id} [${b.status}/${b.severity}] ${b.title}\n    symptom: ${b.symptom}\n    root cause: ${b.root_cause}\n    lineage: introduced=${l.introduced_commit ?? "?"} fixed=${l.fixed_commit ?? "?"} recurrence_of=${l.recurrence_of ?? "—"} → decision=${l.spawned_decision ?? "—"} constraint=${l.spawned_constraint ?? "—"}${provLine(b)}`;
       });
-      return ok(`Bugs related to "${symptom_or_symbol}":\n\n${lines.join("\n")}${fixed ? `\n\n${fixed}` : ""}`);
+      return ok(`Bugs related to "${echo(symptom_or_symbol)}":\n\n${lines.join("\n")}${fixed ? `\n\n${fixed}` : ""}`);
     },
   );
 
   // -- hunch_check_constraints ---------------------------------------------
-  const SEVERITY_RANK: Record<string, number> = { blocking: 3, warning: 2, advisory: 1 };
   server.registerTool(
     "hunch_check_constraints",
     {
-      title: "Check invariants in scope",
+      title: "Rules in scope",
       description:
-        "Return constraints whose scope matches a glob/path, sorted by severity. Call this BEFORE editing code to avoid breaking intentional invariants. Returns each constraint's id, severity, enforcement, statement, and rationale. Not for what depends on the target, or invariants reached only through dependents (hunch_blast_radius).",
-      inputSchema: { scope: z.string().describe("A path or glob, e.g. src/auth/** or src/auth/session.ts; several may be comma-separated") },
+        "The rules on a path. Call BEFORE editing code. Not for rules reached through dependents (hunch_blast_radius).",
+      inputSchema: { scope: z.string().describe("path or glob; several comma-separated") },
     },
     async ({ scope }): Promise<ToolResult> => {
       // A changed-file list ("a.ts, b.ts") used to match as ONE literal path and
@@ -1853,10 +1910,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const cons = (parts.length ? parts : [scope])
         .flatMap((p) => store.checkConstraints(p))
         .filter((c) => !seen.has(c.id) && !!seen.add(c.id))
-        .sort((a, b) => (SEVERITY_RANK[b.severity] ?? 0) - (SEVERITY_RANK[a.severity] ?? 0));
+        .sort(listingOrder);
       if (!cons.length) return ok(`No constraints in scope "${scope}".`);
-      const lines = cons.map((c) => `• ${c.id} [${c.severity}/${c.enforcement}] ${c.statement}\n    rationale: ${c.rationale}${provLine(c)}`);
-      return ok(`Constraints affecting "${scope}":\n\n${lines.join("\n")}`);
+      const full = cons.map((c) => `• ${c.id} [${c.severity}/${c.enforcement}${ruleStateTag(c)}] ${c.statement}\n    rationale: ${c.rationale}${provLine(c)}`);
+      const brief = (c: Constraint): string => `• ${c.id} [${c.severity}${ruleStateTag(c)}] ${c.statement.length > 200 ? `${c.statement.slice(0, 200).trimEnd()}…` : c.statement}`;
+      const blocking = cons.filter((c) => c.severity === "blocking").length;
+      return ok(full.join("\n").length <= ANSWER_CHARS
+        ? `Constraints affecting "${scope}":\n\n${full.join("\n")}`
+        : `Constraints affecting "${scope}": ${cons.length}, ${blocking} of them blocking. Blocking first, without the rationale; hunch_why(<id>) shows one in full.\n\n${fitLines(cons.map(brief), "ask for one file or a smaller folder", ANSWER_CHARS - 400)}`);
     },
   );
 
@@ -1872,20 +1933,20 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     async ({ symbol }): Promise<ToolResult> => {
       const matches = resolveSymbols(store, symbol);
       const ids = matches.length ? matches.map((s) => s.id) : [symbol];
-      const all = new Map<string, { id: string; depth: number; via: string }>();
-      for (const id of ids) for (const d of store.getDependents(id)) if (!all.has(d.id)) all.set(d.id, d);
-      const deps = [...all.values()].sort((a, b) => a.depth - b.depth);
+      const deps = store.dependentsOfAny(ids);
       // A real path the index has no symbols for reaches here too (resolveSymbols
       // correctly refuses to suffix-resolve it, #334) — don't tell the caller a
       // path we can confirm is real "isn't indexed".
       if (!deps.length) {
+        const gap = notIndexed(matches[0]?.file ?? symbol);
+        if (gap) return ok(`What depends on "${symbol}" is unknown: it is ${gap}.`);
         const known = store.isKnownPath(repoRelativeTarget(symbol, store.publicRoot));
-        return ok(`Nothing depends on "${symbol}" (${known ? "leaf node, or no indexed symbols for it" : "leaf node, or not indexed"}).`);
+        return ok(`Nothing depends on "${symbol}" (${known ? "leaf node, or no indexed symbols for it" : "leaf node, or not indexed"}). ${NOT_FOLLOWED}`);
       }
       // Nearest dependents first (sorted by depth); cap the tail so a high-fan-in
       // symbol can't flood the session context.
       const lines = deps.slice(0, DEP_CAP).map((d) => `  • [depth ${d.depth}] ${d.via} (${d.id})`);
-      return ok(`Blast radius of "${symbol}" — ${deps.length} dependent(s):\n${lines.join("\n")}${more(deps.length, DEP_CAP, "closest shown first")}`);
+      return ok(`Blast radius of "${symbol}" — ${deps.length} dependent(s):\n${lines.join("\n")}${more(deps.length, DEP_CAP, "closest shown first")}\n${NOT_FOLLOWED}`);
     },
   );
 
@@ -1893,13 +1954,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_blast_radius",
     {
-      title: "Blast radius + near-violations for a file",
+      title: "What a change can break",
       description:
-        "What a change here can break: the files whose code depends on the target AND the invariants reached THROUGH them, which you could break without touching their own scope. Call before editing a widely-used file. view `dependents` = every transitive dependent, nearest first, with depth and edge kind; `to` = the shortest dependency path from the target to another symbol, file or component. Not for constraints scoped to the target itself (hunch_check_constraints) or a change already made (hunch_merge_verdict).",
+        "What depends on a file or symbol, and the rules reached THROUGH it. Call before editing widely used code. Not for its own rules (hunch_check_constraints) or a change already made (hunch_merge_verdict).",
       inputSchema: {
-        target: z.string().describe("A file path (e.g. src/auth/jwt.ts) or symbol."),
-        view: z.enum(["impact", "dependents"]).optional().describe("Default impact."),
-        to: z.string().optional().describe("The other end of a path."),
+        target: z.string(),
+        view: z.enum(["impact", "dependents"]).optional().describe("dependents: all of them"),
+        to: z.string().optional().describe("dependency path to this"),
       },
     },
     async ({ target, view, to }, extra): Promise<ToolResult> => {
@@ -1907,8 +1968,15 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (view === "dependents") return answerAs("hunch_get_dependents", { symbol: target }, extra);
       type Inv = ReturnType<HunchStore["checkConstraints"]>[number];
       const parts: string[] = [];
-      for (const file of resolveFiles(store, target)) {
+      const known = resolveFiles(store, target);
+      if (!resolveSymbols(store, target).length && !existsSync(resolve(root, known[0]!))) {
+        return ok(`"${target}" is no file here and no indexed symbol, so nothing can be said about what depends on it. Check the name, or run hunch index if it is new.`);
+      }
+      for (const file of known) {
+        const gap = notIndexed(file);
+        if (gap) { parts.push(`${file} → ${gap}: what depends on it, and the invariants behind that, are unknown. Search for its uses.`); continue; }
         const blast = store.blastRadiusFiles(file);
+        if (!blast.length && !store.recs("symbols").some((s) => s.file === file)) { parts.push(`${file} → no symbols indexed in it, so what depends on it is unknown.`); continue; }
         const directIds = new Set(store.checkConstraints(file).map((c) => c.id));
         const near = new Map<string, { c: Inv; via: string }>();
         for (const b of blast) {
@@ -1920,13 +1988,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const blastBody = blast.length
           ? `:\n${blast.slice(0, DEP_CAP).map((b) => `  • [depth ${b.depth}] ${b.file} (via ${b.via})`).join("\n")}${more(blast.length, DEP_CAP, "closest first")}`
           : "";
-        const nearArr = [...near.values()];
+        const nearArr = [...near.values()].sort((a, b) => listingOrder(a.c, b.c));
         const nearBody = nearArr.length
-          ? `\n  NEAR-VIOLATIONS (invariants reachable via this radius — review before editing):\n${nearArr.map((n) => `    ⚠ ${n.c.id} [${n.c.severity}] ${n.c.statement}\n        via ${n.via}`).join("\n")}`
+          ? `\n  NEAR-VIOLATIONS (invariants reachable via this radius — review before editing):\n${nearArr.slice(0, NEAR_CAP).map((n) => `    ⚠ ${n.c.id} [${n.c.severity}] ${n.c.statement}\n        via ${n.via}`).join("\n")}${more(nearArr.length, NEAR_CAP, "hunch_check_constraints on one dependent file lists its rules")}`
           : "\n  No invariants in the blast radius.";
         parts.push(`${file} → ${blast.length} dependent file(s)${blastBody}${nearBody}`);
       }
-      return ok(`Blast radius for "${target}":\n\n${parts.join("\n\n")}`);
+      return ok(`Blast radius for "${target}":\n\n${parts.join("\n\n")}${parts.some((p) => p.includes(" dependent file(s)")) ? `\n\n${NOT_FOLLOWED}` : ""}`);
     },
   );
 
@@ -2091,25 +2159,26 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_context",
     {
-      title: "Assemble the minimal relevant Hunch slice for a task",
+      title: "Brief for a task",
       description:
-        "Given a file, symbol, or task phrase you're about to work on, return the MINIMAL relevant memory — invariants, decisions, bug history, blast radius — as a compact brief. Call FIRST when starting work, unless the host's prompt hook opened the task: then the same memory arrives by itself with each file. A task phrase with no file/symbol match falls back to the closest graph matches. Returns a budgeted brief plus a delivery receipt. Not for exhaustive rationale on one file (hunch_why) or keyword search (hunch_query).",
+        "A short brief of the rules, decisions, past bugs and blast radius that matter. Call FIRST when starting work, unless the host's prompt hook opened the task: then it arrives with each file. Not for one file's rationale (hunch_why).",
       inputSchema: {
-        target: z.string().describe("A file path, symbol, or task phrase you're about to work on."),
-        budget_tokens: z.number().optional().describe("Rough token budget for the brief (default 1500)."),
-        profile: z.enum(DELIVERY_PROFILES).optional().describe("Delivery role: builder (default), reviewer, or architect. Changes non-blocking order only."),
-        as_of: z.string().optional().describe("Time-travel ref (commit/tag/branch): assemble the slice as it stood then."),
-        task_id: TaskIdSchema.optional().describe("The open task's exact ID; records this delivery for its contribution report."),
-        title: z.string().min(1).max(200).optional().describe("With no open task: a short title for the work. Starts the task in this same call and returns its task_id."),
-        include: z.array(z.enum(["recent_tasks", "project_dna"])).optional().describe("Opt-in extras; omitted by default to keep the brief small."),
-        cwd: cwdHintField,
+        target: z.string().describe("file, symbol or task phrase"),
+        budget_tokens: z.number().optional().describe("default 1500"),
+        profile: z.enum(DELIVERY_PROFILES).optional(),
+        as_of: z.string().optional().describe("as at this commit, tag or branch"),
+        task_id: TaskIdSchema.optional(),
+        title: z.string().min(1).max(200).optional().describe("no open task: starts one, returns its id"),
+        include: z.array(z.enum(["recent_tasks", "project_dna"])).optional(),
+        cwd: cwdHintField.describe("every tool: your worktree, if not the session's"),
       },
       outputSchema: DELIVERY_ADVERTISED_OUTPUT_SCHEMA,
     },
     async ({ target, budget_tokens, profile, as_of, task_id: givenTask, title: newTask, include }, extra): Promise<ToolResult> => {
       let task_id = givenTask;
       let opened: string | null = null;
-      if (newTask && !givenTask) {
+      if (newTask && !givenTask && !usesHunch(root)) opened = "No task was started: Hunch isn't set up in this repository (`hunch init`).";
+      else if (newTask && !givenTask) {
         try {
           const started = startTask(root, newTask);
           task_id = started.structuredContent.task.task_id;
@@ -2120,12 +2189,6 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       }
       const deliver = (envelope: DeliveryEnvelope): ToolResult => {
         const result = deliveredContext(root, as_of ? `${target} (as_of:${as_of})` : target, envelope, extra.sessionId);
-        // Same sibling-fix lesson the pre-edit hook injects, for a file target.
-        // Sibling lessons need a repo-relative file; a target outside the repo gets none.
-        const rel = relative(root, resolve(root, target)).replace(/\\/g, "/");
-        const siblings = as_of || !rel || rel.startsWith("..") || isAbsolute(rel) ? null : siblingGrounding(root, rel, store.recs("symbols"));
-        // Leads the result: the most specific lesson must not trail the memory slice.
-        if (siblings?.text) result.content.unshift({ type: "text", text: siblings.text });
         if (task_id) {
           try {
             // Historical contexts must not borrow today's record text/revision.
@@ -2143,7 +2206,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       };
       const asOf = as_of ? asOfDate(as_of, root) : undefined;
       if (as_of && !asOf) return invalid(`Could not resolve as_of "${as_of}" to a commit.`);
-      const ctx = store.assembleContext(target, budget_tokens ?? 1500, { asOf });
+      const { ctx, hits, files } = store.contextFor(target, budget_tokens ?? 1500, { asOf });
       // Both extras below cost brief tokens (and, for DNA/recent-tasks selection, extra
       // latency) — opt-in only via `include`, omitted from the default brief.
       let dnaSupplement: ReturnType<typeof projectDnaDeliverySupplement> = null;
@@ -2175,100 +2238,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         profile: profile ?? "builder",
         supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...(asOf ? [] : conventionSupplements(store.recs("conventions")))],
       };
-      // Task-phrase input ("improve retrieval ranking") resolves no file/symbol and
-      // used to return an empty brief while the graph held the answer — fall back to
-      // FTS so the assistant always leaves with the closest matches, not a shrug.
-      const empty =
-        !ctx.constraints.length &&
-        !ctx.decisions.length &&
-        !ctx.bugs.length &&
-        !ctx.blast_radius.length &&
-        !ctx.findings.length &&
-        !ctx.landscape?.resources.length &&
-        !ctx.landscape?.relationships.length;
-      if (empty && !asOf) {
-        const hits = store.rankedSearch(target, 8);
-        if (hits.length) {
-          const resolved = hits.map((hit) => ({ hit, record: store.resolve(hit.ref)?.record }));
-          const fallback = {
-            ...ctx,
-            constraints: resolved.filter(({ hit, record }) => hit.kind === "constraints" && !!record).map(({ record }) => record) as typeof ctx.constraints,
-            decisions: resolved.filter(({ hit, record }) => hit.kind === "decisions" && !!record).map(({ record }) => record) as typeof ctx.decisions,
-            bugs: resolved.filter(({ hit, record }) => hit.kind === "bugs" && !!record).map(({ record }) => record) as typeof ctx.bugs,
-            findings: resolved.filter(({ hit, record }) => hit.kind === "findings" && !!record).map(({ record }) => record) as typeof ctx.findings,
-          };
-          const envelope = buildDeliveryEnvelope(fallback, {
-            ...options,
-            supplements: [
-              ...(dnaSupplement ? [dnaSupplement] : []),
-              ...stateGrounding,
-              ...recentTasks,
-              ...teamThinking,
-              ...hits
-              // State hits are delivered through the State section above, not as raw search lines.
-              .filter((hit) => !["constraints", "decisions", "bugs", "findings"].includes(hit.kind) && !teamThinking.some((t) => t.id === hit.ref) && !isStateKind(hit.kind))
-              .map((hit, index) => ({
-                id: hit.ref,
-                kind: `search-${hit.kind}`,
-                text: `${hit.ref} — ${hit.title}: ${hit.snippet}`,
-                priority: 100 - index,
-              })),
-            ],
-          });
-          return deliver(envelope);
-        }
-      }
-      const envelope = buildDeliveryEnvelope(ctx, options);
+      // State hits are delivered through the State section above, not as raw search lines.
+      const searched = hits
+        .filter((hit) => !["constraints", "decisions", "bugs", "findings"].includes(hit.kind) && !teamThinking.some((t) => t.id === hit.ref) && !isStateKind(hit.kind))
+        .map((hit, index) => ({ id: hit.ref, kind: `search-${hit.kind}`, text: `${hit.ref} — ${hit.title}: ${hit.snippet}`, priority: 100 - index }));
+      const envelope = buildDeliveryEnvelope(ctx, hits.length
+        ? { ...options, files, found: hits.map((hit) => hit.ref), supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...searched] }
+        : options);
       return deliver(envelope);
-    },
-  );
-
-  // -- hunch_shortlist (bounded correction-stage diagnostic) ----------------
-  server.registerTool(
-    "hunch_shortlist",
-    {
-      title: "Shortlist the likely correction stage and declarations",
-      description:
-        "Experimental, deterministic, read-only diagnostic for a schema/validation issue or reproduction: a flat top five, a hierarchical inspection view, and an advisory progressive inspection queue (max eleven declarations) with receipts. Same-claim evidence is annotated, never reorders. It never claims an exact implementation owner or per-case confidence and does not edit, gate, or capture memory.",
-      inputSchema: {
-        issue: z.string().min(1).max(100_000).describe("Issue report or reproduction prose, including observed and expected behavior when available."),
-        limit: z.number().int().min(1).max(5).optional().describe("Candidate count, capped at five (default 5)."),
-        evidence: VerifiedEvidenceReceiptSchema.optional().describe("Optional verified evidence for this exact issue claim. It is reported and attached to candidates but cannot change ranking."),
-        cwd: cwdHintField,
-      },
-    },
-    async ({ issue, limit, evidence }): Promise<ToolResult> => {
-      try {
-        const collection = collectCorrectionStageSources(root, issue);
-        const diagnostic = diagnoseIssueCorrectionStage(issue, collection.sources, limit ?? 5, evidence);
-        return ok(`${formatCorrectionStageDiagnostic(diagnostic)}\nScan: ${collection.files_read} source file(s), ${collection.files_skipped} skipped by safety/budget limits.`);
-      } catch (error) {
-        return err(`Could not build the correction-stage shortlist: ${(error as Error).message}`);
-      }
-    },
-  );
-
-  // -- hunch_evidence_map (verified behavioral receipt compiler) ------------
-  server.registerTool(
-    "hunch_evidence_map",
-    {
-      title: "Compile a verified behavioral evidence map",
-      description:
-        "Compile supplied red-target/green-control, execution, and intervention observations into a bounded read-only evidence map. Useful for bugs, regressions, design invariants, and any other testable behavior. This tool executes no code, mutates nothing, and never converts behavioral influence into an exact correction-owner claim.",
-      inputSchema: {
-        version: z.literal(1).describe("Receipt schema version; currently 1."),
-        claim: z.string().trim().min(1).max(100_000).describe("The behavior or invariant being tested."),
-        probe: EvidenceProbeSchema,
-        execution: z.array(EvidenceExecutionSchema).max(500).optional(),
-        interventions: z.array(EvidenceInterventionSchema).max(500).optional(),
-      },
-    },
-    async (receipt): Promise<ToolResult> => {
-      try {
-        return ok(formatVerifiedEvidenceMap(compileVerifiedEvidenceMap(receipt)));
-      } catch (error) {
-        return err(`Could not compile the verified evidence map: ${(error as Error).message}`);
-      }
     },
   );
 
@@ -2282,12 +2259,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_now",
     {
-      title: "Recent activity + the roadmap (the hot view)",
+      title: "Recent activity and roadmap",
       description:
-        "What just happened and what is next, straight from the graph: the last N decisions, the ROADMAP, and any inline human question such as an imported ADR awaiting explicit approve/decline. Call at session start to orient, or before planning. Same data as the wiki's now.md. Public store only.",
+        "The last decisions, the roadmap and any question for the human. Public store only.",
       inputSchema: {
-        recent_limit: z.number().optional().describe("How many recent decisions to include (default 5)."),
-        roadmap_limit: z.number().optional().describe("How many roadmap entries to include (default 2); the rest are counted."),
+        recent_limit: z.number().optional().describe("Decisions to show (default 5)."),
+        roadmap_limit: z.number().optional().describe("Roadmap entries to show (default 2)."),
       },
     },
     async ({ recent_limit, roadmap_limit }): Promise<ToolResult> => {
@@ -2298,7 +2275,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const shownRoadmap = roadmap.slice(0, Math.max(0, roadmap_limit ?? 2));
       const L: string[] = [`🔥 Recent (${recent.length}):`];
       if (!recent.length) L.push("  (no decisions recorded yet)");
-      for (const r of recent) L.push(`  ${r.date} [${r.status}] ${r.title} (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
+      const by = new Map(decisions.map((d) => [d.id, standing(d)]));
+      for (const r of recent) L.push(`  ${r.date} [${by.get(r.id) ?? r.status}] ${r.title} (${r.id}${r.topic ? `, ${r.topic}` : ""})`);
       if (decisions.length > recent.length) L.push(`  +${decisions.length - recent.length} more — hunch_now(recent_limit) or hunch now`);
       L.push("", `🗺 Roadmap — live proposed decisions (${roadmap.length}):`);
       if (!roadmap.length) L.push("  (empty — record intent as a PROPOSED decision and it appears here)");
@@ -2312,8 +2290,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       // and the default is anonymous, so the line is publishable by construction.
       const ws = workspaceSummaryLine(store.inUseRecs("workspaces"), workspacesConfig(readConfig(hunchPaths(root))));
       if (ws) L.push("", ws);
-      const escalations = pendingEscalations(store.inUseRecs("decisions"));
-      escalations.push(...premiseEscalations(store.inUseRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+      const escalations = pendingEscalations(decisions);
+      escalations.push(...premiseEscalations(decisions, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
       // Liveness is checked against the FULL store (the title stays scoped to advisory
       // records), so an overlay decision's repair does not go silent.
       escalations.push(...editConflictEscalations([...store.inUseRecs("decisions"), ...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")]));
@@ -2336,14 +2314,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_workspaces",
     {
-      title: "Worktrees and branches across machines",
+      title: "Worktrees and branches",
       description:
-        "Worktrees per machine and every local branch with a deterministic verdict — merged (ancestry / squash / rebase), never pushed, upstream gone, dirty — plus a recommended action; inventory flags files dirty in two worktrees. Use INSTEAD of git branch / git worktree list to see what is open, stale, or deletable. This machine is read live; others from memory. Read-only. Not for design rationale (hunch_why) or code structure (hunch_structure).",
+        "Worktrees on every machine, and local branches: merged, unpushed, gone or dirty. Use INSTEAD of git branch / git worktree list. Read-only. Not for code (hunch_structure).",
       inputSchema: {
-        view: z.enum(["inventory", "branches"]).optional().describe("inventory = one row per worktree (default); branches = one row per branch with its verdict and action."),
-        machine: z.string().optional().describe("Only this machine label."),
-        branch: z.string().optional().describe("Only this branch name."),
-        merged_only: z.boolean().optional().describe("branches view: only branches proven merged."),
+        view: z.enum(["inventory", "branches"]).optional().describe("default inventory: worktrees"),
+        machine: z.string().optional(),
+        branch: z.string().optional(),
+        merged_only: z.boolean().optional().describe("with branches"),
       },
     },
     async ({ view, machine, branch, merged_only }): Promise<ToolResult> => {
@@ -2389,16 +2367,17 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_escalations",
     {
-      title: "Decisions the human must make now (ask inline, not a queue)",
+      title: "Questions for the user",
       description:
-        "Decisions only the human can make, so you ASK THE USER before acting: topic conflicts (>1 live decision per topic), premise-stale decisions (the recorded reason no longer holds; authority is unchanged until the human re-attests, supersedes, or retires), one imported ADR at a time awaiting approve/decline, a queued commit-provenance repair (`hunch repair-provenance --apply`, never applied unattended), and Constitution policies awaiting review or activation. Normally empty. Never decide an entry for the user — silence is never approval.",
+        "What only the human can decide: conflicting decisions, one whose reason no longer holds, a waiting repair or policy. ASK THE USER before acting; silence is never approval.",
       inputSchema: {},
     },
     async (): Promise<ToolResult> => {
-      const items: Escalation[] = pendingEscalations(store.inUseRecs("decisions"));
+      const told = store.told(store.inUseRecs("decisions"));
+      const items: Escalation[] = pendingEscalations(told);
       // Premise decay: a live decision whose recorded reason died. Question-framed
       // like every entry here — authority never changes until the human answers.
-      items.push(...premiseEscalations(store.inUseRecs("decisions"), { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
+      items.push(...premiseEscalations(told, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
       // Live set is the full store, for the reason given in the sibling hunch_now handler.
       items.push(...editConflictEscalations([...store.inUseRecs("decisions"), ...store.inUseRecs("constraints"), ...store.inUseRecs("bugs"), ...store.inUseRecs("findings")]));
       const repairQueue = readActivePendingRepairs(root);
@@ -2424,28 +2403,29 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_hld",
     {
-      title: "Import and grill a high-level design",
+      title: "Import a high-level design",
       description:
-        "Bring a high-level design (Markdown with Mermaid, a .mmd file, or a draw.io diagram) into Hunch and close its gaps with the human. action:\"import\" parses it deterministically and returns the questions protocol plus the first question; \"next\" returns the next open question; \"answer\" records the HUMAN's answer to one question (never your own guess; skip:true only when the human says to skip); \"status\" lists drafts or shows one. Ask ONE question at a time. Approval is human-only, in a terminal: hunch hld-approve <file> --reviewed-by <name>, which locks the design.",
+        "Import a design (Markdown with Mermaid, .mmd, draw.io) and close its gaps with the human, ONE question at a time: import returns the protocol and first question, next the next one, answer records the HUMAN's answer (never your guess), status lists drafts. Only a human approves: `hunch hld-approve <file> --reviewed-by <name>`.",
       inputSchema: {
         action: z.enum(["import", "next", "answer", "status"]),
-        file: z.string().max(1024).optional().describe("repo-relative HLD file (required except for status)"),
-        question_id: z.string().regex(/^q_[a-f0-9]{8}$/).optional().describe("for answer: the question being answered"),
-        answer: z.string().max(4000).optional().describe("for answer: the human's answer, in their words"),
-        skip: z.boolean().optional().describe("for answer: the human chose to skip this question"),
+        file: z.string().max(1024).optional().describe("repo-relative; required except for status"),
+        question_id: z.string().regex(/^q_[a-f0-9]{8}$/).optional().describe("for answer"),
+        answer: z.string().max(4000).optional().describe("in the human's words"),
+        skip: z.boolean().optional().describe("only when the human says to skip"),
         cwd: cwdHintField,
       },
     },
     async ({ action, file, question_id, answer, skip }): Promise<ToolResult> => {
       try {
-        const overlay = store.memoryOverlayDir;
-        const save = (d: HldDraft): void => { writeHldDraft(root, d, overlay); if (overlay) flushCapture(store, hunchPaths(root).hunch, true, "hunch: design answers"); };
-        if (action === "status" && !file) {
-          const drafts = listHldDrafts(root, overlay);
-          if (!drafts.length) return ok("No HLD drafts. Import one with hunch_hld(action:\"import\", file).");
-          return ok(drafts.map((d) => `${d.source} [${hldApprovalState(root, d, overlay) === "unverified" ? "approval unverified" : hldApprovalState(root, d, overlay)}] ${hldOpenCount(d)}/${d.questions.length} open`).join("\n"));
-        }
         const source = file ? hldCanonicalSource(root, repoRelativeTarget(file, root)) : null;
+        const { dir: overlay, own } = source ? designHome(store, root, source) : { dir: store.memoryOverlayDir, own: false };
+        const kept = own ? `${KEPT_NOTE}\n` : "";
+        const save = (d: HldDraft): void => { writeHldDraft(root, d, overlay); if (overlay && !own) flushCapture(store, hunchPaths(root).hunch, true, "hunch: design answers"); };
+        if (action === "status" && !file) {
+          const drafts = allDesigns(store, root);
+          if (!drafts.length) return ok("No HLD drafts. Import one with hunch_hld(action:\"import\", file).");
+          return ok(drafts.map(({ draft: d, home }) => `${d.source} [${hldApprovalState(root, d, home) === "unverified" ? "approval unverified" : hldApprovalState(root, d, home)}] ${hldOpenCount(d)}/${d.questions.length} open`).join("\n"));
+        }
         if (!source) return invalid("give file: a repo-relative HLD file outside .hunch/");
         if (action === "import") {
           // agents never reopen: any approval or lock refuses (matched on kind, not message text)
@@ -2455,7 +2435,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           const { draft, carried, parsed } = importHld(root, source, overlay ? store.recs("components") : store.json.loadAll("components"), { overlay });
           save(draft);
           const unread = parsed.warnings.length ? `Diagram lines Hunch could not read (tell the human):\n${parsed.warnings.map((w) => `- ${w}`).join("\n")}\n\n` : "";
-          return ok(`${unread}${carried ? `${carried} earlier answer(s) carried over.\n` : ""}${hldGrillingProtocol(draft)}`);
+          return ok(`${kept.trimStart()}${unread}${carried ? `${carried} earlier answer(s) carried over.\n` : ""}${hldGrillingProtocol(draft)}`);
         }
         if (action === "answer") {
           if (!question_id) return invalid("answer needs question_id");
@@ -2471,7 +2451,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (hldSourceSha(root, source) !== draft.source_sha256) return refused(`${source} changed since it was imported; re-import it first (hunch_hld action:"import").`);
         const next = answerHldQuestion(draft, question_id, { text: answer, skip: !!skip, via: "agent" });
         save(next);
-        return ok(`Recorded ${question_id}.\n\n${hldGrillingProtocol(next)}`);
+        return ok(`Recorded ${question_id}.${kept}\n\n${hldGrillingProtocol(next)}`);
       } catch (e) {
         const message = (e as Error).message;
         return /approved, locked|approved and locked/.test(message) ? refused(message) : invalid(message);
@@ -2483,15 +2463,15 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_review_imported_adr",
     {
-      title: "Apply the human's exact imported-ADR answer",
+      title: "Apply the human's imported-ADR answer",
       description:
-        "Use ONLY after the human explicitly answers the currently surfaced imported-ADR question with approve or decline, in this conversation. Never infer approval from silence, continued work, an earlier generic sign-off, or the ADR file's own status. The source and review hashes bind the answer to the exact bytes and mapped meaning shown. Approve grants human-confirmed authority; decline records review but keeps the ADR advisory.",
+        "Use ONLY after the human answers, in this conversation, the imported-ADR question `hunch review` prints. Never infer approval from silence, an earlier sign-off or the ADR's own status. approve makes it human-confirmed; decline keeps it advisory.",
       inputSchema: {
         decision_id: z.string().regex(/^dec_[A-Za-z0-9_-]+$/),
         expected_source_hash: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-        expected_review_hash: z.string().regex(/^sha256:[a-f0-9]{64}$/).describe("Mapped-decision hash printed with the question; catches importer-semantic changes even when source bytes are unchanged."),
+        expected_review_hash: z.string().regex(/^sha256:[a-f0-9]{64}$/).describe("Both hashes: as printed with the question."),
         disposition: z.enum(["approve", "decline"]),
-        reviewed_by: z.string().min(1).max(128).optional().describe("Credential-free reviewer label; defaults to human:interactive-chat for a direct answer in this chat."),
+        reviewed_by: z.string().min(1).max(128).optional().describe("Reviewer label; default human:interactive-chat."),
         cwd: cwdHintField,
       },
     },
@@ -2542,9 +2522,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ? `${decision_id} is now human-confirmed authority for ${expected_source_hash}.`
           : `${decision_id} was reviewed for ${expected_source_hash} and remains advisory.`;
         const next = remaining.length
-          ? ` ${remaining.length} imported live ADR(s) remain; call hunch_escalations and ask the next question separately.`
+          ? ` ${remaining.length} imported live ADR(s) work as unsigned advice (hunch signoff --all).`
           : " No imported ADR review questions remain.";
-        return ok(`✓ ${outcome}${flushNote(flush, home, store.mode, hunchPaths(root).hunch)}${next}${groundingSkipNote(root)}`);
+        return ok(`✓ ${outcome}${flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir)}${next}${groundingSkipNote(root)}`);
       } catch (error) {
         return err(`Could not apply the imported-ADR answer: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -2584,18 +2564,20 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       title: "The decision history for a file/symbol",
       description:
         "Time-travel: the decisions touching a file/symbol over time — what was believed, its valid-time window, and what superseded it. Use to understand how (and why) the design changed, and to avoid re-introducing a deliberately-retired approach.",
-      inputSchema: { target: z.string().describe("A file path or symbol name.") },
+      inputSchema: { target: z.string().describe("A file path or symbol name."), page: z.number().int().min(1).optional().describe("Next page of a long list (default 1).") },
     },
-    async ({ target }): Promise<ToolResult> => {
-      const tl = store.timeline(target);
+    async ({ target, page = 1 }): Promise<ToolResult> => {
+      const all = store.timeline(target);
+      const tl = all.slice((page - 1) * TIMELINE_CAP, page * TIMELINE_CAP);
+      if (all.length && !tl.length) return ok(`Nothing more: the timeline of "${target}" has ${Math.ceil(all.length / TIMELINE_CAP)} page(s).`);
       if (!tl.length) return ok(`No decision history for "${target}" yet.`);
       const lines = tl.map((d) => {
         const from = (d.valid_from ?? d.date).slice(0, 10);
         const window = d.valid_to ? `${from} → ${d.valid_to.slice(0, 10)}` : `${from} → now`;
         const sup = d.superseded_by ? ` (superseded by ${d.superseded_by})` : "";
-        return `  • ${d.id} [${d.status}] (${window})${sup}\n      ${d.title}`;
+        return `  • ${d.id} [${d.superseded_by ? d.status : standing(d)}] (${window})${sup}\n      ${d.title}`;
       });
-      return ok(`Decision timeline for "${target}" (newest first):\n${lines.join("\n")}`);
+      return ok(`Decision timeline for "${target}" (newest first):\n${lines.join("\n")}${all.length > page * TIMELINE_CAP ? `\n  …(+${all.length - page * TIMELINE_CAP} older: hunch_why(${JSON.stringify(target)}, view: "timeline", page: ${page + 1}))` : ""}`);
     },
   );
 
@@ -2603,13 +2585,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_capture_decision",
     {
-      title: "Capture a decision (grilling interview)",
+      title: "Interview for a decision",
       description:
-        "Start a decision-capture interview ('/capture', 'grill me'): returns the protocol — ONE question at a time until resolved — and a capture-session token; writes nothing. Then commit via hunch_record_decision with the token + confirmed topic. The token is NOT a human signature: human-confirmed authority needs the human's own confirmation (client prompt, or `hunch review --confirm <id>`). Not for corrections (hunch_record_correction) or observations (hunch_record_finding).",
+        "Interview the user about a decision ('/capture', 'grill me'); writes nothing. Then hunch_record_decision with the token, NOT a human signature. Not for corrections (hunch_record_correction).",
       inputSchema: {
-        topic: z.string().optional().describe("proposed topic anchor (confirm with the human before committing)"),
-        seed: z.string().optional().describe("what the decision is about, to focus the first question"),
-        deciding: z.boolean().optional().describe("the choice is NOT yet made — prepend the verdict loop (candidates → evidenced attacks → convergence → tripwires) so alternatives_rejected come from attacks that actually ran, then grill and record as usual"),
+        topic: z.string().optional().describe("confirm it with the human"),
+        seed: z.string().optional(),
+        deciding: z.boolean().optional().describe("not chosen yet: attack the candidates first"),
       },
     },
     async ({ topic, seed, deciding }): Promise<ToolResult> => {
@@ -2640,11 +2622,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         live = liveForTopic(decs, topic);
       }
       if (live.length === 0) {
-        const waiting = decs.filter((d) => d.topic === topic && d.status === "proposed" && elsewhere(d));
-        return ok(`No current decision for topic "${topic}". ${waiting.length ? `Not in force here: ${waiting.map((d) => `${d.id} ${d.title}: ${d.decision}`).join("; ")}` : "(Un-anchored, or never captured.)"}`);
+        const waiting = decs.filter((d) => sameTopic(d.topic, topic) && standingNote(d.title));
+        return ok(`No current decision for topic "${topic}". ${waiting.length ? `Not in force here: ${waiting.map((d) => `${d.id} ${d.title}: ${d.decision}`).join("; ")}` : "(Un-anchored, or never captured.)"}${unreadable(store)}`);
       }
       if (live.length > 1) {
-        const list = live.map((d) => `${d.id} ("${d.title}")`).join(", ");
+        const list = live.map((d) => `${d.id} ("${bareTitle(d.title)}")`).join(", ");
         return ok(`Topic "${topic}" has an UNRESOLVED collision (${live.length} live decisions): ${list}.\nGrounding injects nothing until this is resolved — supersede one, or split the topic.`);
       }
       const d = live[0]!;
@@ -2660,9 +2642,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_record_decision",
     {
-      title: "Record a decision (write-back)",
+      title: "Record a decision",
       description:
-        "Persist a Decision (ADR) with provenance when the human makes or confirms one in conversation; routine choices are captured from commits. private:true keeps it in the HUNCH_PRIVATE_DIR overlay, never committed here. Returns id, home, status. Not for an agent-obeyed rule (hunch_record_correction) or an observation (hunch_record_finding). Errors: 'Refused:' a gate held (don't retry); 'Invalid:' fix arguments; 'Failed to' internal.",
+        "Save a decision the human makes or confirms; commits bring routine ones. Not for a rule (hunch_record_correction) or an observation (hunch_record_finding).",
       inputSchema: {
         decision: z.object({
           title: z.string(),
@@ -2670,9 +2652,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           decision: z.string().optional(),
           consequences: z.array(z.string()).optional(),
           alternatives_rejected: z.array(z.string()).optional(),
+          comeback: z.array(z.string()).optional().describe("per rejected alternative, same order: what in code or config would bring it back, \"\" if nothing. Packages anywhere (npm: pypi: go: composer: gem: crate: maven: nuget: image: action: tf: chart:), e.g. \"npm:moment npm:moment-timezone\", \"go:github.com/spf13/viper\"; code in a folder, as wide as the decision: \"symbol:localStorage in src\", \"pattern:^export default in src/ui\""),
           related_files: z.array(z.string()).optional(),
           related_components: z.array(z.string()).optional(),
-          topic: z.string().optional().describe("one topic per decision; lets Hunch catch docs that drift from it"),
+          topic: z.string().optional().describe("one live decision each"),
           // FLAT, matching PremiseSchema exactly. A nested { check: {...} } shape is
           // silently STRIPPED by Zod, leaving a claim-only premise — and a claim-only
           // premise is "documented only (no check attached)", which ALWAYS HOLDS. An
@@ -2680,26 +2663,27 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           // the exact fail-open this feature exists to prevent. Keep in lockstep with
           // PremiseSchema in src/core/types.ts.
           premises: z.array(z.object({
-            claim: z.string().min(1).describe("human-readable reason"),
-            path_absent: z.string().optional().describe("holds while this repo-relative path does NOT exist; requires `under`. Prefer path_exists."),
-            under: z.string().optional().describe("required with path_absent: an EXISTING repo-relative ancestor ('src/gateway' -> under 'src')."),
-            path_exists: z.string().optional().describe("holds while this repo-relative path exists"),
-            review_by: z.string().optional().describe("holds until this ISO date, then needs re-attesting"),
-            attested: z.string().optional().describe("ISO date a human last attested (informational)"),
-          })).optional().describe("checkable reasons this decision rests on, one check each. A dead premise only raises a question for the human. Omit on re-record to keep the existing ones."),
+            claim: z.string().min(1),
+            path_absent: z.string().optional().describe("must NOT exist; needs under"),
+            under: z.string().optional().describe("its existing ancestor"),
+            path_exists: z.string().optional().describe("must exist"),
+            review_by: z.string().optional().describe("ISO date"),
+            attested: z.string().optional().describe("ISO date"),
+          })).optional().describe("checkable reasons, one check each; omit to keep existing ones"),
           status: z.enum(["proposed", "accepted", "rejected", "superseded"]).optional(),
           commit: z.string().optional(),
-          supersedes: z.string().optional().describe("id of a decision this replaces — closes its valid-time window (invalidate, don't delete)"),
-          settles: z.string().optional().describe("tht_* id or question of the thinking this decides"),
-          private: z.boolean().optional().describe("keep it private: in the private overlay, or only on this machine when memory is shared with a team. If the user wants to work privately from now on, run `hunch work private`"),
+          supersedes: z.string().optional().describe("id it replaces"),
+          settles: z.string().optional().describe("tht_* it decides"),
+          private: z.boolean().optional().describe("keep out of the public repo"),
         }),
-        capture_token: z.string().optional().describe("token from hunch_capture_decision: this write follows an interview. Not a signature; the client may still ask the human to confirm."),
+        capture_token: z.string().optional(),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
       },
     },
     async ({ decision, capture_token, task_id }): Promise<ToolResult> => {
       try {
+        if (!decision.title.trim()) return invalid("title is required.");
         const misroute = misrouteGuard(root, `"${decision.title.slice(0, 60)}"`, guardEvidence(root, decision.related_files ?? []));
         if (misroute) return misroute;
         // Commit-keyed on the CANONICAL full sha (resolved via git rev-parse), so a
@@ -2710,19 +2694,40 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // unverified string that could collide with (or orphan) a real commit id.
         const resolved = decision.commit ? revParse(decision.commit, root) : null;
         const fullSha = resolved && /^[0-9a-f]{40}$/.test(resolved) ? resolved : null;
-        const id = fullSha ? decisionId(fullSha) : decisionId(`manual:${decision.title}`);
+        const seed = fullSha ?? `manual:${decision.title}`;
+        const privacy = store.privacy(decision.private);
+        const home = store.captureHome(privacy, "decisions");
+        const onRecord = (at: string): Decision | undefined => home === "private" ? store.getPrivateRec("decisions", at) : store.json.get("decisions", at);
+        let id = decisionId(seed);
+        let existing = onRecord(id);
+        // Going back to a decision that was replaced is a new decision: the old record stays
+        // closed, so the topic's history still reads there, away, and back. It starts from what
+        // the old one said. A write that only corrects the closed record names a closed status.
+        let earlier: Decision | undefined;
+        const reopens = decision.status !== "superseded" && decision.status !== "rejected";
+        for (let again = 2; reopens && existing && (existing.superseded_by || existing.valid_to); again++) {
+          earlier = existing;
+          id = decisionId(`${seed}:again:${again}`);
+          existing = onRecord(id);
+        }
+        const prior = existing ?? earlier;
         // A record can't supersede itself. Re-recording under the same title lands on the same
         // id, and the capture nudge below used to say "supersedes: <this id>". Taken literally,
         // that overwrote the link to the decision this one really replaced. Read it as "no new
         // predecessor", so the stored link is kept.
         if (decision.supersedes === id) decision = { ...decision, supersedes: undefined };
 
-        // Preserve the ADR lineage from the SAME home this write will use. A private
+        if (decision.supersedes && !store.getRec("decisions", decision.supersedes)) {
+          const abstention = confirmSharedRecord(decision.supersedes);
+          if (abstention) return err(abstention);
+          if (!store.getRec("decisions", decision.supersedes)) {
+            return refused(`supersedes "${decision.supersedes}" is no decision on record, so nothing was written. Pass the id of the decision this replaces, or leave supersedes out.`);
+          }
+        }
+
+        // The ADR lineage comes from the SAME home this write will use (onRecord). A private
         // re-record must retain its own optional fields, but must never inherit a
         // same-id public record (and vice versa).
-        const privacy = store.privacy(decision.private);
-        const home = store.captureHome(privacy, "decisions");
-        const existing = home === "private" ? store.getPrivateRec("decisions", id) : store.json.get("decisions", id);
         // A commit-keyed id intentionally lets a human capture upgrade the machine draft
         // for that commit. Once the slot is human-confirmed, however, a differently
         // identified decision must never reuse it: that would silently replace the first
@@ -2730,7 +2735,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // both sides have one; otherwise a matching title permits anchoring/refining the
         // same record without blocking the existing draft-upgrade contract.
         const sameHumanIdentity = existing?.topic && decision.topic
-          ? decision.topic === existing.topic
+          ? sameTopic(decision.topic, existing.topic)
           : existing?.title === decision.title;
         // CURATED slots are overwrite-protected, not just human-confirmed ones:
         // agent_recorded testimony carries session content a silent replace would
@@ -2785,12 +2790,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const rec: Decision = {
           id,
           title: decision.title,
-          topic: decision.topic ?? existing?.topic ?? null,
+          // One topic keeps the spelling it was first recorded with.
+          topic: (sameTopic(decision.topic, prior?.topic) ? prior!.topic : decision.topic?.trim() || prior?.topic) ?? null,
           status: decision.status ?? "accepted",
-          context: decision.context ?? existing?.context ?? "",
-          decision: decision.decision ?? existing?.decision ?? "",
-          consequences: decision.consequences ?? [],
-          alternatives_rejected: decision.alternatives_rejected ?? [],
+          context: decision.context ?? prior?.context ?? "",
+          decision: decision.decision ?? prior?.decision ?? "",
+          consequences: decision.consequences ?? prior?.consequences ?? [],
+          alternatives_rejected: decision.alternatives_rejected ?? prior?.alternatives_rejected ?? [],
           rejected_tripwires: existing?.rejected_tripwires ?? [], // preserve confirmed tripwires across re-record
           // Premises survive a re-record for the same reason tripwires do. Rebuilding the
           // record field-by-field WITHOUT them silently deleted the decision's recorded
@@ -2799,9 +2805,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           // fail-open premise decay exists to prevent, relocated from the evaluator to the
           // writer — and the escalation's own advice ("re-attest… or re-record") walked
           // straight into it. Caller-supplied premises win; otherwise the incumbent's carry.
-          premises: decision.premises ?? existing?.premises ?? [],
-          related_components: decision.related_components ?? existing?.related_components ?? [],
-          related_files: (decision.related_files ?? existing?.related_files ?? []).map(toPosixTarget),
+          premises: decision.premises ?? prior?.premises ?? [],
+          related_components: decision.related_components ?? prior?.related_components ?? [],
+          related_files: repoFiles(decision.related_files ?? prior?.related_files ?? [], root),
           supersedes: decision.supersedes ?? existing?.supersedes ?? null,
           superseded_by: existing?.superseded_by ?? null,
           caused_by_bug: existing?.caused_by_bug ?? null,
@@ -2814,12 +2820,16 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ...(existing?.conformance ? { conformance: existing.conformance } : {}),
           ...(existing?.visibility ? { visibility: existing.visibility } : {}),
           provenance: { source: "agent_recorded", confidence: 0.75, evidence: [...new Set([
-            ...(decision.related_files ?? existing?.provenance.evidence ?? []).map(toPosixTarget),
+            ...(decision.related_files ? repoFiles(decision.related_files, root) : (existing?.provenance.evidence ?? []).map(toPosixTarget)),
             // Where it was made: on a code branch it isn't the team's until that is merged.
             ...(existing ? existing.provenance.evidence.filter((e) => /^(?:unmerged|work|dropped|landed):/.test(e)) : unmergedTag(root, checkedOutBranch(root))),
           ])] },
           date: now,
         };
+        // What would bring a rejected option back: given in this call, signed, or given before for
+        // an option that is still rejected. The rest is read from the words when it is needed.
+        const given = givenTripwires(decision.comeback, rec);
+        rec.rejected_tripwires = keptTripwires(existing ?? undefined, given.tripwires, rec.alternatives_rejected);
         // Where this write will actually land (see captureHome). Resolved BEFORE the
         // uniqueness guard: in unified ("shared") mode home is the overlay even when
         // private:false, so the guard must key its incumbent lookup on HOME, not on
@@ -2831,7 +2841,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // cross-store supersede (the incumbent lives where this write can't close it)
         // would no-op and leave two live decisions, so it is treated as unresolved
         // (willClose=null) → the guard fires and refuses. Same-id re-record is allowed.
-        if (rec.topic && rec.status === "accepted") {
+        const topicTaken = (): ToolResult | null => {
+          if (!rec.topic || rec.status !== "accepted") return null;
           const willClose = decision.supersedes && store.recBeside("decisions", decision.supersedes, home, privacy)
             ? decision.supersedes
             : null;
@@ -2854,7 +2865,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
                 `re-record with supersedes:<id> to replace it (linked, same store), pick a distinct topic to split, or discard this capture.`,
             );
           }
-        }
+          return null;
+        };
+        const taken = topicTaken();
+        if (taken) return taken;
         // Human confirmation: asked only for a tokened write (the /capture tail — never
         // prompt-spam every agent write), only after every refusal guard has passed (never
         // ask a human to confirm a write that is then refused), and only through the client
@@ -2910,7 +2924,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // closes the other, leaving two live decisions on one topic and grounding
         // silently injecting nothing for it. The guard throws; the surrounding catch
         // turns that into a clean tool error instead of a silent twin.
-        const stored = store.putCapture("decisions", rec, privacy);
+        // Asked again with other processes held off: a second server may have answered the topic
+        // since the first check.
+        const written = store.captureExclusively("decisions", privacy, () => {
+          const late = topicTaken();
+          return late ? { late } : { stored: store.putCapture("decisions", rec, privacy) };
+        });
+        if (written.late) return written.late;
+        const stored = written.stored!;
         const kept = store.isPersonal("decisions", id);
         const observed = observeReportCapture(root, task_id, "decisions", stored, home, !!existing, kept ? undefined : home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
         // Invalidate, don't delete: closing the superseded decision's valid-time window
@@ -2926,7 +2947,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // record commits+pushes its overlay repo; a public one commits .hunch/ in THIS repo
         // (commit only — it rides the user's next push, never auto-pushing their code branch).
         const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "decisions");
-        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
+        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         // The thinking this answers: linked both ways, and nobody's words change.
         let settledNote = "";
         try {
@@ -2956,7 +2977,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const replaceNote = older.length
           ? `\n\nDoes this replace ${older.map((d) => `${d.id} "${clipForPrompt(d.title).slice(0, 100)}"`).join(" or ")}? If so, record it again with supersedes: <that id>${signedOlder ? " after the user agrees (a person signed it)" : ""}, or the next session gets both. If both stand, do nothing.`
           : "";
-        const supNote = superseded ? ` Superseded ${superseded.id} (window closed at ${rec.valid_from}).` : "";
+        const supNote = (superseded ? ` Superseded ${superseded.id} (window closed at ${rec.valid_from}).`
+          : decision.supersedes ? ` ${decision.supersedes} stays open: it is not in the store this record went to.` : "") + leftOut(decision.related_files, root);
         const note = decision.commit && !fullSha ? ` (note: commit "${decision.commit}" could not be resolved — recorded as a standalone decision, not linked to a commit)` : "";
         const where = kept ? KEPT_NOTE + observed.note : decision.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
@@ -2968,7 +2990,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const onFile = store.getRec("decisions", id) ?? rec;
         const restsOn = JSON.stringify({ kind: "record", id, record_hash: stateHash(onFile), scope: partitionOf(store) });
         const chainNote = kept ? "" : `\n\nrests_on ref (for a nuryel receipt that implements this decision): ${restsOn}`;
-        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${settledNote}${replaceNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
+        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${watchNote(rec, given.problems)}${settledNote}${replaceNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record decision: ${(e as Error).message}`);
       }
@@ -2979,20 +3001,20 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_record_correction",
     {
-      title: "Capture a correction as an enforced constraint (Never Twice)",
+      title: "Turn a correction into a rule",
       description:
-        "When a human corrects the agent ('never call X here'), persist it as a SCOPED Constraint with provenance, so the pre-edit hook and CI Constraint Guard hold every assistant to it. severity:'blocking' only when the human said never/must; applies_to_all:true only for a genuinely repo-wide rule (else scoped to scope_hint_file). supersedes:[con_*] challenges a rule this one reverses (a person replaces it with `hunch replace`). Returns the constraint id, scope, and other active rules on that scope. Not for a design choice (hunch_record_decision) or an observed gap with no rule yet (hunch_record_finding).",
+        "When a human corrects you ('never call X here'), save it as a rule for every assistant. Not for a design choice (hunch_record_decision) or a gap (hunch_record_finding).",
       inputSchema: {
-        rule: z.string().describe("The invariant in the human's words, e.g. \"never call the pay-per-token API here\"."),
-        scope_hint_file: z.string().optional().describe("Repo-relative file the correction was about; the rule is scoped to it. A path outside the repo is ignored."),
-        severity: z.enum(["advisory", "warning", "blocking"]).optional().describe("Default 'warning'. Use 'blocking' only for a hard never/must rule."),
-        applies_to_all: z.boolean().optional().describe("True ONLY if the rule is genuinely repo-wide (scopes to **); required to make a repo-wide rule blocking."),
+        rule: z.string().describe("in the human's words"),
+        scope_hint_file: z.string().optional().describe("file it was about"),
+        severity: z.enum(["advisory", "warning", "blocking"]).optional().describe("blocking only when the human said never/must"),
+        applies_to_all: z.boolean().optional().describe("ONLY for a truly repo-wide rule"),
         type: z.enum(["security", "performance", "correctness", "architecture", "compliance"]).optional(),
-        rationale: z.string().optional().describe("Why it must hold."),
-        source_decision: z.string().optional().describe("id of a decision this correction derives from."),
-        private: z.boolean().optional().describe("keep it private: in the private overlay, or only on this machine when memory is shared with a team; enforced locally, never in a public PR comment"),
-        capture_token: z.string().optional().describe("token from hunch_capture_decision. Either way the rule is agent testimony, capped at 'warning' until a person confirms it."),
-        supersedes: z.array(z.string()).max(16).optional().describe("con_* ids of earlier rules this correction REVERSES. Each is challenged but stays enforced until a person runs `hunch replace <old> <new>`. Only agent-recorded rules; a person retires a confirmed one (`hunch retire-constraint <id>`). A bad id refuses the whole write."),
+        rationale: z.string().optional(),
+        source_decision: z.string().optional().describe("id of a decision"),
+        private: z.boolean().optional(),
+        capture_token: z.string().optional(),
+        supersedes: z.array(z.string()).max(16).optional().describe("con_* this REVERSES, once a person agrees"),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
       },
@@ -3137,7 +3159,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (home === "public" && !store.autoCommit && !inNextCommitMode(hunchPaths(root).hunch)) refreshExistingGrounding(root, store); // overlay rules never render into committed grounding; next-commit never rewrites docs (#729)
         const retiredIds = toRetire.filter((c) => !alreadyChallenged.includes(c.id)).map((c) => c.id).join(", ");
         const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${rec.id}${retiredIds ? `, challenge ${retiredIds}` : ""}`, startupTeamRoute ?? undefined, observed.observe, "constraints");
-        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
+        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         const enforce = rec.severity === "blocking"
           ? effectiveForbids(rec)
             ? "blocks an edit that breaks it at strict firmness, and fails a PR whose diff breaks it (CI guard); other edits in its scope go through"
@@ -3173,7 +3195,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           ? `\n\nSame scope: ${sameScope.length} other active rule(s) on ${rec.scope.join(", ")}: ` +
             sameScope.slice(0, SAME_SCOPE_SHOWN).map((c) => `${c.id} ("${c.statement.slice(0, 80)}")`).join("; ") +
             (sameScope.length > SAME_SCOPE_SHOWN ? `; +${sameScope.length - SAME_SCOPE_SHOWN} more` : "") +
-            `. If this correction REVERSES one, re-record it with supersedes:["<id>"] so the reversed rule is retired instead of served beside this one.`
+            `. If this correction REVERSES one, re-record it with supersedes:["<id>"] so a person is asked to replace the reversed rule instead of both being served.`
           : "";
         if (existing?.status === "retired") {
           return ok(`Recorded ${rec.id} as a draft; a person approves it with \`hunch review --confirm ${rec.id}\`.${where}${dest}${retiredNote}${reviewNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
@@ -3191,12 +3213,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_challenge",
     {
-      title: "Challenge a rule you believe is wrong",
+      title: "Challenge a wrong rule",
       description:
-        "Any agent may challenge a rule it believes is wrong or blocking legitimate work. The rule stays enforced until a person clears the challenge; the challenge and your reason are recorded for review. Returns the rule id and state. Errors: 'Refused:' unknown or retired rule; 'Invalid:' empty reason.",
+        "Dispute a rule that is wrong or blocks legitimate work. It holds until a person decides.",
       inputSchema: {
-        rule_id: z.string().min(1).describe("constraint id (con_...)"),
-        reason: z.string().min(1).describe("why the rule is wrong; no prompts, transcripts or code"),
+        rule_id: z.string().min(1).describe("con_*"),
+        reason: z.string().min(1).describe("no prompts, transcripts or code"),
       },
     },
     async ({ rule_id, reason }) => {
@@ -3222,19 +3244,19 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Manage memory with the user",
       description:
-        "Use when the user wants to approve, reword, retire, mark stale or bring back memory. The user answers in their own message or menu; NEVER answer for them. Never stop other work to ask.",
+        "When the user wants to approve, reword, retire, mark stale or bring back memory. The user answers in their own message or menu; NEVER answer for them. Never stop other work to ask.",
       inputSchema: {
-        action: z.enum(["next", "show", "revise", "ask", "list", "plan"]).default("next").describe("next waiting; show any id; list waiting or about; revise: propose a redraft; plan several; ask: client form if chat answers aren't read"),
-        id: z.string().optional().describe("con_* or dec_*"),
+        action: z.enum(["next", "show", "revise", "ask", "list", "plan"]).default("next").describe("list: waiting, or about; revise: propose a redraft; plan: several; ask: form if chat answers aren't read"),
+        id: z.string().optional(),
         about: z.string().optional().describe("words to list by"),
         plan: z.array(z.object({ id: z.string(), answer: z.enum(["apply", "discard", "archive"]), note: z.string().optional() })).optional().describe("apply takes the latest redraft, reopens a closed one"),
         skip: z.array(z.string()).optional(),
-        optional: z.boolean().optional().describe("advisory ones too"),
+        optional: z.boolean().optional().describe("advisory too"),
         revision: z.object({
           title: z.string().optional(), text: z.string().optional(), context: z.string().optional(),
           rationale: z.string().optional(), scope: z.array(z.string()).optional(),
           severity: z.enum(["advisory", "warning", "blocking"]).optional(),
-          forbids: z.object({ deps: z.array(z.string()).optional(), symbols: z.array(z.string()).optional(), patterns: z.array(z.string()).optional() }).optional().describe("what breaks the rule; else it only warns"),
+          forbids: z.object({ deps: z.array(z.string()).optional(), symbols: z.array(z.string()).optional(), patterns: z.array(z.string()).optional() }).optional().describe("what breaks it; else it only warns"),
         }).optional(),
         cwd: cwdHintField,
       },
@@ -3273,7 +3295,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         }
         if (action === "list") {
           const waiting = pendingSignoffs(store);
-          const row = (i: (typeof waiting.needed)[number]) => `- ${i.record.id} (${i.reason}${isPrivateRecord(store, i.record.id) ? ", private" : ""}): ${clipForPrompt(i.kind === "constraint" ? i.record.statement : i.record.title, 160)}`;
+          const row = (i: (typeof waiting.needed)[number]) => `- ${i.record.id} (${i.reason}${isPrivateRecord(store, i.record.id) ? ", private" : ""}): ${clipForPrompt(waiting.title(i), 160)}`;
           return ok([
             waiting.needed.length ? `${waiting.needed.length} waiting for the user:` : "Nothing needs the user's sign-off.",
             ...waiting.needed.slice(0, 40).map(row),
@@ -3329,7 +3351,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       : store.unified ? "[SHARED store: your team sees it]"
         : r.home === "private" ? "[memory overlay: not in this repository]"
           : "[in this repository's own .hunch/: whoever can read the repository can read it once you push]";
-    return ` ${where}${flushNote(flush, r.home, store.mode, hunchPaths(root).hunch)}${publicHomeNote(r.home, store.hasPrivate, r.thought, hunchPaths(root).hunch)}`;
+    return ` ${where}${flushNote(flush, r.home, store.mode, hunchPaths(root).hunch, store.privateDir)}${publicHomeNote(r.home, store.hasPrivate, r.thought, hunchPaths(root).hunch)}`;
   };
   const saveThinking = (t: ThoughtInput & { settled_by?: string; private?: boolean }): ToolResult => {
     const misroute = misrouteGuard(root, `thinking "${t.question.slice(0, 60)}"`, guardEvidence(root, t.files ?? []));
@@ -3345,34 +3367,34 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_record_finding",
     {
-      title: "Record a finding (an observation with no code change)",
+      title: "Record a finding",
       description:
-        "Persist an OBSERVATION with no code change — an audit gap, a measured number, a platform fact, an incident — anchored to a date + evidence, not a commit. Advisory: grounds future edits to the affected files (pre-edit hook, hunch_context) and is listed by hunch_findings; never blocks. Re-record the SAME title to update triage (e.g. triage:'resolved' + resolved_commit). If it violates an unrecorded rule, record the rule first (hunch_record_correction) and link it via violates_constraint. Not for a rule to enforce (hunch_record_correction) or a choice between alternatives (hunch_record_decision).",
+        "Save something observed: a gap, a measurement, an incident. Shown when its files are edited, never blocks. SAME title updates it. Not for a rule (hunch_record_correction) or a choice (hunch_record_decision).",
       inputSchema: {
         finding: z.object({
-          title: z.string().describe("stable one-line name — re-recording the same title updates the finding"),
-          observation: z.string().describe("what was observed, in plain words"),
-          evidence: z.array(z.string()).optional().describe("query/command run + representative output — a finding without evidence is an opinion"),
-          method: z.string().optional().describe("rb_* runbook that re-runs the audit (makes it re-verifiable)"),
+          title: z.string(),
+          observation: z.string(),
+          evidence: z.array(z.string()).optional(),
+          method: z.string().optional().describe("rb_* to re-run it"),
           severity: z.enum(["low", "medium", "high", "critical"]).optional(),
-          triage: z.enum(["open", "accepted-risk", "scheduled", "resolved", "stale"]).optional().describe("default 'open'. 'resolved' should carry resolved_commit."),
-          affected_files: z.array(z.string()).optional().describe("paths or globs the observation concerns"),
-          affected_symbols: z.array(z.string()).optional().describe("symbols/objects concerned (e.g. dbo.GetOrders)"),
-          violates_constraint: z.string().optional().describe("con_* this finding is a known violation of"),
-          spawned_decision: z.string().optional().describe("dec_* recorded in response"),
-          resolved_commit: z.string().optional().describe("the commit that fixed it (with triage:'resolved')"),
-          private: z.boolean().optional().describe("keep it private: in the private overlay, or only on this machine when memory is shared with a team"),
+          triage: z.enum(["open", "accepted-risk", "scheduled", "resolved", "stale"]).optional(),
+          affected_files: z.array(z.string()).optional(),
+          affected_symbols: z.array(z.string()).optional(),
+          violates_constraint: z.string().optional().describe("con_*"),
+          spawned_decision: z.string().optional().describe("dec_*"),
+          resolved_commit: z.string().optional(),
+          private: z.boolean().optional().describe("keep out of the public repo"),
         }).optional(),
         thinking: z.object({
-          question: z.string().min(1).describe("what is being worked out, or the tht_* id of thinking to join"),
-          considering: z.string().optional().describe("what is being weighed, in a sentence or two"),
+          question: z.string().min(1).describe("or a tht_* id to join"),
+          considering: z.string().optional(),
           leaning: z.string().optional(),
-          ruled_out: z.array(z.object({ option: z.string(), reason: z.string().optional() })).optional().describe("added to what was ruled out before"),
-          files: z.array(z.string()).optional().describe("paths or globs it is about"),
+          ruled_out: z.array(z.object({ option: z.string(), reason: z.string().optional() })).optional().describe("added to earlier ones"),
+          files: z.array(z.string()).optional(),
           state: z.enum(["open", "dropped"]).optional(),
-          settled_by: z.string().optional().describe("dec_* that answered it"),
-          private: z.boolean().optional().describe("as for a finding"),
-        }).optional().describe("instead of finding: what the user is weighing and has not decided. Teammates see it as being considered, not agreed. A summary, never the chat. Save when a way is ruled out or the talk pauses, not after each message."),
+          settled_by: z.string().optional().describe("dec_*"),
+          private: z.boolean().optional(),
+        }).optional().describe("instead: what the user weighs, undecided; never the chat. Save when a way is ruled out or the talk pauses"),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
       },
@@ -3403,7 +3425,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           method: finding.method ?? existing?.method ?? null,
           severity: finding.severity ?? existing?.severity ?? "medium",
           triage,
-          affected_files: (finding.affected_files ?? existing?.affected_files ?? []).map(toPosixTarget),
+          affected_files: repoFiles(finding.affected_files ?? existing?.affected_files ?? [], root),
           affected_symbols: finding.affected_symbols ?? existing?.affected_symbols ?? [],
           violates_constraint: finding.violates_constraint ?? existing?.violates_constraint ?? null,
           spawned_decision: finding.spawned_decision ?? existing?.spawned_decision ?? null,
@@ -3422,7 +3444,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const observed = observeReportCapture(root, task_id, "findings", stored, home, !!existing, kept ? undefined : home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
         store.reindexIfMoved();
         const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "findings");
-        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
+        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         const where = kept ? KEPT_NOTE + observed.note : finding.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
           : home === "private" ? ` [${overlayLabel(store)}]${flushed}` : flushed;
@@ -3434,7 +3456,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const noEvidence = rec.evidence.length ? "" : "\n\n△ No evidence attached — a finding without the query/output that produced it is an opinion. Re-record with evidence when you have it.";
         const dest = kept ? "" : destinationNote(destinationRoot(home, store, root), home, root);
         const grounds = [...rec.affected_files, ...rec.affected_symbols].join(", ") || "(nothing — add affected_files/symbols so it surfaces at edit time)";
-        return ok(`${existing ? "Updated" : "Recorded"} finding ${id}: "${rec.title}" (${rec.triage}/${rec.severity}, observed ${rec.observed_at.slice(0, 10)}).${where}${dest} It now grounds edits to: ${grounds}.${danglingCon}${noEvidence}${groundingSkipNote(root)}`);
+        return ok(`${existing ? "Updated" : "Recorded"} finding ${id}: "${rec.title}" (${rec.triage}/${rec.severity}, observed ${rec.observed_at.slice(0, 10)}).${leftOut(finding.affected_files, root)}${where}${dest} It now grounds edits to: ${grounds}.${danglingCon}${noEvidence}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record finding: ${(e as Error).message}`);
       }
@@ -3649,14 +3671,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_findings",
     {
-      title: "Open findings for a scope",
+      title: "Open findings",
       description:
-        "List LIVE findings (observed gaps/debt with no fix yet — triage open/accepted-risk/scheduled) for a file, glob, or symbol; omit scope for the whole ledger. Call before planning work in an area to inherit past audits instead of re-discovering them. Lists each finding's first sentence; pass id for one finding's full observation. Advisory; resolved/stale findings are excluded unless all:true. Not for invariants (hunch_check_constraints) or bug history (hunch_why view `bugs`): findings are observations, never rules.",
+        "Known gaps and debt with no fix yet. Call before planning work in an area. Not for rules (hunch_check_constraints) or past bugs (hunch_why).",
       inputSchema: {
-        scope: z.string().optional().describe("a path, glob, or symbol (e.g. src/procs/** or dbo.GetOrders); omit for all"),
-        all: z.boolean().optional().describe("include resolved/stale findings (the full history)"),
-        id: z.string().optional().describe("one finding id (fnd_*) — returns its full observation, whatever its triage; scope/all/limit are ignored"),
-        limit: z.number().int().min(1).max(FINDINGS_MAX).optional().describe(`how many to list (default ${FINDINGS_CAP}, max ${FINDINGS_MAX})`),
+        scope: z.string().optional().describe("path, glob or symbol"),
+        all: z.boolean().optional().describe("resolved and stale too"),
+        id: z.string().optional().describe("fnd_*: in full"),
+        limit: z.number().int().min(1).max(FINDINGS_MAX).optional(),
       },
     },
     async ({ scope, all, id, limit }): Promise<ToolResult> => {
@@ -3796,14 +3818,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_merge_verdict",
     {
-      title: "Causal merge verdict: is this change safe against the recorded WHY?",
+      title: "Is this change safe to merge?",
       description:
-        "Before opening or merging a PR, replay a diff against memory and return ONE verdict — BLOCK / WARN / PASS — citing the decision and bug behind each invariant in scope, plus advisory blast-radius invariants, re-introduced retired code, and symbols already defined elsewhere. Deterministic, no LLM. Default: staged changes; working:true for all local changes, base (e.g. origin/main) for a PR range, commit for one commit. view `impact` = the same diff's advisory surface (dependents, invariants, decisions on touched files), no verdict; `conformance` = needs no diff: which recorded intent the code no longer satisfies. Not for a file you have not changed yet (hunch_blast_radius).",
+        "BLOCK / WARN / PASS for a diff (default: staged), citing why each rule exists. Call before opening or merging a PR. impact = what the diff touches; conformance = recorded intent the code no longer meets. Not for a file you have not changed yet (hunch_blast_radius).",
       inputSchema: {
-        view: z.enum(["verdict", "impact", "conformance"]).optional().describe("Default verdict."),
-        base: z.string().optional().describe("Diff against this base ref (e.g. origin/main) — for a PR/branch."),
-        commit: z.string().optional().describe("Diff a single commit (sha/ref). Omit base AND commit to check staged changes."),
-        working: z.boolean().optional().describe("Include all working-tree changes vs HEAD (staged, unstaged, and untracked files)."),
+        view: z.enum(["verdict", "impact", "conformance"]).optional(),
+        base: z.string().optional().describe("PR range, e.g. origin/main"),
+        commit: z.string().optional(),
+        working: z.boolean().optional().describe("all local changes"),
       },
     },
     async ({ view, base, commit, working }, extra): Promise<ToolResult> => {
@@ -3815,12 +3837,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if ([base, commit, working].filter(Boolean).length > 1) return invalid("Pass at most one of base/commit/working (omit all to check staged changes).");
         if (base && !revExists(base, root)) return invalid(`base ref "${base}" does not resolve (in CI, fetch the base branch first).`);
         if (commit && !revExists(commit, root)) return invalid(`commit "${commit}" does not resolve.`);
-        const files = commit ? commitFiles(commit, root) : base ? rangeFiles(base, root) : working ? workingFiles(root) : stagedFiles(root);
+        const { files, gate } = readGate({ commit, base, working }, root);
         const scope = commit ? `commit ${commit}` : base ? `${base}..HEAD` : working ? "working changes" : "staged changes";
-        if (!files.length) return ok(`VERDICT: ✅ PASS — no changed files in ${scope}.`);
-        const gate = commit ? commitGateDiff(commit, root) : base ? rangeGateDiff(base, root) : working ? workingGateDiff(root) : stagedGateDiff(root);
         const freshAt = checkFreshnessRevision({ base, commit }, root);
         const report = store.buildCheckReport(files, gate.diff, { strict: true, lastChange: (f) => lastChangeDate(f, root, freshAt), diffStatus: gate });
+        if (!files.length && reportIsClean(report)) return ok(`VERDICT: ✅ PASS — no changed files in ${scope}.`);
         const v = verdict(report);
         const head = v === "block"
           ? "VERDICT: ⛔ BLOCK — a recorded guard requires review; inspect the cited scope and evidence below before merge."
@@ -3838,14 +3859,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_structure",
     {
-      title: "The indexed shape of the repo / a dir / a file / a symbol",
+      title: "Shape of the code",
       description:
-        "Orient WITHOUT grep/glob rounds: the graph already holds the repo's structure. No target → repo map (components + directories by symbol weight). A directory → its files with their symbols. A file → its outline (symbols, fan-in/out, callers). An exact symbol name → its definition site(s) with one-hop neighbors. Call this FIRST when exploring unfamiliar code — it tells you exactly which file to read, instead of searching for it. Returns shape only (files, symbols, one-hop neighbors), never why. Not for rationale (hunch_why) or memory search (hunch_query).",
+        "Call FIRST in unfamiliar code instead of grep/glob: repo map, a directory's files, a file's outline, or a symbol's definition and neighbors. Not for rationale (hunch_why) or search (hunch_query).",
       inputSchema: {
-        target: z.string().optional().describe("A directory, file path, or exact symbol name. Omit for the repo map."),
+        target: z.string().optional().describe("omit for the repo map"),
       },
     },
-    async ({ target }): Promise<ToolResult> => ok(formatStructure(store.structure(target))),
+    async ({ target }): Promise<ToolResult> => ok(formatStructure(store.structure(target), store.graphMissing())),
   );
 
   // -- hunch_pr_impact (read-only impact surface — advisory, never gates) ----
@@ -3866,10 +3887,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if ([base, commit, working].filter(Boolean).length > 1) return invalid("Pass at most one of base/commit/working (omit all for staged changes).");
         if (base && !revExists(base, root)) return invalid(`base ref "${base}" does not resolve (in CI, fetch the base branch first).`);
         if (commit && !revExists(commit, root)) return invalid(`commit "${commit}" does not resolve.`);
-        const files = commit ? commitFiles(commit, root) : base ? rangeFiles(base, root) : working ? workingFiles(root) : stagedFiles(root);
+        const { files, gate } = readGate({ commit, base, working }, root);
         const scope = commit ? `commit ${commit}` : base ? `${base}..HEAD` : working ? "working changes" : "staged changes";
         if (!files.length) return ok(`No changed files in ${scope}.`);
-        const gate = commit ? commitGateDiff(commit, root) : base ? rangeGateDiff(base, root) : working ? workingGateDiff(root) : stagedGateDiff(root);
         return ok(renderImpact(store.prImpact(files, gate.diff, gate), scope));
       } catch (e) {
         return err(`Failed to compute impact: ${(e as Error).message}`);
@@ -3912,12 +3932,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_compare",
     {
-      title: "Rank candidate solutions by architectural fit",
+      title: "Rank candidate solutions",
       description:
-        "Given several candidate branches/commits (e.g. N solutions to one task), replay each against engineering memory and RANK them best-fit first — the candidate that trips the fewest in-force invariants, reverses no decisions, and adds the least sprawl wins. Deterministic (the same merge-verdict per candidate, no LLM). Use to choose among multiple solutions before committing to one.",
+        "Rank branches or commits that solve one task by fit with memory.",
       inputSchema: {
-        candidates: z.array(z.string()).describe("Refs to compare — branches or commits, e.g. ['feat-a','feat-b','feat-c']."),
-        base: z.string().optional().describe("Base to diff each candidate against (3-dot; default: main)."),
+        candidates: z.array(z.string()),
+        base: z.string().optional().describe("default main"),
       },
     },
     async ({ candidates, base }): Promise<ToolResult> => {
@@ -3946,14 +3966,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Read Constitution policies",
       description:
-        "Read-only views of the deterministic policies. candidates = every compiled/proposed policy. For one policy_id: card = assertion, scope, evidence, readiness and next actions; proof = the full proof artifact; shadow = shadow evaluations and their precision. evaluate = verdicts (satisfied, violated, not_applicable, unknown, error) for one or all policies, from the evaluator strict CI uses. Grants no authority; only a human activates a policy. Not for a proof plan (hunch_policy_plan).",
+        "Read the repo's policies. candidates = all; for one policy_id: card = what it asserts and next steps, proof, shadow = trial results; evaluate = verdicts as in strict CI. Only a human activates a policy.",
       inputSchema: {
         view: z.enum(["candidates", "card", "proof", "shadow", "evaluate"]),
-        policy_id: z.string().optional().describe("pol_*; required for card, proof and shadow."),
+        policy_id: z.string().optional().describe("pol_*"),
         public_only: z.boolean().optional().describe("Leave out the private overlay."),
-        active_only: z.boolean().optional().describe("evaluate: active policies only."),
-        workspace: z.enum(["staged", "working"]).optional().describe("evaluate: which source; default working."),
-        commit: z.string().optional().describe("evaluate: at this commit instead."),
+        active_only: z.boolean().optional().describe("with evaluate"),
+        workspace: z.enum(["staged", "working"]).optional().describe("with evaluate; default working"),
+        commit: z.string().optional().describe("with evaluate"),
       },
     },
     async ({ view, policy_id, public_only, active_only, workspace, commit }, extra): Promise<ToolResult> => {
@@ -3989,12 +4009,12 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_policy_plan",
     {
-      title: "Generate or inspect a Constitution proof plan",
+      title: "Proof plan of a policy",
       description:
-        "Return the canonical Git-native ProofPlan for a policy candidate: immutable source/current commits, known-good/bad corpus, mutation operators, expectations, and budgets. Planning executes no replay, model, test, or authority transition.",
+        "How a policy candidate would be proven: commits, good and bad examples, mutations, expected results, budgets. Runs nothing and changes nothing.",
       inputSchema: {
-        policy_id: z.string().describe("Policy id (pol_*)."),
-        public_only: z.boolean().optional().describe("Exclude private-overlay policy and evidence records."),
+        policy_id: z.string().describe("pol_*"),
+        public_only: z.boolean().optional().describe("Leave out the private overlay."),
         cwd: cwdHintField,
       },
     },
@@ -4386,7 +4406,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
 
   return {
     server,
-    getRoot: () => root,
+    getRoot: () => homeRoot,
     setRoot: (next: string) => { if (!pinned) setRoot(next); },
     pinned,
     cancelPendingRoot: () => { pendingRoot = null; },

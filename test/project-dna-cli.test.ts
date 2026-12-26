@@ -20,11 +20,7 @@ function git(root: string, ...args: string[]): string {
 }
 
 function run(root: string, ...args: string[]) {
-  return spawnSync(process.execPath, [
-    join(import.meta.dirname, "../node_modules/tsx/dist/cli.mjs"),
-    join(import.meta.dirname, "../src/cli/dna.ts"),
-    ...args,
-  ], { cwd: root, encoding: "utf8", env });
+  return spawnSync(process.execPath, hunchCliArgs("dna", ...args), { cwd: root, encoding: "utf8", env });
 }
 
 test("Project DNA names a bad revision instead of Git's bare 'Needed a single revision' (#493)", (t) => {
@@ -34,15 +30,10 @@ test("Project DNA names a bad revision instead of Git's bare 'Needed a single re
   writeFileSync(join(root, "value.txt"), "0\n");
   git(root, "add", ".");
   git(root, "commit", "-qm", "init");
-  const bad = run(root, "--revision", "no-such-ref");
-  assert.notEqual(bad.status, 0);
+  const bad = run(root, "inspect", "--ref", "no-such-ref");
+  assert.equal(bad.status, 1, `${bad.stdout}${bad.stderr}`);
   assert.match(bad.stderr, /"no-such-ref" does not name a commit/);
-  assert.doesNotMatch(bad.stderr, /Needed a single revision/);
-  // The same through the main CLI's `hunch dna inspect --ref`.
-  const main = spawnSync(process.execPath, hunchCliArgs("dna", "inspect", "--ref", "no-such-ref"), { cwd: root, encoding: "utf8", env });
-  assert.equal(main.status, 1, `${main.stdout}${main.stderr}`);
-  assert.match(main.stderr, /"no-such-ref" does not name a commit/);
-  assert.doesNotMatch(main.stderr, /Needed a single revision|\n\s+at /);
+  assert.doesNotMatch(bad.stderr, /Needed a single revision|\n\s+at /);
 });
 
 test("Project DNA CLI exposes sealed profile, context, match, and drift", (t) => {
@@ -60,7 +51,7 @@ test("Project DNA CLI exposes sealed profile, context, match, and drift", (t) =>
   }
   const before = git(root, "rev-parse", "HEAD");
 
-  const profileRun = run(root, "--revision", before, "--json");
+  const profileRun = run(root, "inspect", "--ref", before, "--json");
   assert.equal(profileRun.status, 0, profileRun.stderr);
   const profile = JSON.parse(profileRun.stdout) as { schema: string; profile_id: string; repository_id: string; repository_revision: string };
   assert.equal(profile.schema, "hunch.project-dna/1");
@@ -68,12 +59,12 @@ test("Project DNA CLI exposes sealed profile, context, match, and drift", (t) =>
   assert.match(profile.repository_id, /^pdnar_[a-f0-9]{24}$/);
   assert.equal(profile.repository_revision, before);
 
-  const contextRun = run(root, "context", "--revision", before, "--traits", "3");
+  const contextRun = run(root, "context", "--ref", before, "--traits", "3");
   assert.equal(contextRun.status, 0, contextRun.stderr);
   assert.match(contextRun.stdout, /PROJECT DNA/);
   assert.match(contextRun.stdout, /advisory/i);
 
-  const matchRun = run(root, "match", "--kind", "commit", "--title", "fix: handle mutation timeout", "--revision", before, "--json");
+  const matchRun = run(root, "match", "--kind", "commit", "--title", "fix: handle mutation timeout", "--ref", before, "--json");
   assert.equal(matchRun.status, 0, matchRun.stderr);
   const match = JSON.parse(matchRun.stdout) as { schema: string; score: number | null };
   assert.equal(match.schema, "hunch.project-dna-match/1");

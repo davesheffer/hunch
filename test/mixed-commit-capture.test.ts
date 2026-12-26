@@ -49,7 +49,7 @@ test("a decision said in chat and carried by the commit that makes it is not dra
       const now = new Date().toISOString();
       const stated = { id: "dec_aaaaaaaaaa", title: "Queue refunds", topic: null, status: "accepted", context: "", decision: "Queue them", consequences: [], alternatives_rejected: [], rejected_tripwires: [], related_components: [], related_files: ["src/refund.ts"], supersedes: null, superseded_by: null, caused_by_bug: null, commit: null, valid_from: now, valid_to: null, retired: { symbols: [], deps: [] }, provenance: { source: "agent_recorded", confidence: 0.75, evidence: [] }, date: now } as Decision;
       store.json.put("decisions", stated);
-      commit(root, { "src/refund.ts": "export const refund = () => 1;\n" }, "feat: queue refunds");
+      commit(root, { "src/refund.ts": "export const refund = () => 1;\n", "README.md": "refunds\n", "test/refund.test.ts": "// refunds\n" }, "feat: queue refunds");
       const same = await syncCommit(store, root, undefined, { localOnly: true });
       assert.equal(same.status, "skipped");
       assert.match(same.reason ?? "", /already covered by dec_aaaaaaaaaa/);

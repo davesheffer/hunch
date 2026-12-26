@@ -58,7 +58,6 @@ export const SHARD_PROFILES = Object.freeze({
       "test/specsync-cli.test.ts": 100,
       "test/workspaces.test.ts": 96,
       "test/task-selection.test.ts": 79,
-      "test/ui.test.ts": 57,
       "test/hook-shared-worktree.test.ts": 47,
       "test/workspace-ledger.test.ts": 43,
       "test/workspace-prune.test.ts": 36,

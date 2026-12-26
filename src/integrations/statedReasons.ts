@@ -1,11 +1,12 @@
 /** Which older commits said why, kept in the local cache so no hook has to ask git. A commit
  *  never changes, so an answer never goes stale; a missing one means the draft is shown. */
+import { isReadBug } from "../core/unreadBug.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../core/io.js";
 import { UNSTATED, diffSaysWhy, isBareDraft, messageSaysWhy, heldBackDecisions } from "../core/statedReason.js";
 import { commitDiff, commitMessages } from "../extractors/git.js";
-import type { Decision } from "../core/types.js";
+import { isUnsettled, type Decision } from "../core/types.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import type { FileHistory } from "./ruleFiles.js";
 
@@ -44,5 +45,5 @@ export function learnStatedReasons(root: string, decisions: readonly Decision[])
 /** What the rule files and the opened-file notice say about a file. */
 export function fileHistory(root: string, store: HunchStore): FileHistory {
   const decisions = store.told(store.advisoryRecs("decisions"));
-  return { decisions, bugs: store.advisoryRecs("bugs"), heldBack: heldBack(root, decisions) };
+  return { decisions, bugs: store.advisoryRecs("bugs").filter(isReadBug), findings: store.advisoryRecs("findings").filter(isUnsettled), heldBack: heldBack(root, decisions) };
 }

@@ -122,7 +122,7 @@ test("a committed local.json never attaches another checkout's overlay (store, C
       "record-constraint", "HOSTILE_RULE: never import axios in src/app.ts",
       "--scope", "src/app.ts", "--severity", "blocking", "--forbid-dep", "axios",
     ]);
-    assert.doesNotMatch(captured.stdout + captured.stderr, /private memory committed/, captured.stdout + captured.stderr);
+    assert.doesNotMatch(captured.stdout + captured.stderr, /(?:private|shared) memory committed/, captured.stdout + captured.stderr);
     assert.equal(git(f.base, "ls-remote", f.remote, "refs/heads/main"), before, "nothing is pushed to the victim's memory remote");
     assert.equal(git(join(f.victimStore, ".."), "rev-parse", "HEAD"), victimHead, "nothing is committed into the victim's overlay");
     assert.equal(git(join(f.victimStore, ".."), "status", "--porcelain", "--untracked-files=all"), victimStatus, "nothing is written into the victim's overlay");
@@ -169,7 +169,7 @@ test("outside Git, a shipped pointer is ignored even for a store inside the arch
       "record-constraint", "ARCHIVE_RULE: never import axios in src/app.ts",
       "--scope", "src/app.ts", "--severity", "blocking", "--forbid-dep", "axios",
     ]);
-    assert.doesNotMatch(captured.stdout + captured.stderr, /private memory committed/, captured.stdout + captured.stderr);
+    assert.doesNotMatch(captured.stdout + captured.stderr, /(?:private|shared) memory committed/, captured.stdout + captured.stderr);
     assert.equal(refsOf(f.base, foreign), before, "nothing is pushed to the archive's chosen remote");
   } finally {
     cleanupDir(f.base);

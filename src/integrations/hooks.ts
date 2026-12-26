@@ -20,6 +20,7 @@ import { homedir } from "node:os";
 import { hooksDir, gitCommonDir, isLinkedWorktree, mainWorktreeRoot } from "../extractors/git.js";
 import { initiatorChildEnv } from "../synthesis/initiator.js";
 import { isOptedOut, OPT_OUT_FILE } from "./optout.js";
+import { SET_UP_HERE_SH } from "./setUpHere.js";
 import { HUNCH_NPX_PACKAGE_SPEC, HUNCH_PACKAGE_NAME } from "../core/version.js";
 import { eolLengthAt, normalizeEol } from "../core/eol.js";
 
@@ -33,6 +34,8 @@ const ENDMARK = "# <<< hunch post-commit <<<";
 interface BlockContext { checkoutType: string; portable: boolean }
 const GIT_CONTEXT: BlockContext = { checkoutType: "$3", portable: false };
 const PRE_COMMIT_CONTEXT: BlockContext = { checkoutType: "$PRE_COMMIT_CHECKOUT_TYPE", portable: true };
+/** lefthook fills in git's positional arguments itself. */
+const LEFTHOOK_CONTEXT: BlockContext = { checkoutType: "{3}", portable: true };
 
 /** What an existing SHARED block carries that a worktree-local re-run must not
  *  take away (issue #316): its own option flags (BLOCK_FLAGS), and the
@@ -57,7 +60,7 @@ function block(invocation: string, opts: { private?: boolean; commit?: boolean; 
   const commit = opts.commit || keep?.flags.includes("--commit") ? " --commit" : "";
   return [
     MARK,
-    'if [ -z "$HUNCH_SYNC" ]; then',
+    `if [ -z "$HUNCH_SYNC" ] && ${SET_UP_HERE_SH}; then`,
     "  export HUNCH_SYNC=1",
     // Named here, before the work goes to the background: by the time it starts, a checkout or
     // the next commit may have moved HEAD.
@@ -68,7 +71,26 @@ function block(invocation: string, opts: { private?: boolean; commit?: boolean; 
     // ship the commit diff to a subscription CLI. Shared overlays are a separate
     // team policy, so only the explicit local-only mode forces deterministic.
     ...(opts.localOnly || keep?.localOnly ? [LOCAL_ONLY_LINE] : []),
-    `  ( ${invocation} sync --from-hook --quiet${priv}${commit} >/dev/null 2>&1 || true ) &`,
+    // A rebase, or a cherry-pick of several commits, runs this hook for each one. The first call
+    // waits for Git to finish (its folder, and the mark in it, go then) and the others do nothing.
+    '  HUNCH_DURING="$(git rev-parse --git-dir 2>/dev/null)"',
+    '  if [ -d "$HUNCH_DURING/rebase-merge" ]; then HUNCH_DURING="$HUNCH_DURING/rebase-merge"',
+    '  elif [ -d "$HUNCH_DURING/rebase-apply" ]; then HUNCH_DURING="$HUNCH_DURING/rebase-apply"',
+    '  elif [ -d "$HUNCH_DURING/sequencer" ]; then HUNCH_DURING="$HUNCH_DURING/sequencer"',
+    '  else HUNCH_DURING=""; fi',
+    '  if [ -z "$HUNCH_DURING" ]; then',
+    `    ( ${invocation} sync --from-hook --quiet${priv}${commit} >/dev/null 2>&1 || true ) &`,
+    '  elif mkdir "$HUNCH_DURING/hunch-waits" 2>/dev/null; then',
+    "    (",
+    "      HUNCH_LEFT=60",
+    '      while [ -d "$HUNCH_DURING" ] && [ "$HUNCH_LEFT" -gt 0 ]; do sleep 1; HUNCH_LEFT=$((HUNCH_LEFT - 1)); done',
+    // Stopped at a conflict: the next commit of the rebase waits again.
+    '      if [ -d "$HUNCH_DURING" ]; then rmdir "$HUNCH_DURING/hunch-waits"; exit 0; fi',
+    '      HUNCH_COMMIT="$(git rev-parse -q --verify HEAD)"',
+    '      HUNCH_COMMIT_BRANCH="$(git symbolic-ref -q --short HEAD)"',
+    `      ${invocation} sync --from-hook --quiet${priv}${commit} || true`,
+    "    ) >/dev/null 2>&1 </dev/null &",
+    "  fi",
     // Deliberately NO workspace-ledger snapshot here (docs/workspace-ledger.md): a commit
     // changes HEAD, not which branches and worktrees exist — post-checkout covers that, and
     // a ledger read publishes a fresh observation when someone actually asks. Snapshotting
@@ -83,11 +105,13 @@ function block(invocation: string, opts: { private?: boolean; commit?: boolean; 
 /** Which hook manager (if any) owns the hook file git would run.
  *  - `none`: a plain local hooks dir Hunch may write into.
  *  - `pre-commit`: the pre-commit framework's generated hook (ends in `exec`).
+ *  - `lefthook`: lefthook's generated hook; `lefthook install` (every `npm install`) rewrites it.
  *  - `husky`: husky v9 (`core.hooksPath=.husky/_`, stubs source `h`, which exits).
  *  - `husky-legacy`: husky ≤8 (`core.hooksPath=.husky`, a tracked directory).
  *  - `tracked-hooks-path`: any other `core.hooksPath` inside the work tree that git tracks.
- *  - `exec-exit`: no known manager, but the existing hook ends in exec/exit before our block. */
-export type HookManagerKind = "none" | "pre-commit" | "husky" | "husky-legacy" | "tracked-hooks-path" | "exec-exit";
+ *  - `exec-exit`: no known manager, but the existing hook ends in exec/exit before our block.
+ *  - `not-shell`: the existing hook is a program in another language; shell lines would break it. */
+export type HookManagerKind = "none" | "pre-commit" | "lefthook" | "husky" | "husky-legacy" | "tracked-hooks-path" | "exec-exit" | "not-shell";
 
 export interface HookInstall {
   /** The hook file written; for a non-writing result, the file the user should edit. */
@@ -191,6 +215,18 @@ export function terminalExitLine(content: string): string | null {
   return allExit ? last.trim() : null;
 }
 
+const SHELLS = new Set(["sh", "bash", "dash", "ash", "zsh", "ksh", "ksh93", "mksh", "yash", "posh", "rbash", "busybox"]);
+
+/** What a hook is written in when it is not a shell script ("a python3 script"), or null when
+ *  shell lines can be appended. Git runs a file without a `#!` line with sh. */
+export function foreignHookLanguage(text: string): string | null {
+  if (text.includes("\0")) return "a compiled program";
+  const words = /^#!\s*(.+)/.exec(text)?.[1]?.trim().split(/\s+/);
+  if (!words) return null;
+  const program = base(words[0]!) === "env" ? words.slice(1).find((w) => !w.startsWith("-") && !w.includes("=")) : words[0];
+  return !program || SHELLS.has(base(program)) ? null : `a ${base(program)} script`;
+}
+
 function readText(path: string): string | null {
   try { return readFileSync(path, "utf8"); } catch { return null; }
 }
@@ -221,6 +257,19 @@ export function gitRun(args: string[], cwd: string): { status: number | null; st
 
 function isPreCommitFrameworkHook(text: string): boolean {
   return /File generated by pre-commit/i.test(text) || /-m\s*pre_commit\b/.test(text) || /^\s*exec\s+pre-commit\b/m.test(text);
+}
+
+/** lefthook's config files here, the one to edit first. A TOML or JSON config can't take our YAML
+ *  snippet, so there it goes to lefthook's own per-machine file. */
+function lefthookConfigs(top: string): string[] {
+  const names = ["lefthook.yml", "lefthook.yaml", ".lefthook.yml", ".lefthook.yaml", ".config/lefthook.yml", ".config/lefthook.yaml", "lefthook-local.yml", "lefthook-local.yaml", ".lefthook-local.yml", ".lefthook-local.yaml"];
+  const found = names.map((n) => join(top, n)).filter((p) => existsSync(p));
+  return found.length ? found : [join(top, "lefthook-local.yml")];
+}
+
+/** Whether a YAML config names one of our jobs outside a comment. */
+function lefthookHas(file: string, id: string): boolean {
+  return new RegExp(`^[^#\\n]*\\b${escapeRe(id)}(?![\\w-])`, "m").test(readText(file) ?? "");
 }
 
 interface HookTarget {
@@ -283,6 +332,18 @@ function resolveHookTarget(root: string, hookName: string, mark: string): HookTa
       reason: `the pre-commit framework generated ${hookName}; it ends in exec, so an appended block never runs (and \`pre-commit install\` rewrites the file)`,
     };
   }
+  // A block an earlier release appended still runs until lefthook rewrites the file: keep it current.
+  if (text !== null && !text.includes(mark) && /lefthook"?\s+run\s/.test(text)) {
+    const configs = lefthookConfigs(gitRun(["rev-parse", "--show-toplevel"], root).stdout || root);
+    return {
+      hookName, hookPath, manager: "lefthook", ownerFile: configs.find((f) => lefthookHas(f, preCommitId(mark))) ?? configs[0]!,
+      reason: `lefthook generated ${hookName} and rewrites it on every \`lefthook install\``,
+    };
+  }
+  const language = text === null ? null : foreignHookLanguage(text);
+  if (language) {
+    return { hookName, hookPath, manager: "not-shell", ownerFile: hookPath, reason: `your ${hookName} hook is ${language}, and Hunch's shell lines would break it` };
+  }
   if (text !== null) {
     const at = text.indexOf(mark);
     const terminal = terminalExitLine(at >= 0 ? text.slice(0, at) : text);
@@ -296,7 +357,7 @@ function resolveHookTarget(root: string, hookName: string, mark: string): HookTa
   return { hookName, hookPath, manager: "none", ownerFile: hookPath };
 }
 
-/** Stable pre-commit framework hook id per managed block (detection + snippet). */
+/** Stable id per managed block in a hook manager's config (detection + snippet). */
 function preCommitId(mark: string): string {
   return ({
     [MARK]: "hunch-post-commit",
@@ -560,6 +621,10 @@ function blockInfo(t: HookTarget, mark: string, root: string): BlockInfo {
       if (markerState(legacy, mark) === "reachable") return live(legacy);
       return inHook !== "absent" ? { state: "unreachable", file: t.hookPath } : { state: "missing", file: t.ownerFile };
     }
+    case "lefthook":
+      return { state: lefthookHas(t.ownerFile, preCommitId(mark)) ? "installed" : "missing", file: t.ownerFile };
+    case "not-shell":
+      return { state: inHook === "absent" ? "missing" : "unreachable", file: t.hookPath };
     default: // husky-legacy, tracked-hooks-path, exec-exit: the hook file itself
       return inHook === "reachable" ? live(t.hookPath) : { state: inHook === "unreachable" ? "unreachable" : "missing", file: t.hookPath };
   }
@@ -585,11 +650,26 @@ function snippetFor(t: HookTarget, mark: string, build: BlockBuilder, localInvoc
       `      stages: [${t.hookName}]`,
       "      always_run: true",
       "      pass_filenames: false",
+      // The framework hides what a passing hook says, and warnings pass.
+      ...(t.hookName === "pre-commit" ? ["      verbose: true"] : []),
+    ].join("\n");
+  }
+  if (t.manager === "lefthook") {
+    return [
+      `# under \`${t.hookName}:\` in ${basename(t.ownerFile)}`,
+      "  commands:",
+      `    ${preCommitId(mark)}:`,
+      "      run: |",
+      ...stripMarkers(build(PORTABLE_HOOK_INVOCATION, LEFTHOOK_CONTEXT)).split("\n").map((l) => `        ${l}`),
     ].join("\n");
   }
   if (t.manager === "exec-exit") {
     // Untracked local hook: this machine's invocation is fine; placement is the fix.
     return `# insert ABOVE the final exec/exit in ${t.hookName}\n${build(localInvocation, GIT_CONTEXT)}`;
+  }
+  if (t.manager === "not-shell") {
+    const own = `${t.hookName}.own`;
+    return `# rename ${t.hookName} to ${own}, then save this as ${t.hookName} (executable)\n#!/bin/sh\n"$(dirname "$0")/${own}" "$@" || exit $?\n${build(localInvocation, GIT_CONTEXT)}`;
   }
   return build(PORTABLE_HOOK_INVOCATION, { ...GIT_CONTEXT, portable: true });
 }
@@ -720,18 +800,19 @@ function installManagedBlock(root: string, hookName: string, mark: string, end: 
   if (isOptedOut(main)) return { path: resolve(root, hooksDir(root), hookName), action: "opted-out", reason: `${join(main, OPT_OUT_FILE)} opts this repository out` };
   const t = resolveHookTarget(root, hookName, mark);
   if (t.manager !== "none") {
+    const repaired = t.manager === "not-shell" && repairForeignHooks(root, hookName).length > 0;
     const info = blockInfo(t, mark, root);
     if (info.state === "installed") return { path: t.ownerFile, action: "unchanged", manager: t.manager };
     return {
       path: t.ownerFile,
-      action: t.manager === "exec-exit" ? "unreachable" : "managed-elsewhere",
+      action: t.manager === "exec-exit" || t.manager === "not-shell" ? "unreachable" : "managed-elsewhere",
       manager: t.manager,
       // A stale block IS reachable — the manager's file already carries one, it
       // just cannot run. Saying "a hook manager owns this hook" would send the
       // user looking for a block that is right there (issue #315).
       reason: info.state === "stale"
         ? `the Hunch block in ${basename(info.file)} is stale (${info.staleReason ?? "its command is not a Hunch launcher"}) — replace it with the snippet below`
-        : t.reason,
+        : repaired ? `${t.reason}; the lines an earlier release put in it are removed` : t.reason,
       snippet: snippetFor(t, mark, build, invocation),
       ...(info.state === "stale" ? { stale: true } : {}),
     };
@@ -884,14 +965,18 @@ const PRE_END = "# <<< hunch pre-commit <<<";
  *  blocking invariant (see strictgate.ts), so it's safe on a shared repo.
  *  Preserves any existing pre-commit hook. */
 export function installPreCommitHook(root: string, invocation: string, strict = false): HookInstall {
-  const build: BlockBuilder = (inv, _ctx, keep) => {
+  const build: BlockBuilder = (inv, ctx, keep) => {
     const on = strict || keep?.flags.includes("--strict");
+    // One process for both: the check stages the waiting records too, once it lets the commit through.
     const cmd = `${inv} check --staged${on ? " --strict" : ""}`;
-    // auto_commit "next-commit": stage the held .hunch/ files into this commit. The shell checks
+    // auto_commit "next-commit", where the check didn't get to it: stage the held .hunch/ files. The shell checks
     // the mode and the held list itself (hooks run at the worktree root), so no process is spawned
     // in any other mode or with nothing held, and it can never fail the commit.
-    const fold = `if [ -z "$HUNCH_SYNC" ] && [ -f .hunch-cache/held-captures.json ] && grep -q '"next-commit"' .hunch/config.json 2>/dev/null; then ${inv} fold-held --quiet || true; fi`;
-    return [PRE_MARK, on ? `${cmd} || exit $?` : `${cmd} || true`, fold, PRE_END].join("\n");
+    const fold = `if [ -z "$HUNCH_FOLDED$HUNCH_SYNC" ] && [ -f .hunch-cache/held-captures.json ] && grep -q '"next-commit"' .hunch/config.json 2>/dev/null; then ${inv} fold-held --quiet || true; fi`;
+    // git takes the hook's last status as its answer, so a check above that failed without an
+    // `exit` still has to stop the commit. `! :` fails without tripping `set -e` mid-file.
+    const alone = ctx.checkoutType !== GIT_CONTEXT.checkoutType; // a manager's config runs it by itself
+    return [PRE_MARK, ...(alone ? [] : ["hunch_before=$?"]), `if ${SET_UP_HERE_SH}; then`, "export HUNCH_WITH_HELD=1", ...(on ? [`${cmd} || exit $?`, "HUNCH_FOLDED=1"] : [`${cmd} && HUNCH_FOLDED=1 || true`]), "unset HUNCH_WITH_HELD", fold, "fi", ...(alone ? [] : ['[ "$hunch_before" -eq 0 ] || ! :']), PRE_END].join("\n");
   };
   return installManagedBlock(root, "pre-commit", PRE_MARK, PRE_END, build, invocation);
 }
@@ -908,7 +993,7 @@ const REPAIR_MERGE_END = "# <<< hunch post-merge (repair-provenance) <<<";
 function groundingMergeBlock(invocation: string): string {
   return [
     GROUNDING_MERGE_MARK,
-    'if [ -z "$HUNCH_SYNC" ]; then',
+    `if [ -z "$HUNCH_SYNC" ] && ${SET_UP_HERE_SH}; then`,
     "  if ! git diff --quiet ORIG_HEAD HEAD -- .hunch 2>/dev/null; then",
     `    ( HUNCH_SYNC=1 ${invocation} grounding --refresh 2>/dev/null || true )`,
     "  fi",
@@ -920,7 +1005,7 @@ function groundingMergeBlock(invocation: string): string {
 function repairProvenanceMergeBlock(invocation: string): string {
   return [
     REPAIR_MERGE_MARK,
-    'if [ -z "$HUNCH_MERGE_SYNC" ]; then',
+    `if [ -z "$HUNCH_MERGE_SYNC" ] && ${SET_UP_HERE_SH}; then`,
     "  export HUNCH_MERGE_SYNC=1",
     // Detect-and-queue only, never --apply: the file-overlap match is not strong
     // enough to trust an unattended write to shared memory. A human confirms the
@@ -977,6 +1062,10 @@ export function installPostMergeHook(root: string, invocation: string): HookInst
 /** When two snippets for the same file are joined, drop the second's leading
  *  instruction comment (the first already says where it goes). */
 function stripComment(snippet: string, manager: HookManagerKind | undefined): string {
+  // The shell wrapper around a foreign hook stands once; the second block follows it.
+  if (manager === "not-shell") return snippet.split("\n").slice(3).join("\n");
+  // One `commands:` key holds both.
+  if (manager === "lefthook") return snippet.split("\n").slice(2).join("\n");
   if (manager !== "pre-commit" && manager !== "exec-exit") return snippet;
   return snippet.split("\n").filter((l, i) => !(i === 0 && l.startsWith("# "))).join("\n");
 }
@@ -991,8 +1080,12 @@ const CHECKOUT_END = "# <<< hunch post-checkout (workspace ledger) <<<";
 function checkoutBlock(invocation: string, ctx: BlockContext = GIT_CONTEXT): string {
   return [
     CHECKOUT_MARK,
-    `if [ -z "$HUNCH_SYNC" ] && [ "${ctx.checkoutType}" = "1" ]; then`,
+    `if [ -z "$HUNCH_SYNC" ] && [ "${ctx.checkoutType}" = "1" ] && ${SET_UP_HERE_SH}; then`,
     `  ( HUNCH_SYNC=1 ${invocation} workspaces snapshot --quiet >/dev/null 2>&1 || true ) &`,
+    // A branch without Hunch: records still waiting for a commit would be untracked files there.
+    // Done before git returns, so that the next `git add -A` can't meet them.
+    `elif [ -z "$HUNCH_SYNC" ] && [ "${ctx.checkoutType}" = "1" ] && grep -q '\\.json"' .hunch-cache/held-captures.json 2>/dev/null; then`,
+    `  ${invocation} fold-held --stow >/dev/null 2>&1 || true`,
     "fi",
     CHECKOUT_END,
   ].join("\n");
@@ -1076,6 +1169,11 @@ export function preCommitFoldMissing(root: string): boolean {
   } catch { return false; }
 }
 
+/** Whether someone softened a strict guard by hand, so that it only reminds. */
+export function strictGuardSoftened(file: string): boolean {
+  return /--strict\s*\|\|\s*true\b/.test(readText(file) ?? "");
+}
+
 /** Boolean view of `hookReport`: a hook counts as installed only when its
  *  managed block is present where git will actually run it AND the command
  *  inside it is a Hunch launcher that exists. An unreachable block (issue #311)
@@ -1115,9 +1213,10 @@ export function planHookRemoval(root: string): HookRemoval[] {
   const out: HookRemoval[] = [];
   for (const [hookName, marks] of byHook) {
     const t = resolveHookTarget(root, hookName, marks[0]!);
-    if (t.manager !== "none" && t.manager !== "exec-exit") {
+    if (t.manager !== "none" && t.manager !== "exec-exit" && t.manager !== "not-shell") {
       const owner = readText(t.ownerFile);
-      if (owner !== null && marks.some((m) => owner.includes(m))) {
+      const inConfig = t.manager === "pre-commit" || t.manager === "lefthook"; // those carry an id, not our markers
+      if (owner !== null && marks.some((m) => owner.includes(m) || (inConfig && owner.includes(preCommitId(m))))) {
         out.push({ path: t.ownerFile, hookName, reason: `${t.manager} owns this hook; remove the Hunch block from it by hand` });
       }
       continue;
@@ -1141,6 +1240,34 @@ export function planHookRemoval(root: string): HookRemoval[] {
     out.push({ path: t.hookPath, hookName, next: body.every((l) => l.trim() === "") ? null : next });
   }
   return out;
+}
+
+/** Take Hunch's shell lines back out of hooks in another language, where an earlier release put
+ *  them and so broke every commit. Returns what was repaired. */
+function repairForeignHooks(root: string, only?: string): string[] {
+  const repaired: string[] = [];
+  for (const h of planHookRemoval(root)) {
+    const language = foreignHookLanguage(readText(h.path) ?? "");
+    if (!language || !h.next || (only !== undefined && h.hookName !== only)) continue;
+    writeFileSync(h.path, h.next);
+    repaired.push(`${h.hookName} (it is ${language}: took out the lines that broke it; \`hunch init\` prints how to add them)`);
+  }
+  return repaired;
+}
+
+/** The hooks folder when it is neither this clone's nor inside this checkout: `core.hooksPath`
+ *  points at one that other repositories use too. */
+export function machineHooksDir(root: string): string | null {
+  const dir = resolve(root, hooksDir(root));
+  const common = gitCommonDir(root);
+  const top = gitRun(["rev-parse", "--show-toplevel"], root).stdout;
+  return common && top && !isInside(common, dir) && !isInside(top, dir) ? dir : null;
+}
+
+/** Said by every setup command that writes hooks there. */
+export function machineHooksLine(root: string): string[] {
+  const dir = machineHooksDir(root);
+  return dir ? [`  ⚠ your git hooks folder (core.hooksPath: ${dir}) is shared with other repositories; Hunch's hooks there do nothing in one where Hunch isn't set up`] : [];
 }
 
 /** Doctor lines for where each installed/stale hook points (issue #315): hooks
@@ -1252,7 +1379,8 @@ export function sharedHooksNote(root: string, installs: HookInstall[]): string[]
  *  updated it. Never adds a hook that is not there, and leaves a hand-softened strict guard, a
  *  hook manager's file and a linked worktree's shared hooks alone. Returns what changed. */
 export function refreshGitHooks(root: string, invocation: string): string[] {
-  if (isLinkedWorktree(root)) return [];
+  const changed = repairForeignHooks(root);
+  if (isLinkedWorktree(root)) return changed;
   const report = hookReport(root);
   const run = (entry: HookReportEntry): string | null => {
     if (entry.state !== "installed" || entry.manager !== "none") return null;
@@ -1261,11 +1389,10 @@ export function refreshGitHooks(root: string, invocation: string): string[] {
   };
   const has = (entry: HookReportEntry, flag: string): boolean => entry.flags?.includes(flag) ?? false;
   const text = (entry: HookReportEntry): string => readText(entry.path) ?? "";
-  const changed: string[] = [];
   const done = (name: string, h: HookInstall): void => { if (h.action === "updated") changed.push(name); };
   const pc = run(report.postCommit), pre = run(report.preCommit), pm = run(report.postMerge), co = run(report.postCheckout);
   if (pc) done("post-commit", installPostCommitHook(root, pc, { private: has(report.postCommit, "--private"), commit: has(report.postCommit, "--commit"), localOnly: LOCAL_ONLY_RE.test(text(report.postCommit)) }));
-  if (pre && !/--strict\s*\|\|\s*true\b/.test(text(report.preCommit))) done("pre-commit", installPreCommitHook(root, pre, has(report.preCommit, "--strict")));
+  if (pre && !strictGuardSoftened(report.preCommit.path)) done("pre-commit", installPreCommitHook(root, pre, has(report.preCommit, "--strict")));
   if (pm) done("post-merge", installPostMergeHook(root, pm));
   if (co) done("post-checkout", installPostCheckoutHook(root, co));
   return changed;

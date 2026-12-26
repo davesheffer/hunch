@@ -828,6 +828,7 @@ export function taskReportStats(root: string, days = 7): TaskReportStats {
 }
 
 export function listReportTasks(root: string): ReportTask[] {
+  if (!existsSync(join(root, ".hunch-cache", "served.db"))) return [];
   return taskDb(root, db => (db.prepare("SELECT body FROM report_tasks WHERE scope IN (?, ?, ?) ORDER BY rowid DESC LIMIT 30").all(...scopePair(root)) as Array<{ body: string }>).map(r => TaskSchema.parse(JSON.parse(r.body))));
 }
 export function reportActivity(root: string): string {

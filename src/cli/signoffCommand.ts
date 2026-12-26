@@ -4,10 +4,8 @@ import type { Command } from "commander";
 import { createInterface } from "node:readline/promises";
 import { findRoot } from "../core/paths.js";
 import { isNeeded, parseAnswer, type SignoffItem } from "../core/signoff.js";
-import { openSignoff, pendingSignoffs, settleSignoff, undoSignoff } from "../integrations/signoffSession.js";
+import { isPrivateRecord, openSignoff, pendingSignoffs, settleSignoff, undoSignoff } from "../integrations/signoffSession.js";
 import { openTeamStore } from "./teamStore.js";
-
-const title = (i: SignoffItem): string => (i.kind === "constraint" ? i.record.statement : i.record.title);
 
 export function registerSignoffCommand(program: Command): void {
   program.command("signoff [id]")
@@ -19,17 +17,23 @@ export function registerSignoffCommand(program: Command): void {
       const root = findRoot();
       const { store } = openTeamStore(root);
       try {
-        const { needed, optional } = pendingSignoffs(store);
+        const { needed, optional, title } = pendingSignoffs(store);
         if (opts.json) {
           const view = (i: SignoffItem) => ({ id: i.record.id, kind: i.kind, reason: i.reason, title: title(i) });
           console.log(JSON.stringify({ needed: needed.map(view), optional: optional.map(view) }, null, 2));
           return;
         }
         const tty = process.stdin.isTTY === true && process.stdout.isTTY === true;
+        if (id && !tty) {
+          const item = [...needed, ...optional].find((i) => i.record.id === id);
+          if (!item) { console.error(`error: ${id} is not waiting for a sign-off. \`hunch signoff --list\` shows what is.`); process.exitCode = 1; return; }
+          console.log(`${id}  ${title(item)}\nAnswers are read from a terminal or from the user's own chat message, so nothing was asked here.`);
+          return;
+        }
         if (opts.list || !tty) {
           const shown = opts.all ? [...needed, ...optional] : needed;
           console.log(needed.length ? `${needed.length} waiting for you:` : "Nothing needs your sign-off.");
-          for (const i of shown) console.log(`  ${i.record.id}  ${title(i)}${isNeeded(i) ? "" : "  (optional)"}`);
+          for (const i of shown) console.log(`  ${i.record.id}  ${isPrivateRecord(store, i.record.id) ? "(private) " : ""}${title(i)}${isNeeded(i) ? "" : "  (optional)"}`);
           if (optional.length && !opts.all) console.log(`${optional.length} other record(s) only inform or remind; signing them is optional (--all).`);
           if (!tty && !opts.list) console.log("Answers are read from a terminal or from the user's own chat message, so nothing was asked here.");
           return;

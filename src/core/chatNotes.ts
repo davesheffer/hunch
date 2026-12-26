@@ -4,7 +4,8 @@
  * the turned-down options were usually only said. Opt-in (hookSwitches.ts chat_notes).
  *
  * The file lives in .hunch/local, which ignores itself, holds no known credential format, and
- * loses its entries once a draft has read them or after MAX_AGE_MS. Never throws: a note that
+ * loses its entries at the commit they led to or after MAX_AGE_MS, and is deleted when the switch
+ * is off. Nothing is noted while working privately: a later shared draft would read it. Never throws: a note that
  * cannot be kept costs a "why", never a prompt or a commit.
  */
 import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -105,6 +106,11 @@ export function chatFor(root: string, files: readonly string[], branch: string, 
 export function lastChat(root: string, branch: string, session: string, now = Date.now()): Array<Pick<ChatEntry, "asked" | "said">> {
   const earlier = readChat(root).filter((e) => e.at <= now && now - e.at < MAX_AGE_MS && e.branch === branch && e.session !== session);
   return earlier.filter((e) => e.session === earlier.at(-1)!.session).slice(-2).map(({ asked, said }) => ({ asked, said }));
+}
+
+/** Turned off: nothing said stays behind. */
+export function dropChat(root: string): void {
+  try { unlinkSync(chatFile(root)); } catch { /* there was none */ }
 }
 
 /** Drop what a draft has read, and whatever is too old to explain a commit. */

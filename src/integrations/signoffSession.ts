@@ -23,11 +23,17 @@ import { flushMemoryHome, heldNotice, inNextCommitMode, type MemoryHome } from "
 /** `hash` is the version asked about: hand it back to settleSignoff. */
 export interface Asked { item: SignoffItem; brief: string; hash: string }
 
-/** Everything waiting, a private overlay's records included: this is only read when a person
- *  asks for sign-off, never put in a chat unasked. */
-export function pendingSignoffs(store: HunchStore): { needed: SignoffItem[]; optional: SignoffItem[] } {
-  const queue = signoffQueue({ constraints: store.recs("constraints"), decisions: store.recs("decisions") });
-  return { needed: queue.filter(isNeeded), optional: queue.filter((i) => !isNeeded(i)) };
+/** Everything waiting, private records included: this is only read when a person asks for sign-off,
+ *  never put in a chat unasked. The items are as stored, because the answer changes those; `title`
+ *  says how one stands in this checkout. What was reverted or never merged waits for nobody. */
+export function pendingSignoffs(store: HunchStore): { needed: SignoffItem[]; optional: SignoffItem[]; title: (item: SignoffItem) => string } {
+  const decisions = store.allRecs("decisions");
+  const told = new Map(store.told(decisions).map((d) => [d.id, d]));
+  const queue = signoffQueue({ constraints: store.allRecs("constraints"), decisions: decisions.filter((d) => !isLive(d) || !/^(?:superseded|rejected)$/.test(told.get(d.id)!.status)) });
+  return {
+    needed: queue.filter(isNeeded), optional: queue.filter((i) => !isNeeded(i)),
+    title: (i) => (i.kind === "constraint" ? i.record.statement : told.get(i.record.id)?.title ?? i.record.title),
+  };
 }
 
 function find(store: HunchStore, id: string): SignoffRecord | null {
@@ -47,9 +53,10 @@ function itemFor(store: HunchStore, id: string): Outcome<SignoffItem> {
   return reason ? { ok: true, value: { ...rec, reason } } : { ok: false, reason: `${id} comes from an ADR file: change the file and import it again` };
 }
 
-/** Kept in an overlay beside a public store: its text has no place in a commit, PR or public
+/** Kept on this machine, or in an overlay beside a public store: its text has no place in a commit, PR or public
  *  file. A rule whose public copy has the same terms is public already. */
 export function isPrivateRecord(store: HunchStore, id: string): boolean {
+  if (store.isPersonalId(id)) return true;
   if (store.unified || !store.getPrivateRec(id.startsWith("con_") ? "constraints" : "decisions", id)) return false;
   const rec = find(store, id);
   return !rec || !twinFollows(rec);
@@ -71,8 +78,8 @@ export function findMemory(store: HunchStore, about: string): MemoryRow[] {
     const closed = reason === "closed-rule" || reason === "closed-decision";
     rows.push({ id: rec.record.id, state: closed ? "closed" : `${rec.kind === "constraint" ? `${rec.record.severity} rule` : rec.record.status}, ${isHumanConfirmed(rec.record.provenance.source) ? "signed" : "not signed"}${isPrivateRecord(store, rec.record.id) ? ", private" : ""}`, text, score, closed });
   };
-  for (const record of store.recs("constraints")) add({ kind: "constraint", record });
-  for (const record of store.recs("decisions")) add({ kind: "decision", record });
+  for (const record of store.allRecs("constraints")) add({ kind: "constraint", record });
+  for (const record of store.allRecs("decisions")) add({ kind: "decision", record });
   return rows.sort((a, b) => b.score - a.score || Number(a.closed) - Number(b.closed) || a.id.localeCompare(b.id)).map(({ id, state, text }) => ({ id, state, text }));
 }
 
@@ -84,7 +91,7 @@ function dependents(store: HunchStore, item: SignoffItem): number {
 /** Open the question about `id`, or about the next record that needs one. A `revision` is
  *  kept beside the question; the stored record doesn't change until a person applies it. */
 export function openSignoff(store: HunchStore, root: string, opts: { id?: string; skip?: readonly string[]; optional?: boolean; revision?: Revision } = {}): Outcome<Asked | null> {
-  const { needed, optional } = pendingSignoffs(store);
+  const { needed, optional, title } = pendingSignoffs(store);
   let item: SignoffItem | undefined;
   if (opts.id) {
     const found = itemFor(store, opts.id);
@@ -109,7 +116,7 @@ export function openSignoff(store: HunchStore, root: string, opts: { id?: string
   state.open[id] = { hash, at: new Date().toISOString(), ...(revision ? { revision } : {}) };
   saveSignoff(root, state);
   const remaining = needed.filter((i) => i.record.id !== id && !opts.skip?.includes(i.record.id)).length;
-  return { ok: true, value: { item, hash, brief: signoffBrief(item, revision, { dependents: dependents(store, item), remaining, stops: readConfig(hunchPaths(root)).firmness === "strict" }) } };
+  return { ok: true, value: { item, hash, brief: signoffBrief(item, revision, { standing: title(item), dependents: dependents(store, item), remaining, stops: readConfig(hunchPaths(root)).firmness === "strict" }) } };
 }
 
 const homeOf = (store: HunchStore, rec: SignoffRecord): MemoryHome =>
@@ -151,7 +158,7 @@ function topicClash(store: HunchStore, d: Decision, home: MemoryHome, leaving: R
   const newer = successor && !leaving.has(successor) ? store.getRec("decisions", successor) : undefined;
   if (newer && isLive(newer)) return { ok: false, reason: `${newer.id} replaced ${d.id} and still stands: archive that one first` };
   const closes = d.supersedes && !leaving.has(d.supersedes) && store.decisionInStore(d.supersedes, home === "private") ? d.supersedes : undefined;
-  const others = d.topic ? captureConflicts(store.recsInHome("decisions", home), d.topic, d.id, closes ?? null).filter((o) => !leaving.has(o.id)) : [];
+  const others = d.topic ? captureConflicts(store.isPersonal("decisions", d.id) ? store.personalRecs("decisions") : store.recsInHome("decisions", home), d.topic, d.id, closes ?? null).filter((o) => !leaving.has(o.id)) : [];
   return others.length ? { ok: false, reason: `${others.map((o) => o.id).join(", ")} already decides "${d.topic}": archive it first, or discard this one` } : { ok: true, value: closes };
 }
 

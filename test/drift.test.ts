@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tempStore, prov, tsxLoaderUrl } from "./helpers.js";
 import { writeLocalPointer } from "./fixtures.js";
+import { hunchCliArgs } from "./cli-invocation.js";
 import { computeDrift } from "../src/core/drift.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
@@ -209,6 +210,30 @@ test("drift commit-unresolvable: skipped entirely outside a git repo", (t) => {
   assert.equal(computeDrift(store, root).findings.filter((f) => f.kind === "commit-unresolvable").length, 0);
 });
 
+test("drift commit-unresolvable: a shallow clone, which lacks healthy commits too, flags none", (t) => {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  const git = (...args: string[]): string => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd: root, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "one");
+  const one = git("rev-parse", "HEAD");
+  git("commit", "-q", "--allow-empty", "-m", "two");
+  store.json.put("decisions", DEC({ id: "dec_one", commit: one }) as never);
+  store.json.put("decisions", DEC({ id: "dec_gone", commit: "d".repeat(40) }) as never);
+  const flagged = (): string[] => computeDrift(store, root).findings.filter((f) => f.kind === "commit-unresolvable").map((f) => f.id);
+  assert.deepEqual(flagged(), ["dec_gone"]);
+  writeFileSync(join(root, ".git", "shallow"), `${git("rev-parse", "HEAD")}\n`);
+  assert.deepEqual(flagged(), []);
+});
+
+test("a reader that leaves early (`| head -1`) is no crash", { skip: process.platform === "win32" }, (t) => {
+  const { root, cleanup } = tempStore();
+  t.after(cleanup);
+  const cli = [process.execPath, ...hunchCliArgs("doctor")].map((a) => `"${a}"`).join(" ");
+  const run = spawnSync("bash", ["-c", `${cli} | head -1`], { cwd: root, encoding: "utf8" });
+  assert.doesNotMatch(run.stderr, /EPIPE/);
+});
+
 test("drift commit-unresolvable: a rejected decision is not flagged", (t) => {
   const { store, root, cleanup } = tempStore();
   t.after(cleanup);
@@ -260,4 +285,31 @@ test("drift --fail-on turns a reported kind into a gate failure; unknown kinds a
   const bogus = run("--fail-on", "not-a-kind");
   assert.equal(bogus.status, 1);
   assert.match(bogus.out, /unknown drift kind "not-a-kind"/);
+});
+
+test("drift doc-anchor-stale: a replacement recorded without the topic is still found through its link", (t) => {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  store.json.put("decisions", DEC({ id: "dec_old", topic: "cart-life", status: "superseded", superseded_by: "dec_new" }) as never);
+  store.json.put("decisions", DEC({ id: "dec_new", title: "Cart kept for a week", supersedes: "dec_old" }) as never);
+  writeFileSync(join(root, "docs.md"), "<!-- hunch:topic cart-life dec_old -->\nA cart is kept for a day.\n");
+  const found = computeDrift(store, root).findings.filter((f) => f.kind === "doc-anchor-stale");
+  assert.equal(found.length, 1);
+  assert.match(found[0]!.detail, /dec_new — "Cart kept for a week"/);
+});
+
+test("drift dead-ref: a draft may name the file its own commit renamed, a later loss is still reported", (t) => {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...a], { cwd: root, encoding: "utf8" }).trim();
+  git("init", "-q");
+  writeFileSync(join(root, "cart.js"), "export const a = 1;\n");
+  git("add", "cart.js"); git("commit", "-qm", "one", "--no-verify");
+  git("mv", "cart.js", "basket.js"); git("commit", "-qm", "rename", "--no-verify");
+  const draft = { commit: git("rev-parse", "--short", "HEAD"), provenance: { ...prov(0.3), source: "inferred" }, related_files: ["cart.js", "basket.js"] };
+  store.json.put("decisions", DEC({ id: "dec_draft", ...draft }) as never);
+  const dead = () => computeDrift(store, root).findings.filter((f) => f.kind === "dead-ref").map((f) => f.path);
+  assert.deepEqual(dead(), []);
+  git("rm", "-q", "basket.js"); git("commit", "-qm", "gone", "--no-verify");
+  assert.deepEqual(dead(), ["basket.js"]);
 });

@@ -4,6 +4,7 @@ import type { HunchStore } from "../store/hunchStore.js";
 import { scanRepo, type RepoScan } from "../extractors/indexer.js";
 import { foreignRepoEnv, gitNullDevice } from "../extractors/git.js";
 import { deriveChangeIdentity } from "./changeIdentity.js";
+import { withFileImports } from "./externalImports.js";
 import { checkConformance } from "./conformance.js";
 import { compareCodeUnits } from "./canonicalOrder.js";
 import { pathMatchesGlob, pathsRelated } from "./glob.js";
@@ -147,7 +148,7 @@ function topologyHash(scan: RepoScan): string {
         signature_hash: symbol.signature_hash,
       }))
       .sort((left, right) => compareCodeUnits(left.id, right.id)),
-    edges: scan.edges
+    edges: withFileImports(scan.symbols, scan.edges)
       .map((edge) => ({ id: edge.id, from: edge.from, to: edge.to, type: edge.type }))
       .sort((left, right) => compareCodeUnits(left.id, right.id)),
     components: scan.components
@@ -167,7 +168,7 @@ function graphSeal(scan: RepoScan): ChangeProof["graph"]["base"] {
     topology_hash: topologyHash(scan),
     files: scan.result.files,
     symbols: scan.result.symbols,
-    edges: scan.result.edges,
+    edges: withFileImports(scan.symbols, scan.edges).length,
     components: scan.result.components,
     issue_count: scan.issues.length,
   };
@@ -352,6 +353,8 @@ export function deriveChangeProof(
 
   const publicOnly = !!options.publicOnly;
   const decisions = (publicOnly ? store.json.loadAll("decisions") : store.recs("decisions"));
+  // Hashed as recorded; which of them hold is told like everywhere else.
+  const holding = new Set(store.told(decisions).filter(isInForce).map((decision) => decision.id));
   const constraints = (publicOnly ? store.json.loadAll("constraints") : store.recs("constraints"));
   const guardReport = store.buildCheckReport(changed.paths, diff.diff, {
     strict: true,
@@ -416,7 +419,7 @@ export function deriveChangeProof(
     graph: { symbols: resultScan.symbols, edges: resultScan.edges },
   });
   const conformancePredicates = decisions
-    .filter(isInForce)
+    .filter((decision) => holding.has(decision.id))
     .flatMap((decision) => (decision.conformance ?? []).map((predicate, predicateIndex) => ({
       decision,
       predicate,
@@ -450,7 +453,7 @@ export function deriveChangeProof(
   }
 
   const conformanceDecisionIds = new Set(conformancePredicates.map(({ decision }) => decision.id));
-  const allDecisionRefs = decisions.filter(isInForce).flatMap((decision) => {
+  const allDecisionRefs = decisions.filter((decision) => holding.has(decision.id)).flatMap((decision) => {
     const changedPaths = changed.paths.filter((path) => decisionMatchesPath(decision, path, [baseScan, resultScan]));
     const blastPaths = dependentPaths.filter((path) => decisionMatchesPath(decision, path, [baseScan, resultScan]));
     const relevance = sortedUnique([

@@ -82,6 +82,8 @@ export interface ParsedAdr {
   consequences: string[];
   consideredOptions: string[];
   chosenOption: string | null;
+  /** The options section names only what was not taken. */
+  alternativesOnly: boolean;
   sourceHash: string;
   /** ADR numbers this one supersedes / is superseded by (from status text + links) */
   supersedesNumbers: number[];
@@ -205,20 +207,28 @@ function adrRefNumbers(text: string): number[] {
   return [...out];
 }
 
-/** MADR 2.x and many hand-written ADRs keep metadata as a bullet list between
- * the `#` title and the first section heading (`- Status: accepted`,
- * `* **Status:** accepted`). Read the status from that header block only, so a
- * "Status:" bullet deeper in the body is never mistaken for metadata. */
-function headerBulletStatus(body: string): string | undefined {
+/** MADR 2.x, adr-tools and many hand-written ADRs keep metadata between the `#` title and the first
+ * section heading, as a bullet (`- Status: accepted`, `* **Status:** accepted`) or, as adr-tools
+ * writes the date, a plain `Date: 2025-01-02` line. Read from that header block only, so the same
+ * words deeper in the body are never mistaken for metadata. */
+function headerField(body: string, key: "status" | "date"): string | undefined {
   const lines = body.split(/\r?\n/);
   const title = lines.findIndex((l) => /^#\s+/.test(l));
+  const field = new RegExp(`^\\s*(?:[-*+]\\s+)?[*_]{0,2}${key}[*_]{0,2}\\s*:\\s*[*_]{0,2}\\s*(.+?)\\s*$`, "i");
   for (let i = title + 1; i < lines.length; i++) {
     const line = lines[i]!;
     if (/^#{1,6}\s/.test(line)) break;
-    const m = /^\s*[-*+]\s+[*_]{0,2}status[*_]{0,2}\s*:\s*[*_]{0,2}\s*(.+?)\s*$/i.exec(line);
+    const m = field.exec(line);
     if (m) return m[1]!.replace(/[*_]+$/, "").trim() || undefined;
   }
   return undefined;
+}
+
+/** A real calendar date, or null: a template's `YYYY-MM-DD` placeholder dates nothing. */
+function isoDate(value: string | null | undefined): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/.exec(value?.trim() ?? "");
+  const at = m ? Date.parse(`${m[1]}T00:00:00Z`) : NaN;
+  return m && !Number.isNaN(at) && new Date(at).toISOString().startsWith(m[1]!) && !Number.isNaN(Date.parse(value!)) ? value!.trim() : null;
 }
 
 function mapStatus(raw: string): ParsedAdr["status"] {
@@ -261,10 +271,10 @@ export function parseAdrMarkdown(text: string, relPath: string): ParsedAdr | nul
   const statusRaw =
     frontmatterField(fm, "status") ??
     statusSection.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)[0] ??
-    headerBulletStatus(body) ??
+    headerField(body, "status") ??
     "";
   const status = mapStatus(statusRaw);
-  const date = frontmatterField(fm, "date");
+  const date = isoDate(frontmatterField(fm, "date")) ?? isoDate(headerField(body, "date"));
 
   // Cross-links live in the status phrase(s) and frontmatter supersede fields.
   const statusText = `${statusRaw}\n${statusSection}`;
@@ -282,7 +292,10 @@ export function parseAdrMarkdown(text: string, relPath: string): ParsedAdr | nul
   if (fmSupersedes) supersedesNumbers.push(...adrRefNumbers(fmSupersedes));
 
   const decisionOutcome = sectionOf(secs, "Decision Outcome", "Decision");
-  const chosenMatch = /chosen option:\s*["“]?([^"”\n,]+)["”]?/i.exec(decisionOutcome);
+  const chosen = /chosen (?:option|alternative|solution)(?:\s+is)?\s*:?\s*(.+)/i.exec(stripMdLinks(decisionOutcome.replace(/\*\*|__/g, "")))?.[1];
+  const chosenOption = (chosen && (/^["“'‘`](.+?)["”'’`](?=[\s.,;:)]|$)/.exec(chosen)?.[1] ?? chosen.split(/,|;|\.(?:\s|$)|\s(?:because|since|as|due to)\s/i)[0]))?.trim() || null;
+  // "Alternatives considered" names what was not taken; "Considered Options" holds the choice too.
+  const alternativesOnly = !sectionOf(secs, "Considered Options") && !!sectionOf(secs, "Alternatives Considered");
   const consideredOptions = alternativeItems(sectionOf(secs, "Considered Options", "Alternatives Considered", "Options"));
 
   // "### Consequences" nests inside Decision Outcome in MADR; Nygard has it top-level.
@@ -304,11 +317,44 @@ export function parseAdrMarkdown(text: string, relPath: string): ParsedAdr | nul
     decision: stripMdLinks(decisionOutcome.replace(/###\s+Consequences[\s\S]*$/i, "")).trim(),
     consequences: consequenceItems(consequencesText),
     consideredOptions,
-    chosenOption: chosenMatch ? chosenMatch[1]!.trim() : null,
+    chosenOption,
+    alternativesOnly,
     sourceHash: createHash("sha256").update(text).digest("hex"),
     supersedesNumbers: [...new Set(supersedesNumbers)],
     supersededByNumbers: [...new Set(supersededByNumbers)],
   };
+}
+
+const plainOption = (s: string): string => stripMdLinks(s).replace(/[*_`"'“”‘’]/g, "").replace(/^\s*(?:(?:option|alternative|solution)\s*)?(?:\d+|[a-z])\s*[.:)\-–—]\s+/i, "").replace(/\s*\((?:chosen|selected|accepted)\)\s*$/i, "").replace(/\s+/g, " ").replace(/[\s.,;:!]+$/, "").trim().toLowerCase();
+const tagOf = (s: string): string => /^\s*[*_"'“]*(?:(?:option|alternative|solution)\s*)?(\d+|[a-z])\s*(?:[.:)\-–—]\s|["'”*_]*\s*[.,]?\s*$)/i.exec(stripMdLinks(s))?.[1]?.toLowerCase() ?? "";
+const startsWithWord = (long: string, short: string): boolean => short.length > 1 && long.startsWith(short) && !/^\w/.test(long.slice(short.length));
+
+/** The considered options without the one that was chosen, however it is written there: quoted,
+ *  linked, numbered, shortened. Null when the document doesn't tell which one that is: calling
+ *  the choice rejected would be worse than knowing nothing. */
+function rejectedOptions(p: ParsedAdr): string[] | null {
+  const all = p.consideredOptions;
+  if (!all.length) return [];
+  const names = all.map(plainOption), chosen = p.chosenOption ? plainOption(p.chosenOption) : "", tag = p.chosenOption ? tagOf(p.chosenOption) : "";
+  const without = (hit: (name: string, i: number) => boolean): string[] | null => (names.some(hit) ? all.filter((_, i) => !hit(names[i]!, i)) : null);
+  const outcome = plainOption(p.decision.split(/\.\s|\n/)[0] ?? "");
+  const only = (hit: (name: string) => boolean): string[] | null => (names.filter(hit).length === 1 ? without(hit) : null);
+  return (chosen ? without((n) => n === chosen) ?? only((n) => startsWithWord(n, chosen) || startsWithWord(chosen, n)) : null)
+    ?? (tag ? without((_, i) => tagOf(all[i]!) === tag) : null)
+    ?? (p.alternativesOnly ? all : null)
+    ?? only((n) => n.length > 1 && ` ${outcome} `.replace(/[^\p{L}\p{N}]+/gu, " ").includes(` ${n.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `))
+    ?? nearest(names, chosen, without)
+    ?? without((_, i) => /\((?:chosen|selected|accepted)\)\s*$/i.test(all[i]!));
+}
+
+/** The one option that shares most of its words with the choice, when no other comes close. */
+function nearest(names: readonly string[], chosen: string, without: (hit: (name: string, i: number) => boolean) => string[] | null): string[] | null {
+  const words = (s: string): Set<string> => new Set(s.match(/[\p{L}\p{N}]{2,}/gu) ?? []);
+  const want = words(chosen);
+  if (!want.size) return null;
+  const score = names.map((n) => { const w = words(n), both = [...w].filter((x) => want.has(x)).length; return both / Math.min(w.size || 1, want.size); });
+  const best = Math.max(...score), at = score.indexOf(best);
+  return best >= 0.6 && score.every((x, i) => i === at || x <= best - 0.3) ? without((_, i) => i === at) : null;
 }
 
 export function adrDecisionId(relPath: string): string {
@@ -324,6 +370,7 @@ export function mapAdrCorpus(sources: AdrSource[]): AdrImportResult {
   const warnings: string[] = [];
   const parsed: ParsedAdr[] = [];
   for (const src of sources) {
+    if (!src.text.trim() || src.text.includes("\0")) { warnings.push(`${src.relPath}: ${src.text.trim() ? "not a text file" : "empty"} — skipped`); continue; }
     const p = parseAdrMarkdown(src.text, src.relPath);
     if (!p) {
       if (!isAdrCorpusTemplate(src.relPath)) {
@@ -366,9 +413,8 @@ export function mapAdrCorpus(sources: AdrSource[]): AdrImportResult {
     const effectiveDate = p.date ?? sourceDate ?? UNDATED_ADR_DATE;
     const successorSourceDate = successor ? (sourceByPath.get(successor.relPath)?.sourceDate || null) : null;
     const validTo = superseded ? (successor?.date ?? successorSourceDate ?? p.date ?? sourceDate) : null;
-    const alternatives = p.consideredOptions.filter(
-      (o) => !p.chosenOption || o.toLowerCase() !== p.chosenOption.toLowerCase(),
-    );
+    const alternatives = rejectedOptions(p);
+    if (!alternatives) warnings.push(`${p.relPath}: it doesn't say which considered option was chosen, so none is recorded as rejected`);
     return {
       id: adrDecisionId(p.relPath),
       title: p.title,
@@ -377,7 +423,7 @@ export function mapAdrCorpus(sources: AdrSource[]): AdrImportResult {
       context: p.context,
       decision: p.decision || p.title,
       consequences: p.consequences,
-      alternatives_rejected: alternatives,
+      alternatives_rejected: alternatives ?? [],
       rejected_tripwires: [],
       related_components: [],
       related_files: [p.relPath],

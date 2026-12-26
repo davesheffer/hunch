@@ -23,8 +23,9 @@ export interface ResolvedInvocation {
   installed: boolean;
 }
 
-/** Faint (dim) ANSI styling. */
+/** Faint (dim) ANSI styling, only on a terminal and without NO_COLOR (no-color.org). */
 export function dim(s: string): string {
+  if (!process.stdout.isTTY || process.env.NO_COLOR) return s;
   return `\x1b[2m${s}\x1b[0m`;
 }
 
@@ -78,6 +79,9 @@ export function synthesisStatusLines(resolution: ProviderResolution, env: NodeJS
   }
   if (resolution.source === "unavailable-preference") {
     return [dim(`            ↳ ${resolution.preference} was selected but is unavailable; using the offline heuristic.`)];
+  }
+  if (resolution.preference === "deterministic") {
+    return [dim("            ↳ the offline heuristic was chosen, so no assistant is asked (advisory, low-confidence).")];
   }
   return [
     dim("            ↳ no assistant CLI found — synthesis uses the offline heuristic (advisory, low-confidence)."),

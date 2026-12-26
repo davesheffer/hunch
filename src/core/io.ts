@@ -1,6 +1,6 @@
 /** Durable file writes for the Hunch. */
-import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, relative, resolve, isAbsolute } from "node:path";
+import { closeSync, fchmodSync, fsyncSync, linkSync, lstatSync, openSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve, isAbsolute } from "node:path";
 
 let counter = 0;
 
@@ -43,6 +43,40 @@ export function takeCaptureWrites(underDir: string): string[] {
   }
   return taken;
 }
+
+/** Every memory folder a store of this process opened, and who may refuse a change in it: one
+ *  answer per clone that uses the folder (store/privateGate.ts). Both atomic writers and
+ *  JsonStore's removal ask here, so no command, tool or hook can write around it. */
+const memoryHomes = new Map<string, Map<string, (rel: string) => string | null>>();
+
+export function guardMemoryHome(dir: string, clone: string, refusal: (rel: string) => string | null): void {
+  let real = resolve(dir);
+  try { real = realpathSync(dir); } catch { /* not created yet */ }
+  for (const path of new Set([resolve(dir), real])) {
+    const known = memoryHomes.get(path);
+    if (known) known.set(clone, refusal); else memoryHomes.set(path, new Map([[clone, refusal]]));
+  }
+}
+
+/** Why `file` may not change now, or null. */
+export function memoryWriteRefusal(file: string): string | null {
+  if (!memoryHomes.size) return null;
+  const path = resolve(file);
+  for (let dir = path; ; dir = dirname(dir)) {
+    const asked = memoryHomes.get(dir);
+    if (asked) {
+      const rel = relative(dir, path).replace(/\\/g, "/");
+      for (const refusal of asked.values()) { const why = refusal(rel); if (why) return why; }
+    }
+    if (dirname(dir) === dir) return null;
+  }
+}
+
+export function admitMemoryWrite(file: string): void {
+  const why = memoryWriteRefusal(file);
+  if (why) throw new Error(why);
+}
+
 const renameRetryDelaysMs = [10, 20, 40, 80] as const;
 const renameRetryWaiter = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT));
 
@@ -63,8 +97,11 @@ const renameRetryWaiter = new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_
  * contention persists, fail with the old target untouched; never trade availability
  * for a direct write that an interruption could truncate. Failed writes clean up the
  * temporary file.
+ *
+ * `data` may also be a sequence of parts, for a file too large to hold in memory whole.
  */
-export function writeFileAtomic(file: string, data: string | Uint8Array): void {
+export function writeFileAtomic(file: string, data: string | Uint8Array | Iterable<string>): void {
+  admitMemoryWrite(file);
   const tmp = `${file}.tmp${process.pid}.${counter++}`;
   let mode: number | undefined;
   try {
@@ -107,6 +144,25 @@ function renameWithContentionRetry(from: string, to: string): void {
   }
 }
 
+/** Well under the two seconds a waiter gives one holder. */
+const LOCK_RELEASE_MS = 1_200;
+/** Release a lock folder this process owns. Windows refuses to remove a folder while a waiter
+ *  (or a virus scanner) has a file in it open for a moment. Giving up there would leave a lock
+ *  whose owner is alive, so nobody could take it over until this process ends. */
+export function removeLockDir(lock: string): void {
+  const giveUpAt = Date.now() + LOCK_RELEASE_MS;
+  for (;;) {
+    try {
+      rmSync(lock, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (Date.now() >= giveUpAt || !(isRenameContention(error) || (error as NodeJS.ErrnoException).code === "ENOTEMPTY")) throw error;
+      // Uneven, so it doesn't keep step with waiters who look at a fixed interval.
+      Atomics.wait(renameRetryWaiter, 0, 0, 3 + Math.random() * 12);
+    }
+  }
+}
+
 function isRenameContention(error: unknown): boolean {
   const code = (error as NodeJS.ErrnoException).code;
   return code === "EPERM" || code === "EBUSY" || code === "EACCES";
@@ -116,6 +172,7 @@ function isRenameContention(error: unknown): boolean {
  * hard link publishes the fully written temp inode with create-if-absent
  * semantics, so concurrent lifecycle writers can never be overwritten. */
 export function writeFileAtomicIfAbsent(file: string, data: string): boolean {
+  admitMemoryWrite(file);
   const tmp = `${file}.tmp${process.pid}.${counter++}`;
   // An occupied temp path is an error, not evidence that the target exists.
   // Only enter the publication/cleanup block once we own the temporary file.
@@ -137,13 +194,17 @@ export function writeFileAtomicIfAbsent(file: string, data: string): boolean {
 }
 
 /** Write + fsync a fresh temp file (shared by both atomic writers). */
-function writeFileAtomicTmp(tmp: string, data: string | Uint8Array, mode?: number): void {
+function writeFileAtomicTmp(tmp: string, data: string | Uint8Array | Iterable<string>, mode?: number): void {
   // Exclusive creation rejects stale files and links without truncating their
   // contents. If open fails, the path belongs to somebody else: never unlink it.
   const fd = openSync(tmp, "wx", mode ?? 0o666);
+  const parts = typeof data === "string" || data instanceof Uint8Array ? [data] : data;
   try {
-    try {
+    const write = (data: string | Uint8Array): void => {
       writeFileSync(fd, data);
+    };
+    try {
+      for (const part of parts) write(part);
       // The replacement inode must retain an existing file's permissions,
       // including private config files that contain credentials.
       if (mode !== undefined) fchmodSync(fd, mode);
@@ -173,6 +234,38 @@ function cleanupTmp(p: string): void {
   }
 }
 
+const LEFTOVER = /\.tmp(\d+)\.\d+$/;
+const HOUR_MS = 60 * 60 * 1000;
+
+function mayBeAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+}
+
+/** Remove the temp files that a killed writeFileAtomic left in these folders; an index leaves one of
+ *  many megabytes. A write touches its file all the time and ends within seconds, so a file is left
+ *  over once it has not changed for an hour and the process in its name is gone. While some process
+ *  has that number it could still be the writer (or, over a network volume, one on another machine
+ *  could), so then only after a day. Best effort. Returns how many went. */
+export function sweepLeftoverWrites(dirs: Iterable<string>, now = Date.now()): number {
+  let removed = 0;
+  for (const dir of dirs) {
+    let names: string[];
+    try { names = readdirSync(dir); } catch { continue; }
+    for (const name of names) {
+      const pid = Number(LEFTOVER.exec(name)?.[1] ?? 0);
+      if (!pid) continue;
+      try {
+        const file = join(dir, name);
+        const stat = lstatSync(file);
+        if (!stat.isFile() || now - stat.mtimeMs < (mayBeAlive(pid) ? 24 : 1) * HOUR_MS) continue;
+        rmSync(file, { force: true });
+        removed++;
+      } catch { /* somebody else has it, or already removed it */ }
+    }
+  }
+  return removed;
+}
+
 /** A rewrite with the same bytes changes nothing anyone reads when the doc is a plain
  *  file with one link the process owns: the atomic write would only swap the inode.
  *  A symlink, a hard link, or a foreign owner is rewritten as before (the write
@@ -186,4 +279,11 @@ export function sameBytesRewriteIsNoop(file: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Creating a lock failed because another process has it. While Windows is still removing the last
+ *  holder's file or folder it says "not permitted" instead of "exists": also a reason to wait. */
+export function lockIsTaken(error: unknown): boolean {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === "EEXIST" || code === "EPERM";
 }

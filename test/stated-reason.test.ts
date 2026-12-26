@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { cleanupDir, tempDir } from "./fixtures.js";
 import { tsxLoaderUrl } from "./helpers.js";
-import { UNSTATED, diffSaysWhy, heldBackDecisions, messageSaysWhy } from "../src/core/statedReason.js";
+import { UNSTATED, diffSaysWhy, heldBackDecisions, messageSaysWhy, withoutGaps } from "../src/core/statedReason.js";
 import { laterRewrites } from "../src/core/repairs.js";
 import { fileHistory, heldBack, learnStatedReasons } from "../src/integrations/statedReasons.js";
 import { linesForFiles, planHistoryFiles } from "../src/integrations/ruleFiles.js";
@@ -154,6 +154,16 @@ test("the hooks name a draft with a reason and stay silent about one without", a
   assert.match(prompt, /dec_with_reason/);
   assert.doesNotMatch(prompt, /dec_no_reason/);
   const edit = (file: string) => hook({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, file), old_string: "1", new_string: "2" } });
-  assert.match(edit("src/other.ts"), /dec_with_reason/);
+  assert.doesNotMatch(edit("src/other.ts"), /dec_with_reason/, "said at the prompt");
+  store.json.put("decisions", { ...store.json.get("decisions", "dec_with_reason")!, decision: "Zebra invoices use the streaming parser, by the page" });
+  store.reindex();
+  writeFileSync(join(root, "src/other.ts"), "export const y = 1;\n");
+  assert.match(edit("src/other.ts"), /dec_with_reason/, "worded anew: said again");
   assert.doesNotMatch(edit("src/bare.ts"), /dec_no_reason/);
 }));
+
+test("what the drafting model says about its input is left out, what it says about the code stays", () => {
+  assert.equal(withoutGaps("Totals were off by a cent. The input does not state a reason beyond the commit subject."), "Totals were off by a cent.");
+  assert.equal(withoutGaps("The commit subject calls it a fix, but the input does not state the bug. The input gives no stated motivation. The input does not show the crash path."), "");
+  for (const own of ["The form does not state its currency, so amounts were misread.", "The parser gives no message when a quote is missing.", "Records without a reason are dropped."]) assert.equal(withoutGaps(own), own);
+});

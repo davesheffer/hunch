@@ -273,8 +273,8 @@ test("a commit touching .hunch/** is skipped even though it also touches markdow
   const root = gitRepo();
   mkdirSync(join(root, ".hunch/decisions"), { recursive: true });
   writeFileSync(join(root, ".hunch/decisions/dec_abc123.json"), JSON.stringify({ id: "dec_abc123" }) + "\n");
-  writeFileSync(join(root, "AGENTS.md"), "# Agents\nregenerated\n");
-  writeFileSync(join(root, "CLAUDE.md"), "# Claude\nregenerated\n");
+  writeFileSync(join(root, "AGENTS.md"), "# Agents\n<!-- HUNCH:START -->\nregenerated\n<!-- HUNCH:END -->\n");
+  writeFileSync(join(root, "CLAUDE.md"), "# Claude\n<!-- HUNCH:START -->\nregenerated\n<!-- HUNCH:END -->\n");
   execFileSync("git", ["add", "-A"], { cwd: root, stdio: "ignore" });
   // A non-"hunch:" subject proves the guard is structural, not subject-based.
   execFileSync("git", ["commit", "-m", "chore: sync memory"], { cwd: root, stdio: "ignore" });
@@ -301,7 +301,7 @@ test("an SVG-only commit is skipped", async () => {
   store.json.ensureDirs();
   const r = await syncCommit(store, root);
   assert.equal(r.status, "skipped");
-  assert.equal(r.reason, "no code or markdown files changed");
+  assert.equal(r.reason, "no file someone wrote changed (only generated, vendored, lock, data or key files)");
   store.close();
   cleanupDir(root);
 });

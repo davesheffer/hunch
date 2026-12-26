@@ -73,7 +73,7 @@ export const hookDaemonEnabled = (env: NodeJS.ProcessEnv = process.env, root?: s
 /** Environment a request carries. It replaces the daemon's own value of every
  *  matching name (absent in the request = absent for the request). TEMP/TMP/TMPDIR
  *  are mandatory: the hookcache and shell baseline live in os.tmpdir(). */
-const ENV_PREFIXES = ["HUNCH_", "CLAUDE_", "GIT_", "LC_", "XDG_", "SSH_", "CODEX_", "VSCODE_"];
+const ENV_PREFIXES = ["HUNCH_", "CLAUDE_", "GIT_", "LC_", "XDG_", "SSH_", "CODEX_", "VSCODE_", "DEVIN_"];
 const ENV_NAMES = new Set([
   "TEMP", "TMP", "TMPDIR", "PATH", "PATHEXT", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH",
   "APPDATA", "LOCALAPPDATA", "BUN_INSTALL", "LANG", "LANGUAGE", "CI", "NO_UPDATE_NOTIFIER", "NODE_OPTIONS", "NODE_TEST_CONTEXT",
@@ -509,7 +509,7 @@ export async function runHookDaemon(root: string, handle: HookHandler, idleFor: 
   const served = canonicalRoot(root);
   const pristineEnv: Env = {};
   for (const [name, value] of Object.entries(process.env)) if (value !== undefined) pristineEnv[name] = value;
-  // Workers the handler spawns (sibling-warm) re-run `process.argv[1]` with a hidden
+  // Workers the handler spawns (team-refresh) re-run `process.argv[1]` with a hidden
   // command the hook bundle this daemon runs from does not route: point it at the CLI
   // entry beside the bundle, as in a hook process.
   process.argv[1] = fileURLToPath(new URL("./index.js", import.meta.url));

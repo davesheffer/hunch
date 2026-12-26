@@ -1,0 +1,204 @@
+// Bringing back what a project decided against: what counts, in every language, and what doesn't.
+import { cleanupDir } from "./fixtures.js";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DecisionSchema, type Decision } from "../src/core/types.js";
+import { comebackLine, comebacksOf, decidedBy, type FileEdit } from "../src/core/comeback.js";
+import { armTripwires, givenTripwires, keptTripwires, tripwiresOf, uncheckable, watchLines, watchNote } from "../src/core/tripwires.js";
+import { mapAdrCorpus } from "../src/extractors/adrImport.js";
+import { commandBrings, commandHits } from "../src/core/shellComeback.js";
+import { signoffBrief, signoffQueue, resolveVerdict, questionHash } from "../src/core/signoff.js";
+import { tempStore } from "./helpers.js";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const dec = (rejected: string | string[], over: Partial<Decision> = {}): Decision => DecisionSchema.parse({
+  id: "dec_1", title: "The way we do it", decision: "Our way.", status: "accepted", date: "2026-02-03T00:00:00Z", related_files: ["src/app/main.ts"],
+  alternatives_rejected: [rejected].flat(), provenance: { source: "agent_recorded", confidence: 0.75, evidence: [] }, ...over,
+});
+const added = (file: string, after: string, before: string | null = null): FileEdit => ({ file, before, after });
+const back = (d: Decision, ...edits: FileEdit[]): string[] => comebacksOf(d, edits).flatMap((c) => c.evidence);
+
+test("a rejected package is noticed in the code and the manifests of every language, anywhere in the repository", () => {
+  const cases: Array<[string, string, string]> = [
+    ["Redux: too much boilerplate", "web/store.ts", 'import { configureStore } from "@reduxjs/toolkit";\n'],
+    ["Redux: too much boilerplate", "package.json", '{\n  "dependencies": {\n    "react-redux": "^9.0.0"\n  }\n}\n'],
+    ["Django: we only need a small API", "svc/urls.py", "from django.urls import path\n"],
+    ["Celery", "requirements.txt", "celery[redis]==5.3\n"],
+    ["Celery", "requirements/prod.txt", "celery==5.3\n"],
+    ["OpenSSL", "CMakeLists.txt", "find_package(OpenSSL REQUIRED)\n"],
+    ["Poetry, we standardised on uv", "pyproject.toml", '[build-system]\nbuild-backend = "poetry.core.masonry.api"\n'],
+    ["gorm: hides the queries", "db/db.go", 'package db\n\nimport (\n\t"gorm.io/gorm"\n)\n'],
+    ["Hibernate", "app/src/A.java", "package a;\nimport org.hibernate.Session;\n"],
+    ["RabbitMQ", "pom.xml", "<dependency>\n<groupId>com.rabbitmq</groupId>\n<artifactId>amqp-client</artifactId>\n</dependency>\n"],
+    ["Entity Framework", "Api/Api.csproj", '<PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.0" />\n'],
+    ["Sidekiq", "Gemfile", 'gem "sidekiq"\n'],
+    ["Diesel", "src/db.rs", "use diesel::prelude::*;\n"],
+    ["Doctrine ORM, too heavy", "src/Repo.php", "<?php\nuse Doctrine\\ORM\\EntityManager;\n"],
+    ["Redis", "docker-compose.yml", "services:\n  cache:\n    image: redis:7\n"],
+    ["Alpine images", "Dockerfile", "FROM node:22-alpine\n"],
+    ["Jenkins", "Jenkinsfile", "pipeline {}\n"],
+    ["SQS", "infra/q.tf", 'resource "aws_sqs_queue" "q" {}\n'],
+    ["Helm charts", "scripts/deploy.sh", "helm upgrade --install api ./chart\n"],
+    ["להשתמש ב-dayjs, עוד ספרייה לתאריכים", "src/d.ts", 'import dayjs from "dayjs";\n'],
+  ];
+  for (const [rejected, file, text] of cases) assert.ok(back(dec(rejected), added(file, text)).length, `${rejected} in ${file}`);
+});
+
+test("a way of writing is noticed in the area the decision is about, and only there", () => {
+  const d = dec("Store sessions in localStorage (XSS risk)");
+  const line = 'export const save = (s: string) => localStorage.setItem("s", s);\n';
+  assert.ok(back(d, added("src/app/session.ts", line)).length);
+  assert.deepEqual(back(d, added("tools/dev.ts", line)), []);
+  assert.deepEqual(tripwiresOf(dec("Store sessions in localStorage", { related_files: [] })), [], "nobody said where, so there is nothing to check");
+});
+
+test("words are not use: comments, texts, documents, paths, lock files, removals and what was there before stay silent", () => {
+  const d = dec(["Redux", "moment", "Store sessions in localStorage", "Kafka"]);
+  const quiet: FileEdit[] = [
+    added("src/app/a.ts", "// redux and moment were turned down, so was localStorage.setItem\nexport const a = 1;\n"),
+    added("src/app/b.ts", 'export const text = "import x from \\"redux\\"";\nexport const wait = "one moment";\n'),
+    added("src/app/c.ts", "export function now(moment: number) { return moment; }\n"),
+    added("README.md", 'Use `import moment from "moment"`\n'),
+    added("package-lock.json", '{ "packages": { "node_modules/redux": {} } }\n'),
+    added("src/redux/kafka.ts", "export const topic = 1;\n"),
+    added("docker-compose.yml", "services:\n  web:\n    image: nginx:1\n    # image: kafka:3\n    environment:\n      TOPIC: kafka\n"),
+    added("src/app/d.ts", "export const a = 1;\n", 'import moment from "moment";\nexport const a = 1;\n'),
+    added("src/app/e.ts", 'import moment from "moment";\nexport const b = moment();\n', 'import moment from "moment";\n'),
+  ];
+  for (const e of quiet) assert.deepEqual(back(d, e), [], e.file);
+  assert.deepEqual(back(d, added("src/app/new.ts", 'import moment from "moment";\n'), { file: "src/app/old.ts", before: 'import moment from "moment";\n', after: "" }), [], "moved to another file");
+});
+
+test("what was chosen, or named after 'instead of', is never forbidden", () => {
+  const zod = added("src/app/v.ts", 'import { z } from "zod";\n');
+  assert.deepEqual(back(dec("Hand-written validators instead of zod"), zod), []);
+  assert.deepEqual(back(dec("Joi or zod by hand", { title: "Validate with zod" }), zod), []);
+  assert.deepEqual(back(dec("Upgrade zod to v4 now"), zod), []);
+  assert.deepEqual(back(dec("Our own wrapper around zod"), zod), []);
+  assert.deepEqual(back(dec("Removing zod"), zod), []);
+  assert.ok(back(dec("Replacing zod with joi"), added("src/app/v.ts", 'import Joi from "joi";\n')).length);
+});
+
+test("when Hunch can't tell, it says so and stays silent", () => {
+  const d = dec(["Microservices", "Leave it as it is", "axios"]);
+  assert.deepEqual(uncheckable(d), ["Microservices", "Leave it as it is"]);
+  assert.match(watchLines(d).join("\n"), /"Microservices": can't be checked automatically/);
+  assert.match(watchNote(d), /Hunch warns when a change brings back "axios" \(the package axios.*\)\. Can't be checked automatically: "Microservices", "Leave it as it is"/);
+  assert.equal(watchNote(dec([])), "");
+});
+
+test("a draft follows the words: another alternative, another check, and nothing is stored", () => {
+  const before = dec("moment"), after = { ...before, alternatives_rejected: ["luxon"] };
+  const line = added("src/app/t.ts", 'import moment from "moment";\n');
+  assert.ok(back(before, line).length);
+  assert.deepEqual(back(after, line), []);
+  // An older version stored its draft. It is read again from the words; a signed one keeps its meaning.
+  const old = { alternative: "moment", scope: ["src/**"], forbids: { deps: ["moment"], symbols: [], patterns: [] }, provenance: { source: "llm_draft", confidence: 0.5, evidence: [] } };
+  assert.deepEqual(back(dec("luxon", { rejected_tripwires: [old] }), line), []);
+  const signed = { ...old, provenance: { ...old.provenance, source: "llm_draft+human_confirmed" } };
+  assert.ok(back(dec("luxon", { rejected_tripwires: [signed] }), line).length);
+  assert.deepEqual(back(dec("luxon", { rejected_tripwires: [signed] }), added("tools/t.ts", 'import moment from "moment";\n')), [], "a signed one stays in its own area");
+});
+
+test("the assistant can say what would bring it back; mistakes are named, never stored", () => {
+  const d = dec(["A date library", "Sessions in the browser", "Default exports", "Something else", "Our way with zod"], { title: "Validate with zod" });
+  const { tripwires, problems } = givenTripwires(["npm:moment npm:moment-timezone", "symbol:sessionStorage in src/auth", "pattern:^export default in src/ui", "npm:* symbol:return pattern:( moment", "npm:zod"], d);
+  assert.deepEqual(tripwires.map((t) => [t.scope, t.forbids]), [
+    [[], { deps: ["npm:moment", "npm:moment-timezone"], symbols: [], patterns: [] }],
+    [["src/auth/**"], { deps: [], symbols: ["sessionStorage"], patterns: [] }],
+    [["src/ui/**"], { deps: [], symbols: [], patterns: ["^export default"] }],
+  ]);
+  assert.equal(problems.length, 4);
+  assert.match(problems.join("\n"), /not a valid pattern[\s\S]*nearly anything[\s\S]*too common[\s\S]*what the decision chose/);
+  const full = { ...d, rejected_tripwires: tripwires };
+  assert.ok(back(full, added("tools/a.js", 'const m = require("moment-timezone");\n')).length);
+  assert.ok(back(full, added("src/auth/a.ts", "sessionStorage.clear();\n")).length);
+  assert.deepEqual(back(full, added("src/pay/a.ts", "sessionStorage.clear();\n")), []);
+  // Written again without the field, it stays while its option does.
+  assert.equal(keptTripwires(full, [], ["A date library"]).length, 1);
+});
+
+test("the ADR import never calls the chosen option rejected", () => {
+  const adr = (options: string[], outcome: string, heading = "Considered Options"): string[] => {
+    const text = `# Pick a runner\n\n* Status: accepted\n\n## Context\n\nx\n\n## ${heading}\n\n${options.map((o) => `* ${o}`).join("\n")}\n\n## Decision Outcome\n\n${outcome}\n`;
+    return mapAdrCorpus([{ relPath: "docs/adr/0001-runner.md", text, sourceDate: "2026-01-01" } as never]).decisions[0]!.alternatives_rejected;
+  };
+  assert.deepEqual(adr(["Vitest", "Jest"], "Chosen option: Vitest."), ["Jest"]);
+  assert.deepEqual(adr(["[Vitest](https://vitest.dev)", "Jest"], 'Chosen option: "[Vitest](https://vitest.dev)", because fast.'), ["Jest"]);
+  assert.deepEqual(adr(["Option 1: Vitest", "Option 2: Jest"], "Chosen option: Option 1, because fast."), ["Option 2: Jest"]);
+  assert.deepEqual(adr(["Vitest", "Vitest and Jest"], "Chosen option: **Vitest**, because fast."), ["Vitest and Jest"]);
+  assert.deepEqual(adr(["Vitest", "Jest"], "We go with Vitest because it is fast."), ["Jest"]);
+  assert.deepEqual(adr(["Jest", "Mocha"], "Vitest it is.", "Alternatives Considered"), ["Jest", "Mocha"]);
+  assert.deepEqual(adr(["Vitest", "Jest"], "The team decided."), [], "unknown choice: nothing is called rejected");
+});
+
+test("an imported decision reaches the code, not only its own folder", () => {
+  const d = mapAdrCorpus([{ relPath: "docs/adr/0001-runner.md", sourceDate: "2026-01-01", text: "# Pick a runner\n\n* Status: accepted\n\n## Considered Options\n\n* Vitest\n* Jest\n\n## Decision Outcome\n\nChosen option: Vitest.\n" } as never]).decisions[0]!;
+  assert.ok(back(d, added("test/a.test.ts", 'import { jest } from "@jest/globals";\n')).length);
+});
+
+test("the report names the files that hold it, not any file of the change", () => {
+  const { store, cleanup } = tempStore();
+  try {
+    store.json.put("decisions", dec("moment"));
+    const diff = (f: string, l: string): string => `diff --git a/${f} b/${f}\n--- a/${f}\n+++ b/${f}\n@@ -0,0 +1 @@\n+${l}\n`;
+    const report = store.buildCheckReport(["src/app/a.ts", "src/app/z.ts"], diff("src/app/a.ts", "export const a = 1;") + diff("src/app/z.ts", 'import moment from "moment";'), {});
+    assert.deepEqual(report.vetoes[0]!.evidence, ["moment", "src/app/z.ts"]);
+    assert.equal(report.vetoes[0]!.blocking, false);
+  } finally { cleanup(); }
+});
+
+test("the message makes sense without knowing Hunch, and says how to go on", () => {
+  const d = dec("moment: too big", { decision: "date-fns" });
+  const [hit] = comebacksOf(d, [added("src/app/t.ts", 'import moment from "moment";\n')]);
+  const line = comebackLine({ decision: d.id, alternative: hit!.tripwire.alternative, chosen: d.decision, evidence: hit!.evidence, files: hit!.files, by: decidedBy(d) });
+  assert.equal(line, 'This project decided against "moment: too big", and this change to src/app/t.ts brings it back (moment). Chosen instead: date-fns [dec_1, written down by an assistant, not confirmed by a person, 2026-02-03]. Keep to that choice. If bringing it back is on purpose, ask the user first, then record a new decision that supersedes dec_1.');
+  assert.doesNotMatch(line, /veto|tripwire|invariant/i);
+});
+
+test("signing shows what would be blocked; a plain apply arms nothing", () => {
+  const item = signoffQueue({ constraints: [], decisions: [dec(["moment", "Microservices"])] })[0]!;
+  const brief = signoffBrief(item, null);
+  assert.match(brief, /Hunch notices: "moment": the package moment.*anywhere in the repository \| "Microservices": can't be checked automatically/);
+  assert.match(brief, /To block these: say "apply as blocking"/);
+  const now = "2026-12-01T00:00:00Z", hash = questionHash(item);
+  const plain = resolveVerdict(item, { verdict: "apply" }, null, now), blocking = resolveVerdict(item, { verdict: "apply", severity: "blocking" }, null, now);
+  assert.ok(plain.ok && blocking.ok);
+  assert.deepEqual((plain.value.record as Decision).rejected_tripwires, []);
+  const armed = (blocking.value.record as Decision).rejected_tripwires;
+  assert.deepEqual(armed.map((t) => [t.alternative, t.provenance.source]), [["moment", "llm_draft+human_confirmed"]]);
+  assert.deepEqual(armed[0]!.forbids, tripwiresOf(item.record as Decision)[0]!.forbids, "exactly what was shown");
+  assert.equal(questionHash(item), hash);
+  const blind = signoffQueue({ constraints: [], decisions: [dec("Microservices")] })[0]!;
+  assert.match(signoffBrief(blind, null), /Hunch notices: nothing/);
+  assert.equal(resolveVerdict(blind, { verdict: "apply", severity: "blocking" }, null, now).ok, false);
+});
+
+test("a signed one blocks, a draft of the same words only warns", () => {
+  const { store, cleanup } = tempStore();
+  try {
+    const line = ['import moment from "moment";'];
+    store.json.put("decisions", dec("moment"));
+    assert.equal(store.vetoForFileEdit("lib/x.ts", line)[0]!.blocks, false);
+    store.json.put("decisions", armTripwires(dec("moment"), "2026-12-01T00:00:00Z"));
+    assert.equal(store.vetoForFileEdit("lib/x.ts", line)[0]!.blocks, true);
+  } finally { cleanup(); }
+});
+
+test("a shell command that installs or writes it is seen before it runs", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-comeback-"));
+  t.after(() => cleanupDir(root));
+  writeFileSync(join(root, "package.json"), '{ "dependencies": { "axios": "1" } }\n');
+  const { store, cleanup } = tempStore();
+  try {
+    store.json.put("decisions", dec(["moment", "axios", "Redis"]));
+    const said = (command: string): string[] => { const b = commandBrings(root, root, command); return b ? commandHits(store, b).map((h) => h.alternative) : []; };
+    assert.deepEqual(said("cd web && npm install --save moment@2"), ["moment"]);
+    assert.deepEqual(said("docker run -d redis:7"), ["Redis"]);
+    assert.deepEqual(said("cat > src/t.ts <<'EOF'\nimport moment from \"moment\";\nEOF\n"), ["moment"]);
+    assert.deepEqual(said("npm install axios"), [], "it is installed already");
+    for (const quiet of ["git log --grep moment", "npm uninstall moment", "npm test", "echo 'moment please'", "grep -r redis src", "cat > notes.md <<EOF\nnpm install moment\nEOF"]) assert.deepEqual(said(quiet), [], quiet);
+  } finally { cleanup(); }
+});

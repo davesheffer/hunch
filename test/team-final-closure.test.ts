@@ -610,7 +610,7 @@ test("automatic shared capture pushes with repository pre-push hooks disabled", 
       "--forbid-dep", "axios",
     ]);
 
-    assert.match(recorded, /private memory committed \+ pushed/, recorded);
+    assert.match(recorded, /shared memory committed \+ pushed/, recorded);
     assert.equal(existsSync(marker), false, "the overlay repository's pre-push hook must not execute");
     assert.notEqual(bareHead(fixture.memoryRemote), memoryHeadBefore, "the normal automatic push reaches team memory");
     assert.match(
@@ -662,7 +662,7 @@ test("a truly empty shared remote boots on the first unified capture and auto-jo
       "--severity", "blocking",
       "--forbid-dep", "axios",
     ]);
-    assert.match(captured, /private memory committed \+ pushed/i, captured);
+    assert.match(captured, /shared memory committed \+ pushed/i, captured);
     assert.equal(existsSync(marker), false, "the first contract push bypasses repository pre-push hooks");
     assert.match(bareRefs(memoryRemote), /^refs\/heads\/main:[0-9a-f]+$/);
     assert.match(

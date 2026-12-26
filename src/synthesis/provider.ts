@@ -31,6 +31,7 @@ import { boundedSpawn } from "../core/boundedSpawn.js";
 import { writeFileAtomic } from "../core/io.js";
 import { summarizeDiff, type DiffAnalysis } from "../extractors/diff.js";
 import { languageFor } from "../extractors/languages.js";
+import { codeLanguage } from "../core/codeFiles.js";
 import type { Decision } from "../core/types.js";
 import { assertInitiatorProvider, currentInitiator, initiatorChildEnv } from "./initiator.js";
 import { discoverAgentClis, readAgentCliConfig, type AgentCliAdapter } from "./cliAdapter.js";
@@ -185,11 +186,6 @@ export interface FailureInput {
   suspects: string[];
 }
 
-export interface ProseOptions {
-  /** The prompt carries text the person didn't write: run with no tools, or refuse to run. */
-  noTools?: boolean;
-}
-
 export interface SynthProvider {
   readonly name: string;
   available(): Promise<boolean>;
@@ -202,7 +198,7 @@ export interface SynthProvider {
   /** Optional free-form grounded prose (the wiki's Overview section). LLM-backed
    *  providers implement it through their normal guarded transport, so callers
    *  must feature-detect and degrade to a deterministic template when absent. */
-  draftProse?(prompt: string, opts?: ProseOptions): Promise<string>;
+  draftProse?(prompt: string): Promise<string>;
   /** Optional harness judgment of an auto-drafted decision's relevance, for
    *  `hunch auto-review`. Only LLM-backed providers implement it, so callers
    *  feature-detect. */
@@ -270,7 +266,7 @@ const DECISION_TOOL = {
     type: "object" as const,
     properties: {
       title: { type: "string", description: "Imperative, specific (<=80 chars)." },
-      context: { type: "string", description: "Why this change was needed." },
+      context: { type: "string", description: "Why this change was needed. Leave out whatever the input does not say; never write that it is missing." },
       decision: { type: "string", description: "What was actually decided/changed." },
       consequences: { type: "array", items: { type: "string" } },
       // Unguided, this field drew ~2/3 of the errors in an audit of 30 synthesized PRs:
@@ -353,9 +349,7 @@ type PromptOutput = "json" | "text";
 abstract class PromptSynthProvider implements SynthProvider {
   abstract readonly name: string;
   abstract available(): Promise<boolean>;
-  protected abstract run(prompt: string, output?: PromptOutput, opts?: ProseOptions): Promise<string>;
-  /** Whether `run` honors `noTools`. Off unless a provider has a real way to hold it. */
-  protected readonly honorsNoTools: boolean = false;
+  protected abstract run(prompt: string, output?: PromptOutput): Promise<string>;
 
   /** Run a CLI with the prompt on stdin, stripping API-key env vars so the tool
    *  falls through to its SUBSCRIPTION credentials. Shared by codex/cursor. */
@@ -400,10 +394,9 @@ abstract class PromptSynthProvider implements SynthProvider {
   /** Grounded prose for the wiki. Uses text mode rather than the structured JSON
    *  mode required by the record mappers. Throws on empty output so the caller
    *  falls back to its deterministic template page. */
-  async draftProse(prompt: string, opts?: ProseOptions): Promise<string> {
+  async draftProse(prompt: string): Promise<string> {
     assertInitiatorProvider(this.name);
-    if (opts?.noTools && !this.honorsNoTools) throw new Error(`${this.name} cannot run without tools`);
-    const text = (await this.run(prompt, "text", opts)).trim();
+    const text = (await this.run(prompt, "text")).trim();
     if (!text) throw new Error(`${this.name}: empty prose output`);
     return text;
   }
@@ -455,12 +448,11 @@ export function codexExecArgs(model?: string): string[] {
   return ["exec", "--json", "--skip-git-repo-check", ...(model ? ["-m", model] : []), "-"];
 }
 
-/** Headless Claude Code. `--tools=` is the empty tool list in one token, so it survives the
- *  cmd.exe line on Windows; MCP servers are separate from the built-in set. --restricted skips
+/** Headless Claude Code. --restricted skips
  *  hooks and apiKeyHelper from settings files on every run, also the unattended ones from a git
  *  hook: a planted temp-dir settings file could set them, and an apiKeyHelper bills per token. */
-export function claudePrintArgs(model: string, opts?: ProseOptions): string[] {
-  return ["-p", "--output-format", "json", "--model", model, "--max-turns", "1", "--restricted", ...(opts?.noTools ? ["--tools=", "--strict-mcp-config"] : [])];
+export function claudePrintArgs(model: string): string[] {
+  return ["-p", "--output-format", "json", "--model", model, "--max-turns", "1", "--restricted"];
 }
 
 // The timeout drives an abort delay and max_tokens caps output length; neither is
@@ -508,32 +500,6 @@ export function claudeChildEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return child;
 }
 
-/** `claude auth status --json` names a subscription login. A Console login, another API provider
- *  or an answer this can't read isn't one, and the spend isn't allowed on a guess (con_2ce3f2a547). */
-export function isSubscriptionAuth(raw: string): boolean {
-  try {
-    const s = JSON.parse(raw) as { loggedIn?: unknown; authMethod?: unknown; apiProvider?: unknown };
-    return s.loggedIn === true && s.apiProvider === "firstParty" && (s.authMethod === "claude.ai" || s.authMethod === "oauth_token");
-  } catch {
-    return false;
-  }
-}
-
-/** `claude auth status` has been seen taking ~10s on a cold start. */
-const SUBSCRIPTION_PROBE_MS = 15_000;
-
-/** Whether headless Claude Code would run on a subscription, asked under the env it would run in.
- *  null when the login check didn't answer in time: unknown, so callers still refuse to spend,
- *  but can say "couldn't confirm" instead of "not on a subscription". */
-export async function claudeOnSubscription(env: NodeJS.ProcessEnv = process.env, run: typeof pexecIn = pexecIn): Promise<boolean | null> {
-  try {
-    const { stdout } = await run("claude", ["auth", "status", "--json"], { env: claudeChildEnv(env), cwd: tmpdir(), timeout: SUBSCRIPTION_PROBE_MS });
-    return isSubscriptionAuth(stdout);
-  } catch (err) {
-    return err instanceof CommandTimeoutError ? null : false;
-  }
-}
-
 // --------------------------------------------------------------------------
 // Provider A: headless `claude -p` CLI — billed to the user's Claude subscription
 // --------------------------------------------------------------------------
@@ -542,7 +508,6 @@ class ClaudeCliProvider extends PromptSynthProvider {
   // Default to the `haiku` alias (cheap/fast, and survives model retirements)
   // rather than a pinned dated id; override with HUNCH_SYNTH_MODEL if needed.
   private model = safeModel(process.env.HUNCH_SYNTH_MODEL, "haiku");
-  protected override readonly honorsNoTools = true;
 
   async available(): Promise<boolean> {
     try {
@@ -553,7 +518,7 @@ class ClaudeCliProvider extends PromptSynthProvider {
     }
   }
 
-  protected async run(prompt: string, _output?: PromptOutput, opts?: ProseOptions): Promise<string> {
+  protected async run(prompt: string): Promise<string> {
     const childEnv = claudeChildEnv(process.env);
 
     // Single-shot text synthesis: no tools, no agentic loop. The prompt carries
@@ -563,7 +528,7 @@ class ClaudeCliProvider extends PromptSynthProvider {
     // user's home config, not cwd, so this doesn't affect subscription billing.
     // Prompt goes via STDIN (-p reads piped stdin), never argv — keeps untrusted
     // diff content out of any shell the spawn helper uses on Windows.
-    const args = claudePrintArgs(this.model, opts);
+    const args = claudePrintArgs(this.model);
     const { stdout } = await pexecIn("claude", args, {
       input: prompt,
       env: childEnv,
@@ -827,15 +792,15 @@ export class DeterministicProvider implements SynthProvider {
     const a = input.analysis;
     const summary = a ? summarizeDiff(a) : "";
     // A commit touching no code (issue #12) must not be described as "code".
-    const noun = input.files.some((f) => languageFor(f) !== null) ? "code" : "content";
+    const noun = input.files.some((f) => languageFor(f) !== null || codeLanguage(f) !== null) ? "code" : "content";
     const verb = /^(add|introduce|create|feat)/i.test(input.subject) ? "introduced"
       : /^(remove|delete|drop)/i.test(input.subject) ? "removed"
       : /^(refactor|rework|restructure)/i.test(input.subject) ? "refactored"
       : "changed";
 
     const consequences: string[] = [];
-    if (a?.addedDeps.length) consequences.push(`Adds dependency: ${a.addedDeps.join(", ")}.`);
-    if (a?.removedDeps.length) consequences.push(`Drops dependency: ${a.removedDeps.join(", ")}.`);
+    if (a?.addedDeps.length) consequences.push(`Newly imports: ${a.addedDeps.join(", ")}.`);
+    if (a?.removedDeps.length) consequences.push(`No longer imports: ${a.removedDeps.join(", ")}.`);
     if (a?.removedSymbols.length) consequences.push(`Removes ${a.removedSymbols.map((s) => s.name).join(", ")} — potential breaking change for callers.`);
     if (a?.changedSymbols.length) consequences.push(`Changes ${a.changedSymbols.map((s) => s.name).join(", ")} (signature/behavior).`);
 

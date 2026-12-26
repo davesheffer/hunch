@@ -176,6 +176,19 @@ function sweepOrphans(lock: string, file: string): void {
   } catch { /* best effort */ }
 }
 
+/** Remove our lock, also while a process that took it for a stale one is holding it aside to put it back. */
+export function releaseLock(lock: string, token: string): void {
+  const drop = (path: string): boolean => {
+    try { if (readFileSync(path, "utf8") !== token) return false; unlinkSync(path); return true; } catch { return false; }
+  };
+  if (drop(lock)) return;
+  try {
+    const dir = dirname(lock);
+    for (const name of readdirSync(dir)) if (name.startsWith(`${basename(lock)}.`) && name.endsWith(".stale") && drop(join(dir, name))) return;
+  } catch { /* the lock ages out */ }
+  drop(lock); // put back while we looked
+}
+
 /** Rotate under an exclusive lock file so two processes cannot both rotate (the second would
  *  delete the first's .1 and rename a fresh log over it). Size is re-checked under the lock.
  *  A stale lock (older than LOCK_STALE_MS, future-dated, or not a regular file) is taken over by
@@ -228,7 +241,7 @@ function rotateLocked(hunchDir: string, file: string): void {
     }
   } catch { /* rotation is best effort */ }
   finally {
-    if (held && lock) { try { if (readFileSync(lock, "utf8") === token) unlinkSync(lock); } catch { /* not ours any more */ } }
+    if (held && lock) releaseLock(lock, token);
   }
 }
 

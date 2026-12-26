@@ -174,7 +174,7 @@ test("cli:branches flags: --merged, --unpushed, --stale, --machine filter rows; 
     assert.deepEqual(names(["--stale", "0"]), all.filter(Boolean));
     const badStale = run(f, ["branches", "--stale", "soon"]);
     assert.notEqual(badStale.status, 0);
-    assert.match(badStale.out, /--stale takes a number of days/);
+    assert.match(badStale.out, /--stale must be a number, 0 or more \(got "soon"\)/);
     assert.deepEqual(names(["--machine", "ops-box"]), all);
     assert.deepEqual(names(["--machine", "someone-else"]), []);
 

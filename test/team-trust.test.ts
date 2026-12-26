@@ -211,6 +211,14 @@ test("CLI: an untrusted team.json fails closed with the trust step; `hunch share
     assert.match(refused.stdout + refused.stderr, /have not trusted on this machine[\s\S]*hunch shared --trust/);
     assertUnwired(project);
 
+    // Without --trust there is nothing to join yet; an empty store of its own would block the real one.
+    for (const command of ["shared", "private"]) {
+      const plain = run(command);
+      assert.notEqual(plain.status, 0, plain.stdout + plain.stderr);
+      assert.match(plain.stderr, /already has a shared memory[\s\S]*hunch shared --trust/);
+      assertUnwired(project);
+    }
+
     const trusted = run("shared", "--trust");
     assert.equal(trusted.status, 0, trusted.stdout + trusted.stderr);
     assert.match(trusted.stdout, /trusted the team memory store/);

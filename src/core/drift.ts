@@ -19,7 +19,8 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { HunchStore } from "../store/hunchStore.js";
+import { liveSuccessor, type HunchStore } from "../store/hunchStore.js";
+import { isBareDraft } from "./statedReason.js";
 import { toPosixTarget } from "./paths.js";
 import { currentForTopic, elsewhere, isLive } from "./topics.js";
 import { evaluatePremises, type PremiseEnv } from "./premises.js";
@@ -27,7 +28,7 @@ import { scanDocAnchors } from "./docanchors.js";
 import { markdownDocs, STALE_MARKER, SRC_REF } from "./docscan.js";
 import { computeWikiDrift } from "../wiki/wiki.js";
 import { computeMadrDrift } from "../integrations/madrManifest.js";
-import { commitsExist, isGitRepo } from "../extractors/git.js";
+import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo } from "../extractors/git.js";
 
 export const DRIFT_KINDS = ["dead-ref", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
 export type DriftKind = typeof DRIFT_KINDS[number];
@@ -74,10 +75,15 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
   if (!commitResolvable) {
     const inRepo = isGitRepo(root);
     const shas = inRepo ? [...new Set(decisions.map((d) => d.commit).filter((c): c is string => !!c))] : [];
-    const resolvable = inRepo ? commitsExist(shas, root) : null;
+    let resolvable = inRepo ? commitsExist(shas, root) : null;
+    // A shallow clone lacks healthy commits too, so there a missing one proves nothing.
+    if (resolvable && shas.some((sha) => !resolvable!.has(sha)) && !isCompleteRepo(root)) resolvable = null;
     commitResolvable = (sha) => !inRepo || resolvable === null || resolvable.has(sha);
   }
 
+  // A draft learned from the commit that removed or renamed a file names that file rightly.
+  const gone = recordsOnly ? new Set<string>() : absentInCommit(decisions.filter(isBareDraft).flatMap((d) => d.related_files
+    .filter((f) => f && !f.includes("*") && !existsSync(join(root, f))).map((file) => ({ commit: d.commit!, file }))), root);
   for (const d of decisions) {
     // 1. DEAD-REFERENCE — only for in-force decisions; a superseded one referencing
     //    a since-deleted file is legitimate history, not drift.
@@ -86,7 +92,7 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
     if (inForce) {
       for (const f of d.related_files ?? []) {
         if (!f || f.includes("*")) continue; // skip globs / empties
-        if (!referenceExists(store, root, "decisions", d.id, f)) {
+        if (!referenceExists(store, root, "decisions", d.id, f) && !(isBareDraft(d) && gone.has(`${d.commit}:${f}`))) {
           findings.push({ kind: "dead-ref", id: d.id, detail: `references missing file "${f}"`, path: f });
         }
       }
@@ -189,7 +195,7 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
         findings.push({ kind: "doc-anchor-dangling", id: doc.rel, detail: `line ${a.line}: pinned to ${a.pin} (topic "${a.topic}"), which does not exist` });
         continue;
       }
-      const current = currentForTopic(decisions, a.topic);
+      const current = currentForTopic(decisions, a.topic) ?? liveSuccessor(pinned, byId, decisions)?.decision;
       if ((pinned.status === "superseded" || pinned.superseded_by) && current && current.id !== a.pin) {
         findings.push({
           kind: "doc-anchor-stale",

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { renderText, renderMarkdown, reportFailsStrict, reportIsClean, type CheckReport } from "../src/core/checkreport.js";
+import { renderComment, renderText, renderMarkdown, reportFailsStrict, reportIsClean, type CheckReport } from "../src/core/checkreport.js";
 
 const base = (over: Partial<CheckReport> = {}): CheckReport => ({
   fileCount: 3, strict: false, direct: [], near: [], regressions: [], vetoes: [], redundant: [], strictBlockers: 0, regBlocking: 0, vetoBlocking: 0, ...over,
@@ -94,7 +94,7 @@ test("non-strict never fails regardless of severity", () => {
     strictBlockers: 1,
   });
   assert.equal(reportFailsStrict(r), false);
-  assert.match(renderText(r), /Advisory/);
+  assert.match(renderText(r), /Nothing is blocked here/);
 });
 
 test("a broken rule names the file and the line that breaks it, apart from rules that only cover a file", () => {
@@ -112,4 +112,60 @@ test("a broken rule names the file and the line that breaks it, apart from rules
   assert.ok(breaks < md.indexOf("con_b") && md.indexOf("con_b") < covers && covers < md.indexOf("con_c"));
   assert.ok(md.includes("✗ `` a.sql: /x/ matched: a `x` b ``"), "a line with backticks stays inside its code span");
   assert.doesNotMatch(renderMarkdown({ ...r, direct: r.direct.slice(1), strictBlockers: 0 }), /⛔/);
+});
+
+// The pull request comment: only what somebody has to act on.
+const rule = (over: object = {}) => ({ id: "con_1", severity: "blocking", statement: "Keep writes atomic", rationale: "a crash truncated the index", files: ["a.ts"], strictBlocks: false, ...over });
+
+test("the comment is empty when rules only cover the changed files", () => {
+  const r = base({
+    strict: true,
+    direct: [rule({ downgrade: "stale" }), rule({ id: "con_2", severity: "warning" }), rule({ id: "con_3", downgrade: "no-content-check" })],
+    near: [{ id: "con_n", severity: "blocking", statement: "N", via: ["a.ts → b.ts"] }],
+    redundant: [{ name: "f", kind: "function", existingFile: "c.ts" }],
+  });
+  assert.equal(renderComment(r, { policies: [{ id: "pol_1", result: "satisfied", explanation: "ok", blocks: false, receipt: "sha1:x" }] }), "");
+  assert.equal(renderComment(base()), "");
+});
+
+test("the comment names what broke, where and why, and keeps the reminders out", () => {
+  const r = base({
+    strict: true,
+    strictBlockers: 1,
+    direct: [
+      rule({ strictBlocks: true, broken: [{ file: "a.ts", evidence: ["/writeFileSync\\s*\\(/ matched: +writeFileSync(`x`)"] }], why: { decision: { id: "dec_1", title: "Atomic writes" } } }),
+      rule({ id: "con_2", severity: "warning", statement: "only a reminder" }),
+    ],
+  });
+  const md = renderComment(r);
+  assert.match(md, /^## ⛔ Hunch: 1 thing to fix before merging\n/);
+  assert.match(md, /Keep writes atomic\*\* \(`con_1`\)/);
+  assert.match(md, /`` a\.ts: \+writeFileSync\(`x`\) ``/);
+  assert.match(md, /Why: Atomic writes \(`dec_1`\)/);
+  assert.doesNotMatch(md, /only a reminder|receipt/);
+});
+
+test("the comment says a rule could not be checked, and advisory hits are only worth a look", () => {
+  const r = base({
+    strict: true,
+    strictBlockers: 1,
+    direct: [rule({ strictBlocks: true, unevaluable: { reason: "the diff was cut off", files: ["big.ts"] } })],
+    regressions: [{ kind: "symbol", name: "legacy", decision: "dec_2", title: "Drop legacy", reason: "", blocking: false }],
+  });
+  const md = renderComment(r);
+  assert.match(md, /could not be checked \(the diff was cut off\): `big\.ts`/);
+  assert.match(md, /### Worth a look\n- Brings back `legacy`, which was removed on purpose: Drop legacy \(`dec_2`\)/);
+  assert.match(renderComment({ ...r, direct: [], strictBlockers: 0 }), /^## Hunch: 1 thing worth a look\n/);
+});
+
+test("every reason the check fails reaches the comment, and a long list is cut", () => {
+  const md = renderComment(base({ strict: true }), {
+    conformance: [{ decision: "dec_3", title: "API never reaches the DB", detail: "api → db" }],
+    policies: [{ id: "pol_1", result: "violated", explanation: "a reaches b", blocks: true, receipt: "r" }, { id: "pol_2", result: "error", explanation: "crashed", blocks: false, receipt: "r", gateError: "no parser" }],
+    scanIssues: [{ path: "x.ts", detail: "unreadable", code: "read" }],
+  });
+  assert.match(md, /4 things to fix/);
+  for (const part of ["dec_3", "pol_1", "pol_2", "no parser", "x.ts"]) assert.ok(md.includes(part), part);
+  const many = renderComment(base({ strict: true, vetoBlocking: 12, vetoes: Array.from({ length: 12 }, (_, i) => ({ decision: `dec_${i}`, title: "t", alternative: "a", chosen: "c", tier: "", evidence: ["e"], blocking: true })) }));
+  assert.match(many, /…and 4 more in the full report/);
 });

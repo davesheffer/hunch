@@ -19,12 +19,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildDeliveryEnvelope, deliveryDedupeInput, type DeliverySupplement } from "../src/core/delivery.js";
-import { finishReportTask, listReportTasks, recordTaskDelivery, reportHash, startReportTask } from "../src/core/taskReport.js";
+import { finishReportTask, listReportTasks, readTaskReport, recordTaskDelivery, reportHash, startReportTask } from "../src/core/taskReport.js";
 import { taskSelectionPath } from "../src/core/hookcache.js";
 import { persistTaskRecord } from "../src/core/taskRecord.js";
 import { HunchStore, type AssembledContext } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
-import { DecisionSchema } from "../src/core/types.js";
+import { BugSchema, DecisionSchema } from "../src/core/types.js";
 import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 
 const cli = resolve("src/cli/index.ts");
@@ -115,10 +115,12 @@ for (const provider of Object.keys(PRE_EDIT)) {
     store.reindex();
     store.close();
     const session = sessionId();
-    runHook(root, provider, session, { hook_event_name: "UserPromptSubmit", prompt: "merge the settings" });
+    const asked = runHook(root, provider, session, { hook_event_name: "UserPromptSubmit", prompt: "merge the settings" })?.hookSpecificOutput?.additionalContext as string;
+    assert.match(asked, /dec_merge_settings/, "the prompt must select the fixture decision");
     const payload = PRE_EDIT[provider]!(root);
     const selected = runHook(root, provider, session, payload)?.hookSpecificOutput?.additionalContext as string;
-    assert.match(selected, /dec_merge_settings/, "the prompt must select the fixture decision");
+    assert.doesNotMatch(selected, /dec_merge_settings/, "said at the prompt: not again at the edit");
+    assert.match(selected, /con_dedupe_hook/, "a rule is said for the file it covers");
     assert.doesNotMatch(selected, /RECENT TASKS|supplemental\/recent-task/, "a task selection drops the recent-task block");
     const off = runHook(root, provider, session, payload, { HUNCH_TASK_SELECTION: "0" })?.hookSpecificOutput?.additionalContext as string;
     assert.match(off, /RECENT TASKS/, "with selection switched off the recent-task block is delivered");
@@ -141,8 +143,8 @@ for (const provider of Object.keys(PRE_EDIT)) {
     runHook(root, provider, session, { hook_event_name: "UserPromptSubmit", prompt: "merge the settings" });
     const ground = () => runHook(root, provider, session, PRE_EDIT[provider]!(root))?.hookSpecificOutput?.additionalContext as string;
     assert.doesNotMatch(ground(), /unchanged this session/);
-    assert.match(ground(), /unchanged this session/, "delivery must not add its own rule ids to the next ranking query");
-    assert.match(ground(), /unchanged this session/);
+    assert.equal(ground(), undefined, "delivery must not add its own rule ids to the next ranking query");
+    assert.equal(ground(), undefined);
   });
 
   test(`${provider}: repeated pre-edit calls with no record change stay deltas — a delivery receipt must not re-send the full block`, { timeout: 120_000 }, t => {
@@ -161,8 +163,8 @@ for (const provider of Object.keys(PRE_EDIT)) {
     assert.match(first, /Preserve existing settings/, "the first call is the full grounding block");
     assert.match(first, /supplemental\/recent-task \| /, "the fixture must actually deliver a recent-task line");
 
-    assert.match(ground(), /unchanged this session/, "nothing about the RECORDS changed, so the second call must be a delta");
-    assert.match(ground(), /unchanged this session/, "and it must stay a delta, not oscillate");
+    assert.equal(ground(), undefined, "nothing about the RECORDS changed, so the second call must be a delta");
+    assert.equal(ground(), undefined, "and it must stay a delta, not oscillate");
   });
 
   test(`${provider}: a subagent gets one full block then deltas, even though its own serve writes receipts`, { timeout: 120_000 }, t => {
@@ -173,8 +175,8 @@ for (const provider of Object.keys(PRE_EDIT)) {
     const ground = () => runHook(root, provider, session, payload)?.hookSpecificOutput?.additionalContext as string;
 
     assert.doesNotMatch(ground(), /unchanged this session/, "a fresh subagent never saw the grounding");
-    assert.match(ground(), /unchanged this session/);
-    assert.match(ground(), /unchanged this session/);
+    assert.equal(ground(), undefined);
+    assert.equal(ground(), undefined);
   });
 
   test(`${provider}: a CHANGED record still re-sends the full block — the dedup must not hide new memory`, { timeout: 180_000 }, t => {
@@ -186,7 +188,7 @@ for (const provider of Object.keys(PRE_EDIT)) {
     const ground = () => runHook(root, provider, session, payload)?.hookSpecificOutput?.additionalContext as string;
 
     assert.doesNotMatch(ground(), /unchanged this session/, "the first call is the full block");
-    assert.match(ground(), /unchanged this session/, "settled into a delta");
+    assert.equal(ground(), undefined, "settled into a delta");
 
     // A record the block RENDERS changes: the invariant's own statement.
     const store = new HunchStore(hunchPaths(root));
@@ -200,7 +202,7 @@ for (const provider of Object.keys(PRE_EDIT)) {
     const changed = ground();
     assert.doesNotMatch(changed, /unchanged this session/, "a changed constraint statement must re-send the FULL block");
     assert.match(changed, /never delete keys/, "and the full block must carry the new statement");
-    assert.match(ground(), /unchanged this session/, "then settle back into deltas");
+    assert.equal(ground(), undefined, "then settle back into deltas");
 
     // A record ENTERING the block: a second finished task on the same file.
     const store2 = new HunchStore(hunchPaths(root));
@@ -211,9 +213,48 @@ for (const provider of Object.keys(PRE_EDIT)) {
     store2.close();
 
     assert.doesNotMatch(ground(), /unchanged this session/, "a new task record entering the block must re-send the FULL block");
-    assert.match(ground(), /unchanged this session/, "and then settle back into deltas");
+    assert.equal(ground(), undefined, "and then settle back into deltas");
   });
 }
+
+// Until 2.2.0 every new prompt of a session got the whole block again, and every further edit a line
+// saying that nothing changed.
+for (const provider of ["claude", "codex"] as const) test(`${provider}: a later prompt of the session gets its own receipt and one line, not the text again; after compaction the full text`, { timeout: 120_000 }, t => {
+  const root = fixture(t);
+  const session = sessionId();
+  const prompt = (n: number) => runHook(root, provider, session, { hook_event_name: "UserPromptSubmit", prompt: `merge the settings ${n}`, prompt_id: `p${n}`, turn_id: `p${n}` });
+  const ground = (n: number) => runHook(root, provider, session, { ...PRE_EDIT[provider]!(root), prompt_id: `p${n}`, turn_id: `p${n}` })?.hookSpecificOutput?.additionalContext as string | undefined;
+  prompt(1);
+  assert.match(ground(1)!, /Preserve existing settings/);
+  prompt(2);
+  const later = ground(2)!;
+  assert.match(later, /unchanged this session/);
+  assert.doesNotMatch(later, /Preserve existing settings/);
+  assert.equal(ground(2), undefined);
+  assert.deepEqual(listReportTasks(root).slice(0, 2).map((task) => readTaskReport(root, task.task_id).deliveries.filter((d) => d.target === "src/config.ts").length), [1, 1], "each prompt's task keeps its own receipt");
+  runHook(root, provider, session, { hook_event_name: "SessionStart", source: "compact" });
+  prompt(3);
+  assert.match(ground(3)!, /Preserve existing settings/);
+});
+
+test("an edit is told its file's own past bugs, never those of a file whose path shares words with it", { timeout: 120_000 }, t => {
+  const root = fixture(t);
+  mkdirSync(join(root, "src", "orders"), { recursive: true });
+  writeFileSync(join(root, "src", "orders", "config.ts"), "export const orders = {};\n");
+  const store = new HunchStore(hunchPaths(root));
+  store.json.put("bugs", BugSchema.parse({ id: "bug_0123450001", title: "Orders config lost its currency", affected_files: ["src/orders/config.ts"], provenance: { source: "human_confirmed", confidence: 1, evidence: [] } }));
+  store.reindex(); store.close();
+  const edit = (file: string) => runHook(root, "claude", sessionId(), { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, file), new_string: "merge" } })?.hookSpecificOutput?.additionalContext as string | undefined;
+  assert.match(edit("src/orders/config.ts") ?? "", /lost its currency/);
+  assert.doesNotMatch(edit("src/config.ts") ?? "", /lost its currency/);
+  // Moved in git, the bug still names the old path: it is the same file.
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root });
+  git("add", "src"); git("commit", "-qm", "add configs", "--no-verify");
+  mkdirSync(join(root, "src", "sales"));
+  git("mv", "src/orders/config.ts", "src/sales/config.ts"); git("commit", "-qm", "move", "--no-verify");
+  assert.match(edit("src/sales/config.ts") ?? "", /lost its currency/);
+  assert.doesNotMatch(edit("src/config.ts") ?? "", /lost its currency/);
+});
 
 test("the identity projection drops presentation and keeps records: order is not a change, membership is", () => {
   const bare = {

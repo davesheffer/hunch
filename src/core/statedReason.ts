@@ -49,6 +49,13 @@ export function diffSaysWhy(diff: string): boolean {
   return false;
 }
 
+/** "The input does not state the motivation.": the drafting model on what it was given. It tells nobody
+ *  anything about the code. */
+const ABOUT_INPUT = /^(?:the|this|neither the|no)\b.{0,60}?\b(?:input|commit|message|subject|text|diff|changelog|description|reason|motivation)\b.{0,80}?\b(?:(?:do|does|did)(?: not|n't)|is not|isn't|are not|never|nor|no)\b.{0,30}?\b(?:state[ds]?|say|says|explain(?:s|ed)?|mention(?:s|ed)?|give[ns]?|record(?:s|ed)?|spell(?:s|ed)?)\b|^the input (?:does not|doesn't) (?:show|describe|confirm|name)\b/i;
+export function withoutGaps(text: string): string {
+  return text.split(/(?<=[.!?])\s+(?=\p{Lu})/u).filter((s) => !ABOUT_INPUT.test(s)).join(" ");
+}
+
 /** A machine-made draft that no person or assistant vouched for, tied to a commit. */
 export function isBareDraft(d: Decision): boolean {
   return !!d.commit && !d.topic && !d.caused_by_bug && d.status === "accepted"

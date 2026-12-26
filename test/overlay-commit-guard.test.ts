@@ -400,9 +400,9 @@ test("existing plain .hunch-private plus an empty memory remote never attaches o
     assert.equal(refs(publicRemote), publicRefsBefore, "the public remote was not changed");
     assert.equal(refs(memoryRemote), memoryRefsBefore, "no public commit was pushed into the empty memory remote");
     assert.ok(existsSync(join(root, ".hunch-private", ".git")), "the existing directory became its own repository boundary");
-    assert.equal(realpathSync(execFileSync("git", ["-C", join(root, ".hunch-private"), "remote", "get-url", "origin"], {
+    assert.equal(realpathSync.native(execFileSync("git", ["-C", join(root, ".hunch-private"), "remote", "get-url", "origin"], {
       encoding: "utf8",
-    }).trim()), realpathSync(memoryRemote), "the memory remote is attached only inside the standalone overlay");
+    }).trim()), realpathSync.native(memoryRemote), "the memory remote is attached only inside the standalone overlay");
   } finally {
     cleanupDir(remotesRoot);
     cleanup();
@@ -668,9 +668,9 @@ test("hunch private accepts a final-component symlink to a distinct overlay and 
     });
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
 
-    assert.equal(realpathSync(execFileSync("git", ["-C", physicalRoot, "rev-parse", "--show-toplevel"], {
+    assert.equal(realpathSync.native(execFileSync("git", ["-C", physicalRoot, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
-    }).trim()), realpathSync(physicalRoot), "the physical overlay root was initialized as the repository");
+    }).trim()), realpathSync.native(physicalRoot), "the physical overlay root was initialized as the repository");
     assert.ok(existsSync(join(physicalRoot, ".git")));
     assert.ok(existsSync(join(physicalRoot, ".gitattributes")), "merge attributes live with the physical overlay");
     assert.match(execFileSync("git", ["-C", physicalRoot, "config", "--get", "merge.hunch.driver"], {

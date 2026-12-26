@@ -68,6 +68,23 @@ export function leanTool(tool: JsonObject): JsonObject {
   return out;
 }
 
+// Limits an assistant learns from the refusal if it ever crosses one. The call still checks them.
+const LIMITS = new Set(["additionalProperties", "pattern", "minLength", "maxLength", "maxItems", "exclusiveMinimum"]);
+
+function withoutLimits(node: unknown, names = false): unknown {
+  if (Array.isArray(node)) return node.map((n) => withoutLimits(n));
+  if (!isObject(node)) return node;
+  // Under `properties` a key is a parameter's name, never a keyword.
+  return Object.fromEntries(Object.entries(node).filter(([key]) => names || !LIMITS.has(key))
+    .map(([key, value]) => [key, !names && VALUE_KEYWORDS.has(key) ? value : withoutLimits(value, !names && key === "properties")]));
+}
+
+/** The tool as every session loads it: what it is for and what it takes. The title only repeats the name. */
+export function briefTool(tool: JsonObject): JsonObject {
+  const { outputSchema: _output, title: _title, ...out } = leanTool(tool);
+  return { ...out, inputSchema: withoutLimits(out.inputSchema) };
+}
+
 const ARGUMENT_ERROR = /Input validation error: Invalid arguments for tool (\S+): ([\s\S]+)$/;
 
 /** The SDK answers wrong arguments with zod's raw issue list. An agent reads that as a crash and
@@ -99,10 +116,14 @@ function handles(schema: unknown, own: unknown, method: string): boolean {
   }
 }
 
+// No tool asks Claude Code to be loaded at every start (`_meta["anthropic/alwaysLoad"]`): that saves
+// the search before a save, but puts Hunch before the host's own instructions, which then can't come
+// from the cache other sessions share: 14,000 tokens written anew on each cold start.
+
 /** Route the SDK's tools/list result through leanTool. Call right after
  *  constructing the server: McpServer installs its tools/list handler on the
  *  first registerTool, through this public setRequestHandler. */
-export function installLeanToolList(server: McpServer, unlisted: () => ReadonlySet<string> = () => new Set()): void {
+export function installLeanToolList(server: McpServer, unlisted: () => ReadonlySet<string> = () => new Set(), everything = true): void {
   const protocol = server.server;
   const setRequestHandler = protocol.setRequestHandler.bind(protocol) as (schema: unknown, handler: unknown) => void;
   protocol.setRequestHandler = ((schema: unknown, handler: (...args: unknown[]) => unknown) => {
@@ -113,7 +134,12 @@ export function installLeanToolList(server: McpServer, unlisted: () => ReadonlyS
     setRequestHandler(schema, async (...args: unknown[]) => {
       const result = await handler(...args);
       if (!isObject(result) || !Array.isArray(result.tools)) return result;
-      return { ...result, tools: result.tools.filter((t) => !(isObject(t) && unlisted().has(String(t.name)))).map((t) => (isObject(t) ? leanTool(t) : t)) };
+      const left = unlisted();
+      const tools = result.tools.filter((t) => !(isObject(t) && left.has(String(t.name)))).map((t) => {
+        if (!isObject(t)) return t;
+        return everything ? leanTool(t) : briefTool(t);
+      });
+      return { ...result, tools };
     });
   }) as typeof protocol.setRequestHandler;
 }

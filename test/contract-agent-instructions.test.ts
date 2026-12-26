@@ -120,7 +120,7 @@ function commandsFromHelp(help: string): Set<string> {
 }
 
 async function cliHelp(path: string[]): Promise<string> {
-  const { stdout } = await execFileAsync(process.execPath, hunchCliArgs(...path, "--help"), {
+  const { stdout } = await execFileAsync(process.execPath, hunchCliArgs(...(path.length ? [...path, "--help"] : ["help", "--all"])), {
     env: isolatedCliEnv({ COLUMNS: "200" }),
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,

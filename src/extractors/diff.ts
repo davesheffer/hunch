@@ -31,7 +31,7 @@ export interface DiffAnalysis {
   addedDeps: string[]; // new external (non-relative) imports
   removedDeps: string[];
   /** Names and packages the code no longer has, tests left out: a test's own helper says nothing. */
-  retired: { symbols: string[]; deps: string[] };
+  retired: { symbols: string[]; deps: string[]; by_file?: Record<string, string[]> };
   addedLines: number; // substantive files only (code + prose, per isSubstantive)
   removedLines: number;
   /** Added line bodies (content after the `+`) per file, for EVERY file, not only
@@ -39,6 +39,9 @@ export interface DiffAnalysis {
    *  `addedSymbols` cannot see. Keyed by the same new-side path as the per-file
    *  declarations map. */
   addedLinesByFile: Map<string, string[]>;
+  /** Every file in the diff with its added and removed lines, a rename or copy with its source,
+   *  and a file git printed no text for. What content rules are judged on. */
+  changes: Map<string, FileChange>;
 }
 
 const DECL_PATTERNS: Array<{ kind: SymbolChange["kind"]; re: RegExp }> = [
@@ -56,8 +59,9 @@ const DECL_PATTERNS: Array<{ kind: SymbolChange["kind"]; re: RegExp }> = [
   // Python class header, and the first match wins.
   { kind: "function", re: /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/ },
 ];
-import { TEST_FILE } from "../core/testFiles.js";
-import { languageFor, isSubstantive } from "./languages.js";
+import type { ChangeTexts, FileChange } from "../core/changeContent.js";
+import { isTestFile } from "../core/testFiles.js";
+import { languageFor, isSubstantive as substantiveByName } from "./languages.js";
 
 const IMPORT_RE = /^\s*import\s+(?:[^'"]*from\s+)?['"]([^'"]+)['"]/;
 const CONT_IMPORT_RE = /^\s*\}?\s*from\s+['"]([^'"]+)['"]/; // multi-line: "} from 'x'"
@@ -180,6 +184,25 @@ export interface DiffStatus {
   truncated?: boolean;
   /** Files whose content could not be read into the diff. */
   unreadFiles?: string[];
+  /** The changed files whole, so a hit can be checked against the code around it. */
+  texts?: ChangeTexts;
+  /** Rule, decision and policy records that differ between the base and this change. */
+  rules?: RuleFileChange[];
+  decisions?: RuleFileChange[];
+  policies?: RuleFileChange[];
+  /** The revision whose records these were. */
+  baseRev?: string;
+}
+
+/** A record file under `.hunch/` on both sides ("" when absent), read from git. */
+export interface RuleFileChange {
+  name: string;
+  base: string;
+  head: string;
+  /** False when only the base moved on: this change did not touch the file. */
+  touched: boolean;
+  /** Schema version of the base's store. */
+  version: number;
 }
 
 export interface DiffContentGaps {
@@ -246,7 +269,10 @@ interface FileDecls {
   removed: Map<string, SymbolChange>;
 }
 
-export function analyzeDiff(diff: string): DiffAnalysis {
+/** `written`: the files that count, when the caller has looked (else their names and a `#!` line in the diff tell). */
+export function analyzeDiff(diff: string, written?: ReadonlySet<string>): DiffAnalysis {
+  const isSubstantive = (file: string): boolean => (written ? written.has(file) : scripts.has(file) || substantiveByName(file));
+  const scripts = new Set<string>();
   const filesAdded = new Set<string>();
   const filesDeleted = new Set<string>();
   const filesModified = new Set<string>();
@@ -255,6 +281,16 @@ export function analyzeDiff(diff: string): DiffAnalysis {
   const addedImports = new Set<string>();
   const removedImports = new Set<string>(), codeImports = new Set<string>();
   const addedLinesBy = new Map<string, string[]>();
+  /** Names and packages by the file they were taken out of. */
+  const takenOut = new Map<string, Set<string>>();
+  const takeOut = (file: string, name: string): void => void (takenOut.get(file) ?? takenOut.set(file, new Set()).get(file)!).add(name);
+  const changes = new Map<string, FileChange>();
+  let change: FileChange = { file: "", added: [], removed: [] };
+  const fileIs = (file: string): void => {
+    if (changes.get(change.file) === change) changes.delete(change.file);
+    change.file = file;
+    if (file) changes.set(file, change);
+  };
   let addedLines = 0;
   let removedLines = 0;
 
@@ -280,6 +316,8 @@ export function analyzeDiff(diff: string): DiffAnalysis {
       inHunk = false;
       curAdded = curDeleted = false;
       renameFrom = "";
+      change = { file: "", added: [], removed: [] };
+      fileIs(gitHeaderNewPath(raw.slice("diff --git ".length)));
       continue;
     }
     if (raw.startsWith("@@")) {
@@ -300,22 +338,32 @@ export function analyzeDiff(diff: string): DiffAnalysis {
       } else if (raw.startsWith("rename to ") || raw.startsWith("copy to ")) {
         const to = headerPath(raw.slice(raw.indexOf(" to ") + 4));
         curFile = to;
+        fileIs(to);
+        if (raw.startsWith("copy ")) change.copied = true; else change.from = renameFrom;
         if (isSubstantive(to)) filesRenamed.push({ from: renameFrom, to });
       } else if (raw.startsWith("--- ")) {
         const p = headerPath(raw.slice(4));
         if (p !== "/dev/null") curFile = stripAB(p); // old path (may be replaced by +++)
+        fileIs(curFile);
       } else if (raw.startsWith("+++ ")) {
         const p = headerPath(raw.slice(4));
         if (p !== "/dev/null") curFile = stripAB(p); // new path preferred
+        fileIs(curFile);
         if (isSubstantive(curFile)) {
           if (curAdded) filesAdded.add(curFile);
           else if (curDeleted) filesDeleted.add(curFile);
         }
+      } else if (raw.startsWith("Binary files ") || raw.startsWith("GIT binary patch")) {
+        change.hidden = true;
       }
       continue;
     }
 
     // ---- inside a hunk: content lines ----
+    if (/^[+ ]#!/.test(raw) && substantiveByName(curFile, raw.slice(1))) {
+      scripts.add(curFile);
+      if (curAdded) filesAdded.add(curFile);
+    }
     if (raw.startsWith("+")) {
       const body = raw.slice(1);
       // Raw added lines are captured for every file, before the substantive gate:
@@ -330,6 +378,7 @@ export function analyzeDiff(diff: string): DiffAnalysis {
       let lines = addedLinesBy.get(curFile);
       if (!lines) { lines = []; addedLinesBy.set(curFile, lines); }
       lines.push(body);
+      change.added.push(body);
       if (!isSubstantive(curFile)) continue;
       addedLines++;
       if (!curAdded && !curDeleted) filesModified.add(curFile);
@@ -340,6 +389,7 @@ export function analyzeDiff(diff: string): DiffAnalysis {
         if (spec && !spec.startsWith(".")) addedImports.add(spec);
       }
     } else if (raw.startsWith("-")) {
+      change.removed.push(raw.slice(1));
       if (!isSubstantive(curFile)) continue;
       removedLines++;
       if (!curAdded && !curDeleted) filesModified.add(curFile);
@@ -348,7 +398,7 @@ export function analyzeDiff(diff: string): DiffAnalysis {
         const decl = declOf(body);
         if (decl) declsFor(curFile)!.removed.set(decl.name, decl);
         const spec = importOf(body);
-        if (spec && !spec.startsWith(".")) { removedImports.add(spec); if (!TEST_FILE.test(curFile)) codeImports.add(spec); }
+        if (spec && !spec.startsWith(".")) { removedImports.add(spec); if (!isTestFile(curFile)) { codeImports.add(spec); takeOut(curFile, spec); } }
       }
     }
   }
@@ -366,11 +416,13 @@ export function analyzeDiff(diff: string): DiffAnalysis {
     for (const [name, sc] of removed) {
       if (!added.has(name)) {
         removedSymbols.push(sc);
-        if (!TEST_FILE.test(file)) retiredSymbols.push(name);
+        if (!isTestFile(file)) { retiredSymbols.push(name); takeOut(file, name); }
       }
     }
   }
 
+  const stillHere = new Set([...addedSymbols, ...changedSymbols].map((a) => a.name).concat(...addedImports));
+  const byFile = Object.fromEntries([...takenOut].map(([file, names]) => [file, [...names].filter((name) => !stillHere.has(name))] as const).filter(([, names]) => names.length));
   const renamedSet = new Set(filesRenamed.map((r) => r.to));
   return {
     filesAdded: [...filesAdded],
@@ -383,10 +435,11 @@ export function analyzeDiff(diff: string): DiffAnalysis {
     addedDeps: [...addedImports].filter((d) => !removedImports.has(d)),
     removedDeps: [...removedImports].filter((d) => !addedImports.has(d)),
     // A name that turns up in another file moved; it was not taken out.
-    retired: { symbols: [...new Set(retiredSymbols)].filter((name) => !addedSymbols.some((a) => a.name === name)), deps: [...codeImports].filter((d) => !addedImports.has(d)) },
+    retired: { symbols: [...new Set(retiredSymbols)].filter((name) => !addedSymbols.some((a) => a.name === name)), deps: [...codeImports].filter((d) => !addedImports.has(d)), ...(Object.keys(byFile).length ? { by_file: byFile } : {}) },
     addedLines,
     removedLines,
     addedLinesByFile: addedLinesBy,
+    changes,
   };
 }
 
@@ -397,8 +450,8 @@ export function summarizeDiff(a: DiffAnalysis): string {
   if (a.addedSymbols.length) parts.push(`added ${names(a.addedSymbols)}`);
   if (a.removedSymbols.length) parts.push(`removed ${names(a.removedSymbols)}`);
   if (a.changedSymbols.length) parts.push(`changed ${names(a.changedSymbols)}`);
-  if (a.addedDeps.length) parts.push(`new dep(s): ${a.addedDeps.slice(0, 6).join(", ")}`);
-  if (a.removedDeps.length) parts.push(`dropped dep(s): ${a.removedDeps.slice(0, 6).join(", ")}`);
+  if (a.addedDeps.length) parts.push(`new import(s): ${a.addedDeps.slice(0, 6).join(", ")}`);
+  if (a.removedDeps.length) parts.push(`dropped import(s): ${a.removedDeps.slice(0, 6).join(", ")}`);
   if (a.filesRenamed.length) parts.push(`renamed ${a.filesRenamed.map((r) => `${r.from}→${r.to}`).slice(0, 4).join(", ")}`);
   if (a.filesAdded.length) parts.push(`${a.filesAdded.length} new file(s)`);
   if (a.filesDeleted.length) parts.push(`${a.filesDeleted.length} deleted file(s)`);

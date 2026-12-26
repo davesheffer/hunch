@@ -242,6 +242,20 @@ test("single-file RMW lock: a live lock is a refusal after timeout, never an unl
   } finally { cleanup(); }
 });
 
+test("single-file RMW lock: a queue of short writers is waited out, though together they take longer than one may", async () => {
+  const { store, root, cleanup } = seed();
+  const lock = join(root, ".hunch", "edges", ".rmw-lock");
+  const child = spawn(process.execPath, ["-e", `const fs=require("fs"),p=require("path");const lock=process.argv[1];
+    const hold=(n)=>{fs.mkdirSync(lock);fs.writeFileSync(p.join(lock,"owner.tmp.json"),JSON.stringify({pid:process.pid,host:require("os").hostname()}));
+      if(n===5)console.log("held");setTimeout(()=>{fs.rmSync(lock,{recursive:true,force:true});/* // rmSync-ok: the other process releases its lock */if(n>1)try{hold(n-1)}catch{}},700)};hold(5)`, lock], { stdio: ["ignore", "pipe", "inherit"] });
+  const gone = new Promise((done) => child.once("exit", done));
+  try {
+    await new Promise<void>((ready) => child.stdout!.once("data", () => ready()));
+    store.json.put("edges", { id: "e_queued", from: "sym_a", to: "sym_b", type: "calls", reason: "", strength: 1, provenance: prov() } as never);
+    assert.ok(store.json.loadAll("edges").some((e) => e.id === "e_queued"));
+  } finally { child.kill("SIGKILL"); await gone; cleanup(); }
+});
+
 test("single-file rebuild: replaceAll honors the RMW lock instead of publishing over a live update", () => {
   const { store, root, cleanup } = seed();
   const lock = join(root, ".hunch", "edges", ".rmw-lock");
@@ -738,6 +752,75 @@ test("single-file RMW lock: owner metadata failure refuses and cleans up its own
     assert.equal(existsSync(join(root, ".hunch", "edges", ".rmw-lock")), false, "a lock without ownership metadata is never left behind");
   } finally {
     fs.renameSync = originalRenameSync;
+    syncBuiltinESMExports();
+    cleanup();
+  }
+});
+
+test("single-file RMW lock: a release that a waiter's open file delays is tried again, not left to block everyone", () => {
+  // Windows refuses to remove the folder while a waiter reads the owner file. Giving up left a lock
+  // with a live owner, so other processes timed out until this one ended.
+  const { store, root, cleanup } = seed();
+  const originalRmSync = fs.rmSync;
+  let refusals = 0;
+  fs.rmSync = ((path, options) => {
+    if (String(path).endsWith(".rmw-lock") && refusals < 2) {
+      refusals++;
+      throw Object.assign(new Error("simulated open handle"), { code: refusals === 1 ? "EBUSY" : "ENOTEMPTY" });
+    }
+    return originalRmSync(path, options);
+  }) as typeof fs.rmSync;
+  syncBuiltinESMExports();
+  try {
+    store.json.put("edges", { id: "e_busy_release", from: "sym_a", to: "sym_b", type: "calls", reason: "", strength: 1, provenance: prov() } as never);
+    assert.equal(refusals, 2);
+    assert.equal(existsSync(join(root, ".hunch", "edges", ".rmw-lock")), false, "the lock is free for the next writer");
+  } finally {
+    fs.rmSync = originalRmSync;
+    syncBuiltinESMExports();
+    cleanup();
+  }
+});
+
+test("single-file RMW lock: a release held up for half a second still frees the lock", () => {
+  // Several waiters on a busy machine can keep the owner file open for longer than a few tries.
+  const { store, root, cleanup } = seed();
+  const originalRmSync = fs.rmSync;
+  let until = 0;
+  fs.rmSync = ((path, options) => {
+    if (String(path).endsWith(".rmw-lock")) {
+      until ||= Date.now() + 500;
+      if (Date.now() < until) throw Object.assign(new Error("simulated open handle"), { code: "EPERM" });
+    }
+    return originalRmSync(path, options);
+  }) as typeof fs.rmSync;
+  syncBuiltinESMExports();
+  try {
+    store.json.put("edges", { id: "e_slow_release", from: "sym_a", to: "sym_b", type: "calls", reason: "", strength: 1, provenance: prov() } as never);
+    assert.equal(existsSync(join(root, ".hunch", "edges", ".rmw-lock")), false);
+  } finally {
+    fs.rmSync = originalRmSync;
+    syncBuiltinESMExports();
+    cleanup();
+  }
+});
+
+test("single-file RMW lock: a lock folder that Windows is still removing is waited for", () => {
+  const { store, root, cleanup } = seed();
+  const originalMkdirSync = fs.mkdirSync;
+  let refusals = 0;
+  fs.mkdirSync = ((path: string, options: never) => {
+    if (String(path).endsWith(".rmw-lock") && refusals++ < 2) throw Object.assign(new Error("simulated pending removal"), { code: "EPERM" });
+    return originalMkdirSync(path, options);
+  }) as typeof fs.mkdirSync;
+  syncBuiltinESMExports();
+  try {
+    store.json.put("edges", { id: "e_pending_removal", from: "sym_a", to: "sym_b", type: "calls", reason: "", strength: 1, provenance: prov() } as never);
+    assert.equal(refusals, 3);
+    assert.ok(store.json.loadAll("edges").some((e) => e.id === "e_pending_removal"));
+    assert.equal(existsSync(join(root, ".hunch", "edges", ".rmw-lock")), false);
+  } finally {
+    fs.mkdirSync = originalMkdirSync;
     syncBuiltinESMExports();
     cleanup();
   }

@@ -62,6 +62,8 @@ test("init then uninstall --purge leaves only the user's files, and nothing re-i
     assert.match(readFileSync(join(root, "CLAUDE.md"), "utf8"), /HUNCH:START/, "init really installed");
     assert.ok(existsSync(join(root, ".git", "hooks", "post-commit")));
 
+    mkdirSync(join(root, ".git", "hunch", "kept", "root", "decisions"), { recursive: true }); // a copied record goes too
+    writeFileSync(join(root, ".git", "hunch", "kept", "root", "decisions", "dec_a.json"), "{}");
     const removed = hunch("uninstall", "--purge");
     assert.equal(removed.status, 0, out(removed));
     assert.match(out(removed), /kept .*mcp_config\.json — Windsurf's global hunch MCP entry/, "a global registration it leaves alone is reported, not silently kept");

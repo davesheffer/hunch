@@ -447,7 +447,7 @@ test("external:ci: generated workflow parses as YAML and every `hunch …` comma
   const rootNode = parser.parse(yaml).rootNode as unknown as { hasError: boolean | (() => boolean) };
   const hasError = typeof rootNode.hasError === "function" ? rootNode.hasError() : rootNode.hasError;
   assert.equal(hasError, false, "workflow is syntactically valid YAML");
-  assert.match(yaml, /^jobs:\n {2}hunch-guard:\n {4}runs-on: /m, "structural: jobs.hunch-guard.runs-on");
+  assert.match(yaml, /^jobs:\n {2}hunch-guard:\n(?: {4}.*\n)*? {4}runs-on: /m, "structural: jobs.hunch-guard.runs-on");
   assert.match(yaml, /^on:\n {2}pull_request:/m);
 
   const commands = yaml.split("\n")

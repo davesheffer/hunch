@@ -1,6 +1,6 @@
 import { builtinModules } from "node:module";
 import { basename, extname } from "node:path";
-import { externalImportNodeId, externalPackage } from "../core/externalImports.js";
+import { externalImportNodeId, externalPackage, withFileImports } from "../core/externalImports.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { shortHash } from "../core/ids.js";
 import { resolveRelativeImport } from "../core/relativeImports.js";
@@ -111,7 +111,7 @@ export function inspectExternalImportBoundary(
     .filter((symbol) => symbol.file === file)
     .sort((left, right) => left.id.localeCompare(right.id));
   if (!symbols.length) return { candidate: null, reason: `${file} has no exact current symbol to anchor a file-scoped import policy`, code: "missing_anchor" };
-  const edges = opts.publicOnly ? store.json.loadAll("edges") : store.recs("edges");
+  const edges = withFileImports(symbols, opts.publicOnly ? store.json.loadAll("edges") : store.recs("edges"));
   const symbolIds = new Set(symbols.map((symbol) => symbol.id));
   if (edges.some((edge) => edge.type === "imports" && symbolIds.has(edge.from) && edge.to === external)) {
     return { candidate: null, reason: `${file} currently imports ${dependency}; fix the baseline before Hunch builds a proof packet`, code: "baseline_violated" };
@@ -204,7 +204,7 @@ function counterexampleSignals(store: HunchStore, candidate: StructuralCandidate
   const object = parseSymbol(assertion.object.selector);
   if (!subject || !object) return [];
   const symbols = publicOnly ? store.json.loadAll("symbols") : store.recs("symbols");
-  const edges = publicOnly ? store.json.loadAll("edges") : store.recs("edges");
+  const edges = withFileImports(symbols, publicOnly ? store.json.loadAll("edges") : store.recs("edges"));
   const objectMatches = symbols.filter((symbol) => symbol.file === object.file && symbol.name === object.name);
   if (objectMatches.length !== 1) return [];
   const objectId = objectMatches[0]!.id;
@@ -313,7 +313,7 @@ export function enumerateStructuralCandidates(
   opts: { publicOnly?: boolean; judgment?: Decision; retiredDependenciesOnly?: boolean } = {},
 ): Enumerated {
   const symbols = opts.publicOnly ? store.json.loadAll("symbols") : store.recs("symbols");
-  const edges = opts.publicOnly ? store.json.loadAll("edges") : store.recs("edges");
+  const edges = withFileImports(symbols, opts.publicOnly ? store.json.loadAll("edges") : store.recs("edges"));
   const components = opts.publicOnly ? store.json.loadAll("components") : store.recs("components");
   const callsFrom = new Map<string, Set<string>>();
   for (const edge of edges.filter((e: Edge) => e.type === "calls")) {

@@ -1,0 +1,17 @@
+// node bench/free/speed.mjs <hunch cli.js> <project> <file in it> [rounds]: how long hooks, commands and tools take, and how much
+// text they bring. Works on a copy of a project where `hunch init` ran. DAEMON=1 keeps the background process on. No model runs.
+import fs from "node:fs"; import os from "node:os"; import path from "node:path"; import { createRequire } from "node:module"; import { spawnSync } from "node:child_process";
+const [cli, root, file, N = 5] = process.argv.slice(2);
+const req = createRequire(import.meta.url), { Client } = await import(req.resolve("@modelcontextprotocol/sdk/client/index.js")), { StdioClientTransport } = await import(req.resolve("@modelcontextprotocol/sdk/client/stdio.js"));
+const env = { PATH: process.env.PATH, HOME: fs.mkdtempSync(path.join(os.tmpdir(), "hunch-speed-")), HUNCH_EMBEDDINGS: "off", HUNCH_NO_UPDATE_CHECK: "1", HUNCH_SYNTH_PROVIDER: "deterministic", HUNCH_HOOK_DAEMON: process.env.DAEMON ?? "0", GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@example.com", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@example.com" };
+const med = (a) => { a.sort((x, y) => x - y); return Math.round(a[a.length >> 1]); }, out = { root: path.basename(root), daemon: env.HUNCH_HOOK_DAEMON };
+const run = (args, input) => { const s = performance.now(), r = spawnSync(process.execPath, [cli, ...args], { cwd: root, env, input, encoding: "utf8", maxBuffer: 1e9 }); return { ms: performance.now() - s, n: (r.stdout ?? "").length, st: r.status }; };
+const f = path.join(root, file), ev = { start: { hook_event_name: "SessionStart", source: "startup" }, prompt: { hook_event_name: "UserPromptSubmit", prompt: `Change ${file} so that it also handles an empty value, and add a test.`, prompt_id: "p" }, edit: { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: f, old_string: "a", new_string: "b" } }, edit2: { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: f, old_string: "c", new_string: "d" } }, stop: { hook_event_name: "Stop" } };
+const t = Object.fromEntries(Object.keys(ev).map((k) => [k, []])), sz = {};
+for (let i = 0; i < +N; i++) for (const [k, e] of Object.entries(ev)) { const r = run(["hook"], JSON.stringify({ session_id: `sp-${process.pid}-${i}`, cwd: root, ...e })); t[k].push(r.ms); sz[k] = r.n; }
+out.hookMs = Object.fromEntries(Object.entries(t).map(([k, a]) => [k, med(a)])); out.hookChars = sz;
+if (!process.env.HOOKS_ONLY) { for (const [k, a] of Object.entries({ version: ["--version"], why: ["why", file], query: ["query", "empty value handling"], check: ["check"] })) out[k] = med(Array.from({ length: 5 }, () => run(a).ms));
+ const s = performance.now(), c = new Client({ name: "b", version: "0" }); await c.connect(new StdioClientTransport({ command: process.execPath, args: [cli, "mcp"], cwd: root, env, stderr: "ignore" })); const l = await c.listTools(); out.mcpStart = Math.round(performance.now() - s); out.tools = l.tools.length; out.toolListChars = JSON.stringify(l.tools).length;
+ const m = async (name, a) => { const x = []; let n; for (let i = 0; i < 5; i++) { const s = performance.now(), r = await c.callTool({ name, arguments: a }); x.push(performance.now() - s); n = r.content.map((y) => y.text ?? "").join("").length; } return { ms: med(x), chars: n }; };
+ out.mcpQuery = await m("hunch_query", { query: "empty value handling" }); out.mcpWhy = await m("hunch_why", { target: file }); await c.close(); }
+console.log(JSON.stringify(out));

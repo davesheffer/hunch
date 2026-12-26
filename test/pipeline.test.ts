@@ -5,27 +5,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupDir } from "./fixtures.js";
 import {
-  auditExecutableProbeContractAxes,
   armExecutionObligations,
   beforeEditProbeVerdict,
   classifyDomains,
-  compileAdaptiveContractAxisProbeClosure,
-  compileContractAxisProbeClosure,
-  compileContractAxisRiskHint,
-  inferContractAxisRiskHint,
-  inferIssueImplementationOwner,
-  rankIssueImplementationOwners,
   compileExecutableProbes,
-  discoverExecutableProbeContractAxes,
   emptyState,
   environmentExecutableProbes,
   environmentExecutionObligations,
   executionObligationBrief,
   isProductPath,
   loadPipelineState,
-  onCommand,
+  onBackgroundResult, onCommand,
   NODE_CHECK,
-  CHECK_SHAPE,
   TASK_VERIFY_LAUNCHER,
   onEdit,
   onPrompt,
@@ -151,7 +142,7 @@ test("task verify launcher runs count unless they failed (#679)", () => {
 test("check-shape patterns stay linear on long flag runs (#679)", () => {
   const timed = (re: RegExp, text: string) => { const t = performance.now(); const hit = re.test(text); return { hit, ms: performance.now() - t }; };
   const miss = "node " + "--x ".repeat(40) + "y";
-  for (const re of [NODE_CHECK, CHECK_SHAPE]) {
+  for (const re of [NODE_CHECK]) {
     const r = timed(re, miss);
     assert.equal(r.hit, false);
     assert.ok(r.ms < 50, `${r.ms}ms`);
@@ -544,196 +535,6 @@ test("environment obligation parsing is bounded and fails open", () => {
     "a bounded contrast can close more than six contract dimensions without truncation");
 });
 
-test("contract-axis audit identifies uncovered consumers and rejects green-only substitutes", () => {
-  const plan: ExecutionObligation[] = [
-    { ...controllerPlan[1]! },
-    {
-      id: "episode:types:surface",
-      origin: "episode",
-      category: "types",
-      phase: "after-edit",
-      description: "Prove the static directional contract.",
-      command_alternatives: [["tsc", "--noemit"]],
-      expected: { success: true },
-    },
-    {
-      id: "episode:serialization:surface",
-      origin: "episode",
-      category: "serialization",
-      phase: "after-edit",
-      description: "Prove the downstream schema contract.",
-      command_alternatives: [["vitest", "json-schema.test.ts"]],
-      expected: { success: true },
-    },
-    {
-      id: "episode:compatibility:surface",
-      origin: "episode",
-      category: "compatibility",
-      phase: "after-edit",
-      description: "Preserve the adjacent wrapper contract.",
-      command_alternatives: [["vitest", "optional.test.ts"]],
-      expected: { success: true },
-    },
-  ];
-  const probe = {
-    ...executableProbePlan[0]!,
-    artifact: {
-      path: ".hunch-probes/contract.ts",
-      content: "const result=schema.safeParse({}); const json=z.toJSONSchema(schema); console.log(result,json);",
-    },
-    expected_before: { success: true, output_includes: ["state=red", "target=false", "control=true"] },
-    expected_after: { success: true, output_includes: ["state=green", "target=true", "control=true"] },
-  };
-
-  const audit = auditExecutableProbeContractAxes(probe, plan);
-  assert.deepEqual(audit.required, ["runtime", "static", "serialization", "compatibility"]);
-  assert.deepEqual(audit.covered, ["runtime", "serialization", "compatibility"]);
-  assert.deepEqual(audit.missing, ["static"]);
-  const weakGreenOnlyCheck = {
-    ...executableProbePlan[0]!,
-    id: "episode:axis:weak-static",
-    category: "types" as const,
-    expected_before: { success: true },
-    expected_after: { success: true },
-  };
-  assert.deepEqual(compileContractAxisProbeClosure(probe, plan, [weakGreenOnlyCheck]).probes, [],
-    "a category-labelled green-only check is not a falsifiable axis contract");
-  const bitingStaticProbe = {
-    ...weakGreenOnlyCheck,
-    id: "episode:axis:biting-static",
-    expected_before: { success: true, output_includes: ["HUNCH_AXIS static", "state=red"] },
-    expected_after: { success: true, output_includes: ["HUNCH_AXIS static", "state=green"] },
-  };
-  assert.deepEqual(compileContractAxisProbeClosure(probe, plan, [bitingStaticProbe]).probes, [bitingStaticProbe]);
-  const adaptive = compileAdaptiveContractAxisProbeClosure(probe, plan, [bitingStaticProbe]);
-  assert.deepEqual(adaptive.probes, [bitingStaticProbe]);
-  assert.equal(adaptive.probe?.expected_before.output_includes?.includes("stage=main"), true);
-  assert.equal(adaptive.probe?.expected_after.output_includes?.includes("stage=closed"), true);
-  assert.equal(adaptive.probe?.expected_after.output_includes?.includes("axes=1"), true);
-  assert.deepEqual(adaptive.disclosures, [{
-    category: bitingStaticProbe.category,
-    claim: bitingStaticProbe.claim,
-    falsifier: bitingStaticProbe.falsifier,
-  }]);
-  assert.equal("command" in adaptive.disclosures[0]!, false,
-    "design-time disclosure must not leak the deferred executable command");
-  assert.deepEqual(compileContractAxisRiskHint(adaptive, {
-    probe_id: bitingStaticProbe.id,
-    owner: "src/public/schema.ts::preprocess",
-  }), {
-    probe_id: bitingStaticProbe.id,
-    category: bitingStaticProbe.category,
-    owner: "src/public/schema.ts::preprocess",
-  });
-  assert.equal(compileContractAxisRiskHint(adaptive, {
-    probe_id: bitingStaticProbe.id,
-    owner: "../future-fix.ts::preprocess",
-  }), null, "risk owners must stay repository-relative");
-  assert.equal(compileContractAxisRiskHint(adaptive, {
-    probe_id: "unqualified:consumer",
-    owner: "src/public/schema.ts::preprocess",
-  }), null, "a risk hint cannot promote an unqualified consumer");
-  assert.deepEqual(inferContractAxisRiskHint(adaptive, [
-    { path: "src/core/schema.ts", content: "export interface $CorePreprocess {}" },
-    { path: "src/public/schema.ts", content: "export function preprocess(value: unknown) { return value; }" },
-    { path: "src/public/tests/schema.test.ts", content: "export class PreprocessTestOnly {}" },
-  ])?.hint, {
-    probe_id: bitingStaticProbe.id,
-    category: bitingStaticProbe.category,
-    owner: "src/public/schema.ts::preprocess",
-  });
-  const miniCompatibilityProbe = {
-    ...bitingStaticProbe,
-    id: "fixture:axis:mini-codec-parity",
-    category: "compatibility" as const,
-    claim: "The Mini codec surface preserves codec inversion parity.",
-    falsifier: "Reject a classic-only fix when the Mini codec consumer remains red.",
-    artifact: {
-      path: ".hunch-probes/mini-codec.mjs",
-      content: 'import * as z from "../packages/zod/src/v4/mini/index.ts"; const value=null as z.ZodMiniType|null; z.codec(z.string(), z.string(), {});',
-    },
-  };
-  assert.deepEqual(inferContractAxisRiskHint({
-    ...adaptive,
-    probes: [miniCompatibilityProbe],
-  }, [{
-    path: "packages/zod/src/v4/mini/schemas.ts",
-    content: "interface _ZodMiniType {}\nexport interface ZodMiniType extends _ZodMiniType {}\nexport interface ZodMiniCodec extends _ZodMiniType {}\nexport const ZodMiniCodec = class {};",
-  }])?.hint, {
-    probe_id: miniCompatibilityProbe.id,
-    category: miniCompatibilityProbe.category,
-    owner: "packages/zod/src/v4/mini/schemas.ts::ZodMiniCodec",
-  }, "public API anchors must outrank package-scope words and generic base types");
-  const discriminatedCompatibilityProbe = {
-    ...miniCompatibilityProbe,
-    id: "fixture:axis:mini-discriminated-union",
-    claim: "Mini discriminatedUnion must reject an option missing its discriminator.",
-    falsifier: "Reject a classic-only fix or a Mini discriminated union that loses literal inference.",
-    artifact: {
-      path: ".hunch-probes/mini-discriminated.mjs",
-      content: 'const path="packages/zod/src/v4/mini/tests/fixture.ts"; z.discriminatedUnion("kind", [z.object({kind:z.literal("ok")})]);',
-    },
-  };
-  const fileFallback = inferContractAxisRiskHint({
-    ...adaptive,
-    probes: [discriminatedCompatibilityProbe],
-  }, [
-    {
-      path: "packages/zod/src/v4/mini/schemas.ts",
-      content: "export interface ZodMiniDiscriminatedUnion {}\nexport interface ZodMiniTemplateLiteral {}\nexport function discriminatedUnion() {}\nexport function literal() {}",
-    },
-    { path: "packages/zod/src/v4/core/schemas.ts", content: "export interface $ZodDiscriminatedUnion {}" },
-  ]);
-  assert.equal(fileFallback?.level, "file");
-  assert.equal(fileFallback?.hint.owner, "packages/zod/src/v4/mini/schemas.ts");
-  assert.match(adaptive.probe?.artifact?.content ?? "", /for\(const spec of specs\.slice\(1\)\)/);
-  assert.match(adaptive.probe?.artifact?.content ?? "", /if\(!main\)/,
-    "consumer probes must remain deferred until the main contrast is green");
-});
-
-test("static contract discovery requires executable typechecking, not type-looking source alone", () => {
-  const probe = {
-    ...executableProbePlan[0]!,
-    artifact: {
-      path: ".hunch-probes/types.ts",
-      content: "type Input = z.input<typeof schema>; schema.safeParse({});",
-    },
-  };
-  assert.deepEqual(discoverExecutableProbeContractAxes(probe), ["runtime"]);
-  assert.deepEqual(discoverExecutableProbeContractAxes({
-    ...probe,
-    command: `${probe.command} && npx tsc --noEmit .hunch-probes/types.ts`,
-  }), ["runtime", "static"]);
-});
-
-test("implementation-owner retrieval prefers a disclosed internal declaration over a public facade", () => {
-  const sources = [
-    {
-      path: "packages/lib/src/core/public.ts",
-      content: "export function toJSONSchema(value: unknown) { return catchProcessor(value); }\n",
-    },
-    {
-      path: "packages/lib/src/core/json-schema-processors.ts",
-      content: "export function catchProcessor(value: unknown) { return { catch: value }; }\n",
-    },
-  ];
-  const issue = "Dynamic catch values crash in JSON Schema. The catchProcessor path must preserve the underlying schema.";
-  const ranking = rankIssueImplementationOwners(issue, sources);
-  assert.equal(ranking?.candidates[0]?.owner, "packages/lib/src/core/json-schema-processors.ts::catchProcessor");
-  assert.equal(inferIssueImplementationOwner(issue, sources)?.owner, "packages/lib/src/core/json-schema-processors.ts::catchProcessor");
-});
-
-test("implementation-owner retrieval records path disclosure and abstains on an unresolved tie", () => {
-  const sources = [
-    { path: "packages/lib/src/a/special.ts", content: "export function resolveThing() { return 'a'; }\n" },
-    { path: "packages/lib/src/b/other.ts", content: "export function resolveThing() { return 'b'; }\n" },
-  ];
-  const disclosed = rankIssueImplementationOwners("Failure in src/a/special.ts while resolving the thing", sources);
-  assert.equal(disclosed?.candidates[0]?.owner, "packages/lib/src/a/special.ts::resolveThing");
-  assert.equal(disclosed?.candidates[0]?.path_disclosed, true);
-  assert.equal(inferIssueImplementationOwner("resolveThing fails", sources), null);
-});
-
 test("stopVerdict: blocks only at firm/strict, once per turn, resets on prompt", () => {
   let st = onEdit(emptyState(), "src/core/topics.ts");
   assert.equal(stopVerdict(st, "advisory").block, false);
@@ -787,4 +588,49 @@ test("pipeline state follows a TEMP/TMP/TMPDIR change made after import (a hook 
   savePipelineState(id, onPrompt(emptyState()));
   assert.ok(existsSync(join(dir, "hunch-pipeline", `${id}.json`)));
   assert.equal(loadPipelineState(id).turn, 1);
+});
+
+const seen = (status: "success" | "failure" | "unknown", output = "", running?: true) => ({ status, output, ...(running ? { running } : {}) });
+
+test("looking at, staging, moving or installing something is no check", () => {
+  const edited = () => onEdit(emptyState(), "src/core/search.test.ts");
+  for (const cmd of [
+    "cat src/core/search.test.ts", "git add src/core/search.test.ts", "git diff src/core/search.test.ts", "sed -n 1,20p src/core/search.test.ts",
+    "git commit -m 'npm test passes in src/core/search.test.ts'", "grep -n jest package.json", "npm install vitest", "npm i -D jest", "cd src && cat core/search.test.ts | head", "npm test --help",
+  ]) assert.equal(onCommand(edited(), cmd, seen("success", "x")).verifyAfterEdit, false, cmd);
+  for (const cmd of ["cd app && npm test", "git add -A && npm test", "npm install && npm test", "node src/core/search.test.ts", "npx jest | tail -5", "python tools/check.py src/core/search.test.ts"])
+    assert.equal(onCommand(edited(), cmd, seen("success", "x")).verifyAfterEdit, true, cmd);
+});
+
+test("a check whose own summary reports a failure did not pass, whatever the shell says", () => {
+  const edited = () => onEdit(emptyState(), "src/a.ts");
+  assert.equal(onCommand(edited(), "npm test | tail", seen("success", "# pass 2\n# fail 1")).verifyAfterEdit, false);
+  // Codex gives a command's text and no status.
+  assert.equal(onCommand(edited(), "npm test", seen("unknown", "# pass 2\n# fail 1")).verifyAfterEdit, false);
+  assert.equal(onCommand(edited(), "npx tsc --noEmit", seen("unknown", "src/a.ts(1,1): error TS2304: Cannot find name 'x'.")).verifyAfterEdit, false);
+  assert.equal(onCommand(edited(), "npm test", seen("unknown", "# pass 3\n# fail 0")).verifyAfterEdit, true);
+  assert.equal(onCommand(edited(), "npm test", seen("unknown", "")).verifyAfterEdit, true, "no sign of failure: no nagging");
+});
+
+test("a check in the background counts when its result is seen, for the edits before it", () => {
+  const started = () => onCommand(onEdit(emptyState(), "src/a.ts"), "npm test", seen("unknown", "", true));
+  const verdict = stopVerdict(started(), "firm");
+  assert.equal(verdict.block, true);
+  assert.match(verdict.block ? verdict.reason : "", /`npm test` was still running/);
+  const done = (code: number) => `<task-notification>\n<task-id>b1</task-id>\n<status>${code ? "failed" : "completed"}</status>\n<summary>Background command "Run tests" ${code ? "failed with" : "completed"} (exit code ${code})</summary>\n</task-notification>`;
+  assert.equal(onBackgroundResult(started(), done(0)).verifyAfterEdit, true);
+  assert.equal(onCommand(onEdit(emptyState(), "src/a.ts"), "npm test > out.log &", seen("success")).verifyAfterEdit, false);
+  assert.equal(onBackgroundResult(started(), done(1)).verifyAfterEdit, false);
+  assert.equal(onBackgroundResult(started(), "npm test (exit code 0)").verifyAfterEdit, false, "only the host's own notice");
+  assert.equal(onBackgroundResult(onEdit(started(), "src/b.ts"), done(0)).verifyAfterEdit, false, "edited since");
+  assert.equal(onCommand(started(), "tail -20 /tmp/tasks/b1.output", seen("success", "# pass 3\n# fail 0")).verifyAfterEdit, true);
+  assert.equal(onCommand(started(), "tail -20 /tmp/tasks/b1.output", seen("success", "running…")).verifyAfterEdit, false);
+});
+
+test("the gate names only files that no check has covered yet", () => {
+  let st = onEdit(emptyState(), "src/old.ts");
+  st = onCommand(st, "npm test", seen("success"));
+  st = onEdit(onPrompt(st), "src/new.ts");
+  const verdict = stopVerdict(st, "firm");
+  assert.ok(verdict.block && /src\/new\.ts/.test(verdict.reason) && !/src\/old\.ts/.test(verdict.reason));
 });

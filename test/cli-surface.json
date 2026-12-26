@@ -247,7 +247,7 @@
     "tests": [
       {
         "file": "test/hook-invocation-health.test.ts",
-        "title": "hunch doctor flags a dead strict pre-commit launcher as stale and says how to keep --strict"
+        "title": "hunch doctor flags a dead strict pre-commit launcher as stale, and the plain init it recommends keeps --strict"
       },
       {
         "file": "test/hook-managers.test.ts",
@@ -302,8 +302,8 @@
   "evidence-map": {
     "tests": [
       {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:evidence-map: compiles an authenticated receipt to JSON and refuses an invalid one"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
       }
     ]
   },
@@ -1300,10 +1300,6 @@
       {
         "file": "test/integration-cli-commands-b.test.ts",
         "title": "cli:served: empty ledger says so, then summarises seeded delivery receipts in text and JSON"
-      },
-      {
-        "file": "test/siblingfix.test.ts",
-        "title": "the cache is keyed by content: an unrelated commit keeps the answer, a sibling change recomputes it"
       }
     ]
   },
@@ -1322,16 +1318,8 @@
   "shortlist": {
     "tests": [
       {
-        "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:shortlist: emits a JSON diagnostic with scan stats and refuses an out-of-range limit"
-      }
-    ]
-  },
-  "sibling-warm": {
-    "tests": [
-      {
-        "file": "test/siblingfix.test.ts",
-        "title": "sibling-warm fills the cache the hook then serves, quietly and with exit 0"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
       }
     ]
   },
@@ -1650,8 +1638,8 @@
   "ui": {
     "tests": [
       {
-        "file": "test/ui.test.ts",
-        "title": "cli:ui: hunch ui --port --no-open prints a keyed loopback link and serves the API with that key only"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
       }
     ]
   },

@@ -1,6 +1,6 @@
 import type { Component, Edge, Symbol } from "../core/types.js";
 import { basename } from "node:path";
-import { externalImportNodeId, externalPackage } from "../core/externalImports.js";
+import { externalImportNodeId, externalPackage, withFileImports } from "../core/externalImports.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { headSha } from "../extractors/git.js";
@@ -42,7 +42,8 @@ function snapshotHash(symbols: Symbol[], edges: Edge[], components: Component[])
   });
 }
 
-export function graphSnapshotFromRecords(root: string, head: string, symbols: Symbol[], edges: Edge[], components: Component[] = []): GraphSnapshot {
+export function graphSnapshotFromRecords(root: string, head: string, symbols: Symbol[], stored: Edge[], components: Component[] = []): GraphSnapshot {
+  const edges = withFileImports(symbols, stored);
   return { root, head, symbols, edges, components, graph_hash: snapshotHash(symbols, edges, components) };
 }
 

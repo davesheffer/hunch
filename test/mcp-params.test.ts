@@ -21,7 +21,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
-import { MCP_MERGED_TOOLS, MCP_TOOL_GROUPS } from "../src/mcp/toolset.js";
+import { MCP_MERGED_TOOLS, MCP_RARE_TOOLS, MCP_TOOL_GROUPS } from "../src/mcp/toolset.js";
 import { listReportTasks } from "../src/core/taskReport.js";
 
 const PROJECT_ROOT = process.cwd();
@@ -30,6 +30,18 @@ const CLI = join(PROJECT_ROOT, "src/cli/index.ts");
 
 /** `tool.param type [enum|values] [required]` — enum includes array-item enums. */
 const EXPECTED_PARAMS = [
+  "hunch_query.cwd string",
+  "hunch_why.cwd string",
+  "hunch_check_constraints.cwd string",
+  "hunch_blast_radius.cwd string",
+  "hunch_findings.cwd string",
+  "hunch_structure.cwd string",
+  "hunch_merge_verdict.cwd string",
+  "hunch_compare.cwd string",
+  "hunch_runbook.cwd string",
+  "hunch_now.cwd string",
+  "hunch_escalations.cwd string",
+  "hunch_challenge.cwd string",
   "hunch_query.query string required",
   "hunch_task.action string start|finish required",
   "hunch_task.task_id string",
@@ -46,6 +58,7 @@ const EXPECTED_PARAMS = [
   "hunch_why.target string required",
   "hunch_why.as_of string",
   "hunch_why.view string why|current|timeline|bugs",
+  "hunch_why.page integer",
   "hunch_bug_lineage.symptom_or_symbol string required",
   "hunch_check_constraints.scope string required",
   "hunch_get_dependents.symbol string required",
@@ -87,15 +100,6 @@ const EXPECTED_PARAMS = [
   "hunch_signoff.optional boolean",
   "hunch_signoff.revision object",
   "hunch_signoff.cwd string",
-  "hunch_shortlist.issue string required",
-  "hunch_shortlist.limit integer",
-  "hunch_shortlist.evidence object",
-  "hunch_shortlist.cwd string",
-  "hunch_evidence_map.version number required",
-  "hunch_evidence_map.claim string required",
-  "hunch_evidence_map.probe object required",
-  "hunch_evidence_map.execution array",
-  "hunch_evidence_map.interventions array",
   "hunch_now.recent_limit number",
   "hunch_now.roadmap_limit number",
   "hunch_workspaces.view string inventory|branches",
@@ -115,6 +119,7 @@ const EXPECTED_PARAMS = [
   "hunch_hld.skip boolean",
   "hunch_hld.cwd string",
   "hunch_timeline.target string required",
+  "hunch_timeline.page integer",
   "hunch_capture_decision.topic string",
   "hunch_capture_decision.seed string",
   "hunch_capture_decision.deciding boolean",
@@ -306,8 +311,6 @@ const BASE: Record<string, (c: Ctx) => Args> = {
   hunch_project_dna_delta: () => ({ from_ref: "HEAD~2", to_ref: "HEAD" }),
   hunch_context: () => ({ target: "src/orders.ts" }),
   hunch_signoff: () => ({ action: "list" }),
-  hunch_shortlist: () => ({ issue: "orders list is empty" }),
-  hunch_evidence_map: () => ({ version: 1, claim: "listOrders returns nothing", probe: { target_before: "red", control_before: "green" } }),
   hunch_now: () => ({}),
   hunch_workspaces: () => ({}),
   hunch_escalations: () => ({}),
@@ -382,6 +385,18 @@ const EFFECT: Record<string, Effect> = {
     without: async () => ({ action: "finish", task_id: await freshTask() }),
     with: async (c) => ({ action: "finish", task_id: await freshTask(), applications: [{ occurrence_id: `hocc_${"0".repeat(24)}`, record_id: c.decisionId, content_hash: sha("d"), action: "applied it" }] }),
   },
+  "hunch_query.cwd": cwdEffect,
+  "hunch_why.cwd": cwdEffect,
+  "hunch_check_constraints.cwd": cwdEffect,
+  "hunch_blast_radius.cwd": cwdEffect,
+  "hunch_findings.cwd": cwdEffect,
+  "hunch_structure.cwd": cwdEffect,
+  "hunch_merge_verdict.cwd": cwdEffect,
+  "hunch_compare.cwd": cwdEffect,
+  "hunch_runbook.cwd": cwdEffect,
+  "hunch_now.cwd": cwdEffect,
+  "hunch_escalations.cwd": cwdEffect,
+  "hunch_challenge.cwd": cwdEffect,
   "hunch_task.cwd": cwdEffect,
   "hunch_report.task_id": {},
   "hunch_report.lesson": { v: (c) => ({ kind: "decision", record_id: c.decisionId }) },
@@ -389,6 +404,8 @@ const EFFECT: Record<string, Effect> = {
   "hunch_report.html": { v: () => true },
   "hunch_report.cwd": cwdEffect,
   "hunch_why.view": { v: () => "timeline" },
+  "hunch_why.page": { v: () => 2 },
+  "hunch_timeline.page": { v: () => 2 },
   "hunch_blast_radius.view": { v: () => "dependents" },
   "hunch_blast_radius.to": { v: () => "src/api.ts" },
   "hunch_why.as_of": { v: () => "2000-01-01T00:00:00Z" },
@@ -421,11 +438,6 @@ const EFFECT: Record<string, Effect> = {
   "hunch_signoff.optional": { v: () => true },
   "hunch_signoff.revision": { without: (c) => ({ action: "revise", id: c.decisionId }), with: (c) => ({ action: "revise", id: c.decisionId, revision: { text: "listOrders sorts by id desc" } }) },
   "hunch_signoff.cwd": cwdEffect,
-  "hunch_shortlist.limit": { v: () => 1 },
-  "hunch_shortlist.evidence": { v: () => ({ version: 1, claim: "orders list is empty", probe: { target_before: "red", control_before: "green" } }) },
-  "hunch_shortlist.cwd": cwdEffect,
-  "hunch_evidence_map.execution": { v: () => [{ owner: "src/orders.ts", target_count: 1, control_count: 0 }] },
-  "hunch_evidence_map.interventions": { v: () => [{ owner: "src/orders.ts", target_after: "green", control_after: "green" }] },
   "hunch_now.recent_limit": { v: () => 0 },
   "hunch_now.roadmap_limit": { none: "the fixture holds no proposed decisions, so the roadmap section is empty at any limit" },
   "hunch_workspaces.view": { v: () => "branches" },
@@ -438,7 +450,8 @@ const EFFECT: Record<string, Effect> = {
   "hunch_hld.question_id": { without: () => ({ action: "answer", file: "src/orders.ts", answer: "x" }), with: () => ({ action: "answer", file: "src/orders.ts", answer: "x", question_id: "q_00000000" }) },
   "hunch_hld.answer": { without: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000" }), with: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000", answer: "x" }) },
   "hunch_hld.skip": { without: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000" }), with: () => ({ action: "answer", file: "src/orders.ts", question_id: "q_00000000", skip: true }) },
-  "hunch_hld.cwd": cwdEffect,
+  // README.md is a file of the other repository only.
+  "hunch_hld.cwd": { without: () => ({ action: "import", file: "README.md" }), with: (c) => ({ action: "import", file: "README.md", cwd: c.other }) },
   "hunch_capture_decision.topic": {},
   "hunch_capture_decision.seed": {},
   "hunch_capture_decision.deciding": { v: () => true },
@@ -601,6 +614,8 @@ const normalize = (s: string): string => s
   .replace(/\bHEX(-[0-9a-f]{4})+-HEX\b/g, "UUID")
   .replace(/\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})?/g, "TS")
   .replace(/\d+(\.\d+)?\s?(ms|s|seconds?|minutes?)\b/g, "DUR")
+  // The age of a commit turns over between two calls, and its column gets wider with it.
+  .replace(/\b\d+[smhdwy] ago */g, "AGO ")
   .replace(/"(seq|version|head|after_seq|next_seq|elapsed\w*)"\s*:\s*\d+/g, '"$1":N')
   // hunch_record_correction lists the other active rules on its scope, which grow with every call.
   .replace(/\n\nSame scope: [^\n]*/g, "");
@@ -663,6 +678,15 @@ before(async () => {
   git(ctx.other, "add", "-A"); git(ctx.other, "commit", "-qm", "one");
   git(ctx.other, "commit", "-q", "--allow-empty", "-m", "two");
   git(ctx.other, "commit", "-q", "--allow-empty", "-m", "three");
+  // Memory of its own, so an answer from there differs: a runbook, and two answers to one topic.
+  const seeded = new HunchStore(hunchPaths(ctx.other));
+  try {
+    seeded.json.ensureDirs();
+    const provenance = { source: "human_confirmed", confidence: 1, evidence: [] };
+    seeded.json.put("runbooks", { id: "rb_other01", task: "add an orders endpoint", trigger: [], steps: ["copy the other handler"], files: [], gotchas: [], outcome: "", source_range: null, valid_to: null, provenance, date: "2026-01-01" } as never);
+    for (const id of ["dec_00000000e1", "dec_00000000e2"]) seeded.json.put("decisions", { id, title: `Store ${id}`, decision: id, topic: "store", status: "accepted", date: "2026-01-01", provenance } as never);
+    seeded.reindex();
+  } finally { seeded.close(); }
 
   mcp = await connect(root, "all");
   const seeds: [string, Args][] = [
@@ -797,7 +821,7 @@ test("every optional parameter observably changes the result (or is a reasoned n
 test("hidden tool groups: the default toolset hides specialist tools; config mcp_tools exposes exactly its groups", async () => {
   const all = tools.map((t) => t.name);
   const specialist = new Set<string>(Object.values(MCP_TOOL_GROUPS).flat());
-  const core = all.filter((n) => !specialist.has(n) && !(n in MCP_MERGED_TOOLS));
+  const core = all.filter((n) => !specialist.has(n) && !(n in MCP_MERGED_TOOLS) && !(n in MCP_RARE_TOOLS));
   const bare = tempDir("hunch-mcp-params-bare-");
   dirs.push(bare);
   git(bare, "init", "-q", "-b", "main");
@@ -812,7 +836,8 @@ test("hidden tool groups: the default toolset hides specialist tools; config mcp
     assert.deepEqual(def.names, [...core].sort(), "default toolset = core only (no state records, no policies)");
     const hidden = await call("hunch_project_dna", {}, def.client);
     assert.ok(hidden instanceof Error || hidden.isError === true, "a hidden tool is not callable");
-    assert.ok(ok(await call("hunch_now", {}, def.client)), "a core tool is callable");
+    assert.ok(ok(await call("hunch_now", {}, def.client)), "a tool left out of the list is still callable");
+    assert.ok(ok(await call("hunch_findings", {}, def.client)), "a core tool is callable");
   } finally { await def.client.close(); }
   const cfg = await listed("core,analysis");
   try {

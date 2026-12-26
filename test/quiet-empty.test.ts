@@ -147,6 +147,8 @@ test("quiet-empty: a prompt matching no record drops the reminder and keeps a mi
   const later = ctx(root, true, { hook_event_name: "UserPromptSubmit", prompt: "explain zebracache session storage", prompt_id: "p2" });
   assert.ok(later.includes("Hunch memory for this task"), "second prompt retrieves memory");
   assert.ok(later.includes(HOOK_REMINDER), "the reminder was never stamped, so it arrives in full");
+  const again = ctx(root, true, { hook_event_name: "UserPromptSubmit", prompt: "go on with zebracache session storage", prompt_id: "p3" });
+  assert.ok(!again.includes("dec_quiet0001"), "the agent has the decision from the prompt before");
 });
 
 test("quiet-empty: a correction prompt keeps reminder and nudge when retrieval is empty", t => {
@@ -156,9 +158,9 @@ test("quiet-empty: a correction prompt keeps reminder and nudge when retrieval i
   const offRoot = repo(t);
   const off = ctx(offRoot, false, { hook_event_name: "UserPromptSubmit", prompt });
   assert.ok(on.includes(HOOK_REMINDER));
-  assert.match(on, /hunch_record_correction/);
+  assert.match(on, /This looks like a correction\..*Hunch rule:/s);
   assert.ok(off.includes(HOOK_REMINDER));
-  assert.match(off, /hunch_record_correction/);
+  assert.match(off, /This looks like a correction\..*Hunch rule:/s);
 });
 
 test("quiet-empty: PreToolUse Edit with only structural content is silent under HUNCH_QUIET_EMPTY", t => {

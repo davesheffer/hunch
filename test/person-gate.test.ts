@@ -81,6 +81,8 @@ const GATED: Array<[string, string[]]> = [
   ["restore con_", ["restore", "con_act"]],
   ["edit con_", ["edit", "con_act", "--rationale", "new"]],
   ["link con_", ["link", "con_act", "--add-file", "src/x.ts"]],
+  ...["accept --advisory", "withdraw", "retire", "demote", "exception --parent pol_b"].map((how): [string, string[]] =>
+    [`policy ${how}`, ["policy", ...how.split(" "), "pol_a", "--actor", "human:x", ...(how.startsWith("accept") ? [] : ["--reason", "x"])]]),
 ];
 
 test("every gated command exits 4 without a person and changes nothing; a registered token lets it through", () => {

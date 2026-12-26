@@ -43,11 +43,8 @@ test("imported ADR review is exact, reversible, and never turns decline into aut
   const reviewHash = importedAdrReviewHash(original);
   assert.equal(isPendingImportedAdrReview(original), true);
 
-  const escalation = pendingEscalations([original]);
-  assert.equal(escalation.length, 1);
-  assert.equal(escalation[0]!.kind, "imported-adr-review");
-  assert.match(escalation[0]!.question, /Approve it as human-confirmed project authority, or decline/);
-  assert.match(escalation[0]!.detail, new RegExp(sourceHash));
+  // An unsigned ADR works as advice, so nobody is interrupted about it: `hunch signoff --all` lists it.
+  assert.deepEqual(pendingEscalations([original]), []);
 
   assert.throws(() => applyImportedAdrReview(original, {
     disposition: "approve",
@@ -153,7 +150,7 @@ test("CLI asks plainly, refuses the unbound accept path, and applies an exact ap
 
 type ToolText = { content: Array<{ type: string; text?: string }>; isError?: boolean };
 
-test("MCP surfaces the question in chat and only the explicit hash-bound answer resolves it", async (t) => {
+test("MCP interrupts nobody about an imported ADR, and only the explicit hash-bound answer signs it", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "hunch-import-review-mcp-"));
   mkdirSync(join(root, ".hunch"), { recursive: true });
   writeFileSync(join(root, ".hunch/local.json"), JSON.stringify({ autoCommit: false }));
@@ -183,8 +180,7 @@ test("MCP surfaces the question in chat and only the explicit hash-bound answer 
 
   const text = (result: ToolText): string => result.content.map((part) => part.text ?? "").join("\n");
   const question = await client.callTool({ name: "hunch_escalations", arguments: {} }) as ToolText;
-  assert.match(text(question), /Approve it as human-confirmed project authority, or decline/);
-  assert.match(text(question), /hunch_review_imported_adr/);
+  assert.match(text(question), /Nothing needs a human decision/);
 
   const stale = await client.callTool({
     name: "hunch_review_imported_adr",
@@ -201,6 +197,6 @@ test("MCP surfaces the question in chat and only the explicit hash-bound answer 
   assert.match(text(approved), /now human-confirmed authority/);
   assert.match(elicited.at(-1)!, /Use PostgreSQL/, "the human saw what they approved");
 
-  const cleared = await client.callTool({ name: "hunch_escalations", arguments: {} }) as ToolText;
-  assert.match(text(cleared), /Nothing needs a human decision/);
+  const stored = JSON.parse(readFileSync(join(root, `.hunch/decisions/${decision.id}.json`), "utf8")) as Decision;
+  assert.equal(importedAdrReview(stored)?.disposition, "approve");
 });

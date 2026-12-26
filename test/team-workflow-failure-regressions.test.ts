@@ -221,7 +221,7 @@ function makeMismatchedTeamFixture(base: string, name: string): MismatchedTeamFi
     "--severity", "blocking",
     "--forbid-dep", "axios",
   ], 0);
-  assert.match(recorded, /private memory committed \+ pushed/, recorded);
+  assert.match(recorded, /shared memory committed \+ pushed/, recorded);
 
   // Simulate a branch/checkout that now advertises the team's replacement memory
   // remote while this machine still has yesterday's healthy shared pointer.
@@ -232,7 +232,7 @@ function makeMismatchedTeamFixture(base: string, name: string): MismatchedTeamFi
   // Consent to B as well, so only the remote-identity gate can refuse the stale overlay.
   trustTeamStoreAs(code.env, code.root);
   const overlay = join(code.root, ".hunch-private");
-  assert.equal(realpathSync(git(overlay, "remote", "get-url", "origin")), realpathSync(memoryA),
+  assert.equal(realpathSync.native(git(overlay, "remote", "get-url", "origin")), realpathSync.native(memoryA),
     "fixture retains the old local overlay remote");
   return { code, memoryA, memoryB, overlay, rule };
 }
@@ -335,7 +335,7 @@ test("an existing shared-overlay CLI check refreshes a teammate's new blocking c
       `overlay-status=${existsSync(teammateOverlay) ? git(teammateOverlay, "status", "--porcelain=v1", "--untracked-files=all") : "missing"}`,
       `overlay-log=${existsSync(teammateOverlay) ? git(teammateOverlay, "log", "--oneline", "-3") : "missing"}`,
     ].join("\n");
-    assert.match(recorded, /private memory committed \+ pushed/,
+    assert.match(recorded, /shared memory committed \+ pushed/,
       `the teammate correction must be durable before testing refresh:\n${teammateDiagnostic}`);
     const constraintId = recorded.match(/constraint (con_[A-Za-z0-9_-]+)/)?.[1];
     assert.ok(constraintId, recorded);

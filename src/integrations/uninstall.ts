@@ -13,6 +13,7 @@
  * `.hunch/` holds the engineering memory, so it stays unless `--purge`.
  */
 import { personalDir } from "../store/personalHome.js";
+import { KeptRecords } from "../store/keptRecords.js";
 import { existsSync, lstatSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -21,10 +22,10 @@ import { writeFileAtomic } from "../core/io.js";
 import { currentBranch, gitCommonDir, isGitRepo, isLinkedWorktree, separateGitDirLink } from "../extractors/git.js";
 import { HUNCH_END, HUNCH_START } from "./claudemd.js";
 import { ciWorkflowYaml } from "./ciAction.js";
-import { assertSafeTopLevelConfigFile, stripManagedGitignore } from "./gitignore.js";
+import { assertSafeTopLevelConfigFile, stripCloneExclude, stripManagedGitignore } from "./gitignore.js";
 import { isHunchHookCommand } from "./hookmatch.js";
 import { HOOK_LAUNCHER_FILE, LEGACY_HOOK_LAUNCHER_FILE, ownsLauncherText } from "./hookLauncher.js";
-import { gitRun, isInside, planHookRemoval, worktreeTops } from "./hooks.js";
+import { gitRun, isInside, machineHooksDir, planHookRemoval, worktreeTops } from "./hooks.js";
 import { ATTR_LINES, targetRepositoryEnv } from "./mergeDriver.js";
 import { antigravityMcpFile, isHunchProviderHook, readJsonObj, TOML_END, TOML_START, windsurfMcpFile } from "./providers.js";
 import { ownRuleFiles, removeEmptyRuleDir, RULE_FILES_DIR } from "./ruleFiles.js";
@@ -148,9 +149,9 @@ class Planner {
   }
 
   /** Hunch commands in a `{ hooks: { Event: [...] } }` file. */
-  hookConfig(rel: string, isOurs: (entry: unknown) => unknown, empty?: (json: Json) => boolean): void {
+  hookConfig(rel: string, isOurs: (entry: unknown) => unknown, empty?: (json: Json) => boolean, wholeFile = false): void {
     this.json(rel, "removed Hunch's hook commands", (json) => {
-      const hooks = json.hooks;
+      const hooks = wholeFile ? json : json.hooks;
       if (!isObj(hooks)) return false;
       let changed = false;
       for (const [event, list] of Object.entries(hooks)) {
@@ -161,7 +162,7 @@ class Planner {
         if (kept.length) hooks[event] = kept;
         else delete hooks[event];
       }
-      if (changed && Object.keys(hooks).length === 0) delete json.hooks;
+      if (changed && !wholeFile && Object.keys(hooks).length === 0) delete json.hooks;
       return changed;
     }, empty);
   }
@@ -290,6 +291,7 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
   p.hookConfig(".github/hooks/hunch.json", providerEntry);
   p.hookConfig(".windsurf/hooks.json", providerEntry);
   p.hookConfig(".devin/hooks.json", providerEntry);
+  p.hookConfig(".devin/hooks.v1.json", providerEntry, undefined, true);
   p.json(".agents/hooks.json", "removed the hunch hook group", (json) => {
     if (!("hunch" in json)) return false;
     delete json.hunch;
@@ -372,6 +374,17 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
         },
       });
     }
+    // Its files outlive a plain uninstall, so this goes with them, like the .gitignore blocks.
+    const exclude = purge ? stripCloneExclude(root) : null;
+    if (exclude && linked) p.steps.push({ path: p.rel(exclude.file), kind: "keep", note: elsewhere("Hunch's ignore block in the git dir is", "it") });
+    else if (exclude) {
+      if (existsSync(join(root, ".hunch-private"))) p.steps.push({ path: p.rel(exclude.file), kind: "keep", note: "its Hunch block still ignores the .hunch-private/ overlay clone" });
+      else p.steps.push({ path: p.rel(exclude.file), kind: "edit", note: "removed Hunch's ignore block from the git dir", run: exclude.remove });
+    }
+    const machineDir = machineHooksDir(root);
+    if (machineDir && p.steps.some((s) => s.kind !== "keep" && isInside(machineDir, resolve(root, s.path)))) {
+      warnings.push(`the git hooks folder ${machineDir} is shared with other repositories (core.hooksPath), so Hunch's hooks are gone there too; run \`hunch init\` in one that still uses Hunch`);
+    }
     const others = linked ? [] : tops.linked.filter((w) => !same(w, here)).map((w) => resolve(w));
     if (removesShared && others.length) {
       warnings.push(`the git hooks and merge drivers are shared with ${others.length === 1 ? "the linked worktree" : `${others.length} linked worktrees`} ${others.join(", ")}, so they are removed there too, though ${others.length === 1 ? "it still has" : "those still have"} Hunch and no ${OPT_OUT_FILE} marker`);
@@ -438,6 +451,14 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
       for (const file of [commonPointer, separateGitDirLink(common)]) {
         if (existsSync(file)) p.steps.push({ path: p.rel(file), kind: "delete", note: "this clone's Hunch pointer in the git dir", run: () => rmSync(file, { force: true }) });
       }
+      // The copies of this memory go with it, or setting Hunch up again would bring it back. Other
+      // worktrees read them too, so removing a linked one leaves them.
+      const kept = isLinkedWorktree(root) ? null : KeptRecords.open(root, hunchDir)?.dir;
+      if (kept && existsSync(kept)) p.steps.push({ path: p.rel(kept), kind: "delete", note: "this clone's safety copies of its memory records", run: () => {
+        rmSync(kept, { recursive: true, force: true });
+        rmSync(join(common, "hunch", "rewrites.json"), { force: true });
+        for (const dir of [dirname(kept), join(common, "hunch")]) try { rmdirSync(dir); } catch { /* something else is in it */ }
+      } });
     }
   }
   if (common && existsSync(join(personalDir(root), ".hunch"))) {
@@ -492,10 +513,11 @@ export function applyUninstall(plan: UninstallPlan): UninstallResult {
 }
 
 export function formatUninstallPlan(plan: UninstallPlan, dryRun: boolean): string[] {
+  // A refused run changed nothing: list only what stands in its way.
+  if (plan.refused.length) return plan.refused.map((r) => `  ✗ ${r.path}: ${r.reason}`);
   const verb = (k: UninstallStep["kind"]): string => ({ edit: dryRun ? "would edit" : "edited", delete: dryRun ? "would delete" : "deleted", create: dryRun ? "would create" : "created", keep: "kept" })[k];
   const icon = (k: UninstallStep["kind"]): string => (k === "keep" ? "·" : "✓");
   const out: string[] = [];
-  for (const r of plan.refused) out.push(`  ✗ ${r.path}: ${r.reason}`);
   for (const s of plan.steps) out.push(`  ${icon(s.kind)} ${verb(s.kind)} ${s.path} — ${s.note}`);
   for (const w of plan.warnings ?? []) out.push(`  ⚠ ${w}`);
   return out;

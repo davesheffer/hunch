@@ -298,6 +298,7 @@ test("sync --range skips a commit already owned by a re-pointed decision", () =>
     const d = JSON.parse(readFileSync(join(dir, f!), "utf8"));
     const newId = "dec_0000repoint";
     rmSync(join(dir, f!));
+    cleanupDir(join(root, ".git", "hunch")); // never made in this clone
     writeFileSync(join(dir, `${newId}.json`), JSON.stringify({ ...d, id: newId }, null, 2));
     for (const extra of [[], ["--force"]]) {
       const r = runCli(root, "sync", "--range", `${base}..HEAD`, ...extra, "--no-commit");
@@ -336,6 +337,7 @@ test("sync --range skips an untagged re-pointed decision's commit, with and with
     const d = JSON.parse(readFileSync(join(dir, f!), "utf8"));
     const newId = "dec_0000untagged";
     rmSync(join(dir, f!));
+    cleanupDir(join(root, ".git", "hunch")); // never made in this clone
     d.provenance.evidence = d.provenance.evidence.filter((e: string) => !e.startsWith("patch-id:"));
     writeFileSync(join(dir, `${newId}.json`), JSON.stringify({ ...d, id: newId }, null, 2));
     for (const extra of [[], ["--force"]]) {
@@ -460,6 +462,7 @@ test("sync --range in a shallow clone does not mint a second decision for an own
     const [f] = decisionFiles(clone);
     const d = JSON.parse(readFileSync(join(dir, f!), "utf8"));
     rmSync(join(dir, f!));
+    cleanupDir(join(root, ".git", "hunch")); // never made in this clone
     writeFileSync(join(dir, "dec_0000shallow.json"), JSON.stringify({ ...d, id: "dec_0000shallow" }, null, 2));
     const r = runCli(clone, "sync", "--range", "HEAD~1..HEAD", "--no-commit");
     assert.equal(r.status, 0, r.stderr);

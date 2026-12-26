@@ -277,14 +277,15 @@ export function launcherIsCurrent(text: string): boolean {
 
 /** The Claude Code hook command `hunch init` writes. A published install gets the
  *  bootstrap and a (re)written launcher; source/dev runs keep their per-machine command. */
-export function claudeAgentHookCommand(root: string, inv: { installed: boolean; agentHookShell: string }, say: (line: string) => void): string {
+export function claudeAgentHookCommand(root: string, inv: { installed: boolean; agentHookShell: string }, say: (line: string) => void, ignored = false): string {
   if (!inv.installed) return `${inv.agentHookShell} hook`;
   const l = writeHookLauncher(root);
   if (removeLegacyHookLauncher(root)) say(`  ✓ removed the old ${LEGACY_HOOK_LAUNCHER_FILE} (the launcher now lives in ${HOOK_LAUNCHER_FILE})`);
   if (l.action === "kept" && l.reason) say(`  ⚠ kept ${HOOK_LAUNCHER_FILE} as is: it could not be read (${l.reason}), so hooks run the slower pinned npx fallback; fix or remove it and re-run init to restore the fast path`);
   else if (l.action === "kept" && launcherKeptButRun(root)) say(`  ⚠ kept ${HOOK_LAUNCHER_FILE} as is: its ${HOOK_LAUNCHER_MARKER} marker is not on the header line, so Hunch will not refresh it, but the hook bootstrap still runs it on every hook; restore the header line (or delete the file) and re-run init, or remove every ${HOOK_LAUNCHER_MARKER} mention to make hooks use the pinned npx fallback`);
   else if (l.action === "kept") say(`  ⚠ kept your existing ${HOOK_LAUNCHER_FILE} (no ${HOOK_LAUNCHER_MARKER} header line), so hooks run the slower pinned npx fallback; delete it and re-run init to restore the fast path`);
-  else if (l.action !== "unchanged") say(`  ✓ ${l.action} ${HOOK_LAUNCHER_FILE}: commit it, or hooks in other clones and worktrees fall back to the slower npx path`);
+  // Where git ignores it there is nothing to commit; init says what that means for other clones.
+  else if (l.action !== "unchanged") say(ignored ? `  ✓ ${l.action} ${HOOK_LAUNCHER_FILE}` : `  ✓ ${l.action} ${HOOK_LAUNCHER_FILE}: commit it, or hooks in other clones and worktrees fall back to the slower npx path`);
   return CLAUDE_HOOK_LAUNCHER_COMMAND;
 }
 

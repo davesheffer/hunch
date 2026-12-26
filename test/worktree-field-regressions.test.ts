@@ -163,7 +163,10 @@ test("B9: a launcher running this same Hunch build may be probed; any other node
   assert.equal(isSelfLauncher({ command: process.execPath, args: [entry, "mcp"] }, entry), true);
   assert.equal(isSelfLauncher({ command: "node", args: [other, "mcp"] }, entry), false);
   // Generated launchers name the build entry absolutely; a relative script resolves against the cwd.
-  assert.equal(isSelfLauncher({ command: "node", args: [relative(process.cwd(), entry), "mcp"] }, entry), false);
+  // A file of the cwd: on Windows the temp folder can be on another drive, where no relative path exists.
+  const here = join(process.cwd(), "package.json");
+  assert.equal(isSelfLauncher({ command: "node", args: [here, "mcp"] }, here), true);
+  assert.equal(isSelfLauncher({ command: "node", args: [relative(process.cwd(), here), "mcp"] }, here), false);
   assert.equal(isSelfLauncher({ command: "node", args: [entry, "mcp", "--extra"] }, entry), false);
   assert.equal(isSelfLauncher({ command: "bash", args: [entry, "mcp"] }, entry), false);
   // A directory-qualified executable merely NAMED node (e.g. planted in a cloned repo) is never run.
@@ -333,7 +336,6 @@ test("B12: a worktree edit grounded at the main checkout records its delivery on
   assert.ok(taskId, `the prompt opened a task: ${open}`);
   const out = hook(main, { ...ids, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(wt, "src", "a.ts"), old_string: "1", new_string: "2" } });
   assert.match(out, /Module a must stay free of side effects/, "grounding still comes from the worktree's store");
-  assert.match(out, new RegExp(`Hunch task ${taskId} · delivery`));
   const deliveries = readTaskReport(main, taskId).deliveries;
   assert.ok(deliveries.some((d) => d.records.some((r) => r.record_id === "con_fieldwt")), "the main ledger's task has the delivery");
 });

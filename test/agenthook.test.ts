@@ -230,12 +230,13 @@ test("unknown hook payloads fail open", () => {
 });
 
 test("each native dialect gets its native deny/context/stop response", () => {
-  assert.deepEqual(contextHookOutput("antigravity", "SessionStart", "orient"), { injectSteps: [{ ephemeralMessage: "orient" }] });
+  assert.deepEqual(contextHookOutput("antigravity", "SessionStart", "orient"), { injectSteps: [{ systemMessage: { systemMessage: "orient" } }] });
   assert.deepEqual(contextHookOutput("windsurf", "PreToolUse", "ignored"), null);
   assert.deepEqual(denyHookOutput("antigravity", "no"), { output: { decision: "deny", reason: "no" } });
   assert.deepEqual(denyHookOutput("windsurf", "no"), { output: null, exitCode: 2, stderr: "no" });
   assert.deepEqual(denyHookOutput("cursor", "no"), { output: { permission: "deny", user_message: "no", agent_message: "no" } });
-  assert.deepEqual(stopHookOutput("vscode", "verify"), { continue: false, stopReason: "verify" });
+  // `continue: false` ends a VS Code session; a block with a reason is what keeps the turn open.
+  assert.equal((stopHookOutput("vscode", "verify") as { decision?: string }).decision, "block");
   assert.deepEqual(stopHookOutput("cursor", "verify"), { followup_message: "verify" });
   assert.deepEqual(stopHookOutput("antigravity", "verify"), { decision: "continue", reason: "verify" });
 });
@@ -306,6 +307,9 @@ test("Codex apply_patch lists every touched file with only its added lines", () 
     { path: "src/old/name.ts", action: "update", moved_to: "src/billing/name.ts", added_lines: ["b"] },
   ]);
   assert.equal(parseApplyPatch("*** Begin Patch\n*** Update File: C:\\repo\\src\\a.ts\n@@\n+x\n*** End Patch\n")[0]?.path, "C:\\repo\\src\\a.ts", "paths are kept as written; the CLI normalizes them");
+  // codex-rs/core/src/tools/handlers/apply_patch.rs (f8cc658, 2026-12-25) sends the patch as `command`.
+  const now = normalizeHookEvent({ hook_event_name: "PreToolUse", session_id: "t", tool_name: "apply_patch", tool_input: { command: patch } }, "codex");
+  assert.deepEqual(now?.tool_input, edit?.tool_input);
   const claude = normalizeHookEvent({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "src/a.ts", new_string: "x" } }, "claude");
   assert.equal(claude?.tool_input?.patch_files, undefined, "other providers never carry patch_files");
 });
@@ -336,7 +340,7 @@ function codexHook(root: string, payload: Record<string, unknown>, env: Record<s
   return output ? JSON.parse(output) : null;
 }
 const patchOf = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch", ""].join("\n");
-const preEdit = (root: string, patch: string) => codexHook(root, { hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { input: patch } });
+const preEdit = (root: string, patch: string) => codexHook(root, { hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { command: patch } });
 const denialOf = (out: { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } } | null): string | null =>
   out?.hookSpecificOutput?.permissionDecision === "deny" ? out.hookSpecificOutput.permissionDecisionReason ?? "" : null;
 
@@ -474,8 +478,8 @@ test("PostToolUse skips files outside the repository — a scratch edit is not a
   assert.deepEqual([...loadPipelineState(session).editedFiles], ["src/other.ts"], "only the in-repo file is recorded for the Stop gate");
 });
 
-test("deliversPromptEvent: only providers whose hooks carry the user's prompt text", () => {
-  for (const p of HOOK_PROVIDERS) assert.equal(deliversPromptEvent(p), p !== "antigravity", p);
+test("deliversPromptEvent: every provider's hooks now carry the user's prompt text", () => {
+  for (const p of HOOK_PROVIDERS) assert.equal(deliversPromptEvent(p), true, `${p}: Antigravity's hooks carry lastUserInput since 2026`);
 });
 
 test("e2e: `hunch init` wires Windsurf and its documented pre_write_code payload reaches the strict gate (#484)", { timeout: 180_000 }, t => {

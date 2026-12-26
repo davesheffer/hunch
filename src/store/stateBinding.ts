@@ -31,7 +31,7 @@ import { STATE_ONLY_FACETS } from "./replay.js";
 import { hunchPaths } from "../core/paths.js";
 import { decisionId } from "../core/ids.js";
 import { ENTITY_KINDS, SCHEMAS, type EntityFor, type EntityKind } from "../core/types.js";
-import { captureConflicts, isLive } from "../core/topics.js";
+import { captureConflicts, isLive, sameTopic } from "../core/topics.js";
 import { buildDeliveryEnvelope, type DeliveryEnvelope } from "../core/delivery.js";
 import {
   STATE_CAPABILITIES, STATE_CONTRACT_VERSION, STATE_RECORD_VISIBILITY_VERSION, STATE_FACETS, STATE_READ_VERSION, STATE_SUBSCRIBE_VERSION, STATE_WRITE_VERSION,
@@ -186,7 +186,7 @@ export function readState(store: HunchStore, input: unknown, options: StateAcces
     root: store.publicRoot,
     symbols: store.recs("symbols").filter(access.canRead),
     components: store.recs("components").filter(access.canRead),
-    decisionCorpus: store.recs("decisions").filter(access.canRead),
+    decisionCorpus: store.told().filter(access.canRead),
     profile: request.profile ?? "builder",
     supplements: conventionSupplements(conventions, resolveConventionSource),
   });
@@ -232,8 +232,8 @@ export function readState(store: HunchStore, input: unknown, options: StateAcces
       records[record.id] = record as unknown as Record<string, unknown>;
       return refOf(facet, record, scope);
     };
-    if (facets.has("decisions")) for (const d of store.recs("decisions")) {
-      if (d.topic !== subject && d.id !== subject) continue;
+    if (facets.has("decisions")) for (const d of store.told()) {
+      if (!sameTopic(d.topic, subject) && d.id !== subject) continue;
       const scope = admit("decisions", d); if (!scope) continue;
       if (isLive(d)) current.push(keep("decisions", d, scope));
     }

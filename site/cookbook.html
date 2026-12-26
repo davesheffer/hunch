@@ -213,7 +213,6 @@ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)document.documentElem
     </div>
     <div class="nav-group">
       <h4>Day to day</h4>
-      <a href="#ui">Memory in the browser</a>
       <a href="#verify">Only the tests you need</a>
       <a href="#trace">Trace memory to a commit</a>
     </div>
@@ -391,22 +390,8 @@ PARAMETER num_ctx 32768</pre></div>
       <p><b>Observe:</b> npm reports version 1.33.0, an integrity digest, and provenance metadata; Open VSX reports 0.18.2. Each tag’s GitHub Actions run validates the exact content-addressed artifact before isolated publishing begins and verifies the same public bytes afterward.</p>
     </section>
 
-    <section id="ui">
-      <h2>15 · Review memory in the browser (v1.52.0+)<a class="anchor" href="#ui">#</a></h2>
-      <div class="code" data-lang="bash"><div class="code-head"><span class="lbl">terminal</span><button class="copy">Copy</button></div><pre><span class="k">hunch</span> ui             <span class="c"># serve on 127.0.0.1 with a keyed link and open the browser</span>
-<span class="k">hunch</span> ui --no-open   <span class="c"># print the link without opening a browser</span></pre></div>
-      <p>Then work top-down:</p>
-      <ul>
-        <li><b>Deliberate</b> — review cards for conflicts, stale links, duplicates and weak memory, ranked by how many components a change could reach. Open findings, unlinked memory and unconfirmed memory are tabs on the same page.</li>
-        <li><b>Confirm as yours</b> — sign the memory you stand behind. Undo is one click.</li>
-        <li><b>Grill me on this</b> — one question at a time, up to five, then a suggestion: keep, fix wording, remove or replace.</li>
-      </ul>
-      <p><b>Observe:</b> the terminal prints the link and <code>Press Ctrl+C to stop.</code> Deliberate runs no assistant, and only your click changes memory. Each change you save shows in the UI's history; the UI never edits <code>.hunch/</code> directly, it runs <code>hunch new</code>, <code>hunch edit</code>, <code>hunch link</code>, <code>hunch remove</code> or <code>hunch restore</code>.</p>
-      <p>Grill and the decision board use only a subscription assistant with its tools off. Secret-looking files and credential lines are withheld and named on screen.</p>
-    </section>
-
     <section id="derive-rules">
-      <h2>16 · Turn your CONTRIBUTING rules into constraints (v1.49.0+)<a class="anchor" href="#derive-rules">#</a></h2>
+      <h2>15 · Turn your CONTRIBUTING rules into constraints (v1.49.0+)<a class="anchor" href="#derive-rules">#</a></h2>
       <p>Put a marker above a rule you already wrote. The sentence that follows becomes a constraint:</p>
       <div class="code" data-lang="markdown"><div class="code-head"><span class="lbl">CONTRIBUTING.md</span><button class="copy">Copy</button></div><pre>&lt;!-- hunch:rule scope=src/api/** severity=warning --&gt;
 Handlers never read the database directly; go through the repository layer.</pre></div>
@@ -423,7 +408,7 @@ Handlers never read the database directly; go through the repository layer.</pre
     </section>
 
     <section id="verify">
-      <h2>17 · Run only the tests your change needs (v1.46.0+)<a class="anchor" href="#verify">#</a></h2>
+      <h2>16 · Run only the tests your change needs (v1.46.0+)<a class="anchor" href="#verify">#</a></h2>
       <div class="code" data-lang="bash"><div class="code-head"><span class="lbl">terminal</span><button class="copy">Copy</button></div><pre><span class="k">hunch</span> verify --refresh-map        <span class="c"># once: build the impact map (each test under V8 coverage)</span>
 <span class="k">hunch</span> verify --list               <span class="c"># the selection, with a reason per test; runs nothing</span>
 <span class="k">hunch</span> verify                      <span class="c"># run the tests the working-tree change can affect</span>
@@ -435,7 +420,7 @@ Handlers never read the database directly; go through the repository layer.</pre
     </section>
 
     <section id="trace">
-      <h2>18 · Trace which memory led to a feature commit (v1.51.0+)<a class="anchor" href="#trace">#</a></h2>
+      <h2>17 · Trace which memory led to a feature commit (v1.51.0+)<a class="anchor" href="#trace">#</a></h2>
       <div class="code" data-lang="bash"><div class="code-head"><span class="lbl">terminal</span><button class="copy">Copy</button></div><pre><span class="k">hunch</span> log --for feature-x   <span class="c"># a branch: memory grouped by the feature commit it led to</span>
 <span class="k">hunch</span> log --for &lt;sha&gt;       <span class="c"># or one commit</span>
 <span class="k">hunch</span> log --json            <span class="c"># every move, with the code branch and head it was captured against</span></pre></div>

@@ -7,15 +7,24 @@ import type { EntityKind } from "../core/types.js";
 
 export const KEEP_OUT = "This memory is kept outside this repository. Work by it, but don't put its text in commits, PRs, code comments or public files.";
 
+/** Said by a `--public-only` check, so that its pass is not taken for a full one. The guard
+ *  workflow (ciAction.ts) looks for this exact line. */
+export const NOT_CHECKED = "⚠ This project keeps its memory in another repository. Rules kept there were not checked.";
+
 const KIND_OF: Record<string, EntityKind> = { dec: "decisions", con: "constraints", bug: "bugs", fnd: "findings", tht: "thoughts" };
+
+const idsIn = (text: string): string[] => [...new Set(text.match(/\b(?:dec|con|bug|fnd|tht)_[a-z0-9_]+/g) ?? [])];
 
 /** Whether `text` hands over a record that lives only in the overlay. Reads file names, no record. */
 export function showsOverlayMemory(store: HunchStore | null | undefined, text: string): boolean {
-  if (!store?.privateDir) return false;
-  for (const id of new Set(text.match(/\b(?:dec|con|bug|fnd|tht)_[a-z0-9_]+/g) ?? [])) {
-    if (store.hasPrivateRecordFile(KIND_OF[id.slice(0, 3)]!, id)) return true;
-  }
-  return false;
+  return !!store?.privateDir && idsIn(text).some((id) => store.hasPrivateRecordFile(KIND_OF[id.slice(0, 3)]!, id));
+}
+
+/** Which records in `text` are the overlay's, where public ones stand beside them; else "". */
+export function overlayNote(store: HunchStore, text: string): string {
+  if (!store.privateDir || store.unified || store.memoryOverlayDir) return "";
+  const own = idsIn(text).filter((id) => store.hasPrivateRecordFile(KIND_OF[id.slice(0, 3)]!, id) && !store.json.get(KIND_OF[id.slice(0, 3)]!, id));
+  return own.length ? `Private, not in this repository's memory: ${own.join(", ")}.` : "";
 }
 
 /** `text` with the line, the first time a session is shown such memory. */

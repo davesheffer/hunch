@@ -13,9 +13,9 @@ import { boundedSpawnSync } from "../core/boundedSpawn.js";
 import { writeFileAtomic } from "../core/io.js";
 import { machineFile } from "../core/machine.js";
 import { hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
-import { hunchPaths, hunchPathsForDir } from "../core/paths.js";
+import { hunchPaths, hunchPathsForDir, samePlace } from "../core/paths.js";
 import { canonicalRemoteUrl, checkoutCommonDir, gitNullDevice, mainWorktreeRoot, pullRemoteTimeoutMs, sameFilesystemEntry, sameRemoteUrl, type HunchRemoteContract } from "../extractors/git.js";
-import { HunchStore } from "../store/hunchStore.js";
+import { HunchStore, MemoryUnavailable } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { ensureSharedOverlayPointer } from "./worktree.js";
 import { writeRepoProfileOrWarn } from "../core/repoProfile.js";
@@ -164,25 +164,6 @@ export function writeTeamConfig(root: string, cfg: TeamConfig): void {
   );
 }
 
-function localGitConfig(root: string): Map<string, string[]> | null {
-  const result = spawnSync("git", ["-C", root, "config", "--local", "--includes", "--null", "--list"], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-    env: boundedTeamGitEnv(),
-  });
-  if (result.status !== 0) return null;
-  const config = new Map<string, string[]>();
-  for (const entry of result.stdout.split("\0").filter(Boolean)) {
-    const newline = entry.indexOf("\n");
-    if (newline < 1) return null;
-    const key = entry.slice(0, newline).toLowerCase();
-    const values = config.get(key) ?? [];
-    values.push(entry.slice(newline + 1));
-    config.set(key, values);
-  }
-  return config;
-}
-
 /** Git environment for every shared-route setup operation. Preserve ordinary
  * credential configuration, but discard inherited repository/object selectors
  * and executable transport/prompt/template overrides from the caller. */
@@ -206,32 +187,34 @@ export function boundedTeamGitEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
-/** Return false unless the effective non-system config can be inspected and
- * contains no rewrite whose prefix applies to the exact contract URL.
- * Credential helpers and other harmless global settings remain available; only
- * destination-moving url.*.insteadOf/pushInsteadOf entries are excluded. */
-function effectiveRouteUnrewritten(overlayRoot: string, fetchUrl: string, pushUrl: string): boolean {
+/** The overlay's own config, and whether anything in the effective non-system config (its own or
+ * the user's) rewrites a URL. Null unless Git could read all of it. */
+function overlayConfig(overlayRoot: string): { own: Map<string, string[]>; rewrites: (fetchUrl: string, pushUrl: string) => boolean } | null {
   const result = spawnSync("git", ["-C", overlayRoot, "config", "--includes", "--show-scope", "--null", "--list"], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
     env: boundedTeamGitEnv(),
   });
-  if (result.status !== 0) return false;
+  if (result.status !== 0) return null;
+  const own = new Map<string, string[]>();
   const fetchPrefixes: string[] = [];
   const pushPrefixes: string[] = [];
   const fields = result.stdout.split("\0").filter(Boolean);
-  if (fields.length % 2 !== 0) return false;
+  if (fields.length % 2 !== 0) return null;
   for (let i = 1; i < fields.length; i += 2) {
     const entry = fields[i]!;
     const newline = entry.indexOf("\n");
-    if (newline < 1) return false;
+    if (newline < 1) return null;
     const key = entry.slice(0, newline).toLowerCase();
     const value = entry.slice(newline + 1);
+    if (fields[i - 1] === "local") own.set(key, [...(own.get(key) ?? []), value]);
     if (/^url\..*\.insteadof$/.test(key)) fetchPrefixes.push(value);
     if (/^url\..*\.pushinsteadof$/.test(key)) pushPrefixes.push(value);
   }
-  return !fetchPrefixes.some((prefix) => prefix && (fetchUrl.startsWith(prefix) || pushUrl.startsWith(prefix)))
-    && !pushPrefixes.some((prefix) => prefix && pushUrl.startsWith(prefix));
+  // Credential helpers and other harmless global settings remain available; only a rewrite
+  // whose prefix applies to the exact contract URL moves the destination.
+  return { own, rewrites: (fetchUrl, pushUrl) => fetchPrefixes.some((prefix) => prefix && (fetchUrl.startsWith(prefix) || pushUrl.startsWith(prefix)))
+    || pushPrefixes.some((prefix) => prefix && pushUrl.startsWith(prefix)) };
 }
 
 function overlayBranch(overlayRoot: string): string | null {
@@ -249,7 +232,8 @@ function provenRouteAgainst(
   teamUrlCwd: string,
   overlayRoot: string,
 ): { fetchUrl: string; pushUrl: string; sharedRef: string } | null {
-  const config = localGitConfig(overlayRoot);
+  const read = overlayConfig(overlayRoot);
+  const config = read?.own;
   const branch = overlayBranch(overlayRoot);
   if (!config || !branch) return null;
   const values = (key: string): string[] | undefined => config.get(key.toLowerCase());
@@ -263,7 +247,7 @@ function provenRouteAgainst(
   if (!safeGitUrl(fetchUrls[0]!) || !safeGitUrl(pushUrls[0]!)
     || !sameRemoteUrl(fetchUrls[0]!, overlayRoot, team.shared_repo, teamUrlCwd)
     || !sameRemoteUrl(pushUrls[0]!, overlayRoot, team.shared_repo, teamUrlCwd)
-    || !effectiveRouteUnrewritten(overlayRoot, fetchUrls[0]!, pushUrls[0]!)) return null;
+    || read!.rewrites(fetchUrls[0]!, pushUrls[0]!)) return null;
 
   const forbiddenKeys = [
     "remote.origin.push",
@@ -706,7 +690,7 @@ export function cloneValidatedTeamOverlay(
     mkdirSync(emptyHooks);
     mkdirSync(emptyTemplate);
     stage = "route-rewrite";
-    if (!effectiveRouteUnrewritten(stagedDest, repo, repo)) {
+    if (overlayConfig(stagedDest)?.rewrites(repo, repo) !== false) {
       reportTeamCloneFailure(stage);
       return null;
     }
@@ -784,7 +768,15 @@ export function teamTrustFile(): string {
 function teamTrustKey(root: string): string {
   // Anchored through checkoutCommonDir so a `.git` file cannot borrow another checkout's key.
   const common = memoized("checkout-common", root, "", () => checkoutCommonDir(root));
-  return realpathSync(common && basename(common) === ".git" ? dirname(common) : root);
+  return samePlace(common && basename(common) === ".git" ? dirname(common) : root);
+}
+
+/** The key this checkout's consent is stored under. An earlier version kept the letter case the
+ *  shell or editor used (`c:\` or `C:\`); consent given under it still counts for that folder. */
+function trustedKey(stores: TeamTrustFile["stores"], root: string): string {
+  const key = teamTrustKey(root), same = key.toLowerCase();
+  if (Object.hasOwn(stores, key)) return key;
+  return Object.keys(stores).find((k) => k.toLowerCase() === same && sameFilesystemEntry(k, key)) ?? key;
 }
 
 /** The parsed consent file. Absent → empty; unreadable or malformed → null, which
@@ -809,7 +801,8 @@ function readTeamTrust(file: string): TeamTrustFile | null {
 
 export function isTeamStoreTrusted(root: string, team: TeamConfig): boolean {
   try {
-    const entry = readTeamTrust(teamTrustFile())?.stores[teamTrustKey(root)];
+    const stores = readTeamTrust(teamTrustFile())?.stores;
+    const entry = stores?.[trustedKey(stores, root)];
     return !!entry && typeof entry.shared_repo === "string" && entry.shared_repo === team.shared_repo;
   } catch {
     return false;
@@ -829,7 +822,7 @@ export function trustTeamStore(root: string, team: TeamConfig): () => void {
   if (!current) throw new Error(`refusing to overwrite unreadable team trust file: ${file}`);
   // readTeamTrust proved the file is absent or a plain, bounded, parseable file.
   const fileExistedBefore = existsSync(file);
-  const key = teamTrustKey(root);
+  const key = trustedKey(current.stores, root);
   const priorEntry = current.stores[key];
   current.stores[key] = { shared_repo: sharedRepo, trusted_at: new Date().toISOString() };
   mkdirSync(dirname(file), { recursive: true });
@@ -902,9 +895,15 @@ export function ensureTeamOverlay(root: string): string | null {
     if (process.env.HUNCH_PRIVATE_DIR?.trim()) return null; // explicit env wins
     const team = readTeamConfig(root);
     if (!team) return null;
-    const probe = new HunchStore(hunchPaths(root));
-    const configured = probe.privateDir;
-    probe.close();
+    let configured: string | undefined;
+    try {
+      const probe = new HunchStore(hunchPaths(root));
+      configured = probe.privateDir;
+      probe.close();
+    } catch (error) {
+      // Its folder is gone: fetch it again below. Any other refusal stands.
+      if (!(error instanceof MemoryUnavailable) || existsSync(error.dir)) throw error;
+    }
     if (configured && existsSync(configured)) {
       // Upgrade/repair clone-local capabilities on every startup. Older shared
       // overlays predate the merge-driver/runtime-ignore installation; treating

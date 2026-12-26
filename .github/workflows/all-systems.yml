@@ -1,0 +1,65 @@
+# The complete test suite on Windows and macOS (a pull request runs a selection there), and the
+# finished package used the way a person does on all three systems.
+name: All systems
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/amazing-pascal-qcp61v"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: all-systems-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suite:
+    name: suite (${{ matrix.os }}, ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      HUNCH_PULL_GIT_TIMEOUT_MS: "20000"
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Tests of this shard
+        shell: bash
+        env:
+          HUNCH_TEST_COMPILED_CLI: "1"
+          HUNCH_TEST_SHARD: ${{ matrix.shard }}
+        run: node tooling/run-tests.mjs test/*.test.ts
+
+  package:
+    name: package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm pack --ignore-scripts
+      - name: Install, use, upgrade and uninstall it
+        shell: bash
+        run: node tooling/package-smoke.mjs davesheffer-hunch-*.tgz --from 2.1.0

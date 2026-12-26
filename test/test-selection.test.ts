@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -290,6 +290,15 @@ test("selectTests: unmentioned repo-root markdown selects nothing; any other doc
   }
 });
 
+test("selectTests: what Hunch writes itself selects only tests that name it; its settings run everything", () => {
+  const files = [".hunch/constraints/con_1.json", ".hunch/manifest.json", ".claude/commands/hunch-save.md"];
+  assert.equal(selectTests(input(files)).mode, "none");
+  const named = selectTests(input([...files, "src/c.ts"], { testText: (t) => t === "test/d.test.ts" ? `read(".hunch/constraints/con_1.json")` : "" }));
+  assert.equal(named.mode, "selected");
+  assert.deepEqual(named.reasons["test/d.test.ts"], ["mentions .hunch/constraints/con_1.json"]);
+  for (const file of [".hunch/config.json", ".claude/settings.json"]) assert.equal(selectTests(input([file])).mode, "full", file);
+});
+
 test("selectTests: full triggers force FULL with that reason", () => {
   for (const file of ["package.json", "package-lock.json", "tsconfig.build.json", "tooling/run-tests.mjs", "test/fixtures.ts", "test/helpers-git.ts", "test/cli-invocation.ts", ".github/workflows/ci.yml"]) {
     const sel = selectTests(input(["src/c.ts", file]));
@@ -409,6 +418,21 @@ test("hunch verify --list on a temp repo: src change, package.json, README", () 
     const none = JSON.parse(verify("--json"));
     assert.equal(none.mode, "none");
     assert.match(verify("--list"), /no tests selected/);
+  } finally { cleanupDir(root); }
+});
+
+test("hunch verify that finds no test files says which setting names them", () => {
+  const root = gitRepo("hunch-verify-elsewhere-", { "src/a.js": "export const a = 1;\n", "tests/a.test.js": "export {};\n" });
+  const run = (...args: string[]) => spawnSync(process.execPath, hunchCliArgs("verify", ...args), { cwd: root, env: isolatedCliEnv(), encoding: "utf8", windowsHide: true });
+  try {
+    writeFileSync(join(root, "src/a.js"), "export const a = 2;\n");
+    const listed = run("--list");
+    assert.equal(listed.status, 0, listed.stderr);
+    assert.match(listed.stdout, /found no test files at test\/\*\*\/\*\.test\.ts[\s\S]*verify\.tests[\s\S]*\.hunch\/config\.json/);
+    const map = run("--refresh-map");
+    assert.equal(map.status, 1);
+    assert.match(map.stderr, /verify\.tests/);
+    assert.equal(existsSync(join(root, ".hunch-cache/test-impact.json")), false);
   } finally { cleanupDir(root); }
 });
 

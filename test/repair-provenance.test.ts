@@ -62,6 +62,7 @@ function fullDecision(id: string, commit: string, file: string): Decision {
 function storeDecisions(root: string, decisions: Decision[]): void {
   const store = new HunchStore(hunchPaths(root));
   try {
+    store.json.ensureDirs(); // set up here, or the git hooks do nothing
     for (const d of decisions) store.json.put("decisions", d);
     store.reindex();
   } finally {
@@ -214,6 +215,9 @@ test("--from-hook asks nothing about a commit whose exact diff was merged, and l
     assert.equal(runCli(f.root, "repair-provenance", "--from-hook", "--quiet").status, 0);
     assert.equal(existsSync(queueFile(f.root)), false);
     assert.equal(git(f.root, "status", "--porcelain"), "");
+    assert.equal(runCli(f.root, "escalations", "--json").stdout.includes("commit-repair-pending"), false);
+    // Looking afterwards raises no question either.
+    assert.match(runCli(f.root, "repair-provenance").stdout, /Nothing to repair/);
     assert.equal(runCli(f.root, "escalations", "--json").stdout.includes("commit-repair-pending"), false);
   } finally { f.cleanup(); }
 });

@@ -61,6 +61,13 @@ test("ensureGitignore ignores the local-only dropped-commit-repairs tombstone fi
   });
 });
 
+test("the person's own list of words that must not be published is ignored", () => {
+  inTmp((root) => {
+    ensureGitignore(root);
+    assert.match(read(root), /^\.hunch\/publication\.local\.json$/m);
+  });
+});
+
 test("ensureGitignore creates a managed block when no .gitignore exists", () => {
   inTmp((root) => {
     assert.equal(ensureGitignore(root).action, "created");
@@ -80,7 +87,7 @@ test("ensureGitignore adds NO redundant block when the user already lists every 
   inTmp((root) => {
     writeFileSync(
       join(root, ".gitignore"),
-      ["node_modules/", "# my Hunch derived index", ".hunch/*.sqlite", ".hunch/*.sqlite-shm", ".hunch/*.sqlite-wal", ".hunch/*.sqlite-journal", ".hunch/**/*.tmp*", ".hunch-cache/", ".hunch/local.json", ".hunch/events.log", ".hunch/pending-commit-repairs.json", ".hunch/dropped-commit-repairs.json", ".hunch/pending-doc-rules.json", ".hunch-private/", ""].join("\n"),
+      ["node_modules/", "# my Hunch derived index", ".hunch/*.sqlite", ".hunch/*.sqlite-shm", ".hunch/*.sqlite-wal", ".hunch/*.sqlite-journal", ".hunch/**/*.tmp*", ".hunch-cache/", ".hunch/local.json", ".hunch/events.log", ".hunch/pending-commit-repairs.json", ".hunch/dropped-commit-repairs.json", ".hunch/pending-doc-rules.json", ".hunch/publication.local.json", ".hunch-private/", ""].join("\n"),
     );
     assert.equal(ensureGitignore(root).action, "unchanged", "all entries present → no-op");
     assert.doesNotMatch(read(root), /# >>> hunch/, "no duplicate managed block");
@@ -247,7 +254,7 @@ test("upgradeManagedGitignore never adds a block the repository did not have", (
     assert.match(git(root, "ls-files"), /\.hunch\/tasks\/x\.json/);
   });
   inTmp((bare) => {
-    assert.deepEqual(upgradeManagedGitignore(bare), { base: null, memory: null, untracked: [] }, "no .gitignore → nothing created");
+    assert.deepEqual(upgradeManagedGitignore(bare), { base: null, memory: null, untracked: [], derived: [] }, "no .gitignore → nothing created");
     assert.equal(existsSync(join(bare, ".gitignore")), false);
   });
 });

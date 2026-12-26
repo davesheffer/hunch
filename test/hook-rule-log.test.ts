@@ -2,8 +2,8 @@ import { cleanupDir } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
-import { appendRuleLog, ruleLogLimits } from "../src/core/lifecycle.js";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { appendRuleLog, releaseLock, ruleLogLimits } from "../src/core/lifecycle.js";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -181,6 +181,20 @@ test("appendRuleLog: an unsafe lock path (hardlink, directory) never stops loggi
   appendRuleLog(root, { n: 6 });
   assert.match(readFileSync(join(dir, "rule-checks.jsonl.1"), "utf8"), /"n":5/);
   assert.equal(existsSync(lock), false);
+});
+
+test("a rotation lock is released also while another process holds it aside", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hunch-rulelog-aside-"));
+  try {
+    const lock = join(dir, "rule-checks.jsonl.lock");
+    writeFileSync(lock, "someone else");
+    writeFileSync(`${lock}.other.stale`, "mine");
+    releaseLock(lock, "mine");
+    assert.deepEqual(readdirSync(dir), ["rule-checks.jsonl.lock"]);
+    writeFileSync(lock, "mine");
+    releaseLock(lock, "mine");
+    assert.deepEqual(readdirSync(dir), []);
+  } finally { cleanupDir(dir); }
 });
 
 test("appendRuleLog: concurrent processes with a stale lock lose no line and rotate once (#705)", async (t) => {

@@ -11,28 +11,8 @@ import type { SlotName, TaskSelection } from "./taskRanking.js";
 import type { TaskRecord } from "./types.js";
 import { GENERIC_TASK_TITLES } from "./taskRecord.js";
 
-export const TASK_SUPPLEMENT_LIMIT = 3;
-
 function clip(text: string, max: number): string {
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
-}
-
-/** One bounded line for a task: identity, when, what reached it, what it did. */
-export function describeTaskRecord(t: TaskRecord): string {
-  const when = t.finished_at.slice(0, 10);
-  const lessons = t.lessons.length
-    ? `${t.lessons.length} lesson(s): ${t.lessons.slice(0, 3).map((l) => l.record_id).join(", ")}${t.lessons.length > 3 ? "…" : ""}`
-    : "no memory delivered";
-  const applied = t.applied.length
-    ? `applied ${t.applied.length} (${t.applied.some((a) => a.supported_by) ? "rule-supported" : "agent-reported"})`
-    : null;
-  const saved = t.saved.length ? `saved ${t.saved.slice(0, 3).map((s) => s.record_id).join(", ")}${t.saved.length > 3 ? "…" : ""}` : null;
-  const last = t.checks.at(-1);
-  const check = last ? `check "${clip(last.label, 40)}" ${last.state}` : "no check recorded";
-  const violated = t.conformance.some((c) => c.outcome === "violated") ? "RULE VIOLATED" : null;
-  const denied = t.refusals ? `${t.refusals} edit(s) denied` : null;
-  const files = t.files.length ? `files ${t.files.slice(0, 4).join(", ")}${t.files.length > 4 ? "…" : ""}` : null;
-  return `${t.id} · ${when} · ${t.state} · "${clip(t.title, 80)}" — ${[lessons, applied, saved, check, violated, denied, files].filter(Boolean).join(" · ")}`;
 }
 
 function summarizeRecord(t: TaskRecord): string {
@@ -97,21 +77,5 @@ export function taskSelectionSupplements(all: TaskSelection, target: string): De
         hash_text: `${t.id}@${t.report_hash}${p.ranked.anchorsAlive < 1 ? "!stale" : ""}`,
       };
     }),
-  ];
-}
-
-/** Newest first, bounded. Empty input yields no supplement at all (no header noise). */
-export function taskSupplements(tasks: readonly TaskRecord[], target: string, limit = TASK_SUPPLEMENT_LIMIT): DeliverySupplement[] {
-  const recent = [...tasks]
-    .sort((a, b) => b.finished_at.localeCompare(a.finished_at) || a.id.localeCompare(b.id))
-    .slice(0, Math.max(1, limit));
-  if (!recent.length) return [];
-  const older = tasks.length - recent.length;
-  return [
-    {
-      id: "recent-tasks", kind: "recent-tasks", priority: 415,
-      text: `RECENT TASKS on ${target} — earlier agent work here, from graph memory (advisory history, not rules): build on what was verified instead of redoing it blind.${older > 0 ? ` ${older} older task(s) not shown; hunch task list.` : ""}`,
-    },
-    ...recent.map((t, i) => ({ id: t.id, kind: "recent-task", priority: 414 - i, text: describeTaskRecord(t) })),
   ];
 }

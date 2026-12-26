@@ -6,11 +6,12 @@ import { cleanupDir } from "./fixtures.js";
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { recordServed, servedSummary } from "../src/core/served.js";
+import { recordServed, servedSummary, withServedDatabase } from "../src/core/served.js";
+import { listReportTasks, startReportTask } from "../src/core/taskReport.js";
 
 test("served ledger: receipts accrue, aggregate per record, and split serve from refresh", (t) => {
   const root = mkdtempSync(join(tmpdir(), "hunch-served-"));
@@ -95,4 +96,34 @@ test("served ledger: an old receipt database gains metadata columns additively",
     [summary.recent[0]?.rank, summary.recent[0]?.delivery_reason, summary.recent[0]?.provenance_status, summary.recent[0]?.token_cost],
     [3, "ranked", "unverified", 19],
   );
+});
+
+test("a damaged ledger is set aside and started again; one another process holds is waited for, not replaced", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-served-damaged-"));
+  t.after(() => cleanupDir(root));
+  const file = join(root, ".hunch-cache", "served.db");
+  const entry = { event: "served", kind: "constraints", record_id: "con_a", target: "src/a.ts" } as const;
+  mkdirSync(join(root, ".hunch-cache"));
+  writeFileSync(file, "{bad");
+  recordServed(root, [entry]);
+  assert.equal(servedSummary(root).total, 1);
+  assert.equal(readFileSync(`${file}.damaged`, "utf8"), "{bad");
+
+  // The header is fine, a later page is not: SQLite only notices while the work runs.
+  startReportTask(root, "before");
+  for (let i = 0; i < 40; i++) recordServed(root, Array.from({ length: 20 }, (_, n) => ({ ...entry, record_id: `con_${i}_${n}` })));
+  const bytes = readFileSync(file);
+  bytes.fill(0xff, 4096);
+  writeFileSync(file, bytes);
+  const task = startReportTask(root, "after");
+  assert.deepEqual(listReportTasks(root).map((x) => x.task_id), [task.task_id]);
+
+  rmSync(`${file}.damaged`);
+  withServedDatabase(root, (db) => {
+    db.exec("BEGIN EXCLUSIVE");
+    assert.throws(() => startReportTask(root, "while held"), /locked/);
+    db.exec("COMMIT");
+  });
+  assert.equal(existsSync(`${file}.damaged`), false);
+  assert.equal(listReportTasks(root).length, 1);
 });

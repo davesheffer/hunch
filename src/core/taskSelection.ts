@@ -15,6 +15,7 @@
  * A term common to many live records (document frequency above the cap) names
  * no task and does not count toward the two.
  */
+import { bareTitle } from "./standing.js";
 import type { Bug, Constraint, Decision, Finding } from "./types.js";
 import { constraintScore, lexicalTokens, PROFILE_BASE_SCORE, SEVERITY } from "./delivery.js";
 import { pathMatchesGlob } from "./glob.js";
@@ -311,6 +312,42 @@ const META_DOMAIN_RATIO = 0.05;
 
 const termTokens = (text: string): Set<string> => new Set([...lexicalTokens(text), ...identifierTokens(text), ...acronymTokens(text)]);
 
+/** The option a rejected alternative names, without its reason: "Kafka: too heavy" -> "Kafka". */
+const optionName = (alternative: string): string => alternative.split(/:\s|\s[-\u2013\u2014]\s|\s\(|\bbecause\b/)[0]!.trim();
+const withoutShortName = (alternative: string): string => {
+  const name = optionName(alternative);
+  return name.split(/\s+/).length > 2 ? alternative : alternative.slice(name.length);
+};
+/** Words right before a name that bring the option in ("switch to X", "with X", "in X"), and
+ *  those that take it out ("remove X", "away from X", "replace X with Y"). */
+const BRINGS_IN = /(?:^|[^\p{L}\p{N}])(?:to|with|in|into|on|onto|via|through|use|using|try|adopt|add|introduce|choose|pick|install)\s+(?:(?:a|an|the|this|our)\s*)?:?\s*$/iu;
+const TAKES_OUT = /(?:^|[^\p{L}\p{N}])(?:remove|removing|drop|dropping|delete|deleting|replace|replacing|from|instead of|rid of|than|without)\s+(?:(?:a|an|the|this|our)\s+)?$/iu;
+/** Hebrew writes "to", "in", "the" and the like as a letter on the word itself. */
+const HEBREW_PREFIX = "[ובהלמכש]?";
+const PROPOSAL_CHARS = 4_000;
+
+/** Whether the prompt proposes an option this decision rejected: it names the whole option, not
+ *  to take it out, and either the name is several words, the prompt brings it in, or the prompt
+ *  is about the same subject. One everyday word that happens to be a name is not enough. */
+function proposedOption(prompt: string, alternatives: readonly string[], subject: ReadonlySet<string>): boolean {
+  const lower = prompt.toLowerCase();
+  for (const alternative of alternatives) {
+    const name = optionName(alternative);
+    const words = name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+    if (!words.length || words.join("").length < 3 || words.length > 8 || !lower.includes(words[0]!)) continue;
+    // The words of the name, in order, in any spelling of the gaps between them.
+    const at = new RegExp(`(?<![\\p{L}\\p{N}])${/^[א-ת]/.test(words[0]!) ? HEBREW_PREFIX : ""}${words.join("[^\\p{L}\\p{N}]{0,3}")}(?:s|es)?(?![\\p{L}\\p{N}])`, "iu");
+    const found = at.exec(prompt);
+    if (!found) continue;
+    const before = prompt.slice(0, found.index).replace(/["'`\u201c\u2018]+$/, "");
+    if (TAKES_OUT.test(before.slice(-40))) continue;
+    const own = lexicalTokens(name);
+    if (own.size > 1 || (words.length === 1 && BRINGS_IN.test(before.slice(-40)))) return true;
+    if ([...lexicalTokens(prompt)].some((term) => !own.has(term) && subject.has(term))) return true;
+  }
+  return false;
+}
+
 interface Scored {
   id: string;
   kind: TaskSelectionKind;
@@ -339,8 +376,11 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   const paths = promptPaths(promptText ?? "", opts.root).filter((p) => opts.pathExists ? opts.pathExists(p) : p.includes("/"));
   if (!taskTerms.size && !paths.length) return { qualifying: [], top: [] };
   const base = PROFILE_BASE_SCORE.builder;
+  // A pasted log or document proposes nothing.
+  const said = stripHostBlocks(promptText ?? "").replace(/```[\s\S]*?(?:```|$)/g, " ").trim();
+  const own = said.length <= PROPOSAL_CHARS ? said : "";
   // Tokenize every record once: the same tokens feed the document frequency and the score.
-  const candidates: Array<Omit<Scored, "pathHits" | "termScore"> & { tokens: Set<string>; anchors: readonly string[] }> = [];
+  const candidates: Array<Omit<Scored, "pathHits" | "termScore"> & { tokens: Set<string>; anchors: readonly string[]; proposed?: boolean }> = [];
   const consider = (id: string, kind: TaskSelectionKind, title: string, text: string[], anchors: readonly string[], priority: number, listable: boolean) => {
     candidates.push({ id, kind, title, tokens: termTokens(text.join(" ")), anchors, priority, listable });
   };
@@ -349,8 +389,12 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
       paths.reduce((best, path) => Math.max(best, constraintScore(c, "builder", path)), constraintScore(c, "builder", "")), c.severity !== "blocking");
   }
   for (const d of records.decisions) {
-    consider(d.id, "decision", d.title, [d.title, d.context, d.decision], d.related_files,
+    // The short name of a rejected option doesn't count here: whether it is proposed or merely
+    // mentioned is for proposedOption to tell.
+    consider(d.id, "decision", d.title, [bareTitle(d.title), d.context, d.decision, ...d.alternatives_rejected.map(withoutShortName)], d.related_files,
       base.decisions + (d.status === "accepted" ? 20 : 0) + (d.provenance.confidence ?? 0), true);
+    const last = candidates[candidates.length - 1]!;
+    last.proposed = proposedOption(own, d.alternatives_rejected, last.tokens);
   }
   for (const b of records.bugs) {
     consider(b.id, "bug", b.title, [b.title, b.symptom, b.root_cause], b.affected_files,
@@ -402,7 +446,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   // another file, above all the past bug with this very symptom, keeps the normal bar.
   const namesItsFiles = paths.length > 0 && !FAILURE_LINE.test(promptText ?? "");
   const scored: Scored[] = [];
-  for (const { tokens, anchors, ...rest } of candidates) {
+  for (const { tokens, anchors, proposed, ...rest } of candidates) {
     const words = new Set<string>();
     let identifiers = 0;
     let termScore = 0;
@@ -415,7 +459,9 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     // One rare identifier alone qualifies (it counts double); a lone rare word does not.
     const needed = namesItsFiles && !pathHits && anchors.length && rest.kind !== "constraint" ? MIN_TERMS_ELSEWHERE : MIN_DISTINCT_TERMS;
     const termsQualify = shortPrompt ? identifiers > 0 : words.size + IDENTIFIER_WEIGHT * identifiers >= needed;
-    if (pathHits > 0 || termsQualify) scored.push({ ...rest, pathHits, termScore });
+    // A name the project turned down says as much as a near-unique identifier.
+    if (proposed) termScore += Math.round(Math.log(1 + candidates.length) * 1000) * IDENTIFIER_WEIGHT;
+    if (pathHits > 0 || termsQualify || proposed) scored.push({ ...rest, pathHits, termScore });
   }
   // A record anchored to more of the files the prompt names outranks one that
   // shares a single (often hub) file with it; idf-weighted rare terms break the remaining ties.

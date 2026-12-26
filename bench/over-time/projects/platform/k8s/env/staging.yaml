@@ -1,0 +1,6 @@
+namespace: shop-staging
+registry: registry.example.test/shop
+replicas:
+  api: 1
+settings:
+  SMTP_URL: smtp://mailpit.tools:1025

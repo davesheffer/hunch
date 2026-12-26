@@ -7,6 +7,7 @@
  * person saw. Re-importing unchanged bytes preserves the answer; changed bytes
  * discard it and become reviewable again.
  */
+import { bareTitle } from "./standing.js";
 import { createHash } from "node:crypto";
 import type { Decision } from "./types.js";
 import { isCredentialFreeText } from "./types.js";
@@ -60,7 +61,7 @@ export function importedAdrReviewHash(decision: Decision): string {
     && !item.startsWith(REVIEWED_AT_PREFIX));
   const canonical = {
     id: decision.id,
-    title: decision.title,
+    title: bareTitle(decision.title),
     topic: decision.topic,
     status: decision.status,
     context: decision.context,

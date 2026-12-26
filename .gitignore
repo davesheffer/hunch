@@ -87,6 +87,7 @@ docs/superpowers/
 .hunch/pending-commit-repairs.json
 .hunch/dropped-commit-repairs.json
 .hunch/pending-doc-rules.json
+.hunch/publication.local.json
 .hunch-private/
 # <<< hunch <<<
 

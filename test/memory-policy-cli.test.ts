@@ -356,8 +356,9 @@ test("§7 hunch init with an unparseable config.json prints the refusal and stop
     mkdirSync(join(f.root, ".hunch"), { recursive: true });
     writeFileSync(join(f.root, ".hunch", "config.json"), "{ not json");
     const r = cli(f, ["init", "--no-index", "--no-providers", "--no-agent-hooks", "--no-enforce"]);
-    assert.match(r.out, /memory policy: ⛔ \.hunch\/config\.json cannot be parsed[^\n]*captures are REFUSED/, r.out);
-    assert.match(r.out, /refusing to overwrite unparseable/, r.out);
+    assert.match(r.out, /nothing was set up or changed: [^\n]*config\.json can't be read/, r.out);
+    assert.equal(readFileSync(join(f.root, ".hunch", "config.json"), "utf8"), "{ not json");
+    assert.deepEqual(readdirSync(join(f.root, ".hunch")), ["config.json"]);
     assert.ok(!r.out.includes("Hunch is set up"), `a refused init printed the success summary:\n${r.out}`);
     assert.notEqual(r.status, 0, r.out);
   } finally { cleanupDir(f.base); }

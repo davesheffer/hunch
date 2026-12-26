@@ -51,6 +51,11 @@ export function registerServeCommands(program: Command): void {
       // Lazy: every hook process parses this file, and the HTTP app pulls in the MCP SDK.
       const { createServeApp } = await import("../serve/app.js");
       const app = createServeApp(config, { version: HUNCH_VERSION });
+      // A port that can't be bound is one line and exit 1, not a stack trace.
+      app.on("error", (error: NodeJS.ErrnoException) => {
+        console.error(`✗ ${error.code === "EADDRINUSE" ? `port ${port} is in use; pass another one with --port` : error.message}`);
+        process.exit(1);
+      });
       // Bind loopback, never expose a port: the orchestrator reaches it over an SSH hop or a
       // reverse proxy that terminates TLS and auth of its own. Folded-in decision from Hunch Memory.
       app.listen(port, "127.0.0.1", () => {

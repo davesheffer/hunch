@@ -305,6 +305,35 @@ function inToleratedScope(node: SyntaxNode, scopes: NonNullable<LanguageSpec["to
   return false;
 }
 
+/** A stretch of source that is not code: a comment, or text (a string, template, JSX text).
+ *  `code` spans are the expressions inside such text. Offsets are string indexes. */
+export interface TextSpan { start: number; end: number; kind: "comment" | "text" | "code" }
+
+const TEXT_NODES: Record<string, TextSpan["kind"]> = {
+  comment: "comment",
+  string: "text", template_string: "text", jsx_text: "text", raw_string_literal: "text", interpreted_string_literal: "text",
+  encapsed_string: "text", heredoc: "text", nowdoc: "text", sigil: "text",
+  template_substitution: "code", interpolation: "code",
+};
+
+/** Where `source` is comment or text, outermost first, or null when the grammar can't tell
+ *  (no grammar for the file, a syntax error). A Python docstring counts as a comment. */
+export function textSpans(file: string, source: string): TextSpan[] | null {
+  const spec = languageFor(file);
+  if (!spec || spec.id === "yaml") return null;
+  try {
+    const { parser } = bundleFor(spec);
+    const root = parser.parse(source, undefined, { bufferSize: Math.max(32 * 1024, source.length * 2 + 1024) }).rootNode;
+    if (!isParseable(root, spec)) return null;
+    return root.descendantsOfType(Object.keys(TEXT_NODES)).map((n) => ({
+      start: n.startIndex, end: n.endIndex,
+      kind: n.type === "string" && n.parent?.type === "expression_statement" && spec.id === "python" ? "comment" as const : TEXT_NODES[n.type]!,
+    })).sort((a, b) => a.start - b.start || b.end - a.end);
+  } catch {
+    return null;
+  }
+}
+
 /** Nearest ancestor of `node` whose type is a definition type (and that passes
  *  the spec's isDefNode test, when it has one), or null. */
 function ascendToDef(node: SyntaxNode, spec: LanguageSpec): SyntaxNode | null {
@@ -347,17 +376,36 @@ function mergeAdjacentClauses(symbols: ParsedSymbol[], source: string, parentOf:
   symbols.splice(0, symbols.length, ...out);
 }
 
-/** Index in `symbols` of the narrowest symbol whose [startByte, endByte) range
- *  holds `at`; on equal spans the earlier symbol wins. -1 when nothing encloses it. */
-function innermostSymbolAt(symbols: ParsedSymbol[], at: number): number {
-  let found = -1;
-  let narrowest = Infinity;
-  symbols.forEach((sym, i) => {
-    if (at < sym.startByte || at >= sym.endByte) return;
-    const span = sym.endByte - sym.startByte;
-    if (span < narrowest) { narrowest = span; found = i; }
-  });
-  return found;
+/** Looks up the index in `symbols` of the narrowest symbol whose [startByte, endByte) range
+ *  holds a position; on equal spans the earlier symbol wins. -1 when nothing encloses it.
+ *  Prepared once per file: a generated one has tens of thousands of symbols and of calls. */
+function innermostSymbols(symbols: ParsedSymbol[]): (at: number) => number {
+  const edges = [...new Set(symbols.flatMap((sym) => [sym.startByte, sym.endByte]))].sort((a, b) => a - b);
+  /** The last edge at or before `at`, or -1. */
+  const slotOf = (at: number): number => {
+    let low = 0;
+    let high = edges.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (edges[mid]! <= at) low = mid + 1; else high = mid;
+    }
+    return low - 1;
+  };
+  const owner = new Int32Array(edges.length).fill(-1);
+  // The narrowest symbol takes its slots first; `next` skips what is taken.
+  const next = Int32Array.from({ length: edges.length + 1 }, (_, i) => i);
+  const free = (slot: number): number => {
+    let root = slot;
+    while (next[root] !== root) root = next[root]!;
+    while (next[slot] !== root) { const after = next[slot]!; next[slot] = root; slot = after; }
+    return root;
+  };
+  const span = (i: number): number => symbols[i]!.endByte - symbols[i]!.startByte;
+  for (const i of symbols.map((_, index) => index).sort((a, b) => span(a) - span(b) || a - b)) {
+    const end = slotOf(symbols[i]!.endByte);
+    for (let slot = free(slotOf(symbols[i]!.startByte)); slot < end; slot = free(slot)) { owner[slot] = i; next[slot] = slot + 1; }
+  }
+  return (at) => { const slot = slotOf(at); return slot < 0 ? -1 : owner[slot]!; };
 }
 
 /** Map each call site to the innermost symbol whose byte-range contains it.
@@ -368,9 +416,10 @@ function innermostSymbolAt(symbols: ParsedSymbol[], at: number): number {
  *  occurrence of that callee inside the symbol was a member call, so the indexer
  *  can resolve member calls conservatively. */
 export function attributeCalls(parsed: ParsedFile): Map<number, Map<string, boolean>> {
+  const innermost = innermostSymbols(parsed.symbols);
   const out = new Map<number, Map<string, boolean>>();
   for (const call of parsed.calls) {
-    const bestIndex = innermostSymbolAt(parsed.symbols, call.atByte);
+    const bestIndex = innermost(call.atByte);
     const best = bestIndex >= 0 ? parsed.symbols[bestIndex] : undefined;
     if (best && best.name !== call.callee) {
       let m = out.get(bestIndex);
@@ -387,6 +436,7 @@ export function attributeCalls(parsed: ParsedFile): Map<number, Map<string, bool
  *  containing it (same index identity as attributeCalls). A local bound to two
  *  different modules is ambiguous and dropped: never guess a binding. */
 export function attributeQualifiedCalls(parsed: ParsedFile): Map<number, QualifiedCall[]> {
+  const innermost = innermostSymbols(parsed.symbols);
   const unique = (entries: Array<[string, QualifiedCall]>): Map<string, QualifiedCall | null> => {
     const out = new Map<string, QualifiedCall | null>();
     for (const [local, target] of entries) {
@@ -408,7 +458,7 @@ export function attributeQualifiedCalls(parsed: ParsedFile): Map<number, Qualifi
       target = aliases.get(call.callee) ?? null;
     }
     if (!target) continue;
-    const bestIndex = innermostSymbolAt(parsed.symbols, call.atByte);
+    const bestIndex = innermost(call.atByte);
     if (bestIndex < 0) continue;
     const list = out.get(bestIndex) ?? [];
     if (!list.some((t) => t.callee === target!.callee && t.module === target!.module)) list.push(target);
@@ -421,9 +471,10 @@ export function attributeQualifiedCalls(parsed: ParsedFile): Map<number, Qualifi
  * innermost enclosing declaration using the same stable symbol-index identity
  * as call attribution. */
 export function attributeRelations(parsed: ParsedFile): Map<number, ParsedRelation[]> {
+  const innermost = innermostSymbols(parsed.symbols);
   const out = new Map<number, ParsedRelation[]>();
   for (const relation of parsed.relations) {
-    const bestIndex = innermostSymbolAt(parsed.symbols, relation.atByte);
+    const bestIndex = innermost(relation.atByte);
     if (bestIndex < 0) continue;
     const list = out.get(bestIndex) ?? [];
     list.push(relation);

@@ -22,6 +22,7 @@ test("analyzeDiff extracts added/removed/changed symbols and deps", () => {
   assert.deepEqual(a.addedDeps, ["redis"]);
   assert.deepEqual(a.removedDeps, ["legacy"]);
   const sum = summarizeDiff(a);
+  assert.match(sum, /new import\(s\): redis/, "a built-in or a module of the project is imported too");
   assert.ok(sum.includes("verifySession") && sum.includes("redis"));
 });
 

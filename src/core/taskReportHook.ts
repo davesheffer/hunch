@@ -18,8 +18,9 @@ export function promptTaskId(root: string, sessionId: string, promptId: string, 
 }
 
 /** Hosts whose hooks deliver a native per-prompt identity (Claude Code's
- * prompt_id, Codex's turn_id). Others get no task from a hook. */
-const NATIVE_PROMPT_HOSTS: ReadonlySet<HookProvider> = new Set<HookProvider>(["claude", "codex"]);
+ * prompt_id, Codex's turn_id, Cursor's generation_id, Devin's prompt_id). Others get no task from a hook. */
+const NATIVE_PROMPT_HOSTS: ReadonlySet<HookProvider> = new Set<HookProvider>(["claude", "codex", "cursor", "devin"]);
+export const hasPromptIdentity = (provider: HookProvider): boolean => NATIVE_PROMPT_HOSTS.has(provider);
 
 /** Hosts PROVEN to close a task they opened, so its evidence is shown without
  * the agent's cooperation and no finish call is asked for. A host
@@ -30,12 +31,12 @@ const NATIVE_PROMPT_HOSTS: ReadonlySet<HookProvider> = new Set<HookProvider>(["c
  * NATIVE_PROMPT_HOSTS `nativeHookCwd` returns null on Stop, so nothing is
  * closed and a skipped finish would leak an open task. Everywhere else finish
  * stays mandatory. Adding a host requires proving both, never its name. */
-const HOST_CLOSES_TASK: ReadonlySet<HookProvider> = new Set<HookProvider>(["claude", "codex"]);
+const HOST_CLOSES_TASK: ReadonlySet<HookProvider> = new Set<HookProvider>(["claude", "codex", "cursor", "devin"]);
 /** Hosts whose hooks report every shell command with its result, so a normal test run is
  * recorded as the task's check and no `task verify` wrapper is asked for: the wrapper cost
  * the agent output it did not need, and its long command matches no permission rule a user
  * has for `npm test`. Codex sends the output without a status, so it keeps the wrapper. */
-const HOST_REPORTS_CHECKS: ReadonlySet<HookProvider> = new Set<HookProvider>(["claude"]);
+const HOST_REPORTS_CHECKS: ReadonlySet<HookProvider> = new Set<HookProvider>(["claude", "cursor", "devin"]);
 const NATIVE_TASK_TITLE = "Assistant task";
 const GENERIC_TASK_TITLES: ReadonlySet<string> = new Set(["Assistant task", "Claude task"]);
 const TASK_TITLE_MAX = 72;
@@ -178,8 +179,9 @@ function sessionTaskInstruction(task: { task_id: string; title: string }, cwdLit
  * cannot be computed, fall back to asking for the start call — that path is then
  * the only source of both the launcher and the finish instruction, so it carries
  * its own finish sentence. */
+export const taskClosesItself = (provider: HookProvider): boolean => HOST_CLOSES_TASK.has(provider) && HOST_REPORTS_CHECKS.has(provider);
 export function taskInstruction(task: { task_id: string; title: string }, cwdLiteral: string, provider: HookProvider, launcher: () => { shell: string; note?: string } = verificationLauncher, form: "full" | "compact" | "minimal" = "full"): string {
-  if (HOST_CLOSES_TASK.has(provider) && HOST_REPORTS_CHECKS.has(provider)) {
+  if (taskClosesItself(provider)) {
     return `Hunch task for this prompt: ${task.task_id} (cwd: ${cwdLiteral}). Pass both when you record something, never an earlier ID. It records your test runs and closes by itself: no finish call.`
       + (form === "full" ? " Run the tests that cover your change; the full suite is CI's job." : "");
   }

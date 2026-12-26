@@ -1,9 +1,8 @@
-/** What the hooks say unasked: the right tests with the file, no false "missing fix", no noise around one line. */
+/** What the hooks say unasked: the right tests with the file, no noise around one line. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { testsOf } from "../src/core/testFiles.js";
+import { joinTestsLines, testsLine, testsOf } from "../src/core/testFiles.js";
 import { analyzeDiff } from "../src/extractors/diff.js";
-import { isFixSubject, stillLacks } from "../src/core/siblingfix.js";
 import { selectForTask } from "../src/core/taskSelection.js";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
 import { hooksLeftBehind } from "../src/integrations/health.js";
@@ -33,9 +32,14 @@ test("the tests that changed with a file: its namesake first, then the most freq
   assert.deepEqual([...found], [[src, ["test/cart.test.js", "test/order.test.js"]]]);
 });
 
-test("closing an issue and upkeep are not fixes; a fix is", () => {
-  for (const s of ["Update: new option (fixes #57)", "feat: add x, closes org/repo#5", "Chore: fix lint", "docs: fix typo", "style(ui): fix indent"]) assert.equal(isFixSubject(s), false, s);
-  for (const s of ["fix: crash on empty input", "Fix: false positive (fixes #57)", "Update: fix a false positive", "refactor parser and fix escaping"]) assert.equal(isFixSubject(s), true, s);
+test("files opened together share one line about their tests, and a README has none", () => {
+  const decisions = [dec("dec_t", { related_files: ["README.md", "src/a.js", "src/b.js", "test/a.test.js"] })];
+  const tests = testsOf(["README.md", "src/a.js", "src/b.js"], decisions, () => true);
+  assert.deepEqual([...tests.keys()].sort(), ["src/a.js", "src/b.js"]);
+  const lines = ["- a rule", ...[...tests].map(([file, own]) => testsLine(file, own))];
+  const said = joinTestsLines(lines, tests);
+  assert.equal(said.length, 2, said.join("\n"));
+  assert.match(said[1]!, /src\/a\.js, src\/b\.js before: test\/a\.test\.js/);
 });
 
 test("a prompt that names a file isn't told of another file's record that shares two words", () => {
@@ -72,7 +76,7 @@ test("retired names: what the code no longer has, not a test's helper and not wh
     removed("lib/a.js", "function oldTotal() {}"), removed("lib/b.js", "function movedTotal() {}"), added("lib/c.js", "function movedTotal() {}"),
     removed("test/a.test.js", "function makeCart() {}"), removed("test/b.test.js", 'import x from "sinon";'), removed("lib/d.js", 'import y from "left-pad";'),
   ].join(""));
-  assert.deepEqual(retired, { symbols: ["oldTotal"], deps: ["left-pad"] });
+  assert.deepEqual(retired, { symbols: ["oldTotal"], deps: ["left-pad"], by_file: { "lib/a.js": ["oldTotal"], "lib/d.js": ["left-pad"] } }, "each under the file it was taken out of");
 });
 
 test("a checkout whose hooks git left behind says so; one that has them, or whose project never ignored them, doesn't", (t) => {
@@ -93,15 +97,4 @@ test("a checkout whose hooks git left behind says so; one that has them, or whos
   mkdirSync(join(root, ".claude"));
   writeFileSync(join(root, ".claude", "settings.json"), "{}");
   assert.deepEqual(hooksLeftBehind(root, join(root, "nobody")), []);
-});
-
-test("a fix this copy already has, or its sibling lost again, is no missing fix", () => {
-  const fix = { added: ["  this.callback = null", "  run(callback, null, err)"], removed: ["  callback(err)"] };
-  const sibling = "function a (err) {\n  this.callback = null\n  run(callback, null, err)\n}";
-  assert.equal(stillLacks(fix, "function b (err) {\n  callback(err)\n}", sibling), true);
-  assert.equal(stillLacks(fix, "function b (err) {\n    this.callback = null\n    run(callback, null, err)\n  close()\n}", sibling), false, "already here");
-  assert.equal(stillLacks(fix, "function b (err) {\n  later(err)\n}", "function a (err) {\n  other(err)\n}"), false, "the sibling moved on");
-  const wider = { added: ["  const { callback, opaque } = this"], removed: ["  const { callback } = this"] };
-  assert.equal(stillLacks(wider, "  const { res, callback, body, opaque } = this", "  const { callback, opaque } = this"), false, "here within a longer line");
-  assert.equal(stillLacks({ added: ["  if (x) stop()"], removed: ["  if (!x) stop()"] }, "  if (!x) stop()", "  if (x) stop()"), true, "a turned condition is still wrong here");
 });

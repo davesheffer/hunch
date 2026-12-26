@@ -66,7 +66,7 @@ test("vetoForWrittenFiles: a shell write that adds a rejected approach is caught
   const found = vetoForWrittenFiles(store, root, [LIST], 30_000);
   assert.ok(found, "the added localStorage line trips the confirmed tripwire");
   assert.equal(found!.target, LIST);
-  assert.match(found!.hit.reason, /REVERSE decision dec_storage/);
+  assert.match(found!.hit.reason, /This project decided against .*\[dec_storage, confirmed by a person/);
 });
 
 test("vetoForWrittenFiles: an edit to a file that ALREADY holds the pattern is not a violation", t => {

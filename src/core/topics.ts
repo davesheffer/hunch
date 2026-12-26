@@ -27,7 +27,7 @@ export function isLive(d: Decision): boolean {
 
 /** Whether `store.told()` says this decision's work isn't in this checkout: on a branch that is
  *  not merged, or on one that never was. */
-export const elsewhere = (d: Pick<Decision, "title">): boolean => /^\((?:on branch .+, not merged yet|from branch .+, never merged)\) /.test(d.title);
+export const elsewhere = (d: Pick<Decision, "title">): boolean => /^\((?:(?:on branch .+|made with no branch checked out.*), not merged yet|from branch .+, never merged)\) /.test(d.title);
 
 /** In force for ENFORCEMENT — the one predicate every guard must share.
  *
@@ -41,14 +41,24 @@ export const elsewhere = (d: Pick<Decision, "title">): boolean => /^\((?:on bran
  *  guards — it went on blocking commits and injecting "don't re-add this" into the
  *  pre-edit hook, with no way to un-stick it short of hand-editing the JSON. Structural
  *  parameter so the strict gate (which sees only a partial record) shares it too. */
-export function isInForce(d: { status?: string; superseded_by?: string | null; valid_to?: string | null }): boolean {
+export function isInForce(d: { title?: string; status?: string; superseded_by?: string | null; valid_to?: string | null }): boolean {
+  if (d.title && elsewhere({ title: d.title })) return false; // another branch's choice
   return d.status !== "superseded" && d.status !== "rejected" && !d.superseded_by && !d.valid_to;
 }
+
+/** Topics are typed by people and assistants: `session-store`, `Session_Store` and " session store "
+ *  name one thing. Compared by this key only; the stored spelling is never rewritten. */
+export function topicKey(topic: string): string {
+  const text = topic.normalize("NFKC").toLowerCase();
+  return text.replace(/[\s\p{Pd}_./:]+/gu, "-").replace(/^-|-$/g, "") || text;
+}
+export const sameTopic = (a: string | null | undefined, b: string | null | undefined): boolean =>
+  !!a && !!b && (a === b || topicKey(a) === topicKey(b));
 
 /** Every live decision anchored to `topic`. In a healthy graph this is length 0 or 1;
  *  length > 1 is a topic collision the §4 resolution must settle. */
 export function liveForTopic(decisions: readonly Decision[], topic: string): Decision[] {
-  return decisions.filter((d) => d.topic === topic && isLive(d));
+  return decisions.filter((d) => isLive(d) && sameTopic(d.topic, topic));
 }
 
 /** current(topic): the single live decision for a topic, or null. Null when there is
@@ -62,7 +72,7 @@ export function currentForTopic(decisions: readonly Decision[], topic: string): 
 /** history(topic): the full chain for a topic, newest first (by effect-time). */
 export function historyForTopic(decisions: readonly Decision[], topic: string): Decision[] {
   return decisions
-    .filter((d) => d.topic === topic)
+    .filter((d) => sameTopic(d.topic, topic))
     .sort((a, b) => (b.valid_from ?? b.date).localeCompare(a.valid_from ?? a.date));
 }
 
@@ -112,8 +122,8 @@ export function renderGrounding(
   const contested = topicCollisions(allDecisions);
   const anchored = fileDecisions.filter((d) => d.topic && isLive(d));
   if (!anchored.length) return "";
-  const settled = anchored.filter((d) => !contested.has(d.topic!));
-  const disputed = [...new Set(anchored.filter((d) => contested.has(d.topic!)).map((d) => d.topic!))].sort();
+  const settled = anchored.filter((d) => !contestedOn(contested, d.topic));
+  const disputed = [...contested].filter(([topic]) => anchored.some((d) => sameTopic(d.topic, topic))).map(([topic]) => topic).sort();
 
   const lines = settled.map((d) => {
     const rej = d.alternatives_rejected.length ? ` (rejected: ${quoteRecord(d.alternatives_rejected.join("; "), 300)})` : "";
@@ -145,18 +155,27 @@ export function renderGrounding(
  *  Enforcement: the content merge driver merges by id and is NOT invoked for cross-file
  *  ADD/ADD, so two branches each adding an `accepted` decision for one topic land both
  *  files with no collision. This scan catches them after the merge. Keyed by topic;
- *  value is the colliding live set (length >= 2), each sorted by id for stable output. */
+ *  value is the colliding live set (length >= 2), each sorted by id for stable output. Spellings
+ *  of one topic count together, under the first record's spelling (look up: `contestedOn`). */
 export function topicCollisions(decisions: readonly Decision[]): Map<string, Decision[]> {
   const byTopic = new Map<string, Decision[]>();
   for (const d of decisions) {
     if (!d.topic || !isLive(d)) continue;
-    const arr = byTopic.get(d.topic);
+    const key = topicKey(d.topic);
+    const arr = byTopic.get(key);
     if (arr) arr.push(d);
-    else byTopic.set(d.topic, [d]);
+    else byTopic.set(key, [d]);
   }
   const collisions = new Map<string, Decision[]>();
-  for (const [topic, arr] of byTopic) {
-    if (arr.length >= 2) collisions.set(topic, [...arr].sort((a, b) => a.id.localeCompare(b.id)));
+  for (const arr of byTopic.values()) {
+    if (arr.length < 2) continue;
+    arr.sort((a, b) => a.id.localeCompare(b.id));
+    collisions.set(arr[0]!.topic!, arr);
   }
   return collisions;
+}
+
+/** Whether `topic`, in any spelling, is one of these collisions. */
+export function contestedOn(collisions: ReadonlyMap<string, readonly Decision[]>, topic: string | null): boolean {
+  return [...collisions.keys()].some((t) => sameTopic(t, topic));
 }

@@ -2,6 +2,7 @@
  *  `hunch_why("dec_…")`, so why() must resolve a record id, not only a path/symbol.
  *  The lookup lives in HunchStore.why(); this module holds the id shape and the one
  *  renderer the MCP tool and the CLI share, so the two surfaces cannot drift apart. */
+import { standing } from "./standing.js";
 import { repairedIds } from "./repairs.js";
 import type { Bug, Component, Constraint, Decision, Finding } from "./types.js";
 
@@ -31,6 +32,13 @@ export interface WhyById { id: string; record: WhyRecord | null; asOf?: string }
 export const WHY_CAP = 6;
 export const more = (total: number, cap: number, hint = ""): string =>
   total > cap ? `\n  …(+${total - cap} more${hint ? ` — ${hint}` : ""})` : "";
+/** One page of a capped list, and the note that names the call for the rest. */
+export function whyPage<T>(items: readonly T[], page: number, target: string): { shown: T[]; note: string } {
+  const start = (page - 1) * WHY_CAP;
+  const shown = items.slice(start, start + WHY_CAP);
+  const left = items.length - start - shown.length;
+  return { shown, note: left > 0 ? `\n  …(+${left} more: hunch_why(${JSON.stringify(target)}, page: ${page + 1}))` : "" };
+}
 const PROSE_CHARS = 600;
 const ITEM_CHARS = 240;
 
@@ -57,7 +65,7 @@ export function formatWhyRecord(byId: WhyById): string[] {
   switch (hit.kind) {
     case "decision": {
       const d = hit.record;
-      out.push(`DECISION ${d.id} [${d.status}] ${d.title}`);
+      out.push(`DECISION ${d.id} [${standing(d)}] ${d.title}`);
       if (d.topic) out.push(`  topic: ${d.topic}`);
       if (d.decision) out.push(`  decision: ${clip(d.decision)}`);
       if (d.context) out.push(`  context: ${clip(d.context)}`);

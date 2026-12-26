@@ -77,7 +77,6 @@ const EXPECTED: Record<string, Kind> = {
   "hld-approve <file>": "input",
   "export-hld <file>": "confined",
   "derive-rules <path>": "input",
-  "sibling-warm <file>": "input",
   "export-adr <dir>": "output",
   "link --add-file": "input",
   "link --remove-file": "input",
@@ -85,6 +84,7 @@ const EXPECTED: Record<string, Kind> = {
   "mcp --root": "root",
   "footprint --target": "input",
   "verify --map": "output",
+  "check --comment": "output",
   "wiki --dir": "confined",
   "repair-ref --from": "input",
   "repair-ref --to": "input",
@@ -122,8 +122,8 @@ Command.prototype.parseAsync = async function () {
     args: c.registeredArguments.map((a) => ({ name: a.name(), required: a.required, choices: a.argChoices })),
     subs: c.commands.map((s) => walk(s, [...path, s.name()])),
   });
-  process.stdout.write(JSON.stringify(walk(this, [])));
-  process.exit(0);
+  process.stdout.write(JSON.stringify(walk(this, [])), () => process.exit(0)); // a pipe takes 64 KB at a time
+  await new Promise(() => {});
 };
 await import(cliUrl);
 `;

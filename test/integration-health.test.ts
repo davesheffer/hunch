@@ -315,7 +315,8 @@ test("all generated adapters are inspected and repaired against the consuming de
     installClaudeHooks(root, command("1.22.0"));
     scaffoldProviders(root, launcher("1.22.0"), store, { home: root });
     assert.equal(inspectIntegrations(root).harnesses.length, Object.keys(HARNESSES).length);
-    assert.equal(repairIntegrationPins(root).length, 13); // + .devin/hooks.json (#494)
+    assert.equal(repairIntegrationPins(root).length, 14); // + .devin/hooks.json (#494) and .devin/hooks.v1.json
+    assert.doesNotMatch(readFileSync(join(root, ".github/hooks/hunch.json"), "utf8"), /1\.22\.0/, "the per-shell commands follow too");
     assert.deepEqual(inspectIntegrations(root).issues, []);
   } finally { cleanup(); }
 });

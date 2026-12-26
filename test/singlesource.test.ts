@@ -174,7 +174,7 @@ test("the git-common-dir pointer carries the mode — a fresh worktree routes un
         assert.equal(store.captureHome(false), "private"); // the worktree homes captures in the SAME store
         store.close();
         // realpath both sides: git resolves the macOS /var → /private/var symlink
-        assert.equal(realpathSync(mainWorktreeRoot(wt)), realpathSync(root)); // stable anchor = the main checkout
+        assert.equal(realpathSync.native(mainWorktreeRoot(wt)), realpathSync.native(root)); // stable anchor = the main checkout
       } finally {
         g(root, "worktree", "remove", "--force", wt);
       }

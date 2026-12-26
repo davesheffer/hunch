@@ -268,7 +268,7 @@ test("native pre-edit injections appear in the exact prompt report; deltas do no
   assert.match(edit.systemMessage, /^Hunch recalled: Preserve existing settings$/, "the first delivery in a prompt shows the user one line");
   assert.equal(readTaskReport(root, first.task_id).deliveries.length, 1);
   const repeat = hook(root, "PreToolUse", input);
-  assert.equal(repeat.systemMessage, undefined, "a repeat delivery never re-announces the lesson");
+  assert.equal(repeat, null, "a repeat delivery says nothing, to the agent or the person");
   assert.equal(readTaskReport(root, first.task_id).deliveries.length, 1);
   assert.equal(hook(root, "Stop"), null, "memory that only arrived is not news: the person was told once, at the edit");
   showCard(root);
@@ -335,7 +335,7 @@ test("native SubagentStart grounding carries exact cwd and fails closed on suppl
     const routed = hook(root, "SubagentStart", { agent_type: "general" }, provider);
     assert.ok(routed, `${provider} delegated agents need a routing instruction`);
     assert.match(routed.hookSpecificOutput.additionalContext, /PRIVATE_NONEMPTY_STORE_SENTINEL/);
-    assert.match(routed.hookSpecificOutput.additionalContext, new RegExp(`cwd: ${JSON.stringify(realpathSync(root)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    assert.match(routed.hookSpecificOutput.additionalContext, new RegExp(`cwd: ${JSON.stringify(realpathSync.native(root)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
     assert.equal(hook(root, "SubagentStart", { agent_type: "general", cwd: other }, provider), null, "a foreign payload cwd must suppress current-root memory too");
     assert.equal(hook(root, "SubagentStart", { agent_type: "general", cwd: 42 }, provider), null, "a malformed supplied cwd must suppress current-root memory too");
   }
@@ -424,18 +424,19 @@ test("the prompt hook prints the reminder and full task rules once per session, 
 test("the task instruction is identical in substance for every hook provider, and keeps finish mandatory where no host stop hook closes the task", () => {
   const task = { task_id: "htask_0123456789abcdef01234567", title: "Assistant task" };
   const cwd = JSON.stringify("/repo");
-  // claude and codex are the providers that reach this today (NATIVE_PROMPT_HOSTS); both wire
-  // Stop, so neither is asked to finish. Only codex still needs the verify command.
+  // These reach this (NATIVE_PROMPT_HOSTS) and wire Stop with the prompt's id, so none is asked
+  // to finish. Cursor (generation_id) and Devin (prompt_id) joined in 2.2.0, once their hooks'
+  // documented ids were read. Only codex still needs the verify command.
   const claude = taskInstruction(task, cwd, "claude");
   const codex = taskInstruction(task, cwd, "codex");
-  for (const text of [claude, codex]) {
+  for (const text of [claude, codex, taskInstruction(task, cwd, "cursor"), taskInstruction(task, cwd, "devin")]) {
     assert.doesNotMatch(text, /Claude Code|Codex/, "host-neutral prose (con_e04226bd05)");
     assert.match(text, /The stop hook closes this task|closes by itself/);
   }
   // Every other provider — including one whose stop payload carries no native
   // prompt identity, so closeHookTask resolves nothing — keeps finish mandatory,
   // and an unknown provider falls on that same safe default.
-  for (const provider of ["vscode", "cursor", "antigravity", "windsurf", "nosuchhost" as HookProvider, undefined as unknown as HookProvider] as HookProvider[]) {
+  for (const provider of ["vscode", "antigravity", "windsurf", "nosuchhost" as HookProvider, undefined as unknown as HookProvider] as HookProvider[]) {
     let text = "";
     assert.doesNotThrow(() => { text = taskInstruction(task, cwd, provider); }, `${provider} must not throw`);
     assert.doesNotMatch(text, /no hunch_task/, `${provider}: finish is not optional where nothing is proven to close the task`);

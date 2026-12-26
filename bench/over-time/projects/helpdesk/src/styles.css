@@ -1,0 +1,12 @@
+.hd-panel { font: 14px/1.5 system-ui, sans-serif; color: #1d2433; }
+.hd-header { display: flex; justify-content: space-between; align-items: center; }
+.hd-columns { display: grid; grid-template-columns: minmax(16rem, 1fr) 2fr; gap: 1rem; }
+.hd-list, .hd-replies { list-style: none; margin: 0; padding: 0; }
+.hd-row { display: flex; gap: 0.5rem; width: 100%; padding: 0.5rem; border: 0; background: none; text-align: left; }
+.hd-row[aria-current="true"] { background: #e8eefc; }
+.hd-subject { flex: 1; font-weight: 600; }
+.hd-status-open { color: #0b6b3a; }
+.hd-status-closed { color: #6b7280; }
+.hd-problem { padding: 0.5rem; background: #fdecea; color: #8c1d18; }
+.hd-new, .hd-detail form { display: grid; gap: 0.5rem; }
+.hd-new label, .hd-detail label { display: grid; }

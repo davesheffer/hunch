@@ -1,0 +1,81 @@
+/**
+ * Which records this checkout has no file for still belong to it (store/keptRecords.ts holds the
+ * copies). Asked of Git, never guessed: a record belongs where the work it describes is, and one
+ * without a commit of its own to the branch it was made on and whatever took that branch in.
+ *
+ * It doesn't belong where somebody removed it. Git shows that as a commit that deletes the file;
+ * only a revert deletes files it doesn't mean, and then the record stays unless its own code went.
+ */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { pathMatchesGlob } from "../core/glob.js";
+import type { KeptEntry } from "../store/keptRecords.js";
+import { branchTip, type Head } from "./headfile.js";
+import { git, outside, readRefs, sameCommit, undoneHere } from "./landing.js";
+import { currentSha } from "./rewrites.js";
+
+interface Said { commit?: string | null; related_files?: string[]; affected_files?: string[]; scope?: string[]; files?: string[]; provenance?: { evidence?: string[] } }
+
+/** What a record is about: paths or globs, whatever its kind calls them. */
+export const recordFiles = (r: Said): string[] => [r.related_files, r.affected_files, r.scope, r.files].flatMap((f) => (Array.isArray(f) ? f : []));
+export const aboutAny = (about: readonly string[], files: readonly string[]): boolean =>
+  files.some((f) => about.some((g) => g === f || f.startsWith(`${g.replace(/\/$/, "")}/`) || pathMatchesGlob(f, g)));
+
+const parse = (text: string): Said => { try { return JSON.parse(text) as Said; } catch { return {}; } };
+
+export function keptHere(root: string, hunchDir: string, head: Head, entries: readonly KeptEntry[]): Map<string, KeptEntry> {
+  if (!head.sha) return new Map(entries.filter((e) => e.branch === head.branch).map((e) => [e.path, e]));
+  const refs = readRefs(root);
+  const items = entries.map((e) => { const rec = parse(e.text); return { e, rec, commit: typeof rec.commit === "string" ? currentSha(root, rec.commit) : "" }; });
+  const tip = (branch: string): string => `refs/heads/${branch}`;
+  const asked = [...new Set(items.flatMap((i) => [i.commit, i.e.at, ...(refs.branches.has(i.e.branch) ? [tip(i.e.branch)] : [])]).filter(Boolean))];
+  const seen = outside(asked, [head.sha], root);
+  const reaches = (sha: string): boolean => seen.known.has(sha) && !seen.outside.has(sha);
+
+  const mine: typeof items = [];
+  const adrift: typeof items = [];
+  for (const i of items) {
+    const { branch, at } = i.e;
+    if (i.commit) {
+      if (reaches(i.commit)) mine.push(i);
+      // Work of another branch is told as such, but only if no branch has the record itself.
+      else if (branch !== head.branch && i.rec.provenance?.evidence?.some((x) => /^(?:unmerged|dropped):/.test(x))) adrift.push(i);
+    } else if (branch ? branch === head.branch || (branch === refs.main && reaches(at)) : reaches(at)) mine.push(i);
+    else if (branch && refs.branches.has(branch)) { if (branch !== refs.main && reaches(tip(branch)) && branchTip(root, branch) !== at) mine.push(i); }
+    else if (branch) {
+      // Its branch is gone, merged or not. What it says about files that are here still helps.
+      const about = recordFiles(i.rec);
+      if (!about.length || about.some((f) => existsSync(join(root, f.replace(/[*?{[].*$/, "") || ".")))) mine.push(i);
+    }
+  }
+
+  const undone = mine.some((i) => i.commit) ? [...undoneHere(root).keys()] : [];
+  let here = mine.filter((i) => !i.commit || !undone.some((sha) => sameCommit(sha, i.commit)));
+  if (here.length) {
+    const paths = here.map((i) => i.e.path);
+    // In the commit but not on disk: the person is removing it, or left it out of a sparse checkout.
+    const inHead = new Set(git(["--literal-pathspecs", "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", ...paths], hunchDir).split("\0"));
+    const since = Math.floor(Math.min(...here.map((i) => i.e.made)) / 1000) - 60;
+    const removals = git(["--literal-pathspecs", "log", `--since=${since}`, "--diff-filter=D", "--no-renames", "--relative", "--name-only", "--format=%x1e%H%x1f%B%x1f", "HEAD", "--", ...paths], hunchDir)
+      .split("\x1e").filter(Boolean).map((row) => { const [sha = "", body = "", names = ""] = row.split("\x1f"); return { sha, body, names: names.split("\n").filter(Boolean) }; });
+    here = here.filter((i) => {
+      if (inHead.has(i.e.path)) return false;
+      const removal = removals.find((r) => r.names.includes(i.e.path));
+      if (!removal) return true;
+      if (!/^(?:This reverts commit [0-9a-f]{40}|Reverts \S*#\d+\s*$)/m.test(removal.body)) return false;
+      if (i.commit) return true;
+      const files = git(["log", "-1", "-m", "--first-parent", "--name-only", "--relative", "-z", "--format=", removal.sha], root).split("\0").filter((f) => f && !f.startsWith(".hunch/"));
+      return !aboutAny(recordFiles(i.rec), files);
+    });
+  }
+  const carried = adrift.length ? carriedSomewhere(adrift.map((i) => i.e.path), hunchDir) : new Set<string>();
+  return new Map([...here, ...adrift.filter((i) => !carried.has(i.e.path))].map((i) => [i.e.path, i.e]));
+}
+
+/** Of these record files, those some branch has in its tree. */
+function carriedSomewhere(paths: readonly string[], hunchDir: string): Set<string> {
+  const refs = git(["for-each-ref", "--count=100", "--format=%(refname)", "refs/heads", "refs/remotes"], hunchDir).split("\n").filter(Boolean);
+  const names = refs.flatMap((r) => paths.map((p) => ({ p, at: `${r}:./${p}` })));
+  const rows = git(["cat-file", "--batch-check=%(objecttype)"], hunchDir, names.map((n) => `${n.at}\n`).join("")).split("\n");
+  return new Set(names.filter((_, i) => rows[i] === "blob").map((n) => n.p));
+}
