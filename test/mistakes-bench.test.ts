@@ -40,3 +40,12 @@ test("mistakes: a run without Hunch goes from start to report", (t) => {
   assert.match(said, /csv-format none: repeated/);
   assert.match(said, /csv-format notes: right/);
 });
+
+test("bench projects are copied right after a commit, so git tidies nothing up behind them", async (t) => {
+  const home = mkdtempSync(join(tmpdir(), "hunch-bench-env-"));
+  t.after(() => cleanupDir(home));
+  const { personEnv } = await import(pathToFileURL(join(process.cwd(), "bench", "over-time", "env.mjs")).href);
+  const env = personEnv(join(home, "data"), join(home, "sam"), "Sam"), of = (key: string) => execFileSync("git", ["config", "--global", key], { env, encoding: "utf8" }).trim();
+  assert.equal(of("maintenance.auto"), "false");
+  assert.equal(of("gc.auto"), "0");
+});
