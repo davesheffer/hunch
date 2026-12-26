@@ -60,6 +60,50 @@ A lock ties a file to your approval. Your assistant can't change it, and any oth
 | `hunch locks --check` | Fail when a locked file changed |
 | `hunch unlock design/checkout.md` | Release it. Asks you in the terminal |
 
+## Specs
+
+A spec is an ordinary Markdown file in your repository. There is nothing to import. One line at the top marks it:
+
+```markdown
+---
+hunch: spec
+---
+# Checkout
+```
+
+You don't have to add that by hand. Ask your assistant "which of our documents are specs?", or run:
+
+```console
+$ hunch specs
+No document is marked as a spec.
+
+These read like specs:
+  docs/checkout-design.md
+Mark the ones that still hold: hunch specs --mark <files...>
+
+$ hunch specs --mark docs/checkout-design.md
+✓ docs/checkout-design.md
+```
+
+From then on, when your assistant opens `src/checkout/pay.js` and the spec names that file, it gets the sentence that names it, with the file and line to read on. So write the file name where you describe what it must do.
+
+- A file that already has `type: spec` in its front matter counts too.
+- A file with a date in its name, or `status: draft`, `superseded` or `shipped`, counts as history and stays silent. `hunch: spec` on a dated file overrules the date.
+- A spec informs, it doesn't block. For something that must never happen, make it a [rule](memory.md).
+
+## When a decision changes
+
+Documents repeat decisions, and go out of date when a decision is replaced. When your assistant replaces one, Hunch tells it at once which lines were written for the old one. It then suggests the new text, and you say yes:
+
+```console
+$ hunch supersede dec_e290237499 --by dec_a97788f0df
+✓ dec_e290237499 superseded by dec_a97788f0df …
+Written for the replaced decision:
+- docs/cart.md:3 "A cart is kept for a day."
+```
+
+Hunch finds a line when it names the decision, or when it was written in the same commit. It doesn't guess from the subject alone.
+
 ## Keep a document true
 
 Put a marker above a paragraph that repeats a decision:
@@ -73,7 +117,7 @@ We keep a cart for 24 hours.
 When the decision is replaced, you hear about it:
 
 ```console
-$ hunch heal
+$ hunch drift
 · docs.md — line 3: prose pinned to superseded dec_e290237499 (topic "cart-life");
   the current decision is dec_a97788f0df — "Cart kept for a week".
   Reconcile the prose with it, then re-pin.

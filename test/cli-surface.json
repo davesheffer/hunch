@@ -1323,14 +1323,6 @@
       }
     ]
   },
-  "team-refresh": {
-    "tests": [
-      {
-        "file": "test/team-of-five.test.ts",
-        "title": "an edit answers from the local clone while another process pulls, and not for longer than ten minutes"
-      }
-    ]
-  },
   "signoff": {
     "tests": [
       {
@@ -1342,40 +1334,16 @@
   "spec-sync": {
     "tests": [
       {
-        "file": "test/specsync-cli.test.ts",
-        "title": "[SS-6.7] check: clean exits 0; an untested clause exits 1; --json lists findings"
+        "file": "test/living-docs.test.ts",
+        "title": "hunch specs lists and marks; spec-sync says where to go"
       }
     ]
   },
-  "spec-sync add": {
+  "specs": {
     "tests": [
       {
-        "file": "test/specsync-cli.test.ts",
-        "title": "[SS-2.4] add derives the id from clause markers, proposes globs from named paths, never replaces a registered id"
-      }
-    ]
-  },
-  "spec-sync check": {
-    "tests": [
-      {
-        "file": "test/specsync-cli.test.ts",
-        "title": "[SS-6.7] check: clean exits 0; an untested clause exits 1; --json lists findings"
-      }
-    ]
-  },
-  "spec-sync off": {
-    "tests": [
-      {
-        "file": "test/specsync-cli.test.ts",
-        "title": "[SS-8.5][SS-1.3][SS-1.4] on is idempotent and imports legacy headers; off keeps the file; unparseable is refused untouched"
-      }
-    ]
-  },
-  "spec-sync on": {
-    "tests": [
-      {
-        "file": "test/specsync-cli.test.ts",
-        "title": "[SS-8.5][SS-1.3][SS-1.4] on is idempotent and imports legacy headers; off keeps the file; unparseable is refused untouched"
+        "file": "test/living-docs.test.ts",
+        "title": "hunch specs lists and marks; spec-sync says where to go"
       }
     ]
   },
@@ -1615,6 +1583,14 @@
       }
     ]
   },
+  "team-refresh": {
+    "tests": [
+      {
+        "file": "test/team-of-five.test.ts",
+        "title": "an edit answers from the local clone while another process pulls, and not for longer than ten minutes"
+      }
+    ]
+  },
   "test": {
     "tests": [
       {
@@ -1624,6 +1600,14 @@
       {
         "file": "test/integration-cli-commands-b.test.ts",
         "title": "cli:test: a failing TAP run is captured as a bug and keeps a non-zero exit; --dry-run writes nothing"
+      }
+    ]
+  },
+  "thoughts": {
+    "tests": [
+      {
+        "file": "test/team-thinking.test.ts",
+        "title": "two people think about one question at once, a third reads both, and a decision settles it"
       }
     ]
   },
@@ -1719,6 +1703,14 @@
       }
     ]
   },
+  "work": {
+    "tests": [
+      {
+        "file": "test/work-privately.test.ts",
+        "title": "working privately in a public repo with no overlay: nothing lands in .hunch/, and every worktree agrees"
+      }
+    ]
+  },
   "workspaces": {
     "tests": [
       {
@@ -1784,22 +1776,6 @@
       {
         "file": "test/hook-managers.test.ts",
         "title": "linked worktree of a temp repo: the shared hooks dir in the common git dir is still a plain install"
-      }
-    ]
-  },
-  "work": {
-    "tests": [
-      {
-        "file": "test/work-privately.test.ts",
-        "title": "working privately in a public repo with no overlay: nothing lands in .hunch/, and every worktree agrees"
-      }
-    ]
-  },
-  "thoughts": {
-    "tests": [
-      {
-        "file": "test/team-thinking.test.ts",
-        "title": "two people think about one question at once, a third reads both, and a decision settles it"
       }
     ]
   }

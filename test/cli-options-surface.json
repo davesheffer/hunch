@@ -234,8 +234,8 @@
   "check --comment": {
     "tests": [
       {
-        "file": "test/cli-flags-misc-2.test.ts",
-        "title": "check --comment writes only what somebody must act on, and needs --public-only"
+        "file": "test/guard-change.test.ts",
+        "title": "only removing a signed rule passes, and the report and the comment name it"
       }
     ]
   },
@@ -248,14 +248,6 @@
       {
         "file": "test/check-base-veto-freshness.test.ts",
         "title": "#426: a human-confirmed veto blocks the same in --staged, --commit and --base under --strict"
-      }
-    ]
-  },
-  "check --comment": {
-    "tests": [
-      {
-        "file": "test/guard-change.test.ts",
-        "title": "only removing a signed rule passes, and the report and the comment name it"
       }
     ]
   },
@@ -3476,30 +3468,6 @@
       }
     ]
   },
-  "spec-sync check --base": {
-    "tests": [
-      {
-        "file": "test/specsync-cli.test.ts",
-        "title": "[SS-6.7] check --base: an explicit ref works; an option-like value or no default branch exits 2"
-      }
-    ]
-  },
-  "spec-sync check --json": {
-    "tests": [
-      {
-        "file": "test/specsync-cli.test.ts",
-        "title": "[SS-6.7] check: clean exits 0; an untested clause exits 1; --json lists findings"
-      }
-    ]
-  },
-  "spec-sync check --require-junit": {
-    "tests": [
-      {
-        "file": "test/specsync-cli.test.ts",
-        "title": "[SS-4.7][SS-4.8][SS-4.9] check: a JUnit report older than a code edit is ignored; --require-junit flags it"
-      }
-    ]
-  },
   "stale --resync": {
     "tests": [
       {
@@ -4331,6 +4299,22 @@
       {
         "file": "test/hooks-only-where-set-up.test.ts",
         "title": "a plain init keeps the strict guard and auto-commit off, and says which is which"
+      }
+    ]
+  },
+  "specs --mark": {
+    "tests": [
+      {
+        "file": "test/living-docs.test.ts",
+        "title": "hunch specs lists and marks; spec-sync says where to go"
+      }
+    ]
+  },
+  "specs --json": {
+    "tests": [
+      {
+        "file": "test/living-docs.test.ts",
+        "title": "hunch specs lists and marks; spec-sync says where to go"
       }
     ]
   }

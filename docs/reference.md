@@ -31,7 +31,7 @@ Every command and every assistant tool. To learn what to use when, start with th
 | `--initiator <name>` | Which assistant started this command, so that its account is used for any drafting. |
 | `--cli-config <file>` | A file that describes another assistant's command line. |
 
-These leave in version 2.3 and are not described here: `hunch landscape`, `hunch spec-sync`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.
+These leave in version 2.3 and are not described here: `hunch landscape`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.
 
 ## Set up, update and remove
 
@@ -1517,7 +1517,7 @@ hunch wiki [options]
 
 ### hunch drift
 
-List places where the memory and the code or documents disagree.
+List places where the memory and the code or documents disagree, with what to do about each.
 
 ```
 hunch drift [options]
@@ -1528,13 +1528,18 @@ hunch drift [options]
 | `--fail-on <kinds>` | Also fail on these kinds, separated by commas. |
 | `--public-only` | Use only what is committed in this repository, not the shared or private memory. |
 
-### hunch heal
+### hunch specs
 
-The same list, with what to do about each.
+List your specs and the documents that read like one, or mark a document as a spec.
 
 ```
-hunch heal
+hunch specs [options]
 ```
+
+| Option | What it does |
+| --- | --- |
+| `--mark <files...>` | Mark these documents as specs: adds `hunch: spec` at the top. |
+| `--json` | Print the result as JSON, for a program. |
 
 ### hunch stale
 

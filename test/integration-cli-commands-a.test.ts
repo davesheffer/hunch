@@ -247,10 +247,10 @@ describe("CLI subcommands A (wiki, heal, context, adr, why, stats, bootstrap)", 
   test("cli:heal: reports the dead reference with its next action and writes nothing", () => {
     const before = snapshot(f.root);
     const r = ok(f, "heal");
-    assert.match(r.stdout, /dead reference\(s\)/);
+    assert.match(r.stdout, /\[dead-ref\]/);
     assert.ok(r.stdout.includes(DEC_DEAD), r.stdout);
     assert.match(r.stdout, /Heal: update the decision's related_files/);
-    assert.match(r.stdout, /read-only reconciliation report/);
+    assert.match(r.stdout, /now part of `hunch drift`/);
     assertUnchanged(before, f.root, "heal");
   });
 

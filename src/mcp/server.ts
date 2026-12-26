@@ -1,3 +1,4 @@
+import { docEchoNote } from "../integrations/docEcho.js";
 import { memoryStranded } from "../integrations/gitFootprint.js";
 import { leftOutNote, recordWithoutSecrets } from "../core/redaction.js";
 import { hooksLeftBehind } from "../integrations/health.js";
@@ -2978,6 +2979,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           : "";
         const supNote = (superseded ? ` Superseded ${superseded.id} (window closed at ${rec.valid_from}).`
           : decision.supersedes ? ` ${decision.supersedes} stays open: it is not in the store this record went to.` : "") + leftOut(decision.related_files, root);
+        const echoNote = superseded ? docEchoNote(root, superseded, rec) : "";
         const note = decision.commit && !fullSha ? ` (note: commit "${decision.commit}" could not be resolved — recorded as a standalone decision, not linked to a commit)` : "";
         const where = kept ? KEPT_NOTE + observed.note : decision.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
@@ -2989,7 +2991,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const onFile = store.getRec("decisions", id) ?? rec;
         const restsOn = JSON.stringify({ kind: "record", id, record_hash: stateHash(onFile), scope: partitionOf(store) });
         const chainNote = kept ? "" : `\n\nrests_on ref (for a nuryel receipt that implements this decision): ${restsOn}`;
-        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${watchNote(rec, given.problems)}${settledNote}${replaceNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
+        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${watchNote(rec, given.problems)}${settledNote}${echoNote}${replaceNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record decision: ${(e as Error).message}`);
       }

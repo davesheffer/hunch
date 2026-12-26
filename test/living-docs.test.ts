@@ -1,0 +1,171 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { prov, tempStore } from "./helpers.js";
+import { hunchCliArgs } from "./cli-invocation.js";
+import { computeDrift, docsLeftBehind, DRIFT_KINDS } from "../src/core/drift.js";
+import { DRIFT_ADVICE, driftLines } from "../src/core/driftAdvice.js";
+import { docKind, frontMatter, markSpec, specPassages, stillSaying } from "../src/core/livingDocs.js";
+import type { Decision } from "../src/core/types.js";
+import { docEchoNote, specsByFile } from "../src/integrations/docEcho.js";
+import { historyInFiles, linesForFiles, planHistoryFiles } from "../src/integrations/ruleFiles.js";
+
+const OLD = "dec_00000000aa", NEW = "dec_00000000bb";
+const DEC = (over: Partial<Decision> & { id: string }): Decision => ({
+  title: "t", topic: null, status: "accepted", context: "", decision: "", consequences: [], alternatives_rejected: [], rejected_tripwires: [],
+  related_components: [], related_files: [], supersedes: null, superseded_by: null, caused_by_bug: null, commit: null,
+  valid_from: "2026-01-01T00:00:00Z", valid_to: null, retired: { symbols: [], deps: [] }, provenance: prov(0.9), date: "2026-01-01T00:00:00Z", ...over,
+} as Decision);
+const month = DEC({ id: OLD, title: "Show the month on every date tab", decision: "Every date tab of the week strip shows its short month beside the day number.", status: "superseded", superseded_by: NEW });
+const strip = DEC({ id: NEW, title: "One month label for the week strip", decision: "The week strip shows one month label. Date tabs show the day only.", supersedes: OLD });
+
+function repo(t: { after(f: () => void): void }): { root: string; store: ReturnType<typeof tempStore>["store"]; put(rel: string, text: string): void; commit(message: string): string } {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  const git = (...a: string[]): string => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...a], { cwd: root, encoding: "utf8" }).trim();
+  git("init", "-q");
+  return {
+    root, store,
+    put(rel, text) { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); },
+    commit(message) { git("add", "-A"); git("commit", "-qm", message, "--no-verify"); return git("rev-parse", "HEAD"); },
+  };
+}
+
+test("a document is a spec when marked and in force; a dated or closed one is history", () => {
+  const kind = (rel: string, text: string) => docKind({ rel, text });
+  assert.equal(kind("docs/pay.md", "---\nhunch: spec\n---\n# Pay\n"), "spec");
+  assert.equal(kind("docs/pay.md", "---\r\ntitle: x\r\nhunch: spec # ours\r\n---\r\n# Pay\r\n"), "spec");
+  assert.equal(kind("docs/pay.md", "---\ntype: spec\nstatus: active\n---\n"), "spec");
+  assert.equal(kind("docs/pay.md", "---\nhunch: spec\nstatus: superseded\n---\n"), "history");
+  assert.equal(kind("docs/pay.md", "---\ntype: spec\nstatus: draft\n---\n"), "history");
+  assert.equal(kind("docs/specs/2026-01-02-pay.md", "# Pay design\n"), "history");
+  assert.equal(kind("docs/specs/2026-01-02-pay.md", "---\nhunch: spec\n---\n"), "spec", "the mark wins over the date");
+  assert.equal(kind("docs/pay-design.md", "# Pay\n"), "likely");
+  assert.equal(kind("docs/guide.md", "# Guide\n"), "other");
+  assert.equal(kind("docs/guide.md", "# Inspection guide\n"), "other", "\"inspection\" is no spec");
+  assert.equal(kind("wiki/pay-spec.md", "<!-- hunch:wiki pay -->\n# Pay spec\n"), "other", "written by Hunch");
+});
+
+test("marking adds one line and leaves the rest of the file alone", () => {
+  assert.equal(markSpec("# Pay\n"), "---\nhunch: spec\n---\n\n# Pay\n");
+  assert.equal(markSpec("---\ntitle: Pay\ntags: [a, b]\n---\n# Pay\n"), "---\nhunch: spec\ntitle: Pay\ntags: [a, b]\n---\n# Pay\n");
+  assert.equal(markSpec("---\r\ntitle: Pay\r\n---\r\n# Pay\r\n"), "---\r\nhunch: spec\r\ntitle: Pay\r\n---\r\n# Pay\r\n");
+  assert.equal(markSpec("\uFEFF# Pay\n"), "\uFEFF---\nhunch: spec\n---\n\n# Pay\n");
+  const marked = markSpec("# Pay\n")!;
+  assert.equal(markSpec(marked), marked, "twice is once");
+  assert.equal(markSpec("---\ntitle: never closed\n# Pay\n"), null);
+  assert.equal(markSpec("---\nhunch: ignore\n---\n"), null);
+  assert.equal(frontMatter("# no front matter\n"), null);
+});
+
+test("a replaced decision: only paragraphs with a certain link come up", () => {
+  const line = "Every date tab shows its short month beside the day number.";
+  const docs = [
+    { rel: "docs/board.md", text: `# Board\n\n## Week strip\n\n${line}\nIt wraps onto this line.\n\n## Colours\n\nBlue.\n` },
+    { rel: "docs/other.md", text: "# Week tabs\n\nThe month on a date tab of the week strip is explained elsewhere.\n" },
+    { rel: "docs/history/x.md", text: "# x\n" },
+  ];
+  assert.deepEqual(stillSaying(docs, month, strip, new Map()), [], "the same subject is no link");
+  const found = stillSaying(docs, month, strip, new Map([["docs/board.md", new Set([line, "Blue."])]]));
+  assert.deepEqual(found.map((p) => [p.rel, p.line, p.text]), [["docs/board.md", 5, `${line} It wraps onto this line.`]]);
+  const both = { ...strip, commit: "abc" };
+  assert.deepEqual(stillSaying(docs, { ...month, commit: "abc" }, both, new Map([["docs/board.md", new Set([line])]])), [], "learned from one commit: the text was written after both");
+  const named = (text: string) => stillSaying([{ rel: "docs/a.md", text }], month, strip, new Map()).length;
+  assert.equal(named(`# A\n\nTabs show the month (${OLD}).\n`), 1);
+  assert.equal(named(`# A\n\n${NEW} supersedes ${OLD}.\n`), 0);
+  assert.equal(named(`# A\n\nThis was ${OLD}, no longer in force.\n`), 0);
+});
+
+test("replacing a decision names the document lines its own commit wrote, also when only its record says which commit", (t) => {
+  for (const viaRecord of [false, true]) {
+    const r = repo(t);
+    r.put("docs/board.md", "# Board\n\nEvery date tab shows its short month beside the day number.\n");
+    r.put("docs/guide.md", "# Guide\n\nRun the app.\n");
+    if (viaRecord) r.put(`.hunch/decisions/${OLD}.json`, "{}");
+    const sha = r.commit("month on tabs");
+    const note = docEchoNote(r.root, { ...month, commit: viaRecord ? null : sha }, strip);
+    assert.match(note, /docs\/board\.md:3 .*short month/);
+    assert.doesNotMatch(note, /guide/);
+    r.put("docs/board.md", "# Board\n\nThe week strip has one month label.\n");
+    assert.equal(docEchoNote(r.root, { ...month, commit: viaRecord ? null : sha }, strip), "", "already brought along");
+  }
+});
+
+test("hunch supersede prints the document that still says the old thing", (t) => {
+  const r = repo(t);
+  r.put("docs/board.md", `# Board\n\nTabs show the month (${OLD}).\n`);
+  r.store.json.put("decisions", { ...month, status: "accepted", superseded_by: null });
+  r.store.json.put("decisions", { ...strip, supersedes: null });
+  r.commit("start");
+  const out = spawnSync(process.execPath, hunchCliArgs("supersede", OLD, "--by", NEW), { cwd: r.root, encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /docs\/board\.md:3 /);
+  assert.match(out.stdout, /same commit/);
+});
+
+test("drift names a living document that follows a replaced decision, and its way out", (t) => {
+  const r = repo(t);
+  r.store.json.put("decisions", month);
+  r.store.json.put("decisions", strip);
+  r.put("docs/board.md", `# Board\n\nTabs show the month (${OLD}).\n\n- ${OLD} was replaced by ${NEW}.\n`);
+  r.put("docs/plans/2026-01-01-board.md", `# Plan\n\nPer ${OLD}.\n`);
+  const findings = computeDrift(r.store, r.root).findings.filter((f) => f.kind === "doc-names-replaced");
+  assert.deepEqual(findings.map((f) => f.id), ["docs/board.md"]);
+  assert.match(findings[0]!.detail, new RegExp(`line 3: follows ${OLD}.*${NEW}`));
+  assert.match(driftLines(findings).at(-1)!, /Heal: /);
+  for (const kind of DRIFT_KINDS) assert.match(DRIFT_ADVICE[kind], /^Heal: /, kind);
+});
+
+test("a spec passage reaches the assistant with the file it names", (t) => {
+  const r = repo(t);
+  r.put("src/user/language.ts", "export {};\n"); r.put("src/a/index.ts", "export {};\n"); r.put("src/b/index.ts", "export {};\n");
+  r.put("docs/users.md", "---\nhunch: spec\n---\n# Users\n\n## Language\n\n- `PUT /language` (`language.ts`) takes the user from the session,\n  never from the body.\n- Shared code is in index.ts.\n");
+  r.put("docs/notes.md", "# Notes\n\n`src/a/index.ts` is old.\n");
+  r.commit("start");
+  const specs = specsByFile(r.root, { again: true });
+  assert.deepEqual([...specs.keys()], ["src/user/language.ts"], "a name two files share, and an unmarked document, say nothing");
+  assert.deepEqual([...specsByFile(r.root).keys()], ["src/user/language.ts"], "a hook reads what was kept");
+  const history = { decisions: [], bugs: [], specs };
+  const [line] = [...linesForFiles(["src/user/language.ts"], [], history).values()];
+  assert.match(line!, /^- Spec "Language": .*takes the user from the session, never from the body\. \(docs\/users\.md:8\)$/);
+  const [text] = [...planHistoryFiles(history).values()];
+  assert.ok(text!.includes(line!));
+  assert.equal(historyInFiles(r.root, "src/user/language.ts", history).size, 0, "nothing on disk yet");
+});
+
+test("the most specific section comes first", () => {
+  const docs = [{ rel: "s.md", text: "---\nhunch: spec\n---\n# All\n\na.ts b.ts c.ts\n\n# One\n\nOnly a.ts matters.\n" }];
+  assert.deepEqual(specPassages(docs, ["a.ts", "b.ts", "c.ts"]).get("a.ts")!.map((p) => p.heading), ["One", "All"]);
+});
+
+test("hunch specs lists and marks; spec-sync says where to go", (t) => {
+  const r = repo(t);
+  r.put("docs/pay-spec.md", "# Pay\n\nsrc/pay.ts\n"); r.put("src/pay.ts", "export {};\n"); r.put("docs/broken-spec.md", "---\ntitle: x\n");
+  r.commit("start");
+  const run = (...a: string[]) => spawnSync(process.execPath, hunchCliArgs(...a), { cwd: r.root, encoding: "utf8" });
+  assert.match(run("specs").stdout, /These read like specs:\n {2}docs\/broken-spec\.md\n {2}docs\/pay-spec\.md/);
+  assert.match(run("specs", "--mark", "docs/pay-spec.md").stdout, /✓ docs\/pay-spec\.md/);
+  assert.equal(readFileSync(join(r.root, "docs/pay-spec.md"), "utf8"), "---\nhunch: spec\n---\n\n# Pay\n\nsrc/pay.ts\n");
+  assert.deepEqual(JSON.parse(run("specs", "--json").stdout), { specs: [{ doc: "docs/pay-spec.md", files: 1 }], likely: ["docs/broken-spec.md"] });
+  const bad = run("specs", "--mark", "docs/broken-spec.md", "docs/none.md");
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /broken-spec\.md: its front matter can't be read[^]*none\.md: no markdown document/);
+  assert.ok(!existsSync(join(r.root, "docs/none.md")));
+  const gone = run("spec-sync", "check");
+  assert.equal(gone.status, 1);
+  assert.match(gone.stderr, /removed in 2\.3\.0: .*hunch specs --mark/);
+});
+
+test("a pull request hears of a document its own replacement left behind, and of no older one", (t) => {
+  const r = repo(t);
+  r.put("docs/board.md", `# Board\n\nTabs show the month (${OLD}).\n`);
+  r.store.json.put("decisions", month); r.store.json.put("decisions", strip);
+  r.commit("start");
+  const all = r.store.json.loadAll("decisions");
+  assert.deepEqual(docsLeftBehind(all, r.root, ["docs/board.md"]), []);
+  const [found, ...more] = docsLeftBehind(all, r.root, [`.hunch/decisions/${OLD}.json`]);
+  assert.equal(more.length, 0);
+  assert.equal(found!.id, "docs/board.md");
+});

@@ -1,0 +1,177 @@
+/**
+ * Documents people keep by hand, next to the memory: which of them are specs, which are a record of
+ * their day, and which paragraphs still say what a decision said before it was replaced.
+ * Only certain links count: a paragraph names the decision, or was written in the decision's own
+ * commit. Sharing a subject is no link. No model, no git and no writes in here.
+ */
+import type { Decision } from "./types.js";
+
+export interface Doc { rel: string; text: string }
+
+const FRONT = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
+/** The plain `key: value` lines of a document's front matter; null when it has none. */
+export function frontMatter(text: string): Map<string, string> | null {
+  const block = FRONT.exec(text)?.[1];
+  if (block === undefined) return null;
+  const out = new Map<string, string>();
+  for (const line of block.split(/\r?\n/)) {
+    const m = /^([A-Za-z][\w-]*):[ \t]*(.*)$/.exec(line);
+    if (m) out.set(m[1]!.toLowerCase(), m[2]!.replace(/[ \t]+#.*$/, "").trim().replace(/^(["'])(.*)\1$/, "$2"));
+  }
+  return out;
+}
+
+/** What Hunch itself keeps in a document, emptied line by line so the numbers stay right. */
+const stripHunchBlocks = (text: string): string => text.replace(/<!-- HUNCH:START[^]*?<!-- HUNCH:END -->/g, (m) => m.replace(/[^\n]/g, ""));
+
+const HISTORY_DIR = /(?:^|\/)(?:archive|archived|done|releases|reports|audits|handoffs|postmortems|changelogs?|templates|examples)\//i;
+const HISTORY_NAME = /(?:^|\/)(?:changelog|history|log|migration_log)\.mdx?$/i;
+const DATED = /(?:^|\/)\d{4}-\d{2}(?:-\d{2})?[-_ .]/;
+const CLOSED = /^(?:superseded|shipped|archived|done|deprecated|historical|obsolete|rejected|draft|proposed)\b/i;
+const SPEC_NAME = /(?:^|[-_ ./])(?:spec|specs|specification|design|designs|requirements|prd|rfc)(?=[-_ ./]|$)/i;
+
+/** "spec": marked as one and in force. "likely": reads like one, nobody marked it. "history": tells
+ *  of its own day, or says itself that it no longer (or not yet) holds. */
+export type DocKind = "spec" | "likely" | "history" | "other";
+export function docKind({ rel, text }: Doc): DocKind {
+  if (byHunch(text)) return "other";
+  const head = frontMatter(text);
+  const mark = head?.get("hunch")?.toLowerCase();
+  if (CLOSED.test(head?.get("status") ?? "")) return "history";
+  if (mark === "spec") return "spec";
+  if (mark) return "other";
+  if (HISTORY_DIR.test(rel) || HISTORY_NAME.test(rel) || DATED.test(rel)) return "history";
+  if (head?.get("type")?.toLowerCase() === "spec") return "spec";
+  const title = /^#[ \t]+(.+)$/m.exec(text)?.[1] ?? "";
+  return SPEC_NAME.test(rel.replace(/\.mdx?$/i, "")) || SPEC_NAME.test(title) ? "likely" : "other";
+}
+
+/** A page Hunch generates from the memory: brought up to date by writing it again. */
+export const byHunch = (text: string): boolean => /^\uFEFF?\s*(?:---[^]{0,2000}?\n---\s*)?<!-- hunch:(?:wiki|generated)\b/.test(text.slice(0, 2400));
+
+export interface Section { rel: string; heading: string; line: number; lines: string[] }
+/** A document cut at its headings. What Hunch itself wrote into it is left out. */
+export function docSections({ rel, text }: Doc): Section[] {
+  const out: Section[] = [];
+  const front = FRONT.exec(text)?.[0].split("\n").length ?? 1;
+  let at: Section = { rel, heading: "", line: 1, lines: [] }, fence = "";
+  for (const [i, line] of stripHunchBlocks(text).split(/\r?\n/).entries()) {
+    if (i < front - 1) { at.lines.push(""); continue; }
+    const mark = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark) fence = !fence ? mark : mark[0] === fence[0] && mark.length >= fence.length ? "" : fence;
+    const heading = fence || mark ? null : /^#{1,6}[ \t]+(.+?)[ \t]*#*$/.exec(line);
+    if (!heading) { at.lines.push(line); continue; }
+    out.push(at);
+    at = { rel, heading: heading[1]!, line: i + 1, lines: [""] };
+  }
+  out.push(at);
+  return out.filter((s) => s.lines.some((l) => l.trim()));
+}
+
+const COMMON = new Set("the and for with from that this into not are was were has have had but only its via when than then per all any new use used add set can must now out off our you your who which will each both more less same over under after before still also they them does did done instead never always every one two".split(" "));
+/** The words of a text, in any script, each with the parts a path or a name is made of. */
+export function wordsOf(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const [word] of text.matchAll(/[\p{L}\p{N}_$][\p{L}\p{N}_$.\/-]*[\p{L}\p{N}_$]|\p{N}/gu)) {
+    for (const part of [word, ...word.split(/[-/.]/)]) {
+      const w = part.toLowerCase().replace(/(?<=[a-z]{3})(?:ing|ed|es|s)$/, "");
+      if ((w.length > 2 || /^\p{N}+$/u.test(w)) && !COMMON.has(w)) out.add(w);
+    }
+  }
+  return out;
+}
+
+/** The sentence a line belongs to: with the lines it wraps onto, up to a blank line or the next item. */
+function wrapped(lines: readonly string[], at: number): string {
+  let text = lines[at]!.trim();
+  for (let i = at + 1; i < lines.length && text.length < 400; i++) {
+    const next = lines[i]!;
+    if (!next.trim() || /^\s*(?:[-*+>|]|\d+[.)]|`{3,}|~{3,}|<!--)/.test(next) || text.startsWith("|")) break;
+    text += ` ${next.trim()}`;
+  }
+  return text;
+}
+
+export interface Paragraph { rel: string; line: number; text: string; named: boolean }
+/** How alike a line and the replaced decision must be when only their commit links them. */
+const ALIKE = 24, MIN_WORDS = 4;
+const REPLACED = /\b(?:supersed\w*|replac\w*|retire[sd]?|was|formerly|previously|no longer|instead of|until)\b/i;
+
+/** Paragraphs that may still say what `old` said, the surest first. `written`: per document, the
+ *  lines `old`'s own commit added to it. */
+export function stillSaying(docs: readonly Doc[], old: Decision, next: Decision, written: ReadonlyMap<string, ReadonlySet<string>>): Paragraph[] {
+  // Learned from one commit, both were already true when the document was written.
+  const sameCommit = !!old.commit && old.commit === next.commit;
+  const sections = docs.filter((d) => !byHunch(d.text) && docKind(d) !== "history" || frontMatter(d.text)?.get("hunch") === "spec").flatMap(docSections);
+  if (!sections.some((s) => written.has(s.rel) || s.lines.some((l) => l.includes(old.id)))) return [];
+  const df = new Map<string, number>();
+  for (const s of sections) for (const w of wordsOf(`${s.heading}\n${s.lines.join("\n")}`)) df.set(w, (df.get(w) ?? 0) + 1);
+  // The added sections stand for ordinary prose, so a project with three documents can judge too.
+  const rare = (w: string): number => Math.log((sections.length + 25) / (df.get(w) ?? 0.5));
+  const title = wordsOf(old.title), said = wordsOf(`${old.title} ${old.decision}`);
+  const found: (Paragraph & { score: number })[] = [];
+  for (const s of sections) {
+    const own = sameCommit ? undefined : written.get(s.rel);
+    let best: (Paragraph & { score: number }) | null = null;
+    for (const [i, line] of s.lines.entries()) {
+      const named = line.includes(old.id);
+      // It already tells what came of the decision.
+      if (named && (line.includes(next.id) || REPLACED.test(line))) continue;
+      if (!named && !own?.has(line.trim())) continue;
+      const words = wordsOf(line);
+      const shared = [...said].filter((w) => words.has(w) && rare(w) > 1);
+      if (!named && shared.length < MIN_WORDS) continue;
+      const score = shared.reduce((n, w) => n + rare(w) * (title.has(w) ? 1.5 : 1), 0) * Math.min(1, 6 / Math.sqrt(words.size)) + (named ? 1000 : 0);
+      if (score >= ALIKE && (!best || score > best.score)) best = { rel: s.rel, line: s.line + i, text: wrapped(s.lines, i), named, score };
+    }
+    if (best) found.push(best);
+  }
+  return found.sort((a, b) => b.score - a.score).map(({ score: _, ...p }) => p);
+}
+
+const CODE = /[\w@.-]+(?:\/[\w@.[\]-]+)*\.[A-Za-z][\w]{0,9}\b/g;
+export interface SpecPassage { rel: string; line: number; heading: string; text: string }
+/** Code file -> the spec sections that name it, those about the fewest files first. */
+export function specPassages(docs: readonly Doc[], files: readonly string[]): Map<string, SpecPassage[]> {
+  const known = new Set(files), byName = new Map<string, string | null>();
+  for (const f of files) { const name = f.slice(f.lastIndexOf("/") + 1); byName.set(name, byName.has(name) ? null : f); }
+  const found = new Map<string, (SpecPassage & { names: number })[]>();
+  for (const s of docs.filter((d) => docKind(d) === "spec").flatMap(docSections)) {
+    const here = new Map<string, { line: number; text: string }>();
+    for (const [i, line] of s.lines.entries()) for (const [raw] of line.matchAll(CODE)) {
+      const name = raw.replace(/^(?:\.{1,2}\/)+/, "");
+      const only = byName.get(name.slice(name.lastIndexOf("/") + 1));
+      const file = known.has(name) ? name : only && (only === name || only.endsWith(`/${name}`)) ? only : null;
+      if (file && !/\.mdx?$/i.test(file) && !here.has(file)) here.set(file, { line: s.line + i, text: wrapped(s.lines, i) });
+    }
+    for (const [file, at] of here) (found.get(file) ?? found.set(file, []).get(file)!).push({ rel: s.rel, heading: s.heading, ...at, names: here.size });
+  }
+  return new Map([...found].map(([file, all]) => [file, all.sort((a, b) => a.names - b.names || a.line - b.line).map(({ names: _, ...p }) => p)]));
+}
+
+/** The document marked as a spec, everything else in it untouched; null when its front matter can't
+ *  be read or says something else about Hunch. */
+export function markSpec(text: string): string | null {
+  const eol = /\r\n/.test(text) ? "\r\n" : "\n";
+  const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const body = text.slice(bom.length);
+  const head = frontMatter(text);
+  if (!head) return /^---[ \t]*\r?\n/.test(body) ? null : `${bom}---${eol}hunch: spec${eol}---${eol}${eol}${body}`;
+  if (head.has("hunch")) return head.get("hunch")!.toLowerCase() === "spec" ? text : null;
+  return `${bom}${body.replace(/^---[ \t]*\r?\n/, (open) => `${open}hunch: spec${eol}`)}`;
+}
+
+/** Lines of a document meant to hold today that name a replaced decision as if it still stood. */
+export function namesReplaced(doc: Doc, replaced: ReadonlyMap<string, Decision>): { line: number; id: string }[] {
+  if (!doc.text.includes("dec_") || byHunch(doc.text) || docKind(doc) === "history") return [];
+  const out: { line: number; id: string }[] = [];
+  for (const s of docSections(doc)) for (const [i, line] of s.lines.entries()) {
+    // Topic markers have their own check.
+    if (line.includes("hunch:topic") || REPLACED.test(line)) continue;
+    for (const [id] of line.matchAll(/\bdec_[0-9a-f]{10}\b/g)) {
+      const next = replaced.get(id)?.superseded_by;
+      if (next && !line.includes(next)) out.push({ line: s.line + i, id });
+    }
+  }
+  return out;
+}

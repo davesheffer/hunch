@@ -395,6 +395,7 @@ export function renderComment(r: CheckReport, extras: SarifExtras = {}): string 
     else if (p.result === "violated") look.push(`- Policy \`${p.id}\`: ${clip(p.explanation, 240)}`);
   }
   for (const s of extras.scanIssues ?? []) fix.push(`- ${codeSpan(s.path)} could not be read, so nothing in it was checked: ${clip(s.detail, 240)}`);
+  for (const d of extras.docs ?? []) look.push(`- ${codeSpan(d.id)} ${clip(d.detail, 240)}`);
   if (!fix.length && !look.length) return "";
 
   const things = (n: number): string => `${n} thing${n === 1 ? "" : "s"}`;
@@ -417,6 +418,8 @@ export interface SarifExtras {
   conformance?: Array<{ decision: string; title: string; detail: string; why?: string; bug?: string }>;
   policies?: Array<{ id: string; result: string; explanation: string; blocks: boolean; receipt: string; gateError?: string }>;
   scanIssues?: Array<{ path: string; detail: string; code: string }>;
+  /** Documents that still follow a decision this change replaced. */
+  docs?: Array<{ id: string; detail: string }>;
 }
 
 interface SarifResult {

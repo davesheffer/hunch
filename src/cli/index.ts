@@ -38,9 +38,11 @@ import { registerRemovedCommands } from "./removed.js";
 import { shortenHelp } from "./seldomUsed.js";
 import { registerUpdateCommand } from "./update.js";
 import { registerVerifyCommand } from "./verify.js";
-import { registerSpecSyncCommand } from "./specsyncCommand.js";
+import { registerSpecsCommand } from "./specsCommand.js";
+import { driftLines } from "../core/driftAdvice.js";
 import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
+import { docEchoNote } from "../integrations/docEcho.js";
 import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
 import { KeptRecords } from "../store/keptRecords.js";
@@ -184,7 +186,7 @@ import type { RelevanceVerdict, ExistingDecisionRef } from "../synthesis/provide
 import { loadGoldenSet, evaluateRetrieval, evaluateTraversalLift } from "../eval/harness.js";
 import { loadGuardCases, evalGuards, generateGuardCases } from "../eval/guards.js";
 import { loadGroundingCases, evaluateGroundingSelection } from "../eval/grounding.js";
-import { DRIFT_KINDS, computeDrift } from "../core/drift.js";
+import { DRIFT_KINDS, computeDrift, docsLeftBehind } from "../core/drift.js";
 import { renderCompilerScorecard, scoreCompilerCaseBank } from "../constitution/scorecard.js";
 import { generateWiki, wikiIsHere, wikiStatus, wikiPrompt, publicHome, privateHome, readWikiManifestAt, nowData, unconfirmedRoadmapMarker, type WikiPack } from "../wiki/wiki.js";
 import { adoptProsePrompt } from "../wiki/adopt.js";
@@ -296,7 +298,7 @@ registerMilestoneCommand(program);
 registerSignoffCommand(program);
 registerThoughtsCommand(program, storeFor);
 registerVerifyCommand(program);
-registerSpecSyncCommand(program);
+registerSpecsCommand(program);
 registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
   const { store, root } = storeFor();
   if (!repositoryUsesRemote(root, `https://github.com/${repository}.git`)) {
@@ -5777,7 +5779,7 @@ program
         scanIssues: semanticIssues.map((s) => ({ path: s.path, detail: s.detail, code: s.code })),
       };
       if (sarif) console.log(renderSarif(report, HUNCH_VERSION, extras));
-      if (opts.comment !== undefined) writeFileSync(opts.comment, renderComment(report, extras));
+      if (opts.comment !== undefined) writeFileSync(opts.comment, renderComment(report, { ...extras, docs: opts.base ? docsLeftBehind(store.json.loadAll("decisions"), root, rangeFiles(opts.base, root)) : [] }));
     }
 
     if (teamFreshnessFailure) console.error(`error: ${teamFreshnessFailure}`);
@@ -6081,7 +6083,7 @@ program
     }
     store.reindex();
     pumpMemoryHome(store, root, home, `hunch: supersede ${oldId} by ${opts.by}`);
-    console.log(`✓ ${oldId} superseded by ${opts.by} — window closed at ${closed.valid_to?.slice(0, 10)}.`);
+    console.log(`✓ ${oldId} superseded by ${opts.by} — window closed at ${closed.valid_to?.slice(0, 10)}.${docEchoNote(root, closed, by)}`);
     store.close();
   });
 
@@ -7769,7 +7771,7 @@ program
 // ---- drift (doc≠graph detector; advisory + CI-gateable) -------------------
 program
   .command("drift")
-  .description("Detect memory drift: dead refs, dangling supersedes, stale 'proposed' docs, commit-unresolvable (a decision cites a commit that no longer resolves in this repository), doc≠graph anchor-stale (a file still anchored to a superseded decision), markdown sections whose <!-- hunch:topic … dec_id --> pin points at a superseded or missing decision (AGENTS.md/CLAUDE.md as a drift surface), and ledger≠records replay divergence when this partition has a change ledger. Exits non-zero on any anchor-stale drift, topic collision or replay divergence — the doc≠graph and ledger≠records gate. --fail-on adds further kinds to the gate (the release gate passes finding-stale).")
+  .description("Where memory, documents and code no longer agree, and what to do about each. Exits non-zero when a document or a file follows a replaced decision, a topic has two current decisions, or the change ledger differs from the records; --fail-on adds further kinds.")
   .option("--fail-on <kinds>", `comma-separated drift kinds that also fail the gate (${DRIFT_KINDS.join(", ")})`)
   .option("--public-only", "check only the records committed here; the shared or private memory is neither needed nor read")
   .action((opts: { failOn?: string; publicOnly?: boolean }) => {
@@ -7796,7 +7798,7 @@ program
         console.log(`✓ No drift — memory is in sync with the code/docs.${replay ? ` Replay OK: ${scopePath(own)} ledger head ${replay.ledger.head_seq}, ${replay.records.verified + replay.records.verified_by_idempotency} record(s) verified.` : ""}`);
         return;
       }
-      for (const f of findings.slice(0, 50)) console.log(`· [${f.kind}] ${f.id} — ${f.detail}`);
+      for (const line of driftLines(findings)) console.log(line);
       for (const [topic, decs] of collisions) console.log(`· [topic-collision] "${topic}" has ${decs.length} live decisions: ${decs.map((d) => d.id).join(", ")} — run \`hunch reconcile-topics\``);
       for (const d of replay?.divergences ?? []) console.log(`· [replay-${d.kind}] ${d.record_id} — ${d.detail}`);
       if (replayCount && !replayFailing.length) console.log(`· [replay-fingerprint] ${scopePath(own)}: ledger fold ${replay!.replay_hash} ≠ stored ${replay!.stored_hash}`);
@@ -8151,103 +8153,16 @@ program
     }
   });
 
-// ---- heal (decision-grounded drift reconciliation front door) -------------
+// ---- heal: what `hunch drift` says, under its old name --------------------
 program
-  .command("heal")
-  .description("Drift reconciliation front door: every `hunch drift` finding with its next action — doc≠graph anchor-stale (reconcile toward the current decision), dead refs, dangling supersedes, stale 'proposed' docs. Read-only — proposes, never rewrites. Escalate to /capture only if the DECISION (not the doc) is stale.")
+  .command("heal", { hidden: true })
+  .description("Now part of `hunch drift`, which says what to do about each finding.")
   .action(() => {
     const { store, root } = storeFor();
     try {
       const findings = computeDrift(store, root).findings;
-      if (!findings.length) {
-        console.log("✓ No drift to heal — memory matches the code and docs.");
-        return;
-      }
-      // Every drift kind heals here — `hunch drift` reporting N findings while heal
-      // says "nothing to heal" reads as a broken loop (bug_drift_heal_asymmetry).
-      const kind = (k: string) => findings.filter((f) => f.kind === k);
-      const anchor = kind("anchor-stale");
-      if (anchor.length) {
-        console.log(`${anchor.length} anchored section(s) drifted from the graph (doc≠graph):\n`);
-        for (const f of anchor) console.log(`· ${f.detail}`);
-        console.log(`\nHeal A (doc stale): edit each file to match its CURRENT decision — a prose fix.`);
-        console.log(`Heal B (decision stale): only if the DECISION is wrong now, run /capture (hunch_capture_decision) to supersede it, then re-derive the doc.\n`);
-      }
-      const docAnchor = [...kind("doc-anchor-stale"), ...kind("doc-anchor-dangling")];
-      if (docAnchor.length) {
-        console.log(`${docAnchor.length} markdown section(s) drifted from the graph (prose≠graph):\n`);
-        for (const f of docAnchor) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: edit the prose to match the CURRENT decision, then update the pin in the <!-- hunch:topic … --> marker to its id. If the DECISION is what's wrong, run /capture to supersede it first.\n`);
-      }
-      const dead = kind("dead-ref");
-      if (dead.length) {
-        console.log(`${dead.length} dead reference(s) — an in-force decision points at a file that no longer exists:\n`);
-        for (const f of dead) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: update the decision's related_files to the file's new location — or supersede the decision if it no longer applies.\n`);
-      }
-      const dangling = kind("supersede");
-      if (dangling.length) {
-        console.log(`${dangling.length} dangling supersede(s) — the old decision was never properly closed:\n`);
-        for (const f of dangling) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: run \`hunch supersede <old> --by <new>\` to close the window and link them.\n`);
-      }
-      const docStale = kind("doc-stale");
-      if (docStale.length) {
-        console.log(`${docStale.length} stale doc(s) — still marked proposed/not-implemented but the code shipped:\n`);
-        for (const f of docStale) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: update the doc's status marker to match reality.\n`);
-      }
-      const wikiStale = kind("wiki-stale");
-      if (wikiStale.length) {
-        console.log(`${wikiStale.length} generated wiki page(s) drifted from the graph:\n`);
-        for (const f of wikiStale) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: run \`hunch wiki --heal\` — regenerates only the stale pages (the wiki is a derived view; never edit it by hand).\n`);
-      }
-      // The MADR projection: three kinds, three different human actions — which is
-      // why they are separate sections rather than one "run export-adr" line.
-      const madrStale = kind("madr-stale");
-      if (madrStale.length) {
-        console.log(`${madrStale.length} exported ADR(s) drifted from the graph:\n`);
-        for (const f of madrStale) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: run \`hunch export-adr\` — the corpus is a disposable projection (the graph stays the source of truth). Normally this never appears: the projection refreshes automatically on every capture.\n`);
-      }
-      const madrEdited = kind("madr-edited");
-      if (madrEdited.length) {
-        console.log(`${madrEdited.length} generated ADR(s) were hand-edited — the next export would overwrite them:\n`);
-        for (const f of madrEdited) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal A (the DECISION is what changed): move the edit into the decision via /capture, then let the projection regenerate — the edit survives because it now lives in the graph.`);
-        console.log(`Heal B (you want to own this file): delete the hunch:generated marker. The export refuses it from then on and it becomes a hand-written ADR.\n`);
-      }
-      const madrOrphan = kind("madr-orphan");
-      if (madrOrphan.length) {
-        console.log(`${madrOrphan.length} generated ADR(s) have no decision behind them any more:\n`);
-        for (const f of madrOrphan) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: delete the file, or run \`hunch export-adr\` to regenerate the corpus without it. If the decision moved to the private overlay, the file is a PUBLIC artifact of a now-private record — delete it.\n`);
-      }
-      // Every drift kind heals here — see bug_drift_heal_asymmetry above. premise-stale
-      // shipped in the drift report without a section here, so a repo whose ONLY drift
-      // was a dead premise got "N findings" from `hunch drift` and a bare closing line
-      // from `hunch heal` — exactly the broken loop that bug is about.
-      const premiseStale = kind("premise-stale");
-      if (premiseStale.length) {
-        console.log(`${premiseStale.length} decision(s) rest on a premise that no longer holds (world≠graph):\n`);
-        for (const f of premiseStale) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: this is a HUMAN call — the decision's authority is unchanged until you make it. Re-attest (update the premise's review_by/attested), supersede via /capture, or retire the decision. Keeping it for consistency is a valid answer.\n`);
-      }
-      // Every drift kind must heal here.
-      const commitUnresolvable = kind("commit-unresolvable");
-      if (commitUnresolvable.length) {
-        console.log(`${commitUnresolvable.length} decision(s) cite a commit that no longer resolves in this repository:\n`);
-        for (const f of commitUnresolvable) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: this is a HUMAN call. Check \`hunch repair-provenance\` for a queued match (the post-merge hook detects them while the commit is still resolvable, but never applies one unattended), then run \`hunch repair-provenance --apply\` to confirm it. If the commit is already gone from this clone, the host usually still has it: fetch the merged pull request's head (GitHub: \`git fetch origin refs/pull/<number>/head\`), then \`hunch repair-provenance --range <squash-commit>^..<squash-commit>\` can match it again. Failing that, correct the provenance by hand or keep it as historical record.\n`);
-      }
-      const fenceUnclosed = kind("doc-fence-unclosed");
-      if (fenceUnclosed.length) {
-        console.log(`${fenceUnclosed.length} markdown file(s) open a code fence that never closes, hiding the topic markers below it:\n`);
-        for (const f of fenceUnclosed) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: close the fence (a line of the same \`\`\` or ~~~ run) where the example ends; the markers after it become live again.\n`);
-      }
-      console.log(`Hunch never rewrites prose for you; this is a read-only reconciliation report.`);
+      console.log(findings.length ? driftLines(findings).join("\n") : "✓ No drift to heal — memory matches the code and docs.");
+      console.log(dim("\n`hunch heal` is now part of `hunch drift`."));
     } finally {
       store.close();
     }

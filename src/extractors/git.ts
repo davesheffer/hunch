@@ -4055,6 +4055,23 @@ export function commitDiff(sha: string, cwd: string, maxBytes = SYNTHESIS_DIFF_B
   return capDiff(clean.diff, maxBytes);
 }
 
+/** Markdown file -> the lines this commit added to it, long enough to be told apart. */
+export function linesAddedToDocs(sha: string, cwd: string): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  let own: Set<string> | null = null;
+  for (const line of gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--format=", "--unified=0", "--", "*.md"], cwd).split(/\r?\n/)) {
+    if (line.startsWith("diff --git ")) own = null;
+    else if (!own && line.startsWith("+++ b/")) out.set(line.slice(6).replace(/\t$/, ""), own = new Set());
+    else if (own && line.startsWith("+") && line.length > 25) own.add(line.slice(1).trim());
+  }
+  return out;
+}
+
+/** The commit that brought this file into the history, or null. */
+export function commitThatAdded(rel: string, cwd: string): string | null {
+  return gitSafe(["log", "-1", "--diff-filter=A", "--format=%H", "--", rel], cwd).trim() || null;
+}
+
 const MAX_FIX_FILES = 20;
 const MAX_FIX_RANGES = 60;
 const MAX_FIX_LINES = 400;

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A spec is an ordinary document in your repository.** Mark it with one line, `hunch: spec`, by hand or with `hunch specs --mark`. When your assistant opens code the spec names, it gets the sentence that names it. `hunch specs` lists your specs and the documents that read like one. Nothing is imported or copied.
+- **Documents follow when a decision is replaced.** Hunch tells your assistant at once which lines were written for the old decision, so the text changes in the same commit. It goes by the decision's id and by the commit the text came from, not by the subject.
+- **`hunch drift` says what to do about each finding.** `hunch heal` said the same in other words and is now part of it. Drift also finds a document that still follows a replaced decision without a marker.
+- **`hunch spec-sync` is gone.** Specs as documents take its place. The command says so for one version.
+
 ## 2.2.0 — 2026-12-24
 
 The agent knows before it writes.

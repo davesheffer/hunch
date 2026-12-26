@@ -117,7 +117,7 @@ export async function renderReference() {
     "# Commands", "",
     "`<name>` must be given, `[name]` may be left out. Many commands take `--json`, which prints the result for a program.", "",
     ...table(["For every command", "What it does"], root.options.filter((o) => !o.hidden).map((o) => [`\`${o.flags}\``, cell(`${OPTIONS[`hunch ${o.long}`] ?? plain(o.description)}.`)])), "",
-    "These leave in version 2.3 and are not described here: `hunch landscape`, `hunch spec-sync`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.", "",
+    "These leave in version 2.3 and are not described here: `hunch landscape`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.", "",
   ];
   for (const [title, list] of GROUPS) {
     lines.push(`## ${title}`, "");

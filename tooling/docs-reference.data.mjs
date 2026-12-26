@@ -2,9 +2,9 @@
  * The names, arguments and options come from the code (tooling/docs-reference.mjs). */
 
 /** Commands that leave in 2.3, or that no person runs: the reference says so in one line. */
-export const LEAVING = ["experiment", "landscape", "spec-sync", "constitution g2", "constitution g3"];
+export const LEAVING = ["experiment", "landscape", "constitution g2", "constitution g3"];
 /** Kept only to print where their work went, or started by Hunch itself. */
-export const INTERNAL = ["ui", "shortlist", "evidence-map", "team-refresh"];
+export const INTERNAL = ["heal", "spec-sync", "ui", "shortlist", "evidence-map", "team-refresh"];
 
 export const GROUPS = [
   ["Set up, update and remove", {
@@ -143,8 +143,8 @@ export const GROUPS = [
     "wiki": "Write a small wiki from the memory.",
   }],
   ["Health and care", {
-    "drift": "List places where the memory and the code or documents disagree.",
-    "heal": "The same list, with what to do about each.",
+    "drift": "List places where the memory and the code or documents disagree, with what to do about each.",
+    "specs": "List your specs and the documents that read like one, or mark a document as a spec.",
     "stale": "List records whose files changed since they were last checked.",
     "index": "Read the code again.",
     "embed": "Prepare search by meaning. Needs an extra package.",
@@ -465,6 +465,7 @@ export const OPTIONS = {
   "wiki --prose-heal": "Also let the assistant rewrite the introductions of your own documents' copies",
   "wiki --private": "Write the wiki into the memory outside this repository, with everything in it",
   "wiki --private-prose": "Let your assistant's provider see private records to write text about them",
+  "specs --mark": "Mark these documents as specs: adds `hunch: spec` at the top",
   "drift --fail-on": "Also fail on these kinds, separated by commas",
   "stale --resync": "Draft outdated decisions again with your assistant",
   "index --no-auto-commit": "Don't commit the result",

@@ -65,7 +65,7 @@ function correction(id: string, before: RecordLine, after: RecordLine | undefine
 export function bringRuleFiles(root: string, store: HunchStore, opts: { ifMoved?: boolean } = {}): void {
   const key = stateKey(root, store), had = changesOf(root);
   if (opts.ifMoved && (!had || had.key === key)) return;
-  const rules = store.advisoryRecs("constraints"), history = fileHistory(root, store);
+  const rules = store.advisoryRecs("constraints"), history = fileHistory(root, store, { again: true });
   syncRuleFiles(root, rules, history);
   if (hookSwitch("rule_files", root).value !== true) return;
   const now = recordLines(rules, history), then = read<Record<string, RecordLine>>(root, LINES);

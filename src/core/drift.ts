@@ -24,13 +24,15 @@ import { isBareDraft } from "./statedReason.js";
 import { toPosixTarget } from "./paths.js";
 import { currentForTopic, elsewhere, isLive } from "./topics.js";
 import { evaluatePremises, type PremiseEnv } from "./premises.js";
+import { namesReplaced, type Doc } from "./livingDocs.js";
+import type { Decision } from "./types.js";
 import { scanDocAnchors } from "./docanchors.js";
 import { markdownDocs, STALE_MARKER, SRC_REF } from "./docscan.js";
 import { computeWikiDrift } from "../wiki/wiki.js";
 import { computeMadrDrift } from "../integrations/madrManifest.js";
 import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo } from "../extractors/git.js";
 
-export const DRIFT_KINDS = ["dead-ref", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
+export const DRIFT_KINDS = ["dead-ref", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
 export type DriftKind = typeof DRIFT_KINDS[number];
 
 export interface DriftFinding {
@@ -42,6 +44,21 @@ export interface DriftFinding {
 
 export interface DriftReport {
   findings: DriftFinding[];
+}
+
+function followsReplaced(doc: Doc, replaced: ReadonlyMap<string, Decision>, byId: ReadonlyMap<string, Decision>, all: readonly Decision[]): DriftFinding[] {
+  return (replaced.size ? namesReplaced(doc, replaced) : []).flatMap(({ line, id }) => {
+    const current = liveSuccessor(replaced.get(id)!, byId, all)?.decision;
+    return current ? [{ kind: "doc-names-replaced" as const, id: doc.rel, detail: `line ${line}: follows ${id}, which was replaced by ${current.id} — "${current.title}"` }] : [];
+  });
+}
+
+/** Documents that still follow a decision this change replaced: `changed` holds its record. What a
+ *  document said wrong before the change is `hunch drift`'s to tell, not every pull request's. */
+export function docsLeftBehind(decisions: readonly Decision[], root: string, changed: readonly string[]): DriftFinding[] {
+  const touched = new Set(changed), byId = new Map(decisions.map((d) => [d.id, d] as const));
+  const replaced = new Map(decisions.filter((d) => d.superseded_by && touched.has(`.hunch/decisions/${d.id}.json`)).map((d) => [d.id, d] as const));
+  return replaced.size ? markdownDocs(root).flatMap(({ path, rel }) => followsReplaced({ rel, text: safeRead(path) }, replaced, byId, decisions)) : [];
 }
 
 /** recordsOnly: judge the records alone, for a caller on a page-open budget. Skips the
@@ -160,7 +177,8 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
     }
   }
 
-  // One markdown pass feeds both prose checks (3 + 5): read each doc once.
+  const replaced = new Map(decisions.filter((d) => d.superseded_by).map((d) => [d.id, d] as const));
+  // One markdown pass feeds the prose checks (3 + 5): read each doc once.
   for (const doc of recordsOnly ? [] : markdownDocs(root)) {
     const text = safeRead(doc.path);
 
@@ -175,6 +193,9 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
         findings.push({ kind: "doc-stale", id: doc.rel, detail: `marked proposed/not-implemented but references shipped code (${existing})` });
       }
     }
+
+    // 4b. DOC-NAMES-REPLACED: a document that is to hold today names a decision that was replaced.
+    findings.push(...followsReplaced({ rel: doc.rel, text }, replaced, byId, decisions));
 
     // 5. DOC-ANCHORS (prose≠graph, decision-grounding for markdown) — a section
     //    PINNED via `<!-- hunch:topic <topic> <dec_id> -->` to a decision that has

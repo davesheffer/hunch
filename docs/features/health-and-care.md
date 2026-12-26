@@ -23,14 +23,14 @@ Files are renamed, decisions replaced, documents forgotten. Hunch finds the plac
 
 ```console
 $ hunch drift
-· [doc-anchor-stale] docs.md — line 3: prose pinned to superseded dec_e290237499 …
-1 finding(s), 1 doc≠graph (anchor-stale).
+· [doc-names-replaced] docs/cart.md — line 3: follows dec_e290237499, which was replaced by dec_a97788f0df …
+  Heal: bring the text in line with the current decision and name that one instead.
+1 finding(s).
 ```
 
 | Command | What it does |
 | --- | --- |
-| `hunch drift` | List what doesn't match. Fails when something is wrong, so it can run in CI |
-| `hunch heal` | The same list, with what to do about each |
+| `hunch drift` | List what doesn't match, with what to do about each. Fails when a document or file follows a replaced decision, so it can run in CI |
 | `hunch stale` | Records whose files changed since they were last checked |
 | `hunch repair-ref <id> --from old.js --to new.js` | Correct a file name in a decision |
 | `hunch reconcile-topics` | Topics with two current decisions, for example after a merge |
