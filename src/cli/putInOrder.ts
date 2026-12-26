@@ -28,7 +28,7 @@ import { ELSEWHERE, memoryElsewhere } from "../integrations/team.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { markCaptured, missedCommits } from "../synthesis/catchup.js";
 import { syncCommit } from "../synthesis/synthesize.js";
-import { many } from "./homeCommand.js";
+import { many, toSign } from "./homeCommand.js";
 import { resolveInvocation } from "./invocation.js";
 
 /** `hunch sync` with nothing after it: brings memory, documents and team in line where only one
@@ -137,7 +137,7 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   if (older.length) left.push(`${older.join(" and ")} ${older.length === 1 ? "doesn't" : "don't"} tell this version everything it listens to: hunch update`);
   if (cameBack) left.push(cameBack);
   const broken = store.damagedFiles();
-  const sign = pendingSignoffs(store).needed.length;
+  const sign = toSign(pendingSignoffs(store).needed);
 
   const lines = [`🧠 hunch sync in ${basename(root)}`, "", ...did.map((d) => `  ✓ ${d}`), ...failed.map((f) => `  ⚠ ${f}`),
     ...withoutEnglish(store),
@@ -151,7 +151,7 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   if (broken.length) lines.push(`  • ${many(broken.length, "saved record")} can't be read and ${broken.length === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken.length === 1 ? "it" : "them"} back`,
     ...broken.slice(0, 5).map((b) => `      ${basename(b.file)}: ${b.why}`), ...(broken.length > 5 ? [`      and ${broken.length - 5} more`] : []));
   for (const l of left) lines.push(`  • ${l}`);
-  if (sign) lines.push(`  • ${many(sign, "rule or decision", "rules or decisions")} to sign. Tell your assistant: "what needs my sign-off?"`);
+  if (sign) lines.push(`  • ${sign} to sign. Tell your assistant: "what needs my sign-off?"`);
   if (forAssistant) lines.push("", "  Tell your assistant: \"fix what hunch drift lists\".");
   return lines.join("\n");
 }

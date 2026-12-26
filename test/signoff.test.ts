@@ -750,7 +750,7 @@ test("a decision whose reason ran out is asked in chat: still right gives it a n
   const listed = cli("signoff").stdout;
   assert.match(listed, /dec_due/);
   assert.doesNotMatch(listed, /dec_fine/);
-  assert.match(cli("home").stdout, /Needs you {4}2 rules or decisions to sign/);
+  assert.match(cli("home").stdout, /Needs you {4}2 decisions to sign/);
   const s = r.store(); const asked = openSignoff(s, r.root, { id: "dec_due" }); s.close();
   assert.ok(asked.ok && asked.value);
   assert.match(asked.value.brief, /no ops team: due for another look since 2026-06-01[\s\S]*Is it still right\? Apply keeps it/);

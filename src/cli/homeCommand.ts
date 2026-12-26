@@ -19,6 +19,11 @@ import { openQuestions } from "./openQuestions.js";
 const WEEK_MS = 7 * 86_400_000;
 const MAX_PROJECTS = 40;
 export const many = (n: number, one: string, more = `${one}s`): string => `${n} ${n === 1 ? one : more}`;
+/** "1 rule and 2 decisions", for what waits for a person's yes. */
+export const toSign = (items: readonly { kind: string }[]): string => {
+  const rules = items.filter((i) => i.kind === "constraint").length, decisions = items.length - rules;
+  return [rules && many(rules, "rule"), decisions && many(decisions, "decision")].filter(Boolean).join(" and ");
+};
 const list = (parts: readonly (string | false)[]): string => parts.filter(Boolean).join(", ");
 
 export const hasMemory = (dir: string): boolean =>
@@ -34,7 +39,7 @@ export function projectsBelow(dir: string): string[] {
 
 /** What needs a person, in plain words. */
 export async function needsYou(store: HunchStore, root: string): Promise<string[]> {
-  const sign = pendingSignoffs(store).needed.length, left = findLeftovers(store, root).length;
+  const sign = pendingSignoffs(store).needed, left = findLeftovers(store, root).length;
   // Sign-off already counts a decision whose reason ran out.
   const open = actionableEscalations(await openQuestions(store, root)).filter((e) => e.kind !== "premise-stale").length;
   const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0, broken = store.damagedFiles().length;
@@ -43,7 +48,7 @@ export async function needsYou(store: HunchStore, root: string): Promise<string[
     ...assistantNeeds(root),
     ...(broken ? [`${many(broken, "saved record")} can't be read and ${broken === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken === 1 ? "it" : "them"} back`] : []),
     ...(memoryElsewhere(root) ? ["this project's memory, kept in a private place, isn't connected on this computer: hunch private --repo <its address>"] : []),
-    ...(sign ? [`${many(sign, "rule or decision", "rules or decisions")} to sign: tell your assistant "what needs my sign-off?"`] : []),
+    ...(sign.length ? [`${toSign(sign)} to sign: tell your assistant "what needs my sign-off?"`] : []),
     ...(open ? [`${many(open, "open question")} only you can settle: hunch escalations shows ${open === 1 ? "it" : "them"}`] : []),
     ...(left ? [`${many(left, "place")} still ${left === 1 ? "follows" : "follow"} a replaced decision: hunch sync shows ${left === 1 ? "it" : "them"}`] : []),
     ...(memoryStranded(root) ? ["what was just saved goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager"] : []),

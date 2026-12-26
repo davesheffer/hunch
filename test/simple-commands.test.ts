@@ -12,6 +12,7 @@ import { recordServed } from "../src/core/served.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { mkConstraint, prov } from "./helpers.js";
+import { toSign } from "../src/cli/homeCommand.js";
 import { adrDecisionId } from "../src/extractors/adrImport.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 
@@ -74,6 +75,10 @@ test("hunch alone counts a rule that nobody signed yet: the assistant hears it a
   const p = project(t);
   p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", status: "draft", valid_from: new Date().toISOString() })));
   assert.match(p.hunch([]), /Remembers {4}1 rule not signed yet\n {2}This week {4}1 saved\n/);
+  assert.equal(toSign([{ kind: "constraint" }, { kind: "decision" }, { kind: "decision" }]), "1 rule and 2 decisions");
+  p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", status: "draft", severity: "blocking" })));
+  assert.match(p.hunch([]), /Needs you {4}1 rule to sign: tell your assistant/);
+  assert.match(p.hunch(["sync"]), /• 1 rule to sign\. Tell your assistant/);
   p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", status: "retired" })));
   assert.match(p.hunch([]), /Remembers {4}nothing yet/);
 });
@@ -248,7 +253,7 @@ test("hunch sync takes over a new status of an imported document, and only says 
   p.hunch(["import-adr"]);
   const read = (rel: string) => p.inStore((s) => s.json.get("decisions", adrDecisionId(rel)))!;
   p.git("add", "-A"); p.git("commit", "-qm", "memory");
-  assert.match(p.hunch(["sync"]), /✓ Everything is in order|✓ Everything else is in order|Needs you:\n {2}• 3 rules or decisions to sign/);
+  assert.match(p.hunch(["sync"]), /✓ Everything is in order|✓ Everything else is in order|Needs you:\n {2}• 3 decisions to sign/);
 
   // Signed: the second one belongs to a person.
   p.inStore((s) => { const d = s.json.get("decisions", adrDecisionId(two))!; s.json.put("decisions", { ...d, provenance: { ...d.provenance, source: "imported:madr+human_confirmed" } }); });
