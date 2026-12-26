@@ -42,7 +42,7 @@ Hunch connects to a repository named in a project only after you said so with `-
 
 ## Day to day
 
-There is nothing to do. What one person saves is pushed to the shared memory, and the others' assistants get it when a session starts, or about a minute later in a session that is already running. If you were offline, `hunch shared --sync` sends it now.
+There is nothing to do. What one person saves is pushed to the shared memory, and the others' assistants get it when a session starts, or about a minute later in a session that is already running. If you were offline, it goes along with the next save, and `hunch sync` sends it now. `hunch sync` also says so when the shared memory can't be reached.
 
 ```console
 from your team … "Should the cart survive signing out?" (dana, just now; being considered, not agreed)
@@ -100,6 +100,8 @@ If you and another worktree change the same file, your assistant is told.
 **"This is the memory of another project".** Make an empty repository for this project and use its address.
 
 **"This repository already has a shared memory".** You ran `hunch shared` without `--trust`. Add it.
+
+**"Your team's memory has a new address".** Somebody connected the project to another repository. Ask them if that is right. If it is, rename the folder the message names and run `hunch shared --trust`. Keep the renamed folder if the message said that something in it never reached the team, and delete it otherwise.
 
 **"Store is unavailable or tracks a different remote".** The folder with the shared memory is not the one this project names. Look into the folder `.hunch-private` in the project. If it holds nothing you need, delete it and run `hunch shared --trust`.
 

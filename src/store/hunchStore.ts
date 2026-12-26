@@ -21,6 +21,7 @@ import { sweepLeftoverWrites } from "../core/io.js";
 import { graphMissing } from "../core/graphStatus.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { conflictSides } from "./merge.js";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, samePlace, type HunchPaths } from "../core/paths.js";
 import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extractors/unread.js";
 import { replacedRules, retireRecord } from "../core/lifecycle.js";
@@ -50,7 +51,7 @@ import { cochangeFor } from "../core/cochange.js";
 import { withServedDatabase } from "../core/served.js";
 import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectTaskSlots, type RankingContext, type RankingQuery, type RankingWeights, type SlotOptions, type TaskSelection } from "../core/taskRanking.js";
 import { resolveTaskRankingMode } from "../core/taskRankingMode.js";
-import { currentForTopic, isInForce, isLive, liveForTopic } from "../core/topics.js";
+import { currentForTopic, isInForce, isLive, liveForTopic, reopened, replacedInCircle } from "../core/topics.js";
 import { supersedesEdge } from "../core/edges.js";
 import { isFixSubject, laterFixes, laterRewrites, repairedIds } from "../core/repairs.js";
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
@@ -184,7 +185,16 @@ export class MemoryUnavailable extends Error {
 const toldTitles = (hits: SearchHit[], told: ReadonlyMap<string, Decision>): SearchHit[] =>
   hits.map((h) => ({ ...h, title: (h.kind === "decisions" && told.get(h.ref)?.title) || h.title }));
 
+/** Where a record of this kind lies when it is committed with the code. */
+export const committedAt = (s: Pick<StaleRecord, "kind" | "id">): string => `.hunch/${s.kind}s/${s.id}.json`;
+export const cameAlong = (s: StaleRecord, lastChange: (file: string) => string): boolean => s.kind !== "finding" && Date.parse(lastChange(committedAt(s))) >= Date.parse(s.changed_at);
+
 const isMemoryFile = (path: string): boolean => path.startsWith(".hunch/");
+/** Said of a record file that Git's conflict markers were committed in, or null. */
+function heldTwice(file: string): string | null {
+  try { return conflictSides(readFileSync(file, "utf8")) ? "a Git merge left two versions in it; `hunch sync` puts them together" : null; } catch { return null; }
+}
+
 /** Kinds that say which files they are about. */
 const NAMES_FILES: ReadonlySet<EntityKind> = new Set(["decisions", "constraints", "bugs", "findings"]);
 
@@ -982,7 +992,7 @@ export class HunchStore {
   damagedFiles(): Array<{ file: string; why: string; loads: (text: string) => boolean }> {
     const homes: Array<[JsonStore | undefined, string]> = [[this.json, this.paths.hunch], [this.privateJson, this.privateDir ?? ""], [this.personalJson(), this.personalHunch]];
     return homes.flatMap(([json, dir]) => json ? ENTITY_KINDS.filter((k) => k !== "symbols" && k !== "edges").flatMap((kind) => json.skippedRecordFiles(kind)
-      .map(({ name, why }) => ({ file: join(dir, name), why, loads: (text: string) => json.loads(kind, text) }))
+      .map(({ name, why }) => ({ file: join(dir, name), why: heldTwice(join(dir, name)) ?? why, loads: (text: string) => json.loads(kind, text) }))
       // Records of a newer Hunch are fine; it is this one that is too old for them.
       .filter(({ file }) => json.schemaVersion() <= SCHEMA_VERSION || unreadableRecordFile(file))) : []);
   }
@@ -3101,6 +3111,8 @@ export class HunchStore {
       superseded_by: by.id,
       valid_to: old.valid_to ?? by.valid_from ?? null,
     };
+    // Two people had replaced each one by the other: the one picked now is in force again.
+    if (replacedInCircle([...json.loadAll("decisions").filter((d) => d.id !== by.id), by]).some((all) => all.some((d) => d.id === by.id) && all.some((d) => d.id === oldId))) json.put("decisions", reopened(by));
     json.put("decisions", closed);
     json.put("edges", supersedesEdge(by.id, oldId));
     return closed;
@@ -3326,8 +3338,15 @@ export class HunchStore {
   /** Drift detection (DESIGN §9 "staleness kills trust"): a decision/constraint
    *  is STALE when a file in its scope changed AFTER it was last verified. The
    *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). `only` limits the
-   *  question to those ids; `folders` also asks about the rules for a whole folder, as the strict check does. */
+   *  question to those ids; `folders` also asks about the rules for a whole folder, as the strict check
+   *  does. A squash merge gives a branch's files a new date on the way in, and
+   *  the record came in the same commit: that is no change after it. */
   staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions"), folders = false): StaleRecord[] {
+    return this.changedSince(lastChange, only, decisions, folders).filter((s) => !cameAlong(s, lastChange));
+  }
+
+  /** The first half of `staleness`, by the records' own dates alone. */
+  changedSince(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions"), folders = false): StaleRecord[] {
     const out: StaleRecord[] = [];
     const check = (kind: string, id: string, files: readonly string[], verified: string | undefined) => {
       if (only && !only.has(id)) return;

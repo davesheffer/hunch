@@ -538,7 +538,7 @@ test("a path ignored after the hold is dropped with one line; the rest folds", t
   git(f.root, "add", ".gitignore");
   const run = foldCli(f.root);
   assert.equal(run.status, 0);
-  assert.match(run.stderr, /1 held \.hunch\/ file\(s\) are now gitignored and were not folded/);
+  assert.match(run.stderr, /1 saved record file\(s\) stay out of this commit and on this machine: Git ignores them now[^\n]*`hunch sync` takes them along/);
   const staged = git(f.root, "diff", "--cached", "--name-only").split("\n");
   assert.ok(staged.includes(".hunch/constraints/con_j.json") && !staged.includes(".hunch/constraints/con_i.json"), staged.join(","));
   assert.ok(!("constraints/con_i.json" in f.heldList()), "dropped from the list");

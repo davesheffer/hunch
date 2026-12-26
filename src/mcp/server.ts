@@ -53,7 +53,7 @@ import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkF
 import { cloneHooksLine } from "../integrations/cloneHooks.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
-import { advertisedTeamRemoteContract, ELSEWHERE, ensureTeamOverlay, memoryElsewhere, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
+import { advertisedTeamRemoteContract, ELSEWHERE, ensureTeamOverlay, memoryElsewhere, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, otherTeamStoreMessage, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
 import { ANSWER_CHARS, fitLines, formatSearchHit, formatStructure, ruleStateTag } from "../core/format.js";
 import { isStateKind, stateSupplements } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
@@ -103,7 +103,7 @@ import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/index
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
 import { unmergedTag } from "../extractors/landing.js";
 import { usesHunch } from "../core/repoProfile.js";
-import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, elsewhere, sameTopic } from "../core/topics.js";
+import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, elsewhere, sameTopic, reopened, replacedInCircle } from "../core/topics.js";
 import { mayReplace } from "../core/dupdetect.js";
 import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
 import { mayAnswer, me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, thinkingSupplements, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
@@ -1278,7 +1278,7 @@ function prepareRoot(root: string, explicitOverlay: boolean, requireIndex: boole
       || !overlayMatchesTeamRemote(root, join(store.privateDir, "..")))) {
       const consented = !!store.privateDir && teamWiringConsented(root, startupTeamConfig, store.privateDir);
       if (!consented && !isTeamStoreTrusted(root, startupTeamConfig)) throw new Error(untrustedTeamStoreMessage(startupTeamConfig));
-      throw new Error("the advertised team memory store is unavailable or tracks a different remote; refusing to start MCP on another graph");
+      throw new Error(otherTeamStoreMessage(startupTeamConfig, store.privateDir));
     }
     const startupTeamRoute = teamAdvertised && store.privateDir
       ? teamRemoteContract(root, join(store.privateDir, ".."))
@@ -2745,6 +2745,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // closed, so the topic's history still reads there, away, and back. It starts from what
         // the old one said. A write that only corrects the closed record names a closed status.
         let earlier: Decision | undefined;
+        // Two people replaced each one by the other, and this is the answer: the one named stands again.
+        const between = decision.supersedes && existing ? [id, decision.supersedes] : [];
+        if (existing && between.length && replacedInCircle(store.peerRecs("decisions", privacy)).some((all) => between.every((x) => all.some((d) => d.id === x)))) existing = reopened(existing);
         const reopens = decision.status !== "superseded" && decision.status !== "rejected";
         for (let again = 2; (reopens || decision.status === "rejected") && existing && (existing.superseded_by || existing.valid_to); again++) {
           const next = decisionId(`${seed}:again:${again}`), there = onRecord(next);

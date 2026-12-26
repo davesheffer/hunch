@@ -39,12 +39,15 @@ export function notEnglish(text: string): boolean {
   if (otherScript(text)) return true;
   const said = text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, " ").toLowerCase().match(/(?<![\p{L}\p{N}_./-])\p{L}+(?![\p{L}\p{N}_/-])/gu) ?? [];
   let english = 0, other = 0;
-  // Each word once, "do" and "in" as one: "keep it in cents in the reports" is English.
-  for (const w of new Set(said.map((word) => (word === "do" ? "in" : word)))) {
+  const doubtful = new Set<string>();
+  for (const word of said) {
+    const w = word === "do" ? "in" : word;
     if (ENGLISH.has(w)) english += 2;
     else if (FOREIGN.has(w)) other += 2;
-    else if (FOREIGN_MAYBE.has(w) || /[^a-z]/.test(w)) other++;
+    else if (FOREIGN_MAYBE.has(w) || /[^a-z]/.test(w)) doubtful.add(w);
   }
+  // Said twice it is no surer: a title and its text often hold the same "per" or "in".
+  other += doubtful.size;
   return said.length > 2 && other > 1 && other > english;
 }
 

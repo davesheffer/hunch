@@ -1,7 +1,9 @@
 /** Records the memory policy keeps out of this repository, found inside it: into the memory they go. */
+import { basename } from "node:path";
 import { ENTITY_KINDS } from "../core/types.js";
 import { memoryPolicy, memoryPolicyProblem, readConfig } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
+import { gitTrackedPaths } from "../extractors/git.js";
 import { sameCanonical } from "../core/stateCanonical.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { refreshExportsAfterMove } from "./generatedExports.js";
@@ -124,12 +126,18 @@ export function moveToOverlay(store: HunchStore, { dryRun = false, log = () => {
 export function moveCameBack(store: HunchStore, root: string): { did: string | null; needs: string | null } | null {
   const paths = hunchPaths(root);
   if (!store.privateDir || store.workingPrivately || memoryPolicyProblem(paths) || memoryPolicy(readConfig(paths)).home !== "overlay") return null;
+  const committed = new Set(gitTrackedPaths(root, [".hunch"]).map((file) => basename(file, ".json")));
   const { moved, conflicts, leftovers, skipped } = moveToOverlay(store), left = conflicts + leftovers + skipped;
   if (!moved.length && !left) return null;
   const docs = moved.length ? [...refreshGroundingAfterMove(root, store, true).changed, ...refreshExportsAfterMove(store, root).changed] : [];
-  const n = moved.length, few = moved.slice(0, 5).join(", ") + (n > 5 ? ` and ${n - 5} more` : "");
+  const few = (ids: readonly string[]): string => ids.slice(0, 5).join(", ") + (ids.length > 5 ? ` and ${ids.length - 5} more` : "");
+  // Saved here before the memory moved and never committed: nobody brought it back, and Git knows nothing of it.
+  const waited = moved.filter((id) => !committed.has(id)), back = moved.filter((id) => committed.has(id)), n = back.length;
+  const took = waited.length ? `Took ${waited.length} record${waited.length === 1 ? "" : "s"} that waited here for a commit into the memory outside this repository: ${few(waited)}` : null;
+  if (!n) return { did: took, needs: left ? leftBehind(left) : null };
   return {
-    did: n ? `Moved ${n} record${n === 1 ? "" : "s"} that an older branch brought back out of this repository again: ${few}. Commit the deleted files${docs.length ? ` and ${docs.join(", ")}` : ""}; what was pushed stays readable in Git's history` : null,
-    needs: left ? `${left} record${left === 1 ? "" : "s"} an older branch brought back ${left === 1 ? "is" : "are"} still in this repository, because the memory holds another version or the file can't be read. See which: hunch memory-policy migrate` : null,
+    did: n ? `${took ? `${took}. ` : ""}Moved ${n} record${n === 1 ? "" : "s"} that an older branch brought back out of this repository again: ${few(back)}. Commit the deleted files${docs.length ? ` and ${docs.join(", ")}` : ""}; what was pushed stays readable in Git's history` : null,
+    needs: left ? leftBehind(left) : null,
   };
 }
+const leftBehind = (left: number): string => `${left} record${left === 1 ? "" : "s"} an older branch brought back ${left === 1 ? "is" : "are"} still in this repository, because the memory holds another version or the file can't be read. See which: hunch memory-policy migrate`;

@@ -9,9 +9,15 @@ import { detachedNodeArgs } from "./detachedNode.js";
 import { computeDrift, type DriftKind } from "./drift.js";
 import { hookSwitch } from "./hookSwitches.js";
 import { writeFileAtomic } from "./io.js";
+import { bareTitle } from "./standing.js";
 import { topicCollisions } from "./topics.js";
+import type { Decision } from "./types.js";
 
-export interface Leftover { key: string; text: string }
+export interface Leftover { key: string; text: string; /** An open question too, which is counted there. */ asked?: boolean }
+
+/** Two current decisions on one subject, by what they say: an id tells nobody which one to pick. */
+export const collisionText = (topic: string, both: readonly Decision[]): string =>
+  `"${topic}" has ${both.length} current decisions: ${both.map((d) => `"${bareTitle(d.title)}" (${d.id})`).join(" or ")}`;
 
 const FOLLOWS: ReadonlySet<DriftKind> = new Set(["anchor-stale", "doc-anchor-stale", "doc-names-replaced", "doc-names-withdrawn", "doc-left-behind"]);
 const DAY_MS = 20 * 3_600_000;
@@ -46,10 +52,11 @@ export function findLeftovers(store: HunchStore, root: string, since = 0): Lefto
   // A finding names both the replaced decision and the one that counts now.
   const lately = (text: string): boolean => !since || (text.match(/\bdec_\w+/g) ?? []).some((id) => recent.has(id));
   const out = computeDrift(store, root).findings.filter((f) => FOLLOWS.has(f.kind)).map((f) => `${f.id}: ${f.detail}`).filter(lately);
+  const asked = new Set<string>();
   for (const [topic, both] of topicCollisions(decisions)) {
-    if (!since || both.some((d) => Date.parse(d.date) >= since)) out.push(`"${topic}" has ${both.length} current decisions: ${both.map((d) => d.id).join(", ")}`);
+    if (!since || both.some((d) => Date.parse(d.date) >= since)) { out.push(collisionText(topic, both)); asked.add(collisionText(topic, both)); }
   }
-  return [...new Set(out)].map((text) => ({ key: createHash("sha256").update(text).digest("hex").slice(0, 12), text }));
+  return [...new Set(out)].map((text) => ({ key: createHash("sha256").update(text).digest("hex").slice(0, 12), text, ...(asked.has(text) ? { asked: true } : {}) }));
 }
 
 /** The worker. */

@@ -26,6 +26,7 @@ import { isBareDraft } from "./statedReason.js";
 import { toPosixTarget } from "./paths.js";
 import { rejectedYetTaken } from "./dupdetect.js";
 import { canReplace, currentForTopic, elsewhere, isLive } from "./topics.js";
+import { isDisputed } from "./standing.js";
 import { evaluatePremises, type PremiseEnv } from "./premises.js";
 import { namesGone, withdrawnOnly, type Doc } from "./livingDocs.js";
 import type { Decision } from "./types.js";
@@ -37,6 +38,7 @@ import { ADR_FILE_RE } from "../extractors/adrImport.js";
 import { adrChanges } from "../integrations/adrFollow.js";
 import { exportedHlds } from "../integrations/generatedExports.js";
 import { computeMadrDrift, readMadrManifest } from "../integrations/madrManifest.js";
+import { trackedRecords, withoutItsCode } from "../extractors/landing.js";
 import { rulesLeftBehind, rulesWithoutFiles } from "../extractors/moves.js";
 import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo, lastRemovalOf } from "../extractors/git.js";
 
@@ -134,6 +136,12 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
   // A record of the commit that removed or renamed a file names that file rightly.
   const gone = recordsOnly ? new Set<string>() : absentInCommit(decisions.filter((d) => d.commit && !isBareDraft(d)).flatMap((d) => d.related_files
     .filter((f) => f && !f.includes("*") && !existsSync(join(root, f))).map((file) => ({ commit: d.commit!, file }))), root);
+  // A squash or a rebase merge gives the work another commit, and a clone made later never sees the
+  // branch's own. The record is in this history, and so is a change to its files: nothing is lost.
+  const adrift = recordsOnly || deps.commitResolvable ? [] : decisions.filter((d) => d.commit && !outside.has(d.id) && !commitResolvable(d.commit));
+  const tracked = trackedRecords(root, adrift.map((d) => d.id)), missing = new Set(withoutItsCode(adrift, root).map((d) => d.id));
+  const merged = new Set(adrift.filter((d) => d.related_files.length && tracked.has(d.id) && !missing.has(d.id)).map((d) => d.id));
+
   for (const d of decisions) {
     // 1. DEAD-REFERENCE — only for in-force decisions; a superseded one referencing
     //    a since-deleted file is legitimate history, not drift.
@@ -155,7 +163,7 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
       //    signal and is never auto-fixed. Same live-records-only rule as the repair
       //    module, hence the explicit rejected exclusion (a never-adopted decision
       //    also has superseded_by null).
-      if (lost && d.status !== "rejected") {
+      if (lost && d.status !== "rejected" && !merged.has(d.id)) {
         findings.push({
           kind: "commit-unresolvable",
           id: d.id,
@@ -171,6 +179,8 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
       const target = byId.get(d.supersedes);
       if (!target) {
         findings.push({ kind: "supersede", id: d.id, detail: `supersedes "${d.supersedes}", which does not exist` });
+      } else if (isDisputed(target) && isDisputed(d)) {
+        // They replace each other: a person is asked which one stands.
       } else if (target.status !== "superseded" || target.superseded_by !== d.id) {
         findings.push({
           kind: "supersede",

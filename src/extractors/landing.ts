@@ -95,7 +95,7 @@ export const recordArrivedIn = (root: string, id: string): string =>
  *  commit, so picking that one alone brings the record without the change it is about. The work
  *  came along when its commit is here or, after a squash or a rebase, when a commit since then
  *  changed one of its files. */
-function withoutItsCode(decisions: readonly Decision[], root: string): Decision[] {
+export function withoutItsCode(decisions: readonly Decision[], root: string): Decision[] {
   const named = decisions.filter((d) => d.related_files.length > 0);
   if (!named.length) return [];
   const head = headOf(root);

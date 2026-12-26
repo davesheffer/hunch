@@ -846,7 +846,8 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
   return withGroundingRenderMemo(store, () => {
   const changed: string[] = [];
   const plans = new Map(groundingPlans(root, store));
-  const ridesAlong = !opts?.asked && !opts?.exact && !opts?.force && holdsEveryWrite(readAutoCommitPolicy(hunchPaths(root).hunch));
+  const nextCommit = opts?.asked !== true && !opts?.exact && !opts?.force && holdsEveryWrite(readAutoCommitPolicy(hunchPaths(root).hunch));
+  const ridesAlong = nextCommit && !opts?.asked;
   for (const [rel, write] of groundingTargets(root, store, opts)) {
     const file = join(root, rel);
     if (opts?.only && !opts.only.has(rel)) continue;
@@ -858,6 +859,7 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
         if (next !== before && !onlyCountsDiffer(before, next)) noteGroundingSkip(root, store, rel, "outdated");
         continue;
       }
+      if (nextCommit && onlyCountsDiffer(before, plans.get(rel)!())) continue;
       if (!opts?.force && lowersUntrackedCounts(root, before, plans.get(rel)!())) {
         noteGroundingSkip(root, store, rel);
         opts?.skipped?.push(rel);

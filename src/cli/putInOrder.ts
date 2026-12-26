@@ -2,7 +2,8 @@ import { basename } from "node:path";
 import { DRIFT_PLAIN } from "../core/driftAdvice.js";
 import { computeDrift, type DriftFinding } from "../core/drift.js";
 import { isImportedAdrDecision } from "../core/importReview.js";
-import { configNeeds, savingStopped } from "../core/config.js";
+import { collisionText } from "../core/leftovers.js";
+import { configNeeds, holdsEveryWrite, readAutoCommitPolicy, savingStopped } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
 import { notEnglish } from "../core/saidRules.js";
 import { topicCollisions } from "../core/topics.js";
@@ -15,6 +16,7 @@ import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { hooksToRenew } from "../integrations/health.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
+import { mendLeftConflicts } from "../integrations/leftConflicts.js";
 import { bringBackEnglish } from "../integrations/lostEnglish.js";
 import { moveCameBack } from "../integrations/homePolicy.js";
 import { refreshMadrCorpus } from "../integrations/madrManifest.js";
@@ -31,7 +33,7 @@ import { resolveInvocation } from "./invocation.js";
 
 /** `hunch sync` with nothing after it: brings memory, documents and team in line where only one
  *  answer is possible, and says in plain words what a person has to decide. */
-export async function putInOrder(store: HunchStore, root: string, pulled: string | null, followMoves: () => { count: number; homes: Iterable<MemoryHome> }): Promise<string> {
+export async function putInOrder(store: HunchStore, root: string, { pulled, why = "" }: { pulled: string | null; why?: string }, followMoves: () => { count: number; homes: Iterable<MemoryHome> }): Promise<string> {
   const did: string[] = [], failed: string[] = [], notes: string[] = [];
   const attempt = async (what: string, step: () => void | Promise<void>): Promise<void> => {
     try { await step(); } catch (e) { failed.push(`${what}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`); }
@@ -39,7 +41,8 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   const paths = hunchPaths(root), stopped = !!savingStopped(paths);
   const alone = store.workingPrivately || stopped, git = isGitRepo(root), homes = new Set<MemoryHome>();
 
-  if (pulled === "updated") did.push("Got your team's latest memory");
+  const theirs = store.mode === "private" ? "your private memory's repository" : "your team";
+  if (pulled === "updated") did.push(store.mode === "private" ? "Got what you saved on another computer" : "Got your team's latest memory");
 
   if (git && !alone) await attempt("Your latest commits", async () => {
     const missed = missedCommits(root);
@@ -55,6 +58,12 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   if (git && !isLinkedWorktree(root)) await attempt("Git hooks", () => {
     const fixed = refreshGitHooks(root, resolveInvocation().shell);
     if (fixed.length) did.push(`Brought Hunch's Git hooks up to date: ${fixed.join(", ")}`);
+  });
+
+  if (!stopped) await attempt("Records with two versions in them", () => {
+    const { mended, homes: touched } = mendLeftConflicts(store);
+    for (const home of touched) homes.add(home);
+    if (mended.length) did.push(`Put ${many(mended.length, "record")} together that a Git merge had left with two versions in it: ${listed(mended)}`);
   });
 
   if (git && !alone) await attempt("English lines", () => {
@@ -104,7 +113,7 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   if (!stopped) await attempt("Generated documents", () => {
     // The person asked for order, so a document left as it was until now is written too.
     const refreshed = refreshExistingGrounding(root, store, { asked: "text" });
-    if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}${inNextCommitMode(paths.hunch) ? ": commit them with your work" : ""}`);
+    if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}${inNextCommitMode(paths.hunch) ? " for you to commit" : ""}`);
     const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
     if (adr && (adr.written || adr.removed)) did.push(`Updated the decision documents in ${adr.dir}/`);
     const hld = store.graphMissing() ? [] : refreshHlds(store, root).changed;
@@ -114,15 +123,16 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   await attempt("Saving", () => {
     if (store.autoCommit && homes.size) flushMemoryHomes(store, paths.hunch, homes, "hunch: put memory in order");
     const waiting = store.privateDir && !store.workingPrivately ? unpushedMemory(store.privateDir) : 0;
-    if (!waiting) return;
+    if (pulled === "failed") failed.push(`${store.mode === "private" ? "Your private memory's repository" : "Your team's memory"} could not be reached, so newer records may be missing here${waiting ? ` and ${many(waiting, "saved change")} ${waiting === 1 ? "waits" : "wait"} to be sent. Hunch keeps trying` : ""}${why ? ` (${why})` : ""}`);
+    if (!waiting || pulled === "failed") return;
     const sent = syncExistingHunch(store.privateDir!, root, undefined, sharedRemoteFor(store));
-    if (sent === "failed") failed.push(`${many(waiting, "saved change")} could not be sent to your team. Hunch keeps trying`);
-    else did.push(`Sent ${many(waiting, "saved change")} to your team`);
+    if (sent === "failed") failed.push(`${many(waiting, "saved change")} could not be sent to ${theirs}. Hunch keeps trying`);
+    else did.push(`Sent ${many(waiting, "saved change")} to ${theirs}`);
   });
 
   const drift = computeDrift(store, root), left = plainly(drift.findings);
-  for (const [topic, both] of topicCollisions(store.told())) left.push(`"${topic}" has ${both.length} current decisions: ${both.map((d) => d.id).join(", ")}`);
   const forAssistant = left.length > 0;
+  for (const [topic, both] of topicCollisions(store.told())) left.push(`${collisionText(topic, both)}. Tell your assistant which one stands`);
   left.unshift(...configNeeds(paths));
   if (memoryStranded(root)) left.push("New memory goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager");
   const older = hooksToRenew(root).map((name) => ({ cursor: "Cursor", vscode: "Copilot", antigravity: "Antigravity" })[name]);

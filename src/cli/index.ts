@@ -51,7 +51,7 @@ import { docEchoNote } from "../integrations/docEcho.js";
 import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
 import { KeptRecords } from "../store/keptRecords.js";
-import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
+import { cameAlong, committedAt, HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { selectEmbedder } from "../store/embedder.js";
 import { assertCompleteRepoScan, assertParserReads, describeUnreadLanguages, indexRepo, LanguageUnreadableError, mergeScannedEdges, scanRepo } from "../extractors/indexer.js";
@@ -142,7 +142,7 @@ import { discoverProjectDna, evaluateProjectDnaMatch, type ProjectDnaArtifact } 
 import { diffProjectDna } from "../core/projectDnaDelta.js";
 import { projectDnaDeliverySupplement } from "../core/projectDnaDelivery.js";
 import { HOOK_SWITCH_ENV, HOOK_SWITCH_NAMES, hookSwitch, ignoredHookSwitchValues, hookConfigProblems, parseHookSwitch, type HookSwitchName } from "../core/hookSwitches.js";
-import { readConfig, indexIsLocal, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
+import { readConfig, savingStopped, indexIsLocal, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
 import { readRepoProfile, resolveRepoProfile, removeRepoProfile, repoIdForgetConflict, repoProfileKey, repoIdOf, ensureRepoId, writeRepoProfileOrWarn, repoProfileFile } from "../core/repoProfile.js";
 import { moveCameBack, moveToOverlay } from "../integrations/homePolicy.js";
 import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
@@ -253,7 +253,8 @@ import { scopePath } from "../core/stateContract.js";
 import { movePublicMemoryToPrivate } from "../store/privateMigrate.js";
 import { ENTITY_KINDS } from "../core/types.js";
 import { formatWhyRecord, WHY_RECORD_ID } from "../core/whyRecord.js";
-import { bareTitle, standing } from "../core/standing.js";
+import { bareTitle, isDisputed, standing } from "../core/standing.js";
+import { mendLeftConflicts } from "../integrations/leftConflicts.js";
 import { isPrivateHere, reviewJson, whyJson } from "./jsonViews.js";
 import { planCompaction } from "../store/compact.js";
 import { repairDecisionReference } from "../core/refrepair.js";
@@ -531,7 +532,9 @@ program.hook("postAction", (_thisCommand, actionCommand) => {
 async function staleBatched(store: HunchStore, root: string, only?: ReadonlySet<string>) {
   const b = parallelLastChange(root);
   await b.prefetch(store.stalenessFiles(only));
-  return store.staleness(b.lastChange, only);
+  const found = store.changedSince(b.lastChange, only);
+  await b.prefetch(found.map(committedAt));
+  return found.filter((s) => !cameAlong(s, b.lastChange));
 }
 
 /** Somebody waits for a commit check, and its rules come from the records, not from the index. */
@@ -1191,9 +1194,11 @@ program
     const quietFail = (msg: string) => { if (opts.quiet) process.exitCode = 1; else fail(msg); };
     if (!sha && !Object.keys(opts).length) {
       if (answeredAbove(findRoot(), ["sync"])) return;
-      const { store, root, teamPullStatus } = storeFor();
+      const { store, root, teamPullStatus, teamPullDetail } = storeFor({ requireFreshTeamMemory: true });
       try {
-        console.log(await putInOrder(store, root, teamPullStatus, () => catchUpMoves(store, root)));
+        const own = store.mode === "private" && store.privateDir && !store.workingPrivately && hasRemote(store.privateDir) ? pullHunchStatusDetailed(store.privateDir, { waitForLockMs: 5_000 }) : null;
+        const detail = own?.detail ?? teamPullDetail;
+        console.log(await putInOrder(store, root, { pulled: own?.status ?? teamPullStatus, why: detail && describePullFailure(detail) }, () => catchUpMoves(store, root)));
       } finally { store.close(); }
       return;
     }
@@ -1821,7 +1826,11 @@ function trustAdvertisedTeamStore(root: string, dir: string | undefined, opts: O
     : `  · already connected → ${store.privateDir}`);
   // Nothing was captured while this machine was not connected.
   const before = teamWired && revParse("@{upstream}", root) ? rangeCommits("@{upstream}", root).length : 0;
-  if (before) console.log(`  · ${before} commit(s) you made before this are not in the memory. Add them: hunch sync --range @{upstream}..HEAD`);
+  if (before && !savingStopped(hunchPaths(root))) {
+    console.log(`  · adding ${before} commit(s) you made before this to the memory:`);
+    store.close();
+    spawnSync(process.execPath, [...process.execArgv, process.argv[1]!, "sync", "--range", "@{upstream}..HEAD"], { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
+  }
   console.log("  · restart your assistant in this repository so it reads the memory");
 }
 
@@ -6112,7 +6121,7 @@ program
       store.close();
       return fail(`--by decision "${opts.by}" not found in the ${home} store that holds "${oldId}"`);
     }
-    if (by.id !== oldId && !canReplace(by, oldId, (id) => store.decisionInStore(id, priv))) {
+    if (by.id !== oldId && !store.told().some((d) => d.id === by.id && isDisputed(d)) && !canReplace(by, oldId, (id) => store.decisionInStore(id, priv))) {
       store.close();
       return fail(`--by decision "${opts.by}" is not in force itself${by.superseded_by ? ` (replaced by ${by.superseded_by})` : ""}, so nothing would apply any more. To withdraw "${oldId}" with nothing in its place: hunch remove ${oldId}`);
     }
@@ -7568,6 +7577,7 @@ program
       if (opts.fromHook) {
         const { homes } = settleLandings(store, root);
         if (!store.workingPrivately) try { for (const home of catchUpMoves(store, root).homes) homes.add(home); } catch { /* hunch sync tries again */ }
+        try { for (const home of mendLeftConflicts(store).homes) homes.add(home); } catch { /* hunch sync tries again */ }
         // A finding committed here waits for the next commit, or every clone would commit the same.
         try { if (settleFindings(store, root, ["private"]).settled.length) { homes.add("private"); store.reindex(); } } catch { /* the next commit tries again */ }
         if (homes.size) pumpMemoryHomes(store, root, homes, "hunch: note where branch work went");

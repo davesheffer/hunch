@@ -67,6 +67,28 @@ export function mergeHunchJson(baseText: string, oursText: string, theirsText: s
   return { text: serialize(merged[0]!), conflict: false };
 }
 
+/** The versions a file holds between Git's conflict markers, as `[base, ours, theirs]`, or null when it has none or their end is missing.
+ *  Without a base in the file, a field both have different counts as changed by both. */
+export function conflictSides(text: string): [string, string, string] | null {
+  if (!/^<{7}( |\r?$)/m.test(text)) return null;
+  const sides: Record<"base" | "ours" | "theirs", string[]> = { base: [], ours: [], theirs: [] };
+  let at: keyof typeof sides | null = null, based = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^<{7}( |$)/.test(line)) at = "ours";
+    else if (at && /^\|{7}( |$)/.test(line)) { at = "base"; based = true; }
+    else if (at && /^={7}$/.test(line)) at = "theirs";
+    else if (at && /^>{7}( |$)/.test(line)) at = null;
+    else for (const side of at ? [at] : (["base", "ours", "theirs"] as const)) sides[side].push(line);
+  }
+  if (at) return null; // the end is missing: what belongs to which side is a guess
+  const [base, ours, theirs] = [sides.base, sides.ours, sides.theirs].map((l) => l.join("\n")) as [string, string, string];
+  if (based) return [base, ours, theirs];
+  const [o, t] = [parseSide(ours), parseSide(theirs)];
+  if (o.isArray || t.isArray || o.records.length !== 1 || t.records.length !== 1) return ["", ours, theirs];
+  const [mine, other] = [o.records[0]!, t.records[0]!];
+  return [serialize(Object.fromEntries(Object.entries(mine).filter(([k, v]) => canon(v) === canon(other[k] ?? null)))), ours, theirs];
+}
+
 /** Two people answering one imported design (core/hld.ts): every answer is kept. An approved side
  *  stands whole; one question answered twice keeps the later answer and quotes the earlier one. */
 function mergeDesignText(oursText: string, theirsText: string): string | null {

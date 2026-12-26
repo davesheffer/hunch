@@ -58,7 +58,7 @@ test("hunch alone: what it remembers, what it did this week and what needs the p
   const card = p.hunch([]);
   assert.match(card, /Remembers {4}1 decision, 1 rule\n/);
   p.put(".hunch/constraints/con_bbbbbbbbbb.json", "<<<<<<< HEAD\n{}\n=======\n");
-  assert.match(p.hunch([]), /Needs you {4}1 saved record can't be read and is not used: hunch doctor/);
+  assert.match(p.hunch([]), /Needs you {4}1 saved record can't be read and is not used: hunch sync repairs it, or says what to do/);
   rmSync(join(p.dir, ".hunch/constraints/con_bbbbbbbbbb.json"));
   assert.match(card, /2 saved, 1 shown to your assistant in 2 conversations, 1 change stopped\n/, "only this week, and only what was stopped");
   assert.doesNotMatch(card, /hour|money|\$/i, "nothing that was not counted");
@@ -287,7 +287,7 @@ test("hunch sync writes the documents that still say an older rule, and leaves o
   assert.doesNotMatch(p.hunch(["sync"]), /CLAUDE\.md/);
   assert.equal(readFileSync(join(p.dir, "CLAUDE.md"), "utf8"), said);
   p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_cents00001", statement: "Whole cents only", scope: ["src/**"] })));
-  assert.match(p.hunch(["sync"]), /✓ Updated CLAUDE\.md: commit them with your work/);
+  assert.match(p.hunch(["sync"]), /✓ Updated CLAUDE\.md for you to commit/);
   assert.match(readFileSync(join(p.dir, "CLAUDE.md"), "utf8"), /Whole cents only/);
 });
 
