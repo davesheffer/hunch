@@ -23,6 +23,7 @@ function place(t: { after: (f: () => void) => void }) {
   writeFileSync(join(plugin, "app", "package.json"), '{"type":"module"}');
   writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), STUB);
   writeFileSync(join(plugin, "gate.cjs"), readFileSync(resolve("plugin-global/gate.cjs")));
+  writeFileSync(join(plugin, "above.cjs"), readFileSync(resolve("plugin-global/above.cjs")));
   writeFileSync(join(plugin, "overseer.cjs"), readFileSync(resolve("plugin-global/overseer.cjs")));
   for (const p of ["shop", "my site", "plain"]) {
     mkdirSync(join(above, p, "src"), { recursive: true });
@@ -95,7 +96,7 @@ test("plugin gate: from above the projects, a prompt and the end of a turn belon
   assert.deepEqual(said(above, stop("b")), []);
 });
 
-test("plugin gate: its server has tools only inside a project that has none of its own, and never fails", async (t) => {
+test("plugin gate: its server has the tools of the project it starts in, none beside a server of its own, and never fails", async (t) => {
   const { above, plugin, env, at } = place(t);
   const answer = (home: string) => new Promise<string>((ok) => {
     const c = spawn(process.execPath, [join(plugin, "gate.cjs"), "mcp"], { cwd: home, env: { ...env, CLAUDE_PROJECT_DIR: home } });
@@ -103,10 +104,36 @@ test("plugin gate: its server has tools only inside a project that has none of i
     c.stdout.once("data", (d) => { c.kill(); ok(String(d)); });
     c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })}\n`);
   });
-  for (const home of [above, at("plain")]) assert.deepEqual(JSON.parse(await answer(home)).result.capabilities, {});
+  for (const home of [at("plain")]) assert.deepEqual(JSON.parse(await answer(home)).result.capabilities, {});
   assert.equal((await answer(at("shop"))).trim(), "SERVER shop");
   writeFileSync(join(at("shop"), ".mcp.json"), JSON.stringify({ mcpServers: { hunch: { command: "npx" } } }));
   assert.deepEqual(JSON.parse(await answer(at("shop"))).result.capabilities, {});
+});
+
+test("plugin gate: from above the projects each call names its project, and that one's server answers", async (t) => {
+  const { above, plugin, env, at } = place(t);
+  // A stand-in server that says where it runs; it stops when asked to, as a crashed one would.
+  writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), `import { basename } from "node:path"; import { createInterface } from "node:readline";
+createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id === undefined) return; if (m.params?.arguments?.target === "crash") process.exit(1);
+  const tool = (name) => ({ name, inputSchema: { type: "object", properties: { target: { type: "string" }, cwd: { type: "string" } }, required: ["target"] } });
+  const result = m.method === "tools/list" ? { tools: [tool("hunch_why"), tool("hunch_compare")] } : m.method === "tools/call" ? { content: [{ type: "text", text: basename(process.cwd()) + " " + JSON.stringify(m.params.arguments) }] } : {};
+  console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result })); });`);
+  const c = spawn(process.execPath, [join(plugin, "gate.cjs"), "mcp"], { cwd: above, env: { ...env, CLAUDE_PROJECT_DIR: above } });
+  t.after(() => c.kill());
+  const answers = new Map<number, (m: any) => void>(); let left = "", n = 0;
+  c.stdout.on("data", (d) => { left += d; const all = left.split("\n"); left = all.pop()!; for (const l of all) { const m = JSON.parse(l); answers.get(m.id)?.(m); } });
+  const ask = (method: string, params: object = {}) => new Promise<any>((ok) => { answers.set(++n, ok); c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: n, method, params })}\n`); });
+  const why = async (args: object) => (await ask("tools/call", { name: "hunch_why", arguments: args }));
+  assert.match((await ask("initialize", { protocolVersion: "2025-06-18" })).result.instructions, /my site, shop|shop, my site/);
+  const { tools } = (await ask("tools/list")).result;
+  assert.deepEqual(tools.map((x: any) => x.name), ["hunch_why"]);
+  assert.deepEqual([...tools[0].inputSchema.properties.cwd.enum].sort(), ["my site", "shop"]);
+  assert.deepEqual(tools[0].inputSchema.required, ["target", "cwd"]);
+  assert.equal((await why({ target: "a", cwd: "shop" })).result.content[0].text, 'shop {"target":"a"}');
+  assert.equal((await why({ target: "a", cwd: join(at("my site"), "src") })).result.content[0].text, 'my site {"target":"a"}');
+  for (const cwd of [undefined, "plain", "/"]) assert.match((await why({ target: "a", cwd })).result.content[0].text, /name the project in cwd, one of/);
+  assert.match((await why({ target: "crash", cwd: "shop" })).error.message, /Try once more/);
+  assert.equal((await why({ target: "b", cwd: "shop" })).result.content[0].text, 'shop {"target":"b"}');
 });
 
 test("plugin: it listens where a project's own Hunch listens, and to opened files", () => {
@@ -131,7 +158,7 @@ test("tooling/build-plugin.mjs puts the plugin and the built Hunch in a new fold
   assert.equal(existsSync(out), false);
   for (const f of app) { mkdirSync(join(from, f, ".."), { recursive: true }); writeFileSync(join(from, f), "x"); }
   assert.equal(build(out).status, 0);
-  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "app", "gate.cjs", "hooks", "overseer.cjs"]);
+  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "above.cjs", "app", "gate.cjs", "hooks", "overseer.cjs"]);
   for (const f of app) assert.ok(existsSync(join(out, "app", f)), f);
   assert.equal(JSON.parse(readFileSync(join(out, ".claude-plugin", "plugin.json"), "utf8")).version, "9.8.7");
   assert.match(build(out).stderr, /exists already/);

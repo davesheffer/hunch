@@ -40,6 +40,6 @@ To never be asked, set `HUNCH_NO_UPDATE_CHECK=1`.
 
 ## Good to know
 
-- The Hunch tools are there when the session starts inside a project. Started above your projects, the memory still arrives by itself, but there are no tools to ask it with.
+- Started above your projects, your assistant can also ask each project's memory and save to it. Say which project you mean. The less used tools, such as comparing branches, are there when a session starts inside a project.
 - In a cloud session, only the projects you added to that session are there.
 - Memory in a separate private repository needs `hunch shared --trust` once per machine. A cloud session is a new machine each time.

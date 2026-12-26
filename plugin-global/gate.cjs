@@ -42,10 +42,11 @@ function remember(id, dirs) {
   const before = worked(id), now = uniq([...dirs, ...before]).slice(0, 5);
   if (id && dirs.length && now.join() !== before.join()) try { F.writeFileSync(seenFile(id), JSON.stringify(now), { mode: 0o600 }); } catch { /* next time */ }
 }
+const inside = (dir) => { try { return F.readdirSync(dir, { withFileTypes: true }).slice(0, 500).filter((d) => d.isDirectory() && !d.name.startsWith(".")); } catch { return []; } };
 /** Projects right below this folder that the prompt names. */
 const named = (prompt, cwd) => {
-  const said = ` ${String(prompt ?? "").toLowerCase()} `; let below = []; try { below = F.readdirSync(cwd, { withFileTypes: true }).slice(0, 500); } catch { /* none */ }
-  return uniq(below.filter((d) => d.isDirectory() && !d.name.startsWith(".")).filter((d) => { const n = d.name.toLowerCase(), i = said.indexOf(n); return i > 0 && !/[\w-]/.test(said[i - 1]) && !/[\w-]/.test(said[i + n.length]); }).map((d) => project(P.join(cwd, d.name)))).slice(0, 3);
+  const said = ` ${String(prompt ?? "").toLowerCase()} `;
+  return uniq(inside(cwd).filter((d) => { const n = d.name.toLowerCase(), i = said.indexOf(n); return i > 0 && !/[\w-]/.test(said[i - 1]) && !/[\w-]/.test(said[i + n.length]); }).map((d) => project(P.join(cwd, d.name)))).slice(0, 3);
 };
 function projectsOf(e) {
   const cwd = e.cwd || process.cwd(), input = e.tool_input || {}, file = input.file_path || input.notebook_path;
@@ -99,7 +100,9 @@ function noTools() {
   } });
 }
 if (mode === "mcp") {
-  // From a folder above several projects one server cannot know which is meant: an empty answer would be wrong.
+  // From a folder above several projects every call names the one it means: an answer from another would be wrong.
   const near = project(home), own = /hunch/i.test(JSON.stringify(json(P.join(home, ".mcp.json"))?.mcpServers ?? {})); log(`mcp own=${own} near=${near || "-"}`);
-  if (!near || own) noTools(); else { process.argv = [process.argv[0], APP, "mcp"]; process.chdir(near); import(require("url").pathToFileURL(APP).href); }
+  const below = near || around(home) ? [] : inside(home).map((d) => P.join(home, d.name)).filter(hasMemory).slice(0, 40);
+  if (below.length && !own) require("./above.cjs").above(APP, below);
+  else if (!near || own) noTools(); else { process.argv = [process.argv[0], APP, "mcp"]; process.chdir(near); import(require("url").pathToFileURL(APP).href); }
 } else { let text = ""; process.stdin.setEncoding("utf8").on("data", (c) => (text += c)).on("end", () => { hook(text).catch((x) => log("error " + x.message)); }); }
