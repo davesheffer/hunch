@@ -2921,7 +2921,7 @@ export class HunchStore {
       // tell the two apart: the rule is listed for the reader and never fails the check.
       directReport.push({
         id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "",
-        files: fs, strictBlocks: false, ...draftMark(c),
+        files: fs, strictBlocks: false, ...draftMark(c), ...(holdsEverywhere(c.scope) ? { everywhere: true as const } : {}),
         downgrade: c.severity !== "blocking" || c.status === "draft" ? undefined : stale ? "stale" : isStrictBlocker(c, false) ? "no-content-check" : "low-confidence",
         why: this.causalChain(c.id),
       });
@@ -2979,7 +2979,7 @@ export class HunchStore {
   private judgeRule(content: ChangeContent, c: Constraint, forbids: Forbids, files: string[], missing: DiffContentGaps | null): CheckDirect | null {
     const { broken, unseen } = content.judge(forbids, c.scope, files);
     const strictBlocks = isStrictBlocker(c, false);
-    const entry = { id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "", strictBlocks, ...draftMark(c), why: this.causalChain(c.id) };
+    const entry = { id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "", strictBlocks, ...draftMark(c), ...(holdsEverywhere(c.scope) ? { everywhere: true as const } : {}), why: this.causalChain(c.id) };
     const downgrade = c.severity === "blocking" && !strictBlocks && c.status !== "draft" ? "low-confidence" as const : undefined;
     if (broken.length) return { ...entry, files: broken.map((b) => b.file), broken: broken.map((b) => ({ file: b.file, evidence: b.match.evidence })), downgrade };
     // When the diff is truncated, git could not produce it, or a file could not be read, "no

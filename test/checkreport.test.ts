@@ -190,3 +190,12 @@ test("at a commit a long list is counted after the first ones, and what is broke
   assert.match(brief, /…and 23 more: hunch check/);
   assert.equal(renderText(r).includes("more: hunch check"), false, "by hand everything is listed");
 });
+
+test("at a commit, unsigned rules for every file are one line; a broken one is still shown", () => {
+  const draft = { id: "con_d", severity: "warning" as const, statement: "Small functions", rationale: "", files: ["a.ts"], strictBlocks: false, draft: true as const, everywhere: true as const };
+  const r = base({ direct: [draft, { ...draft, id: "con_e" }, { ...draft, id: "con_s", draft: undefined }, { ...draft, id: "con_b", broken: [{ file: "a.ts", evidence: ["import x"] }] }] });
+  const brief = renderText(r, [], true);
+  assert.match(brief, /…and 2 rule\(s\) for every file that nobody signed yet: hunch check/);
+  assert.ok(!/con_[de]/.test(brief) && brief.includes("con_s") && brief.includes("con_b"), brief);
+  assert.match(renderText(r), /con_d[\s\S]*con_e/, "by hand everything is listed");
+});

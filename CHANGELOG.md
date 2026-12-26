@@ -133,6 +133,27 @@ Run `hunch update` in each repository to get it.
 - Fewer repeated lines: the reminder that a change was never checked comes once per change and stops when you commit, and "yes", "go on" or "thanks" no longer brings the task line again.
 - The task of a session you closed in the middle is closed and recorded a day later, not left open for good.
 - With several sessions on one shared memory, Hunch sometimes refused to answer because another session was just saving. It no longer does.
+- **Fast in a huge project.** In a project the size of Kubernetes, an edit waits about a third of the time it did, because Hunch reads only what is about that file.
+- **A rule said in chat is kept exactly as written.** Code, any alphabet, long lines, folders with brackets and more than five rules at once all arrive. Some were dropped without a word before, or held for the whole project.
+- **The same rule said twice stays one rule,** also with another full stop, quote or capital. The same choice asked the other way round is one question.
+- **A rule that may contradict another on the same files is asked about.** Hunch saves it and asks which one holds.
+- **Questions in words find the right decision,** also in a project that has rules for every file. Those used to hide the rest.
+- **Japanese, Chinese and Korean are found by the words inside a sentence.** And plain English is no longer mistaken for another language because of one word.
+- A rule for a folder is no longer called stale because of the next commit.
+- Imported decision documents: one that replaces another is in force, and names in any alphabet are read. If you imported before, run `hunch import-adr` again.
+- **`hunch sync` leaves no second command to run.** It updates an outdated `CLAUDE.md` or `AGENTS.md` itself, fetches your team's newest memory first, and says when it can't reach it and how many saved changes wait.
+- **When two people replace each other's decision, Hunch asks which one stands.** After the merge neither was in force, and `hunch sync` found that fine.
+- **A record that Git merged with two versions in it is put together again** by `hunch sync` and after a merge. That happens when somebody without Hunch commits the conflict marks.
+- **After a squash or rebase merge** a branch's decisions are no longer called lost or out of date.
+- `hunch shared --trust` adds the commits you made before joining.
+- When your team's memory moves to another address, Hunch says so, what to do, and whether something was never sent. The advice used to be to delete the folder.
+- **A failed or empty commit takes no memory along.** With nothing staged, `git commit` turned into a commit of memory alone, and so did an empty commit that only starts a deploy.
+- **Naming a finding in a commit leaves no changed file behind.** That stopped `npm version` and other release tools.
+- **A commit that touches many rules shows the eight most important ones** and counts the rest. Unsigned rules for every file are one line.
+- `hunch test` no longer calls two tests that break together a repeated bug, and a failure is remembered for the code under test.
+- **Outside a Git project `hunch check` fails.** It used to pass without having checked anything. A project without Hunch now says so, and `hunch ci` says what to run on GitLab, Bitbucket and Azure.
+- `hunch help --all` says in plain words what each command does, saving a rule gives a short answer, and `hunch new` says when the file of a rule doesn't exist.
+- `hunch` also counts the rules nobody signed yet, and `hunch footprint` prints only its result.
 
 ## 2.2.0 — 2026-12-26
 

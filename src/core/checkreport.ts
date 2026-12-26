@@ -38,6 +38,8 @@ export interface CheckDirect {
   why?: CausalWhy;
   /** Nobody signed it yet, so it never blocks. */
   draft?: true;
+  /** It names no part of the project, so every commit touches it. */
+  everywhere?: true;
   /** A rule of the base, enforced on the change that did this to it ("" when only the base has it). */
   ruleChange?: string;
 }
@@ -242,7 +244,9 @@ function checkText(r: CheckReport, alsoFails: readonly string[], brief: boolean)
     out.push(`Directly touches ${r.direct.length} invariant(s):\n`);
     // What is broken comes first: the rest of a long list is only counted.
     const weight = (c: (typeof r.direct)[number]): number => (isBroken(c) || c.ruleChange !== undefined ? (c.severity === "blocking" ? 0 : 1) : 2);
-    for (const c of few(brief ? [...r.direct].sort((a, b) => weight(a) - weight(b)) : r.direct)) {
+    // An unsigned rule for every file would come back at every commit: one line for all of those.
+    const always = brief ? r.direct.filter((c) => c.draft && c.everywhere && weight(c) === 2) : [], shown = r.direct.filter((c) => !always.includes(c));
+    for (const c of few(brief ? [...shown].sort((a, b) => weight(a) - weight(b)) : shown)) {
       const note = c.draft ? "  (draft: nobody signed it yet)" : r.strict && c.severity === "blocking" && !c.strictBlocks
         ? c.downgrade === "stale" ? "  (advisory: stale)" : c.downgrade === "no-content-check" ? "  (check it yourself: no content check)" : "  (advisory: low confidence)"
         : "";
@@ -255,7 +259,8 @@ function checkText(r: CheckReport, alsoFails: readonly string[], brief: boolean)
         : "";
       out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}${note}\n      ${c.id} · in: ${some(c.files)}${c.rationale ? `\n      rationale: ${c.rationale}` : ""}${unevaluable}${brokenLines(c).map((l) => `\n      ✗ breaks it — ${l}`).join("")}${c.ruleChange !== undefined ? `\n      ${ruleChangeText(c)}` : ""}${whyText(c.why)}`);
     }
-    rest(r.direct);
+    rest(shown);
+    if (always.length) out.push(`  ${shown.length ? "…and " : ""}${always.length} rule(s) for every file that nobody signed yet: hunch check`);
   }
   if (r.near.length) {
     out.push(`${r.direct.length ? "\n" : ""}Near ${r.near.length} invariant(s) via blast radius (a guarded dependency changed — review; never blocks):\n`);

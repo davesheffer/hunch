@@ -19,7 +19,8 @@ const diffAdding = (...lines: string[]) =>
   `diff --git a/src/cart.ts b/src/cart.ts\n--- a/src/cart.ts\n+++ b/src/cart.ts\n@@ -1,1 +1,${lines.length + 1} @@\n export const total = 0;\n${lines.map((l) => `+${l}`).join("\n")}\n`;
 
 const VERIFIED = "2020-01-01T00:00:00.000Z";
-const STALE = () => "2030-01-01T00:00:00.000Z"; // file "changed" long after the rule → stale
+// The code changed later; the record itself did not.
+const STALE = (file: string) => (file.startsWith(".hunch/") ? "" : "2030-01-01T00:00:00.000Z"); // file "changed" long after the rule → stale
 
 function seed(store: HunchStore, extra: Record<string, unknown>) {
   store.json.put("constraints", {
