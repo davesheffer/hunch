@@ -4788,7 +4788,7 @@ program
 program
   .command("why")
   .description("Explain why a file/symbol is the way it is (decisions, bugs, constraints).")
-  .argument("<target>", "file path, symbol name, or record id (dec_/con_/bug_/fnd_/cmp_)")
+  .argument("<target>", "file path, symbol name, topic, or record id (dec_/con_/bug_/fnd_/cmp_)")
   .option("--as-of <ref>", "time-travel: what was believed as of a commit/tag/branch (e.g. v0.7.0, HEAD~5)")
   .option("--json", "print the same data as one JSON object")
   .action(async (target: string, opts: { asOf?: string; json?: boolean }) => {
@@ -4796,6 +4796,8 @@ program
     const asOf = opts.asOf ? asOfDate(opts.asOf, root) : undefined;
     if (opts.asOf && !asOf) return fail(`could not resolve --as-of "${opts.asOf}" to a commit (need a git repo and a valid ref)`);
     const w = store.why(target, { asOf });
+    // A topic names its current decision (two of them, when the topic is contested).
+    if (!asOf && !w.byId?.record) w.decisions.unshift(...liveForTopic(store.told(store.allRecs("decisions")), target).filter((d) => !w.decisions.some((x) => x.id === d.id)));
     const shown = new Set([...w.decisions, ...w.constraints].map((r) => r.id));
     if (opts.json) {
       const stale = new Set((await staleBatched(store, root, shown)).map((x) => x.id));
