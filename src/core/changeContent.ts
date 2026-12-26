@@ -47,7 +47,7 @@ const IMPORT = /(?<![\w$.])(?:(?:import|require)\s*\(\s*|(?:import|from|require)
 /** An import on one line judged alone, where a string can't be told from code. */
 const LINE_IMPORT = /(?:^\s*import\b[^'"]*|^\s*export\b[^'"]*\bfrom\s*|^\s*\}?\s*from\s+|\b(?:require|import)\(\s*)['"]([^'"]+)['"]/;
 
-interface Item { tier: ForbidMatch["tier"]; key: string; evidence: string; line?: string }
+interface Item { tier: ForbidMatch["tier"]; key: string; evidence: string; line?: string; raw?: string }
 
 const patterns = new Map<string, RegExp | null>();
 function pattern(p: string): RegExp | null {
@@ -83,7 +83,7 @@ function breaks(f: Forbids, view: CodeView, alone: boolean, used = false): Item[
   }
   for (const p of f.patterns) {
     const re = pattern(p);
-    if (re) for (const l of view.text) if (re.test(l)) out.push({ tier: "pattern", key: `p ${p} ${squash(l)}`, line: squash(l), evidence: `/${p}/ matched: ${l.trim().slice(0, 80)}` });
+    if (re) for (const l of view.text) if (re.test(l)) out.push({ tier: "pattern", key: `p ${p} ${squash(l)}`, line: squash(l), raw: l, evidence: `/${p}/ matched: ${l.trim().slice(0, 80)}` });
   }
   return out;
 }
@@ -120,7 +120,7 @@ export class ChangeContent {
   /** The files of this change that break the rule, with what breaks it, and the covered files
    *  nobody could judge. `scope` empty: the rule covers every file. `used`: an identifier counts
    *  only where code uses it, not inside a string or the text of a page. */
-  judge(f: Forbids, scope: readonly string[], files: Iterable<string>, used = false): { broken: BrokenFile[]; unseen: string[] } {
+  judge(f: Forbids, scope: readonly string[], files: Iterable<string>, used = false, excused?: (line: string) => boolean): { broken: BrokenFile[]; unseen: string[] } {
     const prose = judgesProse(f, scope);
     const covers = (file: string): boolean => !OWN_STATE.test(file) && (prose || !isProse(file)) && (!scope.length || scope.some((g) => pathMatchesGlob(file, g)));
     const moved = (c: FileChange): boolean => !!c.copied || (!!c.from && !covers(c.from));
@@ -142,7 +142,7 @@ export class ChangeContent {
         if (!now || now.slice(0, 8000).includes("\0")) return []; // binary by content
       }
       const was = moved(c) ? "" : before?.get(c.from ?? c.file);
-      return [{ file: c.file, items: this.gain(f, c, was, now, false, used) }];
+      return [{ file: c.file, items: this.gain(f, c, was, now, false, used).filter((i) => !i.raw || !excused?.(i.raw)) }];
     }).filter((g) => g.items.length);
     if (gained.length) {
       // What left a file of this rule: moved code is not new code.

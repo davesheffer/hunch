@@ -277,8 +277,12 @@ export function findRelaySelection(root: string, excludeTaskId: string, nowMs: n
 }
 
 /** Drop session caches from long-gone sessions (best effort, bounded dir). */
-function sweep(dir: string): void {
+export function sweep(dir: string): void {
   try {
+    // Once in six hours: a look at every file on every prompt costs more than the rest of the prompt's work.
+    const last = join(dir, ".swept");
+    try { if (Date.now() - statSync(last).mtimeMs < 6 * 3600 * 1000) return; } catch { /* never swept */ }
+    writeFileSync(last, "");
     for (const f of readdirSync(dir)) {
       try {
         if (Date.now() - statSync(join(dir, f)).mtimeMs > SWEEP_AGE_MS) rmSync(join(dir, f), { force: true });

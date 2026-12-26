@@ -59,10 +59,10 @@ test("lean-grounding: the compact MCP instructions keep the task contract", asyn
   const lean = MCP_INSTRUCTIONS_LEAN;
   assert.ok(lean.length < MCP_INSTRUCTIONS.length * 0.75, `lean ${lean.length} vs full ${MCP_INSTRUCTIONS.length}`);
   for (const tool of ["hunch_task", "hunch_context", "hunch_check_constraints", "hunch_why", 'view "bugs"', "hunch_record_correction", "hunch_record_decision"]) assert.ok(lean.includes(tool), tool);
-  assert.match(lean, /its instruction said the stop hook closes it/);
+  assert.match(lean, /finish only if the hook asks for it/);
   assert.match(lean, /A task you started is always finished by you/);
-  assert.match(lean, /hunch_record_correction when a human corrects you/);
-  assert.match(lean, /Record only what the human decides or corrects/);
+  assert.match(lean, /corrects \(hunch_record_correction\)/);
+  assert.match(lean, /Record only what the human decides \(hunch_record_decision\)/);
   assert.doesNotMatch(lean, /claude code only|anthropic|skippable/i);
 
   const { root, cleanup } = tempStore();
@@ -102,7 +102,7 @@ test("lean-grounding: the lean block carries the variant stamp after the templat
   assert.match(lean, /hunch_context\(target, title\)/, "without a hook, one call opens the task and brings its memory");
   assert.match(lean, /no lookup first/, "with a hook the memory arrives by itself");
   assert.match(lean, /hunch_check_constraints/);
-  assert.equal(lean.split("\n").filter((l) => l.startsWith("If a prompt hook opened a task,")).length, 1);
+  assert.equal(lean.split("\n").filter((l) => l.startsWith("Its hooks bring each file's rules")).length, 1);
   assert.doesNotMatch(lean, /claude|cursor|codex|windsurf|copilot/i);
 });
 

@@ -1344,10 +1344,8 @@ export const MCP_INSTRUCTIONS = [
  *  the default (lean_grounding switch, src/core/hookSwitches.ts). */
 export const MCP_INSTRUCTIONS_LEAN = [
   "Hunch: this repository's engineering memory (decisions, bugs, invariants, components).",
-  "If the host's prompt hook opened the task, each file's rules, decisions and past bugs arrive by themselves when you work on it: start with no hunch_* call. Only without that hook, before reading or editing: hunch_context(target, title), which starts the task; hunch_check_constraints(scope) before editing shared code.",
-  "hunch_why(target) for rationale, its view \"bugs\" before fixing a failure; hunch_record_correction when a human corrects you, hunch_record_decision for a human's decision. Record only what the human decides or corrects, or is still weighing (hunch_record_finding with thinking).",
-  "Finish with hunch_task(action:\"finish\", task_id) unless the prompt hook opened the task AND its instruction said the stop hook closes it. A task you started is always finished by you.",
-  "Hosts without lifecycle hooks get no automatic grounding: call these tools yourself.",
+  "If a prompt hook spoke for Hunch, each file's rules, decisions and past bugs arrive by themselves: start with no hunch_* call, and finish only if the hook asks for it. Without that hook, call these tools yourself: hunch_context(target, title) before reading or editing, which starts the task; hunch_check_constraints(scope) before editing shared code; hunch_task(action:\"finish\", task_id) at the end. A task you started is always finished by you.",
+  "hunch_why(target) for rationale, its view \"bugs\" before fixing a failure. Record only what the human decides (hunch_record_decision), corrects (hunch_record_correction) or still weighs (hunch_record_finding with thinking).",
 ].join("\n");
 
 export function mcpInstructions(root?: string): string {

@@ -433,7 +433,7 @@ const scopeOf = (s: string): string => /[*]|\.\w+$/.test(s) ? s : /^[A-Z][a-z]*f
  *  is a package wherever it is brought in: a manifest, an import, another folder. */
 function packagesIn(pattern: string): string[] {
   return pattern.replace(/\\([./@-])/g, "$1").split(/[|()]/).map((p) => p.replace(/\\[bs][*+]?|\[["'\]+[\]]|["'^$]/g, " ").trim().split(/\s+/).at(-1)!.replace(/[/.]+$/, ""))
-    .filter((p) => /^(?:@[a-z][\w-]*\/[\w./-]+|[a-z][\w-]*\.(?:com|org|io|in|dev|net|sh)(?:\/[\w.-]+)*|(?:com|org|net|io|dev)\.[a-z]\w*(?:\.\w+)*)$/i.test(p) && !/^(?:github|gitlab|bitbucket)\.(?:com|org)$/i.test(p));
+    .filter((p) => /^(?:@[a-z][\w-]*\/[\w./-]+|[a-z][\w-]*\.(?:com|org|io|in|dev|net|sh)(?:\/[\w.-]+)*|(?:com|org|net|io|dev)\.[a-z]\w*(?:\.\w+)*)$/i.test(p) && !/^(?:(?:github|gitlab|bitbucket)\.(?:com|org)|docker\.io|(?:ghcr|quay|gcr)\.io|index\.docker\.io)$/i.test(p));
 }
 
 /** One line per rejected option, in order: `npm:moment npm:moment-timezone`, `image:redis`,
@@ -541,6 +541,21 @@ export function watchNote(d: Told, problems: readonly string[] = []): string {
     problems.length ? `Not used from \`comeback\`: ${problems.join("; ")}.` : "",
   ].filter(Boolean).join(" ")}`;
 }
+
+/** Where the lines of an unsigned tripwire are looked for. An assistant names the folder of the file it
+ *  had open, but "no md5 for passwords" holds in the import script too. Only a decision that speaks of
+ *  the folder itself ("in the UI components …") is about that folder alone. */
+export function reach(d: Told, tw: RejectedTripwire): RejectedTripwire["scope"] {
+  if (isHumanConfirmed(tw.provenance.source) || !tw.scope.length || !tw.forbids.patterns.length || tw.forbids.symbols.length) return tw.scope;
+  const area = new Set(areaOf(d.related_files).flatMap((a) => a.split("/").slice(0, -1)).concat(d.related_files.map((f) => f.split("/").at(-1)!)));
+  const folders = tw.scope.flatMap((g) => g.split("/").filter((s) => s && !/[*{?]/.test(s)));
+  if (!folders.length || folders.some((f) => !area.has(f))) return tw.scope;
+  const said = ` ${[d.title, d.decision, tw.alternative].join(" ").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  const told = (f: string): boolean => f.toLowerCase().split(/[^a-z0-9]+/).some((w) => w.length > 1 && !EVERYWHERE.has(w) && said.includes(` ${w.replace(/s$/, "")}`));
+  return folders.some(told) ? tw.scope : [];
+}
+/** Folder names that say nothing about what is in them. */
+const EVERYWHERE = new Set("src lib app apps packages internal pkg cmd main source code index js ts py go rb php java tf yml yaml sh css".split(" "));
 
 /** Does any of these files fall where the tripwire's identifiers and patterns apply? */
 export const inScope = (tw: RejectedTripwire, file: string): boolean => !tw.scope.length || tw.scope.some((g) => pathMatchesGlob(file, g));

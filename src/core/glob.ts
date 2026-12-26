@@ -29,6 +29,19 @@ function globToRegExp(glob: string): RegExp {
   return re;
 }
 
+/** The folders before the first wildcard, null when there is none. Most rules are about another part of the project, and a look at the start of the path settles those. */
+const fixed = new Map<string, string | null>();
+function fixedFolders(glob: string): string | null {
+  let known = fixed.get(glob);
+  if (known === undefined) {
+    const at = glob.search(/[*?]/);
+    known = at < 0 ? null : glob.slice(0, Math.max(0, glob.lastIndexOf("/", at)));
+    if (fixed.size >= 5_000) fixed.clear();
+    fixed.set(glob, known);
+  }
+  return known;
+}
+
 function compileGlob(glob: string): RegExp {
   // Collapse runs of consecutive "**" segments so "**/**", "a/**/**/b" etc.
   // behave like a single globstar (avoids a spurious leading slash / no-match).
@@ -100,10 +113,10 @@ export function pathMatchesGlob(path: string, glob: string): boolean {
 
 function matches(p: string, g: string): boolean {
   if (g === p) return true;
-  if (globToRegExp(g).test(p)) return true;
+  const folders = fixedFolders(g);
   // bare-prefix convenience: "src/auth" ~ "src/auth/**"
-  if (!/[*?]/.test(g) && p.startsWith(g.endsWith("/") ? g : g + "/")) return true;
-  return false;
+  if (folders === null) return p.startsWith(g) && (g.endsWith("/") || p[g.length] === "/");
+  return p.startsWith(folders) && globToRegExp(g).test(p);
 }
 
 /** Do two concrete repo paths identify the same path at different prefix depth?

@@ -14,9 +14,9 @@ export interface SaidRule {
 }
 
 export const SAY_THE_RULE =
-  "From here on, whatever language the user writes in: when a message holds a rule or a correction that should hold next time too, follow it and end your reply with it on a line of its own, and Hunch saves it, no tool call: " +
-  "`Hunch rule: <the rule, in the user's words>. Why: <reason> (<file or folder it covers, or everywhere>)`. " +
-  "\"Hunch strict rule:\" if they said never or must; \"; replaces con_...\" in the brackets if it reverses a rule. Not for a one-off change, and don't ask first.";
+  "When a message, in any language, holds a rule or a correction for next time too, follow it and end your reply with this line; Hunch saves it, no tool call: " +
+  "`Hunch rule: <the rule, in the user's words>. Why: <reason> (<file or folder, or everywhere>)`. " +
+  "\"Hunch strict rule:\" for never or must; \"; replaces con_...\" in the brackets if it reverses a rule. Not for a one-off change; don't ask first.";
 
 /** Told once, to somebody who writes in another script: memory is found by words, and most of it is in English. */
 export const IN_ENGLISH_TOO =

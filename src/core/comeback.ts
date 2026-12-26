@@ -6,7 +6,7 @@
 import type { Decision, RejectedTripwire } from "./types.js";
 import { ChangeContent, type FileChange } from "./changeContent.js";
 import { factsIn, isSource, mayHoldFacts, saysNothing, type Fact } from "./codeFacts.js";
-import { chosenNames, draftGate, factMatches, inScope, parseSpec, tripwiresOf, type Spec } from "./tripwires.js";
+import { chosenNames, draftGate, factMatches, inScope, parseSpec, reach, tripwiresOf, type Spec } from "./tripwires.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { isTestFile } from "./testFiles.js";
 
@@ -103,7 +103,7 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     const specs = tripwire.forbids.deps.map(parseSpec).filter((s): s is Spec => !!s);
     if (specs.length && gained.length) {
       const hits = new Set(specs.flatMap((s) => matching(s, gained)));
-      const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
+      const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || specs.some((s) => /[/\\:.]/.test(s.name) && !s.name.includes("*") && factMatches(s, f) && !(chosen ??= chosenFact(d))(f, true)) || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
         .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length);
       if (found.length) {
         out.push({ tripwire, tier: "dep", evidence: [...new Set(found.flatMap((g) => g.facts.map(factWords)))].slice(0, 4), files: found.map((g) => g.file) });
@@ -116,10 +116,11 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     if (!older.length && !forbids.symbols.length && !forbids.patterns.length) continue;
     // Tools demand their own way of writing in their config files and stories.
     const shaped = (f: string): boolean => !signed && /\.(?:config|stories)\.\w+$|\.d\.ts$/.test(f);
+    const scope = reach(d, tripwire);
     const testsToo = tripwire.scope.some((g) => /test|spec/i.test(g));
-    const here = files.filter((f) => inScope(tripwire, f) && !saysNothing(f) && !shaped(f) && (testsToo || older.length || !isTestFile(f)));
+    const here = files.filter((f) => inScope({ ...tripwire, scope }, f) && !saysNothing(f) && !shaped(f) && (testsToo || older.length || !isTestFile(f)));
     if (!here.length) continue;
-    let { broken } = content.judge(forbids, tripwire.scope, here, true);
+    let { broken } = content.judge(forbids, scope, here, true, signed ? undefined : takesAway);
     // A draft stays quiet about a file that was written this way already.
     if (!signed) broken = broken.filter((b) => {
       const from = content.changes.get(b.file)?.from ?? b.file, was = content.texts?.before([from]).get(from);
@@ -129,6 +130,11 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
   }
   return out;
 }
+
+/** A line that takes the rejected thing out, or only tells about it: `localStorage.removeItem(…)`,
+ *  `drop column deleted_at`, `echo "don't run kubectl apply yourself"`. */
+const takesAway = (line: string): boolean => /\.(?:remove|delete|clear|unset)(?:Item|Key|Cookie)?\(|\bdrop\s+(?:column|table|index|constraint|view|trigger|function|schema|extension)\b|^\s*delete\s+from\b|\b(?:uninstall|unregister|unsubscribe)\b|\b(?:rm|del|unset|remove|prune)\s+-?\S/i.test(line)
+  || /^[\s@-]*(?:echo|printf|write-host|puts|print|console\.(?:log|warn|info|error)|logger?\.\w+)\b[\s(]*(["'`])(?:(?!\1).)*\1[\s);]*$/i.test(line);
 
 const had = new WeakMap<ChangeContent, Map<string, Fact[]>>();
 /** Without what the file used before in the same way: one more import of the same package, a
@@ -145,13 +151,17 @@ function usedBefore(specs: readonly Spec[], content: ChangeContent, { file, fact
   return ways.size ? facts.filter((f) => !ways.has(f.kind)) : facts;
 }
 
-/** Is this what the decision chose? Then naming it in the rejected option forbids nothing. */
-function chosenFact(d: Judged): (f: Fact) => boolean {
+/** Is this what the decision chose? Then naming it in the rejected option forbids nothing.
+ *  `exact`: only that very name. A decision for Doctrine's DBAL that names `doctrine/orm` as
+ *  rejected means it, though both are Doctrine's. */
+function chosenFact(d: Judged): (f: Fact, exact?: boolean) => boolean {
   const { entries, words } = chosenNames(d);
-  const specs = [...entries].flatMap((e) => [...e.names.filter((n) => !n.includes(" ")).map((n) => `pkg:${n}`), ...e.also]).filter((s) => !/^\w+:\*$/.test(s)).map((s) => parseSpec(s) ?? parseSpec(`pkg:${s}`)!);
-  return (f) => {
+  // "NATS as our message broker" chose NATS, not every broker there is.
+  const specs = [...entries].filter((e) => e.names.length).flatMap((e) => [...e.names.filter((n) => !n.includes(" ")).map((n) => `pkg:${n}`), ...e.also]).filter((s) => !/^\w+:\*$/.test(s)).map((s) => parseSpec(s) ?? parseSpec(`pkg:${s}`)!);
+  return (f, exact) => {
     const name = f.name.toLowerCase();
-    return words.has(name) || words.has(name.split(/[/\\]/).slice(0, name.startsWith("@") ? 2 : 1).join("/")) || specs.some((s) => factMatches(s, f));
+    if (words.has(name) || exact) return words.has(name);
+    return words.has(name.split(/[/\\]/).slice(0, name.startsWith("@") ? 2 : 1).join("/")) || specs.some((s) => factMatches(s, f));
   };
 }
 

@@ -16,6 +16,10 @@
 - **Three commands are enough.** `hunch` shows what it remembers, what it did this week and what needs you. `hunch sync` puts memory, documents and team in order and tells you what it can't decide. `hunch why <file>` explains a file. All other commands still work; `hunch help --all` lists them. One change: to save a decision from your last commit by hand, type `hunch sync HEAD`.
 - **Hunch looks for outdated text by itself.** Once a day it checks for documents and files that still follow a replaced decision. Claude Code or Codex tells you once and offers to fix it. `hunch switches daily_check off` stops it.
 - **An order to deploy brings the rules for it.** "Deploy the shop to production" opens no file, so the rules about deploying never came. They now arrive with the order, blocking ones too. The same goes for releasing, rolling back and migrating.
+- **More rejected ideas are noticed when they come back.** "No md5 for passwords" now also holds in the import script, not just in the folder that was open when it was decided; a decision that speaks of one folder still covers only that folder. A decision for one broker or library no longer excuses the others of its kind. In a new exam with decisions Hunch had never seen, it noticed 79 of 91 comebacks (71 before).
+- **Fewer false alarms.** Lines that take the old thing out (`localStorage.removeItem`, `drop column`), messages that only talk about it, and Go packages marked `// indirect` no longer count.
+- **Shorter texts and faster prompts.** What your assistant reads about Hunch itself at the start of a session is shorter, old session files are cleaned up every six hours instead of on every prompt, and rules about other folders are passed over at once.
+- **A review job no longer reads a note as a breakdown.** With memory in another repository, `hunch check --format sarif --public-only` printed a note on the error stream, and a job that treats that as a failure went red. The note is now inside the report.
 
 ## 2.2.0 — 2026-12-26
 

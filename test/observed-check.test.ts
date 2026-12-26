@@ -57,7 +57,7 @@ function session(t: { after(fn: () => void): void }) {
   store.json.put("constraints", mkConstraint({ id: "con_look000001", statement: "Keep a small.", scope: ["src/**"], severity: "blocking" }));
   const hook = (event: string, extra: Record<string, unknown> = {}) => {
     const r = spawnSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "hook"], { cwd: root, encoding: "utf8", env: isolatedCliEnv({ HUNCH_HOOK_DAEMON: "0", CLAUDE_PROJECT_DIR: root }),
-      input: JSON.stringify({ hook_event_name: event, session_id: "look", prompt_id: "p1", cwd: root, ...extra }) });
+      input: JSON.stringify({ hook_event_name: event, session_id: `look-${root}`, prompt_id: "p1", cwd: root, ...extra }) });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout.trim() ? JSON.parse(r.stdout) as { systemMessage?: string; hookSpecificOutput?: { additionalContext?: string } } : {};
   };

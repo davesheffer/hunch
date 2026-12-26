@@ -32,22 +32,16 @@ Commands that save something, such as `hunch record-constraint` and `hunch recor
 
 Use this for a public repository whose reasons should not be public.
 
-```bash
-hunch private --repo git@github.com:acme/shop-private.git
-```
-
-Without `--repo`, the memory is kept in a folder on your machine.
-
-From now on two kinds of records go there: what Hunch learns from commits, and records marked private. **Any other record is still committed in this repository.** To keep all of it out:
-
 ```console
-$ hunch private --migrate
+$ hunch private --repo git@github.com:acme/shop-private.git --migrate
   ✓ migrated public memory → overlay (1 components, 2 edges, 5 symbols, 1 decisions); public store emptied
   ✓ every new record goes to the overlay from now on
   ⚠ what was already committed here stays readable in this repository's git history; Hunch does not rewrite history
 ```
 
 "Overlay" is Hunch's word for this second memory. Look at the changes and commit them.
+
+Without `--repo`, the memory is kept in a folder on your machine. Without `--migrate`, only what Hunch learns from commits and the records marked private go there; **any other record is still committed in this repository.**
 
 Your assistant and your terminal still see everything, as one memory.
 

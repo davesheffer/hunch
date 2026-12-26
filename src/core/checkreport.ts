@@ -415,6 +415,8 @@ export function renderComment(r: CheckReport, extras: SarifExtras = {}): string 
 /** Conformance/policy/scan findings arrive from the CLI already flattened, so this
  *  renderer stays pure and every output channel shares one gate semantics. */
 export interface SarifExtras {
+  /** What the reader should know about the check itself; no finding. */
+  note?: string;
   conformance?: Array<{ decision: string; title: string; detail: string; why?: string; bug?: string }>;
   policies?: Array<{ id: string; result: string; explanation: string; blocks: boolean; receipt: string; gateError?: string }>;
   scanIssues?: Array<{ path: string; detail: string; code: string }>;
@@ -501,6 +503,7 @@ export function renderSarif(r: CheckReport, version: string, extras: SarifExtras
           rules: [...rules.values()],
         },
       },
+      ...(extras.note ? { invocations: [{ executionSuccessful: true, toolExecutionNotifications: [{ level: "note" as const, message: { text: extras.note } }] }] } : {}),
       results,
     }],
   };

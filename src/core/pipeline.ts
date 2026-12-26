@@ -23,7 +23,8 @@
  * con_03a0b94b2e: any error → do nothing, exit clean. Kill switch: HUNCH_PIPELINE=0.
  */
 import { hookSwitch } from "./hookSwitches.js";
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { sweep } from "./hookcache.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { observedCheck, runsCheck, shellSegments, summaryResult } from "./observedCheck.js";
@@ -826,7 +827,6 @@ export function stopVerdict(state: PipelineState, firmness: Firmness): { block: 
 /** Read per call, never at module load: a hook daemon serves each request under that
  * request's TEMP/TMP/TMPDIR. */
 const stateDir = (): string => join(tmpdir(), "hunch-pipeline");
-const SWEEP_AGE_MS = 48 * 3600 * 1000;
 
 export function pipelineEnabled(): boolean {
   return process.env.HUNCH_PIPELINE !== "0";
@@ -915,7 +915,7 @@ export function loadPipelineState(sessionId: string): PipelineState {
 export function savePipelineState(sessionId: string, state: PipelineState): void {
   try {
     mkdirSync(stateDir(), { recursive: true });
-    sweep();
+    sweep(stateDir());
     writeFileSync(stateFile(sessionId), JSON.stringify(state));
   } catch {
     /* losing scratch state beats breaking the hook */
@@ -924,19 +924,4 @@ export function savePipelineState(sessionId: string, state: PipelineState): void
 
 function stateFile(sessionId: string): string {
   return join(stateDir(), `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}.json`);
-}
-
-function sweep(): void {
-  try {
-    const dir = stateDir();
-    for (const f of readdirSync(dir)) {
-      try {
-        if (Date.now() - statSync(join(dir, f)).mtimeMs > SWEEP_AGE_MS) rmSync(join(dir, f), { force: true });
-      } catch {
-        /* raced — skip */
-      }
-    }
-  } catch {
-    /* dir unreadable — skip */
-  }
 }

@@ -403,16 +403,16 @@ test("the prompt hook prints the reminder and full task rules once per session, 
   const ctx = (prompt_id: string, extra: Record<string, unknown> = {}) =>
     hook(root, "UserPromptSubmit", { prompt_id, ...extra }).hookSpecificOutput.additionalContext as string;
   const first = ctx("p1");
-  assert.match(first, /Hunch \(engineering memory\):/, "the first prompt carries the availability reminder");
+  assert.match(first, /Hunch, this project's memory,/, "the first prompt carries the availability reminder");
   assert.match(first, /tests that cover your change/, "the first prompt carries the full rules");
   const second = ctx("p2");
   const id2 = /htask_[a-f0-9]{24}/.exec(second)?.[0];
   assert.ok(id2 && !first.includes(id2), "each prompt still gets its own ID");
-  assert.doesNotMatch(second, /engineering memory\):/, "the reminder is not repeated alongside the task report");
+  assert.doesNotMatch(second, /this project's memory,/, "the reminder is not repeated alongside the task report");
   assert.doesNotMatch(second, /tests that cover your change/, "the generic rules are not repeated");
   assert.match(second, /closes by itself/);
   // A correction is never deduped, even mid-session.
-  assert.match(ctx("p3", { prompt: "no, that's wrong — never do that again" }), /engineering memory\):/);
+  assert.match(ctx("p3", { prompt: "no, that's wrong — never do that again" }), /this project's memory,/);
   // Context cleared under the same session id: full rules again.
   hook(root, "SessionStart", { source: "clear" });
   assert.match(ctx("p3b"), /tests that cover your change/);

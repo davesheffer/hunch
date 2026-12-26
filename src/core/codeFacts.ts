@@ -103,7 +103,10 @@ function manifest(file: string, name: string, e: string, lines: readonly string[
     return true;
   }
   if (name === "environment.yml" || name === "environment.yaml") return each("pypi", /^\s*-\s*([A-Za-z][\w.-]*)(?=\s*(?:[=<>]|$))/g);
-  if (name === "go.mod") return each("go", /^\s*(?:require\s+)?([\w.-]+\.[\w-]+\/\S+)\s+v\d/g);
+  if (name === "go.mod") { // "// indirect": some other package brings it
+    for (const l of text.split(/\r?\n/)) { const m = /^\s*(?:require\s+)?([\w.-]+\.[\w-]+\/\S+)\s+v\d/.exec(l); if (m && !/\/\/ indirect\b/.test(l)) out.push({ kind: "go", name: m[1]! }); }
+    return true;
+  }
   if (name === "gemfile" || name === "gems.rb" || e === "gemspec") return each("gem", /^\s*(?:gem|\w+\.add_(?:\w+_)?dependency)\s*\(?\s*["']([\w-]+)["']/g);
   if (name === "cargo.toml") {
     let deps = true;

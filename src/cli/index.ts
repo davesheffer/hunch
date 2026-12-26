@@ -5779,7 +5779,6 @@ program
       }
     }
 
-    if (sarif && opts.publicOnly && memoryKeptElsewhere(root)) console.error(NOT_CHECKED);
     if (policyResults.length && !sarif) {
       if (markdown) {
         say(`\n### 📜 Hunch Constitution — ${policyResults.length} policy receipt(s)\n`);
@@ -5811,7 +5810,7 @@ program
         })),
         scanIssues: semanticIssues.map((s) => ({ path: s.path, detail: s.detail, code: s.code })),
       };
-      if (sarif) console.log(renderSarif(report, HUNCH_VERSION, extras));
+      if (sarif) console.log(renderSarif(report, HUNCH_VERSION, opts.publicOnly && memoryKeptElsewhere(root) ? { ...extras, note: NOT_CHECKED } : extras));
       if (opts.comment !== undefined) writeFileSync(opts.comment, renderComment(report, { ...extras, docs: opts.base ? docsLeftBehind(store.json.loadAll("decisions"), root, rangeFiles(opts.base, root)) : [] }));
     }
 

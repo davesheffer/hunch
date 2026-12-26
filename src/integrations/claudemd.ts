@@ -174,7 +174,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
     // instructions, which every MCP client already loads. Same template number on
     // purpose: a variant, not newer prose, so a default render may replace it.
     lines.push(
-      `This repo has **Hunch**, a graph of *why* the code is the way it is. ${holds} The \`hunch_*\` MCP tools and hooks deliver it; their instructions say when.`,
+      `This repo has **Hunch**, a graph of *why* the code is the way it is. ${holds}`,
     );
     lines.push("");
     lines.push(LEAN_CONTRACT);
@@ -211,7 +211,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
 }
 
 const LEAN_CONTRACT =
-  'If a prompt hook opened a task, each file\'s rules, decisions and past bugs arrive by themselves: no lookup first. Only without that hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through a `task verify` command if one was printed.';
+  'Its hooks bring each file\'s rules, decisions and past bugs by themselves: no lookup first. Only without a prompt hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through a `task verify` command if one was printed.';
 
 /** Lean variant: the block keeps the counts, one contract line and the Top
  *  invariants. Resolved at call time from HUNCH_LEAN_GROUNDING, then `.hunch/config.json`

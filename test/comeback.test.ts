@@ -202,3 +202,41 @@ test("a shell command that installs or writes it is seen before it runs", (t) =>
     for (const quiet of ["git log --grep moment", "npm uninstall moment", "npm test", "echo 'moment please'", "grep -r redis src", "cat > notes.md <<EOF\nnpm install moment\nEOF"]) assert.deepEqual(said(quiet), [], quiet);
   } finally { cleanup(); }
 });
+
+const edit = (file: string, before: string | null, after: string): FileEdit[] => [{ file, before, after }];
+const withPattern = (over: Partial<Decision>, comeback: string): Decision => { const d = dec("md5() for passwords", { title: "Passwords are hashed with bcrypt", related_files: ["src/Auth/Passwords.php"], ...over }); return { ...d, rejected_tripwires: givenTripwires([comeback], d).tripwires }; };
+
+test("a way of writing is rejected in the whole project, unless the decision speaks of one folder", () => {
+  const php = (f: string) => edit(f, null, "<?php\n$h = md5($plain);\n");
+  assert.equal(comebacksOf(withPattern({}, "pattern:\\bmd5\\s*\\( in src/Auth"), php("src/Import/MemberImporter.php")).length, 1);
+  assert.equal(comebacksOf(withPattern({ title: "Auth code hashes with bcrypt" }, "pattern:\\bmd5\\s*\\( in src/Auth"), php("src/Import/MemberImporter.php")).length, 0);
+  assert.equal(comebacksOf(withPattern({}, "pattern:\\bmd5\\s*\\( in lib/legacy"), php("src/Import/MemberImporter.php")).length, 0, "a folder the assistant chose itself stays");
+});
+
+test("choosing one of a kind does not excuse the others", () => {
+  const go = (m: string) => edit("telemetry/w.go", null, `package t\nimport "${m}"\n`);
+  const nats = dec(["Kafka", "RabbitMQ"], { title: "NATS as our message broker", decision: "We chose NATS JetStream as the message broker, not Kafka." });
+  assert.equal(comebacksOf(nats, go("github.com/segmentio/kafka-go")).length, 1);
+  assert.equal(comebacksOf(nats, go("github.com/nats-io/nats.go")).length, 0);
+  const d = dec("Doctrine ORM", { title: "Doctrine DBAL, not an ORM", decision: "The DBAL query builder." });
+  const dbal = { ...d, rejected_tripwires: givenTripwires(["composer:doctrine/orm"], d).tripwires };
+  const needs = (p: string) => edit("composer.json", '{ "require": {} }\n', `{ "require": { "${p}": "^3.2" } }\n`);
+  assert.equal(comebacksOf(dbal, needs("doctrine/orm")).length, 1);
+  assert.equal(comebacksOf(dbal, needs("doctrine/dbal")).length, 0);
+});
+
+test("taking the old thing out, or only talking about it, brings nothing back", () => {
+  const given = (rejected: string, line: string): Decision => { const d = dec(rejected, { related_files: ["web/a.ts", "db/1.sql", "ops/a.sh"] }); return { ...d, rejected_tripwires: givenTripwires([line], d).tripwires }; };
+  const store = given("tokens in localStorage", "pattern:localStorage.*token in web");
+  assert.equal(comebacksOf(store, edit("web/clean.ts", null, 'localStorage.removeItem("token");\n')).length, 0);
+  assert.equal(comebacksOf(store, edit("web/login.ts", null, 'localStorage.setItem("token", t);\n')).length, 1);
+  const soft = given("soft delete columns", "pattern:deleted_at in db");
+  assert.equal(comebacksOf(soft, edit("db/2.sql", null, "alter table invoices drop column deleted_at;\n")).length, 0);
+  assert.equal(comebacksOf(soft, edit("db/2.sql", null, "alter table invoices add column deleted_at timestamptz;\n")).length, 1);
+  const apply = given("applying by hand", "pattern:kubectl\\s+apply in ops");
+  assert.equal(comebacksOf(apply, edit("ops/deploy.sh", null, 'echo "please do not run kubectl apply yourself"\n')).length, 0);
+  assert.equal(comebacksOf(apply, edit("ops/deploy.sh", null, "kubectl apply -f k8s\n")).length, 1);
+  const mod = (note: string) => edit("go.mod", "module a\n", `module a\nrequire github.com/stretchr/testify v1.9.0${note}\n`);
+  assert.equal(comebacksOf(dec("testify"), mod(" // indirect")).length, 0);
+  assert.equal(comebacksOf(dec("testify"), mod("")).length, 1);
+});

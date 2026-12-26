@@ -29,8 +29,18 @@ The 60 lessons of [`mistakes`](../mistakes), saved among 591 records Hunch learn
 | --- | --- | --- |
 | 2.1.0 | 0 of 182 | 0 of 189 |
 | 2.2.0 | 148 of 182 | 5 of 189 |
+| 2.3 (in development) | 158 of 182 | 2 of 189 |
 
 2.1.0 noticed only what had been written down as an exact pattern. The decisions here say it in words, as people do. The cases are kept out of this repository, so that nobody tunes to them.
+
+For 2.3 the misses of that exam were read and fixed, so its number there says little. A second exam was written by somebody else and not looked at: 36 other decisions, 181 changes.
+
+| | Noticed | False alarms |
+| --- | --- | --- |
+| 2.2.0 | 71 of 91 | 3 of 90 |
+| 2.3 (in development) | 79 of 91 | 4 of 90 |
+
+All 116 decisions together, held against 215 real commits of ESLint, Fastify, Undici and webpack, which never made them, spoke up 4 times. Each time the line did hold what the decision had turned down.
 
 ## How long does it take?
 
