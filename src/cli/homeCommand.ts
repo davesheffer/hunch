@@ -28,8 +28,9 @@ export function projectsBelow(dir: string): string[] {
 /** What needs a person, in plain words. */
 export function needsYou(store: HunchStore, root: string): string[] {
   const sign = pendingSignoffs(store).needed.length, left = findLeftovers(store, root).length;
-  const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0;
+  const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0, broken = store.unparseableFiles().length;
   return [
+    ...(broken ? [`${many(broken, "saved record")} can't be read and ${broken === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken === 1 ? "it" : "them"} back`] : []),
     ...(sign ? [`${many(sign, "rule or decision", "rules or decisions")} to sign: tell your assistant "what needs my sign-off?"`] : []),
     ...(left ? [`${many(left, "place")} still ${left === 1 ? "follows" : "follow"} a replaced decision: hunch sync shows ${left === 1 ? "it" : "them"}`] : []),
     ...(waiting ? [`${many(waiting, "saved change")} your team does not have yet: hunch sync sends ${waiting === 1 ? "it" : "them"}`] : []),

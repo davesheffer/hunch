@@ -79,7 +79,9 @@ test("a branch's record doesn't ride into another branch, and none is written tw
   hold(base, "main"); // what an older hook does here: HEAD is `base` again
   assert.equal(existsSync(r.file(base)), false, "feature already has it: an untracked copy would stop the merge");
   hold(work, "feature");
-  assert.ok(r.record(work));
+  assert.equal(r.record(work), null, "put aside: `git add -A` would commit it here");
+  const store = new HunchStore(hunchPaths(r.root));
+  try { assert.match(store.told().find((d) => d.id === decisionId(work))?.title ?? "", /on branch feature, not merged yet/, "written, and read from its copy"); } finally { store.close(); }
   r.commit("other");
   const other = r.git("show", "--name-only", "--format=", "HEAD");
   assert.doesNotMatch(other, new RegExp(decisionId(work)), "feature's record waits for feature");

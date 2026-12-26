@@ -362,3 +362,35 @@ test("copies stay in this clone and hold nothing private", async (t) => {
 function secret(): Decision {
   return { id: "dec_secret", title: "secret", topic: null, status: "accepted", context: "c", decision: "d", consequences: [], alternatives_rejected: [], rejected_tripwires: [], premises: [], related_components: [], related_files: ["src/base.ts"], supersedes: null, superseded_by: null, caused_by_bug: null, commit: null, valid_from: "2026-01-01T00:00:00.000Z", valid_to: null, retired: { symbols: [], deps: [] }, provenance: { source: "agent_recorded", confidence: 0.75, evidence: [] }, date: "2026-01-01T00:00:00.000Z" } as Decision;
 }
+
+test("a commit's record leaves the disk on another branch, is not taken along there, and goes with its own", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  r.git("checkout", "-q", "main");
+  r.said("dec_said"); // in talk, on main
+  r.change("hotfix"); r.git("commit", "-qm", "feat: add hotfix", "--no-verify"); await r.capture();
+  const waiting = (): string[] => r.git("status", "--porcelain", "-uall").split("\n").filter((l) => l.includes(".hunch/")).sort();
+  assert.equal(waiting().length, 2);
+  r.git("checkout", "-q", "feature");
+  const run = spawnSync(process.execPath, hunchCliArgs("workspaces", "snapshot", "--quiet"), { cwd: r.root, env: { ...r.env, HUNCH_SYNC: "1" }, encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(waiting(), []);
+  assert.equal(r.open((s) => s.told().some((d) => d.id === "dec_said")), true, "still in force from its copy");
+  r.change("step"); r.git("add", "-A"); r.git("commit", "-qm", "Feature step 2");
+  assert.deepEqual(r.carried(), []);
+  r.git("checkout", "-q", "main");
+  r.change("next"); r.git("commit", "-qm", "next on main");
+  assert.equal(r.carried().length, 2, "nothing was lost");
+});
+
+test("a stash that holds waiting records can be popped after a commit", async (t) => {
+  const r = repo(t);
+  r.said("dec_said");
+  r.git("stash", "push", "-qu");
+  r.change("hotfix"); r.git("commit", "-qm", "hotfix");
+  assert.deepEqual(r.carried(), []);
+  assert.equal(r.open((s) => s.told().some((d) => d.id === "dec_said")), true, "told all the same");
+  r.git("stash", "pop", "-q");
+  r.change("next"); r.git("commit", "-qm", "next");
+  assert.deepEqual(r.carried(), [".hunch/decisions/dec_said.json"]);
+});
