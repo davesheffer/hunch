@@ -58,10 +58,11 @@ export function cleanupDir(dir: string): void {
 
 type AfterHook = { after: (fn: () => void | Promise<void>) => void };
 const closers = new WeakMap<AfterHook, Array<() => unknown>>();
-/** Remove `dir` when the test ends, once everything given to `closeFirst` is closed: hooks run in
+/** Remove `dir` when the test ends, once `stores` and everything given to `closeFirst` are closed: hooks run in
  *  the order they were added, and Windows deletes no folder with an open database or a process in it. */
-export function tidyUp(t: AfterHook, dir: string): void {
+export function tidyUp(t: AfterHook, dir: string, ...stores: Array<{ close: () => void }>): void {
   const first = closers.get(t) ?? [];
+  first.push(...stores.map((s) => () => s.close()));
   if (!closers.has(t)) closers.set(t, first);
   t.after(async () => { try { for (const close of first.splice(0).reverse()) await close(); } finally { cleanupDir(dir); } });
 }
