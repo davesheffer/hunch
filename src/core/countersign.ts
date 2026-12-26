@@ -57,13 +57,16 @@ export function countersignDecision(d: Decision, now: string): Decision {
   };
 }
 
+/** The testimony wording, with or without a note after it, is wrong once a person signed. */
+const signedReason = (rationale: string): string => rationale.startsWith(TESTIMONY_CORRECTION_RATIONALE) ? VOUCHED_CORRECTION_RATIONALE + rationale.slice(TESTIMONY_CORRECTION_RATIONALE.length) : rationale;
+
 /** Countersign a correction. `severity`, when given, is the authority the human grants
  *  (an unconfirmed "blocking" request was capped to "warning"); otherwise it is kept. */
 export function countersignConstraint(c: Constraint, now: string, severity?: Constraint["severity"]): Constraint {
   return {
     ...c,
     severity: severity ?? c.severity,
-    rationale: c.rationale === TESTIMONY_CORRECTION_RATIONALE ? VOUCHED_CORRECTION_RATIONALE : c.rationale,
+    rationale: signedReason(c.rationale),
     provenance: {
       ...c.provenance,
       source: withHumanSignature(c.provenance.source),
@@ -79,7 +82,7 @@ export function resign(kind: string, before: MemoryRecord, after: MemoryRecord):
   const provenance = { ...after.provenance, source: before.provenance.source, confidence: before.provenance.confidence };
   if (kind !== "constraint") return { ...after, provenance } as MemoryRecord;
   const rule = after as Constraint;
-  return { ...rule, provenance, rationale: rule.rationale === TESTIMONY_CORRECTION_RATIONALE ? VOUCHED_CORRECTION_RATIONALE : rule.rationale };
+  return { ...rule, provenance, rationale: signedReason(rule.rationale) };
 }
 
 export interface BatchConfirm {

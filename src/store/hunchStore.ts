@@ -55,7 +55,7 @@ import { isFixSubject, laterFixes, laterRewrites, repairedIds } from "../core/re
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
-import { UNDECIDED_TITLE, threadsOf } from "../core/thoughts.js";
+import { UNDECIDED_TITLE, threadsOf, withoutUndone } from "../core/thoughts.js";
 import { effectiveForbids, type Forbids } from "../core/constraintmatch.js";
 import { ChangeContent, editContent, editsContent, strongestMatch, type EditedFile } from "../core/changeContent.js";
 import { draftGate } from "../core/tripwires.js";
@@ -552,6 +552,12 @@ export class HunchStore {
   /** Read a record by id from wherever it lives (private overlay wins on collision). */
   getRec<K extends EntityKind>(kind: K, id: string): EntityFor[K] | undefined {
     return this.getPrivateRec(kind, id) ?? this.json.get(kind, id);
+  }
+
+  /** Whether a decision was made and then thrown away, unlike one recorded as a "no" from the start. */
+  wasDiscarded(id: string): boolean {
+    const d = this.getRec("decisions", id);
+    return d?.status === "rejected" && !!d.valid_to;
   }
 
   /** Read a record only from the configured private overlay. Callers that must
@@ -1130,6 +1136,8 @@ export class HunchStore {
     const stale = new Set(all.filter((kind) => stored[kind] !== marks.kinds[kind]));
     // A decision's search text carries its components' names.
     if (stale.has("components")) stale.add("decisions");
+    // A thought is open again when the decision that settled it was thrown away.
+    if (stale.has("decisions")) stale.add("thoughts");
     // Symbols are most of the rows: replacing them one by one costs more than starting over.
     return stale.has("symbols") ? all : all.filter((kind) => stale.has(kind));
   }
@@ -1330,7 +1338,7 @@ export class HunchStore {
       // Searchable for as long as it exists; the title says what it is wherever a hit is shown.
       const thoughts = this.allRecs("thoughts");
       // The state of the question, not of one person's entry: a teammate may have settled it.
-      const stateOf = new Map(threadsOf(thoughts).flatMap((thread) => thread.entries.map((e) => [e.id, thread.state] as const)));
+      const stateOf = new Map(threadsOf(withoutUndone(thoughts, (id) => this.wasDiscarded(id))).flatMap((thread) => thread.entries.map((e) => [e.id, thread.state] as const)));
       for (const t of thoughts) {
         fts(t.id, "thoughts", `${UNDECIDED_TITLE[stateOf.get(t.id) ?? t.state]}: ${t.question}`,
           `${t.considering} ${t.leaning ?? ""} ${t.ruled_out.map((r) => `${r.option} ${r.reason}`).join(" ")} ${t.files.join(" ")} ${t.who} ${t.settled_by ?? ""}`);

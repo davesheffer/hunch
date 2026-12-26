@@ -34,7 +34,7 @@ In Claude Code a rule is saved without an extra step. Your assistant ends its an
 Hunch rule: Dates are formatted with Intl, without a date library. Why: the last one doubled the bundle (src)
 ```
 
-What stands in the brackets is the file or folder it covers, or `everywhere`.
+What stands in the brackets is what it covers: a file or folder, several of them (`src/pay.js and src/queue.js`), or `everywhere`. When Hunch can't read the place, it asks your assistant instead of applying the rule to the whole project.
 
 A path means the one in the folder you work in. If you start your assistant or the terminal in `packages/api`, `src/config.ts` and `src/**` are the ones in that package. That goes for what you save and for what you ask. A path that only exists at the top of the repository means that one. If both exist, Hunch takes the one in your folder, says so, and tells you how to name the other.
 

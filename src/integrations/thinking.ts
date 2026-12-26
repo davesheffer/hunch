@@ -7,11 +7,11 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import { proseWithoutSecrets } from "../core/redaction.js";
 import { thoughtId } from "../core/ids.js";
-import type { DeliverySupplement } from "../core/delivery.js";
-import { noteOpened, unopened } from "../core/hookcache.js";
+import { lexicalTokens, type DeliverySupplement } from "../core/delivery.js";
+import { noteOpened, sessionSince, unopened } from "../core/hookcache.js";
 import { liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { loadOrCreateMachine } from "../core/machine.js";
-import { NEWS_KEY, newsText, personName, questionKey, teamNews, threadFor, threadLine, threadsOf, threadTouches, thoughtAfter, type Thread, type ThoughtInput } from "../core/thoughts.js";
+import { NEWS_KEY, newsText, personName, questionKey, teamNews, threadFor, threadLine, threadsOf, threadTouches, thoughtAfter, withoutUndone, type Thread, type ThoughtInput } from "../core/thoughts.js";
 import type { Decision, Finding, Thought } from "../core/types.js";
 import { currentBranch, gitCommonDir, gitUserName } from "../extractors/git.js";
 import type { HunchStore, Privacy } from "../store/hunchStore.js";
@@ -30,13 +30,34 @@ function cloneKey(root: string): string {
 const homeRecs = (store: HunchStore, home: "public" | "private", isPrivate: Privacy): Thought[] =>
   isPrivate === "personal" ? store.allRecs("thoughts") : home === "public" ? store.json.loadAll("thoughts") : store.recs("thoughts");
 
-export const threads = (store: HunchStore): Thread[] => threadsOf(store.allRecs("thoughts"));
+/** Thoughts as they stand now: a decision thrown away since settles nothing. */
+export const asStanding = (store: HunchStore, thoughts: Thought[]): Thought[] => withoutUndone(thoughts, (id) => store.wasDiscarded(id));
+export const threads = (store: HunchStore): Thread[] => threadsOf(asStanding(store, store.allRecs("thoughts")));
+
+const MAX_NAMED = 5;
+const quoted = (list: readonly Thread[]): string => list.slice(0, MAX_NAMED).map((t) => `${t.entries[0]!.id} "${t.question.slice(0, 100)}"`).join(", ") + (list.length > MAX_NAMED ? ` and ${list.length - MAX_NAMED} more` : "");
+/** The thread that is meant, or an error that names the open ones: a near miss closes nothing. */
+function savedThread(store: HunchStore, ref: string, what: string): Thread {
+  const all = threads(store), found = threadFor(all, ref);
+  if (found) return found;
+  const open = all.filter((t) => t.state === "open");
+  throw new Error(`no thinking "${ref.trim().slice(0, 100)}" to ${what}, so nothing was written. ${open.length ? `Open now: ${quoted(open)}. Pass the tht_* id that is meant.` : "No thinking is open."}`);
+}
+/** Where a closing word about a thread belongs: beside it, never in a more public place. */
+function besideThread(store: HunchStore, thread: Thread): Privacy {
+  if (thread.entries.every((e) => store.isPersonal("thoughts", e.id))) return "personal";
+  return !thread.entries.some((e) => !!store.json.get("thoughts", e.id)) && !store.unified && store.captureHome(false, "thoughts") === "public";
+}
 
 export interface Recorded { thought: Thought; thread: Thread; home: "public" | "private"; isPrivate: Privacy; existed: boolean }
 interface Facts { id: string; question: string; who: string; branch: string | null; now: string }
 
 /** Save this person's view of a question. Refuses a tht_* id nobody has. */
 export function recordThought(store: HunchStore, root: string, input: ThoughtInput, isPrivate: Privacy = false): Recorded {
+  if (input.state === "dropped") {
+    const thread = savedThread(store, input.question, "drop");
+    return write(store, root, thread.question, isPrivate || besideThread(store, thread), (prior, facts) => thoughtAfter(prior, input, facts));
+  }
   return write(store, root, input.question, isPrivate, (prior, facts) => thoughtAfter(prior, input, facts));
 }
 
@@ -59,14 +80,12 @@ function write(store: HunchStore, root: string, ref: string, asked: Privacy, nex
 /** Say that a decision answers a question: only the settler's own record is written, and
  *  everyone's words stay. A public record never names a decision kept in the overlay. */
 export function settleThought(store: HunchStore, root: string, ref: string, decisionId: string): Recorded {
-  const thread = threadFor(threads(store), ref);
-  if (!thread) throw new Error(`no thinking "${ref}" to settle`);
+  const thread = savedThread(store, ref, "settle");
   const isPublic = thread.entries.some((e) => !!store.json.get("thoughts", e.id));
   const named = !isPublic || store.json.get("decisions", decisionId) ? decisionId : null;
   // In a split setup, thinking kept in the overlay is settled there too. What one person keeps
   // to themselves, the question or the answer, settles only there.
-  const own = store.isPersonal("decisions", decisionId) || thread.entries.every((e) => store.isPersonal("thoughts", e.id));
-  const isPrivate: Privacy = own ? "personal" : !isPublic && !store.unified && store.captureHome(false, "thoughts") === "public";
+  const isPrivate: Privacy = store.isPersonal("decisions", decisionId) ? "personal" : besideThread(store, thread);
   return write(store, root, thread.question, isPrivate, (prior, facts) => ({
     ...thoughtAfter(prior, { question: thread.question }, facts), state: "settled", settled_by: named,
   }));
@@ -81,20 +100,45 @@ export function settledByDecision(store: HunchStore, root: string, decision: Dec
   return match ? settleThought(store, root, match.entries[0]!.id, decision.id) : null;
 }
 
+const ASKING = new Set(["how", "what", "who", "why", "should", "would", "could", "do", "does", "did", "our", "we", "you", "not", "new", "add", "all", "any", "get", "let", "one", "still", "want", "need", "make"]);
+/** Open thinking a decision may answer: about one of its files and a word in common, or most of
+ *  the question's words. Only asked about, never settled by a guess. */
+export function mayAnswer(store: HunchStore, decision: Decision, max = 2): Thread[] {
+  if (decision.status !== "accepted") return [];
+  const said = lexicalTokens(`${decision.title} ${decision.topic ?? ""} ${decision.decision}`);
+  return threads(store).filter((t) => t.state === "open").map((t) => {
+    const asked = [...lexicalTokens(t.question)].filter((w) => !ASKING.has(w)), shared = asked.filter((w) => said.has(w)).length;
+    const near = threadTouches(t, decision.related_files);
+    return { t, score: near && shared ? shared + 1 : shared >= 2 && shared * 2 >= asked.length ? shared : 0 };
+  }).filter((x) => x.score).sort((a, b) => b.score - a.score).slice(0, max).map((x) => x.t);
+}
+
 /** The thinking that led to a decision, one line per thread. */
 export function thinkingBehind(store: HunchStore, decisionId: string): string[] {
-  const led = threads(store).filter((t) => t.entries.some((e) => e.settled_by === decisionId));
+  const led = threadsOf(store.allRecs("thoughts")).filter((t) => t.entries.some((e) => e.settled_by === decisionId));
   return led.length ? ["thinking that led here:", ...led.map((t) => `  • ${threadLine(t, Date.now())}`)] : [];
 }
 
-/** What teammates are weighing or just found on these files, or on what the prompt is about:
- *  each thing once per session, null when there is nothing new. */
+/** What belongs to the reader, and what stays between them and Hunch. Somebody without a Git name is
+ *  known by their clone. */
+function reader(store: HunchStore, root: string): { me: string; isMine: (t: Thought) => boolean; isPrivate: (id: string) => boolean } {
+  const own = me(root);
+  let clone: string | undefined;
+  return {
+    me: own,
+    isMine: (t) => (t.who ? t.who === own : ["", "\0private"].some((kept) => t.id === thoughtId(questionKey(t.question), "", `${clone ??= cloneKey(root)}${kept}`))),
+    isPrivate: (id) => store.isPersonal("thoughts", id) || (!store.unified && !store.json.get("thoughts", id)),
+  };
+}
+
+/** What was left open before this session, and what teammates are weighing or just found, on these
+ *  files or on what the prompt is about: each thing once per session, null when there is nothing new. */
 export function newsForSession(store: HunchStore, root: string, session: string | undefined, about: { files?: readonly string[]; prompt?: string }): string | null {
   if (!session) return null;
-  const all = store.recs("thoughts"), found = store.recs("findings").filter((f) => f.recorded_by);
+  const since = sessionSince(session);
+  const all = store.allRecs("thoughts"), found = store.recs("findings").filter((f) => f.recorded_by);
   if (!all.length && !found.length) return null;
-  const own = me(root);
-  const threadList = threadsOf(all);
+  const threadList = threadsOf(asStanding(store, all));
   const there = (p: string): boolean => existsSync(join(root, p));
   let matched: Set<string> | undefined, files = about.files ?? [];
   if (about.prompt) {
@@ -112,16 +156,18 @@ export function newsForSession(store: HunchStore, root: string, session: string 
     // think about other files.
     if (files.length) for (const r of [...all, ...found]) if (("files" in r ? r.files : r.affected_files).length) matched.delete(r.id);
   }
-  const items = teamNews({ threads: threadList, findings: found, files, me: own, now: Date.now(), ...(matched ? { matched } : {}) });
+  const items = teamNews({ threads: threadList, findings: found, files, ...reader(store, root), since, now: Date.now(), ...(matched ? { matched } : {}) });
   const untold = new Set(unopened(session, NEWS_KEY, items.map((i) => i.key)));
   const { text, keys } = newsText(items.filter((i) => untold.has(i.key)));
   // Not told unless it can be remembered as told: silence beats saying it on every edit.
   return text && noteOpened(session, NEWS_KEY, keys) ? text : null;
 }
 
-/** For hosts without hooks: teammates' open thinking on this target, inside a context answer. */
+/** This process may outlive a chat, so an older thought counts as one from before too. */
+const EARLIER_MS = 8 * 3_600_000;
+/** For hosts without hooks: open thinking on this target, inside a context answer. */
 export const thinkingSupplements = (store: HunchStore, root: string, target: string): DeliverySupplement[] =>
-  teamNews({ threads: threads(store), findings: [], files: [target], me: me(root), now: Date.now() }).slice(0, 3)
+  teamNews({ threads: threads(store), findings: [], files: [target], ...reader(store, root), since: Math.max(performance.timeOrigin, Date.now() - EARLIER_MS), now: Date.now() }).slice(0, 3)
     .map(({ line }, i) => ({ id: /tht_[0-9a-f]+/.exec(line)?.[0] ?? "thinking", kind: "undecided-thinking", text: line, priority: 90 - i }));
 
 /** Threads for a scope (a path or glob), newest first; every thread without one. */

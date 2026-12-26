@@ -10,6 +10,7 @@ import { deliveredSince } from "../core/served.js";
 import { unpushedMemory } from "../extractors/git.js";
 import { memoryStranded } from "../integrations/gitFootprint.js";
 import { memoryElsewhere } from "../integrations/team.js";
+import { threads } from "../integrations/thinking.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { openQuestions } from "./openQuestions.js";
 
@@ -51,11 +52,12 @@ export async function homeCard(store: HunchStore, root: string, now = Date.now()
   const decisions = store.told(store.allRecs("decisions")).filter((d) => d.status === "accepted" && !d.superseded_by);
   const rules = store.allRecs("constraints").filter((c) => c.status === "active");
   const findings = store.allRecs("findings").filter((f) => f.triage === "open");
+  const open = threads(store).filter((t) => t.state === "open").length;
   const saved = [...decisions, ...rules, ...findings].filter((r) => Date.parse(("date" in r ? r.date : "valid_from" in r ? r.valid_from : "") ?? "") >= since).length;
   const events = [...readEvents(hunchPaths(root)), ...(store.privateDir ? readEvents(hunchPathsForDir(store.privateDir)) : [])];
   const stopped = events.filter((e) => /^(?:constraint|veto|lock)$/.test(e.kind) && Date.parse(e.at) >= since).length;
   const told = deliveredSince(root, new Date(since).toISOString());
-  const knows = list([decisions.length > 0 && many(decisions.length, "decision"), rules.length > 0 && many(rules.length, "rule"), findings.length > 0 && many(findings.length, "open finding")]);
+  const knows = list([decisions.length > 0 && many(decisions.length, "decision"), rules.length > 0 && many(rules.length, "rule"), findings.length > 0 && many(findings.length, "open finding"), open > 0 && `${many(open, "thing")} not decided yet (hunch thoughts)`]);
   const week = list([
     saved > 0 && `${saved} saved`,
     told.records > 0 && `${told.records} shown to your assistant in ${many(told.sessions, "conversation")}`,
@@ -64,7 +66,7 @@ export async function homeCard(store: HunchStore, root: string, now = Date.now()
   const needs = await needsYou(store, root);
   return [
     `🧠 Hunch in ${basename(root)}`, "",
-    `  Remembers    ${decisions.length + rules.length + findings.length ? knows : memoryElsewhere(root) ? "nothing on this computer" : "nothing yet. Tell your assistant what you decided and why."}`,
+    `  Remembers    ${knows ? knows : memoryElsewhere(root) ? "nothing on this computer" : "nothing yet. Tell your assistant what you decided and why."}`,
     `  This week    ${week || "nothing yet"}`,
     `  Needs you    ${needs.join("\n               ") || "nothing"}`, "",
     "  hunch sync         put everything in order",
