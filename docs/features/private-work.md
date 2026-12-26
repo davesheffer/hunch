@@ -43,7 +43,27 @@ $ hunch private --repo git@github.com:acme/shop-private.git
 
 Private means private: what was already recorded moves there, and nothing new is committed in this repository. Without `--repo`, the memory is kept in a folder on your machine.
 
+Give each project a repository or folder of its own. Hunch refuses to connect a second project to the same one.
+
 To keep the memory in this repository and only send what Hunch learns from commits and the records marked private, add `--keep-public`. A project whose `.hunch/config.json` already says [which kinds stay public](../settings.md#memory) keeps that choice; `--migrate` moves those out too.
+
+If the project is private already, `--keep-public` puts new records back into this repository. What moved out stays where it is, and your assistant still reads it.
+
+If you merge a branch from before the move, its records come back with it. Hunch moves them out again and tells you which files to commit.
+
+If you exported decision or design documents, they are written again without what moved. One you edited by hand is named, so you can clean it before you commit.
+
+## On another computer
+
+The project doesn't say where its private memory is, so another computer, a cloud session or a teammate finds none. Hunch says so there, and saves nothing until you connect it:
+
+```bash
+hunch private --repo git@github.com:acme/shop-private.git
+```
+
+Plain `hunch private` would start a second, empty memory.
+
+What you save on one computer reaches the other when a session starts there, or about a minute later. A teammate who had the memory in the code repository loses it with the pull that brings the move, until they connect too.
 
 Your assistant and your terminal still see everything, as one memory.
 

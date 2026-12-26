@@ -59,6 +59,15 @@
 - **Records stay on their branch.** After switching branches, the waiting record of another branch's commit lay in the folder and `git add -A` committed it there. It is now put aside and goes with its own branch.
 - **`git stash pop` works after a commit.** With a new record in the stash, the commit wrote it again and the pop failed.
 - **`hunch` names records it can't read.** A rule file with a merge conflict in it was not used, while `hunch` said nothing needed you.
+- **A record you ask to keep private is private wherever your assistant writes that.** When `private: true` stood next to the record instead of inside it, Hunch dropped it without a word and saved the record in the repository. Both places count now, and an argument Hunch doesn't know is refused with the right names instead of ignored.
+- **Documents made from the memory leave with it.** After `hunch private`, the exported decision and design documents still told everything that had just moved out. They are now written again without it, and one you edited by hand is named before you commit.
+- **Your memory follows you to your other computer.** With memory in a private repository, what you saved on one computer reached the other only after a `hunch private --sync`. A new session now fetches it in the background, at most once a minute, and nothing waits for it. On a computer where that memory isn't connected, Hunch said "nothing yet" and "everything is in order". It now says that the memory is elsewhere and how to connect it.
+- **`hunch init` works before the shared memory is connected.** In a new copy or a cloud session it stopped with an error and set up nothing. It now sets up that copy, says that the team's memory isn't connected, and leaves that step to you. The start page has the lines for a cloud session.
+- **Teammates hear once that the team's memory isn't connected.** Your assistant tells somebody who has committed in the project one time. A stranger who only cloned it is left alone.
+- **One memory repository for one project.** Two projects connected to the same repository mixed without a word, and each assistant was told the other project's reasons. Hunch now refuses the second. Memory from before this keeps working.
+- **"Not here yet" is no longer reported as broken.** Shared memory often arrives before the code it is about. `hunch sync` now says so in one line instead of listing it under what needs you.
+- **Merging an old branch no longer brings the memory back.** A branch from before the memory moved out put its records back into the repository, and `hunch sync` found that fine. The merge and `hunch sync` now move them out again and say which ones.
+- **`hunch private --keep-public` works on a project that is already private.** It said it was done and changed nothing. New records now go into the repository again. `hunch memory-policy status` shows the setting that is really used.
 
 ## 2.2.0 — 2026-12-26
 

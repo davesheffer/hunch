@@ -73,13 +73,13 @@ import { isDisputed, standingNote } from "../core/standing.js";
 import { isBareDraft } from "../core/statedReason.js";
 import type { Bug, Constraint, Decision } from "../core/types.js";
 import type { MemoryRecord } from "../core/memoryEdit.js";
-import { openTeamStore } from "./teamStore.js";
+import { fetchNewsInBackground, openTeamStore } from "./teamStore.js";
 import { PRIVATE_SESSION_LINE, personalDir, privateNote, workingPrivately } from "../store/personalHome.js";
 import { usesHunch } from "../core/repoProfile.js";
 import { foldHeldCaptures } from "../integrations/sync.js";
 import { memoryStranded } from "../integrations/gitFootprint.js";
 import { cloneHooksLine } from "../integrations/cloneHooks.js";
-import { UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
+import { ELSEWHERE_LINE, forContributor, memoryElsewhere, UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
 import { leftoverNote } from "../core/leftovers.js";
 import { newsForSession } from "../integrations/thinking.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
@@ -157,7 +157,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // goes on, because design locks and signature checks are files of this repository.
       const unconnected = evt.hook_event_name === "PreToolUse" && evt.tool_name !== undefined ? null : unconnectedTeam(root);
       if (unconnected) {
-        if (evt.hook_event_name === "SessionStart" || evt.hook_event_name === "UserPromptSubmit") sayUnconnected(provider, evt.hook_event_name, evt.session_id, unconnected);
+        if (evt.hook_event_name === "SessionStart" || evt.hook_event_name === "UserPromptSubmit") sayUnconnected(root, provider, evt, unconnected);
         return;
       }
 
@@ -484,6 +484,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         const parts: string[] = [];
         // Not every assistant says when a session starts.
         if (provider === "windsurf") { const line = cloneHooksLine(root, () => (store ??= new HunchStore(paths))); if (line) parts.push(line); }
+        // Where the memory is out of reach, no save is promised.
+        const cantSave = memoryElsewhere(root);
+        if (cantSave) parts.push(...[notConnected(root, evt, ELSEWHERE_LINE, "private")].filter(Boolean));
         // The person's own reply to an open sign-off question (core/signoff.ts). Only a
         // main-session prompt that the host didn't generate can be one.
         let reply: HumanReply | null = null;
@@ -502,6 +505,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           try { store = openTeamStore(root, { reuseRecentPull: true, waitForNews: injectionMode(evt.session_id, "team-pull", "1") === "full" }).store; }
           catch { /* the local reads below go on */ }
         }
+        try { if ((store ??= new HunchStore(paths)).mode === "private") fetchNewsInBackground(root, store); } catch { /* the local reads below go on */ }
         try { const changed = changedSinceRead(root, store ??= new HunchStore(paths), provider, evt); if (changed) parts.push(changed); }
         catch { /* the work goes on without it */ }
         try { const stopped = syncStopped(store ??= new HunchStore(paths), evt); if (stopped) parts.push(stopped); }
@@ -530,13 +534,14 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // This host hands its assistant's closing message to the stop hook: rules are saved from there,
         // also one that comes with the very first request.
         const closing = deliversClosingMessage(provider);
-        if (isCorrection) {
+        if (isCorrection && !cantSave) {
           injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER);
           parts.push(HOOK_REMINDER, ...(closing ? [`This looks like a correction.${injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full" ? ` ${SAY_THE_RULE}` : " If it should hold next time too, end your reply with its `Hunch rule:` line."}`] : [CORRECTION_NUDGE]));
         } else if (!quiet && injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER) === "full") parts.push(HOOK_REMINDER);
         const person = !reply && !evt.agent_id && !!stripHostBlocks(evt.prompt ?? "").trim() && !nonTaskPromptReason(evt.prompt);
         if (person && notEnglish(stripHostBlocks(evt.prompt ?? "")) && injectionMode(evt.session_id, "in-english", IN_ENGLISH_TOO) === "full") parts.push(IN_ENGLISH_TOO + (closing ? ENGLISH_IN_RULE_LINE : ""));
-        if (closing) { if (!isCorrection && person && injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full") parts.push(SAY_THE_RULE); }
+        if (cantSave) { /* said above */ }
+        else if (closing) { if (!isCorrection && person && injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full") parts.push(SAY_THE_RULE); }
         else if (isCorrection) injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH);
         else if (person && (sessionFiles(evt.session_id).length || injectionMode(evt.session_id, "had-prompt", "1") === "delta") && injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH) === "full") parts.push(CORRECTION_WATCH);
         // Reporting failure must not suppress the existing correction/policy reminder.
@@ -738,12 +743,14 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           controllerBrief = executionObligationBrief(state);
         }
         const s = new HunchStore(paths);
+        fetchNewsInBackground(root, s);
         // Said whatever else there is to say: that the clone works privately, and that the talk
         // which was just compacted or resumed was never saved.
         const host = provider;
         let lead = [s.workingPrivately ? PRIVATE_SESSION_LINE : "",
           evt.source === "compact" || evt.source === "resume" ? unsavedTalk(evt.session_id, root, null, () => s) : ""].filter(Boolean).join("\n\n");
         lead = [lead, cloneHooksLine(root, () => s)].filter(Boolean).join("\n\n");
+        if (memoryElsewhere(root)) lead = [lead, notConnected(root, evt, ELSEWHERE_LINE, "private")].filter(Boolean).join("\n\n");
         const emitStart = (text: string): void => emitContext(host, "SessionStart", [lead, text].filter(Boolean).join("\n\n"));
         try {
           if (provider === "claude") {
@@ -889,7 +896,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // Grounding below stays about the first in-repo file; the strict gate checks every target.
       const { abs, target } = targets[0]!;
       const away = unconnectedTeam(root);
-      if (away) { sayUnconnected(provider, "PreToolUse", evt.session_id, away); return; }
+      if (away) { sayUnconnected(root, provider, evt, away); return; }
 
       // A compiled red→green probe is only meaningful if its red receipt exists
       // before implementation. Firm/strict may deny one edit per prompt, then
@@ -1018,10 +1025,20 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
     }
 }
 
-function sayUnconnected(provider: HookProvider, event: "PreToolUse" | "SessionStart" | "UserPromptSubmit", sessionId: string | undefined, team: TeamConfig): void {
+function sayUnconnected(root: string, provider: HookProvider, evt: HunchHookInput, team: TeamConfig): void {
+  const event = evt.hook_event_name as "PreToolUse" | "SessionStart" | "UserPromptSubmit";
   // Without a session id a repeat can't be told apart, and silence is the kinder mistake on an edit.
-  if (event === "PreToolUse" && !sessionId) return;
-  if (injectionMode(sessionId, "unconnected-team", team.shared_repo) === "full") emitContext(provider, event, UNCONNECTED_LINE);
+  if (event === "PreToolUse" && !evt.session_id) return;
+  const line = notConnected(root, evt, UNCONNECTED_LINE, team.shared_repo);
+  if (line) emitContext(provider, event, line);
+}
+
+/** One line per session that the memory is out of reach. What the user wants kept would be lost, so then they hear it. */
+function notConnected(root: string, evt: HunchHookInput, line: string, key: string): string {
+  const asksToKeep = evt.hook_event_name === "UserPromptSubmit" && looksLikeCorrection(evt.prompt) && injectionMode(evt.session_id, "unconnected-rule", key) === "full";
+  const first = injectionMode(evt.session_id, "unconnected-team", key) === "full";
+  const said = first || asksToKeep ? forContributor(root, line, asksToKeep) : "";
+  return first || said !== line ? said : "";
 }
 
 /** Which rejected approaches this brings back, each decision once per session. */

@@ -7,11 +7,13 @@ import { isGitRepo, isLinkedWorktree, syncExistingHunch, unpushedMemory } from "
 import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
 import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
+import { moveCameBack } from "../integrations/homePolicy.js";
 import { refreshMadrCorpus } from "../integrations/madrManifest.js";
 import { refreshExistingGrounding } from "../integrations/providers.js";
 import { sharedRemoteFor } from "../integrations/sharedRoute.js";
 import { pendingSignoffs } from "../integrations/signoffSession.js";
 import { flushMemoryHomes, type MemoryHome } from "../integrations/sync.js";
+import { ELSEWHERE, memoryElsewhere } from "../integrations/team.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { markCaptured, missedCommits } from "../synthesis/catchup.js";
 import { syncCommit } from "../synthesis/synthesize.js";
@@ -45,6 +47,13 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
     if (fixed.length) did.push(`Brought Hunch's Git hooks up to date: ${fixed.join(", ")}`);
   });
 
+  let cameBack: string | null = null;
+  await attempt("Records an older branch brought back", () => {
+    const back = moveCameBack(store, root);
+    if (back?.did) { did.push(back.did); homes.add("private"); }
+    cameBack = back?.needs ?? null;
+  });
+
   if (git && !alone) await attempt("Moved files", () => {
     const moved = followMoves();
     for (const home of moved.homes) homes.add(home);
@@ -74,20 +83,26 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
     else did.push(`Sent ${many(waiting, "saved change")} to your team`);
   });
 
-  const left = plainly(computeDrift(store, root).findings);
+  const drift = computeDrift(store, root), left = plainly(drift.findings);
   for (const [topic, both] of topicCollisions(store.told())) left.push(`"${topic}" has ${both.length} current decisions: ${both.map((d) => d.id).join(", ")}`);
   if (memoryStranded(root)) left.push("New memory goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager");
+  if (cameBack) left.push(cameBack);
   const sign = pendingSignoffs(store).needed.length;
 
-  const lines = [`🧠 hunch sync in ${basename(root)}`, "", ...did.map((d) => `  ✓ ${d}`), ...failed.map((f) => `  ⚠ ${f}`)];
-  if (!left.length && !sign) return [...lines, `  ✓ ${failed.length ? "Nothing else needs you" : did.length ? "Everything else is in order" : "Everything is in order"}`].join("\n");
+  const lines = [`🧠 hunch sync in ${basename(root)}`, "", ...did.map((d) => `  ✓ ${d}`), ...failed.map((f) => `  ⚠ ${f}`),
+    ...(drift.early.length ? [`  · ${notHereYet(drift.early.length)}`] : [])];
+  const away = memoryElsewhere(root);
+  if (!left.length && !sign && !away) return [...lines, `  ✓ ${failed.length ? "Nothing else needs you" : did.length ? "Everything else is in order" : "Everything is in order"}`].join("\n");
   if (did.length || failed.length) lines.push("");
   lines.push("  Needs you:");
+  if (away) lines.push(`  • ${ELSEWHERE}`);
   for (const l of left) lines.push(`  • ${l}`);
   if (sign) lines.push(`  • ${many(sign, "rule or decision", "rules or decisions")} to sign. Tell your assistant: "what needs my sign-off?"`);
   if (left.length) lines.push("", "  Tell your assistant: \"fix what hunch drift lists\".");
   return lines.join("\n");
 }
+
+export const notHereYet = (n: number): string => `${many(n, "saved record is", "saved records are")} about code that hasn't reached this copy yet`;
 
 /** One line for each kind, with the first few places. */
 function plainly(findings: readonly DriftFinding[]): string[] {

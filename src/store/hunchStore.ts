@@ -450,7 +450,7 @@ export class HunchStore {
       if (!this.privateJson) {
         throw new Error(
           `Refused: the memory policy in .hunch/config.json routes ${kind ?? "this capture"} to the overlay, but no overlay is configured on this machine, so nothing was written. ` +
-          "Configure one with `hunch private <dir>`, `hunch shared --repo <url>`, or HUNCH_PRIVATE_DIR.",
+          "Tell the user. If the memory has an address, `hunch private --repo <its address>` (`hunch shared --repo <url>` for a team) connects it; `hunch private <dir>` and HUNCH_PRIVATE_DIR name a folder, and an empty one would be a second memory.",
         );
       }
       return "private";

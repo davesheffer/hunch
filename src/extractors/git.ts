@@ -3117,6 +3117,11 @@ export function pathKnownToHistory(root: string, file: string): boolean {
 
 /** Current branch name (e.g. "main", "feat/x"), or "" in detached HEAD / non-repo.
  *  Stamped onto auto-captured decisions so branch-scoped work stays filterable. */
+/** The last commit that took this path away (deleted or renamed it), or "". */
+export function lastRemovalOf(path: string, cwd: string): string {
+  return gitSafe(["log", "-1", "--diff-filter=D", "--no-renames", "--format=%H", "--", `:(literal)${path}`], cwd);
+}
+
 /** `user.name` as Git would sign a commit here, or "". */
 export function gitUserName(cwd: string): string {
   return process.env.GIT_AUTHOR_NAME?.trim() || gitSafe(["config", "--get", "user.name"], cwd);
@@ -4125,6 +4130,15 @@ export function docAge(rel: string, files: readonly string[], cwd: string): { da
   const [sha, date] = gitSafe(["log", "-1", "--format=%H %cs", "--", rel], cwd).trim().split(" ");
   if (!sha || !date) return null;
   return { date, since: files.length ? Number(gitSafe(["--literal-pathspecs", "rev-list", "--count", `${sha}..HEAD`, "--", ...files], cwd).trim()) || 0 : 0 };
+}
+
+/** Has this person committed in this project before, here or in another clone? */
+export function hasOwnCommits(cwd: string): boolean {
+  const email = (process.env.GIT_AUTHOR_EMAIL ?? gitSafe(["config", "user.email"], cwd)).trim();
+  if (!email) return false;
+  try {
+    return !!execFileSync("git", ["log", "-1", "--fixed-strings", `--author=<${email}>`, "--format=%H"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1_500 }).trim();
+  } catch { return false; }
 }
 
 /** Is a document this person's own work: not committed yet, or last committed by them? */

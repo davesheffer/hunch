@@ -34,7 +34,7 @@ test("working privately in a team: everything new stays on this machine until th
       ["hunch_record_finding", { finding: { title: `Finding ${secret}`, observation: secret, affected_files: ["src/pay.ts"] } }],
       // A different view on a topic the team has settled is fine while it is only yours.
       ["hunch_record_decision", { decision: { title: `Decision ${secret}`, topic: "pay-queue", decision: secret, related_files: ["src/pay.ts"] } }],
-      ["hunch_record_correction", { rule: `Never ${secret}`, scope: ["src/pay.ts"] }],
+      ["hunch_record_correction", { rule: `Never ${secret}`, scope_hint_file: "src/pay.ts" }],
       ["hunch_record_finding", { finding: { title: "Known to all", observation: secret } }],
       ["hunch_findings", { scope: "src/pay.ts" }],
       ["hunch_record_finding", { thinking: { question: `Whether ${secret}`, considering: secret } }],
