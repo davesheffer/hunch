@@ -3184,6 +3184,9 @@ export function isDeployBranch(branch: string): boolean {
   return DEPLOY_BRANCH.test(branch);
 }
 
+/** Whether anything but memory is not committed yet. */
+export const hasOwnChanges = (root: string): boolean => gitSafe(["status", "--porcelain", "--", ".", ":(exclude).hunch"], root) !== "";
+
 /** Whether a memory commit of `hunchDir` would have anything to stage: a tracked file git
  *  sees as changed (after its own line-ending normalization) or an untracked, non-ignored
  *  file, skipping the derived artifacts and the per-machine local.json the commit never

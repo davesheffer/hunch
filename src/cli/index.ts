@@ -91,7 +91,7 @@ import { EXIT_PERSON_REQUIRED, requirePerson, personTokenVerified, personTokenHo
 import { replacedRules, appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
 import { extractInlineIntent } from "../extractors/comments.js";
 import { parseDocRules, planDocRules, docRulePlanIsDirty, withoutMarkedRules, recordedDocRuleKey, recordedDocRuleSource, recordedDocRuleHash, docRuleHash, type DocRule, type DocRuleIssue } from "../extractors/docRules.js";
-import { currentBranch, gitUserName, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
+import { currentBranch, gitUserName, hasOwnChanges, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
 import { KEEP_OUT, NOT_CHECKED, showsOverlayMemory } from "../integrations/keepOut.js";
@@ -495,6 +495,21 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
   if (OPT_OUT_QUIET.has(name) && process.env.GIT_INDEX_FILE) process.exit(0);
   console.error(leftOutLine(root));
   if (!["doctor", "uninstall", "update", "verify"].includes(name)) process.exit(1);
+});
+
+/** Commands about a change in Git or the memory of a Git project. Elsewhere an empty answer would look like a pass. */
+const NEEDS_GIT = new Set(["check", "veto", "impact", "conform", "shared", "private"]);
+/** Commands that answer from the memory. */
+const READS_MEMORY = new Set(["check", "veto", "impact", "why", "query", "context", "now", "log", "timeline", "fragile", "stats", "rules", "rule", "findings", "thoughts", "status", "drift", "stale", "escalations", "signoff", "review", "conform", "locks", "hld", "served", "ci"]);
+program.hook("preAction", (_thisCommand, actionCommand) => {
+  let top = actionCommand;
+  while (top.parent && top.parent !== program) top = top.parent;
+  const name = top.name(), root = findRoot();
+  if (NEEDS_GIT.has(name) && !existsSync(join(root, ".git")) && !isGitRepo(root)) {
+    console.error(`✗ hunch ${name} works in a Git project, and ${root} is not one.`);
+    process.exit(1);
+  }
+  if (READS_MEMORY.has(name) && !existsSync(hunchPaths(root).hunch) && !isSetUpHere(root)) console.error("· There is no Hunch memory in this project yet. `hunch init` sets it up.");
 });
 
 // Read an already-known update and schedule any registry refresh in a detached
@@ -1090,6 +1105,8 @@ program
   .action(async (opts: { since: string; max: string; concurrency: string; deep?: boolean; verify?: boolean; samples?: string }) => {
     const { store, root } = storeFor();
     if (!isGitRepo(root)) return fail("backfill needs a git repo");
+    // Git reads any other word as "now", which would look like a history without commits.
+    if (!/\d|\b(?:last|ago|yesterday|today|midnight|noon)\b/i.test(opts.since)) return fail(`--since takes a time span like 90d or a date like 2026-01-31 (got "${opts.since}")`);
     store.json.ensureDirs();
     const commits = logSince(opts.since, root, Number(opts.max));
     const conc = Math.max(1, Math.min(16, Number(opts.concurrency) || 4));
@@ -2205,7 +2222,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
       (migrationCommit === "pushed"
         ? "  ✓ committed + pushed the private overlay\n"
         : migrationCommit === "committed"
-          ? "  ✓ committed the private overlay locally; push did not complete\n"
+          ? `  ✓ committed the private overlay locally${hasRemote(overlayRoot) ? "; push did not complete" : ""}\n`
           : "  ⚠ private overlay files remain local; no memory commit was created\n") +
       (wasPublished ? "  ⚠ what was already committed here stays readable in this repository's git history; Hunch does not rewrite history\n" : "") +
       (documents.changed.length ? `  ✓ ${documents.changed.join(", ")} written again without what moved\n` : "") +
@@ -2521,7 +2538,7 @@ program
     } else if (overlay) {
       shareNote = `  · could not register the shared overlay pointer (no git common dir?)`;
     } else {
-      shareNote = `  · no overlay configured — run \`hunch shared\` (or \`hunch private\`) to share memory across worktrees`;
+      shareNote = "  ✓ the memory is part of this repository, so the worktree has what its branch has committed";
     }
     // 3) build the new worktree's CODE GRAPH (symbols/edges → blast-radius / dependents).
     //    Indexed IN-PROCESS (uses THIS install's tree-sitter, so the worktree needs no
@@ -3226,7 +3243,7 @@ program
         return;
       }
       if (!rules.length && !plan.orphaned.length && !plan.issues.length) {
-        console.log("No `<!-- hunch:rule … -->` markers found.");
+        console.log("No `<!-- hunch:rule … -->` markers found in the documents Git tracks. A new document counts after `git add`.");
         return;
       }
       const writes = [
@@ -5765,7 +5782,7 @@ program
     // Git names the index to its hooks: a commit with nothing to say about gets no line.
     const byHook = !markdown && !!opts.staged && !!process.env.GIT_INDEX_FILE;
     if (!sarif) {
-      const shown = markdown ? renderMarkdown(report, alsoFails) : files.length || !reportIsClean(report) ? renderText(report, alsoFails, byHook) : "No changed files to check.";
+      const shown = markdown ? renderMarkdown(report, alsoFails) : files.length || !reportIsClean(report) ? renderText(report, alsoFails, byHook) : sources.some((s) => s !== "--staged") || !hasOwnChanges(root) ? "No changed files to check." : "Nothing is staged. `hunch check --working` looks at everything not committed yet.";
       if (!byHook || !reportIsClean(report)) say(shown);
       if (opts.publicOnly && memoryKeptElsewhere(root)) say(markdown ? `\n> ${NOT_CHECKED}` : NOT_CHECKED);
       if (markdown && !opts.publicOnly && showsOverlayMemory(store, shown)) say(`\n> ${KEEP_OUT} For a report you can post, add \`--public-only\`.`);
@@ -5926,7 +5943,10 @@ program
       console.log(`✓ wrote ${rel(root, r.path)}`);
       console.log("  Runs on every pull request. It comments only when something is wrong, and fails when a");
       console.log("  signed blocking rule or decision is broken. Commit it, then (optionally) make");
-      console.log('  "Hunch Guard" a required status check in branch protection to enforce on merge.');
+      console.log("  `hunch-guard` a required status check in branch protection to enforce on merge.");
+      const url = spawnSync("git", ["-C", root, "remote", "get-url", "origin"], { encoding: "utf8", env: foreignRepoEnv(process.env) }).stdout?.trim() ?? "";
+      const host = /^(?:[a-z+]+:\/\/)?(?:[^@/]*@)?([^:/]+)[:/]/i.exec(url)?.[1];
+      if (host && /gitlab|bitbucket|azure|visualstudio/i.test(host)) console.log(`  This project is on ${host}, which does not run GitHub workflows. There, run in the job for a merge request:\n    npx -y @davesheffer/hunch check --base origin/main --strict --public-only`);
     } else {
       console.log(`· ${rel(root, r.path)} already exists — left untouched. Delete it to regenerate.`);
     }
@@ -6636,7 +6656,7 @@ program
     if (waiting) console.log(`  ⚠ ${waiting}\n`);
     for (const line of brokenRecordLines(store)) console.log(`  ⚠ ${line}\n`);
     console.log(`  firmness: ${firmness}   ← ${fnote[firmness] ?? ""}\n`);
-    console.log(`  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant`);
+    console.log(blocking.length ? `  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant` : "  · ARMED        no signed blocking rule yet");
     const empty = isGitRepo(root) ? rulesWithoutFiles(store, root) : [];
     if (empty.length) console.log(`  ⚠ ${empty.length} rule(s) cover no file any more: ${empty.slice(0, 5).join(", ")}   → hunch drift`);
     if (blocking.length) {
