@@ -5,7 +5,7 @@ import { detachedNodeArgs } from "../core/detachedNode.js";
 import { hunchPaths } from "../core/paths.js";
 import { HunchStore } from "../store/hunchStore.js";
 import { pullHunchStatusDetailed, syncExistingHunch, unpushedMemory, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
-import { ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, untrustedTeamStoreMessage, overlayMatchesTeamRemote, advertisedTeamRemoteContract } from "../integrations/team.js";
+import { ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, untrustedTeamStoreMessage, otherTeamStoreMessage, overlayMatchesTeamRemote, advertisedTeamRemoteContract } from "../integrations/team.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
 import { pinSharedRemote, sharedRemoteFor } from "../integrations/sharedRoute.js";
 
@@ -137,10 +137,11 @@ export function openTeamStore(root: string, opts: TeamStoreOptions = {}): {
     || !teamWiringConsented(root, advertisedTeam, store.privateDir)
     || !overlayMatchesTeamRemote(root, dirname(store.privateDir)))) {
     const consented = !!store.privateDir && teamWiringConsented(root, advertisedTeam, store.privateDir);
+    const why = otherTeamStoreMessage(advertisedTeam, store.privateDir);
     store.close();
     openStore = null;
     if (!consented && !isTeamStoreTrusted(root, advertisedTeam)) throw new Error(untrustedTeamStoreMessage(advertisedTeam));
-    throw new Error("the advertised team memory store is unavailable or tracks a different remote; refusing to read or write another graph");
+    throw new Error(why);
   }
 
   // Short-lived CLI processes need the same live edge as the long-lived MCP

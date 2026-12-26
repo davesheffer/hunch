@@ -53,7 +53,7 @@ import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkF
 import { cloneHooksLine } from "../integrations/cloneHooks.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
-import { advertisedTeamRemoteContract, ELSEWHERE, ensureTeamOverlay, memoryElsewhere, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
+import { advertisedTeamRemoteContract, ELSEWHERE, ensureTeamOverlay, memoryElsewhere, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, otherTeamStoreMessage, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
 import { ANSWER_CHARS, fitLines, formatSearchHit, formatStructure, ruleStateTag } from "../core/format.js";
 import { isStateKind, stateSupplements } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
@@ -1278,7 +1278,7 @@ function prepareRoot(root: string, explicitOverlay: boolean, requireIndex: boole
       || !overlayMatchesTeamRemote(root, join(store.privateDir, "..")))) {
       const consented = !!store.privateDir && teamWiringConsented(root, startupTeamConfig, store.privateDir);
       if (!consented && !isTeamStoreTrusted(root, startupTeamConfig)) throw new Error(untrustedTeamStoreMessage(startupTeamConfig));
-      throw new Error("the advertised team memory store is unavailable or tracks a different remote; refusing to start MCP on another graph");
+      throw new Error(otherTeamStoreMessage(startupTeamConfig, store.privateDir));
     }
     const startupTeamRoute = teamAdvertised && store.privateDir
       ? teamRemoteContract(root, join(store.privateDir, ".."))

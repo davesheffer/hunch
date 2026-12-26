@@ -101,6 +101,8 @@ If you and another worktree change the same file, your assistant is told.
 
 **"This repository already has a shared memory".** You ran `hunch shared` without `--trust`. Add it.
 
+**"Your team's memory has a new address".** Somebody connected the project to another repository. Ask them if that is right. If it is, rename the folder the message names and run `hunch shared --trust`. Keep the renamed folder if the message said that something in it never reached the team, and delete it otherwise.
+
 **"Store is unavailable or tracks a different remote".** The folder with the shared memory is not the one this project names. Look into the folder `.hunch-private` in the project. If it holds nothing you need, delete it and run `hunch shared --trust`.
 
 **`CLAUDE.md` and `AGENTS.md` change on every machine.** Somebody connected the shared memory and didn't commit these files with it. Run `hunch grounding --refresh` once and commit both.

@@ -14,7 +14,7 @@ import { writeFileAtomic } from "../core/io.js";
 import { machineFile } from "../core/machine.js";
 import { hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { hunchPaths, hunchPathsForDir, samePlace } from "../core/paths.js";
-import { canonicalRemoteUrl, checkoutCommonDir, gitNullDevice, hasOwnCommits, mainWorktreeRoot, pullRemoteTimeoutMs, sameFilesystemEntry, sameRemoteUrl, type HunchRemoteContract } from "../extractors/git.js";
+import { canonicalRemoteUrl, checkoutCommonDir, foreignRepoEnv, gitNullDevice, hasOwnCommits, mainWorktreeRoot, pullRemoteTimeoutMs, sameFilesystemEntry, sameRemoteUrl, unpushedMemory, type HunchRemoteContract } from "../extractors/git.js";
 import { HunchStore, MemoryUnavailable } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { ensureSharedOverlayPointer } from "./worktree.js";
@@ -907,6 +907,17 @@ export function untrustedTeamStoreMessage(team: TeamConfig): string {
   return `.hunch/team.json advertises a shared memory store (${team.shared_repo}) that you have not trusted on this machine. ` +
     "Connecting would clone it, serve its records as memory, and push your captures to it. " +
     "If this is your team's store, run `hunch shared --trust`; otherwise leave it untrusted.";
+}
+
+/** Why the connected copy of the team's memory is not used: the team moved it to another address, or
+ *  something about the copy can't be proved. One line, because a hook shows only the first. */
+export function otherTeamStoreMessage(team: TeamConfig, privateDir: string | null | undefined): string {
+  const copy = privateDir ? dirname(privateDir) : "";
+  const old = copy && existsSync(copy) ? spawnSync("git", ["-C", copy, "config", "--get", "remote.origin.url"], { encoding: "utf8", env: foreignRepoEnv(process.env) }).stdout?.trim() : "";
+  if (!old || !safeGitUrl(old) || sameRemoteUrl(old, copy, team.shared_repo, copy)) return "the advertised team memory store is unavailable or tracks a different remote; refusing to read or write another graph";
+  const unsent = unpushedMemory(privateDir!);
+  return `your team's memory has a new address (${team.shared_repo}), and the copy on this computer tracks a different remote (${old}), so it is neither read nor changed. If the new address is right, rename the folder ${copy} and run \`hunch shared --trust\`` +
+    (unsent ? `. Keep the renamed folder: ${unsent} saved change${unsent === 1 ? "" : "s"} in it never reached the team` : "");
 }
 
 /** Auto-wire this checkout to the team's shared store advertised in `.hunch/team.json`:
