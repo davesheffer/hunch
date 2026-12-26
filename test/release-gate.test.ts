@@ -15,6 +15,7 @@ import {
   buildMatrixReceipt,
 } from "../tooling/matrix-release-verification.mjs";
 import {
+  TEST_SHARD_TOTAL,
   GROUNDING_DOC_PATHS,
   RELEASE_GATES,
   RELEASE_CLEAN_STATUS_ARGS,
@@ -602,6 +603,50 @@ test("guarded receipt write and gate environment isolation", () => {
   const partialNode24 = buildReleaseReceipt({ ...input, environment: { ...input.environment, node: "v24.0.0" }, source: untagged, gates: delegatedGates });
   assert.deepEqual(verifyDelegatedGateReceipt(partialNode24, "a".repeat(40), { node: 24 }), []);
   assert.ok(verifyDelegatedGateReceipt(partial, "a".repeat(40), { node: 24 }).some((error: string) => /release gate ran on Node "v22\.0\.0", expected Node 24/.test(error)));
+
+  // --test-proof (a tagged release): the suite passed earlier on this exact
+  // commit, and the receipt carries the four shard manifests that show it.
+  const commitA = "a".repeat(40);
+  const wholeSuite = readdirSync("test").filter((name) => name.endsWith(".test.ts")).map((name) => `test/${name}`).sort((x, y) => x < y ? -1 : x > y ? 1 : 0);
+  const proofShards = Array.from({ length: TEST_SHARD_TOTAL }, (_, offset) => ({
+    schema: "hunch.test-shard.v1", shard: `${offset + 1}/${TEST_SHARD_TOTAL}`, index: offset + 1, total: TEST_SHARD_TOTAL, profile: null,
+    commit: commitA, input: wholeSuite, selected: selectShard(wholeSuite, { index: offset + 1, total: TEST_SHARD_TOTAL }),
+    exit_code: 0, source_unchanged: true, node: "v24.1.0", platform: "linux",
+  }));
+  const proof = { schema: "hunch.test-shard.v1", run_id: "123", commit: commitA, manifests: proofShards };
+  const provenGates = input.gates.map((gate) => gate.id === "test" ? { ...gate, status: "proven", exit_code: null } : gate);
+  const proven = buildReleaseReceipt({ ...input, gates: provenGates, test_proof: proof });
+  assert.equal(proven.result, "passed");
+  assert.equal(proven.publish_ready, true, "a whole suite proven on the tagged commit may publish");
+  assert.equal(verifyReleaseReceipt(proven), true);
+  const altered = (change: Record<string, unknown>) => ({ ...proof, manifests: proofShards.map((shard, index) => index === 1 ? { ...shard, ...change } : shard) });
+  const badProofs: Array<[string, unknown]> = [
+    ["no proof", undefined],
+    ["another commit", { ...proof, commit: "b".repeat(40) }],
+    ["one shard from another commit", altered({ commit: "b".repeat(40) })],
+    ["a failed shard", altered({ exit_code: 1 })],
+    ["a missing shard", { ...proof, manifests: proofShards.slice(1) }],
+    ["a shard twice", { ...proof, manifests: [proofShards[0], proofShards[0], proofShards[2], proofShards[3]] }],
+    ["a shard that changed its sources", altered({ source_unchanged: false })],
+    ["a shard that ran fewer files", altered({ selected: proofShards[1].selected.slice(1) })],
+    ["another Node line", altered({ node: "v22.0.0" })],
+    ["another system", altered({ platform: "win32" })],
+    ["a suite without one of today's files", { ...proof, manifests: proofShards.map((shard) => ({ ...shard, input: wholeSuite.slice(1), selected: selectShard(wholeSuite.slice(1), { index: shard.index, total: TEST_SHARD_TOTAL }) })) }],
+    ["no run named", { ...proof, run_id: "" }],
+  ];
+  for (const [label, test_proof] of badProofs) {
+    const refused = buildReleaseReceipt({ ...input, gates: provenGates, test_proof });
+    assert.equal(refused.result, "failed", label);
+    assert.equal(refused.publish_ready, false, label);
+  }
+  assert.equal(verifyReleaseReceipt(rehashReceipt({ ...proven, test_proof: altered({ exit_code: 1 }) })), false, "a proof changed afterwards is refused even with a fresh hash");
+  assert.equal(buildReleaseReceipt({ ...input, test_proof: proof }).result, "failed", "a proof nobody used does not belong in a receipt");
+  assert.equal(buildReleaseReceipt({ ...input, test_proof: proof, gates: provenGates.map((gate) => gate.id === "core-build" ? { ...gate, status: "proven", exit_code: null } : gate) }).result, "failed",
+    "only the test stage may rest on an earlier run");
+  assert.deepEqual(executeReleasePlan(RELEASE_GATES, (gate) => gate.id === "core-build" || gate.id === "test" ? { proven: true } : { exitCode: 0 }).map((result) => result.status),
+    ["passed", "proven", "failed"]);
+  assert.throws(() => validateReleaseContext({ packageVersion: "1.8.0", tag: "v1.8.0", tagCommitMatches: true, clean: true, allowDirty: false, delegateTest: true, testProof: "dir" }), /cannot be combined/);
+  assert.throws(() => validateReleaseContext({ packageVersion: "1.8.0", tag: null, clean: true, allowDirty: true, testProof: "dir" }), /cannot be combined/);
 
   // The ci (24) verdict over a synthetic evidence tree, end to end.
   const evidence = mkdtempSync(join(tmpdir(), "hunch-release-gate-evidence-"));

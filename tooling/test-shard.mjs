@@ -222,7 +222,7 @@ function contentHashMatches(receipt) {
 }
 
 /** Every file under `dir` (recursively) named one of `names`, by name. */
-function collectEvidence(dir, names) {
+export function collectEvidence(dir, names) {
   const found = Object.fromEntries(names.map((name) => [name, []]));
   const walk = (current) => {
     for (const entry of readdirSync(current, { withFileTypes: true })) {
@@ -248,7 +248,8 @@ function readJsonEvidence(paths, errors) {
   return values;
 }
 
-function suiteTestFiles() {
+/** Every test file of this checkout: what a full run covers. */
+export function suiteTestFiles() {
   return readdirSync(join(repoRoot, "test"))
     .filter((name) => name.endsWith(".test.ts"))
     .map((name) => `test/${name}`);
@@ -275,6 +276,14 @@ export function verifyNode24Evidence({ dir, commit, total }) {
       if (!contentHashMatches(candidate)) errors.push("npm package candidate receipt content_hash does not match its body");
     }
   }
+  return { errors, shards: manifests.length, files: manifests[0]?.input?.length ?? 0 };
+}
+
+/** The shards alone, for a release that reuses or splits its test stage. */
+export function verifyTestEvidence({ dir, commit, total }) {
+  const errors = [];
+  const manifests = readJsonEvidence(collectEvidence(dir, ["test-shard-manifest.json"])["test-shard-manifest.json"], errors);
+  errors.push(...verifyShardManifests(manifests, { total, commit, expectedInput: suiteTestFiles(), node: NODE24_MAJOR, platform: "linux" }));
   return { errors, shards: manifests.length, files: manifests[0]?.input?.length ?? 0 };
 }
 
@@ -312,11 +321,12 @@ export function verifyPlatformEvidence({ dir, commit, total, os }) {
 
 const USAGE = `usage:
   node tooling/test-shard.mjs verify-node24 --dir <evidence-dir> --commit <sha> --total <n>
+  node tooling/test-shard.mjs verify-tests --dir <evidence-dir> --commit <sha> --total <n>
   node tooling/test-shard.mjs verify-platform --dir <evidence-dir> --commit <sha> --total <n> --os <windows-latest|macos-latest>`;
 
 function parseCli(argv) {
   const [command, ...rest] = argv;
-  const allowed = command === "verify-node24" ? ["--dir", "--commit", "--total"]
+  const allowed = command === "verify-node24" || command === "verify-tests" ? ["--dir", "--commit", "--total"]
     : command === "verify-platform" ? ["--dir", "--commit", "--total", "--os"]
       : null;
   if (!allowed) throw new Error(`unknown subcommand: ${command ?? "(none)"}`);
@@ -345,7 +355,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   }
   let verdict;
   try {
-    verdict = cli.command === "verify-node24" ? verifyNode24Evidence(cli) : verifyPlatformEvidence(cli);
+    verdict = cli.command === "verify-node24" ? verifyNode24Evidence(cli)
+      : cli.command === "verify-tests" ? verifyTestEvidence(cli) : verifyPlatformEvidence(cli);
   } catch (error) {
     verdict = { errors: [error.message], shards: 0, files: 0 };
   }

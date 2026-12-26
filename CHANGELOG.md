@@ -17,7 +17,6 @@
 - **Hunch looks for outdated text by itself.** Once a day it checks for documents and files that still follow a replaced decision. Claude Code or Codex tells you once and offers to fix it. `hunch switches daily_check off` stops it.
 - **An order to deploy brings the rules for it.** "Deploy the shop to production" opens no file, so the rules about deploying never came. They now arrive with the order, blocking ones too. The same goes for releasing, rolling back and migrating.
 
-## 2.2.0 — 2026-12-24
 ## 2.2.0 — 2026-12-26
 
 The agent knows before it writes.

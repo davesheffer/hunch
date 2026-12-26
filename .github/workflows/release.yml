@@ -3,6 +3,11 @@
 # native/atomic/Matrix safety on the exact tag. A final minimal job receives only
 # the content-addressed candidate and publishes those exact bytes with provenance.
 #
+# The test suite runs once per commit. When main's CI already passed it on this
+# exact commit, the release takes that run's shard manifests as the proof and
+# keeps them in its receipt; otherwise four machines run it here. Everything
+# else (build, Matrix, install rehearsal, audits, Windows, macOS) always runs.
+#
 # One-time npm setup for @davesheffer/hunch:
 #   owner/repository: davesheffer/hunch
 #   workflow: release.yml
@@ -28,7 +33,110 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Nothing here can fail a release: any doubt means the suite runs again below.
+  prior-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read # list and download the artifacts of main's CI run
+    outputs:
+      proven: ${{ steps.keep.outcome == 'success' }}
+      run_id: ${{ steps.find.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Find main's test run of this exact commit
+        id: find
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tooling/release-prior-tests.mjs
+
+      - name: Download its shard manifests
+        id: download
+        if: steps.find.outputs.run_id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: test-shard-node-24-*-${{ github.sha }}
+          path: ${{ runner.temp }}/tests
+          run-id: ${{ steps.find.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: They cover the whole suite, green, on this commit
+        id: check
+        if: steps.download.outcome == 'success'
+        continue-on-error: true
+        run: node tooling/test-shard.mjs verify-tests --dir "$RUNNER_TEMP/tests" --commit "$GITHUB_SHA" --total 4
+
+      - name: Keep them for the release gate
+        id: keep
+        if: steps.check.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-prior-tests-${{ github.sha }}
+          path: ${{ runner.temp }}/tests
+          if-no-files-found: error
+          overwrite: true
+
+  test-shards:
+    name: test (24, ${{ matrix.shard }}/4)
+    needs: prior-tests
+    if: ${{ !cancelled() && needs.prior-tests.outputs.proven != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install (locked; no publication authority)
+        run: npm ci
+
+      - name: Build compiled CLI for black-box tests
+        run: npm run build
+
+      - name: Release-gate test stage, shard ${{ matrix.shard }}/4
+        env:
+          HUNCH_TEST_COMPILED_CLI: "1"
+          HUNCH_TEST_SHARD: ${{ matrix.shard }}/4
+          HUNCH_TEST_SHARD_MANIFEST: test-shard-manifest.json
+        run: npm test
+
+      - name: Upload shard manifest
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-test-shard-${{ matrix.shard }}-${{ github.sha }}
+          path: test-shard-manifest.json
+          if-no-files-found: error
+          overwrite: true
+
   validate:
+    needs: [prior-tests, test-shards]
+    # A skipped shard job is right only when the earlier run proved the suite.
+    if: ${{ !cancelled() && (needs.prior-tests.outputs.proven == 'true' || needs.test-shards.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -49,10 +157,18 @@ jobs:
       - name: Build compiled CLI for black-box tests
         run: npm run build
 
-      - name: Run the full tagged release gate
+      # Outside the checkout: the gate refuses a tree with anything extra in it.
+      - name: Download the proof that the suite passed on this commit
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ${{ needs.prior-tests.outputs.proven == 'true' && 'release-prior-tests' || 'release-test-shard-*' }}-${{ github.sha }}
+          path: ${{ runner.temp }}/tests
+
+      - name: Run the tagged release gate on that proof
         env:
           HUNCH_TEST_COMPILED_CLI: "1"
-        run: npm run gate:release -- --tag "${GITHUB_REF_NAME}" --output release-gate.json
+          TEST_RUN_ID: ${{ needs.prior-tests.outputs.proven == 'true' && needs.prior-tests.outputs.run_id || github.run_id }}
+        run: npm run gate:release -- --tag "${GITHUB_REF_NAME}" --test-proof "$RUNNER_TEMP/tests" --test-proof-run "$TEST_RUN_ID" --output release-gate.json
 
       # Record what this release costs an agent's context (#372). Budgets are
       # enforced by test/footprint.test.ts in the gate above; this only keeps the
@@ -307,6 +423,9 @@ jobs:
 
   publish:
     needs: [validate, platform-matrix-safety]
+    # Spelled out because GitHub skips a job when any job before it was skipped,
+    # and test-shards is skipped whenever main already ran the suite.
+    if: ${{ !cancelled() && needs.validate.result == 'success' && needs.platform-matrix-safety.result == 'success' }}
     runs-on: ubuntu-latest
     environment: npm-publish
     permissions:
@@ -720,6 +839,20 @@ jobs:
             || releaseGate.result !== "passed" || releaseGate.publish_ready !== true) {
             throw new Error("downloaded release-gate receipt is not valid and publish-ready");
           }
+          // The suite ran in the gate, or the receipt carries four green shards of
+          // this exact commit that together ran every file once.
+          const testStage = releaseGate.gates?.find((gate) => gate.id === "test");
+          const shards = releaseGate.test_proof?.manifests ?? [];
+          const shardFiles = shards.flatMap((shard) => shard.selected ?? []);
+          const shardsProve = testStage?.status === "proven"
+            && releaseGate.test_proof?.commit === manifest.source.commit
+            && shards.length === 4 && new Set(shards.map((shard) => shard.index)).size === 4
+            && shards.every((shard) => shard.commit === manifest.source.commit && shard.exit_code === 0 && shard.source_unchanged === true)
+            && shardFiles.length > 0 && new Set(shardFiles).size === shardFiles.length
+            && shards.every((shard) => JSON.stringify([...shard.input].sort()) === JSON.stringify([...shardFiles].sort()));
+          if (!(testStage?.status === "passed" && testStage.exit_code === 0) && !shardsProve) {
+            throw new Error("release gate does not prove that the test suite passed on this commit");
+          }
           const { content_hash: matrixContentHash, ...matrixBody } = releaseGate.matrix ?? {};
           if (matrixContentHash !== contentHash(matrixBody)
             || releaseGate.matrix?.result !== "passed" || releaseGate.matrix?.release_ready !== true) {
@@ -753,10 +886,12 @@ jobs:
                 throw new Error(`candidate version ${version} is not newer than current ${distTag} dist-tag ${current}`);
               }
             }
+            const publishStarted = Date.now();
             const published = spawnSync("npm", ["publish", tarballPath, "--access", "public", "--ignore-scripts", "--provenance", "--tag", distTag, `--registry=${REGISTRY}`], {
               encoding: "utf8", timeout: 5 * 60_000, maxBuffer: 8 * 1024 * 1024,
             });
             if (published.error) throw published.error;
+            console.log(`npm publish returned after ${Math.round((Date.now() - publishStarted) / 1000)}s; npm now makes the version visible (usually 4-6 minutes).`);
             if (published.status === 0) {
               publicationMode = "published";
               requireIntendedTag = true;
@@ -795,6 +930,7 @@ jobs:
                 throw new Error(`new publication did not set ${distTag} to ${version}`);
               }
               lastVerificationError = null;
+              console.log(`visible on npm with provenance after ${attempt} check(s), ${new Date().toISOString()}`);
               break;
             } catch (error) {
               lastVerificationError = error;

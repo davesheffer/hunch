@@ -16,6 +16,7 @@ import process from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { verifyMatrixReceipt } from "./matrix-release-verification.mjs";
+import { SHARD_MANIFEST_SCHEMA, collectEvidence, suiteTestFiles, verifyShardManifests } from "./test-shard.mjs";
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -163,7 +164,33 @@ function receiptHash(body) {
   return `sha256:${sha256(JSON.stringify(stable(body)))}`;
 }
 
-export function validateReleaseContext({ packageVersion, tag, tagCommitMatches, clean, allowDirty, delegateTest }) {
+/** The shards a tested commit is split into, here and in both workflows. */
+export const TEST_SHARD_TOTAL = 4;
+
+/** Every reason `proof` fails to show that the whole suite already passed on
+ *  exactly `commit`, on the gate's own Node line and system; empty = proven.
+ *  The manifests themselves stay in the receipt, so anyone can check again. */
+export function testProofErrors(proof, commit) {
+  if (!proof || typeof proof !== "object") return ["no test proof"];
+  const errors = [];
+  if (!/^\d+$/.test(String(proof.run_id ?? ""))) errors.push("the test proof names no workflow run");
+  if (proof.commit !== commit) errors.push(`the tests ran on commit ${JSON.stringify(proof.commit)}, expected ${commit}`);
+  errors.push(...verifyShardManifests(proof.manifests, {
+    total: TEST_SHARD_TOTAL, commit, expectedInput: suiteTestFiles(), node: 24, platform: "linux",
+  }));
+  return errors;
+}
+
+/** Shard manifests found under `dir`, as the proof a receipt carries. */
+export function readTestProof(dir, runId, commit) {
+  const files = collectEvidence(dir, ["test-shard-manifest.json"])["test-shard-manifest.json"];
+  const manifests = files.map((file) => JSON.parse(readFileSync(file, "utf8")))
+    .sort((a, b) => (a?.index ?? 0) - (b?.index ?? 0));
+  return { schema: SHARD_MANIFEST_SCHEMA, run_id: String(runId), commit, manifests };
+}
+
+export function validateReleaseContext({ packageVersion, tag, tagCommitMatches, clean, allowDirty, delegateTest, testProof }) {
+  if (testProof && (delegateTest || allowDirty)) throw new Error("--test-proof cannot be combined with --delegate-test or --allow-dirty");
   if (tag && delegateTest) throw new Error("a tagged release gate cannot delegate its test stage");
   if (tag && tag !== `v${packageVersion}`) {
     throw new Error(`release tag ${tag} does not match package version ${packageVersion}`);
@@ -179,15 +206,16 @@ export function executeReleasePlan(plan, runner) {
     const outcome = runner(gate);
     // Only the test stage can be delegated (to CI shards, --delegate-test); a
     // delegated claim for any other stage is a failure.
-    if (outcome?.delegated === true) {
-      const delegated = gate.id === "test";
+    // Likewise only the test stage can rest on a proof of an earlier run.
+    if (outcome?.delegated === true || outcome?.proven === true) {
+      const elsewhere = gate.id === "test";
       results.push({
         id: gate.id,
         command: [...gate.command],
-        status: delegated ? "delegated" : "failed",
-        exit_code: delegated ? null : 1,
+        status: !elsewhere ? "failed" : outcome.proven === true ? "proven" : "delegated",
+        exit_code: elsewhere ? null : 1,
       });
-      if (delegated) continue;
+      if (elsewhere) continue;
       break;
     }
     const exitCode = Number.isInteger(outcome?.exitCode) ? outcome.exitCode : 1;
@@ -313,11 +341,19 @@ export function buildReleaseReceipt(input) {
     && input.matrix.source?.candidate_commit === input.source.commit
     && input.matrix.source?.candidate_clean === input.source.clean
     && input.matrix.packages?.candidate?.version === input.package.version;
-  const allPassed = releaseSourcePasses(input.package, input.source)
+  // "proven": the test stage did not run here because the receipt carries the
+  // manifests of a run that passed the whole suite on this exact commit.
+  const testProof = input.test_proof ?? null;
+  const testProven = testProof !== null && input.source.clean === true
+    && testProofErrors(testProof, input.source.commit).length === 0;
+  const stagePassed = (gate) => (gate.status === "passed" && gate.exit_code === 0)
+    || (gate.id === "test" && gate.status === "proven" && gate.exit_code === null && testProven);
+  const allPassed = (testProof === null || input.gates.some((gate) => gate.status === "proven"))
+    && releaseSourcePasses(input.package, input.source)
     && input.gates.length === RELEASE_GATES.length
     && input.gates.every((gate, index) => gate.id === RELEASE_GATES[index].id
       && sameJson(gate.command, RELEASE_GATES[index].command)
-      && gate.status === "passed" && gate.exit_code === 0)
+      && stagePassed(gate))
     && (input.context_errors?.length ?? 0) === 0
     && sameJson(input.test_manifest, releaseTestManifest())
     && rehearsalPasses(input.package, input.rehearsal)
@@ -326,7 +362,7 @@ export function buildReleaseReceipt(input) {
   // --delegate-test: every stage but `test` passed and the test stage is
   // recorded as delegated to CI shards. It is proven only together with the
   // shard manifests, so a partial receipt is never candidate-ready.
-  const delegatedOk = !allPassed
+  const delegatedOk = !allPassed && testProof === null
     && releaseSourcePasses(input.package, input.source)
     && input.gates.length === RELEASE_GATES.length
     && input.gates.every((gate, index) => gate.id === RELEASE_GATES[index].id
@@ -348,6 +384,7 @@ export function buildReleaseReceipt(input) {
     source: input.source,
     environment: input.environment,
     gates: input.gates,
+    ...(testProof === null ? {} : { test_proof: testProof }),
     context_errors: input.context_errors ?? [],
     test_manifest: input.test_manifest,
     rehearsal: input.rehearsal,
@@ -373,6 +410,7 @@ export function verifyReleaseReceipt(receipt) {
       source: receipt.source,
       environment: receipt.environment,
       gates: receipt.gates,
+      test_proof: receipt.test_proof,
       context_errors: receipt.context_errors,
       test_manifest: receipt.test_manifest,
       rehearsal: receipt.rehearsal,
@@ -437,17 +475,21 @@ function sourceStatusIgnoringOutput(output) {
 }
 
 function parseArgs(argv) {
-  const parsed = { output: ".hunch-cache/release/release-gate.json", tag: null, allowDirty: false, delegateTest: false };
+  const parsed = { output: ".hunch-cache/release/release-gate.json", tag: null, allowDirty: false, delegateTest: false, testProof: null, testProofRun: null };
+  const valued = { "--output": "output", "--tag": "tag", "--test-proof": "testProof", "--test-proof-run": "testProofRun" };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--allow-dirty") parsed.allowDirty = true;
     else if (arg === "--delegate-test") parsed.delegateTest = true;
-    else if (arg === "--output" || arg === "--tag") {
+    else if (Object.hasOwn(valued, arg)) {
       const value = argv[index + 1];
       if (!value) throw new Error(`${arg} requires a value`);
-      parsed[arg.slice(2)] = value;
+      parsed[valued[arg]] = value;
       index += 1;
     } else throw new Error(`unknown release-gate argument: ${arg}`);
+  }
+  if ((parsed.testProof === null) !== (parsed.testProofRun === null)) {
+    throw new Error("--test-proof <dir> and --test-proof-run <id> go together");
   }
   return parsed;
 }
@@ -602,7 +644,7 @@ async function main() {
   const sourceBefore = { commit, status: statusBefore, tag_commit_matches: tagCommitMatches };
   let context;
   try {
-    context = validateReleaseContext({ packageVersion: packageJson.version, tag: options.tag, tagCommitMatches, clean, allowDirty: options.allowDirty, delegateTest: options.delegateTest });
+    context = validateReleaseContext({ packageVersion: packageJson.version, tag: options.tag, tagCommitMatches, clean, allowDirty: options.allowDirty, delegateTest: options.delegateTest, testProof: options.testProof });
   } catch (error) {
     const rollback = {
       previous_version: null,
@@ -707,7 +749,19 @@ async function main() {
         tag_commit_matches: tagPointsToCommit(options.tag, commit),
       };
     };
+    // Read and checked before any stage runs: a bad proof stops the gate at once
+    // instead of quietly running the suite here.
+    const testProof = options.testProof === null ? null : readTestProof(options.testProof, options.testProofRun, commit);
+    if (testProof) {
+      const problems = testProofErrors(testProof, commit);
+      if (problems.length) throw new Error(`the test proof does not hold:\n  ${problems.join("\n  ")}`);
+    }
     const gates = executeGuardedReleasePlan(RELEASE_GATES, (gate) => {
+      if (testProof && gate.id === "test") {
+        const count = testProof.manifests[0].input.length;
+        process.stdout.write(`\n== release gate: ${gate.id} (${count} files already passed on this exact commit, run ${testProof.run_id}) ==\n`);
+        return { proven: true };
+      }
       if (options.delegateTest && gate.id === "test") {
         process.stdout.write(`\n== release gate: ${gate.id} (delegated to CI shards) ==\n`);
         return { delegated: true };
@@ -774,6 +828,7 @@ async function main() {
       },
       environment: { node: process.version, platform: process.platform, arch: process.arch },
       gates,
+      test_proof: testProof,
       context_errors: contextErrors,
       test_manifest: testManifest,
       rehearsal,
