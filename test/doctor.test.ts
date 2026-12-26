@@ -77,6 +77,15 @@ test("synthesisStatusLines: unavailable preference names the selected provider",
   ]);
 });
 
+test("synthesisStatusLines: the offline heuristic by choice is not a missing CLI", () => {
+  for (const source of ["environment", "local"] as const) {
+    const lines = synthesisStatusLines(resolution("deterministic", source, [st("deterministic", null)], "deterministic"), {});
+    assert.equal(lines.length, 1);
+    assert.match(lines[0]!, /was chosen/);
+    assert.doesNotMatch(lines[0]!, /no assistant CLI found/);
+  }
+});
+
 test("synthesisStatusLines: no CLI found falls back to the two advisory lines", () => {
   const r = resolution("deterministic", "none", [st("deterministic", null)]);
   assert.deepEqual(synthesisStatusLines(r, {}), [

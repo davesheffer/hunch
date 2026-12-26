@@ -80,6 +80,9 @@ export function synthesisStatusLines(resolution: ProviderResolution, env: NodeJS
   if (resolution.source === "unavailable-preference") {
     return [dim(`            ↳ ${resolution.preference} was selected but is unavailable; using the offline heuristic.`)];
   }
+  if (resolution.preference === "deterministic") {
+    return [dim("            ↳ the offline heuristic was chosen, so no assistant is asked (advisory, low-confidence).")];
+  }
   return [
     dim("            ↳ no assistant CLI found — synthesis uses the offline heuristic (advisory, low-confidence)."),
     dim("              install or log into Claude Code, Codex, or Cursor; then select one with `hunch provider <name>`."),
