@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { parseJsonc, withoutBom } from "../core/jsonc.js";
 import { writeFileAtomic } from "../core/io.js";
+import { isNewerVersion } from "../core/updatecheck.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { readConfig } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
@@ -440,6 +441,24 @@ export function hooksToRenew(root: string): Array<"cursor" | "vscode" | "antigra
       return all.length > 0 && all.length === hookCommands(Object.values(events)).length;
     } catch { return false; }
   });
+}
+
+/** What keeps this project's assistants from the Hunch that runs here, with the way out, in plain words. */
+export function assistantNeeds(root: string): string[] {
+  try {
+    const broken = [...new Set(Object.values(HARNESSES).flatMap((spec) => [spec.mcp, spec.hooks]))].filter((file) => file?.endsWith(".json") && existsSync(join(root, file))).filter((file) => {
+      const text = withoutBom(readFileSync(join(root, file), "utf8"));
+      try { if (text.trim()) parseJsonc(text); return false; } catch { return true; }
+    });
+    const needs = broken.map((file) => `${file} has a typing error, so nothing in it works: correct it, then run hunch init`);
+    const manifest = join(root, "package.json");
+    if (existsSync(manifest) && object(JSON.parse(withoutBom(readFileSync(manifest, "utf8")))).name === "@davesheffer/hunch") return needs;
+    const pins = [...new Set(inspectIntegrations(root).pins.map((p) => p.version))];
+    const behind = pins.filter((v) => isNewerVersion(HUNCH_VERSION, v)), ahead = pins.filter((v) => isNewerVersion(v, HUNCH_VERSION));
+    if (behind.length) needs.push(`the assistants here still use Hunch ${behind.join(" and ")}, this is ${HUNCH_VERSION}: hunch update`);
+    if (ahead.length) needs.push(`this computer has Hunch ${HUNCH_VERSION}, the assistants here use ${ahead.join(" and ")}: hunch update`);
+    return needs;
+  } catch { return []; }
 }
 
 export function repairIntegrationPins(root: string, opts: {

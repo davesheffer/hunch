@@ -10,6 +10,7 @@ import { hunchPaths, hunchPathsForDir } from "../core/paths.js";
 import { deliveredSince } from "../core/served.js";
 import { unpushedMemory } from "../extractors/git.js";
 import { memoryStranded } from "../integrations/gitFootprint.js";
+import { assistantNeeds } from "../integrations/health.js";
 import { memoryElsewhere } from "../integrations/team.js";
 import { threads } from "../integrations/thinking.js";
 import type { HunchStore } from "../store/hunchStore.js";
@@ -39,6 +40,7 @@ export async function needsYou(store: HunchStore, root: string): Promise<string[
   const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0, broken = store.damagedFiles().length;
   return [
     ...configNeeds(hunchPaths(root)),
+    ...assistantNeeds(root),
     ...(broken ? [`${many(broken, "saved record")} can't be read and ${broken === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken === 1 ? "it" : "them"} back`] : []),
     ...(memoryElsewhere(root) ? ["this project's memory, kept in a private place, isn't connected on this computer: hunch private --repo <its address>"] : []),
     ...(sign ? [`${many(sign, "rule or decision", "rules or decisions")} to sign: tell your assistant "what needs my sign-off?"`] : []),

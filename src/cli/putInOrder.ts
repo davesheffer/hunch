@@ -11,9 +11,10 @@ import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
 import { bringBackReverted } from "../extractors/revertedAway.js";
 import { followAdrs } from "../integrations/adrFollow.js";
 import { refreshHlds } from "../integrations/generatedExports.js";
+import { cloneHooksLine } from "../integrations/cloneHooks.js";
 import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
-import { hooksToRenew } from "../integrations/health.js";
+import { assistantNeeds, hooksToRenew } from "../integrations/health.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
 import { bringBackEnglish } from "../integrations/lostEnglish.js";
 import { moveCameBack } from "../integrations/homePolicy.js";
@@ -52,7 +53,10 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
     if (saved) did.push(`Added ${many(saved, "commit")} that ${saved === 1 ? "was" : "were"} not in the memory yet`);
   });
 
-  if (git && !isLinkedWorktree(root)) await attempt("Git hooks", () => {
+  if (git) await attempt("Git hooks", () => {
+    // A clone, or a folder that became a Git project after the setup: what the first assistant session would do.
+    if (cloneHooksLine(root, () => store)) { did.push("Added Hunch's Git hooks to this copy: what is saved here goes along with your commits"); return; }
+    if (isLinkedWorktree(root)) return;
     const fixed = refreshGitHooks(root, resolveInvocation().shell);
     if (fixed.length) did.push(`Brought Hunch's Git hooks up to date: ${fixed.join(", ")}`);
   });
@@ -102,7 +106,7 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   });
 
   if (!stopped) await attempt("Generated documents", () => {
-    const refreshed = refreshExistingGrounding(root, store);
+    const refreshed = refreshExistingGrounding(root, store, { asked: true });
     if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}`);
     const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
     if (adr && (adr.written || adr.removed)) did.push(`Updated the decision documents in ${adr.dir}/`);
@@ -124,7 +128,9 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   const forAssistant = left.length > 0;
   left.unshift(...configNeeds(paths));
   if (memoryStranded(root)) left.push("New memory goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager");
-  const older = hooksToRenew(root).map((name) => ({ cursor: "Cursor", vscode: "Copilot", antigravity: "Antigravity" })[name]);
+  const behind = assistantNeeds(root);
+  left.push(...behind.map((n) => n[0]!.toUpperCase() + n.slice(1)));
+  const older = behind.some((n) => n.endsWith("hunch update")) ? [] : hooksToRenew(root).map((name) => ({ cursor: "Cursor", vscode: "Copilot", antigravity: "Antigravity" })[name]);
   if (older.length) left.push(`${older.join(" and ")} ${older.length === 1 ? "doesn't" : "don't"} tell this version everything it listens to: hunch update`);
   if (cameBack) left.push(cameBack);
   const broken = store.damagedFiles();

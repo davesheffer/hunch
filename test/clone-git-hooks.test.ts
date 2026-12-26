@@ -136,3 +136,18 @@ test("whoever reads what git says about a commit doesn't wait for Hunch", { time
   execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-am", "b"], { cwd: clone, encoding: "utf8", env: { ...isolatedCliEnv(dir), HUNCH_SYNC: undefined } });
   assert.ok(Date.now() - from < 15_000, `${Date.now() - from} ms`);
 });
+
+test("hunch sync typed in a fresh clone adds the Git hooks and brings the instruction files up to date, instead of naming a command", { timeout: 120_000 }, (t) => {
+  const { clone, dir, git, put, hook } = bed(t);
+  put(join(clone, "AGENTS.md"), "# Ours\n\n<!-- hunch:start -->\nold text\n<!-- hunch:end -->\n");
+  git(clone, "add", "-A"); git(clone, "commit", "-qm", "docs");
+  const env: NodeJS.ProcessEnv = { ...isolatedCliEnv(dir), XDG_CONFIG_HOME: join(dir, "cfg"), HUNCH_SYNTH_PROVIDER: "deterministic", HUNCH_BY_PLUGIN: "", CI: "" };
+  const sync = (): string => { const r = spawnSync(process.execPath, hunchCliArgs("sync"), { cwd: clone, encoding: "utf8", env }); assert.equal(r.status, 0, r.stderr); return r.stdout + r.stderr; };
+  const first = sync();
+  assert.match(first, /✓ Added Hunch's Git hooks to this copy/);
+  assert.match(hook("pre-commit"), /hunch pre-commit/);
+  assert.match(first, /✓ Updated AGENTS\.md/);
+  assert.doesNotMatch(first, /hunch grounding/);
+  assert.match(readFileSync(join(clone, "AGENTS.md"), "utf8"), /^# Ours\n[^]*hunch_/);
+  assert.match(sync(), /✓ Everything is in order\n$/);
+});

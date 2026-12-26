@@ -95,6 +95,23 @@ test("hunch sync corrects a moved file, says what a person has to do, and is qui
   assert.match(p.hunch([]), /1 place still follows a replaced decision/);
 });
 
+test("both say when the assistants here use an older Hunch, or a settings file with a typing error", (t) => {
+  const p = project(t), mcp = (version: string): string => JSON.stringify({ mcpServers: { hunch: { command: "npx", args: ["-y", `@davesheffer/hunch@${version}`, "mcp"] } } });
+  p.put(".mcp.json", mcp("2.0.0"));
+  p.git("add", "-A"); p.git("commit", "-qm", "one");
+  assert.match(p.hunch([]), /Needs you {4}the assistants here still use Hunch 2\.0\.0, this is \S+: hunch update\n/);
+  const out = p.hunch(["sync"]);
+  assert.match(out, /Needs you:\n {2}• The assistants here still use Hunch 2\.0\.0/);
+  assert.doesNotMatch(out, /in order/);
+  p.put(".mcp.json", mcp("99.0.0"));
+  assert.match(p.hunch([]), /this computer has Hunch \S+, the assistants here use 99\.0\.0: hunch update/);
+  p.put(".mcp.json", '{ // mine\n "mcpServers": {} }'); p.put(".vscode/mcp.json", "");
+  assert.match(p.hunch([]), /Needs you {4}nothing/, "a project's own file without Hunch is no fault");
+  p.put(".claude/settings.json", '{ "permissions": {, }');
+  assert.match(p.hunch([]), /\.claude\/settings\.json has a typing error, so nothing in it works: correct it, then run hunch init/);
+  assert.match(p.hunch(["sync"]), /typing error/);
+});
+
 test("hunch sync names what has no English line, with the command that adds it, until it has one", (t) => {
   const p = project(t);
   p.inStore((s) => s.json.put("decisions", decision({ id: NEW, title: "כל התשלומים עוברים דרך התור", decision: "כל התשלומים עוברים דרך התור" })));
