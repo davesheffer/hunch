@@ -10,7 +10,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { callerPath, textFromFolder } from "../src/core/callerPath.js";
 import { callerArgs } from "../src/mcp/callerArgs.js";
 import { hunchCliArgs } from "./cli-invocation.js";
-import { isolatedCliEnv, tempDir, tidyUp } from "./fixtures.js";
+import { closeFirst, isolatedCliEnv, tempDir, tidyUp } from "./fixtures.js";
 
 function monorepo(t: Parameters<typeof tidyUp>[0]) {
   const root = tempDir("hunch-mono-");
@@ -73,7 +73,7 @@ test("rules said, typed and recorded in a package are about its files, and askin
   assert.match(hook(web, { hook_event_name: "UserPromptSubmit", prompt: "change src/config.ts" }), /web colours/);
 
   const client = new Client({ name: "caller-path", version: "1" });
-  t.after(() => client.close());
+  closeFirst(t, () => client.close());
   await client.connect(new StdioClientTransport({ command: process.execPath, args: hunchCliArgs("mcp"), cwd: api, env: env as Record<string, string>, stderr: "ignore" }));
   const call = async (name: string, args: Record<string, unknown>) => JSON.stringify((await client.callTool({ name, arguments: args })).content);
   assert.match(await call("hunch_record_correction", { rule: "Never log tokens in the config", scope_hint_file: "src/config.ts" }), /packages\/api\/src\/config\.ts/);

@@ -10,7 +10,7 @@ import { nestedProjects } from "../src/core/nestedProject.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchCliArgs } from "./cli-invocation.js";
-import { isolatedCliEnv, tempDir, tidyUp } from "./fixtures.js";
+import { closeFirst, isolatedCliEnv, tempDir, tidyUp } from "./fixtures.js";
 
 const rule = (id: string, statement: string, scope: string[], extra: Record<string, unknown> = {}) => ({
   id, type: "correctness", statement, scope, severity: "warning", enforcement: "advisory_v1", match: null, forbids: null, rationale: "it broke", source_decision: null,
@@ -75,7 +75,7 @@ test("an edit, a command and a question about a submodule reach its own memory",
   assert.equal(hook(write(join(plain, "a.ts"), "2\n"))?.hookSpecificOutput.additionalContext.includes("own memory"), false);
 
   const client = new Client({ name: "nested", version: "1" });
-  t.after(() => client.close());
+  closeFirst(t, () => client.close());
   await client.connect(new StdioClientTransport({ command: process.execPath, args: hunchCliArgs("mcp"), cwd: main, env: env as Record<string, string>, stderr: "ignore" }));
   const call = async (name: string, args: Record<string, unknown>) => JSON.stringify((await client.callTool({ name, arguments: args })).content);
   for (const [name, args] of [["hunch_check_constraints", { scope: "vendor/lib/src/l.ts" }], ["hunch_why", { target: join(sub, "src/l.ts") }], ["hunch_context", { target: "vendor/lib/src/l.ts" }]] as const) {

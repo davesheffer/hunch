@@ -65,3 +65,15 @@ test("test teardown removes temp trees through cleanupDir, never an un-retried r
   });
   assert.deepEqual(offenders, [], `use cleanupDir (test/fixtures.ts) in teardown, or mark a deliberate removal with "${EXEMPT} <reason>":\n${offenders.join("\n")}`);
 });
+
+/** tidyUp removes the folder in the first hook. On Windows that fails while a store or a server of
+ *  the test still holds it, and a later hook, which would close it, then never runs: the file hangs. */
+test("a test that uses tidyUp closes what it opened through closeFirst, before the folder goes", () => {
+  const late: string[] = [];
+  for (const file of readdirSync(TEST_DIR).filter((f) => f.endsWith(".test.ts") && f !== "teardown-hygiene.test.ts")) {
+    const text = readFileSync(join(TEST_DIR, file), "utf8");
+    if (!text.includes("tidyUp(")) continue;
+    text.split("\n").forEach((line, i) => { if (/\bt\.after\((?:async )?\(\) => (?:await )?[\w.]+\.close\(\)/.test(line)) late.push(`${file}:${i + 1}`); });
+  }
+  assert.deepEqual(late, []);
+});
