@@ -181,6 +181,9 @@ type ProvenanceState = DeliveryProvenanceStatus;
 interface Candidate {
   ref?: DeliveryRef;
   mandatory: boolean;
+  /** Recorded for exactly the file asked about, or a rule for every file. */
+  own?: boolean;
+  general?: boolean;
   score: number;
   /** Among equal scores: what a person signed first, then the newest. */
   signed?: boolean;
@@ -564,7 +567,8 @@ function anchorResolves(anchor: string, target: string, options: DeliveryOptions
   if (!isSafeDeliveryAnchor(normalized)) return false;
   const hasGlob = /[*?]/.test(normalized);
   // A teammate may have learned it on a branch where the file already exists.
-  if (options.creating && normalized === toPosixTarget(target)) return true;
+  // It may be the first file in the folder the rule was made for.
+  if (options.creating && pathMatchesGlob(toPosixTarget(target), normalized)) return true;
   if (!hasGlob && options.root && existsSync(join(options.root, normalized))) return true;
   if (hasGlob && options.root && existsSync(join(options.root, toPosixTarget(target))) && pathMatchesGlob(target, normalized)) return true;
   if (!hasGlob && pathsRelated(normalized, target) && options.root && existsSync(join(options.root, toPosixTarget(target)))) return true;
@@ -932,6 +936,8 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       // Architect: the bonus must not reorder constraints against other kinds, so it is only an intra-constraint tiebreak.
       score: constraintScore({ ...constraint, provenance: {} }, profile, ctx.target, profile !== "architect"),
       ...madeBy(constraint),
+      own: namesTargetDirectly(constraint.scope, ctx.target),
+      general: constraint.scope.every((glob) => /^(?:\*\*\/)?\*{1,2}$/.test(glob)),
       tie: profile === "architect" && namesTargetDirectly(constraint.scope, ctx.target) ? DIRECT_HIT_BONUS : 0,
       tieGroup: profile === "architect" ? constraint.severity : undefined,
       provenance: validation.state,
@@ -969,6 +975,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       mandatory: false,
       score: PROFILE_BASE_SCORE[profile].decisions + (decision.status === "accepted" ? 20 : 0),
       ...madeBy(decision),
+      own: namesTargetDirectly(decision.related_files, ctx.target),
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? `decision is ${decision.status} at HEAD` : undefined,
@@ -1000,6 +1007,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       mandatory: false,
       score: PROFILE_BASE_SCORE[profile].bugs + SEVERITY[bug.severity] * 10 + (bug.status === "open" || bug.status === "regressed" ? 10 : 0),
       ...madeBy(bug),
+      own: namesTargetDirectly(bug.affected_files, ctx.target),
       statement: bug.title,
       provenance: validation.state,
       staleDetail: validation.detail,
@@ -1025,6 +1033,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       mandatory: false,
       score: PROFILE_BASE_SCORE[profile].findings + SEVERITY[finding.severity] * 10,
       ...madeBy(finding),
+      own: namesTargetDirectly(finding.affected_files, ctx.target),
       statement: finding.title,
       provenance: validation.state,
       staleDetail: validation.detail,
@@ -1181,18 +1190,23 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   }
 
   const profileBoundedEligible: Candidate[] = [];
-  let nonBlockingHeadlines = 0;
+  const headlines = boundedEligible.filter((candidate) => candidate.ref && !candidate.mandatory);
+  const kept = headlines.slice(0, MAX_PROFILE_HEADLINES);
+  // What names this very file goes before a rule for every file.
+  for (const own of headlines.slice(MAX_PROFILE_HEADLINES).filter((candidate) => candidate.own)) {
+    const general = kept.findLastIndex((candidate) => candidate.general);
+    if (general < 0) break;
+    kept[general] = own;
+  }
+  const keep = new Set(kept);
   for (const candidate of boundedEligible) {
-    if (candidate.ref && !candidate.mandatory) {
-      if (nonBlockingHeadlines >= MAX_PROFILE_HEADLINES) {
-        omitted.push({
-          ...candidate.ref,
-          reason: "profile-cap",
-          detail: `${profile} delivery is capped at ${MAX_PROFILE_HEADLINES} non-blocking headlines; use hunch_why or a narrower task to expand this record`,
-        });
-        continue;
-      }
-      nonBlockingHeadlines++;
+    if (candidate.ref && !candidate.mandatory && !keep.has(candidate)) {
+      omitted.push({
+        ...candidate.ref,
+        reason: "profile-cap",
+        detail: `${profile} delivery is capped at ${MAX_PROFILE_HEADLINES} non-blocking headlines; use hunch_why or a narrower task to expand this record`,
+      });
+      continue;
     }
     profileBoundedEligible.push(candidate);
   }
@@ -1336,7 +1350,9 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       abstention.active ? `${abstention.withheld} weak prescriptive record(s) withheld by confidence/relevance abstention. ${abstention.retry_hint}` : "",
     ].filter(Boolean);
   if (notes.length) {
-    const footer = [`… ${notes.join(" ")}\n`, ...(unlisted ? [`… ${unlisted} more not shown.\n`] : [])].find((line) => accountedChars + charCount(line) <= cap);
+    const footer = [`… ${notes.join(" ")}\n`, ...(unlisted ? [`… ${unlisted} more not shown.\n`] : [])].find((line) => accountedChars + charCount(line) <= cap)
+      // Blocking rules alone can fill the budget. That more was left out is said all the same.
+      ?? (options.brief && blockingOverflow && unlisted ? `… ${unlisted} more record(s) not shown: ${theRest}.\n` : undefined);
     if (footer) {
       text += footer;
       accountedChars += charCount(footer);

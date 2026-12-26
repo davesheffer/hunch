@@ -611,3 +611,28 @@ test("two live decisions on one topic: neither is listed as accepted, and the re
   assert.match(last, /auth\.ttl.*ask the human/);
   assert.doesNotMatch(last, /Token TTL is/);
 });
+
+const rule = (id: string, scope: string[], severity = "warning") => ({ id, type: "correctness", statement: `Rule ${id}`, scope, severity, enforcement: "advisory_v1", rationale: "", status: "active", valid_to: null, provenance }) as never;
+
+test("the first file of a new folder gets the rules made for that folder", () => {
+  for (const [target, scope] of [["migrations/004.sql", "migrations/**"], ["db/new/a.sql", "**/*.sql"], ["src/new/a.ts", "src/new"]] as const) {
+    const ask = (creating: boolean) => buildDeliveryEnvelope(context({ target, constraints: [rule("con_folder", [scope])] }), { root: "/nowhere", symbols: [], creating }).delivered.map((d) => d.record_id);
+    assert.deepEqual(ask(true), ["con_folder"], target);
+    assert.deepEqual(ask(false), [], "a folder that is gone is still out of date");
+  }
+});
+
+test("what is recorded for exactly this file keeps its place before rules for every file, and a cut list says so", () => {
+  const bug = { id: "bug_own", title: "Total was off by a cent", symptom: "", root_cause: "rounded per item", severity: "medium", status: "fixed", affected_files: ["src/x.ts"], affected_symbols: [], provenance } as never;
+  const general = (n: number, severity?: string) => Array.from({ length: n }, (_, i) => rule(`con_all${String(i).padStart(3, "0")}`, ["**"], severity));
+  const opts = { symbols: [{ id: "sym_x", name: "x", file: "src/x.ts" }], brief: true };
+  const eight = buildDeliveryEnvelope(context({ constraints: general(9) as never, bugs: [bug] }), opts);
+  assert.equal(eight.delivered.length, 8);
+  assert.ok(eight.delivered.some((d) => d.record_id === "bug_own"));
+  assert.match(eight.text, /2 more record\(s\) on this file not shown here/);
+  const folder = buildDeliveryEnvelope(context({ constraints: Array.from({ length: 8 }, (_, i) => rule(`con_src${i}`, ["src/**"])), bugs: [bug] }), opts);
+  assert.ok(!folder.delivered.some((d) => d.record_id === "bug_own"), "a rule for this folder isn't pushed out");
+  const full = buildDeliveryEnvelope(context({ budget_tokens: 400, constraints: [...general(60, "blocking"), rule("con_warn", ["**"])] as never }), opts);
+  assert.equal(full.blocking_overflow, true);
+  assert.match(full.text, /… 1 more record\(s\) not shown: hunch_why\("src\/x\.ts"\) lists them/);
+});
