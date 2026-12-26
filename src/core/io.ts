@@ -198,10 +198,13 @@ function writeFileAtomicTmp(tmp: string, data: string | Uint8Array | Iterable<st
   // Exclusive creation rejects stale files and links without truncating their
   // contents. If open fails, the path belongs to somebody else: never unlink it.
   const fd = openSync(tmp, "wx", mode ?? 0o666);
+  const parts = typeof data === "string" || data instanceof Uint8Array ? [data] : data;
   try {
+    const write = (data: string | Uint8Array): void => {
+      writeFileSync(fd, data);
+    };
     try {
-      if (typeof data === "string" || data instanceof Uint8Array) writeFileSync(fd, data);
-      else for (const part of data) writeFileSync(fd, part);
+      for (const part of parts) write(part);
       // The replacement inode must retain an existing file's permissions,
       // including private config files that contain credentials.
       if (mode !== undefined) fchmodSync(fd, mode);
