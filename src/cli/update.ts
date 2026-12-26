@@ -97,7 +97,12 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   if (declared.length && (manifest.workspaces || (manifest.packageManager && !/^npm@/.test(manifest.packageManager)) || ["pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb"].some(name => existsSync(join(root, name))))) {
     throw new Error("Automatic dependency updates currently support standalone npm projects. Update Hunch to an exact version with your package manager, then run hunch integrations repair-pins.");
   }
-  const version: unknown = JSON.parse(run(["view", `${HUNCH_PACKAGE_NAME}@latest`, "version", "--json"], true));
+  let latest: string;
+  try { latest = run(["view", `${HUNCH_PACKAGE_NAME}@latest`, "version", "--json"], true); } catch (e) {
+    const said = (e as Error).message, offline = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ERR_SOCKET_TIMEOUT|network/i.test(said);
+    throw new Error(offline ? "npm could not be reached. Nothing was changed." : `${said.split("\n")[0]!}\nNothing was changed.`, { cause: e });
+  }
+  const version: unknown = JSON.parse(latest);
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)) throw new Error("npm returned an invalid Hunch version");
   const spec = `${HUNCH_PACKAGE_NAME}@${version}`;
   const commands: string[][] = [];

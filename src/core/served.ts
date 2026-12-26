@@ -197,9 +197,16 @@ export function withServedDatabase<T>(root: string, run: (db: DatabaseSync) => T
   }
 }
 
+let measuring = 0;
+/** What Hunch asks itself while `run` measures its own answers reached no assistant. */
+export async function withoutReceipts<T>(run: () => Promise<T>): Promise<T> {
+  measuring++;
+  try { return await run(); } finally { measuring--; }
+}
+
 /** Append delivery receipts. Never throws — a receipt must never cost a delivery. */
 export function recordServed(root: string, entries: readonly ServedEntry[]): void {
-  if (!entries.length) return;
+  if (!entries.length || measuring) return;
   try {
     const db = openServedDb(root);
     try {

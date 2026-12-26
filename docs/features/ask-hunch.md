@@ -52,6 +52,13 @@ $ hunch timeline src/checkout.js
       Cart kept for a day
 ```
 
+When a path has a typing error, `hunch why` says that there is no such file and names the closest one. When you ask it a question, it searches the memory:
+
+```console
+$ hunch why src/sesion.js
+There is no src/sesion.js here. Did you mean src/session.js?
+```
+
 To ask what was believed earlier, add a commit, tag or branch: `hunch why src/session.js --as-of v1.4.0`.
 
 ## Plan ahead

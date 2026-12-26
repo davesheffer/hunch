@@ -9,7 +9,9 @@ Hunch works without changing anything here. Settings live in four places:
 
 An environment variable wins over the file.
 
-If `.hunch/config.json` can't be read, for example because of a missing comma, Hunch saves and commits nothing until it is fixed. `hunch doctor` tells you what is wrong.
+If `.hunch/config.json` can't be read, for example because of a missing comma, Hunch saves and commits nothing until it is fixed. `hunch` and `hunch sync` tell you what is wrong.
+
+Hunch takes only its records along with your commits. When you change this file yourself, or with `hunch firmness` or `hunch switches`, it holds for everybody once you commit it.
 
 ## Choices at setup
 
@@ -57,8 +59,11 @@ How firmly Hunch acts before your assistant edits a file. Default: `advisory`.
 | `strict` | An edit that breaks a signed blocking rule is refused |
 
 ```bash
-hunch firmness strict
+hunch firmness strict       # for the project
+hunch firmness off --here   # only for your copy, on this machine
 ```
+
+`hunch firmness strict --here` works the same way with every level. Choose the project's level with `--here` to follow the project again. While Hunch is off, `hunch` and `hunch sync` say so.
 
 ### `auto_commit`
 
@@ -95,7 +100,7 @@ Where records live when the project also has a [private or shared memory](featur
 | --- | --- | --- |
 | `home` | `"repo"`: in this repository. `"overlay"`: in the private or shared memory | `"repo"` |
 | `public_kinds` | Kinds of records that stay in this repository when `home` is `"overlay"` | `["constraints", "components"]` |
-| `min_version` | The oldest Hunch that may save here. Older ones refuse | none |
+| `min_version` | The oldest Hunch that may save here. Older ones refuse and ask for `hunch update`. Reading keeps working. Versions before 2.3 don't look at this | none |
 
 ```json
 { "memory": { "home": "overlay", "public_kinds": ["constraints"] } }
@@ -171,11 +176,12 @@ Written by Hunch so that every copy of the project finds the same memory. Don't 
 
 ## This machine's settings: `.hunch/local.json`
 
-The commands `hunch init`, `hunch private`, `hunch shared` and `hunch work` write this file. Two entries are worth knowing:
+The commands `hunch init`, `hunch private`, `hunch shared` and `hunch work` write this file. Three entries are worth knowing:
 
 | Name | Effect |
 | --- | --- |
 | `autoCommit` | `false`: Hunch never commits on this machine. The same as `hunch init --no-auto-commit` |
+| `firmness` | The level for this copy only. Written by `hunch firmness <level> --here` |
 | `autoCommitDefaultBranch` | `true`: Hunch may also commit on the default branch. Counts only when the team chose no `auto_commit` |
 
 ## Words that should not be published

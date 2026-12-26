@@ -338,3 +338,13 @@ test("a Bun global install under BUN_INSTALL is detected", () => {
     f.cleanup();
   }
 });
+
+test("without a network, update says so in one line and changes nothing", () => {
+  const f = fixture();
+  try {
+    const offline = (args: string[]): string => { f.calls.push(args); throw new Error("npm view failed (1): npm error code ENOTFOUND\nnpm error at ClientRequest.<anonymous>"); };
+    assert.throws(() => updateHunch(f.root, {}, offline, f.log, () => null), { message: "npm could not be reached. Nothing was changed." });
+    assert.equal(f.calls.length, 1);
+    assert.throws(() => updateHunch(f.root, {}, () => { throw new Error("npm view failed (1): npm error code E403\nat x"); }, f.log, () => null), { message: "npm view failed (1): npm error code E403\nNothing was changed." });
+  } finally { f.cleanup(); }
+});

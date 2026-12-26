@@ -52,7 +52,7 @@ Only a person can approve a design, in a terminal. The approved file is then loc
 
 ## Lock a file
 
-A lock ties a file to your approval. Your assistant can't change it, and any other change is noticed.
+A lock ties a file to your approval. Your assistant can't change it, and any other change is noticed. The approval carries your name as Git has it. To use another one, add `--reviewed-by <name>`.
 
 | Command | What it does |
 | --- | --- |

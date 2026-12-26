@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { measureFootprint } from "../src/core/footprint.js";
+import { servedSummary } from "../src/core/served.js";
 import { renderHunchSectionAs } from "../src/integrations/claudemd.js";
 import { mkConstraint, tempStore } from "./helpers.js";
 
@@ -46,6 +47,7 @@ test("footprint: every surface is measured, non-empty, and under its ceiling", a
     store.reindex();
     const report = await measureFootprint(root, { target: "src/context.ts" });
     assert.equal(report.schema, "hunch.footprint/1");
+    assert.equal(servedSummary(root).total, 0, "measuring is not showing it to an assistant");
     assert.equal(report.estimate, "chars/4");
     assert.ok(report.unmeasured.length > 0);
     for (const s of report.surfaces) {

@@ -72,6 +72,16 @@
 - The assistant's merge verdict also checks what decisions say about the structure, like `hunch check`.
 - The daily check speaks in every assistant that shows Hunch's messages, not only in Claude Code and Codex.
 - A private project that is cloned while a session runs says at the first edit that its memory isn't connected.
+- **People on different versions no longer undo each other's records.** What a newer Hunch wrote in a record stays when this version changes that record. An English line that an older version dropped comes back with `hunch sync`.
+- **`min_version` now does what it says.** A Hunch older than the project asks for refuses to save, and `hunch` and `hunch sync` say to update. Reading keeps working. Before, only `hunch doctor` mentioned it.
+- **Off for a moment is off for you only.** `hunch firmness off --here` switches Hunch off in your own copy. Without `--here` it is for the project, and Hunch no longer slips that change, or any other you make in `.hunch/config.json`, into your next commit. While Hunch is off, `hunch` and `hunch sync` say so.
+- **A typing error in `.hunch/config.json` is no longer silent.** `hunch` and `hunch sync` said all was well while nothing was being saved.
+- **`hunch why` gives the reason.** For a commit remembered without a model it showed what changed; it now shows what your commit message said.
+- **`hunch why` on a mistyped path says so** and names the file you probably meant. An unknown record is an error, and a question is searched for in the memory. All three used to read as "nothing recorded".
+- **Small commits leave nothing behind.** Without a model, every "tweak" became a decision that marked the ones before it as out of date.
+- **`hunch update` finishes the job.** It adds what a new version listens to in the assistants you already use, which took a `hunch init` before. Without a network it says so in one line.
+- `hunch lock`, `hunch unlock` and `hunch hld-approve` take your name from Git. They used to stop and ask for `--reviewed-by`.
+- `hunch footprint` no longer counts its own measuring as something shown to your assistant.
 
 ## 2.2.0 — 2026-12-26
 
