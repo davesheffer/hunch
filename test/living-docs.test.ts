@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { prov, tempStore } from "./helpers.js";
 import { hunchCliArgs } from "./cli-invocation.js";
@@ -9,7 +9,7 @@ import { computeDrift, docsLeftBehind, DRIFT_KINDS } from "../src/core/drift.js"
 import { DRIFT_ADVICE, driftLines } from "../src/core/driftAdvice.js";
 import { docKind, frontMatter, markSpec, specPassages, stillSaying } from "../src/core/livingDocs.js";
 import type { Decision } from "../src/core/types.js";
-import { docEchoNote, specsByFile } from "../src/integrations/docEcho.js";
+import { docEchoNote, offerSpecs, specsByFile } from "../src/integrations/docEcho.js";
 import { historyInFiles, linesForFiles, planHistoryFiles } from "../src/integrations/ruleFiles.js";
 
 const OLD = "dec_00000000aa", NEW = "dec_00000000bb";
@@ -148,7 +148,7 @@ test("hunch specs lists and marks; spec-sync says where to go", (t) => {
   assert.match(run("specs").stdout, /These read like specs:\n {2}docs\/broken-spec\.md\n {2}docs\/pay-spec\.md/);
   assert.match(run("specs", "--mark", "docs/pay-spec.md").stdout, /✓ docs\/pay-spec\.md/);
   assert.equal(readFileSync(join(r.root, "docs/pay-spec.md"), "utf8"), "---\nhunch: spec\n---\n\n# Pay\n\nsrc/pay.ts\n");
-  assert.deepEqual(JSON.parse(run("specs", "--json").stdout), { specs: [{ doc: "docs/pay-spec.md", files: 1 }], likely: ["docs/broken-spec.md"] });
+  assert.deepEqual(JSON.parse(run("specs", "--json").stdout), { specs: [{ doc: "docs/pay-spec.md", files: 1, written: new Date().toISOString().slice(0, 10), codeChangedSince: 0 }], likely: ["docs/broken-spec.md"] });
   const bad = run("specs", "--mark", "docs/broken-spec.md", "docs/none.md");
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /broken-spec\.md: its front matter can't be read[^]*none\.md: no markdown document/);
@@ -168,4 +168,56 @@ test("a pull request hears of a document its own replacement left behind, and of
   const [found, ...more] = docsLeftBehind(all, r.root, [`.hunch/decisions/${OLD}.json`]);
   assert.equal(more.length, 0);
   assert.equal(found!.id, "docs/board.md");
+});
+
+test("a spec follows a file that was renamed, twice even, and drift names the old path", (t) => {
+  const r = repo(t);
+  const body = Array.from({ length: 12 }, (_, i) => `export const a${i} = ${i};\n`).join("");
+  const move = (from: string, to: string) => { rmSync(join(r.root, from)); r.put(to, body); r.commit(`${from} moved`); };
+  r.put("src/pay.ts", body); r.put("src/other.ts", "export {};\n"); r.put("src/dead.ts", "let x;\n");
+  r.put("docs/pay.md", "---\nhunch: spec\n---\n# Pay\n\n`src/pay.ts` rounds up.\n\n`pay.ts` never sleeps. `dead.ts` and `Never.ts` do.\n");
+  r.commit("start");
+  assert.deepEqual([...specsByFile(r.root, { again: true }).keys()].sort(), ["src/dead.ts", "src/pay.ts"]);
+  rmSync(join(r.root, "src/dead.ts"));
+  move("src/pay.ts", "src/payment.ts"); move("src/payment.ts", "src/pay/rounding.ts");
+  for (let i = 0; i < 2; i++) assert.deepEqual([...specsByFile(r.root, { again: true })].map(([f, all]) => [f, all[0]!.was]), [["src/pay/rounding.ts", "src/pay.ts"]], "the second time without asking git");
+  const [line] = [...linesForFiles(["src/pay/rounding.ts"], [], { decisions: [], bugs: [], specs: specsByFile(r.root) }).values()];
+  assert.match(line!, /rounds up\. \(docs\/pay\.md:6, where it is still called src\/pay\.ts\)$/);
+  const found = computeDrift(r.store, r.root).findings.filter((f) => f.kind === "spec-file-moved");
+  assert.deepEqual(found.map((f) => `${f.id} ${f.detail}`), ["docs/pay.md line 6: src/pay.ts is now src/pay/rounding.ts"]);
+  r.put("docs/pay.md", "---\nhunch: spec\n---\n# Pay\n\n`src/pay/rounding.ts` rounds up.\n");
+  assert.equal(computeDrift(r.store, r.root).findings.filter((f) => f.kind === "spec-file-moved").length, 0);
+});
+
+test("documents that read like specs are offered once, and later only a new one of your own", (t) => {
+  const r = repo(t);
+  r.put("docs/pay-spec.md", "# Pay\n"); r.commit("start");
+  const start = (): string => { specsByFile(r.root, { again: true }); return offerSpecs(r.root); };
+  assert.equal(offerSpecs(r.root), "", "nothing read yet");
+  assert.match(start(), /read like specs: docs\/pay-spec\.md\. .*Don't mark any without a yes/);
+  assert.equal(start(), "", "once");
+  r.put("docs/ship-spec.md", "# Ship\n");
+  assert.match(start(), /read like specs: docs\/ship-spec\.md\./);
+  assert.equal(start(), "");
+  r.put("docs/tax-spec.md", "# Tax\n"); r.commit("a colleague's");
+  execFileSync("git", ["config", "user.email", "me@example.test"], { cwd: r.root });
+  assert.equal(start(), "", "its author was asked");
+});
+
+test("where a team already marks its specs, a new clone is not asked about the others", (t) => {
+  const r = repo(t);
+  r.put("docs/a-spec.md", "---\nhunch: spec\n---\n# A\n"); r.put("docs/b-spec.md", "# B\n"); r.commit("start");
+  specsByFile(r.root, { again: true });
+  assert.equal(offerSpecs(r.root), "");
+});
+
+test("the session start of every assistant reads the specs, and asks after them in a new session only", (t) => {
+  const r = repo(t);
+  r.put("docs/pay-spec.md", "# Pay\n"); r.commit("start");
+  const start = (provider: string, source: string) => spawnSync(process.execPath, hunchCliArgs("hook", "--provider", provider), { cwd: r.root, encoding: "utf8", input: JSON.stringify({ hook_event_name: "SessionStart", source, session_id: `s-${provider}-${source}`, cwd: r.root }) }).stdout;
+  assert.doesNotMatch(start("claude", "resume"), /read like specs/);
+  assert.match(start("claude", "startup"), /read like specs: docs\/pay-spec\.md/);
+  assert.doesNotMatch(start("codex", "startup"), /read like specs/, "one clone, one question");
+  rmSync(join(r.root, ".hunch-cache"), { recursive: true });
+  assert.match(start("codex", "startup"), /read like specs: docs\/pay-spec\.md/);
 });

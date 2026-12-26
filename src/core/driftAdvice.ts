@@ -10,6 +10,7 @@ export const DRIFT_ADVICE: Record<DriftKind, string> = {
   "doc-anchor-stale": "Heal: bring the text in line with the current decision, then put its id in the marker. Only if the decision itself is wrong now, record a new one.",
   "doc-anchor-dangling": "Heal: put the id of a decision that exists in the marker, or remove the marker.",
   "doc-names-replaced": "Heal: bring the text in line with the current decision and name that one instead.",
+  "spec-file-moved": "Heal: put the new path in the document.",
   "doc-fence-unclosed": "Heal: close the code fence where the example ends; the markers below it count again.",
   "wiki-stale": "Heal: `hunch wiki --heal` writes only the outdated pages again.",
   "finding-stale": "Heal: look again. Settle it if it is solved, or save it again with the right file.",

@@ -71,7 +71,7 @@ hunch: spec
 # Checkout
 ```
 
-You don't have to add that by hand. Ask your assistant "which of our documents are specs?", or run:
+You don't have to add that by hand. When your project has documents that read like a spec, your assistant asks you once which of them still hold, and marks those. You can also do it yourself:
 
 ```console
 $ hunch specs
@@ -83,12 +83,17 @@ Mark the ones that still hold: hunch specs --mark <files...>
 
 $ hunch specs --mark docs/checkout-design.md
 ✓ docs/checkout-design.md
+
+$ hunch specs
+Specs:
+  docs/checkout-design.md  (names 3 code files; last edited 2026-11-02, that code changed in 4 commits since)
 ```
 
 From then on, when your assistant opens `src/checkout/pay.js` and the spec names that file, it gets the sentence that names it, with the file and line to read on. So write the file name where you describe what it must do.
 
 - A file that already has `type: spec` in its front matter counts too.
 - A file with a date in its name, or `status: draft`, `superseded` or `shipped`, counts as history and stays silent. `hunch: spec` on a dated file overrules the date.
+- When a file is renamed, the spec keeps working under the old name. `hunch drift` tells you the line that needs the new one.
 - A spec informs, it doesn't block. For something that must never happen, make it a [rule](memory.md).
 
 ## When a decision changes

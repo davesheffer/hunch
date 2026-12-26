@@ -5,7 +5,7 @@ name: All systems
 on:
   workflow_dispatch:
   push:
-    branches: ["claude/amazing-pascal-qcp61v"]
+    branches: ["claude/amazing-pascal-qcp61v", "claude/docs-23"]
 
 permissions:
   contents: read

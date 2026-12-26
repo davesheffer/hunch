@@ -130,19 +130,40 @@ export function stillSaying(docs: readonly Doc[], old: Decision, next: Decision,
 }
 
 const CODE = /[\w@.-]+(?:\/[\w@.[\]-]+)*\.[A-Za-z][\w]{0,9}\b/g;
-export interface SpecPassage { rel: string; line: number; heading: string; text: string }
-/** Code file -> the spec sections that name it, those about the fewest files first. */
-export function specPassages(docs: readonly Doc[], files: readonly string[]): Map<string, SpecPassage[]> {
+/** `was`: the name the document gives a file that has been renamed since. */
+export interface SpecPassage { rel: string; line: number; heading: string; text: string; was?: string }
+const baseName = (f: string): string => f.slice(f.lastIndexOf("/") + 1);
+const extension = (f: string): string => f.slice(f.lastIndexOf(".") + 1);
+/** How a document's name for a file is read: the file, null for one two files share, and undefined
+ *  for one no file has. */
+function fileNames(files: readonly string[]): (name: string) => string | null | undefined {
   const known = new Set(files), byName = new Map<string, string | null>();
-  for (const f of files) { const name = f.slice(f.lastIndexOf("/") + 1); byName.set(name, byName.has(name) ? null : f); }
+  for (const f of files) byName.set(baseName(f), byName.has(baseName(f)) ? null : f);
+  return (name) => {
+    if (known.has(name)) return name;
+    const only = byName.get(baseName(name));
+    return only && !(only === name || only.endsWith(`/${name}`)) ? undefined : only;
+  };
+}
+const namesIn = (line: string): string[] => [...line.matchAll(CODE)].map(([raw]) => raw.replace(/^(?:\.{1,2}\/)+/, ""));
+
+/** Names in the specs that look like code files of this project and fit none of them. */
+export function unknownNames(docs: readonly Doc[], files: readonly string[]): string[] {
+  const read = fileNames(files), kinds = new Set(files.map(extension));
+  return [...new Set(docs.filter((d) => docKind(d) === "spec").flatMap(docSections).flatMap((s) => s.lines).flatMap(namesIn))]
+    .filter((name) => kinds.has(extension(name)) && !/\.mdx?$/i.test(name) && read(name) === undefined);
+}
+
+/** Code file -> the spec sections that name it, those about the fewest files first. `moved`: what a
+ *  file is called now, by the name a document still gives it. */
+export function specPassages(docs: readonly Doc[], files: readonly string[], moved: ReadonlyMap<string, string> = new Map()): Map<string, SpecPassage[]> {
+  const read = fileNames(files);
   const found = new Map<string, (SpecPassage & { names: number })[]>();
   for (const s of docs.filter((d) => docKind(d) === "spec").flatMap(docSections)) {
-    const here = new Map<string, { line: number; text: string }>();
-    for (const [i, line] of s.lines.entries()) for (const [raw] of line.matchAll(CODE)) {
-      const name = raw.replace(/^(?:\.{1,2}\/)+/, "");
-      const only = byName.get(name.slice(name.lastIndexOf("/") + 1));
-      const file = known.has(name) ? name : only && (only === name || only.endsWith(`/${name}`)) ? only : null;
-      if (file && !/\.mdx?$/i.test(file) && !here.has(file)) here.set(file, { line: s.line + i, text: wrapped(s.lines, i) });
+    const here = new Map<string, { line: number; text: string; was?: string }>();
+    for (const [i, line] of s.lines.entries()) for (const name of namesIn(line)) {
+      const same = read(name), file = same ?? moved.get(name);
+      if (file && !/\.mdx?$/i.test(file) && !here.has(file)) here.set(file, { line: s.line + i, text: wrapped(s.lines, i), ...(same ? {} : { was: name }) });
     }
     for (const [file, at] of here) (found.get(file) ?? found.set(file, []).get(file)!).push({ rel: s.rel, heading: s.heading, ...at, names: here.size });
   }

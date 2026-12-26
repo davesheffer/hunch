@@ -7,6 +7,7 @@ import { isReadBug } from "../core/unreadBug.js";
 import { joinTestsLines, testsLine, testsOf } from "../core/testFiles.js";
 import { countedInHistory, findingLine, historyInFiles, linesForFiles, ruleFilesText, rulesInFiles, saysLittle } from "../integrations/ruleFiles.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
+import { offerSpecs, specsByFile } from "../integrations/docEcho.js";
 import { bringRuleFiles, correctionsFor, historyIsNew, savedHere, unreadIn } from "../integrations/historyNews.js";
 import { fileHistory, heldBack } from "../integrations/statedReasons.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -733,6 +734,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             // Claude Code loads those files without a hook, so what they hold is announced here.
             lead = [lead, withKeepOut(s, evt.session_id, ruleFilesText(root)).endsWith(KEEP_OUT) ? KEEP_OUT : ""].filter(Boolean).join("\n\n");
           }
+          else { try { specsByFile(root, { again: true }); } catch { /* the documents stay unread */ } }
+          if (evt.source !== "compact" && evt.source !== "clear" && evt.source !== "resume") lead = [lead, offerSpecs(root)].filter(Boolean).join("\n\n");
           historyIsNew(evt.session_id, evt.source === "resume");
           // Mode-aware: in unified ("shared") mode the public `.hunch/` is only a routing
           // shell, so loading it alone makes session-start orientation — recent work,

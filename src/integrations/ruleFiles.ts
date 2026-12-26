@@ -141,7 +141,7 @@ function bugLine(b: Bug): string {
 /** Something noticed that nobody has settled yet. */
 export const findingLine = (f: Finding): string => `- Found: ${sentence(clip(oneLine(f.observation) || oneLine(f.title), 320))} (${f.id})`;
 /** What the team's own spec says where it names the file. */
-const specLine = (p: SpecPassage): string => `- Spec${p.heading ? ` "${clip(oneLine(p.heading), 80)}"` : ""}: ${sentence(clip(oneLine(p.text), 240))} (${specKey(p)})`;
+const specLine = (p: SpecPassage): string => `- Spec${p.heading ? ` "${clip(oneLine(p.heading), 80)}"` : ""}: ${sentence(clip(oneLine(p.text), 240))} (${specKey(p)}${p.was ? `, where it is still called ${p.was}` : ""})`;
 const specKey = (p: SpecPassage): string => `${p.rel}:${p.line}`;
 const WEIGHT: Record<Finding["severity"], number> = { critical: 3, high: 2, medium: 1, low: 0 };
 const heaviestThenNewest = (a: Finding, b: Finding): number => WEIGHT[b.severity] - WEIGHT[a.severity] || b.observed_at.localeCompare(a.observed_at) || a.id.localeCompare(b.id);

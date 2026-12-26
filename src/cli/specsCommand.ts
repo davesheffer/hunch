@@ -3,10 +3,10 @@ import type { Command } from "commander";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../core/io.js";
-import { docKind, markSpec } from "../core/livingDocs.js";
+import { markSpec } from "../core/livingDocs.js";
 import { findRoot } from "../core/paths.js";
-import { gitTrackedPaths } from "../extractors/git.js";
-import { readDocs, specsByFile } from "../integrations/docEcho.js";
+import { docAge, gitTrackedPaths } from "../extractors/git.js";
+import { readDocs, readSpecs } from "../integrations/docEcho.js";
 
 export function registerSpecsCommand(program: Command): void {
   program.command("specs")
@@ -16,15 +16,22 @@ export function registerSpecsCommand(program: Command): void {
     .action((opts: { mark?: string[]; json?: boolean }) => {
       const root = findRoot();
       if (opts.mark) return mark(root, opts.mark);
-      const docs = readDocs(root), of = (kind: string): string[] => docs.filter((d) => docKind(d) === kind).map((d) => d.rel).sort();
-      const specs = of("spec"), likely = of("likely"), byFile = specsByFile(root, { again: true });
-      const covers = (rel: string): number => [...byFile.values()].filter((all) => all.some((p) => p.rel === rel)).length;
-      if (opts.json) return console.log(JSON.stringify({ specs: specs.map((doc) => ({ doc, files: covers(doc) })), likely }, null, 2));
-      if (specs.length) console.log(`Specs:\n${specs.map((s) => `  ${s}  (names ${covers(s)} code file${covers(s) === 1 ? "" : "s"})`).join("\n")}`);
+      const { passages, specs: marked, likely } = readSpecs(root);
+      const specs = marked.map((doc) => {
+        const files = [...passages].filter(([, all]) => all.some((p) => p.rel === doc)).map(([file]) => file);
+        const age = docAge(doc, files, root);
+        return { doc, files: files.length, written: age?.date ?? null, codeChangedSince: age?.since ?? 0 };
+      });
+      if (opts.json) return console.log(JSON.stringify({ specs, likely }, null, 2));
+      if (specs.length) console.log(`Specs:\n${specs.map(line).join("\n")}`);
       else console.log("No document is marked as a spec.");
       if (likely.length) console.log(`\nThese read like specs:\n${likely.map((s) => `  ${s}`).join("\n")}\nMark the ones that still hold: hunch specs --mark <files...>`);
     });
 }
+
+const count = (n: number, thing: string): string => `${n} ${thing}${n === 1 ? "" : "s"}`;
+const line = (s: { doc: string; files: number; written: string | null; codeChangedSince: number }): string =>
+  `  ${s.doc}  (names ${count(s.files, "code file")}; ${s.written ? `last edited ${s.written}` : "not committed yet"}${s.codeChangedSince ? `, that code changed in ${count(s.codeChangedSince, "commit")} since` : ""})`;
 
 function mark(root: string, files: readonly string[]): void {
   const known = new Map(readDocs(root).map((d) => [d.rel, d.text]));

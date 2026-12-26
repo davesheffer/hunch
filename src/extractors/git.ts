@@ -4072,6 +4072,52 @@ export function commitThatAdded(rel: string, cwd: string): string | null {
   return gitSafe(["log", "-1", "--diff-filter=A", "--format=%H", "--", rel], cwd).trim() || null;
 }
 
+const MAX_LOOKED_UP = 60, MAX_MOVES = 5;
+/** What files are called now that a text names by an earlier path, or by the end of one. A name that
+ *  fitted several files, or whose file was deleted and not renamed, is left out. */
+export function whereMoved(names: readonly string[], known: ReadonlySet<string>, cwd: string): Map<string, string> {
+  const found = new Map<string, string>();
+  let left = new Map(names.filter((n) => !/[*?[\]\\]/.test(n)).slice(0, MAX_LOOKED_UP).map((n) => [n, n]));
+  for (let step = 0; left.size && step < MAX_MOVES; step++) {
+    const wanted = [...new Set(left.values())];
+    const log = gitRawSafeIsolated(["log", "--diff-filter=D", "--no-renames", "--name-only", "-z", "--format=%x01%H", "--", ...wanted.map((n) => step ? `:(literal)${n}` : `:(glob)**/${n}`)], cwd) ?? "";
+    const goneIn = new Map<string, string>();
+    for (const entry of log.split("\x01").slice(1)) {
+      const [sha, ...files] = entry.split(/[\0\n]+/).filter(Boolean);
+      for (const f of files) if (!goneIn.has(f)) goneIn.set(f, sha!);
+    }
+    const next = new Map<string, string>(), renamed = new Map<string, Map<string, string>>();
+    for (const [name, path] of left) {
+      const fits = [...goneIn.keys()].filter((f) => f === path || (!step && f.endsWith(`/${path}`)));
+      if (fits.length !== 1) continue;
+      const sha = goneIn.get(fits[0]!)!;
+      if (!renamed.has(sha)) {
+        const parts = (gitRawSafeIsolated(["diff-tree", "-r", "-M", "-z", "--diff-filter=R", "--name-status", "--no-commit-id", sha], cwd) ?? "").split("\0");
+        const pairs = new Map<string, string>();
+        for (let i = 0; i + 2 < parts.length; i += 3) pairs.set(parts[i + 1]!, parts[i + 2]!);
+        renamed.set(sha, pairs);
+      }
+      const to = renamed.get(sha)!.get(fits[0]!);
+      if (to && known.has(to)) found.set(name, to); else if (to) next.set(name, to);
+    }
+    left = next;
+  }
+  return found;
+}
+
+/** When a document was last committed, and how many commits changed `files` after that. */
+export function docAge(rel: string, files: readonly string[], cwd: string): { date: string; since: number } | null {
+  const [sha, date] = gitSafe(["log", "-1", "--format=%H %cs", "--", rel], cwd).trim().split(" ");
+  if (!sha || !date) return null;
+  return { date, since: files.length ? Number(gitSafe(["--literal-pathspecs", "rev-list", "--count", `${sha}..HEAD`, "--", ...files], cwd).trim()) || 0 : 0 };
+}
+
+/** Is a document this person's own work: not committed yet, or last committed by them? */
+export function writtenByMe(rel: string, cwd: string): boolean {
+  const author = gitSafe(["log", "-1", "--format=%ae", "--", rel], cwd).trim();
+  return !author || author === gitSafe(["config", "user.email"], cwd).trim();
+}
+
 const MAX_FIX_FILES = 20;
 const MAX_FIX_RANGES = 60;
 const MAX_FIX_LINES = 400;

@@ -29,10 +29,11 @@ import type { Decision } from "./types.js";
 import { scanDocAnchors } from "./docanchors.js";
 import { markdownDocs, STALE_MARKER, SRC_REF } from "./docscan.js";
 import { computeWikiDrift } from "../wiki/wiki.js";
+import { readSpecs } from "../integrations/docEcho.js";
 import { computeMadrDrift } from "../integrations/madrManifest.js";
 import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo } from "../extractors/git.js";
 
-export const DRIFT_KINDS = ["dead-ref", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
+export const DRIFT_KINDS = ["dead-ref", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
 export type DriftKind = typeof DRIFT_KINDS[number];
 
 export interface DriftFinding {
@@ -178,6 +179,11 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
   }
 
   const replaced = new Map(decisions.filter((d) => d.superseded_by).map((d) => [d.id, d] as const));
+  // A spec that names a file by its old path still works, and should get the new one.
+  for (const [file, all] of recordsOnly ? [] : readSpecs(root).passages) for (const p of all) {
+    if (p.was) findings.push({ kind: "spec-file-moved", id: p.rel, detail: `line ${p.line}: ${p.was} is now ${file}` });
+  }
+
   // One markdown pass feeds the prose checks (3 + 5): read each doc once.
   for (const doc of recordsOnly ? [] : markdownDocs(root)) {
     const text = safeRead(doc.path);
