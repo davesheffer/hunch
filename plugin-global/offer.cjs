@@ -16,7 +16,8 @@ const inUse = (dir) => F.existsSync(P.join(dir, ".hunch")) && !F.existsSync(P.jo
 const run = (what, dir) => `node "${P.join(__dirname, "gate.cjs").replace(/\\/g, "/")}" ${what} "${dir.replace(/\\/g, "/")}"`;
 
 const real = (f) => { try { return F.realpathSync.native(f); } catch { return P.resolve(f); } };
-const scratch = (d) => { const r = P.relative(real(OS.tmpdir()), real(d)); return !!r && !r.startsWith("..") && !P.isAbsolute(r); };
+/** On a Mac the system's temporary folder is not /tmp, where people and assistants put throwaway clones as well. */
+const scratch = (d) => [OS.tmpdir(), ...(process.platform === "darwin" ? ["/tmp"] : [])].some((t) => { const r = P.relative(real(t), real(d)); return !!r && !r.startsWith("..") && !P.isAbsolute(r); });
 
 /** Memory that this checkout doesn't show: kept elsewhere on this machine, or on the default branch. */
 function known(dir) {

@@ -20,7 +20,7 @@ fs.mkdirSync(".hunch"); fs.writeFileSync(".hunch/config.json", JSON.stringify({ 
 function place(t: { after: (f: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "hunch-removeder-"));
   tidyUp(t, dir);
-  const plugin = join(dir, "plugin"), work = join(dir, "work"), tmp = join(dir, "tmp"), at = (p: string) => join(work, p);
+  const plugin = join(dir, "plugin"), work = join(dir, "work"), tmp = join(dir, "tmp"), at = (p: string) => resolve(work, p);
   for (const f of ["gate", "above", "overseer", "offer", "update"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
   mkdirSync(join(plugin, "app", "dist", "cli"), { recursive: true }); mkdirSync(join(plugin, "app", "dist", "core")); mkdirSync(tmp);
   writeFileSync(join(plugin, "app", "package.json"), '{"type":"module"}');
@@ -148,6 +148,12 @@ test("offer: a try-out in the temporary folder is no project", (t) => {
   const edit = { hook_event_name: "UserPromptSubmit", session_id: "x", prompt: "fix the total" };
   assert.equal(say(at("shop"), edit, { CLAUDE_CODE_REMOTE: "true", TMPDIR: at("."), TEMP: at("."), TMP: at(".") }), "");
   assert.match(say(at("shop"), { ...edit, session_id: "y" }, { CLAUDE_CODE_REMOTE: "true" }), /shop has no Hunch/);
+});
+
+test("offer: on a Mac /tmp is a temporary folder too, though the system names another", { skip: process.platform !== "darwin" && "only a Mac has two" }, (t) => {
+  const { repo, say } = place(t), dir = mkdtempSync("/tmp/hunch-removeder-"); tidyUp(t, dir);
+  repo(join(dir, "shop"));
+  assert.equal(say(join(dir, "shop"), prompt("fix the total"), { CLAUDE_CODE_REMOTE: "true" }), "");
 });
 
 test("offer: memory that a sparse checkout leaves out is there: no offer, and a yes only brings it in", (t) => {
