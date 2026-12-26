@@ -101,7 +101,8 @@ export function planRuleFiles(constraints: readonly Constraint[]): Map<string, s
 export interface FileHistory {
   decisions: readonly Decision[];
   bugs: readonly Bug[];
-  findings?: readonly Finding[];
+  /** `changed`: a commit changed its file after somebody last looked. */
+  findings?: readonly (Finding & { changed?: true })[];
   /** Drafts not worth showing unasked (core/statedReason.ts). */
   heldBack?: ReadonlySet<string>;
   /** Code file -> the passages of the team's own specs that name it. */
@@ -141,7 +142,8 @@ function bugLine(b: Bug): string {
 }
 
 /** Something noticed that nobody has settled yet. */
-export const findingLine = (f: Finding): string => `- Found: ${sentence(clip(oneLine(f.observation) || oneLine(f.title), 320))} (${f.id})`;
+export const findingLine = (f: Finding & { changed?: true }): string => `- Found: ${sentence(clip(oneLine(f.observation) || oneLine(f.title), 320))}${f.changed ? ` Seen ${lastSeen(f)}; the file changed since, so look again.` : ""} (${f.id})`;
+const lastSeen = (f: Finding): string => [f.observed_at, f.provenance.last_verified ?? ""].sort().at(-1)!.slice(0, 10);
 /** What the team's own spec says where it names the file. */
 const specLine = (p: SpecPassage): string => `- Spec${p.heading ? ` "${clip(oneLine(p.heading), 80)}"` : ""}: ${sentence(clip(oneLine(p.text), 240))} (${specKey(p)}${p.was ? `, where it is still called ${p.was}` : ""}${p.outdated ? `, ${p.outdated}` : ""})`;
 const specKey = (p: SpecPassage): string => `${p.rel}:${p.line}`;

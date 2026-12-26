@@ -5,6 +5,7 @@ import { hunchPaths } from "../core/paths.js";
 import { topicCollisions } from "../core/topics.js";
 import { isGitRepo, isLinkedWorktree, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
 import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
+import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
 import { moveCameBack } from "../integrations/homePolicy.js";
@@ -58,6 +59,12 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
     const moved = followMoves();
     for (const home of moved.homes) homes.add(home);
     if (moved.count) did.push(`Corrected ${many(moved.count, "file name")} after a move`);
+  });
+
+  if (git && !alone) await attempt("Findings", () => {
+    const { settled, homes: touched } = settleFindings(store, root);
+    for (const home of touched) homes.add(home);
+    did.push(...settled.map(settledLine));
   });
 
   await attempt("The search index", () => {

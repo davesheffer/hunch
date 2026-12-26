@@ -45,6 +45,7 @@ import { registerSpecsCommand } from "./specsCommand.js";
 import { driftLines } from "../core/driftAdvice.js";
 import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
+import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { docEchoNote } from "../integrations/docEcho.js";
 import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
@@ -1260,6 +1261,15 @@ program
         }
       } catch { /* repair is best-effort; drift still surfaces anything left behind */ }
     }
+    let findingsSettled = 0;
+    if (!alone) try {
+      const { settled, homes } = settleFindings(store, root);
+      publicRepairTouched ||= homes.has("public");
+      privateRepairTouched ||= homes.has("private");
+      findingsSettled = settled.length;
+      if (!opts.quiet) for (const s of settled) console.log(`  ↳ ${settledLine(s)}`);
+      if (settled.length) store.reindex();
+    } catch { /* the next commit tries again */ }
     let results: SyncResult[];
     if (opts.range !== undefined && rangeShas) {
       const ranged = await syncRange(store, root, rangeShas, {
@@ -1410,7 +1420,7 @@ program
               ? captureMessage(writtenPublic)
               : graphRefreshed
                 ? "hunch: refresh derived graph and correction reviews"
-                : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : "hunch: note where branch work went",
+                : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
             { push: false, alsoStage: groundingToStage },
           )
         : null;
@@ -1423,7 +1433,7 @@ program
                 ? `hunch: record ${g2Recorded} G2 shadow observation(s) and correction reviews`
                 : privateCorrectionQueued && graphRefreshed
                   ? "hunch: refresh correction review proposals"
-                  : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : "hunch: note where branch work went",
+                  : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
             {
               push: true,
               protectedRepoRoot: root,
@@ -7489,6 +7499,8 @@ program
       if (opts.fromHook) {
         const { homes } = settleLandings(store, root);
         if (!store.workingPrivately) try { for (const home of catchUpMoves(store, root).homes) homes.add(home); } catch { /* hunch sync tries again */ }
+        // A finding committed here waits for the next commit, or every clone would commit the same.
+        try { if (settleFindings(store, root, ["private"]).settled.length) { homes.add("private"); store.reindex(); } } catch { /* the next commit tries again */ }
         if (homes.size) pumpMemoryHomes(store, root, homes, "hunch: note where branch work went");
       }
       const decisions = store.recs("decisions");

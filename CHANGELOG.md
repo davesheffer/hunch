@@ -75,6 +75,7 @@
 - **Replacing a decision finds the document lines that say the same in ordinary words.** Short sentences such as "A cart is kept for a day" were never named. A line you leave as it is stays in `hunch drift` and `hunch sync` for a month, and your assistant reads next to it in a spec that a newer decision came since.
 - **Withdrawing a decision names the documents that follow it.** `hunch remove` shows the lines, and `hunch drift` keeps naming the document. Both said nothing.
 - **Specs are found in every folder.** Documents in a folder called `site`, or five folders deep, were never read, and `.mdx` files neither. Other people's documents in `vendor/` are no longer offered. `hunch specs --mark` says when a document stays silent because of its own status.
+- **A finding that was fixed is no longer told as true.** A commit that says `fix: … (fnd_…)`, "fixes", "closes" or "resolves" with the finding's id settles it, `hunch sync` says so, and a revert opens it again. For the others your assistant reads when it was seen, and that the file changed since.
 
 ## 2.2.0 — 2026-12-26
 

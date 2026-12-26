@@ -51,7 +51,7 @@ export const DRIFT_PLAIN: Record<DriftKind, string> = {
   "spec-file-moved": "A spec names a file that moved",
   "doc-fence-unclosed": "A document has a code block that never ends",
   "wiki-stale": "A wiki page is out of date",
-  "finding-stale": "A finding is about a file that changed or is gone",
+  "finding-stale": "A finding is about a file or a rule that is gone",
   "premise-stale": "The reason for a decision may no longer hold",
   "commit-unresolvable": "A decision's commit is no longer in this clone",
   "madr-stale": "A decision document is out of date",

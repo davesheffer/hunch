@@ -1463,7 +1463,8 @@ function usedFilesGrounding(root: string, provider: HookProvider, evt: HunchHook
   const constraints = store.advisoryRecs("constraints");
   const history = fileHistory(root, store);
   const known = linesForFiles(files, constraints, history);
-  const findings = new Map(files.flatMap((f) => store.liveFindingsFor(f)).map((f) => [f.id, findingLine(f)]));
+  const noted = new Map(history.findings?.map((f) => [f.id, f]));
+  const findings = new Map(files.flatMap((f) => store.liveFindingsFor(f)).map((f) => [f.id, findingLine(noted.get(f.id) ?? f)]));
   // Rules first, then what was found, then the history.
   const rules = new Set(constraints.map((c) => c.id));
   const lines = [...[...known].filter(([id]) => rules.has(id)).map(([, line]) => line), ...findings.values(), ...[...known].filter(([id]) => !rules.has(id) && !findings.has(id)).map(([, line]) => line)];

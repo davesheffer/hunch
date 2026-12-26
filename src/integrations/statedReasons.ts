@@ -8,6 +8,7 @@ import { UNSTATED, diffSaysWhy, isBareDraft, messageSaysWhy, heldBackDecisions }
 import { commitDiff, commitMessages } from "../extractors/git.js";
 import { isUnsettled, type Decision } from "../core/types.js";
 import type { HunchStore } from "../store/hunchStore.js";
+import { withChanges } from "./findingState.js";
 import { specsByFile } from "./docEcho.js";
 import type { FileHistory } from "./ruleFiles.js";
 
@@ -46,5 +47,5 @@ export function learnStatedReasons(root: string, decisions: readonly Decision[])
 /** What the rule files and the opened-file notice say about a file. */
 export function fileHistory(root: string, store: HunchStore, opts: { again?: boolean } = {}): FileHistory {
   const decisions = store.told(store.advisoryRecs("decisions"));
-  return { decisions, bugs: store.advisoryRecs("bugs").filter(isReadBug), findings: store.advisoryRecs("findings").filter(isUnsettled), heldBack: heldBack(root, decisions), specs: specsByFile(root, { ...opts, decisions }) };
+  return { decisions, bugs: store.advisoryRecs("bugs").filter(isReadBug), findings: withChanges(root, store.advisoryRecs("findings").filter(isUnsettled), opts.again), heldBack: heldBack(root, decisions), specs: specsByFile(root, { ...opts, decisions }) };
 }
