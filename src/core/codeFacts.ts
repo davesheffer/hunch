@@ -32,7 +32,7 @@ const isDockerfile = (f: string): boolean => /(?:^|\/|\.)(?:dockerfile|container
 const isShell = (f: string): boolean => /\.(?:sh|bash|zsh|ps1)$|(?:^|\/)(?:makefile|justfile|procfile|taskfile\.ya?ml)$|\.mk$/i.test(f);
 
 /** Could a changed line hold a fact at all? Cheap, and lets most edits skip the reading. */
-const CODE_HINT = /\b(?:import|require|require_once|from|use|using|extern|include|library|alias|new|load|script)\b|\\\w|["'`]|=\s*:\w|^#!/;
+const CODE_HINT = /\b(?:import|require|require_once|from|use|using|extern|include|library|alias|new|load|script)\b|\blibs\.\w|\\\w|["'`]|=\s*:\w|^#!/;
 export const mayHoldFacts = (file: string, lines: readonly string[]): boolean =>
   !saysNothing(file) && lines.some((l) => l.trim() && (!CODE_FILE.has(ext(file)) || CODE_HINT.test(l)));
 const CODE_FILE = new Set([...JS, ...JVM, "py", "pyi", "go", "rb", "rs", "php", "cs", "fs", "vb", "swift", "dart", "ex", "exs", "c", "h", "cc", "cpp", "hpp", "m", "r", "jl", "lua", "pl", "css", "scss", "html", "sql"]);
@@ -145,9 +145,17 @@ function manifest(file: string, name: string, e: string, lines: readonly string[
   if (/\.gradle(?:\.kts)?$/.test(name)) {
     each("maven", /["']([\w.-]+:[\w.-]+)(?::[^"']*)?["']/g);
     each("maven", /\bid\s*\(?\s*["']([\w.-]+)["']/g);
+    // `implementation(libs.hilt.android)`: the version catalog's own name for it.
+    for (const l of lines) for (const m of l.matchAll(/\(\s*libs\.(?!versions\b|bundles\b)(?:plugins\.)?([\w.]+)|\s+libs\.(?!versions\b|bundles\b)([\w.]+)\s*$/g)) out.push({ kind: "maven", name: (m[1] ?? m[2]!).replace(/\.get$/, "").replace(/[._]/g, "-").toLowerCase() });
     return true;
   }
-  if (/\.versions\.toml$/.test(name)) { each("maven", /module\s*=\s*["']([\w.-]+:[\w.-]+)["']/g); each("maven", /group\s*=\s*["']([\w.-]+)["']/g); return each("maven", /=\s*["']([\w.-]+:[\w.-]+):[^"']+["']/g); }
+  if (/\.versions\.toml$/.test(name)) {
+    each("maven", /module\s*=\s*["']([\w.-]+:[\w.-]+)["']/g);
+    each("maven", /\{(?:[^}]*,)?\s*id\s*=\s*["']([\w.-]+)["']/g);
+    each("maven", /=\s*["']([A-Za-z][\w-]*(?:\.[\w-]+)+):\d[^"':]*["']/g); // a plugin and its version
+    for (const l of lines) { const [group, own] = ["group", "name"].map((k) => new RegExp(`(?:^|[{,\\s])${k}\\s*=\\s*["']([\\w.-]+)["']`).exec(l)?.[1]); if (group) out.push({ kind: "maven", name: own ? `${group}:${own}` : group }); }
+    return each("maven", /=\s*["']([\w.-]+:[\w.-]+):[^"']+["']/g);
+  }
   if (/^(?:csproj|fsproj|vbproj|props|targets)$/.test(e) || name === "packages.config") { each("nuget", /<(?:PackageReference|PackageVersion|GlobalPackageReference)\s+(?:Include|Update)="([^"]+)"/g); return each("nuget", /<package\s+id="([^"]+)"/g); }
   if (name === "mix.exs") return each("hex", /\{\s*:(\w+)\s*,\s*(?:"|git:|github:|path:|only:)/g);
   if (name === "pubspec.yaml") return each("pub", /^\s{2,}([a-z][a-z0-9_]*)\s*:\s*(?:["']?[\^>=<\d]|any\b|$)/g);
@@ -169,7 +177,7 @@ export function imageFact(ref: string): Fact | null {
   return m[1] ? { kind: "image", name: m[1].replace(/^(?:docker\.io|index\.docker\.io)\//, "").replace(/^library\//, "").toLowerCase(), ...(m[2] ? { qual: m[2].toLowerCase() } : {}) } : null;
 }
 /** Images every project pulls from Docker Hub under a bare name. */
-const OFFICIAL = /^(?:alpine|amazoncorretto|busybox|caddy|debian|docker|eclipse-temurin|elasticsearch|elixir|golang|gradle|haproxy|httpd|influxdb|kong|mariadb|maven|memcached|mongo|mysql|nats|nextcloud|nginx|node|openjdk|php|postgres|python|rabbitmq|redis|registry|ruby|rust|sonarqube|swift|tomcat|traefik|ubuntu|vault|wordpress|zookeeper)$/;
+export const OFFICIAL = /^(?:alpine|amazoncorretto|busybox|caddy|debian|docker|eclipse-temurin|elasticsearch|elixir|golang|gradle|haproxy|httpd|influxdb|kong|mariadb|maven|memcached|mongo|mysql|nats|nextcloud|nginx|node|openjdk|php|postgres|python|rabbitmq|redis|registry|ruby|rust|sonarqube|swift|tomcat|traefik|ubuntu|vault|wordpress|zookeeper)$/;
 const image = (ref: string, out: Fact[]): void => {
   const f = imageFact(ref);
   if (!f) return;

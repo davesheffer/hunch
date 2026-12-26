@@ -15,7 +15,7 @@
  *  Unsure means none: a wrong warning costs more than a missing one. What the decision chose is
  *  never forbidden. */
 import type { Decision, RejectedTripwire } from "./types.js";
-import type { Fact, FactKind } from "./codeFacts.js";
+import { imageFact, OFFICIAL, type Fact, type FactKind } from "./codeFacts.js";
 import { IDIOMS, SHELLS } from "./rejectedIdioms.js";
 import { libraryNamed, longestName, type NameEntry } from "./libraryNames.js";
 import { isHumanConfirmed } from "./strictgate.js";
@@ -296,6 +296,10 @@ function filesNamed(alternative: string): string[] {
   return out;
 }
 
+/** Images an option names with their tag: `node:22-alpine`. Not `node:fs` or `npm:redis`. */
+const imagesNamed = (subject: string): string[] => [...subject.matchAll(/(?:^|[\s(`"',])((?:[\w.-]+(?::\d+)?\/)*[\w.-]+:\w[\w.-]*\w)(?=$|[\s)`"',;:])/g)].map((m) => imageFact(m[1]!)).filter((f): f is Fact => !!f?.qual
+  && /\d|^(?:latest|stable|edge|lts|alpine|slim|bookworm|bullseye|buster|trixie|jammy|noble)\b/.test(f.qual) && (OFFICIAL.test(f.name) || (f.name.includes("/") && !/\.\w{1,5}$/.test(f.name)))).map((f) => `${f.name}:${f.qual}`);
+
 /** What would bring this rejected option back, read from its own words; null when Hunch can't tell. */
 export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "decision" | "related_files"> & Partial<Pick<Decision, "alternatives_rejected">>): RejectedTripwire | null {
   const { subject, examples } = subjects(alternative);
@@ -307,6 +311,8 @@ export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "
   const bare = stripped(subject);
   const refused = REFUSAL.test(subject);
   if (!refused && !REWORK.test(subject)) for (const f of filesNamed(alternative)) if (!chosen.text.includes(f.replace(/^\*/, ""))) deps.add(`file:${f}`);
+
+  if (!refused && !REWORK.test(subject)) for (const i of imagesNamed(subject)) if (!chosen.words.has(i)) deps.add(`image:${i}`);
 
   let idiomatic = false;
   const ways: RegExp[] = [];
