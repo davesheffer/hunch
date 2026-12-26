@@ -8,6 +8,10 @@ export interface SaidRule {
   rationale?: string;
   english?: string;
   scope_hint_file?: string;
+  /** The other places it names. */
+  also_in?: string[];
+  /** What stands in the brackets, when it names a file but can't be read as a place. */
+  unread?: string;
   applies_to_all?: boolean;
   severity?: "blocking";
   supersedes?: string[];
@@ -15,7 +19,7 @@ export interface SaidRule {
 
 export const SAY_THE_RULE =
   "When a message, in any language, holds a rule or a correction for next time too, follow it and end your reply with this line; Hunch saves it, no tool call: " +
-  "`Hunch rule: <the rule, in the user's words>. Why: <reason> (<file or folder, or everywhere>)`. " +
+  "`Hunch rule: <the rule, in the user's words>. Why: <reason> (<files or folders, or everywhere>)`. " +
   "\"Hunch strict rule:\" for never or must; \"; replaces con_...\" in the brackets if it reverses a rule. Not for a one-off change; don't ask first.";
 
 /** Told once, to somebody who doesn't write in English: memory is found by words, and most of it is in English. */
@@ -47,18 +51,29 @@ const FENCED = /^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1[ \t]*$/gm;
 const LINE = /^[ \t]*(?:[-*][ \t]+)?[`*_]*Hunch (strict )?rule:[`*_]*[ \t]*(\S.*)$/gim;
 const MAX_RULES = 5;
 
-/** What stands in the last brackets: where the rule holds and what it replaces. Undefined when they are part of the sentence. */
-function place(text: string, exists: (path: string) => boolean): Pick<SaidRule, "scope_hint_file" | "applies_to_all" | "supersedes"> | undefined {
-  const out: ReturnType<typeof place> = {};
+const bare = (text: string): string => text.trim().replace(/^[`"']+|[`"']+$/g, "");
+/** What stands in the last brackets: where the rule holds and what it replaces. Undefined when they
+ *  are part of the sentence. Places may be joined by a word, in any language: "a.ts and b.ts". */
+function place(text: string, exists: (path: string) => boolean): Pick<SaidRule, "scope_hint_file" | "also_in" | "applies_to_all" | "supersedes" | "unread"> | undefined {
+  const out: NonNullable<ReturnType<typeof place>> = {}, places: string[] = [];
+  const shaped = (word: string): boolean => /^[^\s()<>]*\/[^\s()<>]*(?:\.[a-z]\w*|\*|\/)$/i.test(word) || (word.includes(".") && exists(word));
+  const surely = (word: string): boolean => !!word && (shaped(word) || exists(word));
   for (const raw of text.split(/[;,]/)) {
-    const part = raw.trim().replace(/^[`"']+|[`"']+$/g, "");
+    const part = bare(raw);
+    if (!part) continue;
     const old = /^replaces\s+(con_\w+)$/i.exec(part);
     if (old) (out.supersedes ??= []).push(old[1]!);
     else if (/^everywhere$/i.test(part)) out.applies_to_all = true;
-    else if (/^[^\s()<>]+$/.test(part) && (/[/*]|\.[a-z]\w*$/i.test(part) || exists(part))) out.scope_hint_file ??= part;
-    else return undefined;
+    else if (/^[^\s()<>]+$/.test(part) && (/[/*]|\.[a-z]\w*$/i.test(part) || exists(part)) || exists(part)) places.push(part);
+    else {
+      const words = part.split(/\s+/).map(bare), named = words.map(surely);
+      const joined = named.at(-1) && named.every((is, i) => is || (i === 0 ? /^(?:and|&)$/i.test(words[0]!) : named[i - 1]));
+      if (!joined) return text.split(/[\s;,]+/).map(bare).some(shaped) || /replaces\s+con_/i.test(text) ? { unread: text.trim() } : undefined;
+      places.push(...words.filter((_, i) => named[i]));
+    }
   }
-  return out;
+  const [first, ...rest] = new Set(places);
+  return { ...out, ...(first ? { scope_hint_file: first } : {}), ...(rest.length ? { also_in: rest } : {}) };
 }
 
 /** `exists` tells a folder named by one word from a word in brackets. */

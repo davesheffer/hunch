@@ -13,9 +13,18 @@ export async function saveSaidRules(root: string, rules: readonly SaidRule[], ta
   try {
     await Promise.all([server.connect(st), client.connect(ct)]);
     const refused: string[] = [];
-    for (const rule of rules) {
-      const answer = await client.callTool({ name: "hunch_record_correction", arguments: { ...rule, ...(taskId ? { task_id: taskId } : {}) } });
-      if (answer.isError) refused.push(`"${rule.rule.slice(0, 80)}": ${(answer.content as { text?: string }[])[0]?.text ?? "unknown reason"}`);
+    for (const { also_in, unread, ...rule } of rules) {
+      const said = `"${rule.rule.slice(0, 80)}":`;
+      if (unread) { refused.push(`${said} the place "${unread.slice(0, 120)}" can't be read. Name files or folders separated by commas, or everywhere.`); continue; }
+      const save = async (args: Omit<SaidRule, "also_in" | "unread">): Promise<string | null> => {
+        const answer = await client.callTool({ name: "hunch_record_correction", arguments: { ...args, ...(taskId ? { task_id: taskId } : {}) } });
+        return answer.isError ? (answer.content as { text?: string }[])[0]?.text ?? "unknown reason" : null;
+      };
+      let why = await save(rule);
+      // Said again about another file, a draft covers that file too.
+      const { supersedes: _, ...again } = rule;
+      if (!rule.applies_to_all) for (const file of also_in ?? []) why ??= await save({ ...again, scope_hint_file: file });
+      if (why) refused.push(`${said} ${why}`);
     }
     return refused;
   } finally { await client.close(); await server.close(); }

@@ -21,6 +21,18 @@ test("a rule line: rule, reason, place, strictness and what it replaces", () => 
   assert.equal(saidRules("Hunch rule: keep the first (src/a.ts)\nHunch rule: keep the second (src/b.ts)").length, 2);
 });
 
+test("a rule for two places holds in both, and a place that can't be read is handed back", () => {
+  const two = { scope_hint_file: "src/pay.ts", also_in: ["src/queue.ts"] };
+  for (const places of ["src/pay.ts, src/queue.ts", "src/pay.ts and src/queue.ts", "`src/pay.ts` & `src/queue.ts`", "src/pay.ts und src/queue.ts", "src/pay.ts, and src/queue.ts"]) {
+    assert.deepEqual(saidRules(`Hunch rule: Whole cents only (${places})`), [{ rule: "Whole cents only", ...two }], places);
+  }
+  assert.deepEqual(saidRules("Hunch rule: Whole cents only (src/pay.ts and src/queue.ts; replaces con_ab1)")[0]!.supersedes, ["con_ab1"]);
+  assert.equal(saidRules("Hunch rule: Whole cents only (when saving in src/pay.ts)")[0]!.unread, "when saving in src/pay.ts");
+  const here = (p: string): boolean => p === "docs" || p === "my notes";
+  assert.deepEqual(saidRules("Hunch rule: Write it down (see the docs first)", here), [{ rule: "Write it down (see the docs first)" }]);
+  assert.equal(saidRules("Hunch rule: Write it down (my notes)", here)[0]!.scope_hint_file, "my notes");
+});
+
 test("no rule: talk about the line, quoted code, or the form itself", () => {
   for (const said of ["I could add a Hunch rule: line here", "```\nHunch rule: never do this (src/a.ts)\n```", "> Hunch rule: somebody else said this", SAY_THE_RULE, "Hunch rule: <the rule>", "", undefined]) assert.deepEqual(saidRules(said), [], String(said));
 });
@@ -54,5 +66,11 @@ test("the stop hook saves it as an unapproved draft, once, and sends back what i
     assert.match(hook(refused), /did not save this rule.*con_missing1/s);
     assert.doesNotMatch(hook(refused), /did not save/, "said once, never a loop");
     assert.equal(rules().length, 1);
+    writeFileSync(join(root, "src/queue.ts"), "export const queue = 1;\n");
+    assert.doesNotMatch(hook({ ...stop, last_assistant_message: "Hunch rule: Log with the logger only (src/pay.ts and src/queue.ts)" }), /did not save/);
+    const both = rules().find((r) => r.statement === "Log with the logger only")!;
+    assert.deepEqual([both.scope, both.rationale], [["src/pay.ts", "src/queue.ts"], ""], "no reason is invented");
+    assert.match(hook({ ...stop, last_assistant_message: "Hunch rule: Retry three times (only while saving in src/pay.ts)" }), /did not save this rule.*can't be read/s);
+    assert.equal(rules().length, 2);
   } finally { cleanupDir(root); }
 });

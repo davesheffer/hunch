@@ -140,8 +140,9 @@ export interface CorrectionInput {
   vouched?: boolean;
 }
 
-/** Default rationales, exported so a later human countersign can replace the testimony
- *  wording without touching a rationale a person actually wrote. */
+/** The reason a confirmed correction gets when none was given. An unconfirmed one stays without:
+ *  text about its signature would still stand there once it is signed. Rules saved before that
+ *  carry the testimony wording, which a countersign replaces. */
 export const VOUCHED_CORRECTION_RATIONALE = "Captured from a human correction of the agent (Never Twice).";
 export const TESTIMONY_CORRECTION_RATIONALE =
   "Recorded by the agent as a correction, without a human confirmation — advisory testimony until a human countersigns it (`hunch review --confirm`) (Never Twice).";
@@ -223,7 +224,7 @@ export function buildCorrectionConstraint(input: CorrectionInput, now: string): 
     // rule that goes stale. Validated against the repo's real deps when supplied → never mints a
     // never-firing rule for a non-dependency. null when nothing derivable → falls back to scope.
     forbids: deriveForbids(rule, input.knownDeps),
-    rationale: input.rationale ?? (vouched ? VOUCHED_CORRECTION_RATIONALE : TESTIMONY_CORRECTION_RATIONALE),
+    rationale: input.rationale ?? (vouched ? VOUCHED_CORRECTION_RATIONALE : ""),
     source_decision: input.source_decision ?? null,
     violations: [],
     status: "active",
