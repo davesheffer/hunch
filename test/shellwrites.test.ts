@@ -1,5 +1,6 @@
 import { cleanupDir } from "./fixtures.js";
 import { test } from "node:test";
+import { onlyChecks } from "../src/core/readOnlyCommand.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -586,4 +587,9 @@ test("a decision is told once a session, however many files a shell command writ
   const said = hook(root, { hook_event_name: "PostToolUse", session_id: s });
   assert.equal(said.split("dec_sharedtwo").length - 1, 1, said);
   assert.doesNotMatch(said, /Hunch task|Top priority/);
+});
+
+test("a command that only checks writes no source; a build, a fix or a script may", () => {
+  for (const c of ["npm test", "cd api && npm test 2>&1 | tail -20", "npx tsc --noEmit", "pytest -q tests/ > /tmp/out.log 2>&1; tail /tmp/out.log", "npm run lint", "CI=1 go test ./... | tee /tmp/x.log"]) assert.equal(onlyChecks(c), true, c);
+  for (const c of ["sed -i s/a/b/ src/a.ts && npm test", "npm run build", "npx tsc", "npx jest -u", "npx vitest --update", "go test ./... -update", "npx eslint --fix src", "npm test > src/out.ts", "node gen.js; npm test", "npm test & sleep 1", "npm run codegen", "UPDATE_SNAPSHOTS=1 npm test", "npm test $(node gen.js)", "python fix.py", "ls", "ruff format ."]) assert.equal(onlyChecks(c), false, c);
 });

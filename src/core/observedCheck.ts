@@ -19,7 +19,7 @@ export interface ObservedCheck {
 /** Inside a loop or a condition: how often it ran, or whether, is not told. */
 const IN_A_BLOCK = /^(?:do|then|if|else|elif|while|until|[({!])(?:\s|$)/;
 /** Commands that may stand before a check without being the reason it failed. */
-const SETUP = /^(?:cd|export|set|source|\.|unset|pushd)(?:\s|$)/;
+export const SETUP = /^(?:cd|export|set|source|\.|unset|pushd)(?:\s|$)/;
 
 interface Segment { text: string; before: string; after: string }
 

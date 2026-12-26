@@ -193,10 +193,12 @@ function taskDb<T>(root: string, run: (db: Database) => T, patient = false): T {
 /** A prompt identity that reports to another prompt's task: a host notification
  * turn continues the session's latest task instead of opening a row. Explicit,
  * so Stop never selects a task by recency for a prompt it does not know. */
-export function aliasReportTask(root: string, aliasId: string, taskId: string): void {
+export function aliasReportTask(root: string, aliasId: string, taskId: string, reopen = false): void {
   TaskIdSchema.parse(aliasId);
   taskDb(root, db => transaction(db, () => {
-    readTask(db, root, taskId);
+    const task = readTask(db, root, taskId);
+    // The user's "go on": the task the host closed at the end of the last turn goes on too.
+    if (reopen && task.state !== "open" && task.closed_by === "host") db.prepare("UPDATE report_tasks SET body = ? WHERE task_id = ?").run(JSON.stringify(TaskSchema.parse({ ...task, state: "open", finished_at: null, closed_by: undefined })), taskId);
     db.prepare("INSERT OR REPLACE INTO report_task_aliases VALUES (?, ?)").run(aliasId, taskId);
   }));
 }
@@ -385,6 +387,35 @@ export function settleSessionTasks(root: string, sessionKey: string, options: { 
     }
     return closed;
   }));
+}
+/** A session that was killed never closes its task. Closed and recorded after a day without an
+ * observation, as a host close: if the session comes back, its next observation reopens it. */
+export const ABANDONED_AFTER_MS = 24 * 3600_000;
+const MAX_ABANDONED = 5;
+/** `alive`: which of these session keys still did something lately. At most a few per call. */
+export function settleAbandonedTasks(root: string, alive: (keys: ReadonlySet<string>) => ReadonlySet<string>, nowMs = Date.now()): string[] {
+  if (!existsSync(join(root, ".hunch-cache", "served.db"))) return [];
+  const before = new Date(nowMs - ABANDONED_AFTER_MS).toISOString();
+  const rows = taskDb(root, db => db.prepare(`SELECT * FROM (SELECT t.rowid AS seq, t.task_id, t.body, COALESCE((SELECT MAX(e.at) FROM report_events e WHERE e.task_id = t.task_id), json_extract(t.body, '$.started_at')) AS last
+    FROM report_tasks t WHERE t.scope IN (?, ?, ?) AND json_extract(t.body, '$.state') = 'open' AND json_extract(t.body, '$.session_key') IS NOT NULL) WHERE last < ? ORDER BY seq DESC LIMIT 50`).all(...scopePair(root), before) as Array<{ task_id: string; body: string; last: string }>);
+  if (!rows.length) return [];
+  const keyOf = (body: string): string => TaskSchema.parse(JSON.parse(body)).session_key!;
+  const busy = alive(new Set(rows.map(r => keyOf(r.body))));
+  const left = rows.filter(r => !busy.has(keyOf(r.body))).slice(0, MAX_ABANDONED);
+  for (const r of left) inferConsultedClaims(root, r.task_id);
+  return taskDb(root, db => transaction(db, () => left.filter(r => {
+    const task = readTask(db, root, r.task_id);
+    if (task.state !== "open" || pendingChecks(db, r.task_id) > 0) return false;
+    // It ended when it was last seen, not now: what was committed since is somebody else's work.
+    // An edit lands a moment after its delivery was noted.
+    const ended = new Date(Math.min(nowMs, Date.parse(r.last) + 60_000)).toISOString();
+    db.prepare("UPDATE report_tasks SET body = ? WHERE task_id = ?").run(JSON.stringify(TaskSchema.parse({ ...task, state: "completed", finished_at: ended, closed_by: "host" })), r.task_id);
+    return true;
+  }).map(r => r.task_id)));
+}
+/** Records saved under any task of this session. */
+export function savedInSession(root: string, sessionKey: string): string[] {
+  return taskDb(root, db => (db.prepare("SELECT DISTINCT json_extract(e.body, '$.record.record_id') AS id FROM report_tasks t JOIN report_events e ON e.task_id = t.task_id WHERE t.scope IN (?, ?, ?) AND json_extract(t.body, '$.session_key') = ? AND e.kind = 'save'").all(...scopePair(root), sessionKey) as Array<{ id: string }>).map(r => r.id));
 }
 /** Whether a task of ANOTHER session (or of no session) was open in this
  * worktree during the window: working-tree edits made then cannot be told apart

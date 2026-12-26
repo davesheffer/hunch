@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { saidRules, SAY_THE_RULE } from "../src/core/saidRules.js";
+import { textsOfTurn } from "../src/core/inferredApplications.js";
 
 test("a rule line: rule, reason, place, strictness and what it replaces", () => {
   assert.deepEqual(saidRules("Done.\n\nHunch rule: Prices in JSON are strings with two decimals. Why: the books were off (src/api/price.ts)"), [
@@ -54,5 +55,62 @@ test("the stop hook saves it as an unapproved draft, once, and sends back what i
     assert.match(hook(refused), /did not save this rule.*con_missing1/s);
     assert.doesNotMatch(hook(refused), /did not save/, "said once, never a loop");
     assert.equal(rules().length, 1);
+  } finally { cleanupDir(root); }
+});
+
+const says = (text: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({ type: "assistant", message: { content: [{ type: "text", text }] }, ...over });
+const asks = (text: string, over: Record<string, unknown> = {}): Record<string, unknown> => ({ type: "user", message: { content: text }, ...over });
+const lines = (entries: Record<string, unknown>[]): string => entries.map((e) => JSON.stringify(e)).join("\n") + "\n";
+
+test("the assistant's own messages of this turn, and nobody else's", () => {
+  const dir = tempDir("hunch-turn-"), file = join(dir, "t.jsonl"), rule = /Hunch rule:/;
+  try {
+    writeFileSync(file, lines([
+      asks("first"), says("Hunch rule: of the turn before (src/a.ts)"),
+      asks("Hunch rule: typed by the user (src/a.ts)"),
+      says("Hunch rule: one (src/a.ts)"),
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "x", content: "Hunch rule: in a tool's output (src/a.ts)" }] } },
+      says("Hunch rule: of a subagent (src/a.ts)", { isSidechain: true }),
+      asks("Hunch rule: in the summary (src/a.ts)", { isCompactSummary: true }),
+      asks("Stop hook feedback: Hunch rule: held open (src/a.ts)", { isMeta: true }),
+      { type: "assistant", message: { content: [{ type: "tool_use", name: "Write", input: { content: "Hunch rule: in a file (src/a.ts)" } }] } },
+      says("Hunch rule: two (src/a.ts)"), says("no line here"),
+    ]));
+    assert.deepEqual(textsOfTurn(file, rule), ["Hunch rule: one (src/a.ts)", "Hunch rule: two (src/a.ts)"]);
+    writeFileSync(file, lines([asks("go"), says("Hunch rule: far back (src/a.ts)"), says("x".repeat(700_000)), says("done")]));
+    assert.deepEqual(textsOfTurn(file, rule), ["Hunch rule: far back (src/a.ts)"], "a long turn is read further back");
+    assert.deepEqual(textsOfTurn(join(dir, "none"), rule), []);
+  } finally { cleanupDir(dir); }
+});
+
+test("a gate that holds the turn open, or work after it, doesn't lose the rule; it is saved once", { timeout: 120_000 }, () => {
+  const root = tempDir("hunch-said-gate-"), env = isolatedCliEnv(), session_id = randomUUID(), transcript_path = join(root, "t.jsonl");
+  const log: Record<string, unknown>[] = [];
+  const hook = (event: Record<string, unknown>): string => {
+    writeFileSync(transcript_path, lines(log));
+    const r = spawnSync(process.execPath, hunchCliArgs("hook", "--provider", "claude"), { cwd: root, env, encoding: "utf8", input: JSON.stringify({ cwd: root, session_id, prompt_id: "p1", transcript_path, ...event }) });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const rules = (): string[] => { const dir = join(root, ".hunch/constraints"); return existsSync(dir) ? readdirSync(dir).filter((f) => f.startsWith("con_")).map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")).statement as string).sort() : []; };
+  const stop = (text: string): string => { log.push(says(text)); return hook({ hook_event_name: "Stop", last_assistant_message: text }); };
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    mkdirSync(join(root, "src")); mkdirSync(join(root, ".hunch"));
+    writeFileSync(join(root, ".hunch/config.json"), JSON.stringify({ firmness: "firm" }));
+    const file = join(root, "src/pay.ts");
+    writeFileSync(file, "export const pay = 1;\n");
+    log.push(asks("add a fee; money is whole cents from now on"));
+    hook({ hook_event_name: "UserPromptSubmit", prompt: "add a fee; money is whole cents from now on" });
+    log.push(says("Working on it.\n\nHunch rule: Fees are listed in one table (src/pay.ts)"));
+    hook({ hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { file_path: file, old_string: "1", new_string: "2" }, tool_response: { filePath: file } });
+    const held = stop("Added.\n\nHunch rule: Money is whole cents (src/pay.ts)\nHunch rule: Always pay in shekels (src/pay.ts; replaces con_missing1)");
+    assert.match(held, /"decision":"block"/);
+    assert.match(held, /VERIFY unsatisfied/);
+    assert.match(held, /did not save this rule.*con_missing1/, "what was refused is said with it");
+    assert.deepEqual(rules(), ["Fees are listed in one table", "Money is whole cents"]);
+    hook({ hook_event_name: "PreCompact" });
+    assert.doesNotMatch(stop("Checked by hand."), /"decision":"block"/);
+    assert.deepEqual(rules(), ["Fees are listed in one table", "Money is whole cents"]);
   } finally { cleanupDir(root); }
 });

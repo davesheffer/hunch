@@ -72,6 +72,12 @@
 - The assistant's merge verdict also checks what decisions say about the structure, like `hunch check`.
 - The daily check speaks in every assistant that shows Hunch's messages, not only in Claude Code and Codex.
 - A private project that is cloned while a session runs says at the first edit that its memory isn't connected.
+- A rule your assistant states is saved also when its turn goes on afterwards, for example because Hunch still asks for a check. It used to be lost without a word.
+- A rule that you correct in one session reaches your other open sessions with your next message there. Until now they kept the old one until the next commit.
+- What you type in your editor while your assistant runs the tests is no longer blamed on it. And in `strict`, the same lines in the same file don't hold up its answer again after your next message.
+- After a compaction in the middle of its work, your assistant still knows how to save a rule and which task it is on.
+- Fewer repeated lines: the reminder that a change was never checked comes once per change and stops when you commit, and "yes", "go on" or "thanks" no longer brings the task line again.
+- The task of a session you closed in the middle is closed and recorded a day later, not left open for good.
 
 ## 2.2.0 — 2026-12-26
 

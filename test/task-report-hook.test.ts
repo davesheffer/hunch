@@ -2,10 +2,11 @@ import { cleanupDir } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { finishReportTask, listReportTasks, listTaskSummaries, readTaskReport, recordTaskDelivery, reportHash, startReportTask } from "../src/core/taskReport.js";
+import { ABANDONED_AFTER_MS, settleAbandonedTasks, finishReportTask, listReportTasks, listTaskSummaries, readTaskReport, recordTaskDelivery, reportHash, startReportTask } from "../src/core/taskReport.js";
 import type { HookProvider } from "../src/core/agenthook.js";
 import { promptTaskId, taskInstruction } from "../src/core/taskReportHook.js";
 import { verificationLauncher } from "../src/core/verifyLauncher.js";
@@ -492,4 +493,62 @@ test("by default a finished prompt says one line, and only when a check still fa
 test("a prompt that was given in the folder above the project has no task here, and its end says nothing", t => {
   const root = fixture(t);
   assert.equal(hook(root, "Stop", { prompt_id: "given-above" }), null);
+});
+
+test("a bare follow-up goes on in the task before it: no new line, and what is recorded lands there", t => {
+  const root = fixture(t);
+  hook(root, "UserPromptSubmit", { prompt_id: "p1", prompt: "add the orders page" });
+  const [task] = listReportTasks(root);
+  hook(root, "Stop", { prompt_id: "p1" });
+  for (const [i, prompt] of ["yes", "ok, go on", "thanks"].entries()) {
+    assert.equal(hook(root, "UserPromptSubmit", { prompt_id: `f${i}`, prompt }), null, prompt);
+    assert.equal(listReportTasks(root)[0]!.state, "open");
+    deliverTo(root, task!.task_id);
+    hook(root, "Stop", { prompt_id: `f${i}` });
+  }
+  assert.equal(listReportTasks(root).length, 1);
+  assert.equal(readTaskReport(root, task!.task_id).deliveries.length, 3);
+  assert.equal(readTaskReport(root, task!.task_id).task.state, "completed");
+  // The line went with the context: it comes again.
+  hook(root, "PreCompact");
+  assert.match(JSON.stringify(hook(root, "UserPromptSubmit", { prompt_id: "p5", prompt: "go on" })), new RegExp(task!.task_id));
+  // A real request is a task of its own, and a session's first word has nothing to go on with.
+  assert.match(JSON.stringify(hook(root, "UserPromptSubmit", { prompt_id: "p6", prompt: "now the invoices" })), /htask_/);
+  assert.equal(listReportTasks(root).length, 2);
+  hook(root, "UserPromptSubmit", { session_id: "session-b", prompt_id: "p1", prompt: "go on" });
+  assert.equal(listReportTasks(root).length, 3);
+});
+
+test("the task of a killed session is closed and recorded a day later, as of when it was last seen", t => {
+  const root = fixture(t);
+  writeFileSync(join(root, ".hunch", "local.json"), JSON.stringify({ taskRecordsFlush: "batch" }));
+  hook(root, "UserPromptSubmit", { prompt_id: "p1", prompt: "add the orders page" });
+  const [task] = listReportTasks(root);
+  deliverTo(root, task!.task_id);
+  const none = () => new Set<string>(), later = Date.now() + ABANDONED_AFTER_MS + 120_000;
+  assert.deepEqual(settleAbandonedTasks(root, none), [], "today it may still be at work");
+  assert.deepEqual(settleAbandonedTasks(root, (keys) => keys, later), [], "a session that still does something keeps its task");
+  assert.deepEqual(settleAbandonedTasks(root, none, later), [task!.task_id]);
+  const closed = listReportTasks(root)[0]!;
+  assert.equal(closed.closed_by, "host");
+  assert.ok(Date.parse(closed.finished_at!) < Date.now() + 61_000, "not a day of other people's work");
+  assert.deepEqual(settleAbandonedTasks(root, none, later), []);
+  deliverTo(root, task!.task_id);
+  assert.equal(readTaskReport(root, task!.task_id).task.state, "open", "the session came back after all");
+});
+
+test("a session that starts closes and records what a killed one left open", t => {
+  const root = fixture(t);
+  writeFileSync(join(root, ".hunch", "local.json"), JSON.stringify({ taskRecordsFlush: "batch" }));
+  hook(root, "UserPromptSubmit", { prompt_id: "p1", prompt: "add the orders page" });
+  const [task] = listReportTasks(root);
+  verifyTask(root, task!.task_id);
+  const ago = new Date(Date.now() - 2 * ABANDONED_AFTER_MS).toISOString();
+  const db = new DatabaseSync(join(root, ".hunch-cache", "served.db"));
+  db.prepare("UPDATE report_tasks SET body = json_set(body, '$.started_at', ?)").run(ago);
+  db.prepare("UPDATE report_events SET at = ?").run(ago);
+  db.close();
+  hook(root, "SessionStart", { session_id: "session-b", source: "startup" });
+  assert.equal(listReportTasks(root)[0]!.state, "completed");
+  assert.ok(existsSync(join(root, ".hunch", "tasks", `${task!.task_id}.json`)));
 });

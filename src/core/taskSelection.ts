@@ -54,7 +54,7 @@ export function isFilterableSelectionId(id: string): boolean {
 const CONTINUATION_WORDS: ReadonlySet<string> = new Set([
   "continue", "continuing", "go", "on", "ahead", "proceed", "resume", "carry", "keep", "going",
   "yes", "yep", "yeah", "y", "ok", "okay", "sure", "please", "pls", "do", "it", "that", "this",
-  "next", "step", "again", "lgtm", "sounds", "good", "fine", "and", "the", "with", "now",
+  "thanks", "thank", "thx", "you", "great", "perfect", "nice", "cool", "next", "step", "again", "lgtm", "sounds", "good", "fine", "and", "the", "with", "now",
 ]);
 export function isBareFollowUp(prompt: string): boolean {
   const words = (prompt ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
