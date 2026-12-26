@@ -32,3 +32,23 @@ export function driftLines(findings: readonly DriftFinding[], max = 50): string[
   if (findings.length > max) out.push(`· and ${findings.length - max} more`);
   return out;
 }
+
+/** The same for a person who only wants to know what is wrong. */
+export const DRIFT_PLAIN: Record<DriftKind, string> = {
+  "dead-ref": "A decision names a file that is gone",
+  supersede: "A decision says it replaces another, and the other does not know",
+  "doc-stale": "A document's status is out of date",
+  "anchor-stale": "A file still follows a replaced decision",
+  "doc-anchor-stale": "A document still follows a replaced decision",
+  "doc-anchor-dangling": "A document points to a decision that does not exist",
+  "doc-names-replaced": "A document still names a replaced decision",
+  "spec-file-moved": "A spec names a file that moved",
+  "doc-fence-unclosed": "A document has a code block that never ends",
+  "wiki-stale": "A wiki page is out of date",
+  "finding-stale": "A finding is about a file that changed or is gone",
+  "premise-stale": "The reason for a decision may no longer hold",
+  "commit-unresolvable": "A decision's commit is no longer in this clone",
+  "madr-stale": "A decision document is out of date",
+  "madr-edited": "A decision document was changed by hand",
+  "madr-orphan": "A decision document has no decision any more",
+};

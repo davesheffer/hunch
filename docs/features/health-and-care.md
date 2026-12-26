@@ -2,6 +2,25 @@
 
 Keeps Hunch and the memory in good order.
 
+## Put everything in order
+
+```console
+$ hunch sync
+🧠 hunch sync in shop
+
+  ✓ Got your team's latest memory
+  ✓ Corrected 2 file names after a move
+
+  Needs you:
+  • A document still names a replaced decision: docs/cart.md, line 3: follows dec_e290237499, …
+```
+
+`hunch sync` does what has only one right answer: it gets and sends your team's memory, adds commits that were missed, corrects the names of moved files and updates the documents Hunch writes itself. What needs a choice it tells you, and leaves alone. In the folder above your projects it goes through all of them.
+
+You rarely need to type it. Once a day Hunch looks for documents and files that still follow a replaced decision. When there is one, Claude Code or Codex tells you once, at the end of its answer, and offers to fix it. `hunch switches daily_check off` stops that.
+
+`hunch` alone shows what it remembers, what it did this week and what needs you. It shows only what was counted.
+
 ## Is it working?
 
 | Command | Answers |
@@ -49,7 +68,9 @@ In chat: `/heal`, or "check whether our documents still match the decisions".
 
 ## Limits
 
-- Hunch reports. It changes neither your documents nor your code.
+- Hunch changes neither your code nor the documents you wrote. It tells your assistant what is out of date.
+- The daily check tells you in Claude Code and Codex. In a cloud session it mentions only what was replaced in the last week.
+- "This week" counts what reached an assistant on this machine.
 - It finds a contradiction only where a record names a file or a topic.
 - `hunch compact` shows old drafts. It can't delete them yet.
 

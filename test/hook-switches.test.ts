@@ -13,7 +13,7 @@ import { hookDaemonEnabled } from "../src/cli/hookDaemon.js";
 import { groundingVariant } from "../src/core/groundingLag.js";
 import { MCP_INSTRUCTIONS, MCP_INSTRUCTIONS_LEAN, mcpInstructions } from "../src/mcp/server.js";
 
-const NAMES = ["HUNCH_LEAN_GROUNDING", "HUNCH_QUIET_EMPTY", "HUNCH_HOOK_DAEMON", "HUNCH_LOOP", "HUNCH_RULE_FILES", "HUNCH_CHAT_NOTES", "HUNCH_RESUME", "HUNCH_RESUME_PRIVATE", "HUNCH_SAVE_NUDGE"] as const;
+const NAMES = ["HUNCH_LEAN_GROUNDING", "HUNCH_QUIET_EMPTY", "HUNCH_HOOK_DAEMON", "HUNCH_LOOP", "HUNCH_RULE_FILES", "HUNCH_CHAT_NOTES", "HUNCH_RESUME", "HUNCH_RESUME_PRIVATE", "HUNCH_SAVE_NUDGE", "HUNCH_DAILY_CHECK"] as const;
 
 /** Run with the switch env vars cleared, then set from `env`; restored after. */
 function withEnv<T>(env: Partial<Record<(typeof NAMES)[number], string>>, fn: () => T): T {
@@ -166,7 +166,7 @@ test("hunch switches: shows sources, sets and resets a switch in .hunch/config.j
   for (const n of NAMES) delete env[n];
   const run = (...args: string[]) => execFileSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "switches", ...args], { cwd: root, env, encoding: "utf8" });
   const shown = JSON.parse(run("--json")) as { switches: { name: string; value: unknown; source: string }[] };
-  assert.deepEqual(shown.switches.map((s) => [s.name, s.value, s.source]), [["lean_grounding", true, "default"], ["quiet_empty", true, "default"], ["daemon", true, "default"], ["loop", false, "default"], ["rule_files", true, "default"], ["chat_notes", false, "default"], ["resume", true, "default"], ["resume_private", true, "default"], ["save_nudge", true, "default"]]);
+  assert.deepEqual(shown.switches.map((s) => [s.name, s.value, s.source]), [["lean_grounding", true, "default"], ["quiet_empty", true, "default"], ["daemon", true, "default"], ["loop", false, "default"], ["rule_files", true, "default"], ["chat_notes", false, "default"], ["resume", true, "default"], ["resume_private", true, "default"], ["save_nudge", true, "default"], ["daily_check", true, "default"]]);
   run("daemon", "off");
   run("lean_grounding", "preserve");
   let cfg = JSON.parse(readFileSync(join(root, ".hunch", "config.json"), "utf8"));

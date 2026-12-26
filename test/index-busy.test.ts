@@ -65,7 +65,7 @@ test("a commit's decision is recorded while another process holds the index", as
   git("add", "src");
   git("commit", "-qm", "Refund through pay because two paths drifted apart\n\nA second implementation was rejected: it missed the fee.");
   await hold(t, root);
-  const sync = cli(root, "sync");
+  const sync = cli(root, "sync", "HEAD");
   assert.equal(sync.status, 0, sync.stdout + sync.stderr);
   assert.ok(readdirSync(join(root, ".hunch/decisions")).filter((f) => f.endsWith(".json")).length > 0, sync.stdout + sync.stderr);
 });

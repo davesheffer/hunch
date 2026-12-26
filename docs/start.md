@@ -67,6 +67,28 @@ Look at `git status` first. You should see `.hunch/`, `.gitignore`, `.gitattribu
 
 From now on, new memory goes along with your own commits. Hunch makes no commits of its own unless you [choose that](features/quiet-git.md).
 
+## The commands you need
+
+Your assistant does the rest. In a terminal, these are enough:
+
+| Command | What it does |
+| --- | --- |
+| `hunch` | Shows what it remembers, what it did this week and what needs you |
+| `hunch sync` | Puts memory, documents and team in order |
+| `hunch why <file>` | Says why a file is the way it is |
+
+```console
+$ hunch
+🧠 Hunch in shop
+
+  Remembers    14 decisions, 3 rules
+  This week    4 decisions, rules and findings saved, 9 records shown to your assistant in 6 conversations, 1 change stopped
+  Needs you    2 rules or decisions to sign: tell your assistant "what needs my sign-off?"
+
+  hunch sync         put everything in order
+  hunch why <file>   why it is the way it is
+```
+
 ## Does your project have a history already?
 
 Let Hunch draft decisions from it:

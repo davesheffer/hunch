@@ -111,7 +111,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
       process.stdout.write(`run-tests: shard ${shard.index}/${shard.total} selects no test files\n`);
       status = 0;
     } else {
-      const env = fixtureGitEnv({ HUNCH_TEAM_REFRESH: "0", ...process.env, GIT_CONFIG_SYSTEM: config.file, XDG_CONFIG_HOME: configHome });
+      const env = fixtureGitEnv({ HUNCH_TEAM_REFRESH: "0", HUNCH_DAILY_CHECK: "0", ...process.env, GIT_CONFIG_SYSTEM: config.file, XDG_CONFIG_HOME: configHome });
       for (const key of SHARD_ENV_KEYS) delete env[key];
       // Execution evidence for tooling/trace-gate.mjs (#512): every Node process of the run,
       // including spawned CLIs, preloads the trace recorder.

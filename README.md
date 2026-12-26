@@ -40,6 +40,8 @@ Restart your assistant and tell it:
 
 In a new conversation, ask why sessions are kept on the server. That's all. Hunch only informs until you decide otherwise, and makes no commits of its own.
 
+In the terminal, three commands are enough: `hunch` shows what it remembers, what it did this week and what needs you, `hunch sync` puts everything in order, and `hunch why <file>` says why a file is the way it is.
+
 If your terminal can't find `hunch`, run `npx -y @davesheffer/hunch@latest init` in the project. For teams, public projects and Claude Code on the web, see [Start in five minutes](docs/start.md).
 
 ## The parts

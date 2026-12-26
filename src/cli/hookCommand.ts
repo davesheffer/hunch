@@ -75,6 +75,7 @@ import { openTeamStore } from "./teamStore.js";
 import { PRIVATE_SESSION_LINE, personalDir, privateNote, workingPrivately } from "../store/personalHome.js";
 import { usesHunch } from "../core/repoProfile.js";
 import { UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
+import { leftoverNote } from "../core/leftovers.js";
 import { newsForSession } from "../integrations/thinking.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import { refusedLifecycleCommand } from "../core/lifecycleShellGuard.js";
@@ -559,6 +560,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           if (!reply && !evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
             const news = newsForSession(store ??= new HunchStore(paths), root, evt.session_id, { prompt: stripHostBlocks(evt.prompt ?? "") });
             if (news) parts.push(news);
+            const left = provider === "claude" || provider === "codex" ? leftoverNote(root) : "";
+            if (left) parts.push(left);
           }
         } catch { /* the work goes on without it */ }
         // A stretch of talk ended and none of it was saved: ask once, in this turn. Not beside a

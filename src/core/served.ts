@@ -286,3 +286,13 @@ export function servedSummary(root: string): ServedSummary {
     return empty;
   }
 }
+
+/** How many different records reached an assistant on this machine since then, in how many sessions. */
+export function deliveredSince(root: string, since: string): { records: number; sessions: number } {
+  if (!existsSync(join(root, ".hunch-cache", "served.db"))) return { records: 0, sessions: 0 };
+  try {
+    return withServedDatabase(root, (db) => ({
+      ...(db.prepare("SELECT COUNT(DISTINCT record_id) AS records, COUNT(DISTINCT COALESCE(session, '')) AS sessions FROM served WHERE at >= ?").get(since) as { records: number; sessions: number }),
+    }));
+  } catch { return { records: 0, sessions: 0 }; }
+}

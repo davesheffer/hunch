@@ -544,6 +544,7 @@ export function formatIntegrationHealth(report: IntegrationHealth): string {
 
 /** Bounded session warning; diagnostics must never break hook execution. */
 export function integrationSessionWarning(root: string, harness: HookProvider): string {
+  if (process.env.HUNCH_BY_PLUGIN) return ""; // the plugin is the integration: this project needs none of its own
   if (harness === "devin") return ""; // it has no MCP file of its own to inspect
   try {
     const report = inspectIntegrations(root, harness);

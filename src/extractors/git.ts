@@ -3117,6 +3117,11 @@ export function pathKnownToHistory(root: string, file: string): boolean {
 
 /** Current branch name (e.g. "main", "feat/x"), or "" in detached HEAD / non-repo.
  *  Stamped onto auto-captured decisions so branch-scoped work stays filterable. */
+/** The last commit that took this path away (deleted or renamed it), or "". */
+export function lastRemovalOf(path: string, cwd: string): string {
+  return gitSafe(["log", "-1", "--diff-filter=D", "--no-renames", "--format=%H", "--", `:(literal)${path}`], cwd);
+}
+
 /** `user.name` as Git would sign a commit here, or "". */
 export function gitUserName(cwd: string): string {
   return process.env.GIT_AUTHOR_NAME?.trim() || gitSafe(["config", "--get", "user.name"], cwd);

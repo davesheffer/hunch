@@ -4,7 +4,7 @@
 /** Commands that leave in 2.3, or that no person runs: the reference says so in one line. */
 export const LEAVING = ["experiment", "landscape", "constitution g2", "constitution g3"];
 /** Kept only to print where their work went, or started by Hunch itself. */
-export const INTERNAL = ["heal", "spec-sync", "ui", "shortlist", "evidence-map", "team-refresh"];
+export const INTERNAL = ["heal", "spec-sync", "ui", "shortlist", "evidence-map", "team-refresh", "daily-check", "home"];
 
 export const GROUPS = [
   ["Set up, update and remove", {
@@ -44,7 +44,7 @@ export const GROUPS = [
     "findings": "List known gaps that have no fix yet.",
     "runbook": "Save the steps of a recurring task from commits, or find one.",
     "backfill": "Draft decisions from the project's history.",
-    "sync": "Save a decision from one commit. The git hook runs this for you.",
+    "sync": "Put memory, documents and team in order, and say what needs you. With a commit or an option it saves a decision from a commit; the git hook does that for you.",
     "capture-comments": "Turn `hunch-why:` and `hunch-rule:` comments in code into records.",
     "review-memory": "Turn pull request reviews into draft rules.",
     "review-memory auto": "Choose, draft and save advisory rules from review comments in one go.",

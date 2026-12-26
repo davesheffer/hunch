@@ -35,6 +35,9 @@ import { registerStateCommands } from "./state.js";
 import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } from "./serve.js";
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
+import { answeredAbove, homeCard } from "./homeCommand.js";
+import { putInOrder } from "./putInOrder.js";
+import { runDailyCheck } from "../core/leftovers.js";
 import { shortenHelp } from "./seldomUsed.js";
 import { registerUpdateCommand } from "./update.js";
 import { registerVerifyCommand } from "./verify.js";
@@ -1104,8 +1107,8 @@ function foldHeld(root: string, quiet: boolean): void {
 // ---- sync (post-commit hook) ----------------------------------------------
 program
   .command("sync")
-  .description("Capture a decision from a commit (run by the post-commit hook).")
-  .argument("[sha]", "commit to sync (default: HEAD)")
+  .description("Put memory, documents and team in order, and say what needs you. With a commit: save a decision from it (the git hook does that for you).")
+  .argument("[sha]", "save a decision from this commit")
   .option("--from-hook", "invoked by the git hook")
   .option("--quiet", "minimal output")
   .option("--force", "re-synthesize even if a decision already exists for the commit")
@@ -1121,6 +1124,17 @@ program
   .option("--synthesize", "with --range: use the configured synthesis provider, like plain sync")
   .action(async (sha: string | undefined, opts: { fromHook?: boolean; quiet?: boolean; force?: boolean; private?: boolean; overlay?: boolean; commit?: boolean; deep?: boolean; verify?: boolean; samples?: string; range?: string; max?: string; synthesize?: boolean }) => {
     const quietFail = (msg: string) => { if (opts.quiet) process.exitCode = 1; else fail(msg); };
+    if (!sha && !Object.keys(opts).length) {
+      if (answeredAbove(findRoot(), ["sync"])) return;
+      const { store, root, teamPullStatus } = storeFor();
+      try {
+        console.log(await putInOrder(store, root, teamPullStatus, (commit, only) => {
+          const r = runRepair(store, root, commit, true, { commitMode: "deferred", only });
+          return { count: r?.applied ? r.plan.rewrites.length + r.policyRewrites.length : 0, homes: [...(r?.publicTouched ? ["public" as const] : []), ...(r?.privateTouched ? ["private" as const] : [])] };
+        }));
+      } finally { store.close(); }
+      return;
+    }
     if (opts.range !== undefined && sha) return quietFail("pass either a [sha] or --range, not both");
     if (opts.range === undefined && (opts.max !== undefined || opts.synthesize)) return quietFail("--max/--synthesize need --range");
     if (opts.range !== undefined && !opts.synthesize && (opts.deep || opts.verify)) return quietFail("--deep/--verify need --synthesize with --range");
@@ -6441,7 +6455,7 @@ function sayUnread(root: string, say: (line: string) => void): void {
 // ---- switches (hook-overhead switches) ------------------------------------
 program
   .command("switches")
-  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge; loop and chat_notes default off) in .hunch/config.json; env vars override.")
+  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge, daily_check; loop and chat_notes default off) in .hunch/config.json; env vars override.")
   .argument("[name]", HOOK_SWITCH_NAMES.join(" | "))
   .argument("[value]", "on | off | default (lean_grounding also: preserve)")
   .option("--json", "print every switch with its value and source as JSON")
@@ -6664,6 +6678,15 @@ program
   .command("team-refresh", { hidden: true })
   .description("Internal: pull the shared team memory once (background worker; silent, always exits 0).")
   .action(() => { teamRefresh(findRoot()); });
+
+// Internal: the detached worker the prompt hook starts once a day.
+program
+  .command("daily-check", { hidden: true })
+  .description("Internal: look for text that still follows a replaced decision (background worker).")
+  .action(() => {
+    const { store, root } = storeFor();
+    try { runDailyCheck(store, root); } finally { store.close(); }
+  });
 
 program
   .command("hook")
@@ -7357,9 +7380,9 @@ function runRepair(
   root: string,
   sha: string,
   apply: boolean,
-  options: { commitMode?: "immediate" | "deferred" } = {},
+  options: { commitMode?: "immediate" | "deferred"; only?: ReadonlySet<string> } = {},
 ): RepairResult | null {
-  const renames = renamesOf(commitChanges(sha, root));
+  const renames = renamesOf(commitChanges(sha, root)).filter((r) => !options.only || options.only.has(r.before));
   if (!renames.length) return null;
   const plan = planRepair(renames, store.recs("decisions"), store.recs("constraints"));
   // Policy bindings heal under the same zero-guessing contract; a broken policy
@@ -8664,8 +8687,18 @@ function fail(msg: string): void {
 // The reader left (`hunch doctor | head -2`): nobody is waiting for the rest, and it is no failure.
 process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code === "EPIPE") process.exit(process.exitCode ?? 0); throw e; });
 
+// `hunch` with nothing after it.
+program
+  .command("home", { hidden: true })
+  .description("What Hunch remembers, what it did this week and what needs you: the same as `hunch` alone.")
+  .action(() => {
+    if (answeredAbove(findRoot(), [])) return;
+    const { store, root } = storeFor();
+    try { console.log(homeCard(store, root)); } finally { store.close(); }
+  });
+
 shortenHelp(program, process.argv.slice(2));
-program.parseAsync().catch((e) => {
+program.parseAsync(process.argv.length > 2 ? process.argv : [...process.argv, "home"]).catch((e) => {
   try {
     trackedStore()?.close();
   } catch {

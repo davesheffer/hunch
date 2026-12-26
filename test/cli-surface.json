@@ -195,6 +195,14 @@
       }
     ]
   },
+  "daily-check": {
+    "tests": [
+      {
+        "file": "test/simple-commands.test.ts",
+        "title": "the first prompt starts the check in the background and a later one tells it"
+      }
+    ]
+  },
   "derive-rules": {
     "tests": [
       {
@@ -512,6 +520,14 @@
       {
         "file": "test/hld.test.ts",
         "title": "cli: import-hld, hld, hld-answer, hld-approve (terminal only) and export-hld --check"
+      }
+    ]
+  },
+  "home": {
+    "tests": [
+      {
+        "file": "test/simple-commands.test.ts",
+        "title": "hunch alone: what it remembers, what it did this week and what needs the person"
       }
     ]
   },

@@ -152,6 +152,7 @@ $ hunch switches resume off
 | `resume` | When you return to a branch, the assistant gets a short reminder of what was decided there | on |
 | `resume_private` | That reminder includes private records | on |
 | `save_nudge` | After a long talk from which nothing was saved, the assistant is asked once to save a summary | on |
+| `daily_check` | Once a day, Hunch looks for documents and files that still follow a replaced decision, and the assistant tells you once | on |
 
 In the file they look like this:
 
@@ -234,7 +235,7 @@ Hunch can let your assistant's own subscription write better drafts from commits
 
 ### Conversation
 
-These win over the switches in `hooks`: `HUNCH_LEAN_GROUNDING`, `HUNCH_QUIET_EMPTY`, `HUNCH_HOOK_DAEMON`, `HUNCH_LOOP`, `HUNCH_RULE_FILES`, `HUNCH_CHAT_NOTES`, `HUNCH_RESUME`, `HUNCH_RESUME_PRIVATE`, `HUNCH_SAVE_NUDGE`.
+These win over the switches in `hooks`: `HUNCH_LEAN_GROUNDING`, `HUNCH_QUIET_EMPTY`, `HUNCH_HOOK_DAEMON`, `HUNCH_LOOP`, `HUNCH_RULE_FILES`, `HUNCH_CHAT_NOTES`, `HUNCH_RESUME`, `HUNCH_RESUME_PRIVATE`, `HUNCH_SAVE_NUDGE`, `HUNCH_DAILY_CHECK`.
 
 | Variable | What it does |
 | --- | --- |

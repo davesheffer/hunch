@@ -60,6 +60,7 @@ function projectsOf(e) {
 
 async function hook(text) {
   let e; try { e = JSON.parse(text); } catch { return; }
+  process.env.HUNCH_BY_PLUGIN = "1";
   const touched = projectsOf(e); let at = touched.filter(hasMemory);
   const more = /^(Pre|Post)ToolUse$/.test(e.hook_event_name) && touched.length ? await require("./overseer.cjs").overseer(e, touched).catch((x) => (log("overseer " + x.message), "")) : "";
   if (!at.length && !more) return log(`${e.hook_event_name} ${e.tool_name || ""} projects=- remote=${process.env.CLAUDE_CODE_REMOTE || ""} home=${home}`);

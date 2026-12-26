@@ -2,7 +2,7 @@
 
 <!-- Written by `npm run docs:reference`. Change tooling/docs-reference.data.mjs or the code, then run it again. -->
 
-Every command and every assistant tool. To learn what to use when, start with the [feature pages](README.md). In a terminal, `hunch help` lists the commands and `hunch help <command>` explains one.
+Every command and every assistant tool. To learn what to use when, start with the [feature pages](README.md). In a terminal, `hunch help --all` lists the commands and `hunch help <command>` explains one.
 
 - [Commands](#commands)
   - [Set up, update and remove](#set-up-update-and-remove)
@@ -282,7 +282,7 @@ hunch log [options]
 
 ### hunch timeline
 
-Show how the decisions about a file changed over time. *Seldom used.*
+Show how the decisions about a file changed over time.
 
 ```
 hunch timeline <target>
@@ -290,7 +290,7 @@ hunch timeline <target>
 
 ### hunch fragile
 
-List the parts of the code most likely to break. *Seldom used.*
+List the parts of the code most likely to break.
 
 ```
 hunch fragile [options]
@@ -446,7 +446,7 @@ hunch backfill [options]
 
 ### hunch sync
 
-Save a decision from one commit. The git hook runs this for you.
+Put memory, documents and team in order, and say what needs you. With a commit or an option it saves a decision from a commit; the git hook does that for you.
 
 ```
 hunch sync [sha] [options]
@@ -470,7 +470,7 @@ hunch sync [sha] [options]
 
 ### hunch capture-comments
 
-Turn `hunch-why:` and `hunch-rule:` comments in code into records. *Seldom used.*
+Turn `hunch-why:` and `hunch-rule:` comments in code into records.
 
 ```
 hunch capture-comments [options]
@@ -680,7 +680,7 @@ hunch rule show <id> [options]
 
 ### hunch repair-ref
 
-Correct one file path in a decision. *Seldom used.*
+Correct one file path in a decision.
 
 ```
 hunch repair-ref <decision> [options]
@@ -694,7 +694,7 @@ hunch repair-ref <decision> [options]
 
 ### hunch adopt-drafts
 
-Accept old, never reviewed drafts as advice. *Seldom used.*
+Accept old, never reviewed drafts as advice.
 
 ```
 hunch adopt-drafts [options]
@@ -762,7 +762,7 @@ hunch escalations [options]
 
 ### hunch auto-review
 
-Let your assistant sort old drafts. *Seldom used.*
+Let your assistant sort old drafts.
 
 ```
 hunch auto-review [options]
@@ -884,7 +884,7 @@ hunch ci
 
 ### hunch change-id
 
-Print a fingerprint of a change that survives squashing and rewording. *Seldom used.*
+Print a fingerprint of a change that survives squashing and rewording.
 
 ```
 hunch change-id <base> [head] [options]
@@ -896,7 +896,7 @@ hunch change-id <base> [head] [options]
 
 ### hunch prove
 
-Print a sealed record of what one committed change did. *Seldom used.*
+Print a sealed record of what one committed change did.
 
 ```
 hunch prove <base> [result] [options]
@@ -1059,7 +1059,7 @@ hunch report [id] [options]
 
 ### hunch served
 
-Show which records reached an assistant, and which never did. *Seldom used.*
+Show which records reached an assistant, and which never did.
 
 ```
 hunch served [options]
@@ -1071,7 +1071,7 @@ hunch served [options]
 
 ### hunch footprint
 
-Show how much text Hunch adds to your assistant's conversation. *Seldom used.*
+Show how much text Hunch adds to your assistant's conversation.
 
 ```
 hunch footprint [options]
@@ -1310,7 +1310,7 @@ hunch milestone [label]
 
 ### hunch revert-move
 
-Undo one memory commit. *Seldom used.*
+Undo one memory commit.
 
 ```
 hunch revert-move <sha>
@@ -1318,7 +1318,7 @@ hunch revert-move <sha>
 
 ### hunch fold-held
 
-Add waiting memory to the commit being made. The git hook runs this. *Seldom used.*
+Add waiting memory to the commit being made. The git hook runs this.
 
 ```
 hunch fold-held [options]
@@ -1331,7 +1331,7 @@ hunch fold-held [options]
 
 ### hunch merge-driver
 
-Merge two versions of a record. Git runs this. *Seldom used.*
+Merge two versions of a record. Git runs this.
 
 ```
 hunch merge-driver <base> <ours> <theirs> [path]
@@ -1339,7 +1339,7 @@ hunch merge-driver <base> <ours> <theirs> [path]
 
 ### hunch merge-driver-grounding
 
-Merge two versions of Hunch's note in the instruction files. Git runs this. *Seldom used.*
+Merge two versions of Hunch's note in the instruction files. Git runs this.
 
 ```
 hunch merge-driver-grounding <base> <ours> <theirs> [path]
@@ -1568,7 +1568,7 @@ hunch index [options]
 
 ### hunch embed
 
-Prepare search by meaning. Needs an extra package. *Seldom used.*
+Prepare search by meaning. Needs an extra package.
 
 ```
 hunch embed [options]
@@ -1580,7 +1580,7 @@ hunch embed [options]
 
 ### hunch grounding
 
-Check that Hunch's note in the instruction files is up to date. *Seldom used.*
+Check that Hunch's note in the instruction files is up to date.
 
 ```
 hunch grounding [options]
@@ -1595,7 +1595,7 @@ hunch grounding [options]
 
 ### hunch reconcile-topics
 
-Find topics with two current decisions. *Seldom used.*
+Find topics with two current decisions.
 
 ```
 hunch reconcile-topics
@@ -1603,7 +1603,7 @@ hunch reconcile-topics
 
 ### hunch repair
 
-Follow renamed files after a commit. *Seldom used.*
+Follow renamed files after a commit.
 
 ```
 hunch repair [sha] [options]
@@ -1615,7 +1615,7 @@ hunch repair [sha] [options]
 
 ### hunch repair-provenance
 
-Reconnect decisions to commits after a squash merge. *Seldom used.*
+Reconnect decisions to commits after a squash merge.
 
 ```
 hunch repair-provenance [options]
@@ -1633,7 +1633,7 @@ hunch repair-provenance [options]
 
 ### hunch migrate
 
-Bring the records to the current format. *Seldom used.*
+Bring the records to the current format.
 
 ```
 hunch migrate
@@ -1641,7 +1641,7 @@ hunch migrate
 
 ### hunch compact
 
-Show old drafts that could be cleaned up. *Seldom used.*
+Show old drafts that could be cleaned up.
 
 ```
 hunch compact [options]
@@ -1655,7 +1655,7 @@ hunch compact [options]
 
 ### hunch eval
 
-Measure search quality on your own list of questions. *Seldom used.*
+Measure search quality on your own list of questions.
 
 ```
 hunch eval [options]

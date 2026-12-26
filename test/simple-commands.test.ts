@@ -1,0 +1,144 @@
+/** `hunch` and `hunch sync`, and the daily look for text that follows a replaced decision. */
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Decision } from "../src/core/types.js";
+import { appendEvent } from "../src/core/events.js";
+import { leftoverNote, runDailyCheck } from "../src/core/leftovers.js";
+import { hunchPaths } from "../src/core/paths.js";
+import { recordServed } from "../src/core/served.js";
+import { HunchStore } from "../src/store/hunchStore.js";
+import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
+import { mkConstraint, prov } from "./helpers.js";
+import { hunchCliArgs } from "./cli-invocation.js";
+
+const OLD = "dec_aaaaaaaaaa", NEW = "dec_bbbbbbbbbb";
+const decision = (over: Partial<Decision> & { id: string }): Decision => ({
+  title: "Sessions in Redis", status: "accepted", context: "", decision: "", consequences: [], alternatives_rejected: [], supersedes: null, superseded_by: null,
+  related_files: [], related_components: [], related_bugs: [], commit: null, provenance: prov(), date: new Date().toISOString(), ...over,
+} as unknown as Decision);
+
+function project(t: TestContext, dir = tempDir("hunch-simple-")) {
+  t.after(() => cleanupDir(dir));
+  mkdirSync(dir, { recursive: true });
+  const env = isolatedCliEnv();
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args], { cwd: dir, encoding: "utf8" });
+  const put = (rel: string, text: string) => { mkdirSync(dirname(join(dir, rel)), { recursive: true }); writeFileSync(join(dir, rel), text); };
+  const inStore = <T>(run: (s: HunchStore) => T): T => { const s = new HunchStore(hunchPaths(dir)); try { return run(s); } finally { s.close(); } };
+  git("init", "-q", "-b", "main");
+  put(".hunch/config.json", JSON.stringify({ auto_commit: false }) + "\n");
+  return { dir, git, put, inStore, hunch: (args: string[], cwd = dir) => {
+    const r = spawnSync(process.execPath, hunchCliArgs(...args), { cwd, encoding: "utf8", env });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  } };
+}
+const replaced = (s: HunchStore, date = new Date().toISOString()): void => {
+  s.json.put("decisions", decision({ id: OLD, status: "superseded", superseded_by: NEW, date: "2019-01-01T00:00:00.000Z" }));
+  s.json.put("decisions", decision({ id: NEW, title: "Sessions in Postgres", supersedes: OLD, date }));
+};
+
+test("hunch alone: what it remembers, what it did this week and what needs the person", (t) => {
+  const p = project(t);
+  assert.match(p.hunch([]), /Remembers {4}nothing yet[\s\S]*This week {4}nothing yet[\s\S]*Needs you {4}nothing/);
+  p.inStore((s) => {
+    s.json.put("decisions", decision({ id: NEW }));
+    s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa" }));
+  });
+  const row = { event: "served" as const, kind: "decisions", record_id: NEW, target: "a.ts" };
+  recordServed(p.dir, [{ ...row, session_id: "one" }, { ...row, session_id: "two" }]);
+  const at = new Date().toISOString(), paths = hunchPaths(p.dir);
+  appendEvent(paths, { at, kind: "constraint", file: "a.ts" });
+  appendEvent(paths, { at: "2020-01-01T00:00:00.000Z", kind: "constraint", file: "a.ts" });
+  appendEvent(paths, { at, kind: "drift", file: "a.ts" });
+  const card = p.hunch([]);
+  assert.match(card, /Remembers {4}1 decision, 1 rule\n/);
+  assert.match(card, /1 record shown to your assistant in 2 conversations, 1 change stopped\n/, "only this week, and only what was stopped");
+  assert.doesNotMatch(card, /hour|money|\$/i, "nothing that was not counted");
+  assert.equal(p.hunch(["home"]), card);
+});
+
+test("hunch sync corrects a moved file, says what a person has to do, and is quiet the second time", (t) => {
+  const p = project(t);
+  p.put("src/session.js", "export const a = 1;\nexport const b = 2;\n");
+  p.put("docs/auth.md", "# Sessions\n");
+  p.inStore((s) => s.json.put("decisions", decision({ id: NEW, related_files: ["src/session.js"] })));
+  p.git("add", "-A"); p.git("commit", "-qm", "one");
+  assert.match(p.hunch(["sync"]), /✓ Everything is in order/);
+  p.git("mv", "src/session.js", "src/login.js"); p.git("commit", "-qm", "two");
+  p.git("mv", "src/login.js", "src/sign-in.js"); p.git("commit", "-qm", "three");
+  assert.match(p.hunch(["sync"]), /✓ Corrected 2 file names after a move\n {2}✓ Everything else is in order/);
+  assert.deepEqual(p.inStore((s) => s.json.get("decisions", NEW)!.related_files), ["src/sign-in.js"]);
+  assert.match(p.hunch(["sync"]), /✓ Everything is in order/);
+
+  p.inStore((s) => replaced(s));
+  p.put("docs/auth.md", `# Sessions\n\nKept in Redis (${OLD}).\n`);
+  const out = p.hunch(["sync"]);
+  assert.match(out, /Needs you:\n {2}• A document still names a replaced decision: .*docs\/auth\.md/);
+  assert.equal(readFileSync(join(p.dir, "docs/auth.md"), "utf8"), `# Sessions\n\nKept in Redis (${OLD}).\n`, "a person's text is left alone");
+  assert.match(p.hunch([]), /1 place still follows a replaced decision/);
+});
+
+test("a file that was deleted, not moved, is told and not guessed at", (t) => {
+  const p = project(t);
+  p.put("src/session.js", "export const a = 1;\n"); p.put("src/other.js", "const z = 'unrelated';\n");
+  p.inStore((s) => s.json.put("decisions", decision({ id: NEW, related_files: ["src/session.js"] })));
+  p.git("add", "-A"); p.git("commit", "-qm", "one");
+  p.git("rm", "-q", "src/session.js"); p.git("commit", "-qm", "two");
+  assert.match(p.hunch(["sync"]), /A decision names a file that is gone: .*src\/session\.js/);
+  assert.deepEqual(p.inStore((s) => s.json.get("decisions", NEW)!.related_files), ["src/session.js"]);
+});
+
+test("above the projects both answer for each of them; without memory they say how to start and write nothing", (t) => {
+  const top = tempDir("hunch-simple-top-");
+  t.after(() => cleanupDir(top));
+  const a = project(t, join(top, "api")); project(t, join(top, "web"));
+  mkdirSync(join(top, "plain"));
+  for (const args of [[], ["sync"]]) assert.match(a.hunch(args, top), / in api\n[\s\S]* in web\n/);
+  for (const args of [[], ["sync"]]) assert.match(a.hunch(args, join(top, "plain")), /hunch init/);
+  assert.equal(existsSync(join(top, "plain", ".hunch")), false);
+});
+
+test("the daily check tells the assistant once, and in the cloud only what was replaced lately", (t) => {
+  const p = project(t);
+  p.put("docs/auth.md", `# Sessions\n\nKept in Redis (${OLD}).\n`);
+  const before = { check: process.env.HUNCH_DAILY_CHECK, cloud: process.env.CLAUDE_CODE_REMOTE, ci: process.env.CI };
+  const set = (name: string, value?: string): void => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
+  t.after(() => { set("HUNCH_DAILY_CHECK", before.check); set("CLAUDE_CODE_REMOTE", before.cloud); set("CI", before.ci); });
+  set("CI", "1"); // no worker: the check runs right here
+  set("HUNCH_DAILY_CHECK", "1"); set("CLAUDE_CODE_REMOTE");
+  p.inStore((s) => { replaced(s, "2020-01-01T00:00:00.000Z"); assert.equal(leftoverNote(p.dir), ""); runDailyCheck(s, p.dir); });
+  const note = leftoverNote(p.dir);
+  assert.match(note, /docs\/auth\.md/);
+  assert.match(note, /offer to fix it; change nothing for it before they say yes/);
+  assert.equal(leftoverNote(p.dir), "", "once");
+  p.inStore((s) => runDailyCheck(s, p.dir));
+  assert.equal(leftoverNote(p.dir), "", "and not again tomorrow");
+  set("CLAUDE_CODE_REMOTE", "true");
+  const q = project(t);
+  q.put("docs/auth.md", `# Sessions\n\nKept in Redis (${OLD}).\n`);
+  q.inStore((s) => { replaced(s, "2020-01-01T00:00:00.000Z"); runDailyCheck(s, q.dir); });
+  assert.equal(leftoverNote(q.dir), "");
+  q.inStore((s) => { replaced(s); runDailyCheck(s, q.dir); });
+  set("HUNCH_DAILY_CHECK", "0");
+  assert.equal(leftoverNote(q.dir), "", "switched off");
+  set("HUNCH_DAILY_CHECK", "1");
+  assert.match(leftoverNote(q.dir), /docs\/auth\.md/);
+});
+
+test("the first prompt starts the check in the background and a later one tells it", { timeout: 60_000 }, async (t) => {
+  const p = project(t);
+  p.inStore((s) => replaced(s));
+  p.put("docs/auth.md", `# Sessions\n\nKept in Redis (${OLD}).\n`);
+  const env = isolatedCliEnv({ HUNCH_DAILY_CHECK: "1", HUNCH_HOOK_DAEMON: "0", CI: "", CLAUDE_CODE_REMOTE: "" });
+  const prompt = (id: string): string => spawnSync(process.execPath, hunchCliArgs("hook", "--provider", "claude"), {
+    cwd: p.dir, encoding: "utf8", env, input: JSON.stringify({ cwd: p.dir, hook_event_name: "UserPromptSubmit", session_id: "s", prompt_id: id, prompt: "add a price column to the invoice table" }),
+  }).stdout;
+  assert.doesNotMatch(prompt("one"), /daily check/);
+  for (let i = 0; i < 200 && !existsSync(join(p.dir, ".hunch-cache", "daily-check.json")); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.match(prompt("two"), /daily check[\s\S]*docs\/auth\.md/);
+  p.hunch(["daily-check"]);
+  assert.doesNotMatch(prompt("three"), /daily check/);
+});

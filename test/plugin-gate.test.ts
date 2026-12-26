@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cleanupDir } from "./helpers.js";
+import { hunchCliArgs } from "./cli-invocation.js";
 
 // The gate decides which project an event is about. A stand-in for Hunch says where it was run and with what.
 const STUB = `import { basename } from "node:path"; const k = Symbol.for("hunch.hook.input"); let t = globalThis[k];
@@ -162,4 +163,14 @@ test("tooling/build-plugin.mjs puts the plugin and the built Hunch in a new fold
   for (const f of app) assert.ok(existsSync(join(out, "app", f)), f);
   assert.equal(JSON.parse(readFileSync(join(out, ".claude-plugin", "plugin.json"), "utf8")).version, "9.8.7");
   assert.match(build(out).stderr, /exists already/);
+});
+
+test("a project that has Hunch through the plugin is not told that its own setup is missing", (t) => {
+  const { at, env } = place(t);
+  const start = (extra: NodeJS.ProcessEnv): string => spawnSync(process.execPath, hunchCliArgs("hook", "--provider", "claude"), {
+    cwd: at("shop"), encoding: "utf8", env: { ...env, HUNCH_HOOK_DAEMON: "0", ...extra }, input: JSON.stringify({ hook_event_name: "SessionStart", session_id: "s", source: "startup", cwd: at("shop") }),
+  }).stdout;
+  assert.match(start({}), /integration needs attention/);
+  assert.doesNotMatch(start({ HUNCH_BY_PLUGIN: "1" }), /integration needs attention/);
+  assert.match(readFileSync("plugin-global/gate.cjs", "utf8"), /process\.env\.HUNCH_BY_PLUGIN = "1"/);
 });
