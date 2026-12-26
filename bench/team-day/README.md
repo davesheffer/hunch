@@ -35,7 +35,7 @@ node bench/team-day/prove.mjs
 node bench/team-day/run.mjs run --stub --home ~/hunch-bench --out stub.jsonl --arms none,new --new hunch.tgz
 ```
 
-For real, one day in two arms, 30 sessions. No real session was run yet; from those of the other two benches expect $4 to $8:
+For real, one day in two arms, 30 sessions. Expect about $4:
 
 ```bash
 node bench/team-day/run.mjs run --home ~/hunch-bench --out team-day.jsonl --arms none,new --new hunch.tgz --max-usd 20
@@ -43,6 +43,20 @@ node bench/team-day/run.mjs report --out team-day.jsonl
 ```
 
 A round of three starts only when the whole `--budget` of all three still fits under `--max-usd`. The same command goes on after the last finished round. When a usage limit or the network ends one session, its whole round is `void` and done again, since the three belong together; what it cost still counts. `--repeat 5` plays the day five times.
+
+## Results
+
+December 2026, two days, 90 sessions with a mid-priced model. The last column is a later 2.2.0.
+
+| 30 sessions | No Hunch | 2.2.0, first try | 2.2.0 |
+| --- | --- | --- | --- |
+| Right at once | 28 | 30 | 30 |
+| Repeated what a teammate knew, of 10 | 2 | 0 | 0 |
+| Private text that reached somebody | none | none | none |
+| Records lost in a merge | – | 0 | 0 |
+| Dollars per session | 0.051 | 0.063 | 0.057 |
+
+Two days are few: 2 of 10 against 0 of 10 may be chance.
 
 ## What it can't show
 
