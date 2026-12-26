@@ -614,6 +614,8 @@ const normalize = (s: string): string => s
   .replace(/\bHEX(-[0-9a-f]{4})+-HEX\b/g, "UUID")
   .replace(/\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})?/g, "TS")
   .replace(/\d+(\.\d+)?\s?(ms|s|seconds?|minutes?)\b/g, "DUR")
+  // The age of a commit turns over between two calls, and its column gets wider with it.
+  .replace(/\b\d+[smhdwy] ago */g, "AGO ")
   .replace(/"(seq|version|head|after_seq|next_seq|elapsed\w*)"\s*:\s*\d+/g, '"$1":N')
   // hunch_record_correction lists the other active rules on its scope, which grow with every call.
   .replace(/\n\nSame scope: [^\n]*/g, "");
