@@ -160,3 +160,34 @@ test("the daily check reaches assistants that take a prompt hook's text later, a
   hook("cursor", { hook_event_name: "beforeSubmitPrompt", conversation_id: "c1", generation_id: "g1", prompt: "add a price column to the invoice table" });
   assert.match(hook("cursor", { hook_event_name: "postToolUse", conversation_id: "c1", generation_id: "g1", tool_name: "Read", tool_input: { file_path: join(p.dir, "docs/auth.md") }, tool_output: "ok" }), /daily check[\s\S]*docs\/auth\.md/);
 });
+
+test("hunch, doctor and sync name the same damaged records and the last copy that can be read; a BOM and a leading slash are none", { timeout: 120_000 }, (t) => {
+  const p = project(t), file = (id: string) => `.hunch/constraints/${id}.json`;
+  const ids = ["con_typo", "con_text", "con_conflict", "con_bom", "con_slash"];
+  p.inStore((s) => { for (const id of ids) s.json.put("constraints", mkConstraint({ id, scope: ["src/pay/**"] })); });
+  p.git("add", "-A"); p.git("commit", "-qm", "good");
+  const good = p.git("rev-parse", "--short", "HEAD").trim();
+  const text = (id: string): string => readFileSync(join(p.dir, file(id)), "utf8");
+  p.put(file("con_typo"), text("con_typo").replace(/"severity": "\w+"/, '"severity": "block"'));
+  p.put(file("con_text"), text("con_text").replace(/"scope": \[[^\]]*\]/, '"scope": "src/pay/**"'));
+  p.put(file("con_conflict"), `<<<<<<< HEAD\n${text("con_conflict")}=======\n`);
+  p.put(file("con_bom"), `\uFEFF${text("con_bom")}`);
+  p.put(file("con_slash"), text("con_slash").replace('"src/pay/**"', '"/src/pay/**", "!./src/pay/old.js"'));
+  p.git("commit", "-qam", "damaged");
+  const damaged = ids.map((id) => text(id));
+
+  assert.match(p.hunch([]), /3 saved records can't be read and are not used/);
+  const doctor = p.hunch(["doctor"]);
+  for (const id of ids.slice(0, 3)) assert.match(doctor, new RegExp(`${id}\\.json can't be read[^\\n]*checkout ${good} -- ${id}\\.json`));
+  assert.match(doctor, /con_typo\.json can't be read[^\n]*\(severity: /);
+  assert.doesNotMatch(doctor, /con_(?:bom|slash)\.json can't/);
+  const sync = p.hunch(["sync"]);
+  assert.match(sync, /3 saved records can't be read and are not used[^]*con_text\.json: scope: /);
+  assert.doesNotMatch(sync, /in order/);
+  assert.deepEqual(ids.map((id) => text(id)), damaged, "nothing is written over them");
+  p.inStore((s) => {
+    assert.deepEqual(s.recs("constraints").map((c) => c.id).sort(), ["con_bom", "con_slash"]);
+    assert.deepEqual(s.json.get("constraints", "con_slash")!.scope, ["src/pay/**", "!src/pay/old.js"]);
+    assert.ok(s.checkConstraints("src/pay/a.js").some((c) => c.id === "con_slash"), "and it covers its files");
+  });
+});

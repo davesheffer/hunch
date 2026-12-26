@@ -25,6 +25,14 @@ export function isLive(d: Decision): boolean {
   return d.status === "accepted" && d.superseded_by === null && d.valid_to === null;
 }
 
+/** Whether `by`, or what later replaced it, is in force and so can stand in the place of `old`. */
+export function canReplace(by: Decision, old: string, get: (id: string) => Decision | undefined): boolean {
+  const seen = new Set([old]);
+  let end: Decision | undefined = by;
+  while (end?.superseded_by && !seen.has(end.id)) { seen.add(end.id); end = get(end.superseded_by); }
+  return !!end && !seen.has(end.id) && isInForce(end);
+}
+
 /** Whether `store.told()` says this decision's work isn't in this checkout: on a branch that is
  *  not merged, or on one that never was. */
 export const elsewhere = (d: Pick<Decision, "title">): boolean => /^\((?:(?:on branch .+|made with no branch checked out.*), not merged yet|from branch .+, never merged)\) /.test(d.title);

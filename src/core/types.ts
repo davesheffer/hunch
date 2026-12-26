@@ -288,6 +288,10 @@ export const RetiredSignalSchema = z.object({
 });
 export type RetiredSignal = z.infer<typeof RetiredSignalSchema>;
 
+/** Paths from the project's top. Written by hand with a "/" or "./" in front they mean the same, and
+ *  would match nothing. */
+const ScopeSchema = z.array(z.string().overwrite((g) => g.replace(/^(!?)(?:\.?\/)+(?=.)/, "$1"))).default([]);
+
 /** A machine-checkable signal for a REJECTED alternative (the Veto Guard). Unlike
  *  `retired` (code that once existed and was removed), a rejected alternative never
  *  existed in code, so its prose is turned into a testable set/regex. Carries its
@@ -296,7 +300,7 @@ export type RetiredSignal = z.infer<typeof RetiredSignalSchema>;
  *  tier. One predictable rule (dec_a466655539). */
 export const RejectedTripwireSchema = z.object({
   alternative: z.string().describe("the rejected approach's human text — printed verbatim in the receipt"),
-  scope: z.array(z.string()).default([]).describe("glob(s) it applies to, e.g. vscode-extension/**"),
+  scope: ScopeSchema.describe("glob(s) it applies to, e.g. vscode-extension/**"),
   forbids: z
     .object({
       deps: z.array(z.string()).default([]).describe("external imports that signal the rejected approach"),
@@ -439,7 +443,7 @@ export const ConstraintSchema = z.object({
   id: z.string().describe("con_*"),
   type: z.enum(["security", "performance", "correctness", "architecture", "compliance"]).default("correctness"),
   statement: z.string(),
-  scope: z.array(z.string()).default([]).describe("glob(s) it applies to"),
+  scope: ScopeSchema.describe("glob(s) it applies to"),
   severity: z.enum(["advisory", "warning", "blocking"]).default("warning"),
   enforcement: z.enum(["advisory_v1", "ci", "manual"]).default("advisory_v1"),
   // Optional CONTENT matcher (regex): the gate blocks when an ADDED line matches it,

@@ -3,6 +3,7 @@
  * in PRs, diffable, mergeable). This layer never touches SQLite — it is the
  * authoritative read/write surface; SQLite is rebuilt from it.
  */
+import { withoutBom } from "../core/jsonc.js";
 import { isOwnMeasurement } from "../core/ownMeasurement.js";
 import {
   closeSync,
@@ -346,6 +347,12 @@ function keepRecordText(file: string, canonical: string, stat: FileStat, text: s
   recordTextChars += text.length;
 }
 
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").slice(0, 160);
+const problem = (e: { issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }> }): string => {
+  const [first] = e.issues;
+  return first ? oneLine(`${first.path.map(String).join(".") || "record"}: ${first.message}`) : "not a record";
+};
+
 export class JsonStore {
   private _warnedForward = false;
   /** Memoized validated records per kind. loadAll() is on every read-path method
@@ -356,8 +363,8 @@ export class JsonStore {
    *  process self-invalidates on the next read. In-process writes also invalidate
    *  explicitly (exact, independent of mtime granularity). */
   private cache = new Map<EntityKind, { mtimeMs: number; kept: string; data: readonly unknown[] }>();
-  /** File names the last loadAll of a kind skipped as corrupt or invalid. */
-  private skippedNames = new Map<EntityKind, Set<string>>();
+  /** File names the last loadAll of a kind skipped as corrupt or invalid, and why. */
+  private skippedNames = new Map<EntityKind, Map<string, string>>();
 
   private readonly lexicalRoot: string;
   private readonly canonicalRoot: string;
@@ -426,6 +433,15 @@ export class JsonStore {
       } catch { /* it is still told from the copy */ }
     }
     return out;
+  }
+
+  /** Take a record Git still has as if it had been made here. False when this clone already has
+   *  another wording of it, or it can't be told. */
+  adoptKept(entry: KeptEntry): boolean {
+    const kind = entry.path.split("/")[0] as EntityKind;
+    if (!this.kept || !this.fromKept(kind, [entry]).length || !this.kept.adopt(entry)) return false;
+    this.invalidate(kind);
+    return this.kept.here().has(entry.path);
   }
 
   /** The copies this checkout reads for want of a file. */
@@ -600,7 +616,7 @@ export class JsonStore {
         if (read === 0) break;
         offset += read;
       }
-      const text = bytes.subarray(0, offset).toString("utf8");
+      const text = withoutBom(bytes.subarray(0, offset).toString("utf8"));
       const read = fstatSync(descriptor);
       if (offset === bytes.length && fileIdentity(read) === fileIdentity(opened)) keepRecordText(lexical, directory.canonical, read, text);
       return text;
@@ -868,7 +884,18 @@ export class JsonStore {
    *  tombstones lose no record, so they are not listed), as `<kind>/<name>`. */
   unreadableRecordFiles(kind: EntityKind): string[] {
     this.loadAll(kind);
-    return [...(this.skippedNames.get(kind) ?? [])].map((name) => `${kind}/${name}`);
+    return this.skippedRecordFiles(kind).map((f) => f.name);
+  }
+
+  /** The same with the reason each was skipped for. */
+  skippedRecordFiles(kind: EntityKind): Array<{ name: string; why: string }> {
+    this.loadAll(kind);
+    return [...(this.skippedNames.get(kind) ?? [])].map(([name, why]) => ({ name: `${kind}/${name}`, why }));
+  }
+
+  /** Whether this text would load as a record of the kind. */
+  loads(kind: EntityKind, text: string): boolean {
+    try { return SCHEMAS[kind].safeParse(this.migrate(kind, JSON.parse(withoutBom(text)), this.schemaVersion())).success; } catch { return false; }
   }
 
   /** Whether an index kind's file is large enough that holding all its records at once is worth
@@ -891,12 +918,12 @@ export class JsonStore {
       for (const record of cached.data) each(record as EntityFor[K]);
       return;
     }
-    const skippedNames = new Set<string>();
+    const skippedNames = new Map<string, string>();
     this.skippedNames.set(kind, skippedNames);
     if (directory) this.readIndex(kind, directory, single, skippedNames, each, restart);
   }
 
-  private readIndex<K extends EntityKind>(kind: K, directory: SafeDirectory, single: string, skippedNames: Set<string>, each: (record: EntityFor[K]) => void, restart: () => void): void {
+  private readIndex<K extends EntityKind>(kind: K, directory: SafeDirectory, single: string, skippedNames: Map<string, string>, each: (record: EntityFor[K]) => void, restart: () => void): void {
     const schema = SCHEMAS[kind];
     const version = this.schemaVersion(); // read the manifest ONCE per load, not per record
     const file = join(directory.lexical, single);
@@ -904,7 +931,7 @@ export class JsonStore {
       const r = schema.safeParse(this.migrate(kind, raw, version));
       if (r.success) each(r.data as EntityFor[K]);
       else {
-        skippedNames.add(single);
+        skippedNames.set(single, problem(r.error));
         console.warn(`[hunch] skipping invalid ${kind} record: ${r.error.issues[0]?.message}`);
       }
     };
@@ -924,7 +951,7 @@ export class JsonStore {
     } catch (e) {
       if (raised) throw e;
       restart();
-      skippedNames.add(single);
+      skippedNames.set(single, oneLine((e as Error).message));
       console.warn(`[hunch] skipping corrupt ${kind}/${single}: ${(e as Error).message}`);
       return;
     }
@@ -934,7 +961,7 @@ export class JsonStore {
   /** Uncached disk read + validate. Invalid records are skipped with a warning
    *  rather than crashing the whole load. */
   private readAllFromDisk<K extends EntityKind>(kind: K): EntityFor[K][] {
-    const skippedNames = new Set<string>();
+    const skippedNames = new Map<string, string>();
     this.skippedNames.set(kind, skippedNames);
     const directory = this.safeKindDirectory(kind, false);
     if (!directory) return [];
@@ -970,13 +997,13 @@ export class JsonStore {
         if (text.trim() === "") continue;
         raw = JSON.parse(text);
       } catch (e) {
-        skippedNames.add(name);
+        skippedNames.set(name, oneLine((e as Error).message));
         console.warn(`[hunch] skipping corrupt ${kind}/${name}: ${(e as Error).message}`);
         continue;
       }
       const r = schema.safeParse(this.migrate(kind, raw, version));
       if (!r.success) {
-        skippedNames.add(name);
+        skippedNames.set(name, problem(r.error));
         console.warn(`[hunch] skipping invalid ${kind}/${name}: ${r.error.issues[0]?.message}`);
         continue;
       }

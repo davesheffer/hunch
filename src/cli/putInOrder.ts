@@ -5,6 +5,7 @@ import { hunchPaths } from "../core/paths.js";
 import { topicCollisions } from "../core/topics.js";
 import { isGitRepo, isLinkedWorktree, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
 import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
+import { bringBackReverted } from "../extractors/revertedAway.js";
 import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
 import { moveCameBack } from "../integrations/homePolicy.js";
@@ -23,7 +24,7 @@ import { resolveInvocation } from "./invocation.js";
 /** `hunch sync` with nothing after it: brings memory, documents and team in line where only one
  *  answer is possible, and says in plain words what a person has to decide. */
 export async function putInOrder(store: HunchStore, root: string, pulled: string | null, followMoves: () => { count: number; homes: Iterable<MemoryHome> }): Promise<string> {
-  const did: string[] = [], failed: string[] = [];
+  const did: string[] = [], failed: string[] = [], notes: string[] = [];
   const attempt = async (what: string, step: () => void | Promise<void>): Promise<void> => {
     try { await step(); } catch (e) { failed.push(`${what}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`); }
   };
@@ -52,6 +53,12 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
     const back = moveCameBack(store, root);
     if (back?.did) { did.push(back.did); homes.add("private"); }
     cameBack = back?.needs ?? null;
+  });
+
+  if (git && !alone) await attempt("Records a revert took along", () => {
+    const { back, name } = bringBackReverted(store, root);
+    if (back.length) did.push(`Brought back ${many(back.length, "record")} a revert deleted along the way: ${listed(back)}`);
+    if (name.length) notes.push(`A revert also deleted ${listed(name)}. If it still holds, that command brings it back`);
   });
 
   if (git && !alone) await attempt("Moved files", () => {
@@ -87,20 +94,26 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   for (const [topic, both] of topicCollisions(store.told())) left.push(`"${topic}" has ${both.length} current decisions: ${both.map((d) => d.id).join(", ")}`);
   if (memoryStranded(root)) left.push("New memory goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager");
   if (cameBack) left.push(cameBack);
+  const broken = store.damagedFiles();
   const sign = pendingSignoffs(store).needed.length;
 
   const lines = [`🧠 hunch sync in ${basename(root)}`, "", ...did.map((d) => `  ✓ ${d}`), ...failed.map((f) => `  ⚠ ${f}`),
+    ...notes.map((n) => `  · ${n}`),
     ...(drift.early.length ? [`  · ${notHereYet(drift.early.length)}`] : [])];
   const away = memoryElsewhere(root);
-  if (!left.length && !sign && !away) return [...lines, `  ✓ ${failed.length ? "Nothing else needs you" : did.length ? "Everything else is in order" : "Everything is in order"}`].join("\n");
+  if (!left.length && !sign && !away && !broken.length) return [...lines, `  ✓ ${failed.length ? "Nothing else needs you" : did.length ? "Everything else is in order" : "Everything is in order"}`].join("\n");
   if (did.length || failed.length) lines.push("");
   lines.push("  Needs you:");
   if (away) lines.push(`  • ${ELSEWHERE}`);
+  if (broken.length) lines.push(`  • ${many(broken.length, "saved record")} can't be read and ${broken.length === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken.length === 1 ? "it" : "them"} back`,
+    ...broken.slice(0, 5).map((b) => `      ${basename(b.file)}: ${b.why}`), ...(broken.length > 5 ? [`      and ${broken.length - 5} more`] : []));
   for (const l of left) lines.push(`  • ${l}`);
   if (sign) lines.push(`  • ${many(sign, "rule or decision", "rules or decisions")} to sign. Tell your assistant: "what needs my sign-off?"`);
   if (left.length) lines.push("", "  Tell your assistant: \"fix what hunch drift lists\".");
   return lines.join("\n");
 }
+
+const listed = (all: readonly string[]): string => all.slice(0, 3).join("; ") + (all.length > 3 ? `; and ${all.length - 3} more` : "");
 
 export const notHereYet = (n: number): string => `${many(n, "saved record is", "saved records are")} about code that hasn't reached this copy yet`;
 

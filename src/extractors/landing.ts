@@ -171,8 +171,8 @@ export function headOf(root: string): string {
 
 /** `files`: what the revert changed; `was`: what the work it names had changed; `all`: it undid a
  *  whole branch, not one commit. */
-interface Revert { by: string; at: string; undid: string[]; files: string[]; was: string[]; all: boolean }
-let reverted: { root: string; head: string; undone: Map<string, Revert> } | null = null;
+export interface Revert { by: string; at: string; undid: string[]; files: string[]; was: string[]; all: boolean }
+let reverted: { root: string; head: string; undone: Map<string, Revert>; standing: Revert[] } | null = null;
 
 /** The files each commit changed (a merge: all that it brought). */
 function changedFiles(shas: readonly string[], root: string): Map<string, string[]> {
@@ -214,8 +214,14 @@ export function undoneHere(root: string): Map<string, Revert> {
   const undone = new Map<string, Revert>();
   // Newest first, so a revert that was itself undone is known to be before its turn comes.
   for (const r of reverts) if (!undone.has(r.by)) for (const sha of r.undid) if (!undone.has(sha)) undone.set(sha, r);
-  reverted = { root, head, undone };
+  reverted = { root, head, undone, standing: reverts.filter((r) => !undone.has(r.by)) };
   return undone;
+}
+
+/** The reverts of this history that were not undone themselves, newest first. */
+export function standingReverts(root: string): Revert[] {
+  undoneHere(root);
+  return reverted?.root === root && reverted.head === headOf(root) ? reverted.standing : [];
 }
 
 /** What a revert means for a decision that was talked over and saved without a commit of its own:

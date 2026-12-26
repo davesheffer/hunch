@@ -137,3 +137,25 @@ test("supersede reports a missing old decision as missing, not as a bad --by", (
     assert.doesNotMatch(r.output, /--by/);
   } finally { cleanup(); }
 });
+
+test("supersede refuses a --by that is not in force, and drift doesn't ask for it", () => {
+  const { publicRoot, cleanup } = sandbox();
+  try {
+    const store = new JsonStore(hunchPaths(publicRoot));
+    store.ensureDirs();
+    store.put("decisions", decision("dec_old"));
+    store.put("decisions", { ...decision("dec_new"), supersedes: "dec_old", status: "superseded", valid_to: "2026-02-01T00:00:00.000Z" });
+    commitAll(publicRoot, "baseline");
+    const cli = (...args: string[]) => spawnSync(process.execPath, hunchCliArgs(...args), { cwd: publicRoot, env: { ...process.env, NO_COLOR: "1", HUNCH_PRIVATE_DIR: "" }, encoding: "utf8" });
+    assert.equal(cli("drift").status, 0, "dec_old is back in force, rightly");
+    const r = runSupersede(publicRoot, "dec_old", "dec_new");
+    assert.notEqual(r.status, 0, r.output);
+    assert.match(r.output, /not in force itself/);
+    assert.equal(new JsonStore(hunchPaths(publicRoot)).get("decisions", "dec_old")!.status, "accepted");
+
+    store.put("decisions", { ...decision("dec_new"), supersedes: "dec_old", status: "superseded", superseded_by: "dec_last" });
+    store.put("decisions", { ...decision("dec_last"), supersedes: "dec_new" });
+    assert.match(cli("drift").stdout, /dec_new — supersedes "dec_old"/, "a later one is in force: the old one has to be closed");
+    assert.equal(runSupersede(publicRoot, "dec_old", "dec_new").status, 0);
+  } finally { cleanup(); }
+});

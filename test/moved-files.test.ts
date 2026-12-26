@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { BugSchema, type Constraint, type Decision } from "../src/core/types.js";
 import { computeDrift } from "../src/core/drift.js";
 import { hunchPaths } from "../src/core/paths.js";
-import { follower, withEarlierNames } from "../src/core/repair.js";
+import { follower, scopeGrowth, withEarlierNames } from "../src/core/repair.js";
 import { renamesFor } from "../src/extractors/moves.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
@@ -153,4 +153,52 @@ test("while a rename is not committed, an edit of the new file gets every kind o
   assert.match(edit("src/auth.js", "import jwt from 'jwt';", "deny"), /"permissionDecision":"deny"/);
   p.inStore((s) => assert.deepEqual(s.json.get("constraints", "con_file000001")!.scope, ["src/session.js"], "reading changes no record"));
   assert.equal(JSON.parse(readFileSync(join(p.dir, ".hunch-cache/renames.json"), "utf8")).work.length, 1);
+});
+
+test("a rule grows by the files that left its folder, never by more", () => {
+  const names = ["charge", "refund", "vat"].map((n) => `${n}.js`), scope = ["src/pay/**"];
+  const to = (place: (n: string) => string) => names.map((n) => ({ before: `src/pay/${n}`, after: place(n) }));
+  const grow = (renames: ReturnType<typeof to>, after: string[] = renames.map((r) => r.after), rule = scope, before = names) =>
+    scopeGrowth(rule, renames, () => false, (folder, when) => (when === "before" ? [...before, "index.js"].map((n) => `src/pay/${n}`) : after.filter((f) => f.startsWith(`${folder}/`))));
+  const pack = to((n) => `packages/pay/src/${n}`);
+  assert.deepEqual(grow(pack)!.add, [{ from: "src/pay/**", to: "packages/pay/src/**" }]);
+  assert.deepEqual(grow(pack, [...pack.map((r) => r.after), "packages/pay/src/other.js"])!.add!.map((a) => a.to), pack.map((r) => r.after), "somebody else's files are there too");
+  assert.deepEqual(grow(pack, undefined, ["src/pay/**", "!src/pay/gen/**"])!.add!.map((a) => a.to), ["packages/pay/src/**", "!packages/pay/src/gen/**"], "what a rule leaves out stays out");
+  const split = grow(to((n) => `${n[0]}/${n}`))!;
+  assert.equal(split.add, null, "several places: no guess"); assert.deepEqual([split.moved, split.of], [3, 4]);
+  assert.equal(grow(pack.slice(0, 1)), null, "one file that left a folder is out of its rule");
+  assert.equal(grow(pack, undefined, ["**/*.js"]), null, "still covered");
+});
+
+test("a package made of most of a folder stays under its signed rule: in the commit, in other clones, and split up it is said", { timeout: 180_000 }, (t) => {
+  const p = project(t, "next-commit");
+  for (const n of ["a", "b", "c"]) p.put(`src/checkout/${n}.js`, BODY.replaceAll("line", `${n}_line`));
+  p.git("add", "-A"); p.git("commit", "-qm", "more", "--no-verify");
+  const other = p.clone(), scope = (at: typeof other) => at.inStore((s) => s.json.get("constraints", "con_folder0001")!.scope);
+  p.git("checkout", "-qb", "split");
+  mkdirSync(join(p.dir, "packages/pay"), { recursive: true });
+  const move = (to: (n: string) => string) => { for (const n of ["a", "b", "c", "deep/tax"]) { mkdirSync(dirname(join(p.dir, to(n))), { recursive: true }); p.git("mv", `src/checkout/${n}.js`, to(n)); } };
+  move((n) => `packages/pay/src/${n}.js`);
+  const grown = ["src/checkout", "src/checkout/**/*.js", "packages/pay/src", "packages/pay/src/**/*.js"];
+  assert.equal(p.hunch(["check", "--staged"], { HUNCH_WITH_HELD: "1" }).status, 0);
+  assert.deepEqual(scope(p), grown);
+  p.git("commit", "-qm", "a package", "--no-verify");
+  appendFileSync(join(p.dir, "packages/pay/src/a.js"), "import jwt from 'jwt';\n"); p.git("add", "-A");
+  assert.equal(p.hunch(["check", "--staged", "--strict"]).status, 1, "and it still blocks there");
+  p.git("reset", "-q", "--hard", "HEAD");
+
+  // The same move by somebody without Hunch.
+  p.git("checkout", "-q", "main"); move((n) => `packages/pay/src/${n}.js`); p.git("commit", "-qm", "a package", "--no-verify");
+  other.git("pull", "-q");
+  const drift = (at: typeof other) => at.inStore((s) => computeDrift(s, at.dir).findings.filter((f) => f.kind === "rule-files-moved").map((f) => f.detail));
+  assert.match(drift(other)[0]!, /4 of 5 files moved out of src\/checkout.* to packages\/pay\/src/);
+  const synced = other.hunch(["sync"]);
+  assert.match(synced.stdout, /Corrected 2 file names after a move/);
+  assert.deepEqual(scope(other), grown); assert.deepEqual(drift(other), []);
+  other.inStore((s) => s.json.put("constraints", { ...s.json.get("constraints", "con_folder0001")!, scope: ["src/checkout"], provenance: { ...prov(1), source: "human_confirmed", last_verified: new Date(Date.now() + 60_000).toISOString() } }));
+  assert.doesNotMatch(other.hunch(["sync"]).stdout, /after a move/, "a person took it out again");
+
+  p.git("reset", "-q", "--hard", "HEAD~1"); move((n) => `lib/${n[0]}/${n}.js`); p.git("commit", "-qm", "all over", "--no-verify");
+  assert.match(p.hunch(["sync"]).stdout, /Most files of a rule moved out of its reach: con_folder0001, .*4 of 5 files moved out/);
+  assert.deepEqual(scope(p), ["src/checkout", "src/checkout/**/*.js"]);
 });

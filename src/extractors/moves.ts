@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { withoutCaptureLog, writeFileAtomic } from "../core/io.js";
 import { pathMatchesGlob } from "../core/glob.js";
-import { footing, renamesOf, type MovedWhole, type RenamePair } from "../core/repair.js";
+import { footing, renamesOf, scopeGrowth, type FilesUnder, type MovedWhole, type RenamePair, type ScopeGrowth } from "../core/repair.js";
+import type { Constraint } from "../core/types.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { commitChanges, earlierPaths, filesUnder, foreignRepoEnv } from "./git.js";
 import { gitDirs, headOf } from "./headfile.js";
@@ -33,6 +34,16 @@ export const stagedMoves = (root: string): Moves =>
 
 export function movedWhole({ before, after }: Pick<Moves, "before" | "after">, root: string): MovedWhole {
   return (from, to) => filesUnder(from, after, root)?.length === 0 && !!filesUnder(to, before, root)?.every((f) => f.startsWith(`${from}/`));
+}
+
+/** The files below a folder before and after these moves. */
+export function under({ before, after }: Pick<Moves, "before" | "after">, root: string): FilesUnder {
+  const known = new Map<string, string[] | null>();
+  return (folder, when) => {
+    const key = `${when} ${folder}`;
+    if (!known.has(key)) known.set(key, filesUnder(folder, when === "before" ? before : after, root));
+    return known.get(key)!;
+  };
 }
 
 /** Places records name that are not there any more: paths, folders and globs below a folder. */
@@ -97,19 +108,70 @@ export function rulesWithoutFiles(store: HunchStore, root: string): string[] {
   return empty.filter((c) => c.scope.some((g) => had.has(g))).map((c) => c.id);
 }
 
+/** One commit that took most files out of a rule's folder, which is still there. */
+export interface LeftScope { sha: string; id: string; growth: ScopeGrowth }
+interface Looked { head: string; rules: string; found: Array<{ sha: string; at: number }> }
+const MAX_LOOKED = 50, YEAR_S = 365 * 86_400;
+
+/** When somebody last looked at a rule's scope, in seconds; 0 when the record doesn't say. */
+const settledAt = (c: Constraint): number => Math.floor(Math.max(0, ...[c.valid_from, c.provenance.last_verified].map((d) => Date.parse(d ?? "") || 0)) / 1000);
+
+/** Rules most of whose files moved out in a commit since then, and are not covered any more. */
+export function rulesLeftBehind(store: HunchStore, root: string): LeftScope[] {
+  const folderOf = (e: string): string => (e.startsWith("!") ? "" : footing(e));
+  const rules = store.recs("constraints").filter((c) => c.status !== "retired" && c.scope.some((e) => folderOf(e) && existsSync(join(root, folderOf(e))) && !statSync(join(root, folderOf(e)), { throwIfNoEntry: false })?.isFile()));
+  const head = headOf(root).sha;
+  if (!rules.length || !head) return [];
+  const file = join(root, ".hunch-cache", "left-scopes.json");
+  const key = JSON.stringify(rules.map((c) => [c.id, c.scope, settledAt(c)]));
+  let old: Looked | null = null;
+  try { const raw = JSON.parse(readFileSync(file, "utf8")) as Looked; if (raw.rules === key && Array.isArray(raw.found)) old = raw; } catch { /* first look */ }
+  let found = old?.found ?? [];
+  if (old?.head !== head) {
+    const on = !!old && git(["merge-base", old.head, "HEAD"], root).trim() === old.head;
+    if (!on) found = [];
+    const since = Math.max(Math.floor(Date.now() / 1000) - YEAR_S, Math.min(...rules.map(settledAt)));
+    const places = [...new Set(rules.flatMap((c) => c.scope.map(folderOf)).filter(Boolean))];
+    const log = git(["log", `-n${MAX_LOOKED}`, `--since=${since}`, "--diff-filter=D", "--no-renames", "--format=%H %ct", on ? `${old!.head}..HEAD` : "HEAD", "--", ...places.map((p) => `:(top,literal)${p}`)], root);
+    const news = log.split("\n").filter(Boolean).map((row) => { const [sha = "", at = ""] = row.split(" "); return { sha, at: Number(at) }; });
+    found = [...news, ...found].filter(({ sha, at }) => leftIn(rules, sha, at, root).length).slice(0, MAX_LOOKED);
+    try { withoutCaptureLog(() => writeFileAtomic(file, JSON.stringify({ head, rules: key, found } satisfies Looked))); } catch { /* asked again next time */ }
+  }
+  const seen = new Set<string>();
+  return found.flatMap(({ sha, at }) => leftIn(rules, sha, at, root)).filter((l) => !seen.has(l.id) && !!seen.add(l.id));
+}
+
+function leftIn(rules: readonly Constraint[], sha: string, at: number, root: string): LeftScope[] {
+  const moves = commitMoves(sha, root);
+  const renames = moves.renames.filter((r) => existsSync(join(root, r.after)));
+  if (!renames.length) return [];
+  const whole = movedWhole(moves, root), files = under(moves, root);
+  return rules.flatMap((c) => {
+    const settled = settledAt(c);
+    if (settled > at) return [];
+    const growth = scopeGrowth(c.scope, renames, whole, files);
+    return growth && growth.add?.length !== 0 && (settled || wasThere(c, sha, root)) ? [{ sha, id: c.id, growth }] : [];
+  });
+}
+/** For a rule without a date: whether it stood in the repository before this commit. */
+const wasThere = (c: Constraint, sha: string, root: string): boolean => !!git(["ls-tree", "--name-only", `${sha}^`, "--", `.hunch/constraints/${c.id}.json`], root).trim();
+
 /** Correct what records name after moves that are already in the history: a teammate's, or ones
  *  committed without Hunch. `repair` handles one commit, for these places only. */
-export function followMoves(store: HunchStore, root: string, repair: (sha: string, only: ReadonlySet<string>) => number): number {
+export function followMoves(store: HunchStore, root: string, repair: (sha: string, only: ReadonlySet<string>, mayGrow: ReadonlySet<string>) => number): number {
   let moved = 0;
   // A file can have moved more than once.
   for (let round = 0; round < 3; round++) {
     const bySha = new Map<string, Set<string>>();
     for (const [entry, sha] of lastRemovals([...namedButGone(store, root)], root)) bySha.set(sha, (bySha.get(sha) ?? new Set()).add(entry));
     let now = 0;
-    for (const [sha, only] of bySha) now += repair(sha, only);
+    for (const [sha, only] of bySha) now += repair(sha, only, new Set());
     if (!now) break;
     moved += now;
   }
+  const grow = new Map<string, Set<string>>();
+  for (const { sha, id, growth } of rulesLeftBehind(store, root)) if (growth.add) grow.set(sha, (grow.get(sha) ?? new Set()).add(id));
+  for (const [sha, ids] of grow) moved += repair(sha, new Set(store.recs("constraints").filter((c) => ids.has(c.id)).flatMap((c) => c.scope)), ids);
   return moved;
 }
 
