@@ -67,6 +67,33 @@ export function readTranscriptFacts(root: string, transcriptPath: string | undef
   return facts;
 }
 
+/** The messages the assistant wrote since the user's last prompt, oldest first, of those that match
+ *  `having`. Never the user's words, a tool's output or a subagent's text. */
+export function textsOfTurn(transcriptPath: string | undefined, having: RegExp): string[] {
+  if (!transcriptPath) return [];
+  for (const cap of [512 * 1024, MAX_TRANSCRIPT_BYTES]) {
+    const raw = readTail(transcriptPath, cap) ?? "";
+    const texts: string[] = [];
+    let began = false;
+    for (let end = raw.length; end > 0 && !began;) {
+      const from = raw.lastIndexOf("\n", end - 1) + 1, line = raw.slice(from, end);
+      end = from - 1;
+      const users = line.includes('"user"') && !line.includes('"tool_result"');
+      if (!users && !(line.includes('"assistant"') && having.test(line))) continue;
+      let entry: { type?: string; isMeta?: boolean; isSidechain?: boolean; isCompactSummary?: boolean; message?: { content?: unknown } };
+      try { entry = JSON.parse(line); } catch { continue; }
+      if (entry.isSidechain) continue;
+      // What the host adds itself (a hook's answer, a compaction's summary) starts no turn.
+      if (entry.type === "user") { began = !entry.isMeta && !entry.isCompactSummary; continue; }
+      if (entry.type !== "assistant" || !Array.isArray(entry.message?.content)) continue;
+      const text = (entry.message.content as Array<{ type?: string; text?: unknown }>).filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text as string).join("\n");
+      if (having.test(text)) texts.unshift(text);
+    }
+    if (began || cap === MAX_TRANSCRIPT_BYTES || Buffer.byteLength(raw) < cap) return texts;
+  }
+  return [];
+}
+
 /** Files a Claude session's file tools handled since its last compaction: Claude Code loaded
  *  the rule files matching those. Unreadable or unknown gives none. */
 export function filesOpenedByTools(transcriptPath: string): string[] {

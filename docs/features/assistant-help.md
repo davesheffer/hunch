@@ -12,6 +12,9 @@ Your assistant gets the right part of the memory by itself, at the moment it mat
 | It runs a command that applies files, such as `terraform apply` | The same, for the files the command uses |
 | A change breaks a rule, or brings back something you turned down | A warning, or a refusal if you [chose that](#how-firm-hunch-is) |
 | You correct it, or tell it a rule | A request to save it as a rule. In Claude Code that is one line at the end of its answer, `Hunch rule: ...` |
+| A rule or decision it read is changed in another session | One line on what became of it, with your next message |
+| Its context is compacted | The blocking rules, the open task and how to save a rule |
+| It changed code, no check ran and you write again | One reminder to run a check. It stops once the change is committed |
 | A prompt is finished | One line for you, if something was saved, stopped or failed |
 
 ## Example
@@ -79,6 +82,8 @@ A refusal looks like this:
 ```console
 Hunch: this edit of src/store/notes.ts breaks a BLOCKING invariant …
 ```
+
+When you edit a file yourself while your assistant runs the tests, your lines aren't held against it: it is asked to leave them alone and to tell you. What it has answered for once doesn't stop it again after your next message, as long as the file stays the same.
 
 The level belongs to the project and applies to the whole team once you commit `.hunch/config.json`. For a quiet hour on your own machine, use `hunch firmness off --here`. `hunch` tells you that it is off and how to turn it on again. The smaller switches are in [Settings](../settings.md#hooks).
 

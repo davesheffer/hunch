@@ -17,6 +17,8 @@ Hunch: saved "Totals are rounded to 5 cents". Details: hunch report htask_…
 
 If nothing was saved, stopped or failed, you see nothing.
 
+"Yes", "go on" and "thanks" belong to the task before them. When you close a session in the middle of its work, the first session you start in that folder a day or more later closes its task and keeps the record.
+
 ## In the terminal
 
 ```console

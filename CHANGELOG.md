@@ -114,6 +114,12 @@
 - **An imported decision document that changes is noticed.** `hunch sync` takes over a new status when nobody signed the decision, and says so for signed ones, for changed text and for new files in that folder. The design document of `hunch export-hld` is brought up to date too.
 - **A new decision that takes what another turned down is asked about.** `hunch new decision` asks whether it replaces the other one, and `hunch drift` and `hunch sync` name the two until that is settled.
 - When more than two specs name one file, your assistant gets the newest ones, and the names of the others.
+- A rule your assistant states is saved also when its turn goes on afterwards, for example because Hunch still asks for a check. It used to be lost without a word.
+- A rule that you correct in one session reaches your other open sessions with your next message there. Until now they kept the old one until the next commit.
+- What you type in your editor while your assistant runs the tests is no longer blamed on it. And in `strict`, the same lines in the same file don't hold up its answer again after your next message.
+- After a compaction in the middle of its work, your assistant still knows how to save a rule and which task it is on.
+- Fewer repeated lines: the reminder that a change was never checked comes once per change and stops when you commit, and "yes", "go on" or "thanks" no longer brings the task line again.
+- The task of a session you closed in the middle is closed and recorded a day later, not left open for good.
 
 ## 2.2.0 — 2026-12-26
 

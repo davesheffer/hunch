@@ -140,7 +140,11 @@ const SINCE = "since";
 export const sessionSince = (sessionId: string | undefined, cleared = false): number =>
   Number((cleared ? undefined : sessionNote(sessionId, SINCE)) ?? sessionNote(sessionId, SINCE, String(Date.now())) ?? 0);
 
-/** Forget everything injected into a session, but not when it began. Compaction summarizes injected
+/** What a session did, unlike what it was told, still holds after a compaction. */
+const DONE = /^(?:said:|saved-here$|since$)/;
+/** Set by a reset: the session knew how to save a rule, and has to hear it again. */
+export const KNEW_HOW_TO_SAVE = "knew-how-to-save";
+/** Forget everything injected into a session. Compaction summarizes injected
  *  grounding out of the agent's context while the dedup map still says
  *  "delivered" — so on PreCompact / SessionStart[source=compact] the map must
  *  reset, or post-compact edits get delta one-liners against grounding the
@@ -149,9 +153,11 @@ export function resetSessionInjections(sessionId: string | undefined): void {
   try {
     if (!sessionId) return;
     const file = join(hookCacheDir(), `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}.json`);
-    const since = sessionNote(sessionId, SINCE);
-    rmSync(file, { force: true });
-    if (since) sessionNote(sessionId, SINCE, since);
+    const had = openedMarks(sessionId, "")?.map ?? {};
+    const kept = Object.fromEntries(Object.entries(had).filter(([key]) => DONE.test(key)));
+    if (had["correction-watch"] || had[KNEW_HOW_TO_SAVE]) kept[KNEW_HOW_TO_SAVE] = "1";
+    if (Object.keys(kept).length) writeFileSync(file, JSON.stringify(kept));
+    else rmSync(file, { force: true });
   } catch {
     /* unwritable tmpdir — next injectionMode call falls back to "full" anyway */
   }

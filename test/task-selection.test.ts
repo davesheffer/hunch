@@ -10,7 +10,7 @@ import { nonTaskPromptReason } from "../src/core/taskSelection.js";
 import { identifierTokens, isBareFollowUp, selectForTask, liveSelectionRecords, promptPaths, type TaskSelectionRecords } from "../src/core/taskSelection.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
-import { listReportTasks, readTaskReport, recordReportClaim, resolveBareClaim } from "../src/core/taskReport.js";
+import { finishReportTask, listReportTasks, readTaskReport, recordReportClaim, resolveBareClaim } from "../src/core/taskReport.js";
 import { servedSummary } from "../src/core/served.js";
 import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 
@@ -432,20 +432,25 @@ test("e2e: without a UserPromptSubmit (no selection file) file grounding is unfi
 });
 
 test("e2e: a follow-up prompt that continues the task keeps the previous prompt's selection without re-listing it", t => {
-  const root = fixture(t);
-  const said = hook(root, "UserPromptSubmit", { prompt: PROMPT, prompt_id: "p1" });
-  assert.match(said.hookSpecificOutput.additionalContext, /dec_task_a/);
-  hook(root, "Stop", { prompt_id: "p1" });
-  const [first] = listReportTasks(root);
-  const followUp = hook(root, "UserPromptSubmit", { prompt: "continue", prompt_id: "p2" });
-  const second = listReportTasks(root).find((x) => x.task_id !== first!.task_id)!;
-  assert.equal(second.continues, first!.task_id, "the fixture must exercise a continuation");
-  assert.doesNotMatch(followUp.hookSpecificOutput.additionalContext, /Hunch memory for this task/, "an inherited selection is not listed again");
-  const edit = hook(root, "PreToolUse", { prompt_id: "p2", tool_name: "Edit", tool_input: { file_path: join(root, "src", "hub.ts"), new_string: "x" } });
-  const text = edit.hookSpecificOutput.additionalContext as string;
-  assert.doesNotMatch(text, /dec_task_a/, "said with the first prompt, and the agent still has it");
-  assert.doesNotMatch(text, /dec_other_b/);
-  assert.match(text, /con_block_hub/);
+  // Closed by the host at the turn's end, the task goes on; closed by the agent, a new one continues it.
+  for (const finished of [false, true]) {
+    const root = fixture(t);
+    const said = hook(root, "UserPromptSubmit", { prompt: PROMPT, prompt_id: "p1" });
+    assert.match(said.hookSpecificOutput.additionalContext, /dec_task_a/);
+    const [first] = listReportTasks(root);
+    if (finished) finishReportTask(root, first!.task_id, "completed");
+    hook(root, "Stop", { prompt_id: "p1" });
+    const followUp = hook(root, "UserPromptSubmit", { prompt: "continue", prompt_id: "p2" });
+    const second = listReportTasks(root).find((x) => x.task_id !== first!.task_id);
+    if (finished) assert.equal(second?.continues, first!.task_id, "the fixture must exercise a continuation");
+    else assert.equal(second, undefined, "the same task goes on");
+    assert.doesNotMatch(followUp?.hookSpecificOutput?.additionalContext ?? "", /Hunch memory for this task/, "an inherited selection is not listed again");
+    const edit = hook(root, "PreToolUse", { prompt_id: "p2", tool_name: "Edit", tool_input: { file_path: join(root, "src", "hub.ts"), new_string: "x" } });
+    const text = edit.hookSpecificOutput.additionalContext as string;
+    assert.doesNotMatch(text, /dec_task_a/, "said with the first prompt, and the agent still has it");
+    assert.doesNotMatch(text, /dec_other_b/);
+    assert.match(text, /con_block_hub/);
+  }
 });
 
 /** dec_hub_a and dec_hub_b both anchor src/hub.ts; con_other is a warning scoped elsewhere. */

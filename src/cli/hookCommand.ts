@@ -10,6 +10,7 @@ import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { offerSpecs, specsByFile } from "../integrations/docEcho.js";
 import { bringRuleFiles, correctionsFor, historyIsNew, savedHere, unreadIn } from "../integrations/historyNews.js";
 import { fileHistory, heldBack } from "../integrations/statedReasons.js";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { basename, join, relative, dirname, resolve, isAbsolute } from "node:path";
@@ -34,7 +35,7 @@ import type { EditedFile } from "../core/changeContent.js";
 import { blockingInScope, editChange, signatureEditReason, vetoDenial, vetoInScope, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
 import { included, scopeCovers } from "../core/glob.js";
-import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, sessionSince, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
+import { clearTaskSelection, findRelaySelection, injectionMode, KNEW_HOW_TO_SAVE, sessionNote, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, sessionSince, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { holdContext, isOwnStopReason, noteStopReason, takeHeld } from "../core/hookHold.js";
 import { hasOwnHooks } from "../integrations/health.js";
 import { postCompactRules } from "../core/compactRules.js";
@@ -42,23 +43,23 @@ import { answerFromPrompt, answersFromMenu, type HumanReply } from "../integrati
 import { brokenRuleNote, signedRuleNote } from "../core/hookpolicy.js";
 import { isBareFollowUp, isFilterableSelectionId, nonTaskPromptReason, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
-import { filesOpenedByTools, inferApplications, isRepoWideScope, readTail, readTranscriptFacts } from "../core/inferredApplications.js";
+import { filesOpenedByTools, textsOfTurn, inferApplications, isRepoWideScope, readTail, readTranscriptFacts } from "../core/inferredApplications.js";
 import { WHY_RECORD_ID } from "../core/whyRecord.js";
-import { groundingDeliveries, readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
+import { ABANDONED_AFTER_MS, groundingDeliveries, readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
 import { observeHostCheck, snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
 import { renderRecalledLine } from "../core/taskReportRender.js";
 import { milestoneAfterTask } from "../integrations/milestone.js";
-import { closeHookTask, hasPromptIdentity, hookReportTaskId, isNotificationPrompt, nativeHookCwd, settleHookSession, startHookReport, stopHookReport, observeHookDenial, taskClosesItself } from "../core/taskReportHook.js";
+import { closeHookTask, hasPromptIdentity, hookReportTaskId, isNotificationPrompt, nativeHookCwd, openTaskInstruction, sessionSaves, settleAbandonedSessions, settleHookSession, startHookReport, stopHookReport, observeHookDenial, taskClosesItself } from "../core/taskReportHook.js";
 import { persistTaskRecord } from "../core/taskRecord.js";
 import { recordHookObservation } from "../core/hookObservations.js";
 import { contextHookOutput, contextReach, deliversCommandOutcome, deliversPostToolBlock, deliversPostToolEvent, deliversPromptEvent, denyHookOutput, hookProvider, deliversClosingMessage, normalizeHookEvent, postToolBlockOutput, realHookProvider, resolveEventPaths, stopHookOutput, type HookProvider, type HunchHookEvent, type HunchHookInput, type HunchToolInput, applyPatchTo } from "../core/agenthook.js";
-import { MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onBackgroundResult, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, unverifiedNag, type PipelineState, MAX_COMMITTED_HITS } from "../core/pipeline.js";
+import { afterCommit, answeredBefore, noteHeld, sessionsSeenSince, MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onBackgroundResult, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, unverifiedNag, type PipelineState, MAX_COMMITTED_HITS } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
 import { nowData } from "../wiki/wiki.js";
 import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, relevantEscalations, type Escalation } from "../core/escalations.js";
 import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
-import { isReadOnlyCommand } from "../core/readOnlyCommand.js";
+import { isReadOnlyCommand, onlyChecks } from "../core/readOnlyCommand.js";
 import { noteChat } from "../core/chatNotes.js";
 import { resumeForSession } from "../integrations/resume.js";
 import { loadsRulesOnCat, shownFiles, showsOneFile } from "../core/shownFiles.js";
@@ -245,8 +246,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         try {
           if (mayWrite) {
             const { files: written, base: since } = shellWrites(root, evt.session_id, evt.agent_id);
-            shellWritten = written;
-            if (written.length) {
+            // A test run writes no source: what changed meanwhile is the work of somebody beside it.
+            const beside = !since && onlyChecks(String(evt.tool_input?.command ?? ""));
+            if (!beside) shellWritten = written;
+            if (beside && written.length) {
+              const opened = openStore();
+              if (!stale) shellGround = changedBeside(root, opened, evt, written);
+            } else if (written.length) {
               const opened = openStore();
               if (!stale) {
                 // The edit tools' Veto and invariant gate never saw this text: judge
@@ -336,6 +342,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // a path no check can ever verify.
           const edited = editTargets(root, evt.tool_input);
           for (const e of edited) st = onEdit(st, e.target);
+          if (root !== processRoot && !st.verifyAfterEdit) st = { ...st, editedElsewhere: true };
           if (edited.length) activity = { kind: "edit" };
         } else if (evt.tool_name === "Bash" || evt.tool_name === "PowerShell") {
           const command = String(evt.tool_input?.command ?? "");
@@ -365,6 +372,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         return;
       }
       if (evt.hook_event_name === "Stop") {
+        // First of all: a gate below may hold the turn open, and the next message no longer has the rule.
+        const { unsaved, leftOut } = await saveSaid(root, provider, evt);
+        const host = provider;
+        const holdOpen = (reason: string): void => emitStop(host, [reason, unsaved, leftOut && `Tell the user: ${leftOut}`].filter(Boolean).join("\n\n"));
         // Locked design files: whatever route changed one, the turn can't end on it.
         // Bounded like the other Stop gates (two blocks per turn), then fail-open.
         // A turn the user canceled is over: nothing is asked of it.
@@ -373,11 +384,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const st = loadPipelineState(evt.session_id);
           if (st.blocks < 2) {
             let problems: ReturnType<typeof verifyLocks> = [];
-            try { problems = verifyLocks(root, { sinceHead: true }); } catch { problems = []; }
+            const key = (p: (typeof problems)[number]): string => heldKey(root, `lock-${p.kind}`, p.path);
+            try { problems = verifyLocks(root, { sinceHead: true }).filter((p) => !answeredBefore(st, key(p))); } catch { problems = []; }
             if (problems.length) {
-              savePipelineState(evt.session_id, { ...st, blocks: st.blocks + 1 });
+              savePipelineState(evt.session_id, noteHeld({ ...st, blocks: st.blocks + 1 }, problems.map(key)));
               for (const p of problems) appendEvent(paths, { at: new Date().toISOString(), kind: "lock", file: p.path });
-              emitStop(provider, lockProblemReason(problems, "stop"));
+              holdOpen(lockProblemReason(problems, "stop"));
               return;
             }
           }
@@ -385,7 +397,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // strict: a rejected approach a shell command of THIS session wrote, still in
         // the working tree, holds the turn open. Only the session's own shell writes are
         // judged (edit-tool writes met the pre-edit Veto; a human's uncommitted work is
-        // never judged). Its own bound of two blocks per turn, apart from VERIFY's.
+        // never judged). Its own bound of two blocks per turn, apart from VERIFY's. Once answered,
+        // the same content isn't held against a later turn.
         if (firmness === "strict" && evt.session_id && gates) {
           const st = loadPipelineState(evt.session_id);
           const base = resolve(root).replace(/\\/g, "/").replace(/\/$/, "");
@@ -407,17 +420,22 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
               store = opened.store;
               if (!(opened.teamPullStatus && !teamPullIsFresh(opened.teamPullStatus))) {
                 const judge = (files: string[], since?: string): typeof found => {
-                  let hit: typeof found = null;
-                  try { hit = vetoForWrittenFiles(opened.store, root, files, undefined, { newestFirst: !tree, since }); } catch { hit = null; }
-                  return hit ?? constraintForWrittenFiles(opened.store, root, files, undefined, { newestFirst: !tree, since });
+                  for (let left = files; left.length;) {
+                    let hit: typeof found = null;
+                    try { hit = vetoForWrittenFiles(opened.store, root, left, undefined, { newestFirst: !tree, since }); } catch { hit = null; }
+                    hit ??= constraintForWrittenFiles(opened.store, root, left, undefined, { newestFirst: !tree, since });
+                    if (!hit || !answeredBefore(st, vetoKey(root, hit))) return hit;
+                    left = left.filter((f) => f !== hit!.target);
+                  }
+                  return null;
                 };
                 found = written.length ? judge(written) : null;
                 for (const c of committed) found ??= judge(c.files, c.base);
               }
             } catch { found = null; }
             if (found) {
-              savePipelineState(evt.session_id, { ...logVeto(paths, st, found), vetoBlocks: (st.vetoBlocks ?? 0) + 1 });
-              emitStop(provider, shellVetoReason(found.target, found.hit, tree ? "tree" : "stop"));
+              savePipelineState(evt.session_id, noteHeld({ ...logVeto(paths, st, found), vetoBlocks: (st.vetoBlocks ?? 0) + 1 }, [vetoKey(root, found)]));
+              holdOpen(shellVetoReason(found.target, found.hit, tree ? "tree" : "stop"));
               return;
             }
           }
@@ -427,23 +445,11 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const verdict = stopVerdict(st, firmness);
           if (verdict.block) {
             savePipelineState(evt.session_id, verdict.state);
-            emitStop(provider, verdict.reason);
+            holdOpen(verdict.reason);
             return;
           }
         }
-        // Rules in the closing message, each saved once a session. What could not be saved goes
-        // back to the assistant, once: it has said that it was.
-        const rules = evt.agent_id ? [] : saidRules(evt.last_assistant_message ?? (provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : undefined), (path) => existsSync(join(root, path)) || existsSync(resolve(evt.cwd ?? root, path))).filter((rule) => injectionMode(evt.session_id, `said:${reportHash(rule.rule)}`, JSON.stringify(rule)) === "full");
-        let leftOut = "";
-        if (rules.length) {
-          let refused: string[];
-          try { ({ refused, leftOut } = await (await import("../mcp/saveSaid.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt), evt.cwd)); }
-          catch (e) { refused = [e instanceof Error ? e.message.split("\n")[0]! : "unknown error"]; }
-          if (refused.length && !evt.interrupted) {
-            emitStop(provider, `Hunch did not save this rule: ${refused.join(" ")}\nSave it with hunch_record_correction, or tell the user why it isn't saved.${leftOut ? `\nTell the user: ${leftOut}` : ""}`);
-            return;
-          }
-        }
+        if (unsaved) { holdOpen(""); return; }
         // The turn is over: close the prompt's task and keep its record, whether
         // or not the agent called finish. Fail-open: the card below still renders.
         // One source snapshot serves every record and the card: between them only the
@@ -494,8 +500,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // on its OWN key: hashed together with the per-prompt task report (a new ID each
         // prompt) it was re-sent on every prompt. A correction is never deduped: two
         // back-to-back corrections are byte-identical, and the second (usually the
-        // escalating one) must still become an enforced rule. Neither is the unverified
-        // nag below, the one nag that must repeat.
+        // escalating one) must still become an enforced rule. The unverified
+        // nag below has a key of its own too: later edits must be told again.
         const parts: string[] = [];
         // Not every assistant says when a session starts.
         if (provider === "windsurf") { const line = cloneHooksLine(root, () => (store ??= new HunchStore(paths))); if (line) parts.push(line); }
@@ -604,12 +610,15 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const nudge = unsavedTalk(evt.session_id, root, evt.prompt ?? "", () => (store ??= new HunchStore(paths)));
           if (nudge) parts.push(nudge);
         }
-        // Pipeline turn bookkeeping (fresh block budget) + the one nag that must
-        // repeat: edits from an earlier turn still unverified.
+        // Pipeline turn bookkeeping (fresh block budget) + edits from an earlier turn that are
+        // still unverified: said once for each set of edits (and again after a compaction), until
+        // they are checked, committed or taken back. Every new edit makes a new set, so one line
+        // never stands for edits it was not said about.
         if (evt.session_id && pipelineEnabled()) {
-          const st = onBackgroundResult(onPrompt(loadPipelineState(evt.session_id)), evt.prompt);
+          const st = afterCommit(onBackgroundResult(onPrompt(loadPipelineState(evt.session_id)), evt.prompt), (file) => unchangedSinceHead(root, file));
           savePipelineState(evt.session_id, st);
-          if (!st.verifyAfterEdit || st.obligations.some((item) => item.status !== "satisfied")) {
+          const armed = st.obligations.some((item) => item.status !== "satisfied");
+          if (armed || (!st.verifyAfterEdit && injectionMode(evt.session_id, "unverified", String(st.editGeneration)) === "full")) {
             parts.push(unverifiedNag(st));
           }
         }
@@ -777,6 +786,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           }
           else { try { specsByFile(root, { again: true, decisions: s.told(s.advisoryRecs("decisions")) }); } catch { /* the documents stay unread */ } }
           if (evt.source !== "compact" && evt.source !== "clear" && evt.source !== "resume") lead = [lead, offerSpecs(root)].filter(Boolean).join("\n\n");
+          if (evt.source === "compact") lead = [lead, howToGoOn(root, provider, evt)].filter(Boolean).join("\n\n");
+          else {
+            // What a killed session did becomes a record, and its task doesn't stay open for good.
+            try { for (const id of settleAbandonedSessions(root, () => sessionsSeenSince(Date.now() - ABANDONED_AFTER_MS))) persistTaskRecord(root, s, id); }
+            catch { /* the next start retries */ }
+          }
           historyIsNew(evt.session_id, evt.source === "resume");
           // Mode-aware: in unified ("shared") mode the public `.hunch/` is only a routing
           // shell, so loading it alone makes session-start orientation — recent work,
@@ -1063,6 +1078,57 @@ function takeCarried(): string {
   const said = carried.filter((a) => a.context.length).map((a) => `Hunch: ${toRepoRel(findRoot(), a.dir)} has its own memory. Paths below are from that folder.\n${a.context.join("\n\n")}`).join("\n\n");
   carried = carried.filter((a) => a.block).map((a) => ({ ...a, context: [] }));
   return said;
+}
+
+/** Save the rules the assistant stated this turn, each once a session, whichever message has them
+ *  and however often the turn's end is held up. Returns what to tell it about those not saved. */
+async function saveSaid(root: string, provider: HookProvider, evt: HunchHookInput): Promise<{ unsaved: string; leftOut: string }> {
+  if (evt.agent_id) return { unsaved: "", leftOut: "" };
+  const texts = provider === "claude" ? textsOfTurn(evt.transcript_path, /Hunch (?:strict )?rule:/i) : [];
+  if (evt.last_assistant_message) texts.push(evt.last_assistant_message);
+  // Said again later in the turn, its last form counts.
+  const said = new Map(texts.flatMap((text) => saidRules(text, (path) => existsSync(join(root, path)) || existsSync(resolve(evt.cwd ?? root, path)))).map((rule) => [rule.rule, rule]));
+  const rules = [...said.values()].filter((rule) => injectionMode(evt.session_id, `said:${reportHash(rule.rule)}`, JSON.stringify(rule)) === "full");
+  if (!rules.length) return { unsaved: "", leftOut: "" };
+  let refused: string[], leftOut = "";
+  try { ({ refused, leftOut } = await (await import("../mcp/saveSaid.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt), evt.cwd)); }
+  catch (e) { refused = [e instanceof Error ? e.message.split("\n")[0]! : "unknown error"]; }
+  // Told once: the assistant has said that it was saved.
+  const unsaved = refused.length && !evt.interrupted ? `Hunch did not save this rule: ${refused.join(" ")}\nSave it with hunch_record_correction, or tell the user why it isn't saved.` : "";
+  return { unsaved, leftOut };
+}
+
+/** After a compaction in the middle of a turn: how to save a rule, if this agent knew, and its task. */
+function howToGoOn(root: string, provider: HookProvider, evt: HunchHookInput): string {
+  let how = "";
+  if (sessionNote(evt.session_id, KNEW_HOW_TO_SAVE)) {
+    sessionNote(evt.session_id, KNEW_HOW_TO_SAVE, "");
+    how = memoryElsewhere(root) ? "" : deliversClosingMessage(provider) ? SAY_THE_RULE : CORRECTION_WATCH;
+    if (how) injectionMode(evt.session_id, "correction-watch", how);
+  }
+  return [how, openTaskInstruction(root, provider, evt)].filter(Boolean).join("\n\n");
+}
+
+/** One rule, one file, as the file reads now. */
+function heldKey(root: string, rule: string, file: string): string {
+  let content = "";
+  try { content = createHash("sha256").update(readFileSync(join(root, file))).digest("hex").slice(0, 16); } catch { /* the file is gone */ }
+  return `${rule}|${resolve(root, file).replace(/\\/g, "/")}|${content}`;
+}
+const vetoKey = (root: string, found: { target: string; hit: BlockingHit }): string => heldKey(root, found.hit.event.decision ?? found.hit.event.constraint ?? "", found.target);
+
+/** Files that changed while a mere check ran. Said without blame, and only when there is something
+ *  to know: a rule or a decision they break, or a few files of which the agent may hold an old copy. */
+function changedBeside(root: string, store: HunchStore, evt: HunchHookInput, files: string[]): string {
+  let hit: { target: string; hit: BlockingHit } | null = null;
+  try { hit = knowingRenames(root, store, files, () => vetoForWrittenFiles(store, root, files) ?? constraintForWrittenFiles(store, root, files)); } catch { hit = null; }
+  if (hit) {
+    const id = hit.hit.event.decision ?? hit.hit.event.constraint ?? "";
+    if (injectionMode(evt.session_id, `beside:${hit.target}`, id) !== "full") return "";
+    return `Hunch: ${hit.target} changed while this command ran, so most likely somebody else is working on it. It now goes against ${id} (hunch_why(${JSON.stringify(id)})). Leave it as it is and mention it to the user.`;
+  }
+  const fresh = files.length > 3 ? [] : files.filter((f) => injectionMode(evt.session_id, `beside:${f}`, "") === "full");
+  return fresh.length ? `Hunch: ${fresh.join(", ")} changed while this command ran, most likely not by you. Read it again before you edit it.` : "";
 }
 
 function sayUnconnected(root: string, provider: HookProvider, evt: HunchHookInput, team: TeamConfig): void {
@@ -1469,7 +1535,7 @@ function changedSinceRead(root: string, store: HunchStore, provider: HookProvide
     // Without a readable transcript, what it edited is the best guess at what it read.
     if (!evt.transcript_path || !existsSync(evt.transcript_path)) return sessionFiles(evt.session_id);
     return filesOpenedByTools(evt.transcript_path).map((f) => toRepoRel(root, f)).filter(Boolean);
-  });
+  }, () => sessionSaves(root, provider, evt));
 }
 const openedKey = (evt: HunchHookInput): string => `opened${evt.agent_id ? `:${reportHash(evt.agent_id).slice(7, 19)}` : ""}`;
 function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHookInput, openStore: () => HunchStore | null): string {

@@ -3,7 +3,8 @@
  * wrote. Two of an agent's hooks run on every shell command, and most commands only look:
  * `ls`, `cat`, `git diff`. Anything not recognised here answers false and is measured as before.
  */
-import { shellSegments } from "./observedCheck.js";
+import { runsCheck, SETUP, shellSegments } from "./observedCheck.js";
+import { program, runnerKind } from "./testRunners.js";
 
 const PLAIN = new Set(["ls", "cat", "head", "tail", "wc", "pwd", "echo", "printf", "grep", "egrep", "fgrep", "stat", "du", "df", "diff", "cmp", "cut", "tr", "nl", "basename", "dirname", "realpath", "readlink", "whoami", "uname", "true", "test", "[", "cd", "jq", "which"]);
 const GIT = new Set(["status", "log", "show", "diff", "rev-parse", "ls-files", "ls-tree", "blame", "cat-file", "merge-base", "describe", "shortlog"]);
@@ -35,4 +36,16 @@ export function isReadOnlyCommand(command: string): boolean {
   if (command.length > 4_000 || /`|\$\(|\$\{|\$'/.test(command)) return false;
   const parts = shellSegments(command);
   return !!parts?.length && parts.every((s) => readsOnly(s.text));
+}
+
+/** A check that writes files by design: it builds, formats, fixes, or takes new snapshots. */
+const WRITES_TOO = /\b(?:build|compile\w*|package|install|format|fmt|codegen|generate)\b|\s--?(?:update|fix|write|apply|accept|bless|snapshot-update|auto-?correct)[\w-]*(?:[=\s]|$)|\s-[uwaA](?:\s|$)|(?:^|\s)\w*UPDATE\w*=|^tsc\b(?!.*\s--noEmit\b)/;
+/** Does this command do nothing but check, and look at things? A source file that changes
+ *  meanwhile was then written by somebody else. */
+export function onlyChecks(command: string): boolean {
+  if (!runsCheck(command)) return false;
+  const text = command.replace(/\s*(?:\d?>&\d|&?\d?>>?\s*(?:\/dev\/null|\/tmp\/[\w./-]+)(?=\s|$))/g, "");
+  if (/[<>]/.test(text.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, ""))) return false;
+  return !!shellSegments(text)?.every((s) => s.after !== "&" && (runnerKind(s.text) ? !WRITES_TOO.test(s.text) && !WRITES_TOO.test(program(s.text))
+    : SETUP.test(s.text) || isReadOnlyCommand(s.text) || /^tee\s+(?:-a\s+)?\/tmp\/[\w./-]+$/.test(s.text)));
 }

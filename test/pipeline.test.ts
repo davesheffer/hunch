@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { existsSync, mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanupDir } from "./fixtures.js";
+import { hunchCliArgs } from "./cli-invocation.js";
+import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import {
   armExecutionObligations,
   beforeEditProbeVerdict,
@@ -28,6 +30,7 @@ import {
   stopVerdict,
   type ExecutionObligation,
   unverifiedNag,
+  afterCommit,
 } from "../src/core/pipeline.js";
 
 const controllerPlan = [
@@ -633,4 +636,36 @@ test("the gate names only files that no check has covered yet", () => {
   st = onEdit(onPrompt(st), "src/new.ts");
   const verdict = stopVerdict(st, "firm");
   assert.ok(verdict.block && /src\/new\.ts/.test(verdict.reason) && !/src\/old\.ts/.test(verdict.reason));
+});
+
+test("a new prompt finds the edits committed or taken back: nothing is open any more", () => {
+  const st = onEdit(onEdit(emptyState(), "src/a.ts"), "src/b.ts");
+  assert.equal(afterCommit(st, (f) => f === "src/a.ts").verifyAfterEdit, false, "one of them is still open");
+  assert.equal(afterCommit(st, () => true).verifyAfterEdit, true);
+  assert.equal(afterCommit({ ...st, editedElsewhere: true }, () => true).verifyAfterEdit, false, "git here can't tell");
+});
+
+test("the reminder about unverified edits comes once for each set of edits, and stops at the commit", { timeout: 120_000 }, (t) => {
+  const root = tempDir("hunch-nag-"), env = isolatedCliEnv({ TMPDIR: join(root, ".tmp"), TMP: join(root, ".tmp"), TEMP: join(root, ".tmp") });
+  delete env.HUNCH_PIPELINE;
+  t.after(() => cleanupDir(root));
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.test", ...args], { cwd: root });
+  mkdirSync(join(root, ".tmp")); mkdirSync(join(root, ".hunch")); mkdirSync(join(root, "src"));
+  writeFileSync(join(root, ".gitignore"), ".tmp/\n.hunch-cache/\n");
+  git("init", "-q");
+  const file = join(root, "src/a.ts");
+  const send = (event: Record<string, unknown>): string => execFileSync(process.execPath, hunchCliArgs("hook", "--provider", "claude"), { cwd: root, env, encoding: "utf8", input: JSON.stringify({ cwd: root, session_id: "nag", prompt_id: "p", ...event }) });
+  let n = 0;
+  const nags = (prompt: string): boolean => /UNVERIFIED/.test(send({ hook_event_name: "UserPromptSubmit", prompt_id: `p${++n}`, prompt }));
+  const edit = (text: string) => { writeFileSync(file, text); send({ hook_event_name: "PostToolUse", tool_name: "Write", tool_input: { file_path: file, content: text }, tool_response: { filePath: file } }); };
+  edit("export const a = 1;\n");
+  assert.equal(nags("write the orders page"), true);
+  assert.equal(nags("and the invoices"), false, "said once");
+  edit("export const a = 2;\n");
+  assert.equal(nags("and the invoices"), true, "a later edit is another set");
+  send({ hook_event_name: "PreCompact" });
+  assert.equal(nags("and the bills"), true, "a compacted context no longer has it");
+  edit("export const a = 3;\n");
+  git("add", "-A"); git("commit", "-qm", "a", "--no-verify");
+  assert.equal(nags("what does this repository do"), false, "committed");
 });
