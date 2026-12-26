@@ -393,7 +393,8 @@ test("the corpus is realistic: ~500 live records, head words above the DF cap, b
   ];
   for (const parts of texts) for (const t of lexicalTokens(parts.join(" "))) df.set(t, (df.get(t) ?? 0) + 1);
   for (const head of ["guard", "lock", "delivery", "hook", "store", "team", "policy"]) {
-    assert.ok((df.get(head) ?? 0) > cap, `head word "${head}" df ${df.get(head)} must exceed the cap ${cap}`);
+    const uses = df.get([...lexicalTokens(head)][0]!) ?? 0;
+    assert.ok(uses > cap, `head word "${head}" df ${uses} must exceed the cap ${cap}`);
   }
   const band = [...df.values()].filter((v) => v > MIN_DF_CAP && v <= cap).length;
   assert.ok(band >= 50, `the mid-frequency band (rare enough to count) holds ${band} words`);

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import { amendsTags, copyOfPicked, DETACHED, followRebase, revertsTags, unmergedTag } from "../extractors/landing.js";
 import { branchCarrying, commitMeta, commitDiff, headSha, currentBranch, commitPatchIds, isCompleteRepo, commitOnlyRefreshesGrounding, filesNaming, headsAt, notebookChange, fixedOrigins, isGroundingPath, linesWritten } from "../extractors/git.js";
-import { hunchOnlyFiles } from "../integrations/ownFiles.js";
+import { hunchOnlyFiles, isHunchFile, isSetupPlace } from "../integrations/ownFiles.js";
 import { isFixSubject, mainOrigins, repairEvidence, rewriteEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
@@ -143,6 +143,8 @@ export async function syncCommit(
 
   const heads = headsAt(meta.sha, files.filter(needsHead).slice(0, 50), root);
   const substantiveFiles = files.filter((f) => !ours.has(f) && isSubstantive(f, heads.get(f)) && !(f.endsWith(".ipynb") && !notebookChange(meta.sha, f, root)));
+  // The commit that brings Hunch in may carry the settings and docs written beside it.
+  if (substantiveFiles.length && substantiveFiles.every(isSetupPlace) && [...ours].some(isHunchFile)) return { status: "skipped", reason: "commit only sets Hunch up" };
   if (!substantiveFiles.length) return { status: "skipped", reason: "no file someone wrote changed (only generated, vendored, lock, data or key files)" };
 
   // Seed the id from the COMMIT (stable across runs), not the LLM-generated title

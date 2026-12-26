@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { injectionMode, resetSessionInjections } from "../src/core/hookcache.js";
+import { injectionMode, resetSessionInjections, unopened } from "../src/core/hookcache.js";
 
 const SID = () => `hunch-test-${process.pid}-${Math.floor(performance.now() * 1000)}`;
 
@@ -84,4 +84,19 @@ test("hookcache: a corrupt cache file degrades to full (grounded beats deduped),
   writeFileSync(join(dir, `${sid}.json`), "{not json");
   assert.equal(injectionMode(sid, "k", "X"), "full", "corrupt file must not fake a delta");
   assert.equal(injectionMode(sid, "k", "X"), "delta", "cache rebuilt after the corrupt read");
+});
+
+test("hooks that fire side by side tell a line once and forget nothing", async (t) => {
+  const session = `side-by-side-${process.pid}-${Date.now()}`;
+  t.after(() => resetSessionInjections(session));
+  const code = `const { noteOpened } = await import(${JSON.stringify(new URL("../src/core/hookcache.ts", import.meta.url).href)});
+    const got = []; for (let i = 0; i < 40; i++) got.push(...(noteOpened(${JSON.stringify(session)}, "opened", ["shared " + i, process.argv[1] + " " + i]) ?? []));
+    console.log(JSON.stringify(got));`;
+  const { execFile } = await import("node:child_process");
+  const told = (await Promise.all(["a", "b", "c", "d"].map((name) => new Promise<string[]>((done, fail) => {
+    execFile(process.execPath, ["--import", "tsx", "--input-type=module", "-e", code, name], (e, out) => (e ? fail(e) : done(JSON.parse(out) as string[])));
+  })))).flat();
+  assert.equal(told.length, new Set(told).size, "nothing is told twice");
+  assert.equal(told.length, 200);
+  assert.deepEqual(unopened(session, "opened", told), [], "and everything told is remembered");
 });

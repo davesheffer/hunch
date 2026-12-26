@@ -112,15 +112,15 @@ test("delivery envelope: stale anchors and unreachable commits are withheld", ()
   ]);
 });
 
-test("delivery envelope: abstains from low-authority decisions when given only a file path", () => {
+test("delivery envelope: abstains from low-authority decisions of another file when given only a file path", () => {
   const weak = fixtureDecision(
     "dec_file_only",
-    "src/x.ts",
+    "src/y.ts",
     "Centralize an adjacent helper used by this file.",
     modelProvenance(0.65),
   );
   const envelope = buildDeliveryEnvelope(context({ decisions: [weak] as never }), {
-    symbols: [{ id: "sym_x", name: "x", file: "src/x.ts" }],
+    symbols: [{ id: "sym_x", name: "x", file: "src/x.ts" }, { id: "sym_y", name: "y", file: "src/y.ts" }],
     commitReachability: () => "reachable",
   });
 

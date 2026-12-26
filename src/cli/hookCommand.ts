@@ -5,7 +5,7 @@
  */
 import { isReadBug } from "../core/unreadBug.js";
 import { testsLine, testsOf } from "../core/testFiles.js";
-import { historyInFiles, linesForFiles, ruleFilesText, rulesInFiles, saysLittle } from "../integrations/ruleFiles.js";
+import { countedInHistory, historyInFiles, linesForFiles, ruleFilesText, rulesInFiles, saysLittle } from "../integrations/ruleFiles.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { bringRuleFiles, correctionsFor, historyIsNew, savedHere, unreadIn } from "../integrations/historyNews.js";
 import { fileHistory, heldBack } from "../integrations/statedReasons.js";
@@ -1393,9 +1393,12 @@ function sayOnce(root: string, provider: HookProvider, evt: HunchHookInput, mark
     said.push(line);
     chars += line.length;
   }
-  if (!noteOpened(evt.session_id, key, [...marks, ...new Set(loaded), ...said]) || !said.length) return "";
+  // Another command of the same moment may have opened the same file.
+  const mine = new Set(noteOpened(evt.session_id, key, [...marks, ...new Set(loaded), ...said]));
+  const now = said.filter((line) => mine.has(line));
+  if (!now.length) return "";
   const more = fresh.size - said.length;
-  return `${head}\n${said.join("\n")}${more ? `\n- and ${more} more, shown when you edit a file.` : ""}`;
+  return `${head}\n${now.join("\n")}${more ? `\n- and ${more} more, shown when you edit a file.` : ""}`;
 }
 
 /** `all` holds everything known about the file; `text` leaves out what Claude Code gets from its
@@ -1471,11 +1474,17 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   // few words with the prompt is not enough. What the prompt's list named stays.
   const named = new Set(selection?.top ?? []);
   const little = assembled.decisions.length && quietEmptyEnabled(root) ? saysLittle(assembled.decisions, store.recs("decisions")) : new Set<string>();
-  const counts = (d: { id: string }): boolean => (!selected || selected.has(d.id)) && (!little.has(d.id) || named.has(d.id));
+  // Opening the file already brought the best of its history and said how many more there are:
+  // the rest comes only when it is about the task.
+  const opened = toldOnOpening(evt, target, assembled);
+  const history = new Set([...opened, ...(provider === "claude" ? historyInFiles(root, target, assembled) : [])]);
+  const counted = countedInHistory(history, assembled);
+  const counts = (r: { id: string }): boolean => (selected ? selected.has(r.id) : !counted.has(r.id)) && (!little.has(r.id) || named.has(r.id));
   const ctx = {
     ...assembled,
     decisions: assembled.decisions.filter(counts),
-    ...(selected ? { bugs: assembled.bugs.filter((b) => selected.has(b.id)), findings: assembled.findings.filter((f) => selected.has(f.id)) } : {}),
+    bugs: assembled.bugs.filter(counts),
+    ...(selected ? { findings: assembled.findings.filter((f) => selected.has(f.id)) } : {}),
   };
   // Regression Guard (edit-time grounding): what an in-force decision retired
   // from this file. No diff exists yet, so this is context — "don't re-add X" —
@@ -1517,6 +1526,8 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     supplements,
     creating: !existsSync(abs),
     brief: true,
+    named,
+    opened: history.size > 0,
     ...(selected ? { taskSelected: selected } : {}),
   };
   const envelope = buildDeliveryEnvelope(ctx, envelopeOptions);
@@ -1539,8 +1550,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     }, envelopeOptions);
     return saysSomething(rest) ? rest.text.trim() : "";
   };
-  const opened = toldOnOpening(evt, target, ctx);
-  const inFiles = provider === "claude" ? new Set([...rulesInFiles(root, ctx.constraints), ...historyInFiles(root, target, ctx)]) : new Set<string>();
+  const inFiles = provider === "claude" ? new Set([...rulesInFiles(root, ctx.constraints), ...history]) : new Set<string>();
   // Written after this session read them, or a choice nobody settled: said here too.
   for (const id of unreadIn(evt.agent_id ? undefined : evt.session_id, [...inFiles])) inFiles.delete(id);
   for (const d of ctx.decisions) if (isDisputed(d)) inFiles.delete(d.id);
