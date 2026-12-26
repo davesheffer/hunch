@@ -2,7 +2,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|Bash|PowerShell|AskUserQuestion",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
@@ -53,7 +53,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|Bash|PowerShell|Skill|AskUserQuestion|mcp__.*hunch__hunch_why|mcp__.*hunch__hunch_check_constraints|Read",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Skill|AskUserQuestion|mcp__.*hunch__hunch_why|mcp__.*hunch__hunch_check_constraints|Read",
         "hooks": [
           {
             "type": "command",

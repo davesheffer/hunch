@@ -138,7 +138,7 @@ export function proposedEditLines(
   return parts.length ? parts.join("\n").split("\n") : [];
 }
 
-interface EditInput { old_string?: string; new_string?: string; replace_all?: boolean; content?: string; edits?: Array<{ old_string?: string; new_string?: string; replace_all?: boolean }> }
+interface EditInput { cell?: { id?: string; mode: string }; old_string?: string; new_string?: string; replace_all?: boolean; content?: string; edits?: Array<{ old_string?: string; new_string?: string; replace_all?: boolean }> }
 
 /** The file this edit would leave behind, or null when that can't be told from the input
  *  (a host that sends only the new text, or an `old_string` the file doesn't hold). */
@@ -157,11 +157,24 @@ export function editedText(current: string | null, input: EditInput | undefined)
   return text;
 }
 
+/** The source of one notebook cell, by its id or by the "cell-N" Claude Code gives one without. */
+function cellLines(notebook: string | null, id: string | undefined): string[] {
+  try {
+    const cells = (JSON.parse(notebook ?? "") as { cells: Array<{ id?: string; source?: string | string[] }> }).cells;
+    const cell = cells.find((c) => c.id !== undefined && c.id === id) ?? cells[Number(/^cell-(\d+)$/.exec(id ?? "")?.[1] ?? NaN)];
+    return [cell?.source ?? []].flat().join("").split("\n");
+  } catch { return []; }
+}
+
 /** What an edit really changes: the lines of the resulting file that weren't there before, with
  *  the file on both sides. A fragment ("dayjs" → "moment") is judged by the line it lands in. A
  *  host that sends only the new text leaves the file unknown; then a line the file already holds
  *  counts as kept, since nothing says it was added. */
 export function editChange(current: string | null, input: EditInput | undefined): EditedFile {
+  if (input?.cell) {
+    const was = input.cell.mode === "insert" ? [] : cellLines(current, input.cell.id);
+    return lineChange(was, input.cell.mode === "delete" ? [] : proposedEditLines(input));
+  }
   const had = (current ?? "").split(/\r?\n/);
   const after = editedText(current, input);
   if (after === null) return { added: proposedEditLines(input), removed: had };
