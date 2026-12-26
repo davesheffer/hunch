@@ -10,16 +10,27 @@ import { changeOf, missing } from "./meaning.mjs";
 import { bare, setup } from "./projects.mjs";
 
 export const HERE = fileURLToPath(new URL(".", import.meta.url));
+/** Copies of the bench's own helpers in a run's folder: a session gets a /tmp of its own, and this checkout may be in the
+ *  hidden one. Gives the folder for PATH (`claude` in front of the real one), the stand-in and the hook timer. */
+export function helpers(dir) {
+  const to = join(dir, "bench");
+  if (!existsSync(to)) {
+    for (const d of ["bin", "stub"]) cpSync(join(HERE, d), join(to, d), { recursive: true });
+    cpSync(join(HERE, "..", "team-ab", "timed-hook.mjs"), join(to, "timed-hook.mjs"));
+    writeFileSync(join(to, "package.json"), '{ "type": "module" }\n');
+  }
+  return { bin: join(to, "bin"), stub: join(to, "stub", "claude"), timer: join(to, "timed-hook.mjs") };
+}
 const TOOLS = { helm: "helm.sh/helm/v3/cmd/helm@v3.19.0", actionlint: "github.com/rhysd/actionlint/cmd/actionlint@v1.7.12", unittest: "github.com/helm-unittest/helm-unittest@v1.3.0" };
 
 const KEEP = /^(?:PATH|LANG|LC_ALL|TERM|TZ|https?_proxy|no_proxy|JAVA_HOME)$|_CA_|CAINFO$|CA_BUNDLE$|CERT_FILE$|^NODE_EXTRA_CA_CERTS$/i;
 /** Settings that put every language's packages in `caches`, and that keep it off the network unless `online`. */
-export function langEnv(home, { caches, user, online, npm }) {
+export function langEnv(home, { caches, user, online, npm, node }) {
   // Go and Cargo compile anew when their downloaded sources move, so these stay where they are; nothing writes there offline.
   const real = homedir(), still = join(home, "caches");
   return {
     HOME: user, USER: "root", LOGNAME: "root", SHELL: "/bin/sh", XDG_RUNTIME_DIR: join(user, ".run"), XDG_CONFIG_HOME: join(user, ".config"), XDG_CACHE_HOME: join(user, ".cache"), XDG_DATA_HOME: join(user, ".local", "share"), CI: "1",
-    PATH: [join(home, "tools", "bin"), join(home, "tools", "node", "node_modules", ".bin"), join(real, ".cargo", "bin"), process.env.PATH].join(delimiter),
+    PATH: [...(node ? [nodeBin(home, node)] : []), join(home, "tools", "bin"), join(home, "tools", "node", "node_modules", ".bin"), join(real, ".cargo", "bin"), process.env.PATH].join(delimiter),
     GOPATH: join(caches, "go"), GOMODCACHE: join(still, "go", "pkg", "mod"), GOCACHE: join(caches, "go-build"), GOFLAGS: "-modcacherw", GOTOOLCHAIN: online ? "auto" : "local",
     CARGO_HOME: join(still, "cargo"), RUSTUP_HOME: process.env.RUSTUP_HOME ?? join(real, ".rustup"), BUNDLE_PATH: join(caches, "gems"), COMPOSER_HOME: join(caches, "composer"), COMPOSER_ALLOW_SUPERUSER: "1",
     UV_CACHE_DIR: join(caches, "uv"), UV_PYTHON_INSTALL_DIR: join(home, "tools", "python"), HELM_PLUGINS: join(home, "tools", "helm-plugins"), npm_config_cache: npm ?? join(caches, "npm"), npm_config_update_notifier: "false", PYTHONDONTWRITEBYTECODE: "1", SETUPTOOLS_SCM_PRETEND_VERSION: "99.0.0",
@@ -30,6 +41,18 @@ const cleanEnv = (home, options) => ({ ...Object.fromEntries(Object.entries(proc
 export function runIn(cwd, env, cmd, args, timeout = 300_000) {
   const r = spawnSync(cmd, args, { cwd, env, encoding: "utf8", timeout, killSignal: "SIGKILL", maxBuffer: 1 << 28 });
   return { ok: r.status === 0, late: r.error?.code === "ETIMEDOUT", out: `${r.stdout ?? ""}${r.stderr ?? ""}${r.error && r.status === null ? r.error.message : ""}` };
+}
+
+/** Another Node than this machine's, for a project that refuses it: npm and npx stop in such a folder, and Hunch's hooks
+ *  and server start through npx. Every arm gets it. */
+const nodeBin = (home, version) => join(home, "tools", `node-${version}`, "node_modules", "node", "bin");
+function addNode(home, version) {
+  if (existsSync(join(nodeBin(home, version), "node"))) return;
+  const dir = join(home, "tools", `node-${version}`), user = join(home, "tools", "home");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "package.json"), "{}\n");
+  const r = runIn(dir, cleanEnv(home, { caches: join(home, "caches"), user, online: true }), "npm", ["install", "--no-audit", "--no-fund", `node@${version}`], 600_000);
+  if (!r.ok || !existsSync(join(nodeBin(home, version), "node"))) throw new Error(`Node ${version}: ${r.out.slice(-300)}`);
 }
 
 /** Command-line tools the DevOps checks need. The assistant finds them on its PATH, in every arm. */
@@ -57,6 +80,8 @@ export const yamlOf = async (home) => (await import(pathToFileURL(join(home, "to
  *  history is a copy that ends at that commit, so nothing later can be found in it. */
 export function base(home, task) {
   const dir = join(home, "bases", task.id), root = join(dir, task.project), done = join(dir, "done");
+  const { install, dir: sub, node } = setup(task.project, task.kind);
+  if (node) addNode(home, node);
   if (existsSync(done)) return root;
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(root, { recursive: true });
@@ -66,9 +91,9 @@ export function base(home, task) {
   rmSync(join(root, ".git", "FETCH_HEAD"), { force: true });
   rmSync(join(root, ".git", "logs"), { recursive: true, force: true });
   ignore(root);
-  const caches = join(home, "caches"), user = join(home, "tools", "home"), { install, dir: sub } = setup(task.project, task.kind);
+  const caches = join(home, "caches"), user = join(home, "tools", "home");
   for (const d of [caches, user]) mkdirSync(d, { recursive: true });
-  const env = cleanEnv(home, { caches, user, online: true });
+  const env = cleanEnv(home, { caches, user, online: true, node });
   install({ home, root, sub, caches, runs: task.runs, date: git(root, "log", "-1", "--format=%cI").trim(), run: (cmd, args) => runIn(root, env, cmd, args, 900_000) });
   writeFileSync(done, "");
   return root;
@@ -110,8 +135,7 @@ export function place(home, task, { over = [], npm, keep } = {}) {
   mount([...over, from], root, join(dir, "over"));
   mount([join(home, "caches")], caches, join(dir, "over-caches"));
   relocate(root, from);
-  const env = cleanEnv(home, { caches, user });
-  const lang = langEnv(home, { caches, user, npm });
+  const { node } = setup(task.project, task.kind), env = cleanEnv(home, { caches, user, node }), lang = langEnv(home, { caches, user, npm, node });
   return {
     dir, root, user, env, upper: join(dir, "over", "upper"),
     // Claude Code keeps its login where it is; everything else in HOME is this run's own.

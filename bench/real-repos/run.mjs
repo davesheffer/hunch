@@ -2,7 +2,7 @@
 // Does Hunch help with changes real projects really made? See README.md.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -10,7 +10,7 @@ import { ENV, git, runAgent } from "../rules-ab/run.mjs";
 import { readLines } from "../team-ab/team.mjs";
 import { withinBudget } from "../team-ab/run.mjs";
 import { ARMS, ASSISTANT, captured, installHunch, installed, learn, memoryOf, useHunch } from "./arms.mjs";
-import { HERE, base, judge, place, prove, sweep, tools, yamlOf } from "./place.mjs";
+import { HERE, base, helpers, judge, place, prove, sweep, tools, yamlOf } from "./place.mjs";
 import { bare, commits, download, messageOf, promptOf } from "./projects.mjs";
 import { report } from "./report.mjs";
 
@@ -49,11 +49,11 @@ async function runOne(home, { arm, task, round }, options) {
     const mcp = hunch ? useHunch(home, arm, at, hooksLog) : JSON.stringify({ mcpServers: {} }), start = git(at.root, "rev-parse", "HEAD").trim();
     const env = at.agentEnv(), hide = ["projects", "bases", "memory", "picked"].map((d) => join(home, d)).filter((d) => existsSync(d)).join(":");
     let real = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8" }).stdout.trim();
-    if (options.stub) { real = join(HERE, "stub", "claude"); if (options.stub === "solve") env.STUB_SOLUTION = solution(home, task, join(at.dir, "solution")); }
+    if (options.stub) { real = helpers(at.dir).stub; if (options.stub === "solve") env.STUB_SOLUTION = solution(home, task, join(at.dir, "solution")); }
     const own = join(at.dir, "tmp");
     mkdirSync(own);
     asked = true;
-    const { usage: used, ...said } = await runAgent(at.root, arm, { prompt: promptOf(messageOf(home, task.project, task.sha)) }, { ...options, mcp, env: { ...env, PATH: [join(HERE, "bin"), env.PATH].join(delimiter), REAL_CLAUDE: real, COST_LOG: costLog, HIDE: hide, BENCH_HOME: home, OWN_TMP: own, TMPDIR: undefined }, session: ["--session-id", randomUUID()], answerChars: 3000, timeoutMs: Number(options.minutes) * 60_000 });
+    const { usage: used, ...said } = await runAgent(at.root, arm, { prompt: promptOf(messageOf(home, task.project, task.sha)) }, { ...options, mcp, env: { ...env, PATH: [helpers(at.dir).bin, env.PATH].join(delimiter), REAL_CLAUDE: real, COST_LOG: costLog, HIDE: hide, BENCH_HOME: home, OWN_TMP: own, TMPDIR: undefined }, session: ["--session-id", randomUUID()], answerChars: 3000, timeoutMs: Number(options.minutes) * 60_000 });
     agent = said;
     at.stop();
     const extra = sum(readLines(costLog).map((c) => c.usd)), hooks = readLines(hooksLog);
@@ -74,6 +74,7 @@ function solution(home, task, dir) {
     const r = spawnSync("git", ["-C", bare(home, task.project), "show", `${task.sha}:${f}`], { maxBuffer: 1 << 28 }), to = join(dir, r.status === 0 ? f : `${f}.gone`);
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, r.status === 0 ? r.stdout : "");
+    if (/^100755/.test(git(bare(home, task.project), "ls-tree", task.sha, "--", f))) chmodSync(to, 0o755);
   }
   return dir;
 }

@@ -46,7 +46,7 @@ Where a rule doesn't fit:
 
 ## Run it
 
-Needs Linux and root (a container will do), Node, Python with `uv`, Go, Ruby, PHP with Composer and Rust, and about 8 GB. The first three steps are free.
+Needs Linux and root (a container will do), Node, Python with `uv`, Go, Ruby, PHP with Composer and Rust, and about 17 GB of disk. h3 refuses other versions of Node than 24, so its tasks get that one, in every arm. The first three steps are free.
 
 ```bash
 node bench/real-repos/run.mjs setup --home ~/real-repos --old hunch-2.1.0.tgz --new hunch-2.2.0.tgz

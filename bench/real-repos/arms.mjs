@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { basename, delimiter, join, resolve } from "node:path";
 import { git } from "../rules-ab/run.mjs";
 import { readLines } from "../team-ab/team.mjs";
-import { HERE, place } from "./place.mjs";
+import { helpers, place } from "./place.mjs";
 import { commits, setup, warns } from "./projects.mjs";
 
 export const ARMS = ["none", "old", "new"];
@@ -91,11 +91,15 @@ export function learn(home, task, arm, { by = ASSISTANT, timeout = 300_000 } = {
   try {
     knowHunch(at.user);
     const agent = at.agentEnv(), real = spawnSync("sh", ["-c", "command -v claude"], { encoding: "utf8" }).stdout.trim();
-    const env = { ...process.env, ...agent, HUNCH_SYNTH_PROVIDER: by, HUNCH_INITIATOR: by === "deterministic" ? undefined : by, REAL_CLAUDE: real, COST_LOG: log, PATH: [join(HERE, "bin"), agent.PATH].join(delimiter) };
+    const env = { ...process.env, ...agent, HUNCH_SYNTH_PROVIDER: by, HUNCH_INITIATOR: by === "deterministic" ? undefined : by, REAL_CLAUDE: real, COST_LOG: log, PATH: [helpers(at.dir).bin, agent.PATH].join(delimiter) };
     const run = (...args) => { const r = spawnSync(process.execPath, [hunch.cli, ...args], { cwd: at.root, env, encoding: "utf8", timeout }); if (r.status !== 0) throw new Error(`hunch ${args[0]}: ${(r.stderr || r.stdout || r.error?.message || "").slice(-300)}`); return r.stdout; };
     const save = () => {
       at.stop();
-      const next = join(dir, `layer-${String(layers(dir).length).padStart(3, "0")}`), r = spawnSync("cp", ["-a", at.upper, `${next}.part`], { encoding: "utf8" });
+      const next = join(dir, `layer-${String(layers(dir).length).padStart(3, "0")}`);
+      // A Python environment names the folder it is in, and this one is about to go: a run takes the base's.
+      const parts = readdirSync(at.upper).filter((f) => f !== ".venv").map((f) => join(at.upper, f));
+      mkdirSync(`${next}.part`, { recursive: true });
+      const r = spawnSync("cp", ["-a", "-t", `${next}.part`, ...parts], { encoding: "utf8" });
       if (r.status !== 0) throw new Error(r.stderr);
       renameSync(`${next}.part`, next);
       writeFileSync(begun, JSON.stringify({ sha: hunch.sha, learned }));
@@ -138,7 +142,7 @@ export function useHunch(home, arm, at, log) {
   const r = spawnSync(process.execPath, [hunch.cli, "index"], { cwd: at.root, env, encoding: "utf8", timeout: 300_000 });
   if (r.status !== 0) throw new Error(`hunch index: ${(r.stderr || r.stdout).slice(-300)}`);
   const file = join(at.root, ".claude", "settings.json"), settings = JSON.parse(readFileSync(file, "utf8")), quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
-  for (const groups of Object.values(settings.hooks)) for (const g of groups) for (const h of g.hooks) if (/hunch/i.test(h.command)) h.command = [process.execPath, join(HERE, "..", "team-ab", "timed-hook.mjs"), log, h.command].map(quote).join(" ");
+  for (const groups of Object.values(settings.hooks)) for (const g of groups) for (const h of g.hooks) if (/hunch/i.test(h.command)) h.command = [process.execPath, helpers(at.dir).timer, log, h.command].map(quote).join(" ");
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
   git(at.root, "-c", "core.hooksPath=/dev/null", "add", "-A");
   git(at.root, "-c", "core.hooksPath=/dev/null", "commit", "-q", "--amend", "--no-edit");
