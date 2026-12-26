@@ -11,6 +11,7 @@
  *   - fragility():      ranked fragility report with evidence
  */
 import { hebrewForms } from "../core/hebrew.js";
+import { isKorean, isUnspaced, koreanStem, unspacedWords } from "../core/unspaced.js";
 import { promptPaths } from "../core/taskSelection.js";
 import { isTestFile } from "../core/testFiles.js";
 import { isReadBug } from "../core/unreadBug.js";
@@ -1499,7 +1500,8 @@ export class HunchStore {
       const matched = new Map<string, { weight: number; terms: number }>();
       let asked = 0;
       for (const term of terms) {
-        const refs = uses.all(toFtsQuery([term])!) as Array<{ ref: string }>;
+        const match = this.matchFor([term]);
+        const refs = match ? uses.all(match) as Array<{ ref: string }> : [];
         const weight = Math.log(1 + (total - refs.length + 0.5) / (refs.length + 0.5));
         asked += weight;
         for (const { ref } of refs) {
@@ -1510,7 +1512,7 @@ export class HunchStore {
       const rows = this.db.prepare(
         `SELECT ref, kind, title, snippet(search, 3, '[', ']', '…', 12) AS snippet, bm25(search) AS score
          FROM search WHERE search MATCH ? AND kind IN (${kinds}) ORDER BY score LIMIT ?`,
-      ).all(toFtsQuery(terms)!, Math.max(limit, 50)) as unknown as SearchHit[];
+      ).all(this.matchFor(terms) ?? '""', Math.max(limit, 50)) as unknown as SearchHit[];
       const scored = rows.map((hit) => ({ hit: { ...hit }, share: (matched.get(hit.ref)?.weight ?? 0) / asked, terms: matched.get(hit.ref)?.terms ?? 0 }))
         .filter((r) => r.terms > 1 || r.share >= 0.5)
         .map((r) => ({ hit: r.hit, answers: r.hit.score * r.share }))
@@ -1523,7 +1525,24 @@ export class HunchStore {
 
   /** The MATCH expression for a free-text query. */
   private ftsMatch(query: string): string | null {
-    return toFtsQuery(this.queryTerms(query));
+    return this.matchFor(this.queryTerms(query));
+  }
+
+  /** Search words as a tolerant FTS5 MATCH expression, or null for none. */
+  private matchFor(terms: readonly string[]): string | null {
+    // Quoted, and OR-ed so recall is high. A prefix match is for partial words: on a word of up
+    // to three letters it finds a different one ("to" -> token, total).
+    const forms = terms.flatMap((term) => isUnspaced(term) ? this.runsWith(term).map((run) => `"${run}"`)
+      : isKorean(term) ? [`"${koreanStem(term)}"*`]
+      : hebrewForms(term).map((t) => [...t].length > 3 ? `"${t}"*` : `"${t}"`));
+    return forms.length ? forms.join(" OR ") : null;
+  }
+
+  /** The indexed runs of text a Chinese or Japanese word stands in: without spaces, the index
+   *  holds whole phrases as one word. Throws without FTS5, where the caller scans the text itself. */
+  private runsWith(word: string): string[] {
+    this.db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS temp.search_words USING fts5vocab('main', 'search', 'row')`);
+    return (this.db.prepare(`SELECT term FROM temp.search_words WHERE instr(term, ?) ORDER BY doc DESC LIMIT 100`).all(word) as Array<{ term: string }>).map((r) => r.term);
   }
 
   /** The words of a query to look up. A pasted log has thousands, more than FTS5 takes: the
@@ -1533,7 +1552,7 @@ export class HunchStore {
     if (terms.length <= MAX_SEARCH_TERMS) return terms;
     try {
       const uses = this.db.prepare(`SELECT count(*) c FROM (SELECT 1 FROM search WHERE search MATCH ? LIMIT 1000)`);
-      const used = terms.slice(0, MAX_COUNTED_TERMS).map((term) => ({ term, n: (uses.get(`"${term}"`) as { c: number }).c })).filter((t) => t.n);
+      const used = terms.slice(0, MAX_COUNTED_TERMS).map((term) => ({ term, n: (uses.get(this.matchFor([term]) ?? '""') as { c: number }).c })).filter((t) => t.n);
       return used.sort((a, b) => a.n - b.n).slice(0, MAX_SEARCH_TERMS).map((t) => t.term);
     } catch {
       return terms.slice(0, MAX_SEARCH_TERMS);
@@ -1636,7 +1655,7 @@ export class HunchStore {
    * where this fallback is the only search there is. Escaping keeps the term literal;
    * leaving `_` unescaped would silently over-match instead. */
   private likeSearch(query: string, limit: number, kind?: string, allowedIds?: readonly string[]): SearchHit[] {
-    const terms = (query.toLowerCase().match(/[\p{L}\p{N}_]+/gu)
+    const terms = (query.toLowerCase().match(/[\p{L}\p{N}_]+/gu)?.flatMap((term) => (isUnspaced(term) ? unspacedWords(term) : [term]))
       ?? [query.toLowerCase().trim()].filter(Boolean)).slice(0, 32);
     if (!terms.length) return [];
     const predicates = terms.map(() => `(lower(title) LIKE ? ESCAPE '\\' OR lower(body) LIKE ? ESCAPE '\\')`).join(" OR ");
@@ -3763,20 +3782,12 @@ function relevantHits(hits: SearchHit[]): SearchHit[] {
 const MAX_SEARCH_TERMS = 64;
 const MAX_COUNTED_TERMS = 5_000;
 
-/** Search words as a tolerant FTS5 MATCH expression, or null for none. */
-function toFtsQuery(terms: readonly string[]): string | null {
-  if (!terms.length) return null;
-  // Quoted, and OR-ed so recall is high. A prefix match is for partial words: on a word of up
-  // to three letters it finds a different one ("to" -> token, total).
-  return terms.flatMap(hebrewForms).map((t) => [...t].length > 3 ? `"${t}"*` : `"${t}"`).join(" OR ");
-}
-
 /** The words of a query worth looking up, once each: sentence words ("the", "should") and those
  *  that hand out a job ("add", "fix") say nothing about the subject. A query of only such words
  *  keeps them. */
 function searchTerms(q: string): string[] {
   // Unicode word chars so accented/non-Latin terms still tokenize for FTS.
-  const terms = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
+  const terms = [...new Set((q.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).flatMap((term) => (isUnspaced(term) ? unspacedWords(term) : [term])))];
   const telling = terms.filter((t) => !SENTENCE_WORDS.has(t));
   return telling.length ? telling : terms;
 }
