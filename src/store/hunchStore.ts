@@ -890,8 +890,17 @@ export class HunchStore {
 
   /** One record as a search or lookup should show it. */
   toldRecord(ref: string): unknown {
-    const found = this.resolve(ref);
-    return found?.kind === "decisions" ? this.told(this.allRecs("decisions")).find((d) => d.id === ref) ?? found.record : found?.record;
+    return this.toldRecords()(ref);
+  }
+
+  /** The same for a list of results: the decisions are worked out once, not once per result. */
+  toldRecords(): (ref: string) => unknown {
+    let told: Map<string, Decision> | undefined;
+    return (ref) => {
+      const found = this.resolve(ref);
+      if (found?.kind !== "decisions") return found?.record;
+      return (told ??= new Map(this.told(this.allRecs("decisions")).map((d) => [d.id, d]))).get(ref) ?? found.record;
+    };
   }
 
   /** The records of the memory this repository works from: the overlay too when that is where its
@@ -3282,7 +3291,8 @@ export class HunchStore {
     const files = promptPaths(target, this.paths.root).filter((f) => this.isKnownPath(f)).slice(0, 3);
     const hits = this.withRecordsFor(files, this.rankedSearch(target, 8));
     if (!hits.length) return { ctx, hits, named };
-    const found = (kind: string): unknown[] => hits.filter((h) => h.kind === kind).map((h) => this.toldRecord(h.ref)).filter(Boolean);
+    const record = this.toldRecords();
+    const found = (kind: string): unknown[] => hits.filter((h) => h.kind === kind).map((h) => record(h.ref)).filter(Boolean);
     return {
       hits,
       named,

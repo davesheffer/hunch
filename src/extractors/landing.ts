@@ -16,7 +16,7 @@ import type { Decision } from "../core/types.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { branchesContaining, commitPatchIds, commitRepairStatus, isCompleteRepo, ownCommits } from "./git.js";
 import { initiatorChildEnv } from "../synthesis/initiator.js";
-import { currentSha, recommitted, rewrittenFrom } from "./rewrites.js";
+import { currentSha, currentShas, recommitted, rewrittenFrom } from "./rewrites.js";
 import { branchLanding, type BranchLanding } from "./workspaces.js";
 
 const UNMERGED = "unmerged:", DROPPED = "dropped:", WORK = "work:", SQUASH = "squash:", LANDED = "landed:", AMENDS = "amends:", REVERTS = "reverts:";
@@ -230,8 +230,9 @@ function revertOf(d: Decision, r: Revert): "reverted" | "maybe" | null {
 
 /** Each decision on the commit a rebase made of its own. */
 function followed(decisions: Decision[], root: string): Decision[] {
+  const current = currentShas(root);
   const moved = decisions.map((d) => {
-    const was = shaOf(d), now = was && currentSha(root, was);
+    const was = shaOf(d), now = was && current(was);
     if (now === was) return d;
     return d.commit ? { ...d, commit: now } : { ...d, provenance: { ...d.provenance, evidence: d.provenance.evidence.map((e) => (e === `${WORK}${was}` || e === `${SQUASH}${was}` ? e.replace(was, now) : e)) } };
   });
@@ -241,10 +242,14 @@ function followed(decisions: Decision[], root: string): Decision[] {
 /** Written by a capture from the commit alone; nobody has stood behind it yet. */
 const isDraft = (d: Decision): boolean => /^(?:inferred|llm_draft)/.test(d.provenance.source) && !d.provenance.source.includes("human");
 
-/** Two commits of one second: git knows which came first. */
+/** Two commits of one second: git knows which came first. Where two commits meet never changes, so
+ *  it is asked once (no answer is not kept: a commit may still be fetched). */
+const bases = new Map<string, string>();
 const olderCommit = (root: string, a: Decision, b: Decision): number => {
   if (!a.commit || !b.commit || sameCommit(a.commit, b.commit)) return 0;
-  const base = git(["merge-base", a.commit, b.commit], root).trim();
+  const key = [root, a.commit, b.commit].join("\0");
+  const base = bases.get(key) ?? git(["merge-base", a.commit, b.commit], root).trim();
+  if (base && bases.size < 10_000) bases.set(key, base);
   return !base ? 0 : sameCommit(base, a.commit) ? -1 : sameCommit(base, b.commit) ? 1 : 0;
 };
 

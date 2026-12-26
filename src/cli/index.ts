@@ -2768,7 +2768,8 @@ program
       console.log(`No matches for "${q}".`);
     } else {
       console.log(`Top matches for "${q}"${how}:\n`);
-      for (const h of hits) console.log(formatSearchHit(h, isStateKind(h.kind) || h.kind === "decisions" || h.kind === "constraints" ? store.toldRecord(h.ref) : undefined, isPrivateHere(store, h.ref)));
+      const record = store.toldRecords();
+      for (const h of hits) console.log(formatSearchHit(h, isStateKind(h.kind) || h.kind === "decisions" || h.kind === "constraints" ? record(h.ref) : undefined, isPrivateHere(store, h.ref)));
     }
     store.close();
   });
@@ -5993,7 +5994,8 @@ program
       const hits = found.filter((h) => !isStateKind(h.kind));
       if (hits.length || stateGrounding.length) {
         console.log(`No file/symbol resolves for "${target}" — closest graph matches instead:\n`);
-        for (const h of hits) console.log(formatSearchHit(h, h.kind === "decisions" ? store.toldRecord(h.ref) : undefined));
+        const record = store.toldRecords();
+        for (const h of hits) console.log(formatSearchHit(h, h.kind === "decisions" ? record(h.ref) : undefined));
         if (slice) {
           const stateHits = [...slice.derived, ...slice.commitments, ...slice.receipts];
           if (stateHits.length) {

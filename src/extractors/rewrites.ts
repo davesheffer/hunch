@@ -40,8 +40,15 @@ function read(root: string): Rewrites {
 }
 
 /** What a commit is now: itself, or the commit a rebase made of it. Keeps the length it was given in. */
-export function currentSha(root: string, sha: string): string {
-  const { to, short } = read(root);
+export const currentSha = (root: string, sha: string): string => currentShas(root)(sha);
+
+/** The same for many commits, with one look at the list. */
+export function currentShas(root: string): (sha: string) => string {
+  const list = read(root);
+  return (sha) => follow(list, sha);
+}
+
+function follow({ to, short }: Rewrites, sha: string): string {
   if (!short.size) return sha;
   let at = sha.toLowerCase();
   if (at.length < 7) return sha;
@@ -55,8 +62,8 @@ export function currentSha(root: string, sha: string): string {
 
 /** The commits that became `sha`, through any number of rebases. */
 export function rewrittenFrom(root: string, sha: string): string[] {
-  const { to } = read(root);
-  return Object.keys(to).filter((old) => old !== sha && currentSha(root, old) === sha);
+  const list = read(root);
+  return Object.keys(list.to).filter((old) => old !== sha && follow(list, old) === sha);
 }
 
 interface Row { sha: string; what: string }

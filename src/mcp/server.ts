@@ -1763,8 +1763,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     async ({ query }): Promise<ToolResult> => {
       const hits = await store.hybridSearch(query, QUERY_HITS, { embedder: await embedderReady });
       if (!hits.length) return ok(`No matches for "${echo(query)}".`);
+      const record = store.toldRecords();
       const lines = hits.map((h) => {
-        const r = store.toldRecord(h.ref);
+        const r = record(h.ref);
         return `${formatSearchHit(h, r)}${provLine(r as Parameters<typeof provLine>[0])}`;
       });
       return ok(`Top matches for "${echo(query)}": ${LOOKUP_DATA_FRAMING}\n\n${lines.join("\n")}`);

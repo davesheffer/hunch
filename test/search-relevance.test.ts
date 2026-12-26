@@ -102,3 +102,14 @@ test("a hook lists only a few decisions of a busy file, and those the prompt ask
   assert.equal(got.length, 6);
   assert.ok(got.includes("dec_sure_0") && got.includes("dec_sure_9"));
 });
+
+test("a list of results works out the decisions once, not once per result", (t) => {
+  const store = memory(t);
+  const refs = store.json.loadAll("decisions").map((d) => d.id).slice(0, 5);
+  const told = store.told.bind(store);
+  let times = 0;
+  store.told = (...args) => { times++; return told(...args); };
+  const record = store.toldRecords();
+  assert.deepEqual(refs.map((ref) => (record(ref) as Decision).id), refs);
+  assert.equal(times, 1);
+});

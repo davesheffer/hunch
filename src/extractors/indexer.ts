@@ -497,13 +497,8 @@ function scanWith(answers: ParseAnswers, store: HunchStore, root: string, opts: 
   const pyRoots = [...fileSymbols.keys()].some((f) => f.startsWith("src/")) ? ["", "src"] : [""];
   const goModule = readGoModulePath(root);
   const trackedFiles = new Set(fileSymbols.keys());
-  // A Go spec resolves the same from every importing file: scan once per package.
-  const goPackages = new Map<string, string[]>();
-  const goFilesOf = (spec: string): string[] => {
-    let files = goPackages.get(spec);
-    if (!files) goPackages.set(spec, files = goPackageFiles(spec, fileSymbols, goModule));
-    return files;
-  };
+  const goPackages = goFilesByDir(fileSymbols.keys());
+  const goFilesOf = (spec: string): string[] => goPackages.get(goPackageDir(spec, goModule)) ?? [];
   // A module defined more than once (duplicated across apps or test support) is
   // ambiguous: no edge rather than a guess.
   const elixirModuleId = (fqn: string | null): string | null => {
@@ -1157,15 +1152,17 @@ function readGoModulePath(root: string): string | null {
  *  suffix guessing, a wrong depends_on edge is worse than a missing one. A Go
  *  import names a PACKAGE (directory): its first file identifies the component
  *  for a depends_on edge, and a package-qualified call may land in any of them. */
-function goPackageFiles(spec: string, fileSymbols: Map<string, string[]>, goModule: string | null): string[] {
+function goPackageDir(spec: string, goModule: string | null): string {
   const dir = goModule && spec === goModule ? "" : goModule && spec.startsWith(`${goModule}/`) ? spec.slice(goModule.length + 1) : spec;
-  const out: string[] = [];
-  for (const f of fileSymbols.keys()) {
-    if (!f.endsWith(".go")) continue;
-    const d = toPosix(dirname(f));
-    if (dir === "" ? d === "." : d === dir) out.push(f);
-  }
-  return out.sort(compareCodeUnits);
+  return dir === "" ? "." : dir;
+}
+
+/** The .go files of each directory: read once, however many packages are imported. */
+function goFilesByDir(files: Iterable<string>): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const f of files) if (f.endsWith(".go")) pushInto(out, toPosix(dirname(f)), f);
+  for (const list of out.values()) list.sort(compareCodeUnits);
+  return out;
 }
 
 interface ComponentDraft extends Component {
