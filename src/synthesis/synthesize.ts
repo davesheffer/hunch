@@ -7,7 +7,7 @@
  * the same commit updates rather than duplicates. New records are LOW-confidence
  * and `proposed` until confirmed — advisory and cheap to discard.
  */
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import { amendsTags, copyOfPicked, DETACHED, followRebase, revertsTags, unmergedTag } from "../extractors/landing.js";
@@ -413,6 +413,7 @@ export async function recordFailure(
   opts: { private?: boolean; byPerson?: boolean } = {},
 ): Promise<FailureResult> {
   const symbols = store.json.loadAll("symbols");
+  failure = { ...failure, message: withoutRoot(failure.message, root) };
   const testFile = failure.file ? ownPath(failure.file, root, symbols) : undefined;
   const suspects = rankSuspects(symbols, failure.message, testFile).slice(0, 6);
 
@@ -680,6 +681,18 @@ function raiseFragility(store: HunchStore, files: string[], home: SynthesisHome)
       }
     }
   }
+}
+
+/** `text` with this checkout's own folder taken off the paths in it: a shared record must
+ *  not carry where one person keeps the code. Reads `file://` and Windows paths too. */
+export function withoutRoot(text: string, root: string): string {
+  let real = root;
+  try { real = realpathSync.native(root); } catch { /* the given spelling will do */ }
+  for (const dir of new Set([root, real])) {
+    const path = dir.split(/[\\/]+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[\\\\/]+");
+    text = text.replace(new RegExp(`(?<![\\w.-])(?:file:/{2,3})?${path}[\\\\/]+`, "g"), "");
+  }
+  return text;
 }
 
 /** The path a runner printed, as this repository knows it: absolute paths and bare names (`FooTest.java`) included. */
