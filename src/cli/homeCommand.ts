@@ -45,7 +45,7 @@ export async function needsYou(store: HunchStore, root: string): Promise<string[
     ...(open ? [`${many(open, "open question")} only you can settle: hunch escalations shows ${open === 1 ? "it" : "them"}`] : []),
     ...(left ? [`${many(left, "place")} still ${left === 1 ? "follows" : "follow"} a replaced decision: hunch sync shows ${left === 1 ? "it" : "them"}`] : []),
     ...(memoryStranded(root) ? ["what was just saved goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager"] : []),
-    ...(waiting ? [`${many(waiting, "saved change")} your team does not have yet: hunch sync sends ${waiting === 1 ? "it" : "them"}`] : []),
+    ...(waiting ? [`${many(waiting, "saved change")} ${store.mode === "private" ? "only this computer has" : "your team does not have yet"}: hunch sync sends ${waiting === 1 ? "it" : "them"}`] : []),
   ];
 }
 

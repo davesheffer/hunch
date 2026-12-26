@@ -15,7 +15,7 @@ $ hunch sync
   • A document still names a replaced decision: docs/cart.md, line 3: follows dec_e290237499, …
 ```
 
-`hunch sync` does what has only one right answer: it gets and sends your team's memory, adds commits that were missed, corrects the names of moved files and updates the documents Hunch writes itself. What needs a choice it tells you, and leaves alone. In the folder above your projects it goes through all of them.
+`hunch sync` does what has only one right answer: it gets and sends your team's memory, adds commits that were missed, corrects the names of moved files puts records together that a Git merge left with two versions in them, and updates the documents Hunch writes itself. What needs a choice it tells you, and leaves alone. In the folder above your projects it goes through all of them.
 
 You rarely need to type it. Once a day Hunch looks for documents and files that still follow a replaced decision. When there is one, your assistant tells you once, at the end of its answer, and offers to fix it. `hunch switches daily_check off` stops that.
 

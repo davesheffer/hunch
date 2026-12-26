@@ -33,7 +33,7 @@ import { resolveInvocation } from "./invocation.js";
 
 /** `hunch sync` with nothing after it: brings memory, documents and team in line where only one
  *  answer is possible, and says in plain words what a person has to decide. */
-export async function putInOrder(store: HunchStore, root: string, pulled: string | null, followMoves: () => { count: number; homes: Iterable<MemoryHome> }): Promise<string> {
+export async function putInOrder(store: HunchStore, root: string, { pulled, why = "" }: { pulled: string | null; why?: string }, followMoves: () => { count: number; homes: Iterable<MemoryHome> }): Promise<string> {
   const did: string[] = [], failed: string[] = [], notes: string[] = [];
   const attempt = async (what: string, step: () => void | Promise<void>): Promise<void> => {
     try { await step(); } catch (e) { failed.push(`${what}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`); }
@@ -41,7 +41,8 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   const paths = hunchPaths(root), stopped = !!savingStopped(paths);
   const alone = store.workingPrivately || stopped, git = isGitRepo(root), homes = new Set<MemoryHome>();
 
-  if (pulled === "updated") did.push("Got your team's latest memory");
+  const theirs = store.mode === "private" ? "your private memory's repository" : "your team";
+  if (pulled === "updated") did.push(store.mode === "private" ? "Got what you saved on another computer" : "Got your team's latest memory");
 
   if (git && !alone) await attempt("Your latest commits", async () => {
     const missed = missedCommits(root);
@@ -121,10 +122,11 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   await attempt("Saving", () => {
     if (store.autoCommit && homes.size) flushMemoryHomes(store, paths.hunch, homes, "hunch: put memory in order");
     const waiting = store.privateDir && !store.workingPrivately ? unpushedMemory(store.privateDir) : 0;
-    if (!waiting) return;
+    if (pulled === "failed") failed.push(`${store.mode === "private" ? "Your private memory's repository" : "Your team's memory"} could not be reached, so newer records may be missing here${waiting ? ` and ${many(waiting, "saved change")} ${waiting === 1 ? "waits" : "wait"} to be sent. Hunch keeps trying` : ""}${why ? ` (${why})` : ""}`);
+    if (!waiting || pulled === "failed") return;
     const sent = syncExistingHunch(store.privateDir!, root, undefined, sharedRemoteFor(store));
-    if (sent === "failed") failed.push(`${many(waiting, "saved change")} could not be sent to your team. Hunch keeps trying`);
-    else did.push(`Sent ${many(waiting, "saved change")} to your team`);
+    if (sent === "failed") failed.push(`${many(waiting, "saved change")} could not be sent to ${theirs}. Hunch keeps trying`);
+    else did.push(`Sent ${many(waiting, "saved change")} to ${theirs}`);
   });
 
   const drift = computeDrift(store, root), left = plainly(drift.findings);

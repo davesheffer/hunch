@@ -42,7 +42,7 @@ Hunch connects to a repository named in a project only after you said so with `-
 
 ## Day to day
 
-There is nothing to do. What one person saves is pushed to the shared memory, and the others' assistants get it when a session starts, or about a minute later in a session that is already running. If you were offline, `hunch shared --sync` sends it now.
+There is nothing to do. What one person saves is pushed to the shared memory, and the others' assistants get it when a session starts, or about a minute later in a session that is already running. If you were offline, it goes along with the next save, and `hunch sync` sends it now. `hunch sync` also says so when the shared memory can't be reached.
 
 ```console
 from your team … "Should the cart survive signing out?" (dana, just now; being considered, not agreed)

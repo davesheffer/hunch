@@ -1194,9 +1194,11 @@ program
     const quietFail = (msg: string) => { if (opts.quiet) process.exitCode = 1; else fail(msg); };
     if (!sha && !Object.keys(opts).length) {
       if (answeredAbove(findRoot(), ["sync"])) return;
-      const { store, root, teamPullStatus } = storeFor();
+      const { store, root, teamPullStatus, teamPullDetail } = storeFor({ requireFreshTeamMemory: true });
       try {
-        console.log(await putInOrder(store, root, teamPullStatus, () => catchUpMoves(store, root)));
+        const own = store.mode === "private" && store.privateDir && !store.workingPrivately && hasRemote(store.privateDir) ? pullHunchStatusDetailed(store.privateDir, { waitForLockMs: 5_000 }) : null;
+        const detail = own?.detail ?? teamPullDetail;
+        console.log(await putInOrder(store, root, { pulled: own?.status ?? teamPullStatus, why: detail && describePullFailure(detail) }, () => catchUpMoves(store, root)));
       } finally { store.close(); }
       return;
     }
