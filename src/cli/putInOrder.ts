@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { DRIFT_PLAIN } from "../core/driftAdvice.js";
 import { computeDrift, type DriftFinding } from "../core/drift.js";
 import { isImportedAdrDecision } from "../core/importReview.js";
+import { collisionText } from "../core/leftovers.js";
 import { configNeeds, savingStopped } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
 import { notEnglish } from "../core/saidRules.js";
@@ -15,6 +16,7 @@ import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { hooksToRenew } from "../integrations/health.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
+import { mendLeftConflicts } from "../integrations/leftConflicts.js";
 import { bringBackEnglish } from "../integrations/lostEnglish.js";
 import { moveCameBack } from "../integrations/homePolicy.js";
 import { refreshMadrCorpus } from "../integrations/madrManifest.js";
@@ -55,6 +57,12 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   if (git && !isLinkedWorktree(root)) await attempt("Git hooks", () => {
     const fixed = refreshGitHooks(root, resolveInvocation().shell);
     if (fixed.length) did.push(`Brought Hunch's Git hooks up to date: ${fixed.join(", ")}`);
+  });
+
+  if (!stopped) await attempt("Records with two versions in them", () => {
+    const { mended, homes: touched } = mendLeftConflicts(store);
+    for (const home of touched) homes.add(home);
+    if (mended.length) did.push(`Put ${many(mended.length, "record")} together that a Git merge had left with two versions in it: ${listed(mended)}`);
   });
 
   if (git && !alone) await attempt("English lines", () => {
@@ -120,8 +128,8 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   });
 
   const drift = computeDrift(store, root), left = plainly(drift.findings);
-  for (const [topic, both] of topicCollisions(store.told())) left.push(`"${topic}" has ${both.length} current decisions: ${both.map((d) => d.id).join(", ")}`);
   const forAssistant = left.length > 0;
+  for (const [topic, both] of topicCollisions(store.told())) left.push(`${collisionText(topic, both)}. Tell your assistant which one stands`);
   left.unshift(...configNeeds(paths));
   if (memoryStranded(root)) left.push("New memory goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager");
   const older = hooksToRenew(root).map((name) => ({ cursor: "Cursor", vscode: "Copilot", antigravity: "Antigravity" })[name]);

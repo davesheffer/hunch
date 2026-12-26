@@ -26,6 +26,7 @@ import { isBareDraft } from "./statedReason.js";
 import { toPosixTarget } from "./paths.js";
 import { rejectedYetTaken } from "./dupdetect.js";
 import { canReplace, currentForTopic, elsewhere, isLive } from "./topics.js";
+import { isDisputed } from "./standing.js";
 import { evaluatePremises, type PremiseEnv } from "./premises.js";
 import { namesGone, withdrawnOnly, type Doc } from "./livingDocs.js";
 import type { Decision } from "./types.js";
@@ -37,8 +38,8 @@ import { ADR_FILE_RE } from "../extractors/adrImport.js";
 import { adrChanges } from "../integrations/adrFollow.js";
 import { exportedHlds } from "../integrations/generatedExports.js";
 import { computeMadrDrift, readMadrManifest } from "../integrations/madrManifest.js";
-import { rulesLeftBehind, rulesWithoutFiles } from "../extractors/moves.js";
 import { trackedRecords, withoutItsCode } from "../extractors/landing.js";
+import { rulesLeftBehind, rulesWithoutFiles } from "../extractors/moves.js";
 import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo, lastRemovalOf } from "../extractors/git.js";
 
 export const DRIFT_KINDS = ["dead-ref", "rule-covers-nothing", "rule-files-moved", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "doc-names-withdrawn", "doc-left-behind", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan", "adr-changed", "hld-stale", "rejected-taken"] as const;
@@ -135,13 +136,13 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
   // A record of the commit that removed or renamed a file names that file rightly.
   const gone = recordsOnly ? new Set<string>() : absentInCommit(decisions.filter((d) => d.commit && !isBareDraft(d)).flatMap((d) => d.related_files
     .filter((f) => f && !f.includes("*") && !existsSync(join(root, f))).map((file) => ({ commit: d.commit!, file }))), root);
-  for (const d of decisions) {
   // A squash or a rebase merge gives the work another commit, and a clone made later never sees the
   // branch's own. The record is in this history, and so is a change to its files: nothing is lost.
   const adrift = recordsOnly || deps.commitResolvable ? [] : decisions.filter((d) => d.commit && !outside.has(d.id) && !commitResolvable(d.commit));
   const tracked = trackedRecords(root, adrift.map((d) => d.id)), missing = new Set(withoutItsCode(adrift, root).map((d) => d.id));
   const merged = new Set(adrift.filter((d) => d.related_files.length && tracked.has(d.id) && !missing.has(d.id)).map((d) => d.id));
 
+  for (const d of decisions) {
     // 1. DEAD-REFERENCE — only for in-force decisions; a superseded one referencing
     //    a since-deleted file is legitimate history, not drift.
     //    Work that is still on another branch may name files and a commit this checkout lacks.
@@ -178,6 +179,8 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
       const target = byId.get(d.supersedes);
       if (!target) {
         findings.push({ kind: "supersede", id: d.id, detail: `supersedes "${d.supersedes}", which does not exist` });
+      } else if (isDisputed(target) && isDisputed(d)) {
+        // They replace each other: a person is asked which one stands.
       } else if (target.status !== "superseded" || target.superseded_by !== d.id) {
         findings.push({
           kind: "supersede",

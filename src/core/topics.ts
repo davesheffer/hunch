@@ -33,6 +33,22 @@ export function canReplace(by: Decision, old: string, get: (id: string) => Decis
   return !!end && !seen.has(end.id) && isInForce(end);
 }
 
+/** Decisions that ended up replacing each other: two people settled one question the opposite way on two
+ *  branches, and the merge kept both. Read as stored, none of them would be in force. */
+export function replacedInCircle(decisions: readonly Decision[]): Decision[][] {
+  const byId = new Map(decisions.filter((d) => d.superseded_by).map((d) => [d.id, d] as const));
+  const circles: Decision[][] = [], done = new Set<string>();
+  for (const start of byId.values()) {
+    const path: Decision[] = [];
+    for (let at: Decision | undefined = start; at && !done.has(at.id); at = byId.get(at.superseded_by!)) { done.add(at.id); path.push(at); }
+    const back = path.length > 1 ? path.findIndex((d) => d.id === path.at(-1)!.superseded_by) : -1;
+    if (back >= 0 && path.length - back > 1) circles.push(path.slice(back).sort((a, b) => a.id.localeCompare(b.id)));
+  }
+  return circles;
+}
+/** One of such a circle, in force again. */
+export const reopened = (d: Decision): Decision => ({ ...d, status: "accepted", superseded_by: null, valid_to: null });
+
 /** Whether `store.told()` says this decision's work isn't in this checkout: on a branch that is
  *  not merged, or on one that never was. */
 export const elsewhere = (d: Pick<Decision, "title">): boolean => /^\((?:(?:on branch .+|made with no branch checked out.*), not merged yet|from branch .+, never merged)\) /.test(d.title);

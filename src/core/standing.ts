@@ -5,7 +5,7 @@
  * Decisions told this way are for reading only: never write one back.
  */
 import type { Constraint, Decision } from "./types.js";
-import { topicCollisions } from "./topics.js";
+import { reopened, replacedInCircle, topicCollisions } from "./topics.js";
 
 export const REVERTED = "(its commit was reverted) ";
 export const WORK_REVERTED = "(the work it was decided for was reverted) ";
@@ -25,8 +25,11 @@ export function standing(d: Pick<Decision, "status" | "superseded_by" | "title">
   return isDisputed(d) ? "UNRESOLVED" : d.status;
 }
 
-/** Two live decisions on one topic: neither is what was decided. */
-export function withDisputes(decisions: Decision[]): Decision[] {
+/** Two live decisions on one topic: neither is what was decided. Nor is either of two that replace each
+ *  other; those are both told as in force, under one topic, so that every reader asks. */
+export function withDisputes(stored: Decision[]): Decision[] {
+  const circles = new Map(replacedInCircle(stored).flatMap((all) => all.map((d) => [d.id, all.find((o) => o.topic)?.topic ?? all[0]!.title] as const)));
+  const decisions = circles.size ? stored.map((d) => (circles.has(d.id) ? { ...reopened(d), topic: circles.get(d.id)! } : d)) : stored;
   const open = topicCollisions(decisions);
   if (!open.size) return decisions;
   const rivals = new Map([...open.values()].flatMap((all) => all.map((d) => [d.id, all.filter((o) => o.id !== d.id).map((o) => o.id)] as const)));

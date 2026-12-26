@@ -253,7 +253,8 @@ import { scopePath } from "../core/stateContract.js";
 import { movePublicMemoryToPrivate } from "../store/privateMigrate.js";
 import { ENTITY_KINDS } from "../core/types.js";
 import { formatWhyRecord, WHY_RECORD_ID } from "../core/whyRecord.js";
-import { bareTitle, standing } from "../core/standing.js";
+import { bareTitle, isDisputed, standing } from "../core/standing.js";
+import { mendLeftConflicts } from "../integrations/leftConflicts.js";
 import { isPrivateHere, reviewJson, whyJson } from "./jsonViews.js";
 import { planCompaction } from "../store/compact.js";
 import { repairDecisionReference } from "../core/refrepair.js";
@@ -6110,7 +6111,7 @@ program
       store.close();
       return fail(`--by decision "${opts.by}" not found in the ${home} store that holds "${oldId}"`);
     }
-    if (by.id !== oldId && !canReplace(by, oldId, (id) => store.decisionInStore(id, priv))) {
+    if (by.id !== oldId && !store.told().some((d) => d.id === by.id && isDisputed(d)) && !canReplace(by, oldId, (id) => store.decisionInStore(id, priv))) {
       store.close();
       return fail(`--by decision "${opts.by}" is not in force itself${by.superseded_by ? ` (replaced by ${by.superseded_by})` : ""}, so nothing would apply any more. To withdraw "${oldId}" with nothing in its place: hunch remove ${oldId}`);
     }
@@ -7563,6 +7564,7 @@ program
         const { homes } = settleLandings(store, root);
         if (!store.workingPrivately) try { for (const home of catchUpMoves(store, root).homes) homes.add(home); } catch { /* hunch sync tries again */ }
         // A finding committed here waits for the next commit, or every clone would commit the same.
+        try { for (const home of mendLeftConflicts(store).homes) homes.add(home); } catch { /* hunch sync tries again */ }
         try { if (settleFindings(store, root, ["private"]).settled.length) { homes.add("private"); store.reindex(); } } catch { /* the next commit tries again */ }
         if (homes.size) pumpMemoryHomes(store, root, homes, "hunch: note where branch work went");
       }

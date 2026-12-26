@@ -33,13 +33,13 @@ export function projectsBelow(dir: string): string[] {
 
 /** What needs a person, in plain words. */
 export async function needsYou(store: HunchStore, root: string): Promise<string[]> {
-  const sign = pendingSignoffs(store).needed.length, left = findLeftovers(store, root).length;
+  const sign = pendingSignoffs(store).needed.length, left = findLeftovers(store, root).filter((l) => !l.asked).length;
   // Sign-off already counts a decision whose reason ran out.
   const open = actionableEscalations(await openQuestions(store, root)).filter((e) => e.kind !== "premise-stale").length;
   const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0, broken = store.damagedFiles().length;
   return [
     ...configNeeds(hunchPaths(root)),
-    ...(broken ? [`${many(broken, "saved record")} can't be read and ${broken === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken === 1 ? "it" : "them"} back`] : []),
+    ...(broken ? [`${many(broken, "saved record")} can't be read and ${broken === 1 ? "is" : "are"} not used: hunch sync repairs ${broken === 1 ? "it" : "them"}, or says what to do`] : []),
     ...(memoryElsewhere(root) ? ["this project's memory, kept in a private place, isn't connected on this computer: hunch private --repo <its address>"] : []),
     ...(sign ? [`${many(sign, "rule or decision", "rules or decisions")} to sign: tell your assistant "what needs my sign-off?"`] : []),
     ...(open ? [`${many(open, "open question")} only you can settle: hunch escalations shows ${open === 1 ? "it" : "them"}`] : []),
