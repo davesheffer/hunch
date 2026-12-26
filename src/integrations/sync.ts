@@ -35,6 +35,7 @@
  * stages exactly those into the user's own next commit, all or nothing, and the post-commit
  * sync reconciles what that commit took. Grounding docs are never refreshed or staged there.
  */
+import { claimMemory } from "./memoryOwner.js";
 import { noteSaved } from "../core/saveNudge.js";
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -76,6 +77,7 @@ export function flushMemoryHome(
   if (named?.length && named.every((id) => store.isPersonalId(id))) return null;
   if (home === "private") {
     if (!store.privateAutoCommit || !store.privateDir) return null;
+    claimMemory(store.publicRoot, store.privateDir);
     return commitAndPushHunch(store.privateDir, message, {
       push: true,
       protectedRepoRoot: store.publicRoot,
@@ -114,6 +116,7 @@ export function flushMemoryHomes(
  *  otherwise (manual `hunch private --sync` still works). Never throws. */
 export function flushPrivate(store: HunchStore, message: string): void {
   if (store.privateAutoCommit && store.privateDir) {
+    claimMemory(store.publicRoot, store.privateDir);
     commitAndPushHunch(store.privateDir, message, {
       push: true,
       protectedRepoRoot: store.publicRoot,
@@ -758,6 +761,7 @@ function flushStore(
   // EVERY capture in the overlay, so the flush must go there too — one source of truth.
   if (store.captureHome(isPrivate, kind ?? null) === "private") {
     if (store.privateAutoCommit && store.privateDir) {
+      claimMemory(store.publicRoot, store.privateDir);
       return commitAndPushHunch(store.privateDir, message, {
         push: true,
         observe,

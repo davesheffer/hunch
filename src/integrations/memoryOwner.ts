@@ -43,29 +43,28 @@ const holdsRecords = (hunchDir: string): boolean => ["decisions", "constraints",
   try { return readdirSync(join(hunchDir, kind)).some((n) => n.endsWith(".json")); } catch { return false; }
 });
 
-export type MemoryFit = { refused: string } | { claim: boolean; warn?: string };
-
-/** Asked before a project connects to a memory. A memory from before owners were noted stays usable. */
-export function memoryFits(root: string, hunchDir: string): MemoryFit {
+/** Asked before a project connects to a memory. `refused` when it is another project's; `warn` when it
+ *  holds records from before owners were noted, which stays usable. */
+export function memoryFits(root: string, hunchDir: string): { refused?: string; warn?: string } {
   const known = owners(hunchDir), id = repoIdOf(root);
-  if (known.some((o) => o.id === id)) return { claim: false };
-  if (!known.length) {
-    if (!holdsRecords(hunchDir) || connectedTo(root, hunchDir)) return { claim: true };
-    return { claim: false, ...(id ? {} : { warn: "this memory already holds records. If they are another project's, use a repository or folder of its own for each project" }) };
-  }
+  if (connectedTo(root, hunchDir) || known.some((o) => o.id === id)) return {};
+  if (!known.length) return holdsRecords(hunchDir) && !id ? { warn: "this memory already holds records. If they are another project's, use a repository or folder of its own for each project" } : {};
   const first = firstCommits(root), same = known.find((o) => o.first_commits.some((c) => first.includes(c)));
   if (same) {
     if (!id) writeConfig(hunchPaths(root), { repo_id: same.id });
-    return { claim: !!id };
+    return {};
   }
-  if (!id && !first.length) return { claim: false };
+  if (!id && !first.length) return {};
   return { refused: "this is the memory of another project. Two projects in one memory would be told each other's reasons, so use a repository or folder of its own for each project" };
 }
 
-/** Note that this memory is this project's. It travels with the next save. */
+/** Note whose memory this is, with the first save: an empty memory repository has nothing to commit yet. */
 export function claimMemory(root: string, hunchDir: string): void {
-  const id = repoIdOf(root), file = join(ownersDir(hunchDir), `${id}.json`);
-  if (!id || existsSync(file)) return;
-  mkdirSync(ownersDir(hunchDir), { recursive: true });
-  writeFileAtomic(file, `${JSON.stringify({ id, first_commits: firstCommits(root) }, null, 2)}\n`);
+  try {
+    if (existsSync(ownersDir(hunchDir)) || !holdsRecords(hunchDir)) return;
+    const id = repoIdOf(root);
+    if (!id) return;
+    mkdirSync(ownersDir(hunchDir), { recursive: true });
+    writeFileAtomic(join(ownersDir(hunchDir), `${id}.json`), `${JSON.stringify({ id, first_commits: firstCommits(root) }, null, 2)}\n`);
+  } catch { /* the next save notes it */ }
 }

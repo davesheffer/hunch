@@ -655,8 +655,11 @@ program
     // store — a fresh clone wires itself to it before anything reads memory, so every
     // teammate/agent resolves the same single source of truth with zero manual setup.
     // Trusting that store is the person's step, so without it only this clone's own part is set up.
-    const untrusted = unconnectedTeam(root);
-    const { store, teamWired } = untrusted ? { store: new HunchStore(paths), teamWired: null } : openTeamStore(root);
+    // Where this machine already resolves a store for it, openTeamStore decides, and refuses.
+    let untrusted = unconnectedTeam(root);
+    const own = untrusted ? new HunchStore(paths) : null;
+    if (own?.privateDir) { own.close(); untrusted = null; }
+    const { store, teamWired } = own && untrusted ? { store: own, teamWired: null } : openTeamStore(root);
     const inv = resolveInvocation();
     // Step lines are collected: the default output is a short summary with one next
     // step; `--details` prints every step as written. Warnings always print.
@@ -920,15 +923,15 @@ program
       return;
     }
     console.log(`🧠 Hunch is ${unfinished.length ? "partly " : ""}set up in ${root}`);
-    console.log(`  ✓ memory: .hunch/${teamWired ? ` (connected to your team's shared store)` : ""}`);
+    if (!untrusted) console.log(`  ✓ memory: .hunch/${teamWired ? ` (connected to your team's shared store)` : ""}`);
     if (summary.index) console.log(`  ✓ code index: ${summary.index}`);
     if (summary.hooks.length) console.log(`  ✓ git hooks: ${summary.hooks.join(", ")} (${summary.commits})`);
     else if (summary.commits) console.log(`  ✓ commits: ${summary.commits}`);
     console.log(`  ✓ assistants: ${summary.assistants.join(", ")}`);
     if (summary.skipped.length) console.log(`    not found here, so not configured: ${summary.skipped.join(", ")} (add with --all-assistants)`);
     for (const l of lines) if (l.warn) console.log(l.text);
-    console.log("\nNext: reload your assistant, then ask it why a file you're about to change is built that way.");
-    console.log("No memory yet? Draft it from this repository's history: hunch backfill --since 90d");
+    if (!untrusted) console.log("\nNext: reload your assistant, then ask it why a file you're about to change is built that way.");
+    if (!untrusted) console.log("No memory yet? Draft it from this repository's history: hunch backfill --since 90d");
     console.log("More: hunch init --details (everything that was written) · hunch doctor (check the setup)");
   });
 
@@ -1961,7 +1964,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   }
   if (unfit) return fail(unfit);
   const fits = memoryFits(root, hunchDir);
-  if ("refused" in fits) return fail(`${opts.repo ?? hunchDir}: ${fits.refused}`);
+  if (fits.refused) return fail(`${opts.repo ?? hunchDir}: ${fits.refused}`);
   mkdirSync(dirname(hunchDir), { recursive: true });
   new JsonStore(hunchPathsForDir(hunchDir)).ensureDirs();
   const inv = resolveInvocation();
@@ -2042,7 +2045,6 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     // committed repo id lets a clone with no network origin (a local path) find it too.
     freshSetup?.markConfigWrite();
     worktreeNote += repoIdNote(root);
-    if (fits.claim) claimMemory(root, hunchDir);
     if (fits.warn) worktreeNote += `  ⚠ ${fits.warn}\n`;
     freshSetup?.markProfileWrite();
     writeRepoProfileOrWarn(root, { privateDir: resolve(hunchDir), mode, autoCommit: !!opts.autoCommit });
@@ -2111,6 +2113,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     const telling = refreshGroundingAfterMove(root, gstore, false);
     const leftDocs = [...new Set([...documents.kept, ...(telling.generated ?? []), ...telling.published.map((p) => p.doc), ...telling.failed.map((f) => f.doc)])];
     gstore.close();
+    claimMemory(root, real);
     const migrationCommit = !opts.migrate && !opts.autoCommit ? null : commitAndPushHunch(real, "hunch: absorb public memory into private overlay", {
       push: true,
       protectedRepoRoot: root,
