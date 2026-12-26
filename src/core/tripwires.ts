@@ -566,7 +566,9 @@ export function tripwireWords(tw: RejectedTripwire): string {
   if (tw.forbids.symbols.length) here.push(some(tw.forbids.symbols));
   const idioms = [...new Set(tw.forbids.patterns.map((p) => IDIOMS.find((i) => i.patterns?.includes(p))?.words ?? `a line matching /${p}/`))];
   here.push(...idioms);
-  return [anywhere, here.length ? `${here.join(" or ")}${scope}` : ""].filter(Boolean).join("; ");
+  const words = [anywhere, here.length ? `${here.join(" or ")}${scope}` : ""].filter(Boolean).join("; ");
+  const one = isHumanConfirmed(tw.provenance.source) ? null : oneUse(tw.alternative);
+  return one ? `${words}, where the change has to do with ${one.use}` : words;
 }
 
 /** What Hunch can and can't notice about a decision, one line per rejected option. */
@@ -619,6 +621,25 @@ export function aboutIt(d: Told, tw: RejectedTripwire, text: string): boolean {
   if (uses.some(([, use]) => use.test(low))) return true;
   const told = new Set(`${d.title} ${tw.alternative} ${d.decision}`.replace(/\S*[.(_]\S*/g, " ").toLowerCase().match(/[a-z]{4,}/g)?.filter((w) => !FILLER.has(w)).map((w) => w.replace(/(?:ies|es|s)$/, "")).filter((w) => w.length > 3));
   return low.split(/[^a-z]+/).some((w) => told.has(w) || told.has(w.replace(/(?:ies|es|s)$/, "")));
+}
+/** One use of a thing: "Redis sessions", "JWT in localStorage". Only when the words end there:
+ *  "Hotjar session recording" is all that Hotjar does. */
+const ONE_USE: ReadonlyArray<[RegExp, RegExp]> = [
+  [/^sessions?(?: stor(?:e|age))?$/i, /session|\bsess\b|connect-redis/i],
+  [/^(?:local|session)storage$/i, /(?:local|session)storage/i],
+  [/^(?:https?[- ]?only )?cookies?$/i, /cookie/i],
+];
+function oneUse(alternative: string): { thing: string; use: string; seen: RegExp } | null {
+  const said = /^\s*`?([\w.@/-]+)`?\s+(?:(?:in|for|as)\s+(?:the\s+|an?\s+)?)?`?([a-z][a-z -]*?)`?\s*(?:$|[:;,.(–—]|\s-\s)/i.exec(alternative);
+  const use = said && ONE_USE.find(([name]) => name.test(said[2]!));
+  return use ? { thing: said[1]!, use: said[2]!, seen: use[1] } : null;
+}
+/** The option turns down one use of a thing, and this text has nothing to do with that use. */
+export function otherUse(tw: RejectedTripwire, text: string): boolean {
+  const one = oneUse(tw.alternative);
+  if (!one) return false;
+  // What is kept there counts as well: a theme in localStorage is no token.
+  return !one.seen.test(text) || (/^(?:jwts?|tokens?)$/i.test(one.thing) && !/jwt|token|bearer|auth|login/i.test(text));
 }
 /** Folders a decision names as the place where the thing belongs: "env() only inside config/". */
 export function allowedIn(d: Told): string[] {
