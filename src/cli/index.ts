@@ -3288,6 +3288,14 @@ program
       console.log(`✓ recorded architectural invariant ${d.id}: "${opts.add}"`);
       console.log(`  ${opts.subject} ${arrow} ${opts.object ?? ""}${opts.transitive ? " (transitive)" : ""}   [${opts.assert}]`);
       if (!byPerson) console.log(`  ↳ recorded as a DRAFT: a person must approve it with "hunch review --accept ${d.id}" before it can fail a check.`);
+      // Say at once when it does not hold, or names something the code does not have: a typo is seen now, not in CI.
+      try {
+        const scan = scanRepo(store, root, { churn: false, source: { kind: "working" } });
+        assertCompleteRepoScan(scan);
+        for (const r of checkConformance(store, { graph: scan, decisions: [d] })) {
+          if (!r.satisfied || r.detail.includes("not found in the graph")) console.log(`  ⚠ ${r.satisfied ? "check the names" : "the code does not match it today"}: ${r.detail}`);
+        }
+      } catch (error) { console.log(`  ⚠ not checked against the code yet: ${(error as Error).message}`); }
       console.log(`  enforce on every change:  hunch conform --strict   (wire into CI alongside hunch ci)`);
       store.close();
       return;
@@ -3316,6 +3324,8 @@ program
       if (violations.length) {
         console.log(`\n⛔ ${violations.length} architectural invariant(s) the code no longer satisfies — an AI change drifted from the recorded architecture.`);
         if (opts.strict) process.exitCode = 1;
+      } else if (results.some((r) => !r.satisfied)) {
+        console.log(`\n⚠ no signed invariant is broken, but the code does not match ${results.filter((r) => !r.satisfied).length} draft(s) above. A person signs or drops a draft with \`hunch review\`.`);
       } else {
         console.log(`\n✅ the code satisfies every recorded architectural invariant.`);
       }
