@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cleanupDir } from "./helpers.js";
+import { closeFirst, tidyUp } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 
 // Hunch itself is stood in for, except where memory is really added.
@@ -14,7 +15,7 @@ else if (process.argv[2] === "mcp") createInterface({ input: process.stdin }).on
 
 function place(t: { after: (f: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "hunch-removeder-"));
-  t.after(() => cleanupDir(dir));
+  tidyUp(t, dir);
   const plugin = join(dir, "plugin"), work = join(dir, "work"), tmp = join(dir, "tmp"), at = (p: string) => join(work, p);
   for (const f of ["gate", "above", "overseer", "offer"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
   mkdirSync(join(plugin, "app", "dist", "cli"), { recursive: true }); mkdirSync(join(plugin, "app", "dist", "core")); mkdirSync(tmp);
@@ -56,7 +57,7 @@ test("offer: a no stays in the project, so a new machine doesn't ask either; bri
   assert.match(again, /clone: no Hunch memory; they said no on \d{4}.*To add it: `node/);
   assert.match(again, /An earlier no doesn't stand in the way/);
   mkdirSync(join(at("clone"), ".hunch")); assert.equal(settle("add", "clone", cloud).status, 1, "a failed yes leaves the no"); assert.ok(existsSync(join(at("clone"), ".hunch-removed")));
-  rmSync(join(at("clone"), ".hunch"), { recursive: true, force: true });
+  cleanupDir(join(at("clone"), ".hunch"));
   assert.match(settle("add", "clone", cloud).stdout, /added --memory-only[^]*next commit/);
   assert.equal(existsSync(join(at("clone"), ".hunch-removed")), false);
   assert.equal(say(at("clone"), prompt("fix the total", "d"), cloud), "");
@@ -87,9 +88,11 @@ test("offer: from above the projects it asks where work happens, and answers who
   assert.match(say(work, run("sed -i s/1/2/ notes/a.js")), /notes has no Hunch yet/);
 });
 
-test("offer: once added, the tools come in the running session", async (t) => {
+test("offer: once added, the tools come in the running session", { timeout: 120_000 }, async (t) => {
   const { at, repo, plugin, env, settle } = place(t); repo("shop");
-  const c = spawn(process.execPath, [join(plugin, "gate.cjs"), "mcp"], { cwd: at("shop"), env: { ...env, CLAUDE_PROJECT_DIR: at("shop") } }); t.after(() => c.kill());
+  const c = spawn(process.execPath, [join(plugin, "gate.cjs"), "mcp"], { cwd: at("shop"), env: { ...env, CLAUDE_PROJECT_DIR: at("shop") } }); 
+  // It runs in the folder that is taken away afterwards, which Windows refuses while it does.
+  closeFirst(t, () => new Promise((done) => { c.on("close", done); c.stdin.end(); }));
   let left = ""; const heard: any[] = [], wait: { want: (m: any) => boolean; ok: (m: any) => void }[] = [];
   c.stdout.on("data", (d) => { left += d; const all = left.split("\n"); left = all.pop()!; for (const l of all) { const m = JSON.parse(l); heard.push(m); for (const w of wait) if (w.want(m)) w.ok(m); } });
   const until = (want: (m: any) => boolean) => new Promise<any>((ok) => { const m = heard.find(want); if (m) ok(m); else wait.push({ want, ok }); });

@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cleanupDir } from "./helpers.js";
+import { closeFirst, tidyUp } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 
 // The gate decides which project an event is about. A stand-in for Hunch says where it was run and with what.
@@ -17,7 +18,7 @@ console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: e.hook_event_n
 
 function place(t: { after: (f: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "hunch-gate-"));
-  t.after(() => cleanupDir(dir));
+  tidyUp(t, dir);
   const plugin = join(dir, "plugin"), above = join(dir, "work"), tmp = join(dir, "tmp");
   mkdirSync(join(plugin, "app", "dist", "cli"), { recursive: true });
   mkdirSync(tmp);
@@ -103,7 +104,7 @@ test("plugin gate: its server has the tools of the project it starts in, none be
   const answer = (home: string) => new Promise<string>((ok) => {
     const c = spawn(process.execPath, [join(plugin, "gate.cjs"), "mcp"], { cwd: home, env: { ...env, CLAUDE_PROJECT_DIR: home } });
     c.stdin.on("error", () => {});
-    c.stdout.once("data", (d) => { c.kill(); ok(String(d)); });
+    c.stdout.once("data", (d) => { c.on("close", () => ok(String(d))); c.stdin.end(); setTimeout(() => c.kill(), 2000).unref(); });
     c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })}\n`);
   });
   assert.deepEqual(JSON.parse(await answer(at("plain"))).result.capabilities, { tools: { listChanged: true } }, "they come when memory is added");
@@ -112,7 +113,7 @@ test("plugin gate: its server has the tools of the project it starts in, none be
   assert.deepEqual(JSON.parse(await answer(at("shop"))).result.capabilities, {});
 });
 
-test("plugin gate: from above the projects each call names its project, and that one's server answers", async (t) => {
+test("plugin gate: from above the projects each call names its project, and that one's server answers", { timeout: 120_000 }, async (t) => {
   const { above, plugin, env, at } = place(t);
   // A stand-in server that says where it runs; it stops when asked to, as a crashed one would.
   writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), `import { basename } from "node:path"; import { createInterface } from "node:readline";
@@ -121,7 +122,8 @@ createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.par
   const result = m.method === "tools/list" ? { tools: [tool("hunch_why"), tool("hunch_compare")] } : m.method === "tools/call" ? { content: [{ type: "text", text: basename(process.cwd()) + " " + JSON.stringify(m.params.arguments) }] } : {};
   console.log(JSON.stringify({ jsonrpc: "2.0", id: m.id, result })); });`);
   const c = spawn(process.execPath, [join(plugin, "gate.cjs"), "mcp"], { cwd: above, env: { ...env, CLAUDE_PROJECT_DIR: above } });
-  t.after(() => c.kill());
+  // Its folder is taken away afterwards, which Windows refuses while it runs.
+  closeFirst(t, () => new Promise((done) => { c.on("close", done); c.stdin.end(); }));
   const answers = new Map<number, (m: any) => void>(); let left = "", n = 0;
   c.stdout.on("data", (d) => { left += d; const all = left.split("\n"); left = all.pop()!; for (const l of all) { const m = JSON.parse(l); answers.get(m.id)?.(m); } });
   const ask = (method: string, params: object = {}) => new Promise<any>((ok) => { answers.set(++n, ok); c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: n, method, params })}\n`); });
