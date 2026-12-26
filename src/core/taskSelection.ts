@@ -348,6 +348,19 @@ function proposedOption(prompt: string, alternatives: readonly string[], subject
   return false;
 }
 
+/** Words every codebase is full of: alone they never point at one rule. */
+const EVERYDAY_WORDS: ReadonlySet<string> = lexicalTokens("get set has make create update add delete remove list item name type value file data user id test index util utils helper main app config common base core shared service server client api page view model store state handler manager error result text string number read write load save run start stop open close check show send find build parse format init new old all one default options input output key code function module class component route request response query task job event log message content line path url code src lib first last next time");
+const MAX_FILES_OF_A_HELPER_RULE = 3;
+/** The subject of a rule about one helper ("always todayInShop", on dates.js): the words of the
+ *  statement that its file or the code it names is called after. No edit elsewhere brings such a
+ *  rule, so the prompt is its only chance and one of these words is enough. */
+function helperSubject(c: Constraint): ReadonlySet<string> {
+  if (!c.scope.length || c.scope.length > MAX_FILES_OF_A_HELPER_RULE || c.scope.some((s) => /[*?{]/.test(s) || !/\.\w+$/.test(s))) return new Set();
+  const stated = lexicalTokens(`${c.statement} ${c.english ?? ""}`);
+  const named = [...c.scope.map((s) => s.replace(/^.*\//, "").replace(/\..*$/, "")), ...(c.statement.match(CAMEL_IDENTIFIER) ?? []), ...(c.statement.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g) ?? [])];
+  return new Set([...lexicalTokens(named.join(" "))].filter((word) => stated.has(word) && !EVERYDAY_WORDS.has(word)));
+}
+
 interface Scored {
   id: string;
   kind: TaskSelectionKind;
@@ -393,7 +406,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   const said = stripHostBlocks(promptText ?? "").replace(/```[\s\S]*?(?:```|$)/g, " ").trim();
   const own = said.length <= PROPOSAL_CHARS ? said : "";
   // Tokenize every record once: the same tokens feed the document frequency and the score.
-  const candidates: Array<Omit<Scored, "pathHits" | "termScore"> & { tokens: Set<string>; anchors: readonly string[]; proposed?: boolean; order?: number }> = [];
+  const candidates: Array<Omit<Scored, "pathHits" | "termScore"> & { tokens: Set<string>; anchors: readonly string[]; proposed?: boolean; order?: number; subject?: ReadonlySet<string> }> = [];
   const orders = OPERATIONS.filter(([order]) => order.test(own)).map(([, about]) => about);
   // 2: what the order does, 3: also where it goes. Another place than the one named is no help.
   const answersOrder = (text: string): number => {
@@ -408,6 +421,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     consider(c.id, "constraint", c.statement, [c.statement, c.rationale, c.english ?? ""], c.scope,
       paths.reduce((best, path) => Math.max(best, constraintScore(c, "builder", path)), constraintScore(c, "builder", "")), c.severity !== "blocking");
     if (orders.length) candidates[candidates.length - 1]!.order = answersOrder(c.statement);
+    if (!paths.length) candidates[candidates.length - 1]!.subject = helperSubject(c);
   }
   for (const d of records.decisions) {
     // The short name of a rejected option doesn't count here: whether it is proposed or merely
@@ -468,7 +482,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   // another file, above all the past bug with this very symptom, keeps the normal bar.
   const namesItsFiles = paths.length > 0 && !FAILURE_LINE.test(promptText ?? "");
   const scored: Scored[] = [];
-  for (const { tokens, anchors, proposed, order, ...rest } of candidates) {
+  for (const { tokens, anchors, proposed, order, subject, ...rest } of candidates) {
     const words = new Set<string>();
     let identifiers = 0;
     let termScore = 0;
@@ -485,7 +499,9 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     if (proposed) termScore += Math.round(Math.log(1 + candidates.length) * 1000) * IDENTIFIER_WEIGHT;
     if (order) termScore += Math.round(Math.log(1 + candidates.length) * 1000) * order;
     // No edit follows an order, so a blocking rule about it is told here or not at all.
-    if (pathHits > 0 || termsQualify || proposed || order) scored.push({ ...rest, pathHits, termScore, listable: rest.listable || !!order });
+    const onSubject = shortPrompt || !subject ? [] : [...words].filter((word) => subject.has(word) && (df.get(word) ?? 0) < MIN_DF_CAP);
+    for (const word of onSubject) termScore += rareTerms.get(word)?.weight ?? 0;
+    if (pathHits > 0 || termsQualify || proposed || order || onSubject.length) scored.push({ ...rest, pathHits, termScore, listable: rest.listable || !!order });
   }
   // A record anchored to more of the files the prompt names outranks one that
   // shares a single (often hub) file with it; idf-weighted rare terms break the remaining ties.
