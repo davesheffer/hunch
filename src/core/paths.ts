@@ -196,10 +196,15 @@ export function isDir(path: string): boolean {
   }
 }
 
+/** ~/.hunch with a person token and no memory (`hunch person-token init`): the home folder is no project
+ *  for it, or `hunch init` in a new folder below would set up every assistant of the whole account. */
+const onlyPersonToken = (dir: string): boolean =>
+  existsSync(join(dir, HUNCH_DIR, "person-token.json")) && !["config.json", "manifest.json"].some((f) => existsSync(join(dir, HUNCH_DIR, f)));
+
 export function findRoot(start: string = process.cwd()): string {
   let cur = resolve(start);
   for (;;) {
-    if (isDir(join(cur, HUNCH_DIR))) return cur; // a `.hunch` regular file is not a root
+    if (isDir(join(cur, HUNCH_DIR)) && !onlyPersonToken(cur)) return cur; // a `.hunch` regular file is not a root
     if (existsSync(join(cur, ".git"))) return cur; // repo boundary — .git file (worktree) counts
     const parent = dirname(cur);
     if (parent === cur) break;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 
@@ -82,6 +82,26 @@ test("hunch init offers a draft from history only where there is history and no 
     assert.equal(saved.status, 0, saved.stderr);
     git("add", "-A"); git("commit", "-qm", "first");
     assert.doesNotMatch(init().stdout, /backfill|commit the new files/);
+  } finally {
+    cleanupDir(dir);
+  }
+});
+
+test("hunch init sets nothing up in the home folder, and a new folder below it is a project of its own", () => {
+  const { dir, env } = fixture(), home = env.HOME!, fresh = join(home, "fresh");
+  const init = (cwd: string) => spawnSync(process.execPath, [join(process.cwd(), "node_modules/tsx/dist/cli.mjs"), join(process.cwd(), "src/cli/index.ts"), "init", "--no-index"], { cwd, env, encoding: "utf8", timeout: 120_000 });
+  try {
+    const refused = init(home);
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /this is your home folder, not a project, so nothing was set up/);
+    assert.equal(existsSync(join(home, ".hunch")) || existsSync(join(home, ".claude")), false);
+    // What `hunch person-token init` leaves there is no project's memory.
+    mkdirSync(join(home, ".hunch")); writeFileSync(join(home, ".hunch", "person-token.json"), "{}");
+    mkdirSync(fresh);
+    const made = init(fresh);
+    assert.equal(made.status, 0, made.stderr);
+    assert.ok(existsSync(join(fresh, ".hunch", "config.json")) || existsSync(join(fresh, ".hunch", "manifest.json")));
+    assert.deepEqual([".claude", ".mcp.json", "CLAUDE.md"].filter((f) => existsSync(join(home, f))), [], "the account's own settings are left alone");
   } finally {
     cleanupDir(dir);
   }

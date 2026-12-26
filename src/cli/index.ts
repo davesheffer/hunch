@@ -18,6 +18,7 @@ import "./preflight.js"; // MUST stay the first import — Node-version gate bef
 import { chmodSync, existsSync, lstatSync, statSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { leftOutNote, recordWithoutSecrets, takeLeftOut } from "../core/redaction.js";
+import { homedir } from "node:os";
 import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -656,6 +657,10 @@ program
   .option("--all-assistants", "configure every supported assistant, not only those found on this machine or in this repository")
   .option("--details", "print every setup step and the per-assistant integration status")
   .action((opts: { index: boolean; enforce: boolean; enforceStrict?: boolean; providers: boolean; agentHooks: boolean; firmness?: string; privateSync?: boolean; sharedSync?: boolean; memoryOnly?: boolean; autoCommit?: boolean; allAssistants?: boolean; details?: boolean }) => {
+    // The settings an assistant keeps for every project live here: they would get this project's hooks.
+    if (samePathLoose(findRoot(), homedir()) && !isGitRepo(findRoot())) return fail(samePathLoose(process.cwd(), homedir())
+      ? "this is your home folder, not a project, so nothing was set up. Go into your project and run hunch init there."
+      : "Hunch is set up in your home folder, and this folder counts as part of it, so nothing was changed. Run git init here first, then hunch init.");
     if (opts.memoryOnly) return memoryOnly(findRoot());
     // Validate --firmness up front, before any side effects (indexing, git hooks,
     // .mcp.json) or opening the store — a bad value must not leave a half-init.
@@ -8399,7 +8404,7 @@ program
       return;
     }
     const integrations = inspectIntegrations(doctorRoot);
-    if (!integrations.harnesses.length && !hasMemory(doctorRoot) && !isSetUpHere(doctorRoot)) {
+    if (!integrations.harnesses.length && !hasMemory(doctorRoot) && !isSetUpHere(doctorRoot) && (!isGitRepo(doctorRoot) || Object.values(hookReport(doctorRoot)).every((h) => h.state === "missing"))) {
       const { store } = storeFor(), elsewhere = !!store.privateDir;
       store.close();
       if (!elsewhere) { console.log(`Hunch is not set up in ${doctorRoot}: hunch init does it. There is nothing more to check here.`); return; }
