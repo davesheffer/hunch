@@ -142,3 +142,18 @@ test("offer: a yes sets up everything, for every assistant, and keeps it up to d
   assert.deepEqual(JSON.parse(readFileSync(join(at("shop"), ".hunch", "config.json"), "utf8")), { firmness: "advisory", said: "exec --yes --package=hunch-exact@npm:@davesheffer/hunch@latest -- hunch init --all-assistants", plugin: "", update: "always" });
   assert.equal(say(at("shop"), prompt("fix the total", "e")), "");
 });
+
+test("offer: memory that a sparse checkout leaves out is there: no offer, and a yes only brings it in", (t) => {
+  const { at, git, work, say, settle } = place(t);
+  mkdirSync(join(at("up"), ".hunch"), { recursive: true }); mkdirSync(join(at("up"), "src"));
+  git(at("up"), "init", "-q", "-b", "main");
+  writeFileSync(join(at("up"), ".hunch", "config.json"), '{"team":1}'); writeFileSync(join(at("up"), "a.js"), "1\n"); writeFileSync(join(at("up"), "src", "b.js"), "1\n");
+  git(at("up"), "add", "-A"); git(at("up"), "commit", "-qm", "a");
+  git(work, "clone", "-q", "--sparse", at("up"), "shop"); git(at("shop"), "remote", "remove", "origin");
+  assert.equal(say(at("shop"), prompt("fix the total")), "");
+  assert.match(say(at("shop"), prompt("does this project have hunch?")), /it has Hunch memory, which this sparse checkout leaves out/);
+  assert.equal(settle("no", "shop").status, 1);
+  const yes = settle("add", "shop");
+  assert.equal(yes.status, 0, yes.stderr);
+  assert.equal(readFileSync(join(at("shop"), ".hunch", "config.json"), "utf8"), '{"team":1}');
+});

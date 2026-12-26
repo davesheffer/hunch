@@ -19,6 +19,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
+import { callerArgs, withNested } from "./callerArgs.js";
 import { hunchPaths, findRoot, repoFiles, toPosixTarget, repoRelativeTarget } from "../core/paths.js";
 import { matchSymbolsTiered } from "../core/glob.js";
 import { resolveMcpToolset } from "./toolset.js";
@@ -1343,6 +1344,8 @@ export interface RootControlOptions {
   /** Validate the root now but pull and reindex after construction: on the first tool
    *  call or `runStartupSync`, whichever comes first. */
   deferStartupSync?: boolean;
+  /** The folder the client works in, where it is known: paths are read from there (core/callerPath.ts). */
+  startFolder?: string;
 }
 
 /** Delivered to every MCP client at initialize — the one grounding channel that
@@ -1535,6 +1538,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   let active = canonicalRootPath(root);
   let home = active;
   let homeRoot = root;
+  const startFolderIn = (at: string): string | undefined => options.startFolder && rootKey(options.startFolder) === rootKey(at) ? options.startFolder : undefined;
   type RootContext = PreparedRoot & {
     startupPullPending: boolean; forcedFailureStreak: number; lastFreshPullAt: number; lastForcedFailure: ForcedFailure;
   };
@@ -1680,8 +1684,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   const answers = new Map<string, UntypedToolHandler>();
   const answerAs = (name: string, args: Record<string, unknown>, extra: unknown): Promise<ToolResult> =>
     answers.get(name)!(args, extra) as Promise<ToolResult>;
+  const callerOf = (args: unknown): { root: string; folder: string | undefined } | null => {
+    if (pinned) return null;
+    const cwd = cwdHintOf(args), at = cwd ? rootKey(cwd) : homeRoot;
+    return { root: at, folder: cwd ?? startFolderIn(at) };
+  };
   server.registerTool = ((name: string, config: unknown, callback: UntypedToolHandler) =>
-    !answers.set(name, callback) || hiddenTools.has(name) ? undefined : registerTool(name, withCwd(name, config), async (...args: unknown[]) => {
+    !answers.set(name, callback) || hiddenTools.has(name) ? undefined : registerTool(name, withCwd(name, config), withNested(name, callerOf, async (...args: unknown[]) => {
       // The Claude Code CLI never advertises roots/list_changed for an agent `cd` or worktree
       // entry, so the home root never moves by itself. Tools therefore accept `cwd`, a
       // client-agnostic fallback that holds for that one call: several agents of one session
@@ -1743,6 +1752,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // request's fresh pull; any later (post-await) check falls back to a forced pull.
         const leftOut = new Set<string>();
         if (SAVES_TEXT.test(name)) args[0] = recordWithoutSecrets(args[0], leftOut);
+        const placed = name.startsWith("hunch_") ? callerArgs(args[0], { root, folder: cwdHint ?? startFolderIn(root) }) : { args: args[0], note: "" };
+        args[0] = placed.args;
         const result = await withInitiator(initiatorFromClient(server.server.getClientVersion()?.name), () => {
           requestPulledFresh = pulledFresh;
           try {
@@ -1757,13 +1768,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const answer = keepOut(name, fitAnswer(name, explicitEmpty(name, args[0], result), () => store.graphMissing())) as ToolResult;
         if (leftOut.size) answer.content = [...(answer.content ?? []), { type: "text" as const, text: `Tell the user: ${leftOutNote(leftOut)}` }];
         const said = (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n");
-        const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : [overlayNote(store, said), privateNote(root, said)].filter(Boolean).join("\n");
+        const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : [placed.note, overlayNote(store, said), privateNote(root, said)].filter(Boolean).join("\n");
         return label ? { ...answer, content: [...answer.content, { type: "text" as const, text: label }] } : answer;
       } finally {
         activeRequests--;
         admitWaiting();
       }
-    })) as typeof server.registerTool;
+    }))) as typeof server.registerTool;
 
   // -- hunch_query ----------------------------------------------------------
   server.registerTool(
@@ -4515,7 +4526,7 @@ const STARTUP_SYNC_DELAY_MS = 5_000;
  *  a large overlay can take longer than that. */
 export async function startServer(cwd: string = process.cwd(), options: RootControlOptions = {}): Promise<void> {
   const fallback = options.pinned ? cwd : findRoot(cwd);
-  const control = buildServerWithRootControl(fallback, { ...options, deferStartupSync: true });
+  const control = buildServerWithRootControl(fallback, { ...options, deferStartupSync: true, ...(options.pinned ? {} : { startFolder: cwd }) });
   wireClientRoots(control, fallback);
   const onInitialized = control.server.server.oninitialized;
   control.server.server.oninitialized = () => {

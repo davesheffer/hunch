@@ -13,6 +13,7 @@ import { fileHistory, heldBack } from "../integrations/statedReasons.js";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { basename, join, relative, dirname, resolve, isAbsolute } from "node:path";
+import { textFromFolder } from "../core/callerPath.js";
 import { hunchPaths, type HunchPaths, findRoot, toPosixTarget, isDir, repoRelativeTarget } from "../core/paths.js";
 import { KEEP_OUT, showsOverlayMemory, withKeepOut } from "../integrations/keepOut.js";
 import { looksLikeCorrection, CORRECTION_NUDGE, CORRECTION_WATCH, stripHostBlocks } from "../core/correction.js";
@@ -62,6 +63,7 @@ import { noteChat } from "../core/chatNotes.js";
 import { resumeForSession } from "../integrations/resume.js";
 import { shownFiles } from "../core/shownFiles.js";
 import { usedFiles } from "../core/usedFiles.js";
+import { answeredAlready, inNested, nestedProjects, nestedSession, type Aside } from "../core/nestedProject.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { observedCheck } from "../core/observedCheck.js";
 import { claimedByOthers, noteEditedFiles, commitsSinceBaseline, refreshShellBaseline, shellWrites, unchangedSinceHead } from "../core/shellwrites.js";
@@ -96,6 +98,10 @@ const antigravityHasPostTool = (root: string): boolean => {
 
 /** Whom this invocation answers, and whether it did (one hook at a time, like hookMemo). */
 let replyTo: { provider: HookProvider; event: HunchHookEvent; session?: string; agent?: string; said: boolean } | null = null;
+/** Set while a nested project's memory is asked: its answer is collected here instead of printed. */
+let aside: Aside | null = null;
+/** What it said, until this hook says something or ends. */
+let carried: Aside[] = [];
 const LOOK_TOOLS = /^(?:read|grep|glob|ls|list|find|search|semantic|codebase|file_search|view|open)/i;
 
 /** `input` supplies the event JSON; it defaults to the process's stdin. The hook daemon passes
@@ -125,6 +131,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // Grounding reads the store of the checkout the event's file is in; the prompt's
       // task and the hook evidence stay with the process root that opened them.
       const processRoot = findRoot();
+      if (answeredAlready(evt, processRoot, !!aside)) return;
+      if (aside) { evt.session_id = nestedSession(evt.session_id, processRoot); evt.cwd ??= process.env.CLAUDE_PROJECT_DIR; }
       resolveEventPaths(evt, processRoot, existsSync);
       const routed = hookEventRoot(processRoot, evt);
       const root = routed.root;
@@ -133,6 +141,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       if (host !== provider && hasOwnHooks(processRoot, host)) return;
       provider = host;
       replyTo = { provider, event: evt.hook_event_name, session: evt.session_id, agent: evt.agent_id, said: false };
+      if (!aside && await askNested(processRoot, opts, payload, evt)) { emitDeny(provider, carried.find((a) => a.deny)!.deny!); return; }
       // Hooks installed for every project also fire where nobody set Hunch up: say and write nothing there.
       if (!usesHunch(processRoot) && !usesHunch(root)) {
         // Except this: a command run from here can still aim at a repository that has Hunch.
@@ -143,7 +152,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       }
       // The host delivered this event: runtime evidence for `hunch integrations check`,
       // recorded before any policy decision so firmness never hides delivery itself.
-      recordHookObservation(processRoot, provider, evt.hook_event_name, evt.tool_outcome?.status);
+      if (!aside) recordHookObservation(processRoot, provider, evt.hook_event_name, evt.tool_outcome?.status);
       if (evt.hook_event_name === "UserPromptSubmit") {
         // The host hands our own reason for holding the turn open back as a prompt.
         if (isOwnStopReason(evt.session_id, evt.prompt)) return;
@@ -424,10 +433,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         }
         // Rules in the closing message, each saved once a session. What could not be saved goes
         // back to the assistant, once: it has said that it was.
-        const rules = evt.agent_id ? [] : saidRules(evt.last_assistant_message ?? (provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : undefined), (path) => existsSync(join(root, path))).filter((rule) => injectionMode(evt.session_id, `said:${reportHash(rule.rule)}`, JSON.stringify(rule)) === "full");
+        const rules = evt.agent_id ? [] : saidRules(evt.last_assistant_message ?? (provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : undefined), (path) => existsSync(join(root, path)) || existsSync(resolve(evt.cwd ?? root, path))).filter((rule) => injectionMode(evt.session_id, `said:${reportHash(rule.rule)}`, JSON.stringify(rule)) === "full");
         if (rules.length) {
           let refused: string[];
-          try { refused = await (await import("../mcp/saveSaid.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt)); }
+          try { refused = await (await import("../mcp/saveSaid.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt), evt.cwd); }
           catch (e) { refused = [e instanceof Error ? e.message.split("\n")[0]! : "unknown error"]; }
           if (refused.length && !evt.interrupted) {
             emitStop(provider, `Hunch did not save this rule: ${refused.join(" ")}\nSave it with hunch_record_correction, or tell the user why it isn't saved.`);
@@ -577,7 +586,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // What teammates are weighing, or just found, about this very task.
         try {
           if (!reply && !evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
-            const news = newsForSession(store ??= new HunchStore(paths), root, evt.session_id, { prompt: stripHostBlocks(evt.prompt ?? "") });
+            const news = newsForSession(store ??= new HunchStore(paths), root, evt.session_id, { prompt: textFromFolder(stripHostBlocks(evt.prompt ?? ""), { root, folder: evt.cwd }) });
             if (news) parts.push(news);
             const left = contextReach(provider, "UserPromptSubmit") !== "never" ? leftoverNote(root) : "";
             if (left) parts.push(left);
@@ -1004,7 +1013,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       const text = [...broken, elsewhere, back, ...signed, changed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
       const recalled = grounded?.recalled ?? undefined;
       if (!text) { // no noise on files Hunch hasn't learned yet
-        if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));
+        if (recalled && provider === "claude" && !aside && !carried.length) process.stdout.write(JSON.stringify({ systemMessage: recalled }));
         return;
       }
       emitContext(provider, "PreToolUse", withKeepOut(store, evt.session_id, text), recalled);
@@ -1019,12 +1028,34 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       }
     } finally {
       store?.close();
-      if (replyTo && !replyTo.said && contextReach(replyTo.provider, replyTo.event) === "now") {
+      if (!aside && carried.length && provider && eventName) try { emitPost(provider, eventName as "PostToolUse", "", null); } catch { /* the tool call goes on */ }
+      carried = aside ? carried : [];
+      if (!aside && replyTo && !replyTo.said && contextReach(replyTo.provider, replyTo.event) === "now") {
         const output = contextHookOutput(replyTo.provider, replyTo.event, takeHeld(replyTo.session, replyTo.agent));
         if (output && !isEmptyContext(output)) process.stdout.write(JSON.stringify(output));
       }
       replyTo = null;
     }
+}
+
+/** Asks the memory of the nested projects this event is about. True when one of them refuses the edit. */
+async function askNested(root: string, opts: { provider?: string }, payload: unknown, evt: HunchHookInput): Promise<boolean> {
+  const mine = replyTo;
+  for (const dir of nestedProjects(root, evt)) {
+    const answer: Aside = { dir, context: [] };
+    try {
+      aside = answer;
+      await inNested(root, dir, () => runHookCommand(opts, async () => JSON.stringify(payload)));
+    } catch { /* the project's own memory still answers */ } finally { aside = null; replyTo = mine; beginHookInvocation(); }
+    if (answer.deny || answer.block || answer.context.length) carried.push(answer);
+  }
+  return carried.some((a) => a.deny);
+}
+/** What the nested projects said, once, under the folder it is about. */
+function takeCarried(): string {
+  const said = carried.filter((a) => a.context.length).map((a) => `Hunch: ${toRepoRel(findRoot(), a.dir)} has its own memory. Paths below are from that folder.\n${a.context.join("\n\n")}`).join("\n\n");
+  carried = carried.filter((a) => a.block).map((a) => ({ ...a, context: [] }));
+  return said;
 }
 
 function sayUnconnected(root: string, provider: HookProvider, evt: HunchHookInput, team: TeamConfig): void {
@@ -1254,7 +1285,7 @@ async function promptEscalations(root: string, store: HunchStore, provider: Hook
   // A qualifying record outside the top-K is still part of this task.
   const selection = loadTaskSelection(hookReportTaskId(root, provider, evt));
   const selectedIds = new Set([...(selection?.top ?? []), ...(selection?.qualifying ?? [])]);
-  const relevant = relevantEscalations(actionable, { prompt: evt.prompt, paths: promptPaths(evt.prompt, root), selectedIds }, (id) => anchors.get(id) ?? []);
+  const relevant = relevantEscalations(actionable, { prompt: evt.prompt, paths: promptPaths(textFromFolder(evt.prompt, { root, folder: evt.cwd }), root), selectedIds }, (id) => anchors.get(id) ?? []);
   // Each question is asked once per session, however the touched set changes.
   const unasked = relevant.filter((e) => injectionMode(evt.session_id, `prompt-escalation:${e.kind}:${e.topic}:${e.decisionIds.join(",")}`, e.question) === "full");
   if (!unasked.length) return "";
@@ -1280,7 +1311,7 @@ function scorePromptSelection(root: string, store: HunchStore, provider: HookPro
     bugs: store.allRecs("bugs").filter(isReadBug),
     constraints: store.allRecs("constraints"),
     findings: store.allRecs("findings"),
-  }), stripHostBlocks(evt.prompt ?? ""), { root, pathExists: (p) => existsSync(join(root, p)) });
+  }), textFromFolder(stripHostBlocks(evt.prompt ?? ""), { root, folder: evt.cwd }), { root, pathExists: (p) => existsSync(join(root, p)) });
 }
 
 export function promptTaskSelection(root: string, provider: HookProvider, evt: HunchHookInput, selection: TaskSelection | null, openStore?: HunchStore): string {
@@ -1809,6 +1840,8 @@ function emitContext(
     if (warning) text = text ? `${warning}\n\n${text}` : warning;
     if (!text) return;
   }
+  if (aside) { if (text) aside.context.push(text); return; }
+  text = [takeCarried(), text].filter(Boolean).join("\n\n");
   try { text = [text, privateNote(findRoot(), text)].filter(Boolean).join("\n\n"); } catch { /* the grounding goes out as it is */ }
   if (contextReach(provider, event) === "later") { holdContext(replyTo?.session, replyTo?.agent, text); return; }
   const output = contextHookOutput(provider, event, withHeld(text));
@@ -1828,6 +1861,8 @@ function isEmptyContext(output: object): boolean {
  *  and leave the batch partly applied (#676). */
 export const BATCH_DENY_NOTE = "If this call was part of a scripted batch, other writes in it may already have landed: review or revert them before you continue.";
 function emitDeny(provider: HookProvider, reason: string): void {
+  if (aside) { aside.deny = reason; return; }
+  carried = []; // the call isn't made
   const result = denyHookOutput(provider, `${reason}\n\n${BATCH_DENY_NOTE}`);
   if (result.output) process.stdout.write(JSON.stringify(result.output));
   if (result.stderr) process.stderr.write(`${result.stderr}\n`);
@@ -1844,14 +1879,18 @@ function logVeto(paths: HunchPaths, st: PipelineState, veto: { target: string; h
 /** A post-tool reply: a shell-write Veto hit interrupts the agent (its reason first,
  *  the usual grounding after); otherwise the grounding is plain context, if any. */
 function emitPost(provider: HookProvider, event: "PostToolUse" | "PostToolUseFailure", text: string, veto: { target: string; hit: BlockingHit } | null, lockBlock: string | null = null): void {
-  if (veto || lockBlock) {
-    const reason = [lockBlock, veto ? shellVetoReason(veto.target, veto.hit, "write") : ""].filter(Boolean).join("\n\n");
+  const nested = carried.map((a) => a.block).filter(Boolean);
+  if (veto || lockBlock || nested.length) {
+    const reason = [...nested, lockBlock, veto ? shellVetoReason(veto.target, veto.hit, "write") : ""].filter(Boolean).join("\n\n");
+    if (aside) { aside.block = reason; if (text) aside.context.push(text); return; }
+    text = [takeCarried(), text].filter(Boolean).join("\n\n");
+    carried = [];
     if (contextReach(provider, event) === "later") { holdContext(replyTo?.session, replyTo?.agent, [reason, text].filter(Boolean).join("\n\n")); return; }
     const output = postToolBlockOutput(provider, event, reason, withHeld(text));
     if (output) process.stdout.write(JSON.stringify(output));
     return;
   }
-  if (text) emitContext(provider, event, text);
+  if (text || carried.length) emitContext(provider, event, text);
 }
 function emitStop(provider: HookProvider, reason: string): void {
   noteStopReason(replyTo?.session, reason);

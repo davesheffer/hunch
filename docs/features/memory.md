@@ -36,6 +36,8 @@ Hunch rule: Dates are formatted with Intl, without a date library. Why: the last
 
 What stands in the brackets is the file or folder it covers, or `everywhere`.
 
+A path means the one in the folder you work in. If you start your assistant or the terminal in `packages/api`, `src/config.ts` and `src/**` are the ones in that package. That goes for what you save and for what you ask. A path that only exists at the top of the repository means that one. If both exist, Hunch takes the one in your folder, says so, and tells you how to name the other.
+
 For a decision that matters, type `/capture` in Claude Code, or ask to be interviewed about it. Your assistant then asks one question at a time: the reason, the alternatives, what would break.
 
 Commits are remembered too. When you commit, Hunch drafts a decision from the message and the change. A commit message that says why gives a good one.

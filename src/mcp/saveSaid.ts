@@ -6,8 +6,8 @@ import type { SaidRule } from "../core/saidRules.js";
 import { buildServerWithRootControl } from "./server.js";
 
 /** The refusals, in the tool's words; empty when all were saved. */
-export async function saveSaidRules(root: string, rules: readonly SaidRule[], taskId?: string | null): Promise<string[]> {
-  const { server } = buildServerWithRootControl(root, { pinned: true, deferStartupSync: true });
+export async function saveSaidRules(root: string, rules: readonly SaidRule[], taskId?: string | null, startFolder?: string): Promise<string[]> {
+  const { server } = buildServerWithRootControl(root, { pinned: true, deferStartupSync: true, startFolder });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "hunch-stop-hook", version: "1" });
   try {

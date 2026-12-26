@@ -125,7 +125,7 @@ function noTools() {
 if (mode === "mcp") {
   // From a folder above several projects every call names the one it means: an answer from another would be wrong.
   const near = project(home), here = around(home), own = /hunch/i.test(JSON.stringify(json(P.join(home, ".mcp.json"))?.mcpServers ?? {})); log(`mcp own=${own} near=${near || "-"}`);
-  if (own) noTools(); else if (near) { process.argv = [process.argv[0], APP, "mcp"]; process.chdir(near); import(require("url").pathToFileURL(APP).href); }
+  if (own) noTools(); else if (near) { process.argv = [process.argv[0], APP, "mcp"]; process.chdir(home); import(require("url").pathToFileURL(APP).href); }
   // No memory here yet: the tools come when it is added, without a new session.
   else require("./above.cjs").above(APP, () => (here ? [here] : inside(home).map((d) => P.join(home, d.name))).filter(hasMemory).slice(0, 40), !!here);
 } else if (mode === "add" || mode === "no") require("./offer.cjs").settle(mode, process.argv[3]).then((code) => { process.exitCode = code; });
