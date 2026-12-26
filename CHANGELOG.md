@@ -72,6 +72,12 @@
 - The assistant's merge verdict also checks what decisions say about the structure, like `hunch check`.
 - The daily check speaks in every assistant that shows Hunch's messages, not only in Claude Code and Codex.
 - A private project that is cloned while a session runs says at the first edit that its memory isn't connected.
+- **What you were still weighing comes back to you.** If you stopped in the middle of a choice, only your teammates' assistants heard about it. Yours now hears once per session where you stopped, when you work on the same subject or file. `hunch` counts what is not decided yet.
+- **A plan or a "no" stays one when more is said about it.** Recording it again without a status made it a decision in force. It now keeps its status, and the answer says when one changes. A decision you threw away comes back only when your assistant says that you decided it after all.
+- **A resolved finding that comes back is open again.** Recorded again with a new observation, it stayed "resolved" and nobody was told.
+- **Thoughts don't stay open by accident.** After a decision, your assistant is asked about the open thought it may answer. An option you ruled out can count again. Dropping or settling a thought that isn't there names the open ones instead of saving a second one, and a thought is open again when its decision is thrown away.
+- **A rule for two places holds in both.** `Hunch rule: ... (src/pay.ts and src/queue.ts)` held in one of them, or in the whole project. A place Hunch can't read is now handed back to the assistant.
+- A rule saved without a reason no longer gets a text about its missing signature as its reason.
 
 ## 2.2.0 — 2026-12-26
 

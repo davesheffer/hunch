@@ -33,7 +33,7 @@ import type { EditedFile } from "../core/changeContent.js";
 import { blockingInScope, editChange, signatureEditReason, vetoDenial, vetoInScope, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
 import { pathMatchesGlob } from "../core/glob.js";
-import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
+import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, sessionSince, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { holdContext, isOwnStopReason, noteStopReason, takeHeld } from "../core/hookHold.js";
 import { hasOwnHooks } from "../integrations/health.js";
 import { postCompactRules } from "../core/compactRules.js";
@@ -470,6 +470,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // not just obey it this once and forget it next session.
         // Shell writes are measured from the start of each prompt.
         refreshShellBaseline(root, evt.session_id);
+        sessionSince(evt.session_id);
         if (evt.prompt && hookSwitch("chat_notes", root).value === true && !workingPrivately(personalDir(root))) {
           noteChat(root, { session: evt.session_id, branch: currentBranch(root), asked: provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : "", said: evt.prompt });
         }
@@ -724,6 +725,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // delivered anything, or the rest of the session gets delta one-liners
         // against grounding and task rules the agent no longer has.
         if (evt.source === "compact" || evt.source === "clear") resetSessionInjections(evt.session_id);
+        sessionSince(evt.session_id, evt.source === "clear");
         // Orientation at the moment it matters: what just happened + what's next,
         // straight from the graph — the agent sits down already knowing where it
         // is instead of pulling (or worse, grepping) for it. Cheap reads only

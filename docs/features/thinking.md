@@ -14,7 +14,15 @@ A place for what you are still weighing. Hunch keeps a thought apart from decisi
 
 Your assistant saves the question, what you consider, which way you lean and what you ruled out. It saves a summary and never the conversation itself.
 
-When you decide, say so. Your assistant then writes the decision.
+The next time you work on that subject or that file, your assistant hears once where you stopped. You go on from there, without going through what you ruled out again.
+
+Changed your mind about something you ruled out? Say so, and it counts again.
+
+When you decide, say so. Your assistant then writes the decision and closes the thought. When it isn't sure that a decision answers an open thought, the thought stays open and your assistant is asked about it. If you throw the decision away later, the thought is open again.
+
+> Forget the idea of keeping the cart.
+
+That drops a thought. When no saved thought is clearly the one you mean, nothing is dropped and your assistant sees which ones are open.
 
 ## In the terminal
 
@@ -29,6 +37,8 @@ Should the cart survive signing out? [being considered, not agreed]
 ```
 
 `hunch thoughts src/checkout.js` shows only what concerns that file. `--all` includes thoughts that were settled or dropped.
+
+`hunch` counts what is not decided yet.
 
 ## Settings
 
@@ -50,3 +60,5 @@ To keep your thoughts to yourself, [work privately](private-work.md).
 ## Limits
 
 A thought can't be written by a terminal command. Tell your assistant.
+
+After 30 days without a word a thought is no longer brought up by itself. `hunch thoughts` still shows it.

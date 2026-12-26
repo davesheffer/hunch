@@ -71,7 +71,7 @@ export function injectionMode(sessionId: string | undefined, key: string, conten
       if (map[key] === hash) return "delta";
       map[key] = hash;
       const keys = Object.keys(map);
-      if (keys.length > MAX_KEYS) for (const k of keys.slice(0, keys.length - MAX_KEYS)) delete map[k];
+      if (keys.length > MAX_KEYS) for (const k of keys.slice(0, keys.length - MAX_KEYS)) if (k !== SINCE) delete map[k];
       writeFileSync(file, JSON.stringify(map));
       return "full";
     });
@@ -135,7 +135,12 @@ export function sessionNote(sessionId: string | undefined, key: string, value?: 
   } catch { return undefined; }
 }
 
-/** Forget everything injected into a session. Compaction summarizes injected
+const SINCE = "since";
+/** When Hunch first heard of this session, or when it was `cleared`; 0 when that can't be remembered. */
+export const sessionSince = (sessionId: string | undefined, cleared = false): number =>
+  Number((cleared ? undefined : sessionNote(sessionId, SINCE)) ?? sessionNote(sessionId, SINCE, String(Date.now())) ?? 0);
+
+/** Forget everything injected into a session, but not when it began. Compaction summarizes injected
  *  grounding out of the agent's context while the dedup map still says
  *  "delivered" — so on PreCompact / SessionStart[source=compact] the map must
  *  reset, or post-compact edits get delta one-liners against grounding the
@@ -144,7 +149,9 @@ export function resetSessionInjections(sessionId: string | undefined): void {
   try {
     if (!sessionId) return;
     const file = join(hookCacheDir(), `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}.json`);
+    const since = sessionNote(sessionId, SINCE);
     rmSync(file, { force: true });
+    if (since) sessionNote(sessionId, SINCE, since);
   } catch {
     /* unwritable tmpdir — next injectionMode call falls back to "full" anyway */
   }

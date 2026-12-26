@@ -103,7 +103,7 @@ import { usesHunch } from "../core/repoProfile.js";
 import { liveForTopic, historyForTopic, rejectedForTopic, captureConflicts, elsewhere, sameTopic } from "../core/topics.js";
 import { mayReplace } from "../core/dupdetect.js";
 import { threadFor, threadLine, threadText, type ThoughtInput } from "../core/thoughts.js";
-import { me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, thinkingSupplements, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
+import { mayAnswer, me as whoami, recordThought, settledByDecision, settleThought, thinkingBehind, thinkingSupplements, threads, threadsForScope, type Recorded as RecordedThought } from "../integrations/thinking.js";
 import { fitAnswer } from "./answerSize.js";
 import { listingOrder } from "../core/recordOrder.js";
 import { formatWhyRecord, more, WHY_CAP, WHY_RECORD_ID, whyPage } from "../core/whyRecord.js"; // WHY_CAP: per record-type cap in hunch_why
@@ -166,6 +166,9 @@ function workspaceFilterNote(f: { machine?: string; branch?: string; merged_only
  *    Invalid: …    the arguments are wrong. Fix them and call again.
  *    Failed to …   internal or environmental. One retry is reasonable.
  *  Transient states that say "retry" in their own words stay unprefixed. */
+/** The line a discard leaves in a decision's context (core/signoff.ts). */
+const DISCARDED = /^Discarded at sign-off \S+?(?::? (.*))?$/m;
+const discardReason = (d: Decision): string => { const why = DISCARDED.exec(d.context)?.[1]; return why ? `: "${clipForPrompt(why, 160)}"` : ""; };
 const refused = (text: string): ToolResult => err(`Refused: ${text}`);
 const invalid = (text: string): ToolResult => err(`Invalid: ${text}`);
 
@@ -1926,7 +1929,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         .filter((c) => !seen.has(c.id) && !!seen.add(c.id))
         .sort(listingOrder);
       if (!cons.length) return ok(`No constraints in scope "${scope}".`);
-      const full = cons.map((c) => `• ${c.id} [${c.severity}/${c.enforcement}${ruleStateTag(c)}] ${c.statement}\n    rationale: ${c.rationale}${provLine(c)}`);
+      const full = cons.map((c) => `• ${c.id} [${c.severity}/${c.enforcement}${ruleStateTag(c)}] ${c.statement}${c.rationale ? `\n    rationale: ${c.rationale}` : ""}${provLine(c)}`);
       const brief = (c: Constraint): string => `• ${c.id} [${c.severity}${ruleStateTag(c)}] ${c.statement.length > 200 ? `${c.statement.slice(0, 200).trimEnd()}…` : c.statement}`;
       const blocking = cons.filter((c) => c.severity === "blocking").length;
       return ok(full.join("\n").length <= ANSWER_CHARS
@@ -2667,7 +2670,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           english: z.string().optional().describe("if the rest isn't"),
           consequences: z.array(z.string()).optional(),
           alternatives_rejected: z.array(z.string()).optional(),
-          comeback: z.array(z.string()).optional().describe("per rejected alternative, same order: what in code or config would bring it back, \"\" if nothing. Packages anywhere (npm: pypi: go: composer: gem: crate: maven: nuget: image: action: tf: chart:), e.g. \"npm:moment npm:moment-timezone\", \"go:github.com/spf13/viper\"; code in a folder, as wide as the decision: \"symbol:localStorage in src\", \"pattern:^export default in src/ui\""),
+          comeback: z.array(z.string()).optional().describe("per rejected alternative, same order: what in code or config would bring it back, \"\" if nothing. Packages anywhere (npm: pypi: go: composer: gem: crate: maven: nuget: image: action: tf: chart:), e.g. \"npm:moment npm:moment-timezone\"; code in a folder, as wide as the decision: \"symbol:localStorage in src\", \"pattern:^export default in src/ui\""),
           related_files: z.array(z.string()).optional(),
           related_components: z.array(z.string()).optional(),
           topic: z.string().optional().describe("one live decision each"),
@@ -2722,10 +2725,16 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // the old one said. A write that only corrects the closed record names a closed status.
         let earlier: Decision | undefined;
         const reopens = decision.status !== "superseded" && decision.status !== "rejected";
-        for (let again = 2; reopens && existing && (existing.superseded_by || existing.valid_to); again++) {
+        for (let again = 2; (reopens || decision.status === "rejected") && existing && (existing.superseded_by || existing.valid_to); again++) {
+          const next = decisionId(`${seed}:again:${again}`), there = onRecord(next);
+          if (!reopens && !there) break;
           earlier = existing;
-          id = decisionId(`${seed}:again:${again}`);
-          existing = onRecord(id);
+          id = next;
+          existing = there;
+        }
+        // What a person turned down comes back only when somebody says that it does.
+        if (!decision.status && !existing && earlier?.status === "rejected" && earlier.title === decision.title) {
+          return refused(`"${clipForPrompt(earlier.title, 120)}" (${earlier.id}) was discarded${discardReason(earlier)}. Nothing was written. If the user decides it after all, record it again with status "accepted"; to add to the rejection, with status "rejected".`);
         }
         const prior = existing ?? earlier;
         // A record can't supersede itself. Re-recording under the same title lands on the same
@@ -2774,6 +2783,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const gated = consumeCaptureToken(capture_token);
         const existingTiers = existing?.provenance.source.split("+") ?? [];
         const existingIsHuman = existingTiers.includes("human_confirmed");
+        // More words about a plan or a "no" leave it one. Only a machine's draft is accepted by
+        // being recorded.
+        const status = decision.status ?? (existing && sameHumanIdentity && (curated || existing.status === "rejected") ? existing.status : "accepted");
         // A slot held only by AGENT TESTIMONY must not block a later human capture — the
         // stamp's own contract says so ("never lock the id slot against a later human
         // capture"). A human_confirmed slot stays protected as before (issue #23): a
@@ -2809,8 +2821,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           title: decision.title,
           // One topic keeps the spelling it was first recorded with.
           topic: (sameTopic(decision.topic, prior?.topic) ? prior!.topic : decision.topic?.trim() || prior?.topic) ?? null,
-          status: decision.status ?? "accepted",
-          context: decision.context ?? prior?.context ?? "",
+          status,
+          context: decision.context ?? (earlier ? earlier.context.replace(DISCARDED, "").trim() : prior?.context) ?? "",
           decision: decision.decision ?? prior?.decision ?? "",
           // The English line of a text that has changed since would find the wrong thing.
           ...((english) => (english ? { english } : {}))(decision.english?.trim() || (decision.title === prior?.title && (decision.decision ?? prior?.decision) === prior?.decision ? prior?.english : undefined)),
@@ -2832,7 +2844,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           caused_by_bug: existing?.caused_by_bug ?? null,
           commit: decision.commit ?? existing?.commit ?? null,
           valid_from: existing?.valid_from ?? now,
-          valid_to: existing?.valid_to ?? null,
+          // One that was in force and is then turned down has ended.
+          valid_to: existing?.valid_to ?? (existing?.status === "accepted" && status === "rejected" ? now : null),
           source_session: existing?.source_session ?? currentRunContext().session_id,
           source_run: existing?.source_run ?? currentRunContext().run_id,
           retired: existing?.retired ?? { symbols: [], deps: [] },
@@ -2972,6 +2985,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         try {
           const settled = settledByDecision(store, root, rec, decision.settles);
           if (settled) settledNote = `\n\nSettles thinking "${settled.thread.question}" (${settled.thought.id}).${keptThinking(settled)}`;
+          else {
+            const maybe = mayAnswer(store, rec);
+            if (maybe.length) settledNote = `\n\nStill open: ${maybe.map((t) => `"${clipForPrompt(t.question, 100)}" (${t.entries[0]!.id})`).join(" and ")}. If this decides it, record this again with settles: <that id>; otherwise do nothing.`;
+          }
         } catch (e) { settledNote = `\n\n△ The decision is saved, but the thinking was not settled: ${(e as Error).message}`; }
         // Capture-session gate (staged deprecation, §9.3): the token was consumed
         // above. No token still writes (non-breaking) but lands as agent_recorded with a
@@ -3010,7 +3027,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const onFile = store.getRec("decisions", id) ?? rec;
         const restsOn = JSON.stringify({ kind: "record", id, record_hash: stateHash(onFile), scope: partitionOf(store) });
         const chainNote = kept ? "" : `\n\nrests_on ref (for a nuryel receipt that implements this decision): ${restsOn}`;
-        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${where}${dest}${supNote}${note}${watchNote(rec, given.problems)}${settledNote}${echoNote}${replaceNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
+        const statusNote = existing && existing.status !== rec.status ? ` It was ${existing.status}, now ${rec.status}.`
+          : !decision.status && rec.status !== "accepted" ? ` It stays ${rec.status}; pass status "accepted" once the user decides it.`
+            : earlier?.status === "rejected" ? ` ${earlier.id} with this title was discarded${discardReason(earlier)}: tell the user it is saved again.` : "";
+        return ok(`Recorded decision ${id}: "${rec.title}" (status ${rec.status}, ${source}).${statusNote}${where}${dest}${supNote}${note}${watchNote(rec, given.problems)}${settledNote}${echoNote}${replaceNote}${chainNote}${captureNote}${quality}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record decision: ${(e as Error).message}`);
       }
@@ -3382,7 +3402,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     if (t.settled_by && !store.allRecs("decisions").some((d) => d.id === t.settled_by)) {
       return invalid(`no decision ${t.settled_by}; nothing was written.`);
     }
-    const r = t.settled_by ? settleThought(store, root, t.question, t.settled_by) : recordThought(store, root, t, store.privacy(t.private));
+    let r: RecordedThought;
+    try { r = t.settled_by ? settleThought(store, root, t.question, t.settled_by) : recordThought(store, root, t, store.privacy(t.private)); }
+    catch (e) { return refused((e as Error).message); }
     return ok(`${r.existed ? "Updated" : "Saved"} thinking ${r.thought.id}${r.thought.who ? ` as ${r.thought.who}` : ""}.${keptThinking(r)}\n\n${threadText(r.thread, Date.now())}`);
   };
 
@@ -3412,7 +3434,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           question: z.string().min(1).describe("or a tht_* id to join"),
           considering: z.string().optional(),
           leaning: z.string().optional(),
-          ruled_out: z.array(z.object({ option: z.string(), reason: z.string().optional() })).optional().describe("added to earlier ones"),
+          ruled_out: z.array(z.object({ option: z.string(), reason: z.string().optional() })).optional(),
+          back_on_table: z.array(z.string()).optional(),
           files: z.array(z.string()).optional(),
           state: z.enum(["open", "dropped"]).optional(),
           settled_by: z.string().optional().describe("dec_*"),
@@ -3439,7 +3462,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const home = store.captureHome(privacy, "findings");
         const existing = home === "private" ? store.getPrivateRec("findings", id) : store.json.get("findings", id);
         const now = new Date().toISOString();
-        const triage = finding.triage ?? existing?.triage ?? "open";
+        // Seen again after it was closed: it is back. The same words again say nothing new.
+        const back = !finding.triage && !finding.resolved_commit && (existing?.triage === "resolved" || existing?.triage === "stale") && finding.observation.trim() !== existing.observation.trim();
+        const triage = back ? "open" : finding.triage ?? existing?.triage ?? "open";
         if (triage === "resolved" && !(finding.resolved_commit ?? existing?.resolved_commit)) {
           return refused(`refusing to mark ${id} resolved without resolved_commit — a resolution claim needs the fixing commit (or use triage:'stale' if it no longer applies).`);
         }
@@ -3455,8 +3480,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           affected_symbols: finding.affected_symbols ?? existing?.affected_symbols ?? [],
           violates_constraint: finding.violates_constraint ?? existing?.violates_constraint ?? null,
           spawned_decision: finding.spawned_decision ?? existing?.spawned_decision ?? null,
-          observed_at: existing?.observed_at ?? now, // first observation wins — updates re-verify, not re-date
-          resolved_commit: finding.resolved_commit ?? existing?.resolved_commit ?? null,
+          observed_at: back ? now : existing?.observed_at ?? now, // first observation wins — updates re-verify, not re-date
+          resolved_commit: finding.resolved_commit ?? (triage === "open" ? null : existing?.resolved_commit) ?? null,
           // Teammates are told whose it is; a repository's own public records stay unnamed.
           ...(home === "private" && (existing?.recorded_by || whoami(root)) ? { recorded_by: existing?.recorded_by || whoami(root) } : {}),
           // Findings have no authenticated capture front door. Calling this MCP tool is
@@ -3482,7 +3507,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const noEvidence = rec.evidence.length ? "" : "\n\n△ No evidence attached — a finding without the query/output that produced it is an opinion. Re-record with evidence when you have it.";
         const dest = kept ? "" : destinationNote(destinationRoot(home, store, root), home, root);
         const grounds = [...rec.affected_files, ...rec.affected_symbols].join(", ") || "(nothing — add affected_files/symbols so it surfaces at edit time)";
-        return ok(`${existing ? "Updated" : "Recorded"} finding ${id}: "${rec.title}" (${rec.triage}/${rec.severity}, observed ${rec.observed_at.slice(0, 10)}).${leftOut(finding.affected_files, root)}${where}${dest} It now grounds edits to: ${grounds}.${danglingCon}${noEvidence}${groundingSkipNote(root)}`);
+        return ok(`${existing ? "Updated" : "Recorded"} finding ${id}: "${rec.title}" (${rec.triage}/${rec.severity}, observed ${rec.observed_at.slice(0, 10)}).${existing && existing.triage !== rec.triage ? ` It was ${existing.triage}, now ${rec.triage}.` : ""}${leftOut(finding.affected_files, root)}${where}${dest} It now grounds edits to: ${grounds}.${danglingCon}${noEvidence}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record finding: ${(e as Error).message}`);
       }

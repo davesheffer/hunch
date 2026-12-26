@@ -47,6 +47,17 @@ test("each hears once what others are weighing on their files, with names, and n
     assert.match(back, /Ana/); assert.ok(!back.includes("Dan found"));
     assert.ok(!edit(caz, randomUUID(), "src/mail.ts").includes("from your team"));
 
+    // What Caz left open comes back to Caz in a later session, once, and never in the one it was said in.
+    const next = randomUUID(), own = edit(caz, next, "src/mail.ts");
+    assert.match(own, /the user stopped in the middle of this earlier.*Which mail provider\?.*the user, just now.*two vendors/s);
+    assert.ok(!prompt(caz, next, "Go on with src/mail.ts, which provider was it?").includes("stopped in the middle"));
+    await mcp(caz, [think("Send mail in batches?", { files: ["src/mail.ts"] })]);
+    assert.ok(!edit(caz, next, "src/mail.ts").includes("in batches"));
+    assert.match(edit(caz, randomUUID(), "src/mail.ts"), /in batches/);
+    // Kept on one machine, it comes back there only, and says so.
+    assert.match(prompt(eli, randomUUID(), "Are we leaving the vendor for good?"), /Leaving the vendor\?.*private: keep it out of commits/s);
+    assert.ok(!prompt(ana, randomUUID(), "Are we leaving the vendor for good?").includes("being considered"));
+
     // Undecided thinking never stops an edit, in any firmness.
     cli(eli, ["firmness", "strict"]);
     const strict = execFileSync(process.execPath, hunchCliArgs("hook", "--provider", "claude"), { cwd: eli.root, env: eli.env, encoding: "utf8", input: JSON.stringify({ cwd: eli.root, hook_event_name: "PreToolUse", session_id: randomUUID(), tool_name: "Edit", tool_input: { file_path: join(eli.root, "src/pay.ts"), old_string: "n;", new_string: "cron;" } }) });
