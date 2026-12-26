@@ -74,8 +74,9 @@ function fieldsOf(kind: EntityKind): ReadonlySet<string> | null {
 function unknownFields(kind: EntityKind, raw: unknown): Record<string, unknown> | null {
   const known = fieldsOf(kind);
   if (!known || !raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const found = Object.entries(raw).filter(([key]) => !known.has(key));
-  return found.length ? Object.fromEntries(found) : null;
+  let found: Record<string, unknown> | null = null;
+  for (const key of Object.keys(raw)) if (!known.has(key)) (found ??= Object.create(null) as Record<string, unknown>)[key] = (raw as Record<string, unknown>)[key];
+  return found;
 }
 
 /** The validated record, still carrying what this Hunch doesn't know about it. */
@@ -357,6 +358,12 @@ function pathIsWithin(path: string, parent: string): boolean {
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
+/** Whether a path leads to `expected`, through no link. The system's own answer is one call; on Windows it may spell the
+ *  path another way, so a no is looked at piece by piece. */
+function isReally(path: string, expected: string): boolean {
+  return realpathSync.native(path) === expected || realpathSync(path) === expected;
+}
+
 function unsafePath(path: string, reason: string): Error {
   return new Error(`[hunch] refusing unsafe JSON store path ${path}: ${reason}`);
 }
@@ -591,6 +598,8 @@ export class JsonStore {
   }
 
   private assertFileBelongsTo(directory: SafeDirectory, file: string): string {
+    // The usual case, a plain name right in the folder, for every record of every load.
+    if (file.startsWith(directory.lexical + sep) && /^[\w-][\w.-]*$/.test(file.slice(directory.lexical.length + 1))) return file;
     const lexical = resolve(file);
     const rel = relative(directory.lexical, lexical);
     if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel) || rel.includes(sep)) {
@@ -630,8 +639,7 @@ export class JsonStore {
     if (stat.size > maxBytes) {
       throw new Error(`[hunch] refusing oversized JSON file ${lexical}: ${stat.size} bytes exceeds ${maxBytes}`);
     }
-    const canonical = realpathSync(lexical);
-    if (canonical !== resolve(directory.canonical, relative(directory.lexical, lexical))) {
+    if (!isReally(lexical, resolve(directory.canonical, relative(directory.lexical, lexical)))) {
       throw unsafePath(lexical, "canonical record path escapes its kind directory");
     }
     return stat;
@@ -682,7 +690,7 @@ export class JsonStore {
         || opened.size > maxBytes
         || opened.dev !== before.dev || opened.ino !== before.ino
         || after.dev !== opened.dev || after.ino !== opened.ino
-        || realpathSync(lexical) !== resolve(directory.canonical, relative(directory.lexical, lexical))) {
+        || !isReally(lexical, resolve(directory.canonical, relative(directory.lexical, lexical)))) {
         throw unsafePath(lexical, "record changed identity or containment while it was opened");
       }
       return fn(descriptor, opened);
@@ -965,6 +973,44 @@ export class JsonStore {
     const skippedNames = new Map<string, string>();
     this.skippedNames.set(kind, skippedNames);
     if (directory) this.readIndex(kind, directory, single, skippedNames, each, restart);
+  }
+
+  /** The records of a kind that hold `text` somewhere, and maybe others: for one file's symbols in an index
+   *  too large to load for them. */
+  loadNaming<K extends EntityKind>(kind: K, text: string): EntityFor[K][] {
+    if (!this.isLargeIndex(kind)) return this.loadAll(kind);
+    const directory = this.safeKindDirectory(kind, false)!, file = join(directory.lexical, SINGLE_FILE[kind]!), found: EntityFor[K][] = [];
+    const key = `${kind}\0${text}`, had = this.naming.get(key);
+    if (had && had.mtimeMs === directory.stat.mtimeMs) return had.data as EntityFor[K][];
+    let raws: unknown[] | null = null;
+    try { raws = this.rawRecordsNaming(directory, file, this.maxBytes(kind), JSON.stringify(text).slice(1, -1)); } catch { /* read as a whole, which says what is wrong */ }
+    if (!raws) return this.loadAll(kind);
+    const version = this.schemaVersion();
+    for (const stored of raws) {
+      const raw = this.migrate(kind, stored, version), r = SCHEMAS[kind].safeParse(raw);
+      if (!r.success) return this.loadAll(kind);
+      found.push(withUnknown(kind, r.data as EntityFor[K], raw));
+    }
+    this.naming.set(key, { mtimeMs: directory.stat.mtimeMs, data: found });
+    return found;
+  }
+  private readonly naming = new Map<string, { mtimeMs: number; data: unknown[] }>();
+
+  /** The records of an index file as Hunch writes it that hold these characters. Null when it is laid out otherwise. */
+  private rawRecordsNaming(directory: SafeDirectory, file: string, maxBytes: number, text: string): unknown[] | null {
+    const needle = Buffer.from(text), start = Buffer.from("\n  {\n"), end = Buffer.from("\n  }");
+    return this.withContainedFile(directory, this.assertFileBelongsTo(directory, file), maxBytes, (descriptor, opened) => {
+      const bytes = Buffer.allocUnsafe(opened.size), out: unknown[] = [];
+      for (let at = 0; at < bytes.length;) { const read = readSync(descriptor, bytes, at, bytes.length - at, at); if (read === 0) return null; at += read; }
+      if (!bytes.subarray(0, 6).equals(Buffer.from("[\n  {\n")) || !/\n {2}\}\n\]\s*$/.test(bytes.toString("latin1", bytes.length - 16))) return null;
+      for (let at = bytes.indexOf(needle); at >= 0;) {
+        const from = bytes.lastIndexOf(start, at), to = bytes.indexOf(end, at);
+        if (from < 0 || to < 0) return null;
+        out.push(JSON.parse(bytes.toString("utf8", from, to + end.length)));
+        at = bytes.indexOf(needle, to);
+      }
+      return out;
+    });
   }
 
   private readIndex<K extends EntityKind>(kind: K, directory: SafeDirectory, single: string, skippedNames: Map<string, string>, each: (record: EntityFor[K]) => void, restart: () => void): void {

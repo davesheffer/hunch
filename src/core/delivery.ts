@@ -147,7 +147,8 @@ export interface DeliveryOptions {
   /** Defaults to builder for day-to-day coding work. */
   profile?: DeliveryProfile;
   root?: string;
-  symbols?: readonly Pick<Symbol, "id" | "name" | "file">[];
+  /** Or how to get them: only an anchor that is no file here needs them, and there can be hundreds of thousands. */
+  symbols?: IndexedSymbols | (() => IndexedSymbols);
   components?: readonly Pick<Component, "id" | "status" | "paths">[];
   /** Full decision corpus lets the envelope explain only decisions it actually delivered. */
   decisionCorpus?: readonly Decision[];
@@ -281,9 +282,15 @@ function sourceTier(source: string | undefined): string {
 }
 
 /** One spelling for the forms of a word: merge, merges, merged, merging. */
+/** The same few thousand words make up every record. */
+const stems = new Map<string, string>();
 function stemToken(token: string): string {
-  if (!/^[a-z0-9]+$/.test(token)) return hebrewStem(token);
-  return withoutEnding(token).replace(/(?<=^.{4,})e$/, "");
+  let stem = stems.get(token);
+  if (stem === undefined) {
+    stem = /^[a-z0-9]+$/.test(token) ? withoutEnding(token).replace(/(?<=^.{4,})e$/, "") : hebrewStem(token);
+    if (stems.size < 20_000) stems.set(token, stem);
+  }
+  return stem;
 }
 function withoutEnding(token: string): string {
   if (/ie[sd]$/.test(token) && token.length > 5) return `${token.slice(0, -3)}y`;
@@ -315,6 +322,9 @@ function codeSyntaxTokens(value: string): Set<string> {
   return out;
 }
 
+type IndexedSymbols = readonly Pick<Symbol, "id" | "name" | "file">[];
+const symbolsOf = ({ symbols }: DeliveryOptions): IndexedSymbols => (typeof symbols === "function" ? symbols() : symbols ?? []);
+
 interface QueryProfile {
   taskPhrase: boolean;
   evidenceTerms: Set<string>;
@@ -326,13 +336,12 @@ interface QueryProfile {
  * current problem. Low-authority memory must match the evidence terms too. */
 function queryProfile(target: string, options: DeliveryOptions): QueryProfile {
   const normalized = toPosixTarget(target.trim());
-  const exactSymbol = (options.symbols ?? []).some((symbol) =>
-    symbol.id === normalized || symbol.name === normalized || symbol.file === normalized || pathsRelated(symbol.file, normalized)
-  );
   const exactComponent = (options.components ?? []).some((component) => component.id === normalized);
   const hasWhitespace = /\s/.test(normalized);
   const pathLike = !hasWhitespace && (normalized.includes("/") || /\.[a-z0-9]{1,8}$/i.test(normalized));
-  const taskPhrase = !exactSymbol && !exactComponent && !pathLike && hasWhitespace;
+  const taskPhrase = !exactComponent && !pathLike && hasWhitespace && !symbolsOf(options).some((symbol) =>
+    symbol.id === normalized || symbol.name === normalized || symbol.file === normalized || pathsRelated(symbol.file, normalized)
+  );
   const allTerms = lexicalTokens(normalized);
   if (!taskPhrase) return { taskPhrase, evidenceTerms: new Set(), allTerms };
 
@@ -573,13 +582,13 @@ function anchorResolves(anchor: string, target: string, options: DeliveryOptions
   if (!hasGlob && options.root && existsSync(join(options.root, normalized))) return true;
   if (hasGlob && options.root && existsSync(join(options.root, toPosixTarget(target))) && pathMatchesGlob(target, normalized)) return true;
   if (!hasGlob && pathsRelated(normalized, target) && options.root && existsSync(join(options.root, toPosixTarget(target)))) return true;
-  return (options.symbols ?? []).some((symbol) =>
+  return symbolsOf(options).some((symbol) =>
     pathMatchesGlob(symbol.file, normalized) || (!hasGlob && pathsRelated(symbol.file, normalized))
   );
 }
 
 function symbolResolves(anchor: string, target: string, options: DeliveryOptions): boolean {
-  return anchor === target || (options.symbols ?? []).some((symbol) => symbol.id === anchor || symbol.name === anchor);
+  return anchor === target || symbolsOf(options).some((symbol) => symbol.id === anchor || symbol.name === anchor);
 }
 
 function componentResolves(id: string, target: string, options: DeliveryOptions): boolean {

@@ -1453,7 +1453,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
     const envelope = buildDeliveryEnvelope(ctx, {
       profile: "builder",
       root,
-      symbols: store.recs("symbols"),
+      symbols: () => store.recs("symbols"),
       components: store.recs("components"),
       decisionCorpus: store.told(store.allRecs("decisions")),
       supplements: [],
@@ -1637,7 +1637,7 @@ function retiredNames(notes: ReturnType<HunchStore["retiredForFile"]>, abs: stri
  *  wrote (which never pass through the edit tools). `ledgerRoot` is where the prompt's
  *  task lives — the process root when the event was re-rooted to a linked worktree. */
 function ownBugs(store: HunchStore, target: string, bugs: Bug[]): Bug[] {
-  const here = new Set(store.recs("symbols").filter((s) => s.file === target).map((s) => s.id));
+  const here = new Set(store.symbolsNaming(target).filter((s) => s.file === target).map((s) => s.id));
   return bugs.filter((b) => b.affected_files.includes(target) || b.affected_symbols.some((s) => here.has(s)));
 }
 
@@ -1728,7 +1728,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   const envelopeOptions: Parameters<typeof buildDeliveryEnvelope>[1] = {
     profile: "builder",
     root,
-    symbols: store.recs("symbols"),
+    symbols: () => store.recs("symbols"),
     components: store.recs("components"),
     decisionCorpus: store.told(store.allRecs("decisions")),
     supplements,

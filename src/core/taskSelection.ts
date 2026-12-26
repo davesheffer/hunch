@@ -331,7 +331,7 @@ const PROPOSAL_CHARS = 4_000;
  *  is about the same subject. One everyday word that happens to be a name is not enough. */
 function proposedOption(prompt: string, alternatives: readonly string[], subject: ReadonlySet<string>): boolean {
   const lower = prompt.toLowerCase();
-  for (const alternative of alternatives) {
+  for (const alternative of prompt ? alternatives : []) {
     const name = optionName(alternative);
     const words = name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
     if (!words.length || words.join("").length < 3 || words.length > 8 || !lower.includes(words[0]!)) continue;

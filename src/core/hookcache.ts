@@ -16,7 +16,7 @@
  * every edit regardless. Kill switch: HUNCH_HOOK_DEDUP=0.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, rmSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { isFilterableSelectionId } from "./taskSelection.js";
 import { tmpdir } from "node:os";
@@ -38,7 +38,7 @@ function oneAtATime<T>(file: string, change: () => T): T {
       Atomics.wait(sleeper, 0, 0, 5);
     }
   }
-  try { return change(); } finally { if (held) rmSync(lock, { recursive: true, force: true }); }
+  try { return change(); } finally { if (held) try { rmdirSync(lock); } catch { /* taken for a dead one */ } }
 }
 
 /** Decide whether this injection should be the FULL grounding block or a delta

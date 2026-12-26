@@ -14,7 +14,7 @@ const STEPS = [["start", { hook_event_name: "SessionStart", source: "startup" },
 const run = (cli, env, input) => new Promise((ok) => { const s = performance.now(), c = spawn(process.execPath, [cli, "hook"], { cwd: root, env, stdio: ["pipe", "pipe", "ignore"] }); let n = 0; c.stdout.on("data", (d) => (n += d.length)); c.on("close", () => ok({ ms: performance.now() - s, n })); c.stdin.end(JSON.stringify(input)); });
 const got = clis.map(() => STEPS.map(() => ({ ms: [], n: 0 })));
 for (let i = 0; i < N; i++) for (const [k, cli] of clis.entries()) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "hunch-session-")), env = { PATH: process.env.PATH, HOME: home, HUNCH_EMBEDDINGS: "off", HUNCH_NO_UPDATE_CHECK: "1", HUNCH_SYNTH_PROVIDER: "deterministic", CI: "", ...(process.env.DAEMON ? { HUNCH_HOOK_DAEMON: process.env.DAEMON } : {}) };
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "hunch-session-")), env = { PATH: process.env.PATH, HOME: home, TMPDIR: home, TEMP: home, TMP: home, NODE_COMPILE_CACHE: path.join(os.tmpdir(), `hunch-session-code-${k}`), HUNCH_EMBEDDINGS: "off", HUNCH_NO_UPDATE_CHECK: "1", HUNCH_SYNTH_PROVIDER: "deterministic", CI: "", ...(process.env.DAEMON ? { HUNCH_HOOK_DAEMON: process.env.DAEMON } : {}) };
   for (const [j, [, event, pause]] of STEPS.entries()) { const r = await run(cli, env, { session_id: `se-${process.pid}-${k}-${i}`, cwd: root, ...event }); got[k][j].ms.push(r.ms); got[k][j].n = r.n; await wait(pause); }
 }
 console.table(Object.fromEntries([...STEPS.map(([name], j) => [name, Object.fromEntries(clis.flatMap((_, k) => [[`${k + 1} ms`, Math.round(med(got[k][j].ms))], [`${k + 1} chars`, got[k][j].n]]))]),

@@ -4,6 +4,7 @@ Speed, text, and whether the right memory is found. No model runs, so it costs n
 
 ```bash
 node bench/free/speed.mjs <hunch cli.js> <copy of a project> <file in it>
+node bench/free/session.mjs <copy of a project> <file in it> <hunch cli.js> [<another cli.js>]
 node bench/free/find.mjs <hunch cli.js> out.json <memory folder of a real-repos home>
 ```
 

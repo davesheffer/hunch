@@ -897,6 +897,12 @@ export class HunchStore {
     return [...byId.values()];
   }
 
+  /** The symbols that name this file, and maybe others. */
+  symbolsNaming(file: string): EntityFor["symbols"][] {
+    const elsewhere = !this.suppressPrivate && (!!this.privateJson?.loadAll("symbols").length || this.personalRecs("symbols").length > 0);
+    return elsewhere ? this.allRecs("symbols") : this.json.loadNaming("symbols", file);
+  }
+
   /** `allRecs`, one record at a time for a graph too large to hold beside its own index. */
   private eachRec<K extends EntityKind>(kind: K, each: (record: EntityFor[K]) => void, restart: () => void): void {
     const publicOnly = this.suppressPrivate || (!this.privateJson?.loadAll(kind).length && !this.personalRecs(kind).length);
@@ -2217,10 +2223,9 @@ export class HunchStore {
    *  that has already narrowed the graph (why()'s `canRead` visibility filter) ask
    *  the question over exactly the records it may see, rather than all of them. */
   isKnownPath(t: string, graph?: { symbols: readonly Symbol[]; components: readonly Component[] }): boolean {
-    const symbols = graph?.symbols ?? this.allRecs("symbols");
+    if (isRepoFile(this.paths.root, t)) return true; // one look, where the index can be millions of lines
     const components = graph?.components ?? this.allRecs("components");
-    return isIndexedPath(t, symbols.map((s) => s.file), components.map((c) => c.paths))
-      || isRepoFile(this.paths.root, t);
+    return isIndexedPath(t, (graph?.symbols ?? this.allRecs("symbols")).map((s) => s.file), components.map((c) => c.paths));
   }
 
   private isFolder(t: string): boolean {
@@ -2249,7 +2254,8 @@ export class HunchStore {
     const decisions = this.told(this.allRecs("decisions")).filter(opts.canRead ?? (() => true));
     const bugs = this.allRecs("bugs").filter(isReadBug).filter(opts.canRead ?? (() => true));
     const constraints = this.allRecs("constraints").filter(opts.canRead ?? (() => true));
-    const symbols = this.allRecs("symbols").filter(opts.canRead ?? (() => true));
+    // A file that is there is matched by its exact name only, so the others need not be read.
+    const symbols = (isRepoFile(this.paths.root, target) ? this.symbolsNaming(target) : this.allRecs("symbols")).filter(opts.canRead ?? (() => true));
     const components = this.allRecs("components").filter(opts.canRead ?? (() => true));
     const asOf = opts.asOf;
 
@@ -2491,7 +2497,7 @@ export class HunchStore {
    *  `isKnownPath`. */
   resolveNodeIds(target: string): string[] {
     const t = repoRelativeTarget(target, this.paths.root);
-    const sym = matchSymbolsTiered(t, this.allRecs("symbols"), isRepoFile(this.paths.root, t)).slice(0, 20);
+    const real = isRepoFile(this.paths.root, t), sym = matchSymbolsTiered(t, real ? this.symbolsNaming(t) : this.allRecs("symbols"), real).slice(0, 20);
     if (sym.length) return sym.map((r) => r.id);
     const cmp = this.db.prepare(`SELECT id FROM components WHERE id = ? OR name = ? LIMIT 5`).all(t, t) as Array<{ id: string }>;
     return cmp.map((r) => r.id);
