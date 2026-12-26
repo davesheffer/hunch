@@ -437,7 +437,7 @@ for (const how of ["squash", "merge"] as const) test(`a reverted ${how} of a bra
 test("hunch sync brings back in a colleague's clone what a revert deleted along the way", async (t) => {
   const r = repo(t);
   revertedPullRequest(r, "squash");
-  rmSync(join(r.root, ".git", "hunch", "kept"), { recursive: true, force: true }); // the colleague made none of them
+  rmSync(join(r.root, ".git", "hunch", "kept"), { recursive: true, force: true }); // rmSync-ok: the copies of another clone are what is tested
   const sync = (): string => { const s = spawnSync(process.execPath, hunchCliArgs("sync"), { cwd: r.root, env: r.env, encoding: "utf8" }); assert.equal(s.status, 0, s.stderr); return s.stdout; };
   const ids = (): string[] => r.open((s) => s.told().map((d) => d.id)).filter((id) => /_(?:mail|cache)$/.test(id));
   assert.deepEqual(ids(), []);
@@ -450,7 +450,7 @@ test("hunch sync brings back in a colleague's clone what a revert deleted along 
   assert.ok(r.carried().includes(".hunch/decisions/dec_mail.json"));
   r.git("rm", "-q", ".hunch/decisions/dec_mail.json");
   r.git("commit", "-qm", "chore: drop it");
-  rmSync(join(r.root, ".git", "hunch", "kept"), { recursive: true, force: true });
+  rmSync(join(r.root, ".git", "hunch", "kept"), { recursive: true, force: true }); // rmSync-ok: the copies of another clone are what is tested
   assert.doesNotMatch(sync(), /Brought back/, "removed on purpose stays removed");
   assert.deepEqual(ids(), []);
 });

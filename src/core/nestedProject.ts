@@ -10,8 +10,10 @@ import { isDir, realpathNorm, toPosixTarget } from "./paths.js";
 import { isReadOnlyCommand } from "./readOnlyCommand.js";
 
 const MAX_NESTED = 2, MAX_WORDS = 80, MAX_COMMAND = 8_000;
-const isWorktree = (top: string): boolean => {
-  try { return /[\\/]worktrees[\\/][^\\/]+\s*$/.test(readFileSync(join(top, ".git"), "utf8")); } catch { return false; } // a folder: a checkout of its own
+/** A submodule the project registered, or a repository this person used Hunch in: Git never brings its
+ *  "hunch" folder along. Somebody else's clone that lies here is not asked, whatever it holds. */
+const isOurs = (top: string): boolean => {
+  try { return /^gitdir:(?!.*[\\/]worktrees[\\/][^\\/]+\s*$).*[\\/]modules[\\/]/.test(readFileSync(join(top, ".git"), "utf8")); } catch { return existsSync(join(top, ".git", "hunch")); }
 };
 const hasOwnMemory = (top: string): boolean => isDir(join(top, ".hunch")) && !existsSync(join(top, ".hunch-removed"))
   && ["config.json", "manifest.json", "team.json"].some((f) => existsSync(join(top, ".hunch", f)));
@@ -20,7 +22,7 @@ const hasOwnMemory = (top: string): boolean => isDir(join(top, ".hunch")) && !ex
 export function nestedAt(root: string, folder: string): string | null {
   const top = realpathNorm(root);
   for (let at = realpathNorm(folder); at.startsWith(top.endsWith(sep) ? top : top + sep); at = dirname(at)) {
-    if (existsSync(join(at, ".git"))) return !isWorktree(at) && hasOwnMemory(at) ? at : null;
+    if (existsSync(join(at, ".git"))) return isOurs(at) && hasOwnMemory(at) ? at : null;
   }
   return null;
 }

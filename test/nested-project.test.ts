@@ -97,11 +97,14 @@ test("which events are about a nested project", (t) => {
   put("bare/.git", "gitdir: ../.git/modules/bare\n");
   put("out/.git", "gitdir: x\n"); put("out/.hunch/config.json", "{}"); put("out/.hunch-removed");
   put("pkg/.hunch/config.json", "{}");
+  mkdirSync(join(root, "theirs", ".git"), { recursive: true }); put("theirs/.hunch/config.json", "{}");
+  mkdirSync(join(root, "own", ".git", "hunch"), { recursive: true }); put("own/.hunch/config.json", "{}");
   const edit = (path: string) => nestedProjects(root, { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, path) } } as never);
   const shell = (command: string, cwd = root, event = "PostToolUse") => nestedProjects(root, { hook_event_name: event, tool_name: "Bash", cwd, tool_input: { command } } as never);
   const lib = [join(root, "lib")];
   assert.deepEqual(edit("lib/src/new/b.ts"), lib);
-  for (const p of ["src/a.ts", "tree/a.ts", "bare/a.ts", "out/a.ts", "pkg/a.ts", "../else/a.ts"]) assert.deepEqual(edit(p), [], p);
+  for (const p of ["src/a.ts", "tree/a.ts", "bare/a.ts", "out/a.ts", "pkg/a.ts", "theirs/a.ts", "../else/a.ts"]) assert.deepEqual(edit(p), [], p);
+  assert.deepEqual(edit("own/a.ts"), [join(root, "own")], "Hunch was used in it on this computer");
   for (const c of ["cd lib && npm i lodash", "git -C lib commit -m x", "cat ./lib/src/a.ts", "(cd lib; make)"]) assert.deepEqual(shell(c), lib, c);
   assert.deepEqual(shell("npm test", join(root, "lib")), lib);
   assert.deepEqual(shell("npm test && git status"), []);

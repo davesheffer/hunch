@@ -68,7 +68,7 @@ function snapshot(root: string): Map<string, string> {
   const out = new Map<string, string>();
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir).sort()) {
-      if (name === ".git" || name.startsWith("hunch.sqlite")) continue;
+      if (name === ".git" || name.startsWith("hunch.sqlite") || name === "left-scopes.json") continue; // this clone's own cache
       const file = join(dir, name);
       if (statSync(file).isDirectory()) walk(file);
       else out.set(relative(root, file).replace(/\\/g, "/"), readFileSync(file).toString("base64"));

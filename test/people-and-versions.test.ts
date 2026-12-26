@@ -206,5 +206,5 @@ test("lock and unlock use the name in Git, and still ask the person", (t) => {
   assert.match(p.hunch("hld-approve", "design/checkout.md").stderr, /no HLD draft/);
   const nameless = spawnSync(process.execPath, hunchCliArgs("lock", "design/checkout.md"), { cwd: p.dir, encoding: "utf8", env: { ...isolatedCliEnv(), GIT_AUTHOR_NAME: "", GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "user.name", GIT_CONFIG_VALUE_0: "" } });
   assert.match(nameless.stderr, /your name is not known here/);
-  rmSync(join(p.dir, "design"), { recursive: true });
+  rmSync(join(p.dir, "design"), { recursive: true }); // rmSync-ok: the exported design is what goes missing
 });

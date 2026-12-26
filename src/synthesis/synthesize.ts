@@ -84,6 +84,8 @@ export function isSignificant(meta: { body: string }, a: DiffAnalysis, files: st
 
 /** Kinds of change that are kept however small: a fix also marks the decisions whose code it corrected. */
 const NAMES_A_CHOICE = /^(?:feat|perf|refactor|security)\b[^:]*:|^\w+(?:\([^)]*\))?!:/i;
+/** Changing one line of a setting or of what a service runs on is a choice in itself. */
+const SETTING_FILE = /\.(?:jsonc?|ya?ml|toml|ini|conf|cfg|properties|env|tf|tfvars|hcl|bicep|gradle|kts|xml|sql|prisma|proto|graphql|rego)$|(?:^|\/)(?:Dockerfile|Containerfile|Makefile|Jenkinsfile|Procfile|Caddyfile|\.env)[^/]*$/i;
 
 /** "Update x to 2.1" says what the diff says; only a cause is worth keeping beside a moved version. */
 const CAUSE = /\b(?:because|since|so that|due to|until|to (?:avoid|prevent|fix|keep|support|allow)|breaks?|broken|conflict(?:s|ing)?|incompatible)\b/i;
@@ -274,7 +276,7 @@ export async function syncCommit(
   if (!saysWhy && !chat && !opts.force && !opts.deep && !wantVerify && provider.name !== "deterministic") provider = new DeterministicProvider();
   // Without a model the draft would only say "changed code in a.ts": such records filled `hunch why`
   // and made each other look out of date.
-  if (!saysWhy && !said && !opts.force && provider.name === "deterministic" && !NAMES_A_CHOICE.test(meta.subject) && !isFixSubject(meta.subject) && !isSignificant(meta, analysis, substantiveFiles)) {
+  if (!saysWhy && !said && !opts.force && provider.name === "deterministic" && !NAMES_A_CHOICE.test(meta.subject) && !isFixSubject(meta.subject) && !substantiveFiles.some((f) => SETTING_FILE.test(f)) && !isSignificant(meta, analysis, substantiveFiles)) {
     return { status: "skipped", reason: "a small change, and nobody said why" };
   }
   let draft = await draftDecisionSafe(provider, input);

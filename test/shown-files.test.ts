@@ -154,6 +154,6 @@ test("a plain cat of one file: a Claude Code that loads its rules by itself isn'
   assert.match(say("d", "2.1.358", "cat src/api/a.js | head -3"), /con_api0000001/, "nor for a pipe");
   assert.match(say("e", "2.1.358", "cat src/api/a.js src/api/b.js"), /con_api0000001/, "nor for two files");
   assert.match(say("f", "2.1.358", "cat src/api/a.js", { agent_id: "sub" }), /con_api0000001/);
-  rmSync(join(root, ".claude", "rules"), { recursive: true, force: true });
+  rmSync(join(root, ".claude", "rules"), { recursive: true, force: true }); // rmSync-ok: a project without rule files is what is tested
   assert.match(say("g", "2.1.358", "cat src/api/a.js"), /con_api0000001/, "and not without a rule file");
 });
