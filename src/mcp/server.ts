@@ -2649,7 +2649,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         decision: z.object({
           title: z.string(),
           context: z.string().optional(),
-          decision: z.string().optional(),
+          decision: z.string().optional().describe("name any other repo it binds"),
           consequences: z.array(z.string()).optional(),
           alternatives_rejected: z.array(z.string()).optional(),
           comeback: z.array(z.string()).optional().describe("per rejected alternative, same order: what in code or config would bring it back, \"\" if nothing. Packages anywhere (npm: pypi: go: composer: gem: crate: maven: nuget: image: action: tf: chart:), e.g. \"npm:moment npm:moment-timezone\", \"go:github.com/spf13/viper\"; code in a folder, as wide as the decision: \"symbol:localStorage in src\", \"pattern:^export default in src/ui\""),

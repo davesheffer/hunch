@@ -28,6 +28,7 @@ The memory lives in your git repository, as files. It works with Claude Code, Co
 | [Hunch Guard](features/hunch-guard.md) | Checks commits and pull requests |
 | [Tasks](features/tasks.md) | Shows what Hunch did for each piece of work |
 | [Team](features/team.md) | Shares one memory between people and machines |
+| [One install for every project](features/plugin.md) | Brings each project's memory to every Claude Code session, and connects your projects |
 | [Private work](features/private-work.md) | Keeps unfinished or sensitive memory to yourself |
 | [Quiet git](features/quiet-git.md) | Decides how memory gets into your git history |
 | [Project DNA and footprint](features/dna-and-footprint.md) | Shows the project's habits, and how much text Hunch adds |

@@ -9,7 +9,7 @@ const fail = (why) => { console.error(`build-plugin: ${why}`); process.exit(1); 
 if (!out) fail("name the folder to write");
 if (existsSync(out)) fail(`${out} exists already; name a new folder`);
 // Only the bundles: the parser is a native addon that doesn't travel, and Hunch says so where one is needed.
-const app = ["dist/cli/index.js", "dist/cli/preflight.js", "dist/cli/index.bundle.js", "dist/cli/hook.bundle.js", "dist/cli/hook-client.bundle.js", "package.json", "server.json", "contracts", "LICENSE", "NOTICE"];
+const app = ["dist/cli/index.js", "dist/cli/preflight.js", "dist/cli/index.bundle.js", "dist/cli/hook.bundle.js", "dist/cli/hook-client.bundle.js", "dist/core/updatecheck.js", "dist/core/version.js", "package.json", "server.json", "contracts", "LICENSE", "NOTICE"];
 const missing = app.filter((f) => !existsSync(join(root, f)));
 if (missing.length) fail(`run \`npm run build\` first (missing ${missing.join(", ")})`);
 cpSync(join(root, "plugin-global"), out, { recursive: true });

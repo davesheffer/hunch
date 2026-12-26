@@ -7,6 +7,7 @@ Decisions about how your software runs are kept like any other: containers, pipe
 - Someone asks at night why this base image was chosen.
 - An assistant wants to add a service you decided against.
 - A pipeline has a rule that nobody can see from the file.
+- You tell your assistant to deploy. It hears what you recorded about deploying before it starts.
 
 ## In chat
 

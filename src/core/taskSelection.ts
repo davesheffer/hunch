@@ -360,6 +360,19 @@ interface Scored {
   listable: boolean;
 }
 
+/** An order to run something ("deploy the shop to production"). It opens no file, so no edit brings
+ *  the rules for it, and its few words are too common to select any. What stands after the verb
+ *  tells the order from work on the script or the lock of that name. */
+const ORDER = String.raw`(?:^|[.!?;:,\n]\s*|\b(?:and|then)\s+)(?:(?:please|now|ok|okay|so|just|can you|could you|let'?s|go ahead and|we can|you can|i want to|i want you to|i need you to|time to|ready to)[ ,]+)*`;
+const NOT_A_THING = String.raw`(?!\s+(?:the\s+|a\s+|our\s+)?(?:\w+\s+)?(?:script|button|workflow|job|step|page|config|configuration|action|hook|key|log|logs|command|pipeline|lock|memory|mutex|resource|resources|handle|event|events|notes)\b)`;
+const OPERATIONS: ReadonlyArray<[order: RegExp, about: RegExp]> = [
+  [new RegExp(`${ORDER}(?:re-?)?(?:deploy|ship|promote|roll\\s?out)\\b${NOT_A_THING}`, "i"), /\b(?:re-?)?(?:deploy\w*|roll-?\s?outs?|go(?:es|ing)? live)\b|\bto prod(?:uction)?\b/i],
+  [new RegExp(`${ORDER}(?:release|publish|tag)\\b${NOT_A_THING}`, "i"), /\b(?:releas(?:e|es|ed|ing)|publish\w*)\b/i],
+  [new RegExp(`${ORDER}roll\\s?back\\b`, "i"), /\broll(?:s|ed|ing)?[- ]?back\w*\b|\bdeploy\w*\b/i],
+  [new RegExp(`${ORDER}(?:migrate|run (?:the |all )?(?:\\w+ )?migrations?)\\b`, "i"), /\bmigrat\w+\b/i],
+];
+const ENVIRONMENTS = [/\b(?:prod|production|live)\b/i, /\bstag(?:e|ing)\b/i];
+
 /** Score live records against one prompt. Text fields per kind (title + rationale):
  *  decision title/context/decision; bug title/symptom/root_cause; constraint
  *  statement/rationale; finding title/observation. Path anchors: decision
@@ -380,13 +393,21 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   const said = stripHostBlocks(promptText ?? "").replace(/```[\s\S]*?(?:```|$)/g, " ").trim();
   const own = said.length <= PROPOSAL_CHARS ? said : "";
   // Tokenize every record once: the same tokens feed the document frequency and the score.
-  const candidates: Array<Omit<Scored, "pathHits" | "termScore"> & { tokens: Set<string>; anchors: readonly string[]; proposed?: boolean }> = [];
+  const candidates: Array<Omit<Scored, "pathHits" | "termScore"> & { tokens: Set<string>; anchors: readonly string[]; proposed?: boolean; order?: number }> = [];
+  const orders = OPERATIONS.filter(([order]) => order.test(own)).map(([, about]) => about);
+  // 2: what the order does, 3: also where it goes. Another place than the one named is no help.
+  const answersOrder = (text: string): number => {
+    if (!orders.some((about) => about.test(text))) return 0;
+    const named = ENVIRONMENTS.filter((e) => e.test(own)), here = ENVIRONMENTS.filter((e) => e.test(text));
+    return !named.length || !here.length ? 2 : here.some((e) => named.includes(e)) ? 3 : 0;
+  };
   const consider = (id: string, kind: TaskSelectionKind, title: string, text: string[], anchors: readonly string[], priority: number, listable: boolean) => {
     candidates.push({ id, kind, title, tokens: termTokens(text.join(" ")), anchors, priority, listable });
   };
   for (const c of records.constraints) {
     consider(c.id, "constraint", c.statement, [c.statement, c.rationale], c.scope,
       paths.reduce((best, path) => Math.max(best, constraintScore(c, "builder", path)), constraintScore(c, "builder", "")), c.severity !== "blocking");
+    if (orders.length) candidates[candidates.length - 1]!.order = answersOrder(c.statement);
   }
   for (const d of records.decisions) {
     // The short name of a rejected option doesn't count here: whether it is proposed or merely
@@ -395,6 +416,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
       base.decisions + (d.status === "accepted" ? 20 : 0) + (d.provenance.confidence ?? 0), true);
     const last = candidates[candidates.length - 1]!;
     last.proposed = proposedOption(own, d.alternatives_rejected, last.tokens);
+    if (orders.length) last.order = answersOrder(`${bareTitle(d.title)} ${d.decision}`);
   }
   for (const b of records.bugs) {
     consider(b.id, "bug", b.title, [b.title, b.symptom, b.root_cause], b.affected_files,
@@ -446,7 +468,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   // another file, above all the past bug with this very symptom, keeps the normal bar.
   const namesItsFiles = paths.length > 0 && !FAILURE_LINE.test(promptText ?? "");
   const scored: Scored[] = [];
-  for (const { tokens, anchors, proposed, ...rest } of candidates) {
+  for (const { tokens, anchors, proposed, order, ...rest } of candidates) {
     const words = new Set<string>();
     let identifiers = 0;
     let termScore = 0;
@@ -461,7 +483,9 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     const termsQualify = shortPrompt ? identifiers > 0 : words.size + IDENTIFIER_WEIGHT * identifiers >= needed;
     // A name the project turned down says as much as a near-unique identifier.
     if (proposed) termScore += Math.round(Math.log(1 + candidates.length) * 1000) * IDENTIFIER_WEIGHT;
-    if (pathHits > 0 || termsQualify || proposed) scored.push({ ...rest, pathHits, termScore });
+    if (order) termScore += Math.round(Math.log(1 + candidates.length) * 1000) * order;
+    // No edit follows an order, so a blocking rule about it is told here or not at all.
+    if (pathHits > 0 || termsQualify || proposed || order) scored.push({ ...rest, pathHits, termScore, listable: rest.listable || !!order });
   }
   // A record anchored to more of the files the prompt names outranks one that
   // shares a single (often hub) file with it; idf-weighted rare terms break the remaining ties.

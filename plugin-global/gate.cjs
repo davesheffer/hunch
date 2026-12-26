@@ -5,14 +5,17 @@ const APP = P.join(__dirname, "app", "dist", "cli", "index.js"), mode = process.
 const stat = (f) => { try { return F.statSync(f); } catch { return null; } };
 const isDir = (f) => !!stat(f)?.isDirectory();
 const json = (f) => { try { return JSON.parse(F.readFileSync(f, "utf8")); } catch { return null; } };
-/** The project around a folder: the nearest checkout, if it holds Hunch memory. */
-const project = (dir) => {
+/** The checkout around a folder, with or without Hunch memory. */
+const around = (dir) => {
   for (let d = P.resolve(dir); ; d = P.dirname(d)) {
-    if (stat(P.join(d, ".hunch", "config.json"))) return d;
-    if (stat(P.join(d, ".git")) || P.dirname(d) === d || d === OS.homedir()) return null;
+    if (stat(P.join(d, ".hunch", "config.json")) || stat(P.join(d, ".git"))) return d;
+    if (P.dirname(d) === d || d === OS.homedir()) return null;
   }
 };
-const holder = (path) => project(isDir(path) ? path : P.dirname(path));
+const hasMemory = (dir) => !!dir && !!stat(P.join(dir, ".hunch", "config.json"));
+/** The project around a folder: the nearest checkout, if it holds Hunch memory. */
+const project = (dir) => { const d = around(dir); return hasMemory(d) ? d : null; };
+const holder = (path) => around(isDir(path) ? path : P.dirname(path));
 const home = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const TMP = OS.tmpdir();
 /** HUNCH_GATE_LOG=<file>: one line per event, to see which project was found. */
@@ -27,7 +30,7 @@ function commandProjects(command, cwd) {
   for (const part of command.slice(0, 8000).split(/&&|\|\||[;|\n]/)) {
     const words = (part.match(/"[^"]*"|'[^']*'|[^\s<>()"']+/g) || []).map((w) => w.replace(/^["']|["']$/g, ""));
     if (words[0] === "cd" && words[1]) { const to = P.resolve(at, words[1].replace(/^~(?=\/|$)/, OS.homedir())); if (isDir(to)) at = to; continue; }
-    if (words[0]) found.push(project(at));
+    if (words[0]) found.push(around(at));
     for (const w of words.slice(1)) if (!w.startsWith("-") && w.length < 400 && /[./\\]|^\w+$/.test(w)) { const path = P.resolve(at, w); if (stat(path)) found.push(holder(path)); }
   }
   return uniq(found).slice(0, 3);
@@ -48,7 +51,7 @@ function projectsOf(e) {
   const cwd = e.cwd || process.cwd(), input = e.tool_input || {}, file = input.file_path || input.notebook_path;
   if (file) return uniq([holder(P.resolve(cwd, file))]);
   if (typeof input.command === "string") return commandProjects(input.command, cwd);
-  const here = project(cwd); if (here) return [here];
+  const here = around(cwd); if (here) return [here];
   if (e.hook_event_name === "UserPromptSubmit") { const n = named(e.prompt, cwd); return n.length ? n : worked(e.session_id).slice(0, 1); }
   // What was said last belongs to one project: a rule saved in two would be wrong in one of them.
   return ["Stop", "PreCompact"].includes(e.hook_event_name) || e.tool_name ? worked(e.session_id).slice(0, 1) : [];
@@ -56,16 +59,18 @@ function projectsOf(e) {
 
 async function hook(text) {
   let e; try { e = JSON.parse(text); } catch { return; }
-  let at = projectsOf(e); if (!at.length) return log(`${e.hook_event_name} ${e.tool_name || ""} projects=- remote=${process.env.CLAUDE_CODE_REMOTE || ""} home=${home}`);
+  const touched = projectsOf(e); let at = touched.filter(hasMemory);
+  const more = /^(Pre|Post)ToolUse$/.test(e.hook_event_name) && touched.length ? await require("./overseer.cjs").overseer(e, touched).catch((x) => (log("overseer " + x.message), "")) : "";
+  if (!at.length && !more) return log(`${e.hook_event_name} ${e.tool_name || ""} projects=- remote=${process.env.CLAUDE_CODE_REMOTE || ""} home=${home}`);
   const mine = project(home), file = e.tool_input?.file_path;
   // The project of this session speaks for itself when it brings its own Hunch.
   const own = at.includes(mine) && ownHooks(); if (own) at = at.filter((d) => d !== mine);
   // Claude Code read this folder's rule files with the file.
   if (e.tool_name === "Read" && file && at[0] === home) at = [];
   log(`${e.hook_event_name} ${e.tool_name || ""} own=${own} projects=${at.map((d) => P.basename(d)).join(",") || "-"} remote=${process.env.CLAUDE_CODE_REMOTE || ""} home=${home}`);
-  if (!at.length) return;
+  if (!at.length && !more) return;
   if ((e.tool_name || e.hook_event_name === "UserPromptSubmit") && at.join() !== mine) remember(e.session_id, at);
-  if (at.length === 1) {
+  if (at.length === 1 && !more) {
     // The usual case: Hunch runs in this very process.
     process.chdir(at[0]); process.argv = [process.argv[0], APP, "hook"]; globalThis[Symbol.for("hunch.hook.input")] = text;
     await import(require("url").pathToFileURL(APP).href); return;
@@ -77,6 +82,7 @@ async function hook(text) {
   })));
   const no = ran.find((r) => r.code === 2); if (no) { process.stderr.write(no.err); process.stdout.write(no.out); process.exitCode = 2; return; }
   const all = ran.filter((r) => r.code === 0 && r.out).map((r) => { try { return JSON.parse(r.out); } catch { return null; } }).filter(Boolean);
+  if (more) all.push({ hookSpecificOutput: { hookEventName: e.hook_event_name, additionalContext: more } });
   if (!all.length) return;
   const first = all.find((a) => a.decision || a.hookSpecificOutput?.permissionDecision) || all.find((a) => a.hookSpecificOutput) || all[0];
   const context = all.map((a) => a.hookSpecificOutput?.additionalContext).filter(Boolean).join("\n\n");

@@ -657,3 +657,19 @@ test("task selection ranks an exact-file-scoped constraint above a broad-glob on
 test("nonTaskPromptReason still classifies an attributed agent-message as a hand-back", () => {
   assert.equal(nonTaskPromptReason("<agent-message from=x>done</agent-message>"), "subagent-hand-back");
 });
+
+test("an order to deploy, release or migrate brings what is recorded about doing so, blocking rules too", () => {
+  const all = records({
+    decisions: [dec("dec_window", "Deploys to production wait for the nightly backup"), dec("dec_stage", "Staging deploys", { decision: "Every push to main deploys to staging." }), dec("dec_notes", "Release notes are written by hand"), dec("dec_cart", "The cart keeps whole cents")],
+    constraints: [mkConstraint({ id: "con_day", statement: "Never deploy on a Friday", scope: [".github/workflows/deploy.yml"], severity: "blocking" }), mkConstraint({ id: "con_sql", statement: "Migrations only add columns", scope: ["migrations/**"], severity: "warning" })],
+  });
+  const top = (prompt: string) => selectForTask(all, prompt).top.map((x) => x.id).sort();
+  assert.deepEqual(top("Deploy the shop to production"), ["con_day", "dec_window"]);
+  assert.deepEqual(top("ok, please deploy it to staging"), ["con_day", "dec_stage"]);
+  assert.deepEqual(top("Tests are green. Ship it."), ["con_day", "dec_stage", "dec_window"]);
+  assert.deepEqual(top("publish version 3"), ["dec_notes"]);
+  assert.deepEqual(top("run the migrations"), ["con_sql"]);
+  for (const prompt of ["Fix the deploy script", "Deploy button should be green", "release the lock in the worker", "The deploy failed, why?", "Show the ship date in the cart", "Add a page about how we deploy"]) {
+    assert.deepEqual(top(prompt).filter((id) => ["con_day", "dec_window", "dec_stage"].includes(id)), [], prompt);
+  }
+});

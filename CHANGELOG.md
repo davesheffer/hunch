@@ -8,6 +8,9 @@
 - **`hunch spec-sync` is gone.** Specs as documents take its place. The command says so for one version.
 - **Rules arrive when Claude Code was started somewhere else.** Hunch left out what its rule files hold, because Claude Code reads those itself. It does so only for the folder the session started in, so a session started in a parent folder, a subfolder or another worktree missed those rules at the edit. Hunch now says them there.
 - **One install for every project.** A plugin for your Claude account brings a project's memory to any session, on your computer or in the cloud, whatever folder it starts in. It goes by the file, the command or the project your prompt names. In projects without Hunch it says nothing and costs no tokens. Where a project runs its own Hunch, of any version, that one speaks and nothing comes twice. From a folder above several projects the `hunch_*` tools are not offered; the memory still arrives with the files.
+- **The plugin looks across your projects.** When you work in one project, your assistant hears what the projects beside it recorded about it: that prices come in cents, or that a call needs a key. That also works in a project without memory of its own. Only projects of the same owner count, and those you commit in on this machine, so a stranger's clone can't speak.
+- **The plugin notices an outdated Hunch.** When you edit in a project whose own Hunch is behind, your assistant asks you once whether to update it. Nothing changes without your yes, and the commit is yours.
+- **An order to deploy brings the rules for it.** "Deploy the shop to production" opens no file, so the rules about deploying never came. They now arrive with the order, blocking ones too. The same goes for releasing, rolling back and migrating.
 
 ## 2.2.0 — 2026-12-24
 
