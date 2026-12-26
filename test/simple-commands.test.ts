@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import type { Decision } from "../src/core/types.js";
 import { appendEvent } from "../src/core/events.js";
 import { leftoverNote, runDailyCheck } from "../src/core/leftovers.js";
+import { updateClaudeMd } from "../src/integrations/claudemd.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { recordServed } from "../src/core/served.js";
 import { HunchStore } from "../src/store/hunchStore.js";
@@ -273,4 +274,27 @@ test("hunch new asks when a decision takes what another turned down, and drift k
   assert.match(p.hunch(["drift"]), /\[rejected-taken\] dec_[0-9a-f]{10} — "Use redis for the cache" takes what/);
   p.hunch(fix.split(" "));
   assert.doesNotMatch(p.hunch(["drift"]), /rejected-taken/);
+});
+
+test("hunch sync writes the documents that still say an older rule, and leaves one alone that is only behind in its counts", (t) => {
+  const p = project(t);
+  p.put(".hunch/config.json", JSON.stringify({ auto_commit: "next-commit" }));
+  p.put("src/a.js", "export const a = 1;\n");
+  p.inStore((s) => updateClaudeMd(p.dir, s));
+  p.git("add", "-A"); p.git("commit", "-qm", "one");
+  const said = readFileSync(join(p.dir, "CLAUDE.md"), "utf8");
+  p.inStore((s) => s.json.put("decisions", decision({ id: NEW, related_files: ["src/a.js"] })));
+  assert.doesNotMatch(p.hunch(["sync"]), /CLAUDE\.md/);
+  assert.equal(readFileSync(join(p.dir, "CLAUDE.md"), "utf8"), said);
+  p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_cents00001", statement: "Whole cents only", scope: ["src/**"] })));
+  assert.match(p.hunch(["sync"]), /✓ Updated CLAUDE\.md: commit them with your work/);
+  assert.match(readFileSync(join(p.dir, "CLAUDE.md"), "utf8"), /Whole cents only/);
+});
+
+test("a rule that was only said counts as remembered, and is told from a signed one", (t) => {
+  const p = project(t), valid_from = new Date().toISOString();
+  p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_said000001", status: "draft", valid_from })));
+  assert.match(p.hunch([]), /Remembers {4}1 rule not signed yet\n {2}This week {4}1 saved\n/);
+  p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_signed0001", valid_from })));
+  assert.match(p.hunch([]), /Remembers {4}1 rule, 1 rule not signed yet\n {2}This week {4}2 saved\n/);
 });

@@ -21,7 +21,7 @@ import { refreshMadrCorpus } from "../integrations/madrManifest.js";
 import { refreshExistingGrounding } from "../integrations/providers.js";
 import { sharedRemoteFor } from "../integrations/sharedRoute.js";
 import { pendingSignoffs } from "../integrations/signoffSession.js";
-import { flushMemoryHomes, type MemoryHome } from "../integrations/sync.js";
+import { flushMemoryHomes, inNextCommitMode, type MemoryHome } from "../integrations/sync.js";
 import { ELSEWHERE, memoryElsewhere } from "../integrations/team.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { markCaptured, missedCommits } from "../synthesis/catchup.js";
@@ -102,8 +102,9 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   });
 
   if (!stopped) await attempt("Generated documents", () => {
-    const refreshed = refreshExistingGrounding(root, store);
-    if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}`);
+    // The person asked for order, so a document left as it was until now is written too.
+    const refreshed = refreshExistingGrounding(root, store, { asked: "text" });
+    if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}${inNextCommitMode(paths.hunch) ? ": commit them with your work" : ""}`);
     const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
     if (adr && (adr.written || adr.removed)) did.push(`Updated the decision documents in ${adr.dir}/`);
     const hld = store.graphMissing() ? [] : refreshHlds(store, root).changed;

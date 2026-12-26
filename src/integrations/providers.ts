@@ -310,8 +310,9 @@ export interface GroundingWriteOptions extends SectionWriteOptions {
   exact?: boolean;
   /** refreshExistingGrounding only: the person asked for the docs themselves (index, wiki, integrations).
    *  Without it (or `exact`/`force`), a repository whose memory rides the user's own commits keeps its
-   *  docs as they are: the commit that carries the record would leave them behind as changed files. */
-  asked?: boolean;
+   *  docs as they are: the commit that carries the record would leave them behind as changed files.
+   *  "text": they asked for order, so a doc that is only behind in its counts is left alone. */
+  asked?: boolean | "text";
 }
 
 /** The block for a wholly-owned rule file, never downgrading newer prose (unless forced). */
@@ -862,6 +863,7 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
         opts?.skipped?.push(rel);
         continue;
       }
+      if (opts?.asked === "text" && onlyCountsDiffer(before, plans.get(rel)!())) continue;
       if (!opts?.force && !opts?.exact && onlyCountsNudged(before, plans.get(rel)!())) continue;
       write();
       if (readFileSync(file, "utf8") !== before) changed.push(rel);
