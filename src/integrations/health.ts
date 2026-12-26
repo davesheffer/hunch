@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
-import { parseJsonc } from "../core/jsonc.js";
+import { parseJsonc, withoutBom } from "../core/jsonc.js";
 import { writeFileAtomic } from "../core/io.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { readConfig } from "../core/config.js";
@@ -166,7 +166,7 @@ export function readLauncher(root: string, harness: Harness): { command: string;
 export function expectedVersion(root: string): string {
   const file = join(root, "package.json");
   if (!existsSync(file)) return HUNCH_VERSION;
-  const manifest = object(JSON.parse(readFileSync(file, "utf8")));
+  const manifest = object(JSON.parse(withoutBom(readFileSync(file, "utf8"))));
   const declarations = [manifest.dependencies, manifest.devDependencies, manifest.optionalDependencies]
     .filter(Boolean).map(object).map(deps => deps["@davesheffer/hunch"]).filter(v => v !== undefined);
   if (new Set(declarations).size > 1) throw new Error("conflicting Hunch dependency versions");

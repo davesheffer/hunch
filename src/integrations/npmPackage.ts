@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "../core/io.js";
+import { withoutBom } from "../core/jsonc.js";
 import { memoryKeptElsewhere } from "./claudemd.js";
 
 const MARK = "# >>> hunch (project memory stays out of the npm package) >>>";
@@ -16,7 +17,7 @@ const ignoresMemory = (text: string): boolean => text.split(/\r?\n/).some((l) =>
 /** Would `npm publish` here take the memory along? */
 function publishesEverything(root: string): boolean {
   try {
-    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8").replace(/^\uFEFF/, "")) as Record<string, unknown>;
+    const pkg = JSON.parse(withoutBom(readFileSync(join(root, "package.json"), "utf8"))) as Record<string, unknown>;
     // Without a name and a version npm publishes nothing.
     return !!pkg.name && !!pkg.version && pkg.private !== true && !Array.isArray(pkg.files) && !memoryKeptElsewhere(root);
   } catch { return false; }

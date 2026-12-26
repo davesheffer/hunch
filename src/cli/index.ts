@@ -117,7 +117,7 @@ import { learnStatedReasons } from "../integrations/statedReasons.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { bringRuleFiles } from "../integrations/historyNews.js";
 import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
-import { memoryKeptElsewhere, updateClaudeMd, renderHunchSectionAs, HUNCH_START } from "../integrations/claudemd.js";
+import { claudeImportsAgents, memoryKeptElsewhere, updateClaudeMd, renderHunchSectionAs, HUNCH_START } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
 import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } from "../core/groundingLag.js";
 import { mergeGroundingFile } from "../core/groundingMerge.js";
@@ -7900,6 +7900,7 @@ program
         const file = join(root, ...rel.split("/"));
         if (!existsSync(file)) return { doc: rel, verdict: { kind: "absent" as const } };
         const committed = groundingBlockContent(readFileSync(file, "utf8"));
+        if (committed === null && rel === "CLAUDE.md" && claudeImportsAgents(root)) return { doc: rel, verdict: { kind: "absent" as const } };
         if (committed === null) return { doc: rel, verdict: { kind: "diverged" as const, reason: "no managed HUNCH block" } };
         // Stamp-driven: expected block in the variant the committed one was written in.
         const rendered = renderHunchSectionAs(store, root, groundingVariant(committed));

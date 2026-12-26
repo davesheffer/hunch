@@ -1,7 +1,13 @@
+/** Some Windows editors put a byte order mark before the text. JSON.parse refuses it. */
+export const withoutBom = (raw: string): string => raw.replace(/^\uFEFF/, "");
+/** `next` for a file that held `before`, with its byte order mark if it had one. */
+export const keepBom = (before: string, next: string): string => (before.startsWith("\uFEFF") ? `\uFEFF${next}` : next);
+
 /** Parse JSON with the comments and trailing commas accepted by VS Code JSONC.
  * String-aware scanning keeps comment-looking text and commas inside strings
  * untouched. Callers still validate the returned shape for their own contract. */
 export function parseJsonc(raw: string): unknown {
+  raw = withoutBom(raw);
   let withoutComments = "";
   let inString = false;
   for (let index = 0; index < raw.length; index += 1) {

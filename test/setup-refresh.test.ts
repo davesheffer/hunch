@@ -11,6 +11,8 @@ import { inspectIntegrations, repairIntegrationPins } from "../src/integrations/
 import { HOOK_LAUNCHER_FILE, claudeHookLauncherCommand, renderHookLauncher } from "../src/integrations/hookLauncher.js";
 import { hookReport, installPostCommitHook, installPreCommitHook, refreshGitHooks } from "../src/integrations/hooks.js";
 import { installClaudeHooks, refreshSlashCommands, writeMcpJson, writeSlashCommands } from "../src/integrations/scaffold.js";
+import { writeCursorHooks } from "../src/integrations/providers.js";
+import { applyUninstall, planUninstall } from "../src/integrations/uninstall.js";
 import { HUNCH_VERSION } from "../src/core/version.js";
 
 const OLD = "1.63.0";
@@ -145,5 +147,25 @@ test("slash commands refresh only where Hunch's are already in use, and never a 
     assert.deepEqual(refreshSlashCommands(f.root), [".claude/commands/capture.md"]);
     assert.equal(f.read(".claude/commands/heal.md"), "my own\n");
     assert.deepEqual(refreshSlashCommands(f.root), []);
+  } finally { f.cleanup(); }
+});
+
+test("settings saved with a byte order mark are merged into, and keep it", () => {
+  const f = fixture();
+  try {
+    const mine = '\uFEFF{\r\n  "permissions": { "allow": ["Bash(ls)"] }\r\n}\r\n';
+    f.write(".claude/settings.json", mine);
+    f.write(".mcp.json", '\uFEFF{ "mcpServers": { "other": { "command": "x" } } }');
+    f.write(".cursor/hooks.json", '\uFEFF{ "version": 1 }');
+    installClaudeHooks(f.root, claudeHookLauncherCommand());
+    writeMcpJson(f.root, { command: "npx", args: ["hunch"] });
+    writeCursorHooks(f.root, { command: "npx", args: ["hunch"] });
+    for (const [file, kept] of [[".claude/settings.json", "Bash(ls)"], [".mcp.json", '"other"'], [".cursor/hooks.json", '"version": 1']] as const) {
+      assert.match(f.read(file), /^\uFEFF\{/, file);
+      assert.ok(f.read(file).includes(kept) && f.read(file).includes("hunch"), file);
+    }
+    assert.equal(installClaudeHooks(f.root, claudeHookLauncherCommand()).action, "unchanged");
+    applyUninstall(planUninstall(f.root));
+    assert.deepEqual(JSON.parse(f.read(".claude/settings.json").slice(1)), JSON.parse(mine.slice(1)));
   } finally { f.cleanup(); }
 });

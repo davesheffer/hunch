@@ -6,6 +6,7 @@
 import { readFileSync, existsSync, lstatSync, mkdirSync } from "node:fs";
 import { writeFileAtomic } from "../core/io.js";
 import { lineEolAt, withEol } from "../core/eol.js";
+import { keepBom, withoutBom } from "../core/jsonc.js";
 import { join, dirname } from "node:path";
 import { isHunchHookCommand } from "./hookmatch.js";
 
@@ -20,12 +21,12 @@ export interface Invocation {
  *  degrades that to a warning. */
 export function writeMcpJson(root: string, inv: Invocation): string {
   const file = join(root, ".mcp.json");
-  let json: { mcpServers?: Record<string, unknown> } = {};
+  let json: { mcpServers?: Record<string, unknown> } = {}, raw = "";
   if (existsSync(file)) {
-    const raw = readFileSync(file, "utf8");
+    raw = readFileSync(file, "utf8");
     if (raw.trim()) {
       try {
-        const v = JSON.parse(raw);
+        const v = JSON.parse(withoutBom(raw));
         if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not a JSON object");
         json = v as { mcpServers?: Record<string, unknown> };
       } catch (e) {
@@ -41,7 +42,7 @@ export function writeMcpJson(root: string, inv: Invocation): string {
   json.mcpServers.hunch = { command: inv.command, args: [...inv.args, "mcp"] };
   // Atomic: .mcp.json holds the user's other servers — a torn write would leave
   // it unparseable, which this writer then refuses to touch (issue #43).
-  writeFileAtomic(file, JSON.stringify(json, null, 2) + "\n");
+  writeFileAtomic(file, keepBom(raw, JSON.stringify(json, null, 2) + "\n"));
   return file;
 }
 
@@ -211,7 +212,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
     before = readFileSync(file, "utf8");
     if (before.trim()) {
       try {
-        const v = JSON.parse(before);
+        const v = JSON.parse(withoutBom(before));
         if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not a JSON object");
         json = v;
       } catch (e) {
@@ -278,7 +279,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
     { hooks: [{ type: "command", command: hookCmd }] },
   ];
 
-  const next = JSON.stringify(json, null, 2) + "\n";
+  const next = keepBom(before, JSON.stringify(json, null, 2) + "\n");
   // A CRLF checkout (core.autocrlf) of the same settings is unchanged.
   if (existed && before.replace(/\r\n/g, "\n") === next) return { path: file, action: "unchanged" };
   mkdirSync(dirname(file), { recursive: true });
