@@ -88,6 +88,7 @@
     "rehearse:constitution": "npm run build && node tooling/constitution-clean-rehearsal.mjs",
     "gate:release": "node tooling/release-gate.mjs",
     "docs:reference": "node --import tsx tooling/docs-reference.mjs",
+    "docs:site": "node tooling/generate-site-docs.mjs",
     "site:proof": "npm run build && node tooling/generate-public-proof.mjs",
     "site:sitemap": "node tooling/generate-sitemap.mjs",
     "bench:md1": "node tooling/md1-benchmark.mjs",

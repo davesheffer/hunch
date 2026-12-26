@@ -71,6 +71,8 @@
 </style>
 <link rel="stylesheet" href="/navigation.css" />
 <script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
 </head>
 <body>
   <nav class="nav" aria-label="Main">
@@ -78,7 +80,7 @@
       <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
       <div class="nav-links">
         <a href="/#how" class="hide-s">How it works</a>
-        <a href="/#inside" class="hide-s">Under the hood</a>
+        <a href="/#signoff" class="hide-s">Sign-off</a>
         <a href="/docs" class="hide-xs">Docs</a>
         <a href="/blog" class="hide-xs">Blog</a>
         <a href="/changelog" class="hide-s" aria-current="page">Changelog</a>
@@ -99,7 +101,8 @@
   </nav>
 
   <main class="wrap">
-    <div class="masthead">
+    <div class="masthead" data-pose="hero">
+      <canvas id="dna" data-hold="hero" aria-hidden="true"></canvas>
       <span class="eyebrow">changelog · newest first</span>
       <h1>Every release, since <em>v0.1</em>.</h1>
       <p>From Git-native engineering memory to shared deterministic state — the whole arc, newest first.</p>
@@ -107,8 +110,11 @@
 
     <div class="clog">
       <div class="clog-group">
+        <div class="clog-date">Dec 26, 2026</div>
+        <div class="clog-row"><span class="rel-tag">v2.2.0</span><span class="clog-t"><b>The agent knows before it writes</b> — rules, past decisions and old bugs load when Claude Code opens a file, not after the change is written. Tasks take fewer steps, a change that brings back something you turned down gets a warning, and Hunch's task records stay out of your git history.</span></div>
+      </div>
+      <div class="clog-group">
         <div class="clog-date">Dec 24, 2026</div>
-        <div class="clog-row"><span class="rel-tag">v2.2.0</span><span class="clog-t"><b>The agent knows before it writes</b> — rules, past decisions and old bugs load when Claude Code opens a file, not after the change is written. Tasks take fewer steps, commits are faster, and Hunch's task records stay out of your git history.</span></div>
         <div class="clog-row"><span class="rel-tag">v2.1.0</span><span class="clog-t"><b>Many agents, many worktrees, fewer steps</b> — agents share one checkout or one server without getting in each other's way, unchanged files are parsed once, and there are fewer tools to choose from. One <code>hunch update</code> brings the whole repository up to date, and a red guard names the line that broke the rule.</span></div>
         <div class="clog-row"><span class="rel-tag">v2.0.3</span><span class="clog-t"><b>hunch update works outside set-up repositories</b> — it upgrades Hunch and points to hunch init, instead of ending with an error.</span></div>
       </div>
@@ -286,7 +292,7 @@
         <div class="clog-date">Sep 14, 2026</div>
         <div class="clog-row"><span class="rel-tag">v1.35.0</span><span class="clog-t"><b>Finished tasks become graph memory</b> — the work an agent did is remembered in the repository like a decision: what Hunch delivered, what the agent applied, saved and checked, and which files it touched, visible in search, <span class="mono">hunch why</span>, <span class="mono">hunch task list</span> and the VS Code Contribution view, including tasks finished on another machine. Native tasks are titled from the prompt, and task reports on Windows no longer split by drive-letter casing.</span></div>
         <div class="clog-row"><span class="rel-tag">v1.34.0</span><span class="clog-t"><b>Quiet update notices and tasks routed to the right worktree</b> — installed users learn about a newer release without any command waiting on the network, a fresh clone reports its untested state honestly, and native task reports follow the exact worktree that opened them. Product documentation is back in the public repository. Tagged but superseded before npm publication; included in v1.35.0.</span></div>
-        <div class="clog-row"><span class="rel-tag">v1.33.0</span><span class="clog-t"><b>Inspect and share state with explicit access and sources</b> — a read-only browser view, exact field citations, record audiences, sourced conventions, state CLI, key-bound credentials and a repository-built Python client. Upgrade all servers before enabling new access controls. <a href="/docs#shared-state">Setup and upgrade guidance →</a></span></div>
+        <div class="clog-row"><span class="rel-tag">v1.33.0</span><span class="clog-t"><b>Inspect and share state with explicit access and sources</b> — a read-only browser view, exact field citations, record audiences, sourced conventions, state CLI, key-bound credentials and a repository-built Python client. Upgrade all servers before enabling new access controls. <a href="/docs/state-server">Setup and upgrade guidance →</a></span></div>
       </div>
       <div class="clog-group">
         <div class="clog-date">Sep 13, 2026</div>
@@ -473,7 +479,7 @@
       </div>
       <div class="clog-group">
         <div class="clog-date">Jul 8, 2026</div>
-        <div class="clog-row"><span class="rel-tag">v1.4.0</span><span class="clog-t"><b>The verification pipeline — delivery enforced, not hoped for</b> — measured on real zod bugs: instruction skills installed as files were read in <b>0/20</b> sessions, and pass rates matched no-skill exactly; guaranteed delivery of the same content flipped hard-bug diagnosis FAIL→PASS on every discriminating cell (Opus <em>and</em> Haiku — Haiku+skill solved what bare Opus couldn't). So the operating loop — <em>scope → evidence → change → verify → attack → report</em> — now ships in the hooks: <span class="mono">PostToolUse</span> records observable facts (product edits, verify-shaped commands), <span class="mono">Stop</span> refuses to end a turn with unverified product edits (<b>firm/strict</b> only, max twice per turn — a broken gate degrades to advisory, never a lockout), <span class="mono">SessionStart</span> injects the loop once. Facts, not claims. No new knob — firmness governs; <span class="mono">HUNCH_PIPELINE=0</span> kills. Plus a <a href="/cookbook" style="text-decoration:underline">cookbook</a> of copy-paste recipes, incl. how to write skill descriptions that actually fire.</span></div>
+        <div class="clog-row"><span class="rel-tag">v1.4.0</span><span class="clog-t"><b>The verification pipeline — delivery enforced, not hoped for</b> — measured on real zod bugs: instruction skills installed as files were read in <b>0/20</b> sessions, and pass rates matched no-skill exactly; guaranteed delivery of the same content flipped hard-bug diagnosis FAIL→PASS on every discriminating cell (Opus <em>and</em> Haiku — Haiku+skill solved what bare Opus couldn't). So the operating loop — <em>scope → evidence → change → verify → attack → report</em> — now ships in the hooks: <span class="mono">PostToolUse</span> records observable facts (product edits, verify-shaped commands), <span class="mono">Stop</span> refuses to end a turn with unverified product edits (<b>firm/strict</b> only, max twice per turn — a broken gate degrades to advisory, never a lockout), <span class="mono">SessionStart</span> injects the loop once. Facts, not claims. No new knob — firmness governs; <span class="mono">HUNCH_PIPELINE=0</span> kills. Plus a <a href="/docs/start" style="text-decoration:underline">cookbook</a> of copy-paste recipes, incl. how to write skill descriptions that actually fire.</span></div>
       </div>
       <div class="clog-group">
         <div class="clog-date">Jul 5, 2026</div>
@@ -592,5 +598,6 @@
   <script>
     document.getElementById("language-switch")?.addEventListener("change", event => { location.href = event.currentTarget.value; });
   </script>
+<script defer src="/dna-hero.js?v=night-2"></script>
 </body>
 </html>

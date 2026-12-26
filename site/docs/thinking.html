@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/thinking.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Thinking — Hunch docs</title>
+<meta name="description" content="Keeps what you are still weighing, apart from what you decided." />
+<meta property="og:title" content="Thinking" />
+<meta property="og:description" content="Keeps what you are still weighing, apart from what you decided." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/thinking" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Thinking</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking" aria-current="page">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="thinking">Thinking<a class="anchor" href="#thinking" aria-label="Link to Thinking">#</a></h1>
+<p>A place for what you are still weighing. Hunch keeps a thought apart from decisions, so nobody mistakes it for something agreed.</p>
+<h2 id="when-you-use-it">When you use it<a class="anchor" href="#when-you-use-it" aria-label="Link to When you use it">#</a></h2>
+<ul><li>You stop for the day in the middle of a choice.</li><li>A colleague works on the same thing and should know which way you lean.</li><li>You ruled out one way and don't want to try it again tomorrow.</li></ul>
+<h2 id="in-chat">In chat<a class="anchor" href="#in-chat" aria-label="Link to In chat">#</a></h2>
+<blockquote><p>I'm not sure whether the cart should survive signing out. I lean towards keeping it by e-mail address. Keeping the session alive is out, because signing out has to end it.</p></blockquote>
+<p>Your assistant saves the question, what you consider, which way you lean and what you ruled out. It saves a summary and never the conversation itself.</p>
+<p>When you decide, say so. Your assistant then writes the decision.</p>
+<h2 id="in-the-terminal">In the terminal<a class="anchor" href="#in-the-terminal" aria-label="Link to In the terminal">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch thoughts">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch thoughts</b>
+Should the cart survive signing out? [being considered, not agreed]
+  dana, just now, on main
+  considering: keep it by e-mail address, or in the browser
+  leaning: by e-mail address
+  ruled out: keep the session alive. Why: signing out has to end it
+  files: src/checkout.js</code></pre></div>
+<p><code>hunch thoughts src/checkout.js</code> shows only what concerns that file. <code>--all</code> includes thoughts that were settled or dropped.</p>
+<h2 id="settings">Settings<a class="anchor" href="#settings" aria-label="Link to Settings">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Setting, Effect"><table><thead><tr><th scope="col">Setting</th><th scope="col">Effect</th></tr></thead><tbody><tr><td><code>hunch switches save_nudge off</code></td><td>After a long talk from which nothing was saved, Hunch asks the assistant once to save a summary. This stops that</td></tr><tr><td><code>hunch switches chat_notes on</code></td><td>Keeps the conversation on this machine until your next commit, so the saved decision knows the reason</td></tr></tbody></table></div>
+<h2 id="in-a-team">In a team<a class="anchor" href="#in-a-team" aria-label="Link to In a team">#</a></h2>
+<p>With a <a href="/docs/team">shared memory</a>, a colleague's assistant hears about your thought when it works on the same subject. It is told that this is being considered and not agreed:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>from your team … &quot;Should the cart survive signing out?&quot; (dana, just now; being considered, not agreed)</code></pre></div>
+<p>To keep your thoughts to yourself, <a href="/docs/private-work">work privately</a>.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<p>A thought can't be written by a terminal command. Tell your assistant.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/memory"><span>Before</span>Memory</a><a class="next" href="/docs/assistant-help"><span>Next</span>Help for your assistant</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/thinking.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#when-you-use-it">When you use it</a><a href="#in-chat">In chat</a><a href="#in-the-terminal">In the terminal</a><a href="#settings">Settings</a><a href="#in-a-team">In a team</a><a href="#limits">Limits</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

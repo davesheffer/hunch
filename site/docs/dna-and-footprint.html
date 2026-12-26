@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/dna-and-footprint.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Project DNA and footprint — Hunch docs</title>
+<meta name="description" content="Shows the project's habits, and how much text Hunch adds." />
+<meta property="og:title" content="Project DNA and footprint" />
+<meta property="og:description" content="Shows the project's habits, and how much text Hunch adds." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/dna-and-footprint" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Project DNA and footprint</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint" aria-current="page">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="project-dna-and-footprint">Project DNA and footprint<a class="anchor" href="#project-dna-and-footprint" aria-label="Link to Project DNA and footprint">#</a></h1>
+<p>Two small views: which habits your project has, and how much text Hunch adds to a conversation.</p>
+<h2 id="project-dna">Project DNA<a class="anchor" href="#project-dna" aria-label="Link to Project DNA">#</a></h2>
+<p>Shows habits that can be seen in the project's commits and instruction files. Today that is mostly how commit titles are written.</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch dna inspect">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch dna inspect</b>
+Evidence: … commit subject(s), 2 convention file(s)
+TRAITS (1)
+  Change titles usually omit terminal punctuation.</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch dna inspect</code></td><td>Show the habits</td></tr><tr><td><code>hunch dna match --kind commit --title &quot;Round the total&quot;</code></td><td>Score a title against them</td></tr><tr><td><code>hunch dna diff v1.0 v2.0</code></td><td>Show how they changed</td></tr><tr><td><code>hunch context &lt;file&gt; --include project-dna</code></td><td>Add them to a brief</td></tr></tbody></table></div>
+<p>A habit is an observation. It never becomes a rule by itself.</p>
+<p><strong>Limits:</strong> A young project shows no habits. With fewer commits than Hunch needs to be sure, the answer is &quot;TRAITS (0)&quot;. It says little about your code yet.</p>
+<h2 id="footprint">Footprint<a class="anchor" href="#footprint" aria-label="Link to Footprint">#</a></h2>
+<p>Everything Hunch tells your assistant takes room in the conversation. This measures how much:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch footprint">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch footprint</b>
+mcp.tools_list             13955  ~3489
+mcp.hunch_context           1041  ~261
+grounding.block              757  ~190
+hook.prompt.reminder         331  ~83</code></pre></div>
+<p>The first number is characters, the second an estimate in tokens. Here the list of tools is about 3,500 tokens, once per conversation, and a brief about one file 260. Your numbers depend on your memory and version.</p>
+<p>To see what reached your assistant over time, and what never did:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch served</code></pre></div>
+<h2 id="make-it-smaller">Make it smaller<a class="anchor" href="#make-it-smaller" aria-label="Link to Make it smaller">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Step, Effect"><table><thead><tr><th scope="col">Step</th><th scope="col">Effect</th></tr></thead><tbody><tr><td>Leave <code>mcp_tools</code> at its default</td><td>The assistant sees only the everyday tools</td></tr><tr><td>Keep <code>quiet_empty</code> on</td><td>Nothing is said when there is nothing to say</td></tr><tr><td>Retire rules nobody needs, with <code>hunch retire-constraint &lt;id&gt;</code></td><td>Less arrives with every file</td></tr><tr><td>Give a rule a narrow scope</td><td>It arrives only where it matters</td></tr></tbody></table></div>
+<p>These settings are explained in <a href="/docs/settings">Settings</a>.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/quiet-git"><span>Before</span>Quiet git</a><a class="next" href="/docs/designs-and-documents"><span>Next</span>Designs and documents</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/dna-and-footprint.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#project-dna">Project DNA</a><a href="#footprint">Footprint</a><a href="#make-it-smaller">Make it smaller</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>
