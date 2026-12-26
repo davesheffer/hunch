@@ -9,7 +9,7 @@
  * prove safe simply isn't in the plan. Pure — no store, no git, no IO; the sync path,
  * the pre-commit fold and `hunch repair` share it.
  */
-import { pathMatchesGlob } from "./glob.js";
+import { isExclusion, pathMatchesGlob } from "./glob.js";
 import type { Bug, Constraint, Decision, Finding } from "./types.js";
 
 export interface RenamePair {
@@ -37,6 +37,7 @@ export type MovedWhole = (from: string, to: string) => boolean;
 
 /** What an entry stands on: its path, or the folder before the first wildcard. "" for the whole project. */
 export function footing(entry: string): string {
+  if (isExclusion(entry)) return footing(entry.slice(1));
   const at = entry.search(/[*?]|\{[^{}]*,/);
   return at < 0 ? entry.replace(/\/+$/, "") : entry.slice(0, Math.max(0, entry.lastIndexOf("/", at)));
 }
@@ -55,13 +56,16 @@ export function follower(renames: readonly RenamePair[], movedWhole: MovedWhole 
     folders.set(folder, to);
     return to;
   };
-  return (entry) => {
+  const follow = (entry: string): string | null => {
+    // What a scope leaves out follows its file too, or the move would put it under the rule.
+    if (isExclusion(entry)) { const to = follow(entry.slice(1)); return to && `!${to}`; }
     const file = files.get(entry);
     if (file) return file;
     const folder = files.size ? footing(entry) : "";
     const to = folder && folderTo(folder);
     return to ? to + entry.slice(folder.length) : null;
   };
+  return follow;
 }
 
 /** For a change being judged: the entries together with every renamed file they covered under its
@@ -71,8 +75,9 @@ export function withEarlierNames(entries: readonly string[], renames: readonly R
   for (const entry of entries) {
     const folder = footing(entry);
     if (!folder) continue;
+    const bang = isExclusion(entry) ? "!" : "", place = entry.slice(bang.length);
     for (const r of renames) {
-      if (r.before === entry || (r.before.startsWith(`${folder}/`) && pathMatchesGlob(r.before, entry) && gone(folder))) out.add(r.after);
+      if (r.before === place || (r.before.startsWith(`${folder}/`) && pathMatchesGlob(r.before, place) && gone(folder))) out.add(bang + r.after);
     }
   }
   return out.size === entries.length ? entries as string[] : [...out];

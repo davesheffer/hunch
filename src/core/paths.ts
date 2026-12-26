@@ -39,6 +39,14 @@ export function safeRepoScope(value: string): string | null {
   return normalized.replace(/^\.\//, "");
 }
 
+/** An entry of a rule's scope: like `safeRepoScope`, with a "!" in front of one that takes files out. */
+export function safeScopeEntry(value: string): string | null {
+  const text = value.trim();
+  if (!text.startsWith("!")) return safeRepoScope(text);
+  const rest = safeRepoScope(text.slice(1));
+  return rest && !rest.startsWith("!") ? `!${rest}` : null;
+}
+
 /** Canonical real path of `p`, tolerant of paths that do not exist yet (a file
  *  about to be written, a glob with non-literal segments): the longest existing
  *  ancestor is resolved through the native realpath and the missing trailing

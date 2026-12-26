@@ -14,7 +14,7 @@ import { isAbsolute, join } from "node:path";
 import type { AssembledContext } from "../store/hunchStore.js";
 import type { Component, Decision, Symbol } from "./types.js";
 import type { ExecutionObligation } from "./pipeline.js";
-import { pathMatchesGlob, pathsRelated } from "./glob.js";
+import { included, pathMatchesGlob, pathsRelated } from "./glob.js";
 import { toPosixTarget } from "./paths.js";
 import { isInForce } from "./topics.js";
 import { bareTitle } from "./standing.js";
@@ -924,7 +924,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   for (const constraint of ctx.constraints) {
     const retired = !options.historical && (constraint.status === "retired" || constraint.valid_to != null);
     const validation = validationState(
-      constraint.scope,
+      included(constraint.scope),
       (anchor) => anchorResolves(anchor, ctx.target, options),
       undefined,
       reachability,
@@ -938,7 +938,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       score: constraintScore({ ...constraint, provenance: {} }, profile, ctx.target, profile !== "architect"),
       ...madeBy(constraint),
       own: namesTargetDirectly(constraint.scope, ctx.target),
-      general: constraint.scope.every((glob) => /^(?:\*\*\/)?\*{1,2}$/.test(glob)),
+      general: included(constraint.scope).every((glob) => /^(?:\*\*\/)?\*{1,2}$/.test(glob)),
       tie: profile === "architect" && namesTargetDirectly(constraint.scope, ctx.target) ? DIRECT_HIT_BONUS : 0,
       tieGroup: profile === "architect" ? constraint.severity : undefined,
       provenance: validation.state,

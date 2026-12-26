@@ -37,6 +37,7 @@ import { ReadRequestSchema, ReadResponseSchema, WriteRequestSchema, WriteResultS
 import { selectEmbedder } from "../store/embedder.js";
 import { decisionId, findingId } from "../core/ids.js";
 import { buildCorrectionConstraint, saidAgain } from "../core/correction.js";
+import { onlyExclusions } from "../core/ruleInput.js";
 import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
 import { givenTripwires, keptTripwires, watchNote } from "../core/tripwires.js";
@@ -3098,6 +3099,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           source_session: existing?.source_session ?? runCtx.session_id,
           source_run: existing?.source_run ?? runCtx.run_id,
         };
+        const uncovered = onlyExclusions(rec.scope);
+        if (uncovered) return invalid(`scope_hint_file ${uncovered}. Nothing was written.`);
         // A human-confirmed rule is changed only by the same human act that confirmed it.
         // Writing `rec` here would replace the signature with testimony and cap its severity.
         if (existing && existing.provenance.source.split("+").includes("human_confirmed")) {

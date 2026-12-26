@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { matchSymbolsTiered, pathMatchesGlob } from "../src/core/glob.js";
+import { leavesOut, matchSymbolsTiered, pathMatchesGlob, scopeCovers, scopeWords } from "../src/core/glob.js";
 
 test("qualified-name tier: Class.method resolves; file names and variable fields do not", () => {
   const symbols = [
@@ -17,6 +17,17 @@ test("qualified-name tier: Class.method resolves; file names and variable fields
   assert.deepEqual(matchSymbolsTiered("tsconfig.json", symbols, false), []);
   // A real file target never reaches the tier.
   assert.deepEqual(matchSymbolsTiered("User.save", symbols, true), []);
+});
+
+test("an entry with ! takes files out of a scope, in any order", () => {
+  for (const scope of [["src/**", "!src/old/**"], ["!src/old/**", "src/**"], ["src/**", "src/old/keep.ts", "!src/old"]]) {
+    assert.ok(scopeCovers("src/a.ts", scope));
+    assert.ok(!scopeCovers("src/old/keep.ts", scope), scope.join());
+  }
+  assert.ok(!scopeCovers("src/a.ts", ["!src/old/**"]), "only exclusions cover nothing");
+  assert.ok(!scopeCovers("src/a.ts", []));
+  assert.ok(leavesOut("src/old/x.ts", ["!./src/{old,older}/**"]));
+  assert.equal(scopeWords(["!src/old/**", "src/**"]), "src/**, except src/old/**");
 });
 
 test("** matches across directories", () => {

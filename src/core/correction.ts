@@ -8,6 +8,7 @@
  *   - buildCorrectionConstraint(): mint the Constraint record (human-confirmed
  *     only when vouched, scoped conservatively) that the pre-edit hook + CI guard then enforce.
  */
+import { isExclusion, pathMatchesGlob } from "./glob.js";
 import { isAbsolute } from "node:path";
 import { constraintId } from "./ids.js";
 import { toPosixTarget, repoRelativeTarget } from "./paths.js";
@@ -241,11 +242,13 @@ export function buildCorrectionConstraint(input: CorrectionInput, now: string): 
 
 /** A draft said again: it covers the new place too, and what was known about it stays. */
 export function saidAgain(draft: Constraint, now: Constraint, input: CorrectionInput): Constraint {
-  const scope = [...new Set([...draft.scope, ...now.scope])];
+  // Said for a file the draft leaves out: the later word counts.
+  const kept = draft.scope.filter((g) => !(isExclusion(g) && now.scope.some((n) => n !== "**" && pathMatchesGlob(n, g.slice(1)))));
+  const scope = [...new Set([...kept, ...now.scope])];
   const hadReason = !!draft.rationale.trim() && ![VOUCHED_CORRECTION_RATIONALE, TESTIMONY_CORRECTION_RATIONALE].includes(draft.rationale);
   return {
     ...now,
-    scope: scope.includes("**") ? ["**"] : scope,
+    scope: scope.includes("**") ? ["**", ...scope.filter(isExclusion)] : scope,
     rationale: hadReason ? draft.rationale : now.rationale,
     severity: input.severity ? now.severity : draft.severity,
     source_decision: now.source_decision ?? draft.source_decision,

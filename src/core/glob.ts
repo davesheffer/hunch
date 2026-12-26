@@ -111,6 +111,21 @@ export function pathMatchesGlob(path: string, glob: string): boolean {
   return expandBraces(norm(glob)).some((g) => matches(p, g));
 }
 
+/** A scope entry with "!" in front takes files out of the scope. */
+export const isExclusion = (glob: string): boolean => glob.startsWith("!");
+/** The entries that say what a scope covers, without the ones that take files out. */
+export const included = (scope: readonly string[]): readonly string[] => (scope.some(isExclusion) ? scope.filter((g) => !isExclusion(g)) : scope);
+/** Does a scope take this path out? An exclusion wins over every other entry, in any order. */
+export const leavesOut = (path: string, scope: readonly string[]): boolean => scope.some((g) => isExclusion(g) && pathMatchesGlob(path, g.slice(1)));
+/** Does a scope cover this path? The one matcher for every reader of a rule. An empty scope covers
+ *  nothing here: a caller that reads it as "every file" asks for that first. */
+export const scopeCovers = (path: string, scope: readonly string[]): boolean => scope.some((g) => !isExclusion(g) && pathMatchesGlob(path, g)) && !leavesOut(path, scope);
+/** A scope as a person reads it: "src/**, except src/old.ts". */
+export function scopeWords(scope: readonly string[]): string {
+  const out = scope.filter(isExclusion).map((g) => g.slice(1));
+  return included(scope).join(", ") + (out.length ? `, except ${out.join(", ")}` : "");
+}
+
 function matches(p: string, g: string): boolean {
   if (g === p) return true;
   const folders = fixedFolders(g);

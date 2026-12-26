@@ -151,7 +151,8 @@ function relMatch(target: string, files: string[]): boolean {
 
 export function constraintsInScope(hunch: Hunch, file: string): Constraint[] {
   return hunch.constraints
-    .filter((c) => (c.scope ?? []).some((g) => pathMatchesGlob(file, g)))
+    // An entry with "!" in front takes files out, whatever the others say.
+    .filter((c) => (c.scope ?? []).some((g) => pathMatchesGlob(file, g)) && !(c.scope ?? []).some((g) => g.startsWith("!") && pathMatchesGlob(file, g.slice(1))))
     .sort((a, b) => sevRank(b.severity) - sevRank(a.severity));
 }
 

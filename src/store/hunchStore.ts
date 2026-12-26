@@ -43,7 +43,7 @@ import {
   sameGitPublication,
   scopedLastChangeDates, unreadableRecordFile,
 } from "../extractors/git.js";
-import { MAX_PATH_CHARS, pathMatchesGlob, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
+import { MAX_PATH_CHARS, included, isExclusion, leavesOut, pathMatchesGlob, scopeCovers, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
 import { cochangeFor } from "../core/cochange.js";
 import { withServedDatabase } from "../core/served.js";
 import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectTaskSlots, type RankingContext, type RankingQuery, type RankingWeights, type SlotOptions, type TaskSelection } from "../core/taskRanking.js";
@@ -2268,7 +2268,7 @@ export class HunchStore {
         (d) => (fileMatch(d.related_files) || d.related_components.some((c) => components.find((x) => x.id === c && fileMatch(x.paths))))
           && inWindow(d.valid_from, d.valid_to, asOf)).sort(listingOrder),
       bugs: bugs.filter((b) => fileMatch(b.affected_files) || b.affected_symbols.some((s) => symIds.has(s))).sort(listingOrder),
-      constraints: constraints.filter((c) => c.scope.some((g) => pathMatchesGlob(target, g) || [...fileSet].some((f) => pathMatchesGlob(f, g)))
+      constraints: constraints.filter((c) => (scopeCovers(target, c.scope) || [...fileSet].some((f) => scopeCovers(f, c.scope)))
         && inWindow(c.valid_from, c.valid_to, asOf)).sort(listingOrder),
       symbols: matchedSymbols,
       components: components.filter((c) => c.paths.some((g) => pathMatchesGlob(target, g) || [...fileSet].some((f) => pathMatchesGlob(f, g)))),
@@ -2634,7 +2634,7 @@ export class HunchStore {
     const all = this.allRecs("constraints");
     const asOf = opts.asOf;
     return all
-      .filter((c) => c.scope.some((g) => pathMatchesGlob(scope, g) || pathMatchesGlob(g, scope) || g === scope))
+      .filter((c) => c.scope.some((g) => !isExclusion(g) && (pathMatchesGlob(scope, g) || pathMatchesGlob(g, scope) || g === scope)) && !leavesOut(scope, c.scope))
       .filter((c) => (asOf ? inWindow(c.valid_from, c.valid_to, asOf) : c.status !== "retired"))
       .sort((a, b) => sev(b.severity) - sev(a.severity));
   }
@@ -2881,7 +2881,7 @@ export class HunchStore {
       const rule = this.readRenamed(asWritten);
       const forbids = effectiveForbids(rule);
       if (!forbids || directReport.some((d) => d.id === rule.id && d.strictBlocks)) continue;
-      const covered = files.filter((f) => judged(rule, f) && rule.scope.some((g) => pathMatchesGlob(f, g)));
+      const covered = files.filter((f) => judged(rule, f) && scopeCovers(f, rule.scope));
       const hit = this.judgeRule(content, rule, forbids, covered, missingContent);
       if (!hit) continue;
       const at = directReport.findIndex((d) => d.id === rule.id);
@@ -3268,7 +3268,7 @@ export class HunchStore {
     const asked = (id: string): boolean => !only || only.has(id);
     const all = new Set<string>();
     for (const d of this.allRecs("decisions")) if (asked(d.id) && d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
-    for (const c of this.allRecs("constraints")) if (asked(c.id) && c.provenance.last_verified) c.scope.forEach((f) => all.add(f));
+    for (const c of this.allRecs("constraints")) if (asked(c.id) && c.provenance.last_verified) included(c.scope).forEach((f) => all.add(f));
     for (const f of this.allRecs("findings")) if (asked(f.id) && f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
     return [...all];
   }
@@ -3279,7 +3279,7 @@ export class HunchStore {
    *  question to those ids. */
   staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions")): StaleRecord[] {
     const out: StaleRecord[] = [];
-    const check = (kind: string, id: string, files: string[], verified: string | undefined) => {
+    const check = (kind: string, id: string, files: readonly string[], verified: string | undefined) => {
       if (only && !only.has(id)) return;
       if (!verified) return; // never verified → not flagged as drift (it's just new)
       const vt = Date.parse(verified);
@@ -3292,7 +3292,7 @@ export class HunchStore {
       if (newest) out.push({ kind, id, last_verified: verified, changed_at: newest, files: files.slice(0, 8) });
     };
     for (const d of decisions) check("decision", d.id, d.related_files, d.provenance.last_verified);
-    for (const c of this.allRecs("constraints")) check("constraint", c.id, c.scope, c.provenance.last_verified);
+    for (const c of this.allRecs("constraints")) check("constraint", c.id, included(c.scope), c.provenance.last_verified);
     // A LIVE finding whose affected files changed after it was observed/verified may
     // be silently fixed (or worse) — flag for re-verification (re-run its method).
     for (const f of this.allRecs("findings")) {

@@ -2,7 +2,7 @@
  *  leaves behind would let one pull request delete a rule and break it. */
 import type { RuleFileChange } from "../extractors/diff.js";
 import { effectiveForbids } from "./constraintmatch.js";
-import { pathMatchesGlob } from "./glob.js";
+import { included, isExclusion, pathMatchesGlob } from "./glob.js";
 import { migrateRaw } from "./migrate.js";
 import { isHumanConfirmed, isStrictBlocker } from "./strictgate.js";
 import { isInForce } from "./topics.js";
@@ -21,13 +21,17 @@ function parse<K extends "constraints" | "decisions">(kind: K, text: string, ver
 /** Whether a scope entry is missing from the new scope only because its files were renamed. */
 export type OnlyMoved = (entry: string, now: readonly string[]) => boolean;
 
+/** Whether `now` takes out files that `was` covered. */
+const leavesOutMore = (was: readonly string[], now: readonly string[], moved: OnlyMoved): boolean =>
+  now.some((n) => isExclusion(n) && !was.some((w) => isExclusion(w) && (w === n || pathMatchesGlob(n.slice(1), w.slice(1)) || moved(w, [n]))));
+
 /** How `now` asks less than `was`, in words that follow "this change"; null when it does not. */
 function loosened(was: Constraint, now: Constraint, moved: OnlyMoved): string | null {
   if (now.status === "retired") return "retires it";
   if (now.status === "draft") return "turns it back into a draft";
   if (now.severity !== "blocking") return `makes it ${now.severity === "warning" ? "a warning" : "advice"}`;
   if (!isStrictBlocker(now, false) || (isHumanConfirmed(was.provenance.source) && !isHumanConfirmed(now.provenance.source))) return "takes its signature off";
-  if (was.scope.some((g) => !now.scope.some((n) => n === g || pathMatchesGlob(g, n)) && !moved(g, now.scope))) return "makes it cover fewer files";
+  if (included(was.scope).some((g) => !now.scope.some((n) => n === g || pathMatchesGlob(g, n)) && !moved(g, now.scope)) || leavesOutMore(was.scope, now.scope, moved)) return "makes it cover fewer files";
   const a = effectiveForbids(was), b = effectiveForbids(now);
   if (a && (["deps", "symbols", "patterns"] as const).some((k) => a[k].some((x) => !b?.[k].includes(x)))) return "makes it check for less";
   return was.statement === now.statement ? null : "rewords it";
@@ -59,7 +63,7 @@ const signedParts = (d: Decision): SignedPart[] => [
   ...(isHumanConfirmed(d.provenance.source) && d.status !== "proposed" ? d.conformance ?? [] : []).map((p) => ({ what: JSON.stringify([p.assert, p.subject, p.object ?? null, p.transitive]), scope: [] })),
 ];
 const stillThere = (part: SignedPart, now: readonly SignedPart[], moved: OnlyMoved): boolean => now.some((n) => n.what === part.what
-  && (JSON.stringify(n.scope) === JSON.stringify(part.scope) || (part.scope.length > 0 && n.scope.length > 0 && part.scope.every((g) => n.scope.includes(g) || moved(g, n.scope)))));
+  && (JSON.stringify(n.scope) === JSON.stringify(part.scope) || (part.scope.length > 0 && n.scope.length > 0 && included(part.scope).every((g) => n.scope.includes(g) || moved(g, n.scope)) && !leavesOutMore(part.scope, n.scope, moved))));
 
 /** The same for decisions. One that a person signed and that replaces the old one ends it at once:
  *  a change of mind and the code for it belong together. `how` is "" when only the base moved on. */

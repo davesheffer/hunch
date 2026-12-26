@@ -32,7 +32,9 @@ import { retireRecord } from "./lifecycle.js";
 import { applyImportedAdrReview, importedAdrReviewHash, importedAdrSourceHash, isImportedAdrDecision, isPendingImportedAdrReview } from "./importReview.js";
 import { injectionReason, scanDecision, scanInstructionLike } from "./injectionScan.js";
 import { writeFileAtomic } from "./io.js";
-import { safeRepoScope, toPosixTarget } from "./paths.js";
+import { safeScopeEntry, toPosixTarget } from "./paths.js";
+import { onlyExclusions } from "./ruleInput.js";
+import { scopeWords } from "./glob.js";
 import { isReviewDraft } from "./reviewqueue.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { isInForce } from "./topics.js";
@@ -135,11 +137,13 @@ export function revised(rec: SignoffRecord, rev: Revision | null | undefined): O
   if (rev.title !== undefined || rev.context !== undefined) return refuse("a rule has no title or context: use text, rationale, scope, severity or forbids");
   const scope: string[] = [];
   for (const raw of rev.scope ?? []) {
-    const safe = safeRepoScope(toPosixTarget(raw.trim()));
+    const safe = safeScopeEntry(toPosixTarget(raw.trim()));
     if (!safe) return refuse(`"${raw}" must be a path or glob inside the repository`);
     if (!scope.includes(safe)) scope.push(safe);
   }
   if (rev.scope !== undefined && !scope.length) return refuse("a rule needs at least one path or glob");
+  const uncovered = onlyExclusions(scope);
+  if (uncovered) return refuse(uncovered);
   for (const p of rev.forbids?.patterns ?? []) {
     try { new RegExp(p); } catch { return refuse(`"${p}" is not a valid pattern`); }
   }
@@ -229,7 +233,7 @@ export function signoffBrief(item: SignoffItem, rev: Revision | null | undefined
     if (rev?.text !== undefined) line("Before", was.statement);
     line("Why", c.rationale || "no reason was recorded");
     if (c.challenge) line("Objection", c.challenge.reason);
-    line("Covers", c.scope.join(", ") || "the whole repository");
+    line("Covers", scopeWords(c.scope) || "the whole repository");
     line("Strength", `${c.severity}${c.severity !== was.severity ? ` (was ${was.severity})` : ""}`);
     line("If applied", ruleEffect(c, opts.stops));
     if (wantsBlocking(c)) line("Asked for", "blocking. A plain apply keeps it a reminder; say \"apply as blocking\" to let it block");
@@ -335,7 +339,7 @@ export function planBrief(steps: ReadonlyArray<{ item: SignoffItem; step: PlanSt
       if (item.kind === "constraint" && step.revision.text !== undefined) L.push(`   Before: ${flat(item.record.statement)}`);
       if (now.kind === "decision") L.push(`   Decided: ${flat(now.record.decision)}`);
     }
-    if (step.verdict === "apply" && now.kind === "constraint") L.push(`   ${now.record.severity}, covers ${now.record.scope.join(", ") || "the whole repository"}. ${ruleEffect(now.record, stops)}`);
+    if (step.verdict === "apply" && now.kind === "constraint") L.push(`   ${now.record.severity}, covers ${scopeWords(now.record.scope) || "the whole repository"}. ${ruleEffect(now.record, stops)}`);
     if (step.verdict !== "apply" && item.kind === "constraint" && isHumanConfirmed(item.record.provenance.source)) L.push("   You signed this rule; it stops applying.");
     if (item.twin) L.push(twinFollows(item) ? "   The public copy gets the same change." : "   The public copy says something else, so it stays as it is.");
     if (step.note) L.push(`   Why: ${flat(step.note)}`);
@@ -500,7 +504,7 @@ export function storedTerms(rec: SignoffRecord): string {
   if (rec.kind !== "constraint") return "";
   const f = effectiveForbids(rec.record);
   const check = f ? [...f.deps, ...f.symbols, ...f.patterns.map((p) => `/${p}/`)].join(", ") : "none";
-  return ` Covers: ${rec.record.scope.join(", ") || "the whole repository"}. Content check: ${check}.`;
+  return ` Covers: ${scopeWords(rec.record.scope) || "the whole repository"}. Content check: ${check}.`;
 }
 
 /** One plain line saying what was just recorded, quoting the stored text. */

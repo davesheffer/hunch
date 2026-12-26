@@ -32,7 +32,7 @@ import { readConfig } from "../core/config.js";
 import type { EditedFile } from "../core/changeContent.js";
 import { blockingInScope, editChange, signatureEditReason, vetoDenial, vetoInScope, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
-import { pathMatchesGlob } from "../core/glob.js";
+import { included, scopeCovers } from "../core/glob.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { holdContext, isOwnStopReason, noteStopReason, takeHeld } from "../core/hookHold.js";
 import { hasOwnHooks } from "../integrations/health.js";
@@ -208,7 +208,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             const opened = openTeamStore(root, { reuseRecentPull: true });
             try {
               const scopes = new Map(opened.store.advisoryRecs("constraints").map((c) => [c.id, c.scope] as const));
-              ids = ids.filter((id) => { const sc = scopes.get(id); return !sc || !sc.length || !sc.every(isRepoWideScope); });
+              ids = ids.filter((id) => { const sc = scopes.get(id); return !sc || !sc.length || !included(sc).every(isRepoWideScope); });
             } finally { opened.store.close(); }
           }
           const taskId = ids.length ? hookReportTaskId(root, provider, evt) : null;
@@ -1185,7 +1185,7 @@ function shellWriteGrounding(root: string, store: HunchStore, provider: HookProv
 function tellingFiles(store: HunchStore, written: readonly string[]): { files: string[]; left: number } {
   if (written.length <= MAX_SHELL_GROUNDED) return { files: [...written], left: 0 };
   const rules = store.recs("constraints").filter((c) => c.status !== "retired" && !c.valid_to);
-  const particular = new Set(rules.filter((c) => c.scope.length && !c.scope.every(isRepoWideScope)).map((c) => c.id));
+  const particular = new Set(rules.filter((c) => c.scope.length && !included(c.scope).every(isRepoWideScope)).map((c) => c.id));
   const byFile = new Map<string, string[]>();
   const note = (id: string, files: readonly string[]): void => { particular.add(id); for (const f of files) byFile.set(f, [...byFile.get(f) ?? [], id]); };
   for (const d of store.recs("decisions")) if (d.status !== "rejected" && !d.superseded_by && !d.valid_to) note(d.id, d.related_files);
@@ -1193,7 +1193,7 @@ function tellingFiles(store: HunchStore, written: readonly string[]): { files: s
   for (const f of store.recs("findings")) note(f.id, f.affected_files);
   const groups = new Map<string, { file: string; ids: string[] }>();
   for (const file of written.slice(0, MAX_SHELL_LOOKED_AT)) {
-    const ids = [...rules.filter((c) => !c.scope.length || c.scope.some((g) => pathMatchesGlob(file, g))).map((c) => c.id), ...byFile.get(file) ?? []];
+    const ids = [...rules.filter((c) => !c.scope.length || scopeCovers(file, c.scope)).map((c) => c.id), ...byFile.get(file) ?? []];
     if (ids.length && !groups.has(ids.join())) groups.set(ids.join(), { file, ids });
   }
   const told = new Set<string>(), files: string[] = [];

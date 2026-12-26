@@ -5,7 +5,7 @@
  *  recorded in a side table, never as a claim. */
 import { closeSync, fstatSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { relative, isAbsolute, join } from "node:path";
-import { pathMatchesGlob } from "./glob.js";
+import { leavesOut, pathMatchesGlob } from "./glob.js";
 import { groundingDeliveries, readTaskReport, recordInferredApplications } from "./taskReport.js";
 import type { TaskSelectionRecords } from "./taskSelection.js";
 
@@ -153,7 +153,7 @@ export function inferApplications(root: string, taskId: string, recs: TaskSelect
       for (const record of delivery.records) {
         if (seen.has(record.record_id)) continue;
         const files = filesOf(recs, record.record_id);
-        const edited = files && facts.edits.some(e => e.at >= deliveredAt && files.some(f => editMatches(e.path, f)));
+        const edited = files && facts.edits.some(e => e.at >= deliveredAt && files.some(f => editMatches(e.path, f)) && !leavesOut(e.path, files));
         const signal = edited ? "edit" as const : cites(facts.finalText, record.record_id) ? "cited" as const : null;
         if (!signal) continue;
         seen.add(record.record_id);

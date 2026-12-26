@@ -12,7 +12,7 @@
  */
 import type { HunchStore } from "../store/hunchStore.js";
 import { verdict } from "../core/checkreport.js";
-import { pathMatchesGlob } from "../core/glob.js";
+import { included, scopeCovers } from "../core/glob.js";
 import { effectiveForbids } from "../core/constraintmatch.js";
 
 /** "catch" = should be surfaced (block OR warn); block/warn/pass = an exact expected verdict. */
@@ -85,7 +85,7 @@ export function generateGuardCases(store: HunchStore): GuardCase[] {
     .recs("constraints")
     .filter((c) => c.status === "active" && c.severity === "blocking" && c.scope.length && isVouched(c.provenance?.source));
   for (const c of blocking) {
-    const file = pathForGlob(c.scope[0]!);
+    const file = pathForGlob(included(c.scope)[0] ?? c.scope[0]!);
     const line = violatingLine(c);
     if (line) {
       // CONTENT-MATCHED (dep/symbol): synthesize the REAL violation in scoped code and require a
@@ -98,7 +98,7 @@ export function generateGuardCases(store: HunchStore): GuardCase[] {
     }
   }
   for (const p of ["docs/__eval__notes.md", "scripts/__eval__.txt", ".github/__eval__.yml"]) {
-    if (!blocking.some((c) => c.scope.some((g) => pathMatchesGlob(p, g)))) {
+    if (!blocking.some((c) => scopeCovers(p, c.scope))) {
       cases.push({ name: `PASS · unrelated ${p}`, files: [p], expect: "pass" });
     }
   }

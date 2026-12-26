@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync }
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { withoutCaptureLog, writeFileAtomic } from "../core/io.js";
-import { pathMatchesGlob } from "../core/glob.js";
+import { included, scopeCovers } from "../core/glob.js";
 import { footing, renamesOf, type MovedWhole, type RenamePair } from "../core/repair.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { commitChanges, earlierPaths, filesUnder, foreignRepoEnv } from "./git.js";
@@ -88,12 +88,12 @@ export function lastRemovals(gone: readonly string[], root: string): Map<string,
 
 /** Rules in force whose scope matches no file, although Git shows that it once did. */
 export function rulesWithoutFiles(store: HunchStore, root: string): string[] {
-  const doubtful = store.recs("constraints").filter((c) => c.status !== "retired" && c.scope.length && !c.scope.some((g) => !footing(g) || (existsSync(join(root, g)))));
+  const doubtful = store.recs("constraints").filter((c) => c.status !== "retired" && c.scope.length && !included(c.scope).some((g) => !footing(g) || (existsSync(join(root, g)))));
   if (!doubtful.length) return [];
   const files = git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root).split("\0").filter((f) => f && existsSync(join(root, f)));
-  const empty = doubtful.filter((c) => !files.some((f) => c.scope.some((g) => pathMatchesGlob(f, g))));
+  const empty = doubtful.filter((c) => !files.some((f) => scopeCovers(f, c.scope)));
   if (!empty.length) return [];
-  const had = lastRemovals([...new Set(empty.flatMap((c) => c.scope))].filter((g) => !existsSync(join(root, footing(g)))), root);
+  const had = lastRemovals([...new Set(empty.flatMap((c) => included(c.scope)))].filter((g) => !existsSync(join(root, footing(g)))), root);
   return empty.filter((c) => c.scope.some((g) => had.has(g))).map((c) => c.id);
 }
 

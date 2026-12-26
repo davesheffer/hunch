@@ -8,7 +8,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { pathMatchesGlob } from "../core/glob.js";
+import { leavesOut, pathMatchesGlob } from "../core/glob.js";
 import type { KeptEntry } from "../store/keptRecords.js";
 import { branchTip, type Head } from "./headfile.js";
 import { git, outside, readRefs, sameCommit, undoneHere } from "./landing.js";
@@ -19,7 +19,7 @@ interface Said { commit?: string | null; related_files?: string[]; affected_file
 /** What a record is about: paths or globs, whatever its kind calls them. */
 export const recordFiles = (r: Said): string[] => [r.related_files, r.affected_files, r.scope, r.files].flatMap((f) => (Array.isArray(f) ? f : []));
 export const aboutAny = (about: readonly string[], files: readonly string[]): boolean =>
-  files.some((f) => about.some((g) => g === f || f.startsWith(`${g.replace(/\/$/, "")}/`) || pathMatchesGlob(f, g)));
+  files.some((f) => about.some((g) => g === f || f.startsWith(`${g.replace(/\/$/, "")}/`) || pathMatchesGlob(f, g)) && !leavesOut(f, about));
 
 const parse = (text: string): Said => { try { return JSON.parse(text) as Said; } catch { return {}; } };
 

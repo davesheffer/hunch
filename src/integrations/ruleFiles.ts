@@ -21,7 +21,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rm
 import { join, relative } from "node:path";
 import { realpathNorm } from "../core/paths.js";
 import { writeFileAtomic } from "../core/io.js";
-import { pathMatchesGlob } from "../core/glob.js";
+import { scopeCovers } from "../core/glob.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { listingOrder, signedThenNewest } from "../core/recordOrder.js";
 import { bareTitle, isDisputed, standingNote } from "../core/standing.js";
@@ -229,7 +229,7 @@ export function countedInHistory(shown: ReadonlySet<string>, { decisions, bugs }
 export function linesForFiles(targets: readonly string[], constraints: readonly Constraint[], { decisions, bugs, findings = [], heldBack, specs }: FileHistory): Map<string, string> {
   const lines = new Map<string, string>();
   const rules = constraints.filter((c) => c.status !== "retired" && !c.valid_to
-    && (!c.scope.length || targets.some((t) => c.scope.some((g) => pathMatchesGlob(t, g)))));
+    && (!c.scope.length || targets.some((t) => scopeCovers(t, c.scope))));
   rules.sort(listingOrder);
   for (const c of rules) lines.set(c.id, ruleFileLine(c));
   const about = (files: readonly string[]): boolean => files.some((f) => targets.includes(f.replace(/\\/g, "/").replace(/^\.\//, "")));

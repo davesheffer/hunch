@@ -269,6 +269,30 @@ test("strict lets a harmless edit through a signed rule's file, says the rule on
   assert.doesNotMatch(edit('import axios from "axios";').raw, /"deny"/);
 });
 
+test("a rule can leave files out: read back as an exception, and an edit there isn't stopped", (t) => {
+  const forbids = { deps: ["moment"], symbols: [], patterns: [] };
+  const { root, store } = repo(t, (s) => {
+    s.json.put("constraints", rule({ id: "con_draft", scope: ["src/a.ts"] }));
+    s.json.put("constraints", rule({ id: "con_dep", scope: ["src/**", "!src/legacy.ts"], status: "active", provenance: prov("human_confirmed"), forbids }));
+  });
+  writeFileSync(join(root, ".hunch", "config.json"), '{"firmness":"strict"}\n');
+  mkdirSync(join(root, "src"));
+  for (const f of ["a.ts", "legacy.ts"]) writeFileSync(join(root, "src", f), "export const a = 1;\n");
+  const edit = (f: string) => hook(root, { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, "src", f), old_string: "export const a = 1;", new_string: 'import moment from "moment";' } });
+  assert.match(edit("a.ts").raw, /"deny"[\s\S]*con_dep/);
+  assert.doesNotMatch(edit("legacy.ts").raw, /con_dep/);
+  const s = store();
+  try {
+    const asked = openSignoff(s, root, { id: "con_draft", revision: { scope: ["src/**", "!src/legacy.ts"] } });
+    assert.match(asked.ok ? asked.value!.brief : asked.reason, /Covers: src\/\*\*, except src\/legacy\.ts/);
+    const none = openSignoff(s, root, { id: "con_draft", revision: { scope: ["!src/legacy.ts"] } });
+    assert.match(none.ok ? "" : none.reason, /only leaves files out/);
+    const away = openSignoff(s, root, { id: "con_draft", revision: { scope: ["src/**", "!../x"] } });
+    assert.equal(away.ok, false);
+    assert.deepEqual(s.why("src/legacy.ts").constraints.map((c) => c.id), []);
+  } finally { s.close(); }
+});
+
 test("the index is rebuilt when memory changed, not on every edit", (t) => {
   const { store } = repo(t, (s) => s.json.put("constraints", rule({ id: "con_a1" })));
   const a = store(), b = store();

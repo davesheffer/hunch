@@ -49,6 +49,7 @@ test("a change that drops, weakens, corrupts or unsigns a rule and breaks it fai
     ["unsigned", /takes its signature off/, () => r.rule("con_a", ["src/**"], noLodash, { provenance: { source: "agent_recorded", confidence: 0.5, evidence: [] } })],
     ["emptied", /makes it check for less/, () => r.rule("con_a", ["src/**"], { deps: ["left-pad"] })],
     ["narrowed", /makes it cover fewer files/, () => r.rule("con_a", ["lib/**"], noLodash)],
+    ["excepted", /makes it cover fewer files/, () => r.rule("con_a", ["src/**", "!src/a.ts"], noLodash)],
     ["corrupt", /con_a\.json/, () => r.write(".hunch/constraints/con_a.json", "{ not json")],
   ];
   for (const [name, says, change] of ways) {
@@ -220,7 +221,8 @@ test("a rule that could never work is refused with what to write instead; braces
   const bad: Array<[RegExp, string[]]> = [
     [/statement is empty/, ["  ", "--scope", "src/**"]],
     [/regular expression/, ["no parens", "--scope", "src/**", "--match", "("]],
-    [/can't leave files out/, ["not legacy", "--scope", "src/**,!src/legacy/**"]],
+    [/only leaves files out/, ["not legacy", "--scope", "!src/legacy/**"]],
+    [/after one "!"/, ["not legacy", "--scope", "src/**,!!src/legacy/**"]],
     [/braces don't match up/, ["open brace", "--scope", "src/{api,web/**"]],
     [/which files the rule covers/, ["no scope at all"]],
   ];
@@ -239,6 +241,27 @@ test("a rule that could never work is refused with what to write instead; braces
   assert.equal(res.code, 1, res.out);
   assert.match(res.out, /con_brace/);
   assert.doesNotMatch(res.out, /cannot be read/);
+}));
+
+test("a rule leaves out what its scope excludes, and the exclusion follows a renamed file", () => withRepo((r) => {
+  r.write("src/a.ts", "export const a = 1;\n");
+  r.write("src/legacy.ts", "export const l = 1;\nexport const m = 2;\nexport const n = 3;\n");
+  r.commit();
+  const made = r.cli("record-constraint", "no lodash", "--scope", "src/**,!src/legacy.ts", "--forbid-dep", "lodash");
+  assert.equal(made.code, 0, made.out);
+  r.rule("con_except", ["!src/legacy.ts", "src/**"], noLodash);
+  r.commit();
+  r.write("src/legacy.ts", 'import "lodash";\nexport const l = 1;\nexport const m = 2;\nexport const n = 3;\n');
+  r.git("add", "-A");
+  assert.equal(r.cli("check", "--strict").code, 0);
+  r.git("mv", "src/legacy.ts", "src/older.ts");
+  const moved = r.cli("check", "--strict");
+  assert.equal(moved.code, 0, moved.out);
+  r.write("src/a.ts", 'import "lodash";\nexport const a = 1;\n');
+  r.git("add", "-A");
+  const broken = r.cli("check", "--strict");
+  assert.equal(broken.code, 1, broken.out);
+  assert.match(broken.out, /con_except/);
 }));
 
 test("the report never says a change is not blocked while an architecture rule fails it", () => withRepo((r) => {

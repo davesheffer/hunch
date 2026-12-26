@@ -22,7 +22,7 @@ import { chatFor, dropChat, forgetChat, type ChatContext } from "../core/chatNot
 import { hookSwitch } from "../core/hookSwitches.js";
 import { decisionId, bugId, constraintId } from "../core/ids.js";
 import { commitCoveredBy } from "../core/dupdetect.js";
-import { pathMatchesGlob } from "../core/glob.js";
+import { pathMatchesGlob, scopeCovers } from "../core/glob.js";
 import { keptTripwires } from "../core/tripwires.js";
 import { prContextFor, type PrContext } from "./prContext.js";
 import type { Decision, Bug, Constraint, Component, Symbol } from "../core/types.js";
@@ -324,7 +324,7 @@ export async function syncCommit(
   // "constraint touched" flag) right in the decision context, with evidence.
   const touchedConstraints = store.json
     .loadAll("constraints")
-    .filter((c) => substantiveFiles.some((f) => c.scope.some((g) => pathMatchesGlob(f, g))));
+    .filter((c) => substantiveFiles.some((f) => scopeCovers(f, c.scope)));
   const constraintNote = touchedConstraints.length
     ? ` Touches invariant(s): ${touchedConstraints.map((c) => `${c.id} (${c.statement})`).join("; ")}.`
     : "";

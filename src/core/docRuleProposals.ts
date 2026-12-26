@@ -9,6 +9,7 @@
  * queue; a human accepts one exact draft by its hash, and acceptance re-checks
  * that the doc still says what the draft quoted.
  */
+import { onlyExclusions } from "./ruleInput.js";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -88,7 +89,7 @@ export function validateProposals(
     if (!quote || !haystack.includes(quote)) { rejected.push(`quote not found verbatim in ${doc.file}: ${statement.slice(0, 80)}`); continue; }
     if (!isCredentialFreeText(statement) || !isCredentialFreeText(quote)) { rejected.push("credential-like text"); continue; }
     const scope = Array.isArray(o.scope) ? o.scope.filter((g): g is string => typeof g === "string").map((g) => g.trim()).filter(Boolean) : [];
-    if (!scope.length || !scope.every((g) => SAFE_GLOB.test(g))) { rejected.push(`bad scope for: ${statement.slice(0, 80)}`); continue; }
+    if (!scope.length || !scope.every((g) => SAFE_GLOB.test(g.replace(/^!/, ""))) || onlyExclusions(scope)) { rejected.push(`bad scope for: ${statement.slice(0, 80)}`); continue; }
     const severity = o.severity === "advisory" ? "advisory" : "warning";
     const type = (TYPES as readonly unknown[]).includes(o.type) ? (o.type as Constraint["type"]) : "correctness";
     const id = proposalId(doc.file, statement);

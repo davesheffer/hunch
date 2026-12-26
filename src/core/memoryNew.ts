@@ -126,7 +126,7 @@ export function newRecord(kind: NewKind, input: NewInput, ctx: NewContext): Edit
     // refused rather than silently lowered, so the person knows what landed.
     if (severity === "blocking") return refuse(`a new constraint can't block edits yet — add it as warning, then run hunch review --confirm ${constraintId(text)} --severity blocking`);
     const special = files.filter((f) => /^!|[{}]/.test(f)); // a plain path is resolved below
-    const unusable = special.length ? scopeProblem(special) : null;
+    const unusable = special.length ? scopeProblem(special.length < files.length ? ["**", ...special] : special) : null;
     if (unusable) return refuse(`--file ${unusable}`);
     if (severity !== "advisory" && severity !== "warning") return refuse(`--severity for a new constraint must be advisory or warning, not "${severity}"`);
     // vouched:false also caps it at warning.
@@ -175,7 +175,7 @@ export function newRecord(kind: NewKind, input: NewInput, ctx: NewContext): Edit
   const change: LinkChange = {
     feature, addFiles: files, addComponents: components,
     // A constraint scoped to files is no longer repo-wide — unless a file (as linked: ./** is **) is the whole repo.
-    removeFiles: kind === "constraint" && !files.some((f) => { const l = fileLink(f, ctx.home); return l.ok && l.link === "**"; }) ? ["**"] : [],
+    removeFiles: kind === "constraint" && !files.some((f) => { const l = fileLink(f, ctx.home, true); return l.ok && l.link === "**"; }) ? ["**"] : [],
     knownComponents: ctx.knownComponents, decisions: ctx.decisions.filter((d) => d !== replaced), isNew: true, home: ctx.home,
   };
   const linked = linkRecord(kind as MemoryKind, rec, change, now);

@@ -72,6 +72,7 @@
 - The assistant's merge verdict also checks what decisions say about the structure, like `hunch check`.
 - The daily check speaks in every assistant that shows Hunch's messages, not only in Claude Code and Codex.
 - A private project that is cloned while a session runs says at the first edit that its memory isn't connected.
+- **A rule can leave files out.** `--scope "src/**,!src/old/**"` covers everything in `src` except the old folder. Such an exception was accepted at sign-off before and then ignored, so the rule still stopped edits there.
 
 ## 2.2.0 — 2026-12-26
 
