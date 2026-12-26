@@ -137,3 +137,13 @@ test("a rule for the whole project is said once a session, one for a folder at e
   assert.match(opened, /con_folder00001/);
   assert.match(opened, /and \d+ more: hunch_why/);
 });
+
+test("a pattern without a folder is saved for every folder", { timeout: 120_000 }, (t) => {
+  const p = project(t);
+  p.put("db/001.sql", "select 1;\n"); p.commit();
+  p.hook({ hook_event_name: "UserPromptSubmit", prompt: "from now on SQL files use snake_case" }, "codex");
+  p.hook({ hook_event_name: "Stop", last_assistant_message: "Done.\n\nHunch rule: SQL files use snake_case names. (*.sql and *.ddl)" }, "codex");
+  const dir = join(p.root, ".hunch/constraints");
+  assert.deepEqual(readdirSync(dir).flatMap((f) => (JSON.parse(readFileSync(join(dir, f), "utf8")) as { scope: string[] }).scope).sort(), ["**/*.ddl", "**/*.sql"]);
+  assert.match(write(p, "db/002.sql"), /snake_case/);
+});

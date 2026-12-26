@@ -101,6 +101,13 @@ export function braceProblem(glob: string): boolean {
   return depth !== 0;
 }
 
+/** A pattern without a folder ("*.sql", "Dockerfile*") as people mean it: in every folder, like in a
+ *  .gitignore. For a scope that is being saved; one on record keeps matching what it always did. */
+export function inEveryFolder(glob: string): string {
+  const out = isExclusion(glob) ? "!" : "", name = glob.slice(out.length);
+  return /^[^/]*[*?][^/]*$/.test(name) && !/^\*+$/.test(name) ? `${out}**/${name}` : glob;
+}
+
 /** Does a concrete path match a glob? Also returns true when the glob is a bare
  *  directory prefix of the path (so "src/auth" matches "src/auth/x.ts"). */
 export function pathMatchesGlob(path: string, glob: string): boolean {

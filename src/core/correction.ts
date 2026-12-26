@@ -8,7 +8,7 @@
  *   - buildCorrectionConstraint(): mint the Constraint record (human-confirmed
  *     only when vouched, scoped conservatively) that the pre-edit hook + CI guard then enforce.
  */
-import { isExclusion, pathMatchesGlob } from "./glob.js";
+import { inEveryFolder, isExclusion, pathMatchesGlob } from "./glob.js";
 import { isAbsolute } from "node:path";
 import { constraintId } from "./ids.js";
 import { toPosixTarget, repoRelativeTarget } from "./paths.js";
@@ -191,7 +191,7 @@ export function buildCorrectionConstraint(input: CorrectionInput, now: string): 
   // accident, so fall back to "**" (which the severity guard below then keeps
   // non-blocking unless applies_to_all was explicitly set).
   const hinted = repoRelativeHint(input.scope_hint_file ? toPosixTarget(input.scope_hint_file) : "", input.root);
-  const scope = input.applies_to_all || !hinted || hinted === "." ? ["**"] : [hinted];
+  const scope = input.applies_to_all || !hinted || hinted === "." ? ["**"] : [inEveryFolder(hinted)];
   const repoWide = scope.length === 1 && scope[0] === "**";
 
   let severity: "advisory" | "warning" | "blocking" = input.severity ?? "warning";

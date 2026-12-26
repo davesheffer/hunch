@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { inEveryFolder } from "./glob.js";
 
 export const HUNCH_DIR = ".hunch";
 
@@ -42,9 +43,9 @@ export function safeRepoScope(value: string): string | null {
 /** An entry of a rule's scope: like `safeRepoScope`, with a "!" in front of one that takes files out. */
 export function safeScopeEntry(value: string): string | null {
   const text = value.trim();
-  if (!text.startsWith("!")) return safeRepoScope(text);
+  if (!text.startsWith("!")) { const scope = safeRepoScope(text); return scope && inEveryFolder(scope); }
   const rest = safeRepoScope(text.slice(1));
-  return rest && !rest.startsWith("!") ? `!${rest}` : null;
+  return rest && !rest.startsWith("!") ? inEveryFolder(`!${rest}`) : null;
 }
 
 /** Canonical real path of `p`, tolerant of paths that do not exist yet (a file
@@ -95,7 +96,7 @@ export function repoRelativeTarget(target: string, root: string): string {
 /** File links as a record stores them: repo-relative, once each. A path outside the repository
  *  names nothing here and would put a local path into git, so it is left out. */
 export function repoFiles(files: readonly string[], root: string): string[] {
-  const rel = files.map((f) => repoRelativeTarget(f.trim(), root));
+  const rel = files.map((f) => inEveryFolder(repoRelativeTarget(f.trim(), root)));
   return [...new Set(rel)].filter((f) => f && !isAbsolute(f) && !/^[A-Za-z]:/.test(f) && !f.split("/").includes(".."));
 }
 

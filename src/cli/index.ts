@@ -217,7 +217,7 @@ import { buildMadrManifest, writeMadrManifest, refreshMadrCorpus } from "../inte
 import { actionableEscalations, escalationHeadline } from "../core/escalations.js";
 import { openQuestions } from "./openQuestions.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
-import { pathMatchesGlob } from "../core/glob.js";
+import { inEveryFolder, pathMatchesGlob } from "../core/glob.js";
 import { listUnread, notIndexed, unreadLanguages } from "../extractors/unread.js";
 import { refreshShellBaseline, shellWrittenFiles } from "../core/shellwrites.js";
 import { compareCandidates } from "../core/compare.js";
@@ -5393,7 +5393,7 @@ program
     const SEV = ["advisory", "warning", "blocking"];
     if (!SEV.includes(opts.severity)) return fail(`--severity must be one of: ${SEV.join(", ")}`);
     if (!statement.trim()) return fail("say what the rule is: the statement is empty");
-    const scope = splitGlobs(opts.scope).map(toPosixTarget);
+    const scope = splitGlobs(opts.scope).map((g) => inEveryFolder(toPosixTarget(g)));
     const badScope = scopeProblem(scope);
     if (badScope) return fail(`--scope ${badScope}`);
     const badPattern = opts.match === undefined ? null : patternProblem(opts.match);
