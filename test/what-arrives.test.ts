@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isolatedCliEnv, tempDir, tidyUp } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
@@ -158,4 +158,23 @@ test("a pattern without a folder is saved for every folder", { timeout: 120_000 
   const dir = join(p.root, ".hunch/constraints");
   assert.deepEqual(readdirSync(dir).flatMap((f) => (JSON.parse(readFileSync(join(dir, f), "utf8")) as { scope: string[] }).scope).sort(), ["**/*.ddl", "**/*.sql"]);
   assert.match(write(p, "db/002.sql"), /snake_case/);
+});
+
+const REJECTS_AXIOS = DecisionSchema.parse({ id: "dec_undici00001", title: "HTTP goes through undici", decision: "HTTP goes through undici", alternatives_rejected: ["axios"], related_files: ["src/http.js"], status: "accepted", date: "2026-01-01T00:00:00.000Z", provenance: signed });
+
+test("a script that brings a rejected package back is answered right after it; moving the file that has it isn't", { timeout: 120_000 }, (t) => {
+  const p = project(t);
+  p.put(`.hunch/decisions/${REJECTS_AXIOS.id}.json`, JSON.stringify(REJECTS_AXIOS));
+  p.put("src/old.js", 'import axios from "axios";\nexport const get = axios.get;\n'); p.put("package.json", "{}\n"); p.commit();
+  const run = (command: string, change: () => void, provider: string, session_id = randomUUID()): string => {
+    const shell = { tool_name: "Bash", tool_input: { command }, session_id };
+    p.hook({ hook_event_name: "PreToolUse", ...shell }, provider);
+    change();
+    return p.hook({ hook_event_name: "PostToolUse", ...shell, tool_response: { stdout: "" } }, provider);
+  };
+  assert.doesNotMatch(run("node move.js", () => { p.put("src/new.js", 'import axios from "axios";\nexport const get = axios.get;\n'); rmSync(join(p.root, "src/old.js")); }, "claude"), /decided against/);
+  p.commit();
+  const session = randomUUID();
+  assert.match(run("node setup.js", () => p.put("package.json", '{"dependencies":{"axios":"^1"}}\n'), "codex", session), /decided against .*axios.* to package\.json .*dec_undici00001/s);
+  assert.doesNotMatch(run("node setup.js", () => p.put("src/more.js", 'import axios from "axios";\n'), "codex", session), /decided against/, "once a session");
 });

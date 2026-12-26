@@ -70,7 +70,7 @@ import { observedCheck } from "../core/observedCheck.js";
 import { claimedByOthers, noteEditedFiles, commitsSinceBaseline, refreshShellBaseline, shellWrites, unchangedSinceHead } from "../core/shellwrites.js";
 import { comebackLine } from "../core/comeback.js";
 import { commandBrings, commandHits } from "../core/shellComeback.js";
-import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
+import { comebacksInWrittenFiles, constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
 import { isDisputed, replacedNote, standingNote } from "../core/standing.js";
 import { isBareDraft } from "../core/statedReason.js";
@@ -273,7 +273,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
                 let others = new Set<string>();
                 try { others = claimedByOthers(root, evt.session_id, evt.agent_id, written); } catch { /* ground all */ }
                 const own = written.filter((f) => !others.has(f));
-                shellGround = [note, own.length ? knowingRenames(root, opened, own, () => shellWriteGrounding(root, opened, provider!, evt, own, processRoot)) : ""].filter(Boolean).join("\n\n");
+                let back: string | null = null;
+                try { back = shellVeto || !own.length ? null : knowingRenames(root, opened, own, () => comebackNote(evt.session_id, comebacksInWrittenFiles(opened, root, own, since))); } catch { /* a hint, never a failure */ }
+                shellGround = [note, back, own.length ? knowingRenames(root, opened, own, () => shellWriteGrounding(root, opened, provider!, evt, own, processRoot)) : ""].filter(Boolean).join("\n\n");
               }
             }
           } else if (!shell) {
