@@ -4,13 +4,16 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { replacedInCircle } from "../src/core/topics.js";
 import type { Decision } from "../src/core/types.js";
 import { conflictSides, mergeHunchJson } from "../src/store/merge.js";
 import { HunchStore } from "../src/store/hunchStore.js";
+import { buildServerWithRootControl } from "../src/mcp/server.js";
 import { hunchCliArgs } from "./cli-invocation.js";
-import { tempDir, tidyUp } from "./fixtures.js";
+import { closeFirst, tempDir, tidyUp } from "./fixtures.js";
 
 const decision = (id: string, over: Partial<Decision> = {}): Decision => ({
   id, title: `Pay through ${id.slice(4)}`, topic: "retries", status: "accepted", context: "because", decision: `Pay through ${id.slice(4)}`,
@@ -94,4 +97,22 @@ test("text without markers has no sides, and Windows line ends make no differenc
     assert.deepEqual([base, ours, theirs].map((s) => (JSON.parse(s) as { decision?: string }).decision), [undefined, "x", "y"]);
     assert.equal(mergeHunchJson(base, ours, theirs).conflict, false);
   }
+});
+
+test("the assistant settles a circle by recording the chosen decision again", async (t) => {
+  const p = project(t, []);
+  const { server } = buildServerWithRootControl(p.root, { pinned: true, deferStartupSync: true });
+  const [ct, st] = InMemoryTransport.createLinkedPair(), client = new Client({ name: "t", version: "1" });
+  await Promise.all([server.connect(st), client.connect(ct)]); closeFirst(t, async () => { await client.close(); await server.close(); });
+  const save = async (title: string, more: object = {}): Promise<string> => {
+    const r = await client.callTool({ name: "hunch_record_decision", arguments: { decision: { title, decision: `${title} it is`, topic: "retries", related_files: ["pay.js"], ...more } } });
+    return String((r.content as { text: string }[])[0]!.text);
+  };
+  const id = (said: string): string => /dec_[0-9a-f]+/.exec(said)![0];
+  const a = id(await save("Pay in cents")), b = id(await save("Pay in euros", { topic: "other" }));
+  for (const [one, other] of [[a, b], [b, a]] as const) {
+    writeFileSync(join(p.root, `.hunch/decisions/${one}.json`), JSON.stringify({ ...p.read(one), topic: "retries", status: "superseded", supersedes: other, superseded_by: other, valid_to: "2026-01-03T00:00:00.000Z" }));
+  }
+  assert.match(await save("Pay in cents", { supersedes: b }), new RegExp(`Recorded decision ${a}`));
+  assert.deepEqual([p.read(a).status, p.read(a).superseded_by, p.read(b).status, p.read(b).superseded_by], ["accepted", null, "superseded", a]);
 });
