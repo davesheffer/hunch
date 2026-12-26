@@ -142,7 +142,7 @@ import { discoverProjectDna, evaluateProjectDnaMatch, type ProjectDnaArtifact } 
 import { diffProjectDna } from "../core/projectDnaDelta.js";
 import { projectDnaDeliverySupplement } from "../core/projectDnaDelivery.js";
 import { HOOK_SWITCH_ENV, HOOK_SWITCH_NAMES, hookSwitch, ignoredHookSwitchValues, hookConfigProblems, parseHookSwitch, type HookSwitchName } from "../core/hookSwitches.js";
-import { readConfig, indexIsLocal, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
+import { readConfig, savingStopped, indexIsLocal, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
 import { readRepoProfile, resolveRepoProfile, removeRepoProfile, repoIdForgetConflict, repoProfileKey, repoIdOf, ensureRepoId, writeRepoProfileOrWarn, repoProfileFile } from "../core/repoProfile.js";
 import { moveCameBack, moveToOverlay } from "../integrations/homePolicy.js";
 import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
@@ -1824,7 +1824,11 @@ function trustAdvertisedTeamStore(root: string, dir: string | undefined, opts: O
     : `  · already connected → ${store.privateDir}`);
   // Nothing was captured while this machine was not connected.
   const before = teamWired && revParse("@{upstream}", root) ? rangeCommits("@{upstream}", root).length : 0;
-  if (before) console.log(`  · ${before} commit(s) you made before this are not in the memory. Add them: hunch sync --range @{upstream}..HEAD`);
+  if (before && !savingStopped(hunchPaths(root))) {
+    console.log(`  · adding ${before} commit(s) you made before this to the memory:`);
+    store.close();
+    spawnSync(process.execPath, [...process.execArgv, process.argv[1]!, "sync", "--range", "@{upstream}..HEAD"], { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
+  }
   console.log("  · restart your assistant in this repository so it reads the memory");
 }
 
