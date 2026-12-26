@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
@@ -31,6 +31,13 @@ export function isolatedCliEnv(overrides: NodeJS.ProcessEnv = {}, inherited: Nod
   return { ...env, HUNCH_SYNTH_PROVIDER: "deterministic", ...sharedPersonEnv(), ...overrides };
 }
 
+/** What may hold a folder on Windows: every git, node and shell process, with its age. */
+function windowsProcesses(): string {
+  if (process.platform !== "win32") return "(not looked up here)";
+  const script = "Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(git|node|sh|bash|cmd|npm)' } | ForEach-Object { \"$($_.ProcessId) <- $($_.ParentProcessId) $($_.CreationDate.ToString('HH:mm:ss')) $($_.CommandLine)\" }";
+  return `now ${new Date().toISOString()}\n${spawnSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8", timeout: 30_000 }).stdout ?? ""}`;
+}
+
 /** Remove a fixture tree, riding out Windows handle lag.
  *
  *  A spawned CLI/MCP child (or a timeout-killed git child's sh/sleep grandchildren)
@@ -49,7 +56,7 @@ export function cleanupDir(dir: string): void {
       rmSync(dir, { recursive: true, force: true });
       return;
     } catch (error) {
-      if (attempt >= 20) throw error;
+      if (attempt >= 20) { console.error(`${dir} is still in use by one of:\n${windowsProcesses()}`); throw error; }
       const until = Date.now() + 250;
       while (Date.now() < until) { /* sync wait — node:test has no async cleanup here */ }
     }
