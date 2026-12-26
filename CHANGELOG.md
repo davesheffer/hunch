@@ -72,6 +72,9 @@
 - The assistant's merge verdict also checks what decisions say about the structure, like `hunch check`.
 - The daily check speaks in every assistant that shows Hunch's messages, not only in Claude Code and Codex.
 - A private project that is cloned while a session runs says at the first edit that its memory isn't connected.
+- **Replacing a decision finds the document lines that say the same in ordinary words.** Short sentences such as "A cart is kept for a day" were never named. A line you leave as it is stays in `hunch drift` and `hunch sync` for a month, and your assistant reads next to it in a spec that a newer decision came since.
+- **Withdrawing a decision names the documents that follow it.** `hunch remove` shows the lines, and `hunch drift` keeps naming the document. Both said nothing.
+- **Specs are found in every folder.** Documents in a folder called `site`, or five folders deep, were never read, and `.mdx` files neither. Other people's documents in `vendor/` are no longer offered. `hunch specs --mark` says when a document stays silent because of its own status.
 
 ## 2.2.0 — 2026-12-26
 

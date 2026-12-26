@@ -6158,6 +6158,10 @@ async function runMemoryMove(
     console.log(`✓ ${id} ${verb === "edit" ? "edited" : verb === "link" ? "relinked" : verb === "remove" ? "removed (retired, not deleted)" : "restored"}.`);
     if (wasSigned && !isHumanConfirmed(after.provenance.source)) console.log(`  ⚠ The person's signature came off, because the words changed. To sign the new text: hunch review --confirm ${id}${home === "private" ? " --private" : ""}`);
     if (target.collection === "constraints") publicCopyNote(store, id);
+    if (verb === "remove" && target.collection === "decisions") {
+      const gone = after as Decision, note = docEchoNote(root, gone, gone.superseded_by ? store.getRec("decisions", gone.superseded_by) ?? null : null).trim();
+      if (note) console.log(note);
+    }
     if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
   } finally {
     store.close();

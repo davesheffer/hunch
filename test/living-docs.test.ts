@@ -8,6 +8,7 @@ import { cleanupDir } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { computeDrift, docsLeftBehind, DRIFT_KINDS } from "../src/core/drift.js";
 import { DRIFT_ADVICE, driftLines } from "../src/core/driftAdvice.js";
+import { markdownDocs } from "../src/core/docscan.js";
 import { docKind, frontMatter, markSpec, specPassages, stillSaying } from "../src/core/livingDocs.js";
 import type { Decision } from "../src/core/types.js";
 import { docEchoNote, offerSpecs, specsByFile } from "../src/integrations/docEcho.js";
@@ -221,4 +222,83 @@ test("the session start of every assistant reads the specs, and asks after them 
   assert.doesNotMatch(start("codex", "startup"), /read like specs/, "one clone, one question");
   cleanupDir(join(r.root, ".hunch-cache"));
   assert.match(start("codex", "startup"), /read like specs: docs\/pay-spec\.md/);
+});
+
+test("short everyday sentences are found from their commit, and a line on something else is not", () => {
+  const pairs: [string, string, string, string][] = [
+    ["Cart kept for a day", "A cart is kept for a day", "A cart is kept for a week", "A cart is kept for a day."],
+    ["Sessions expire after 15 minutes", "A session token expires after 15 minutes", "A session token expires after 60 minutes", "Session tokens from `src/a.js` expire after 15 minutes."],
+    ["Backups are kept for 24 hours", "Backups are kept for 24 hours", "Backups are kept for 7 days", "- We keep every backup for 24 hours, then delete it. Backups are kept for 24 hours."],
+    ["Amounts are stored in cents", "Amounts are integers in cents", "Amounts are decimals in euros", "All amounts are integers, in cents."],
+  ];
+  for (const others of [0, 6]) for (const [title, was, now, line] of pairs) {
+    const same = `The ${title.split(" ")[0]!.toLowerCase()} page has a help text.`;
+    const docs = [{ rel: "docs/spec.md", text: `# Spec\n\n${same}\n\n${line}\n` }, ...Array.from({ length: others }, (_, i) => ({ rel: `docs/o${i}.md`, text: `# ${i}\n\n${line}\n` }))];
+    const old = DEC({ id: OLD, title, decision: was }), next = DEC({ id: NEW, title: now, decision: now });
+    assert.deepEqual(stillSaying(docs, old, next, new Map([["docs/spec.md", new Set([same, line])]])).map((p) => [p.rel, p.line]), [["docs/spec.md", 5]], title);
+    assert.deepEqual(stillSaying(docs, old, next, new Map([["docs/spec.md", new Set([same])]])), [], "only the subject");
+  }
+});
+
+test("a line left behind stays in drift and stands marked in what the assistant reads, until it is changed", (t) => {
+  const r = repo(t);
+  r.put("src/cart.js", "export {};\n");
+  r.put("docs/cart.md", "---\nhunch: spec\n---\n# Cart\n\nA cart from `src/cart.js` is kept for a day.\n");
+  const commit = r.commit("cart"), now = new Date().toISOString();
+  r.store.json.put("decisions", DEC({ id: OLD, title: "Cart kept for a day", decision: "A cart is kept for a day", commit, status: "superseded", superseded_by: NEW, valid_to: now }));
+  r.store.json.put("decisions", DEC({ id: NEW, title: "Cart kept for a week", decision: "A cart is kept for a week", supersedes: OLD }));
+  const left = () => computeDrift(r.store, r.root).findings.filter((f) => f.kind === "doc-left-behind").map((f) => `${f.id} ${f.detail}`);
+  const said = [`docs/cart.md line 6: written for ${OLD}, which was replaced by ${NEW} — "Cart kept for a week"`];
+  assert.deepEqual(left(), said);
+  assert.deepEqual(left(), said, "also from what was kept");
+  const specs = specsByFile(r.root, { again: true, decisions: r.store.json.loadAll("decisions") });
+  assert.match([...linesForFiles(["src/cart.js"], [], { decisions: [], bugs: [], specs }).values()][0]!, new RegExp(`\\(docs/cart\\.md:6, written for ${OLD}, which was replaced by ${NEW}\\)$`));
+  r.put("docs/cart.md", "---\nhunch: spec\n---\n# Cart\n\nA cart from `src/cart.js` is kept for a week.\n");
+  assert.deepEqual(left(), []);
+  r.store.json.put("decisions", { ...r.store.json.get("decisions", OLD)!, valid_to: "2026-01-02T00:00:00Z" });
+  r.put("docs/cart.md", "A cart from `src/cart.js` is kept for a day.\n");
+  assert.deepEqual(left(), [], "not for ever");
+});
+
+test("a document that follows a withdrawn decision is drift, and removing the decision names its lines", (t) => {
+  const r = repo(t);
+  r.put("docs/pinned.md", `# Cart\n\n<!-- hunch:topic cart-life ${OLD} -->\nWe keep a cart for 24 hours.\n\nSee also ${OLD}.\n\n${OLD} was dropped.\n`);
+  r.store.json.put("decisions", DEC({ id: OLD, title: "Cart kept for a day", decision: "A cart is kept for a day", topic: "cart-life" }));
+  r.commit("start");
+  const found = () => computeDrift(r.store, r.root).findings.filter((f) => f.kind.startsWith("doc-")).map((f) => `${f.kind} ${f.detail}`);
+  assert.deepEqual(found(), []);
+  const out = spawnSync(process.execPath, hunchCliArgs("remove", OLD), { cwd: r.root, encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /Written for the withdrawn decision:\n- docs\/pinned\.md:\d/);
+  assert.deepEqual(found(), [
+    `doc-names-withdrawn line 6: follows ${OLD}, which was withdrawn, and nothing replaces it`,
+    `doc-names-withdrawn line 3: pinned to ${OLD} (topic "cart-life"), which was withdrawn, and nothing replaces it`,
+  ]);
+  r.store.json.put("decisions", DEC({ id: NEW, title: "Cart kept for a week", topic: "cart-life" }));
+  assert.ok(found().every((f) => !f.startsWith("doc-names-withdrawn line 3")), "a new decision on the topic is what to follow");
+});
+
+test("Git says which documents there are: any folder name and depth, .mdx, and nobody else's", (t) => {
+  const r = repo(t);
+  const spec = "---\nhunch: spec\n---\n# S\n\n`src/a.js` is quick.\n";
+  r.put("src/a.js", "export {};\n"); r.put(".gitignore", "private/\n");
+  for (const f of ["site/one.md", "vscode-extension/two.md", "docs/a/b/c/d/e/three.md", "docs/four.mdx", "docs/vendor/five.md", "vendor/lib/lib-spec.md", "node_modules/x/spec.md", "private/six.md", ".github/seven.md"]) r.put(f, spec);
+  execFileSync("git", ["add", "-f", "--", ".gitignore", "src", "site", "vendor", ".github", "docs/four.mdx"], { cwd: r.root });
+  const listed = [".claude/skills/x/SKILL.md", "docs/a/b/c/d/e/three.md", "docs/four.mdx", "docs/vendor/five.md", "site/one.md", "vscode-extension/two.md"];
+  r.put(listed[0]!, spec); r.put(".git/info/exclude", ".claude/\n");
+  assert.deepEqual(markdownDocs(r.root).map((d) => d.rel), listed);
+  cleanupDir(join(r.root, ".git"));
+  assert.deepEqual(markdownDocs(r.root).map((d) => d.rel), [listed[0], ...listed.slice(1, 4), "private/six.md", ...listed.slice(4)], "outside Git it looks for itself");
+});
+
+test("marking says when a document stays silent, and why one isn't read", (t) => {
+  const r = repo(t);
+  r.put("docs/draft-spec.md", "---\nstatus: draft\n---\n# Pay\n"); r.put("vendor/lib/spec.md", "# S\n"); r.put("docs/a.txt", "x"); r.put(".gitignore", "own.md\n"); r.put("own.md", "# O\n");
+  r.commit("start");
+  const run = (...a: string[]) => spawnSync(process.execPath, hunchCliArgs("specs", ...a), { cwd: r.root, encoding: "utf8" });
+  const out = run("--mark", "docs/draft-spec.md", "vendor/lib/spec.md", "docs/a.txt", "own.md");
+  assert.match(out.stdout, /✓ docs\/draft-spec\.md, but it says "status: draft", so it stays silent until that line changes/);
+  assert.match(out.stderr, /vendor\/lib\/spec\.md: Hunch doesn't read it: it is somebody else's or generated\n.*a\.txt: only \.md and \.mdx files can be specs\n.*own\.md: Git ignores it/);
+  assert.equal(out.status, 1);
+  assert.match(run().stdout, /Marked, but silent because of their own status:\n {2}docs\/draft-spec\.md {2}\(status: draft\)/);
 });

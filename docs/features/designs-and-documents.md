@@ -92,8 +92,10 @@ Specs:
 From then on, when your assistant opens `src/checkout/pay.js` and the spec names that file, it gets the sentence that names it, with the file and line to read on. So write the file name where you describe what it must do.
 
 - A file that already has `type: spec` in its front matter counts too.
-- A file with a date in its name, or `status: draft`, `superseded` or `shipped`, counts as history and stays silent. `hunch: spec` on a dated file overrules the date.
+- A file with a date in its name, a numbered [decision document](#decision-documents), or `status: draft`, `superseded` or `shipped`, counts as history and stays silent. `hunch: spec` on a dated file overrules the date.
 - When a file is renamed, the spec keeps working under the old name. `hunch drift` tells you the line that needs the new one.
+- `.md` and `.mdx` files count, in any folder. Left out are files that Git ignores, hidden folders and other people's code, such as `vendor/` or `node_modules/`.
+- `hunch specs` also lists marked documents that stay silent because of their status, and `hunch specs --mark` says so at once.
 - A spec informs, it doesn't block. For something that must never happen, make it a [rule](memory.md).
 
 ## When a decision changes
@@ -107,7 +109,14 @@ Written for the replaced decision:
 - docs/cart.md:3 "A cart is kept for a day."
 ```
 
-Hunch finds a line when it names the decision, or when it was written in the same commit. It doesn't guess from the subject alone.
+Hunch finds a line when it names the decision, or when it was written in the same commit and says the same. It doesn't guess from the subject alone.
+
+If the line stays as it is, you hear about it again:
+
+- `hunch drift` and `hunch sync` list it for a month, also for a decision that a teammate replaced. A line that still holds can stay; after that month nobody mentions it.
+- Where a spec has such a line, your assistant reads next to it that a newer decision came since.
+
+The same goes for a decision you withdraw with `hunch remove`. The command shows the lines written for it, and `hunch drift` keeps naming a document that names the decision, until the text says that it was dropped.
 
 ## Keep a document true
 

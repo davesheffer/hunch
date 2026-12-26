@@ -759,7 +759,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             // Claude Code loads those files without a hook, so what they hold is announced here.
             lead = [lead, withKeepOut(s, evt.session_id, ruleFilesText(root)).endsWith(KEEP_OUT) ? KEEP_OUT : ""].filter(Boolean).join("\n\n");
           }
-          else { try { specsByFile(root, { again: true }); } catch { /* the documents stay unread */ } }
+          else { try { specsByFile(root, { again: true, decisions: s.told(s.advisoryRecs("decisions")) }); } catch { /* the documents stay unread */ } }
           if (evt.source !== "compact" && evt.source !== "clear" && evt.source !== "resume") lead = [lead, offerSpecs(root)].filter(Boolean).join("\n\n");
           historyIsNew(evt.session_id, evt.source === "resume");
           // Mode-aware: in unified ("shared") mode the public `.hunch/` is only a routing

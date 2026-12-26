@@ -4084,10 +4084,10 @@ export function commitDiff(sha: string, cwd: string, maxBytes = SYNTHESIS_DIFF_B
 export function linesAddedToDocs(sha: string, cwd: string): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   let own: Set<string> | null = null;
-  for (const line of gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--format=", "--unified=0", "--", "*.md"], cwd).split(/\r?\n/)) {
+  for (const line of gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--format=", "--unified=0", "--", ":(icase)*.md", ":(icase)*.mdx"], cwd).split(/\r?\n/)) {
     if (line.startsWith("diff --git ")) own = null;
     else if (!own && line.startsWith("+++ b/")) out.set(line.slice(6).replace(/\t$/, ""), own = new Set());
-    else if (own && line.startsWith("+") && line.length > 25) own.add(line.slice(1).trim());
+    else if (own && line.startsWith("+") && line.length > 12) own.add(line.slice(1).trim());
   }
   return out;
 }
@@ -4550,6 +4550,13 @@ export function trackedFiles(cwd: string, exts: string[]): string[] {
   const out = gitSafe(["-c", "core.quotePath=false", "ls-files"], cwd);
   const all = out ? out.split("\n").filter(Boolean) : [];
   return all.filter((f) => exts.some((e) => f.endsWith(e)));
+}
+
+/** Files Git has or would take (untracked and not ignored) that fit, from this folder down; null
+ *  outside a repository. */
+export function listedFiles(cwd: string, pathspecs: readonly string[]): string[] | null {
+  const out = gitRawSafeIsolated(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...pathspecs], cwd);
+  return out === null ? null : [...new Set(out.split("\0").filter((f) => f && !f.endsWith("/")))];
 }
 
 /** One commit made in this worktree, as its HEAD log tells it. */
