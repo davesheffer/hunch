@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Command } from "commander";
 import { findRoot, hunchPaths } from "../core/paths.js";
-import { CAPABILITIES, HARNESSES, expectedVersion, hooksToRenew, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
+import { CAPABILITIES, HARNESSES, expectedVersion, hooksToRenew, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, newerHere, newerLine, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
+import { HUNCH_VERSION } from "../core/version.js";
 import { refreshCiWorkflows } from "../integrations/ciAction.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
 import { renewProviderHooks } from "../integrations/providers.js";
@@ -36,7 +37,8 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
   integrations.command("repair-pins")
     .description("Bring everything Hunch wrote in this repository to one version: assistant settings, hooks, CI workflow, slash commands and instructions; preserves other settings and adds nothing that was not set up")
     .action(() => {
-      const root = findRoot();
+      const root = findRoot(), newer = expectedVersion(root) === HUNCH_VERSION ? newerHere(root) : null;
+      if (newer) { console.error(`error: ${newerLine(newer)}`); process.exitCode = 1; return; }
       const files = repairIntegrationPins(root, { fastHooks: true });
       // Nothing to repair is not a failure: `hunch update` ends here in every repository.
       const setUp = files.length > 0 || inspectIntegrations(root).harnesses.length > 0;

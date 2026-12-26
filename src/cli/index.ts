@@ -48,7 +48,7 @@ import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
 import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { docEchoNote } from "../integrations/docEcho.js";
-import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
+import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning, newerHere, newerLine } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
 import { KeptRecords } from "../store/keptRecords.js";
 import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
@@ -663,6 +663,8 @@ program
       return fail(`--firmness must be one of: ${FIRMNESS_LEVELS.join(", ")}`);
     }
     const root = findRoot();
+    const newer = newerHere(root);
+    if (newer) return fail(newerLine(newer));
     const paths = hunchPaths(root);
     // Every later step needs this file, so an unreadable one stops init before the first.
     const unreadable = existsSync(paths.config) && configAbortsInit(paths);

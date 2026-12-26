@@ -34,6 +34,10 @@ function project(t: TestContext, dir = tempDir("hunch-simple-")) {
     const r = spawnSync(process.execPath, hunchCliArgs(...args), { cwd, encoding: "utf8", env });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout;
+  }, refused: (args: string[]) => {
+    const r = spawnSync(process.execPath, hunchCliArgs(...args), { cwd: dir, encoding: "utf8", env });
+    assert.equal(r.status, 1, r.stdout);
+    return r.stderr;
   } };
 }
 const replaced = (s: HunchStore, date = new Date().toISOString()): void => {
@@ -99,12 +103,18 @@ test("both say when the assistants here use an older Hunch, or a settings file w
   const p = project(t), mcp = (version: string): string => JSON.stringify({ mcpServers: { hunch: { command: "npx", args: ["-y", `@davesheffer/hunch@${version}`, "mcp"] } } });
   p.put(".mcp.json", mcp("2.0.0"));
   p.git("add", "-A"); p.git("commit", "-qm", "one");
-  assert.match(p.hunch([]), /Needs you {4}the assistants here still use Hunch 2\.0\.0, this is \S+: hunch update\n/);
+  assert.match(p.hunch([]), /Needs you {4}this project still uses Hunch 2\.0\.0, and this is \S+: hunch update\n/);
   const out = p.hunch(["sync"]);
-  assert.match(out, /Needs you:\n {2}• The assistants here still use Hunch 2\.0\.0/);
+  assert.match(out, /Needs you:\n {2}• This project still uses Hunch 2\.0\.0/);
   assert.doesNotMatch(out, /in order/);
   p.put(".mcp.json", mcp("99.0.0"));
-  assert.match(p.hunch([]), /this computer has Hunch \S+, the assistants here use 99\.0\.0: hunch update/);
+  assert.match(p.hunch([]), /this project uses Hunch 99\.0\.0, newer than the \S+ that runs here: hunch update/);
+  // An older Hunch doesn't take the team back to its own version.
+  for (const args of [["init"], ["integrations", "repair-pins"]]) {
+    const r = p.refused(args);
+    assert.match(r, /error: this project uses Hunch 99\.0\.0, newer than the \S+ that runs here, so nothing was changed\. Update yours first: npm i -g @davesheffer\/hunch@99\.0\.0/);
+  }
+  assert.equal(p.git("status", "--porcelain").trim(), "M .mcp.json");
   p.put(".mcp.json", '{ // mine\n "mcpServers": {} }'); p.put(".vscode/mcp.json", "");
   assert.match(p.hunch([]), /Needs you {4}nothing/, "a project's own file without Hunch is no fault");
   p.put(".claude/settings.json", '{ "permissions": {, }');
