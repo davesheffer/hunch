@@ -6,6 +6,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join } from "node:path";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { ATTR_LINES } from "../src/integrations/mergeDriver.js";
+import { installClaudeHooks } from "../src/integrations/scaffold.js";
+import { claudeHookLauncherCommand } from "../src/integrations/hookLauncher.js";
 import { isolatedCliEnv, tempDir, tidyUp } from "./fixtures.js";
 
 /** Git never copies .git/hooks on a clone. The project's own assistant hooks do travel, so the
@@ -86,4 +88,48 @@ test("without Git hooks, saved memory joins the commit the assistant is about to
   before("git -C . add a.js && git commit -m b", plugin);
   assert.match(git(clone, "diff", "--cached", "--name-only"), /^\.hunch\/constraints\/con_\w+\.json$/m);
   assert.doesNotMatch(git(clone, "diff", "--cached", "--name-only"), /a\.js/, "the person's own files are left alone");
+});
+
+test("the settings `hunch init` writes for Claude Code count as the project's own hooks", { timeout: 120_000 }, (t) => {
+  const { clone, start, hook, before, git, put, saveRule } = bed(t, false);
+  installClaudeHooks(clone, claudeHookLauncherCommand("2.2.0"));
+  assert.doesNotMatch(readFileSync(join(clone, ".claude/settings.json"), "utf8"), /--provider/);
+  assert.match(start(), /Git hooks/);
+  assert.match(hook("pre-commit"), /hunch/);
+  // Node was upgraded: the hooks name a file that is gone. Nothing is blocked, and it is said.
+  const gone = (text: string): string => text.replaceAll(process.execPath, "/opt/old/bin/node").replace(/npx tsx (?=")/g, '"/opt/old/bin/node" ').replace(/if (\[ -e [^\n]*\]; then)/, 'if [ -e "/opt/old/bin/node" ] && $1').replace(/&& HUNCH_FOLDED=1 \|\| true/, "|| exit $?");
+  for (const name of ["pre-commit", "post-commit", "post-merge", "post-checkout"]) put(join(clone, ".git/hooks", name), gone(hook(name)));
+  put(join(clone, ".git/hunch/git-hooks.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(clone, ".git/hunch/git-hooks.json"), "utf8")) as object, runs: ["/opt/old/bin/node"] }));
+  saveRule();
+  put(join(clone, "a.js"), "export const a = 3;\n");
+  const r = spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-qam", "c"], { cwd: clone, encoding: "utf8", env: { ...process.env, HUNCH_SYNTH_PROVIDER: "deterministic", HUNCH_BY_PLUGIN: "", CI: "" } });
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stderr, /Hunch did not check this commit/);
+  // The assistant's own commit carries the rule along meanwhile, and the next session repairs the hooks.
+  before("git commit -m d");
+  assert.match(git(clone, "diff", "--cached", "--name-only"), /con_\w+\.json/);
+  start();
+  assert.doesNotMatch(hook("pre-commit") + hook("post-commit") + hook("post-merge") + hook("post-checkout"), /\/opt\/old/);
+});
+
+test("a commit of chosen files takes saved memory along, and leaves nothing half staged", { timeout: 120_000 }, (t) => {
+  const { clone, git, put, start, saveRule } = bed(t);
+  start(); saveRule();
+  put(join(clone, "a.js"), "export const a = 2;\n"); put(join(clone, "b.js"), "export const b = 2;\n");
+  git(clone, "add", "b.js");
+  git(clone, "commit", "-qm", "only a", "--", "a.js");
+  const files = git(clone, "show", "--name-only", "--format=").trim().split("\n");
+  assert.equal(files.length, 2); assert.match(files.join(" "), /\.hunch\/constraints\/con_\w+\.json a\.js/);
+  assert.equal(git(clone, "status", "--porcelain").trim(), "A  b.js");
+});
+
+test("whoever reads what git says about a commit doesn't wait for Hunch", { timeout: 120_000 }, (t) => {
+  const { clone, put, start, dir, hook } = bed(t);
+  start();
+  const slow = (text: string): string => text.replace(/^(\s*\( )(.*) sync --from-hook/m, "$1sleep 20; $2 sync --from-hook");
+  put(join(clone, ".git/hooks/post-commit"), slow(hook("post-commit")));
+  assert.match(hook("post-commit"), /sleep 20/);
+  put(join(clone, "a.js"), "export const a = 2;\n");
+  const from = Date.now();
+  execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.test", "commit", "-am", "b"], { cwd: clone, encoding: "utf8", env: { ...isolatedCliEnv(dir), HUNCH_SYNC: undefined } });
+  assert.ok(Date.now() - from < 15_000, `${Date.now() - from} ms`);
 });

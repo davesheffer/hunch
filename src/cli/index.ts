@@ -606,8 +606,8 @@ function memoryOnly(root: string): void {
     store.json.ensureDirs();
     ensureGitignore(root);
     makeIndexLocal(root);
-    // No pre-commit hook carries the records along here: they are ordinary files, for whoever commits.
-    writeConfig(hunchPaths(root), { auto_commit: false });
+    // The assistant's own commits carry the records here, and the pre-commit hook once it is added.
+    writeConfig(hunchPaths(root), { auto_commit: "next-commit" });
   } finally { store.close(); }
   console.log(`✓ Hunch remembers in ${basename(root)} from now on. New: .hunch/ and its lines in .gitignore.`);
 }

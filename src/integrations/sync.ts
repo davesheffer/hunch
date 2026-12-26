@@ -56,6 +56,7 @@ import { currentSha } from "../extractors/rewrites.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { KeptRecords } from "../store/keptRecords.js";
 import { pinSharedRemote, sharedRemoteFor } from "./sharedRoute.js";
+import { PARTIAL_FOLD, preCommitFoldMissing, takesPartialFold } from "./hooks.js";
 
 export { pinSharedRemote, sharedRemoteFor };
 
@@ -627,7 +628,9 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
     // `git commit <paths>` / `--only` runs the hook on a temp index; staging there would
     // desync the real index.
     const indexFile = process.env.GIT_INDEX_FILE;
-    if (indexFile && basename(indexFile).startsWith("next-index")) return none("partial commit: held Hunch records not folded; they fold into your next full commit");
+    // It works where Hunch's post-commit hook brings the real one in line again.
+    const partial = !!indexFile && basename(indexFile).startsWith("next-index");
+    if (partial && !takesPartialFold(dirname(publicHunchDir))) return none("partial commit: held Hunch records not folded; they fold into your next full commit");
     const env = foreignRepoEnv(process.env);
     if (indexFile) env.GIT_INDEX_FILE = isAbsolute(indexFile) ? indexFile : resolve(process.cwd(), indexFile);
     let result = none();
@@ -705,6 +708,12 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
         for (const chunk of chunksOf(toIntent)) if (foldGit(publicHunchDir, env, ["add", "-N", "--", ...chunk]) === null) failed += chunk.length;
         result = none(failed ? `${reason}; index restore failed for ${failed} path(s)` : reason);
       };
+      if (partial) {
+        // Before anything is staged: should the commit fail, this note does no harm.
+        const prefix = foldGit(publicHunchDir, env, ["rev-parse", "--show-prefix"])?.toString("utf8").trim();
+        if (!prefix) { result = none("held .hunch/ files not staged: git could not name their folder"); return; }
+        writeFileAtomic(join(dirname(env.GIT_INDEX_FILE!), PARTIAL_FOLD), `${paths.map((path) => prefix + path).join("\n")}\n`);
+      }
       // Same EOL handling as the default public capture commit (`commit --only` under
       // core.autocrlf=false, repository attributes honored): raw .hunch JSON bytes, no filters of
       // our own.
@@ -850,6 +859,7 @@ export function publicBranchHold(publicHunchDir: string): string | null {
 
 /** The notice a caller prints for a "held" public flush: the policy's actual reason. */
 export function heldNotice(publicHunchDir: string): string {
+  if (inNextCommitMode(publicHunchDir) && preCommitFoldMissing(dirname(publicHunchDir))) return "waiting in .hunch/: no Git hook of Hunch's carries it here, so it goes along with the next commit your assistant makes, not with one made by hand";
   return publicCommitHold(publicHunchDir) ?? HELD_ON_DEFAULT_BRANCH;
 }
 

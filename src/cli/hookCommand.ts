@@ -33,7 +33,7 @@ import { blockingInScope, editChange, signatureEditReason, vetoDenial, vetoInSco
 import { appendEvent } from "../core/events.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { holdContext, isOwnStopReason, noteStopReason, takeHeld } from "../core/hookHold.js";
-import { hasOwnHooks } from "../integrations/health.js";
+import { hasAnyHooks, hasOwnHooks } from "../integrations/health.js";
 import { postCompactRules } from "../core/compactRules.js";
 import { answerFromPrompt, answersFromMenu, type HumanReply } from "../integrations/signoffSession.js";
 import { brokenRuleNote, signedRuleNote } from "../core/hookpolicy.js";
@@ -480,6 +480,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // escalating one) must still become an enforced rule. Neither is the unverified
         // nag below, the one nag that must repeat.
         const parts: string[] = [];
+        // Not every assistant says when a session starts.
+        if (provider === "windsurf" && cloneHooksPending(root) && hasAnyHooks(root)) { const line = addCloneHooks(root, resolveInvocation().shell, store ??= new HunchStore(paths)); if (line) parts.push(line); }
         // The person's own reply to an open sign-off question (core/signoff.ts). Only a
         // main-session prompt that the host didn't generate can be one.
         let reply: HumanReply | null = null;
@@ -740,7 +742,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         const host = provider;
         let lead = [s.workingPrivately ? PRIVATE_SESSION_LINE : "",
           evt.source === "compact" || evt.source === "resume" ? unsavedTalk(evt.session_id, root, null, () => s) : ""].filter(Boolean).join("\n\n");
-        if (cloneHooksPending(root) && hasOwnHooks(root, host)) lead = [lead, addCloneHooks(root, resolveInvocation().shell, s)].filter(Boolean).join("\n\n");
+        if (cloneHooksPending(root) && hasAnyHooks(root)) lead = [lead, addCloneHooks(root, resolveInvocation().shell, s)].filter(Boolean).join("\n\n");
         const emitStart = (text: string): void => emitContext(host, "SessionStart", [lead, text].filter(Boolean).join("\n\n"));
         try {
           if (provider === "claude") {

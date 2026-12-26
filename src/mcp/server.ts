@@ -47,6 +47,9 @@ import { localWorktreeChanges, scanWorktreesAsync } from "../extractors/siblingW
 import { workspaceLedgerView, localChangeRows, renderWorktreeTable, renderBranchTable, workspaceSummaryLine, snapshotHasHome, recordWorkspaceSnapshot, branchRows, worktreeRows } from "../integrations/workspaceLedger.js";
 import { workspacesConfig } from "../core/config.js";
 import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, readGate, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
+import { addCloneHooks, cloneHooksPending } from "../integrations/cloneHooks.js";
+import { hasAnyHooks } from "../integrations/health.js";
+import { resolveInvocation } from "../cli/invocation.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
 import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
@@ -218,14 +221,19 @@ const overlayLabel = (store: HunchStore): string => store.unified
 /** Honest auto-commit suffix: reports only what flushCapture ACTUALLY did. A skipped
  *  commit (backstop/lock/nothing staged) says nothing — the record is on disk and the
  *  next flush sweeps it up; claiming "auto-committed" there would be a lie. */
-const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public" | "private", mode: string, publicHunchDir: string, privateDir: string | null | undefined): string =>
-  flush === "held" ? ` (${heldNotice(publicHunchDir)})`
+const flushNote = (flush: "pushed" | "committed" | "held" | null, home: "public" | "private", store: HunchStore, root: string): string => {
+  const { mode, privateDir } = store;
+  // A fresh clone has no Git hooks, and this may be the first anybody hears of it: a host without
+  // session hooks, or one whose hooks are not trusted yet.
+  const added = flush === "held" && cloneHooksPending(root) && hasAnyHooks(root) ? addCloneHooks(root, resolveInvocation().shell, store) : "";
+  return flush === "held" ? ` (${heldNotice(hunchPaths(root).hunch)})${added ? ` ${added}` : ""}`
   : flush === "pushed" ? ` (committed + pushed to the ${mode === "shared" ? "shared team store" : "private repo"})`
     : flush === "committed"
       ? home === "private"
         ? privateDir && replacedHistoryNote(privateDir, mode) ? ` (saved on this machine, not pushed. Tell the user: ${replacedHistoryNote(privateDir, mode)})` : ` (saved on this machine, not pushed yet: offline, no upstream, or a merge conflict. Hunch keeps trying; \`hunch ${mode === "shared" ? "shared" : "private"} --sync\` tries now)`
         : " (auto-committed to .hunch/ — rides your next push)"
       : "";
+};
 
 /** When an overlay exists, a PUBLIC write deserves one visible line: a record that
  *  lands in the committed store publishes on the next push, and an agent writing
@@ -2523,7 +2531,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const next = remaining.length
           ? ` ${remaining.length} imported live ADR(s) work as unsigned advice (hunch signoff --all).`
           : " No imported ADR review questions remain.";
-        return ok(`✓ ${outcome}${flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir)}${next}${groundingSkipNote(root)}`);
+        return ok(`✓ ${outcome}${flushNote(flush, home, store, root)}${next}${groundingSkipNote(root)}`);
       } catch (error) {
         return err(`Could not apply the imported-ADR answer: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -2949,7 +2957,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // record commits+pushes its overlay repo; a public one commits .hunch/ in THIS repo
         // (commit only — it rides the user's next push, never auto-pushing their code branch).
         const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "decisions");
-        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
+        const flushed = flushNote(flush, home, store, root) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         // The thinking this answers: linked both ways, and nobody's words change.
         let settledNote = "";
         try {
@@ -3164,7 +3172,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (home === "public" && !store.autoCommit && !inNextCommitMode(hunchPaths(root).hunch)) refreshExistingGrounding(root, store); // overlay rules never render into committed grounding; next-commit never rewrites docs (#729)
         const retiredIds = toRetire.filter((c) => !alreadyChallenged.includes(c.id)).map((c) => c.id).join(", ");
         const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${rec.id}${retiredIds ? `, challenge ${retiredIds}` : ""}`, startupTeamRoute ?? undefined, observed.observe, "constraints");
-        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
+        const flushed = flushNote(flush, home, store, root) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         const enforce = rec.severity === "blocking"
           ? effectiveForbids(rec)
             ? "blocks an edit that breaks it at strict firmness, and fails a PR whose diff breaks it (CI guard); other edits in its scope go through"
@@ -3356,7 +3364,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       : store.unified ? "[SHARED store: your team sees it]"
         : r.home === "private" ? "[memory overlay: not in this repository]"
           : "[in this repository's own .hunch/: whoever can read the repository can read it once you push]";
-    return ` ${where}${flushNote(flush, r.home, store.mode, hunchPaths(root).hunch, store.privateDir)}${publicHomeNote(r.home, store.hasPrivate, r.thought, hunchPaths(root).hunch)}`;
+    return ` ${where}${flushNote(flush, r.home, store, root)}${publicHomeNote(r.home, store.hasPrivate, r.thought, hunchPaths(root).hunch)}`;
   };
   const saveThinking = (t: ThoughtInput & { settled_by?: string; private?: boolean }): ToolResult => {
     const misroute = misrouteGuard(root, `thinking "${t.question.slice(0, 60)}"`, guardEvidence(root, t.files ?? []));
@@ -3449,7 +3457,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const observed = observeReportCapture(root, task_id, "findings", stored, home, !!existing, kept ? undefined : home === "private" ? store.privateDir ?? undefined : hunchPaths(root).hunch);
         store.reindexIfMoved();
         const flush = flushCapture(store, hunchPaths(root).hunch, privacy, `hunch: capture ${id}`, startupTeamRoute ?? undefined, observed.observe, "findings");
-        const flushed = flushNote(flush, home, store.mode, hunchPaths(root).hunch, store.privateDir) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
+        const flushed = flushNote(flush, home, store, root) + publicHomeNote(home, store.hasPrivate, rec, hunchPaths(root).hunch) + observed.note;
         const where = kept ? KEPT_NOTE + observed.note : finding.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
           : home === "private" ? ` [${overlayLabel(store)}]${flushed}` : flushed;

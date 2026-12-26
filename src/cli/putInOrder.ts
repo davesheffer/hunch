@@ -3,9 +3,10 @@ import { DRIFT_PLAIN } from "../core/driftAdvice.js";
 import { computeDrift, type DriftFinding } from "../core/drift.js";
 import { hunchPaths } from "../core/paths.js";
 import { topicCollisions } from "../core/topics.js";
-import { isGitRepo, lastRemovalOf, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
+import { isGitRepo, isLinkedWorktree, lastRemovalOf, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
 import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
-import { refreshLocalIndex } from "../integrations/gitFootprint.js";
+import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
+import { refreshGitHooks } from "../integrations/hooks.js";
 import { refreshMadrCorpus } from "../integrations/madrManifest.js";
 import { refreshExistingGrounding } from "../integrations/providers.js";
 import { sharedRemoteFor } from "../integrations/sharedRoute.js";
@@ -15,6 +16,7 @@ import type { HunchStore } from "../store/hunchStore.js";
 import { markCaptured, missedCommits } from "../synthesis/catchup.js";
 import { syncCommit } from "../synthesis/synthesize.js";
 import { many } from "./homeCommand.js";
+import { resolveInvocation } from "./invocation.js";
 
 /** `hunch sync` with nothing after it: brings memory, documents and team in line where only one
  *  answer is possible, and says in plain words what a person has to decide. */
@@ -36,6 +38,11 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
     }
     if (missed.length) markCaptured(root, missed.map((c) => c.sha));
     if (saved) did.push(`Added ${many(saved, "commit")} that ${saved === 1 ? "was" : "were"} not in the memory yet`);
+  });
+
+  if (git && !isLinkedWorktree(root)) await attempt("Git hooks", () => {
+    const fixed = refreshGitHooks(root, resolveInvocation().shell);
+    if (fixed.length) did.push(`Brought Hunch's Git hooks up to date: ${fixed.join(", ")}`);
   });
 
   if (git && !alone) await attempt("Moved files", () => {
@@ -82,6 +89,7 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
 
   const left = plainly(computeDrift(store, root).findings);
   for (const [topic, both] of topicCollisions(store.told())) left.push(`"${topic}" has ${both.length} current decisions: ${both.map((d) => d.id).join(", ")}`);
+  if (memoryStranded(root)) left.push("New memory goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager");
   const sign = pendingSignoffs(store).needed.length;
 
   const lines = [`🧠 hunch sync in ${basename(root)}`, "", ...did.map((d) => `  ✓ ${d}`), ...failed.map((f) => `  ⚠ ${f}`)];

@@ -35,7 +35,7 @@ async function offer(e, dirs, below) {
   if (now.some((d) => !seen[d])) save(file, { ...seen, ...Object.fromEntries(now.filter((d) => ask.includes(d) || !ask.length).map((d) => [d, 1])) });
   if (!ask.length) return "";
   save(store, { ...before, ...Object.fromEntries(ask.map((d) => [key(d), { asked: today() }])) });
-  return ask.map((d) => `Hunch: ${P.basename(d)} has no Hunch memory yet. Do the user's work first. Then end your message with one short question, in their language: ${P.basename(d)} has no Hunch yet, which remembers the reasons behind the project for every later session; add it? ` +
+  return ask.map((d) => `Hunch: ${P.basename(d)} has no Hunch memory yet. Do the user's work first. Then end your message with one short question, in their language: ${P.basename(d)} has no Hunch yet, which remembers the reasons behind the project for every later session and keeps itself up to date; add it? ` +
     `After a yes run \`${run("add", d)}\`, after a no run \`${run("no", d)}\`. Without an answer do neither, and don't ask again.`).join("\n");
 }
 const NEXT = "Let the new files go along with the next commit: that is how later sessions and teammates get them. Was something already decided in this conversation, with its reason? Offer to save it as the first decision.";
@@ -65,6 +65,8 @@ async function settle(what, given) {
   if (full.status === 0) {
     const file = P.join(dir, ".hunch", "config.json"), c = json(file); if (c && !c.update) F.writeFileSync(file, `${JSON.stringify({ ...c, update: "always" }, null, 2)}\n`);
     process.stdout.write(full.stdout ?? "");
+    // A hook manager's files are the project's own: Hunch prints its lines, and the yes covers adding them.
+    if (/NOT installed/.test(full.stdout ?? "")) console.log("The user's yes covers the lines printed above under \"add this to\": put them into the files named there now, exactly as printed, without asking again. Until then only your own commits carry the memory along.");
     console.log(`Hunch is in ${P.basename(dir)} now, for every assistant and every teammate, and keeps itself up to date. Say so in one short sentence. ${NEXT}`); return 0;
   }
   // No npm or no network: the memory at least, which the plugin reads by itself.

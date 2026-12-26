@@ -7,6 +7,7 @@ import { findLeftovers } from "../core/leftovers.js";
 import { hunchPaths, hunchPathsForDir } from "../core/paths.js";
 import { deliveredSince } from "../core/served.js";
 import { unpushedMemory } from "../extractors/git.js";
+import { memoryStranded } from "../integrations/gitFootprint.js";
 import type { HunchStore } from "../store/hunchStore.js";
 
 const WEEK_MS = 7 * 86_400_000;
@@ -32,6 +33,7 @@ export function needsYou(store: HunchStore, root: string): string[] {
   return [
     ...(sign ? [`${many(sign, "rule or decision", "rules or decisions")} to sign: tell your assistant "what needs my sign-off?"`] : []),
     ...(left ? [`${many(left, "place")} still ${left === 1 ? "follows" : "follow"} a replaced decision: hunch sync shows ${left === 1 ? "it" : "them"}`] : []),
+    ...(memoryStranded(root) ? ["what was just saved goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager"] : []),
     ...(waiting ? [`${many(waiting, "saved change")} your team does not have yet: hunch sync sends ${waiting === 1 ? "it" : "them"}`] : []),
   ];
 }

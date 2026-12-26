@@ -13,6 +13,7 @@ import { hunchPaths } from "../core/paths.js";
 import { readHookObservations, type HookObservation } from "../core/hookObservations.js";
 import { contextTiming, type HookProvider } from "../core/agenthook.js";
 import { HOOK_LAUNCHER_FILE, claudeHookLauncherCommand, HOOK_LAUNCHER_MARKER, LEGACY_HOOK_LAUNCHER_FILE, isLauncherHookCommand, isShape1LauncherHookCommand, isLegacyLauncherHookCommand, bootstrapRunsLauncher, declaredLauncherPin, launcherIsCurrent, launcherPinOf, ownsLauncherText, renderHookLauncher } from "./hookLauncher.js";
+import { isHunchHookCommand } from "./hookmatch.js";
 
 /** Normalized hook events that prove each capability was delivered by the host. */
 const CAPABILITY_EVIDENCE: Record<Exclude<Capability, "mcp">, readonly string[]> = {
@@ -49,7 +50,20 @@ export const DEVIN_V1_HOOKS = ".devin/hooks.v1.json";
 /** Whether this repository runs Hunch from the host's own hook settings. Fails to "no". */
 export function hasOwnHooks(root: string, host: HookProvider): boolean {
   const file = host === "devin" ? DEVIN_V1_HOOKS : HARNESSES[host].hooks;
-  try { return new RegExp(`--provider\\W+${host}\\b`).test(readFileSync(join(root, file), "utf8")); } catch { return false; }
+  try {
+    const text = readFileSync(join(root, file), "utf8");
+    if (new RegExp(`--provider\\W+${host}\\b`).test(text)) return true;
+    // Claude Code's command is the bare `hook`, without a provider.
+    return host === "claude" && commandsIn(parseJsonc(text)).some((c) => isHunchHookCommand(c, false));
+  } catch { return false; }
+}
+function commandsIn(node: unknown): string[] {
+  if (!node || typeof node !== "object") return [];
+  return Object.entries(node).flatMap(([k, v]) => (k === "command" && typeof v === "string" ? [v] : commandsIn(v)));
+}
+/** Whether it runs Hunch from any assistant's hook settings: some assistants run another one's. */
+export function hasAnyHooks(root: string): boolean {
+  return ([...Object.keys(HARNESSES), "devin"] as HookProvider[]).some((host) => hasOwnHooks(root, host));
 }
 
 /** The hooks file the host actually reads, so doctor inspects the active one. */

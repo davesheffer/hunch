@@ -39,7 +39,7 @@ test("post-commit hook: default sync line carries no --private / --commit", () =
   try {
     installPostCommitHook(r, "hunch");
     const h = hookText(r);
-    assert.match(h, /hunch sync --from-hook --quiet >/);
+    assert.match(h, /hunch sync --from-hook --quiet \|\| true \) >/);
     assert.doesNotMatch(h, /--private/);
     assert.doesNotMatch(h, /--commit/);
   } finally { cleanupDir(r); }
@@ -49,7 +49,7 @@ test("post-commit hook: --private and --commit are emitted only when opted in", 
   const r = repo();
   try {
     installPostCommitHook(r, "hunch", { private: true, commit: true });
-    assert.match(hookText(r), /sync --from-hook --quiet --private --commit >/);
+    assert.match(hookText(r), /sync --from-hook --quiet --private --commit \|\| true \) >/);
   } finally { cleanupDir(r); }
 });
 
@@ -66,7 +66,7 @@ test("post-commit hook: --commit without --private (regular auto-commit)", () =>
   try {
     installPostCommitHook(r, "hunch", { commit: true });
     const h = hookText(r);
-    assert.match(h, /sync --from-hook --quiet --commit >/);
+    assert.match(h, /sync --from-hook --quiet --commit \|\| true \) >/);
     assert.doesNotMatch(h, /--private/);
   } finally { cleanupDir(r); }
 });
@@ -190,7 +190,7 @@ test("post-merge hook: queues repair-provenance in quiet hook mode, never applie
   try {
     installPostMergeHook(r, "hunch");
     const h = mergeHookText(r);
-    assert.match(h, /hunch repair-provenance --from-hook --quiet >/);
+    assert.match(h, /hunch repair-provenance --from-hook --quiet \|\| true \) >/);
     assert.doesNotMatch(h, /--apply/, "the hook only detects and queues; a human confirms with --apply");
     assert.match(h, /HUNCH_MERGE_SYNC/);
   } finally { cleanupDir(r); }
@@ -263,7 +263,7 @@ test("hunch index heals a missing post-merge hook even when the post-commit bloc
     // read by hunch here, never run.
     const gone = join(r, "no-such-dir");
     const pc = join(r, ".git", "hooks", "post-commit");
-    const dead = `  ( ${JSON.stringify(join(gone, "node"))} ${JSON.stringify(join(gone, "cli", "index.js"))} sync --from-hook --quiet >/dev/null 2>&1 || true ) &`;
+    const dead = `  ( ${JSON.stringify(join(gone, "node"))} ${JSON.stringify(join(gone, "cli", "index.js"))} sync --from-hook --quiet \|\| true \) >/dev/null 2>&1 || true ) &`;
     writeFileSync(pc, readFileSync(pc, "utf8").split("\n").map((l) => (/sync\s+--from-hook/.test(l) ? dead : l)).join("\n"));
     const run = runCli(r, "index", "--no-auto-commit");
     assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);

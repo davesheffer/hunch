@@ -13,7 +13,7 @@
  * returns a portable snippet for the manager's own configuration instead, and
  * `hookReport` tells a present-but-dead block apart from a working one.
  */
-import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, realpathSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, chmodSync, mkdirSync, realpathSync, accessSync, constants, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join, isAbsolute, dirname, basename, relative, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -23,6 +23,9 @@ import { isOptedOut, OPT_OUT_FILE } from "./optout.js";
 import { SET_UP_HERE_SH } from "./setUpHere.js";
 import { HUNCH_NPX_PACKAGE_SPEC, HUNCH_PACKAGE_NAME } from "../core/version.js";
 import { eolLengthAt, normalizeEol } from "../core/eol.js";
+
+/** In the Git folder: the records that went along with a commit of chosen files. */
+export const PARTIAL_FOLD = "hunch-partial-fold";
 
 const MARK = "# >>> hunch post-commit >>>";
 const ENDMARK = "# <<< hunch post-commit <<<";
@@ -60,6 +63,12 @@ function block(invocation: string, opts: { private?: boolean; commit?: boolean; 
   const commit = opts.commit || keep?.flags.includes("--commit") ? " --commit" : "";
   return [
     MARK,
+    // `git commit <paths>` commits from an index of its own; what the fold added there is brought
+    // into the real one, or Git would show it as deleted.
+    `if [ -f "$(git rev-parse --git-dir 2>/dev/null)/${PARTIAL_FOLD}" ]; then`,
+    `  HUNCH_PARTIAL="$(git rev-parse --git-dir)/${PARTIAL_FOLD}"`,
+    '  git --literal-pathspecs reset -q --pathspec-from-file="$HUNCH_PARTIAL" >/dev/null 2>&1 && rm -f "$HUNCH_PARTIAL"',
+    "fi",
     `if [ -z "$HUNCH_SYNC" ] && ${SET_UP_HERE_SH}; then`,
     "  export HUNCH_SYNC=1",
     // Named here, before the work goes to the background: by the time it starts, a checkout or
@@ -79,7 +88,8 @@ function block(invocation: string, opts: { private?: boolean; commit?: boolean; 
     '  elif [ -d "$HUNCH_DURING/sequencer" ]; then HUNCH_DURING="$HUNCH_DURING/sequencer"',
     '  else HUNCH_DURING=""; fi',
     '  if [ -z "$HUNCH_DURING" ]; then',
-    `    ( ${invocation} sync --from-hook --quiet${priv}${commit} >/dev/null 2>&1 || true ) &`,
+    // The whole group lets go of Git's output: whoever reads that waits until the last holder is gone.
+    `    ( ${invocation} sync --from-hook --quiet${priv}${commit} || true ) >/dev/null 2>&1 </dev/null &`,
     '  elif mkdir "$HUNCH_DURING/hunch-waits" 2>/dev/null; then',
     "    (",
     "      HUNCH_LEFT=60",
@@ -305,6 +315,12 @@ function resolveHookTarget(root: string, hookName: string, mark: string): HookTa
 
   const common = gitCommonDir(root);
   const insideGitDir = common !== "" && isInside(common, abs);
+  if (insideGitDir && huskyWaits(root)) {
+    return {
+      hookName, hookPath, manager: "husky", ownerFile: join(root, ".husky", hookName),
+      reason: "husky takes over Git's hooks at the next install of this project's packages",
+    };
+  }
   if (!insideGitDir) {
     const top = gitRun(["rev-parse", "--show-toplevel"], root).stdout;
     if (top && isInside(top, abs)) {
@@ -355,6 +371,15 @@ function resolveHookTarget(root: string, hookName: string, mark: string): HookTa
     }
   }
   return { hookName, hookPath, manager: "none", ownerFile: hookPath };
+}
+
+/** A project with husky whose packages are not installed here yet: hooks written now would be left behind. */
+function huskyWaits(root: string): boolean {
+  if (!existsSync(join(root, ".husky"))) return false;
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { devDependencies?: Record<string, unknown>; dependencies?: Record<string, unknown> };
+    return "husky" in { ...pkg.dependencies, ...pkg.devDependencies };
+  } catch { return false; }
 }
 
 /** Stable id per managed block in a hook manager's config (detection + snippet). */
@@ -433,6 +458,12 @@ function pathExists(tok: string, root: string): boolean {
 }
 
 const NOT_OURS = "not a command Hunch writes";
+const GONE = "does not exist";
+
+/** The files a command can't do without: the Node and the Hunch it names by full path. */
+export function programFiles(invocation: string): string[] {
+  return (shellWords(invocation) ?? []).filter(isAbs);
+}
 
 /** Whether the command in front of a managed block's subcommand is a Hunch
  *  launcher that could actually run (issue #315): a block whose command was
@@ -453,7 +484,7 @@ export function hookInvocationHealth(command: string, root: string): HookInvocat
   if (toks === null || toks.length === 0) return bad(NOT_OURS);
 
   const [head, ...rest2] = toks as [string, ...string[]];
-  const missing = (tok: string) => `${tok} does not exist`;
+  const missing = (tok: string) => `${tok} ${GONE}`;
   // `<runtime> <script…>`: every non-flag token after the runtime is a script
   // path (`<node> <cli>`, or tsx's `<node> <tsx> <cli>`) — a runtime flag like
   // `--no-warnings` is not a path, but a runtime with no script at all is not ours.
@@ -840,7 +871,8 @@ function installManagedBlock(root: string, hookName: string, mark: string, end: 
     ? [...shared.flags.filter((f) => !builtFlags(blk, mark).includes(f)), ...(LOCAL_ONLY_RE.test(own) && !LOCAL_ONLY_RE.test(blk) ? [LOCAL_ONLY_LABEL] : [])]
     : [];
   const sharedNote = shared ? { sharedInvocation: shared.invocation, ...(lost.length > 0 ? { droppedFlags: lost } : {}) } : {};
-  mkdirSync(dirname(hookPath), { recursive: true });
+  const barred = notWritable(dirname(hookPath));
+  if (barred) return { path: hookPath, action: "unreachable", reason: `Git's hooks can't be kept in ${dirname(hookPath)} (${barred})` };
 
   if (cur === null) {
     writeFileSync(hookPath, `#!/bin/sh\n${blk}\n`);
@@ -901,6 +933,12 @@ function installManagedBlock(root: string, hookName: string, mark: string, end: 
   writeFileSync(hookPath, appended);
   chmodSync(hookPath, 0o755);
   return { path: hookPath, action: "appended", ...sharedNote };
+}
+
+/** Why no hook can be put into `dir` (`core.hooksPath=/dev/null` switches hooks off), or null. */
+function notWritable(dir: string): string | null {
+  try { mkdirSync(dir, { recursive: true }); accessSync(dir, constants.W_OK); return statSync(dir).isDirectory() ? null : "not a folder"; }
+  catch (e) { return (e as NodeJS.ErrnoException).code ?? "not writable"; }
 }
 
 /** True when `root` is a checkout of Hunch's OWN source tree (its own
@@ -976,7 +1014,12 @@ export function installPreCommitHook(root: string, invocation: string, strict = 
     // git takes the hook's last status as its answer, so a check above that failed without an
     // `exit` still has to stop the commit. `! :` fails without tripping `set -e` mid-file.
     const alone = ctx.checkoutType !== GIT_CONTEXT.checkoutType; // a manager's config runs it by itself
-    return [PRE_MARK, ...(alone ? [] : ["hunch_before=$?"]), `if ${SET_UP_HERE_SH}; then`, "export HUNCH_WITH_HELD=1", ...(on ? [`${cmd} || exit $?`, "HUNCH_FOLDED=1"] : [`${cmd} && HUNCH_FOLDED=1 || true`]), "unset HUNCH_WITH_HELD", fold, "fi", ...(alone ? [] : ['[ "$hunch_before" -eq 0 ] || ! :']), PRE_END].join("\n");
+    // The Node or the Hunch this names may be gone after an upgrade. That is no broken rule: the
+    // commit goes through, and the next session points the hook at what is there.
+    const needs = programFiles(inv), there = needs.map((f) => `[ -e ${JSON.stringify(f)} ]`).join(" && ");
+    const run = [...(on ? [`${cmd} || exit $?`, "HUNCH_FOLDED=1"] : [`${cmd} && HUNCH_FOLDED=1 || true`]), "unset HUNCH_WITH_HELD", fold];
+    return [PRE_MARK, ...(alone ? [] : ["hunch_before=$?"]), `if ${SET_UP_HERE_SH}; then`, ...(there ? [`if ${there}; then`] : []), "export HUNCH_WITH_HELD=1", ...run,
+      ...(there ? ["else", '  echo "Hunch did not check this commit: the Node or the Hunch its hook runs is gone. Your next assistant session or \\`hunch init\\` repairs that." >&2', "fi"] : []), "fi", ...(alone ? [] : ['[ "$hunch_before" -eq 0 ] || ! :']), PRE_END].join("\n");
   };
   return installManagedBlock(root, "pre-commit", PRE_MARK, PRE_END, build, invocation);
 }
@@ -1010,7 +1053,7 @@ function repairProvenanceMergeBlock(invocation: string): string {
     // Detect-and-queue only, never --apply: the file-overlap match is not strong
     // enough to trust an unattended write to shared memory. A human confirms the
     // queue (.hunch/pending-commit-repairs.json) with `repair-provenance --apply`.
-    `  ( ${invocation} repair-provenance --from-hook --quiet >/dev/null 2>&1 || true ) &`,
+    `  ( ${invocation} repair-provenance --from-hook --quiet || true ) >/dev/null 2>&1 </dev/null &`,
     "fi",
     REPAIR_MERGE_END,
   ].join("\n");
@@ -1042,6 +1085,7 @@ export function installPostMergeHook(root: string, invocation: string): HookInst
   const repair = installManagedBlock(root, "post-merge", REPAIR_MERGE_MARK, REPAIR_MERGE_END, repairProvenanceMergeBlock, invocation);
   if (grounding.action === "opted-out") return grounding;
   if (!writes(grounding) && !writes(repair)) {
+    if (!grounding.snippet) return grounding;
     return { ...grounding, snippet: `${grounding.snippet}\n${stripComment(repair.snippet ?? "", grounding.manager)}` };
   }
   if (!writes(grounding)) return grounding;
@@ -1081,7 +1125,7 @@ function checkoutBlock(invocation: string, ctx: BlockContext = GIT_CONTEXT): str
   return [
     CHECKOUT_MARK,
     `if [ -z "$HUNCH_SYNC" ] && [ "${ctx.checkoutType}" = "1" ] && ${SET_UP_HERE_SH}; then`,
-    `  ( HUNCH_SYNC=1 ${invocation} workspaces snapshot --quiet >/dev/null 2>&1 || true ) &`,
+    `  ( HUNCH_SYNC=1 ${invocation} workspaces snapshot --quiet || true ) >/dev/null 2>&1 </dev/null &`,
     // A branch without Hunch: records still waiting for a commit would be untracked files there.
     // Done before git returns, so that the next `git add -A` can't meet them.
     `elif [ -z "$HUNCH_SYNC" ] && [ "${ctx.checkoutType}" = "1" ] && grep -q '\\.json"' .hunch-cache/held-captures.json 2>/dev/null; then`,
@@ -1164,8 +1208,17 @@ export function hookReport(root: string): HookReport {
 export function preCommitFoldMissing(root: string): boolean {
   try {
     const t = resolveHookTarget(root, "pre-commit", PRE_MARK);
+    if (blockInfo(t, PRE_MARK, root).state === "stale") return true;
     const text = [t.ownerFile, t.hookPath].map((p) => (existsSync(p) ? readText(p) : null)).filter((x): x is string => x !== null).join("\n");
     return !/\bfold-held\b/.test(text);
+  } catch { return false; }
+}
+
+/** Whether the post-commit hook here settles the real index after a commit of chosen files. */
+export function takesPartialFold(root: string): boolean {
+  try {
+    const t = resolveHookTarget(root, "post-commit", MARK);
+    return blockInfo(t, MARK, root).state === "installed" && [t.ownerFile, t.hookPath].some((p) => readText(p)?.includes(PARTIAL_FOLD));
   } catch { return false; }
 }
 
@@ -1317,8 +1370,7 @@ export function formatHookInstall(root: string, label: string, h: HookInstall, d
     `  ⚠ ${label} NOT ${h.live ? "updated" : "installed"} — ${h.reason ?? "a hook manager owns this hook"}`,
     // A stale block is already there and the reason said to replace it; anything
     // else is missing and has to be added.
-    `    ${h.stale ? "replace the Hunch block in" : "add this to"} ${shown} yourself:`,
-    ...(h.snippet ?? "").split("\n").map((l) => `      ${l}`),
+    ...(h.snippet ? [`    ${h.stale ? "replace the Hunch block in" : "add this to"} ${shown} yourself:`, ...h.snippet.split("\n").map((l) => `      ${l}`)] : []),
   ];
 }
 
@@ -1383,8 +1435,8 @@ export function refreshGitHooks(root: string, invocation: string): string[] {
   if (isLinkedWorktree(root)) return changed;
   const report = hookReport(root);
   const run = (entry: HookReportEntry): string | null => {
-    // npm cleans its cache: a hook that pointed into it is dead, and ours to point anew.
-    const gone = entry.state === "stale" && /[\\/]_npx[\\/]/.test(readText(entry.path) ?? "");
+    // npm cleans its cache, and an upgrade takes the old Node away: such a hook is dead, and ours to point anew.
+    const gone = entry.state === "stale" && (entry.reason?.endsWith(GONE) ?? false);
     if ((entry.state !== "installed" && !gone) || entry.manager !== "none") return null;
     if (gone) return invocation;
     if (!entry.invocation || entry.invocation.includes(" · ")) return invocation;
