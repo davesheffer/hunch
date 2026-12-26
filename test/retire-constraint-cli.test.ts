@@ -157,10 +157,10 @@ test("retire-constraint on the default branch holds the commit and says so inste
     assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
     assert.match(run.stdout, /retired — window closed/);
     assert.match(run.stderr, /not auto-committed: the default branch is checked out/, "a held flush is reported, on stderr");
-    assert.match(run.stdout, /--reason is not recorded anywhere: the auto-commit policy held the commit/);
     assert.equal(git(root, "rev-parse", "HEAD"), head, "no memory commit lands on main");
     const closed = JSON.parse(readFileSync(join(root, ".hunch/constraints", `${constraint.id}.json`), "utf8")) as Constraint;
     assert.equal(closed.status, "retired", "the retirement stays on disk for the user's next commit");
+    assert.match(closed.provenance.evidence.at(-1)!, /^retired .*: superseded by the new gateway module$/, "the reason stays with it");
     assert.doesNotMatch(readFileSync(join(root, "CLAUDE.md"), "utf8"), /con_axios_boundary/, "a by-hand command refreshes grounding on disk when its commit is held, as with auto-commit off");
   } finally {
     cleanupDir(root);
@@ -227,11 +227,11 @@ test("retire-constraint warns when --reason has nowhere to land because auto-com
     const { run, output } = retireCli(root, constraint.id, "--reason", "no longer applies");
     assert.equal(run.status, 0, output);
     assert.match(output, /retired — window closed/);
-    assert.match(output, /--reason is not recorded anywhere/);
     assert.equal(git(root, "rev-parse", "HEAD"), headBefore, "auto-commit is off, so no memory commit is created");
 
     const closed = JSON.parse(readFileSync(join(root, ".hunch/constraints", `${constraint.id}.json`), "utf8")) as Constraint;
     assert.equal(closed.status, "retired", "the retirement itself still lands on disk even without a commit");
+    assert.match(closed.provenance.evidence.at(-1)!, /^retired .*: no longer applies$/, "the reason lands with it");
   } finally {
     cleanupDir(root);
   }

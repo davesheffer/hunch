@@ -263,13 +263,14 @@ test("retire-constraint --reason under a non-default hold says the policy held i
   assert.equal(retire.status, 0, retire.stderr);
   assert.equal(commits(), 2, "auto_commit false holds the retire commit");
   assert.match(retire.stderr, /"auto_commit": false/, "the hold's real reason is printed");
-  assert.match(retire.stdout, /--reason is not recorded anywhere: the auto-commit policy held the commit/);
+  const reasonOn = (id: string): string => (JSON.parse(readFileSync(join(root, ".hunch", "constraints", `${id}.json`), "utf8")) as Constraint).provenance.evidence.at(-1)!;
+  assert.match(reasonOn("con_old"), /^retired .*: superseded by the ledger$/);
   assert.doesNotMatch(retire.stdout + retire.stderr, /default branch/, "feat/x is not the default branch");
 
   const remove = run("remove", "con_two", "--reason", "gone");
   assert.equal(remove.status, 0, remove.stderr);
   assert.equal(commits(), 2, "the edit-family move is held too");
-  assert.match(remove.stdout, /--reason is not recorded anywhere: the auto-commit policy held the commit/);
+  assert.match(reasonOn("con_two"), /^removed .*: gone$/);
   assert.doesNotMatch(remove.stdout + remove.stderr, /default branch/);
 
   const doctor = run("doctor");

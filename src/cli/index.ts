@@ -540,10 +540,10 @@ function pumpMemoryHome(store: HunchStore, root: string, home: MemoryHome, messa
   return flush;
 }
 
-/** `--reason` lives only in the commit body, so a held flush loses it. The hold's actual
- *  reason (default branch, `auto_commit` false, unlisted branch, unreadable setting) is
- *  printed by noteHeld; this line must not restate a different one. */
-const REASON_HELD_WARNING = "  ⚠ --reason is not recorded anywhere: the auto-commit policy held the commit (the \"not auto-committed\" note says why), so no commit message captured it.";
+/** The record with the person's `--reason` on it. The commit body carries it too, but a repository
+ *  whose memory rides the person's own commits, or that never commits it, has no such body. */
+const withReason = <T extends { provenance: { evidence: string[] } }>(record: T, did: string, reason: string | undefined): T =>
+  reason?.trim() ? { ...record, provenance: { ...record.provenance, evidence: [...record.provenance.evidence, `${did} ${new Date().toISOString()}: ${reason.replace(/\s+/g, " ").trim()}`] } } : record;
 
 const notCommitted = (home: MemoryHome): string => `saved, but not committed: git was busy, or other staged work or a stray file blocked the auto-commit. Check git status${home === "private" ? " in the memory overlay repo" : ""}, then commit it yourself. A later memory change tries again.`;
 
@@ -6090,7 +6090,7 @@ program
   .command("retire-constraint")
   .description("Retire an active constraint: close its valid-time window (invalidate, don't delete) so `hunch check` and the strict hook stop enforcing it.")
   .argument("<id>", "constraint id (con_*)")
-  .option("--reason <text>", "why it's being retired — recorded in the commit body, never the subject")
+  .option("--reason <text>", "why it's being retired — kept on the record and in the commit's text")
   .action(async (id: string, opts: { reason?: string }) => {
     if (!await gatePerson("retire a rule", id)) return;
     const { store, root } = storeFor();
@@ -6103,7 +6103,7 @@ program
     // Which store already holds the record decides where the close is written —
     // same rule supersede applies to a decision's home (decisionMemoryHome).
     const home: MemoryHome = store.getPrivateRec("constraints", id) ? "private" : "public";
-    const retired = store.retireConstraint(existing);
+    const retired = store.retireConstraint(withReason(existing, "retired", opts.reason));
     store.reindex();
     // Public grounding docs (CLAUDE.md's Top invariants list) are a publishable
     // artifact: flushMemoryHome regenerates them on the SAME commit when auto-commit
@@ -6115,16 +6115,10 @@ program
     // classifier (src/core/memorylog.ts) regexes the commit SUBJECT for keywords
     // like "supersed"/"repair"/"adopt"/"capture", so free-form reason text landing
     // in the subject could accidentally match one and misclassify the move.
-    const willCommit = home === "private" ? store.privateAutoCommit : store.autoCommit;
     const message = `hunch: retire constraint ${id}${opts.reason ? `\n\n${opts.reason}` : ""}`;
     const flush = pumpMemoryHome(store, root, home, message);
     console.log(`✓ ${retired.id} retired — window closed at ${retired.valid_to?.slice(0, 10)}.`);
     publicCopyNote(store, id);
-    if (opts.reason && !willCommit) {
-      console.log("  ⚠ --reason is not recorded anywhere: auto-commit is off, so no commit message captured it.");
-    } else if (opts.reason && flush === "held") {
-      console.log(REASON_HELD_WARNING);
-    }
     store.close();
   });
 
@@ -6168,12 +6162,11 @@ async function runMemoryMove(
     if (verb === "edit" && byPerson && wasSigned && !isHumanConfirmed(result.record.provenance.source)) {
       result.record = resign(target.kind, existing, result.record);
     }
-    const after = store.putWhereItLives(target.collection, result.record as never) as MemoryRecord;
+    const after = store.putWhereItLives(target.collection, withReason(result.record, { edit: "edited", link: "relinked", remove: "removed", restore: "restored" }[verb], opts.reason) as never) as MemoryRecord;
     store.reindex();
     // Same grounding gap retire-constraint closes: a public flush that won't commit the
     // tracked grounding docs must still refresh them on disk.
     if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
-    const willCommit = home === "private" ? store.privateAutoCommit : store.autoCommit;
     const flush = pumpMemoryHome(store, root, home, `hunch: ${verb} ${id}${opts.reason ? `\n\n${opts.reason}` : ""}`);
     const uncommitted = commitFailed(store, root, home, flush);
     if (opts.json) {
@@ -6184,8 +6177,6 @@ async function runMemoryMove(
     if (wasSigned && !isHumanConfirmed(after.provenance.source)) console.log(`  ⚠ The person's signature came off, because the words changed. To sign the new text: hunch review --confirm ${id}${home === "private" ? " --private" : ""}`);
     if (target.collection === "constraints") publicCopyNote(store, id);
     if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
-    if (opts.reason && !willCommit) console.log("  ⚠ --reason is not recorded anywhere: auto-commit is off, so no commit message captured it.");
-    else if (opts.reason && flush === "held") console.log(REASON_HELD_WARNING);
   } finally {
     store.close();
   }
@@ -6236,7 +6227,7 @@ program
   .command("remove")
   .description("Retire one memory record without deleting it (decision rejected/superseded, constraint retired, finding stale). A bug can't be removed. Undo with `hunch restore`.")
   .argument("<id>", "record id (dec_*, con_*, fnd_*)")
-  .option("--reason <text>", "why — recorded in the commit body, never the subject")
+  .option("--reason <text>", "why — kept on the record and in the commit's text")
   .option("--superseded-by <dec_id>", "decisions only: record the live decision that already says it replaces this one")
   .option("--json", "print { changed, id, kind, home, before, after, flush } as one JSON object")
   .action(async (id: string, opts: { reason?: string; supersededBy?: string; json?: boolean }) => {
