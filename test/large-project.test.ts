@@ -72,7 +72,7 @@ test("an index written and read in parts is the same file and the same records",
 });
 
 test("one file's symbols come out of a large index without the rest, and are the same as from the whole", (t) => {
-  const files = ["src/a.ts", 'src/odd "one".ts', "src/שלום.ts", "src/none.ts"];
+  const files = ["src/a.ts", process.platform === "win32" ? "src/odd 'one'.ts" : 'src/odd "one".ts', "src/שלום.ts", "src/none.ts"];
   const root = project(t, Object.fromEntries(files.map((f) => [f, "export const a = 1;\n"]))), store = open(t, root);
   const symbol = (i: number, file: string, name = `fn${i}`) => ({ id: `sym_${String(i).padStart(10, "0")}`, file, name, kind: "function", signature_hash: `sha1:${"0".repeat(200)}`, calls: [], called_by: [], metrics: { loc: 1, churn_90d: 0, bug_count: 0, fan_in: 0, fan_out: 0 }, last_changed: "" });
   const all = Array.from({ length: 14_000 }, (_, i) => symbol(i, i % 2_000 === 0 ? files[(i / 2_000) % 3]! : `lib/f${i % 500}.ts`, i === 7 ? "src/a.ts" : undefined));

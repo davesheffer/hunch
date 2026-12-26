@@ -56,8 +56,8 @@ async function setup(answer: Answer = "no-capability") {
   return {
     root, call, elicited,
     token: async () => /capture_token:"([^"]+)"/.exec(await call("hunch_capture_decision", { topic: "t.topic" }))![1]!,
-    cleanup: () => {
-      void client.close().catch(() => {});
+    cleanup: async () => {
+      await client.close().catch(() => {}); await server.close().catch(() => {});
       try { cleanupDir(root); } catch { /* temp dir */ }
     },
   };
@@ -81,7 +81,7 @@ test("an MCP-minted token cannot make a repo-wide blocking correction into a str
     assert.equal(isStrictBlocker(c!, false), false, "never fails hunch check --strict");
     assert.deepEqual(c!.scope, ["**"]);
     assert.match(out, new RegExp(`hunch review --confirm ${c!.id} --severity blocking`), "the response names the exact human command");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("an MCP-minted token cannot mint a human_confirmed decision", async () => {
@@ -95,7 +95,7 @@ test("an MCP-minted token cannot mint a human_confirmed decision", async () => {
     assert.equal(d!.provenance.source, "agent_recorded");
     assert.ok(d!.provenance.confidence < 0.8, "testimony stays below the strict-confidence bar");
     assert.match(out, new RegExp(`hunch review --confirm ${d!.id}`));
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("an unconfirmed tokened write cannot displace another agent's testimony from its id slot", async () => {
@@ -109,7 +109,7 @@ test("an unconfirmed tokened write cannot displace another agent's testimony fro
     assert.match(out, /Refusing to overwrite/i, "only a human-confirmed write may take a slot held by testimony");
     const [d] = readAll<Decision>(s.root, "decisions");
     assert.equal(d!.decision, "Testimony.");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("a human who DECLINES (or does not check the box) in the client UI leaves a decision as testimony", async () => {
@@ -123,7 +123,7 @@ test("a human who DECLINES (or does not check the box) in the client UI leaves a
       assert.equal(s.elicited.length, 1, "the human was asked");
       const [d] = readAll<Decision>(s.root, "decisions");
       assert.equal(d!.provenance.source, "agent_recorded", `answer ${JSON.stringify(answer)} must not confirm`);
-    } finally { s.cleanup(); }
+    } finally { await s.cleanup(); }
   }
 });
 
@@ -139,7 +139,7 @@ test("a human confirmation answered in the client UI (elicitation) earns human_c
     const [d] = readAll<Decision>(s.root, "decisions");
     assert.equal(d!.provenance.source, "human_confirmed");
     assert.equal(d!.provenance.confidence, 0.95);
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("an in-client confirmation never grants a correction blocking authority: only `hunch review --confirm` does", async () => {
@@ -155,7 +155,7 @@ test("an in-client confirmation never grants a correction blocking authority: on
     assert.equal(c!.severity, "warning");
     assert.equal(isStrictBlocker(c!, false), false);
     assert.match(out, new RegExp(`hunch review --confirm ${c!.id} --severity blocking`));
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("an un-tokened write never prompts the human (no elicitation spam) and stays testimony", async () => {
@@ -165,7 +165,7 @@ test("an un-tokened write never prompts the human (no elicitation spam) and stay
     assert.equal(s.elicited.length, 0);
     const [c] = readAll<Constraint>(s.root, "constraints");
     assert.equal(c!.provenance.source, "agent_recorded");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("hunch review --confirm: a human countersigns a correction (granting severity) and a decision (keeping status)", async () => {
@@ -201,7 +201,7 @@ test("hunch review --confirm: a human countersigns a correction (granting severi
 
     const bad = run("review", "--confirm", d0!.id, "--severity", "blocking");
     assert.notEqual(bad.status, 0, "--severity applies only to a constraint");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("hunch review --unconfirm takes a countersign back, and --json reports confirm and unconfirm as one move each", async () => {
@@ -260,5 +260,5 @@ test("hunch review --unconfirm takes a countersign back, and --json reports conf
 
     const stray = run("review", "--accept", d0!.id, "--json");
     assert.notEqual(stray.status, 0, "--json belongs to confirm and unconfirm only");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });

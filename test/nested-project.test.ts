@@ -39,7 +39,8 @@ test("an edit, a command and a question about a submodule reach its own memory",
   const plain = join(main, "vendor/plain");
   mkdirSync(plain); git(plain, "init", "-q"); writeFileSync(join(plain, "a.ts"), "1\n");
   mkdirSync(join(dir, "tmp"));
-  const env = isolatedCliEnv({ TMPDIR: join(dir, "tmp"), TMP: join(dir, "tmp"), TEMP: join(dir, "tmp"), HUNCH_SYNTH_PROVIDER: "deterministic", CLAUDE_PROJECT_DIR: main });
+  // Windows deletes no folder that a hook's background process still works in.
+  const env = isolatedCliEnv({ ...(process.platform === "win32" ? { HUNCH_HOOK_DAEMON: "0" } : {}), TMPDIR: join(dir, "tmp"), TMP: join(dir, "tmp"), TEMP: join(dir, "tmp"), HUNCH_SYNTH_PROVIDER: "deterministic", CLAUDE_PROJECT_DIR: main });
   let calls = 0;
   const hook = (event: Record<string, unknown>, more: { env?: NodeJS.ProcessEnv; cwd?: string } = {}): Record<string, any> | null => {
     const r = spawnSync(process.execPath, hunchCliArgs("hook", "--provider", "claude"), { cwd: more.cwd ?? main, env: { ...env, ...more.env }, encoding: "utf8", input: JSON.stringify({ cwd: main, session_id: "s1", prompt_id: "p1", tool_use_id: `u${calls++}`, ...event }) });

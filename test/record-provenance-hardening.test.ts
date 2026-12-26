@@ -66,8 +66,8 @@ async function setup(answer: Answer, seed: { constraints?: Constraint[]; decisio
     token: async () => /capture_token:"([^"]+)"/.exec((await call("hunch_capture_decision", { topic: "t.topic" })).text)![1]!,
     read: <T extends Seed>(kind: "constraints" | "decisions", id: string): T =>
       JSON.parse(readFileSync(join(root, ".hunch", kind, `${id}.json`), "utf8")) as T,
-    cleanup: () => {
-      void client.close().catch(() => {});
+    cleanup: async () => {
+      await client.close().catch(() => {}); await server.close().catch(() => {});
       try { cleanupDir(root); } catch { /* temp dir */ }
     },
   };
@@ -101,7 +101,7 @@ test("hunch_record_correction refuses to overwrite a human_confirmed constraint 
       assert.equal(after.severity, "blocking", "the human's severity is not capped");
       assert.deepEqual(after.scope, ["src/pay.ts"]);
       assert.equal(JSON.stringify(after), before, "the on-disk record is byte-for-byte the human's");
-    } finally { s.cleanup(); }
+    } finally { await s.cleanup(); }
   }
 });
 
@@ -173,7 +173,7 @@ test("hunch_record_decision: an un-tokened write that changes a human_confirmed 
     const afterConfirmed = s.read<Decision>("decisions", id);
     assert.equal(afterConfirmed.decision, "JWT only, with server-side revocation.");
     assert.equal(afterConfirmed.provenance.source, "human_confirmed");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("hunch_record_decision: an unconfirmed write cannot supersede a human_confirmed decision", async () => {
@@ -191,7 +191,7 @@ test("hunch_record_decision: an unconfirmed write cannot supersede a human_confi
     assert.match(out.text, /^Refused: .*human-confirmed; an unconfirmed write cannot supersede it.*nothing was written/);
     assert.equal(JSON.stringify(s.read<Decision>("decisions", id)), JSON.stringify(signed), "the human's decision stays live and unchanged");
     assert.equal(readdirSync(join(s.root, ".hunch", "decisions")).filter((f) => f.endsWith(".json")).length, 1, "no replacement written");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("hunch_record_decision: an identical un-tokened re-record keeps a human decision's conformance predicates", async () => {
@@ -210,7 +210,7 @@ test("hunch_record_decision: an identical un-tokened re-record keeps a human dec
     assert.equal(out.isError, false, out.text);
     assert.deepEqual(s.read<Decision>("decisions", id).conformance, conformance, "conformance survives");
     assert.equal(readFileSync(path, "utf8"), before, "nothing was written");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 // ---- (c) hunch_review_imported_adr approve needs the human in the client ----
@@ -246,7 +246,7 @@ test("hunch_review_imported_adr approve is refused without an in-client human co
       assert.equal(isHuman(after), false, "no human authority without the human");
       assert.equal(isPendingImportedAdrReview(after), true, "still pending review");
       assert.equal(JSON.stringify(after), JSON.stringify(adr), "nothing was written");
-    } finally { s.cleanup(); }
+    } finally { await s.cleanup(); }
   }
 });
 
@@ -261,7 +261,7 @@ test("hunch_review_imported_adr approve lands when the human confirms in the cli
     const after = s.read<Decision>("decisions", adr.id);
     assert.equal(isHuman(after), true);
     assert.equal(importedAdrReview(after)?.disposition, "approve");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("hunch_review_imported_adr decline is refused without human confirmation and writes nothing", async () => {
@@ -276,7 +276,7 @@ test("hunch_review_imported_adr decline is refused without human confirmation an
     assert.equal(JSON.stringify(after), before, "nothing was written");
     assert.equal(isHuman(after), false);
     assert.equal(isPendingImportedAdrReview(after), true);
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("hunch_review_imported_adr decline with human confirmation is recorded and grants nothing", async () => {
@@ -290,7 +290,7 @@ test("hunch_review_imported_adr decline with human confirmation is recorded and 
     assert.equal(isHuman(after), false);
     assert.equal(importedAdrReview(after)?.disposition, "decline");
     assert.equal(isPendingImportedAdrReview(after), false);
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 // ---- (d) buildCorrectionConstraint fails closed ----
