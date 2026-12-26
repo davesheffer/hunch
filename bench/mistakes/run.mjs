@@ -138,7 +138,7 @@ async function main() {
         const r = await runOne(item, options);
         spent = r.spent;
         appendFileSync(v.out, `${JSON.stringify(r)}\n`);
-        if (r.void) { console.log(`${r.task} ${r.arm}: void, ${r.failed.slice(0, 120)}`); if (++voids >= 5 || /limit reached|usage limit|hit your/i.test(r.failed)) stop = "too many void runs"; } else { voids = 0; console.log(`${r.task} ${r.arm}: ${r.passed ? "right" : r.repeated ? "repeated the mistake" : !r.works ? `does not work (${String(r.why).split("\n")[0].slice(0, 200)})` : "broke the project's tests"} $${r.usd.toFixed(3)}`); }
+        if (r.void) { console.log(`${r.task} ${r.arm}: void, ${r.failed.slice(0, 120)}`); if (++voids >= 5 || /limit reached|usage limit|hit your/i.test(r.failed)) stop = "too many void runs"; } else { voids = 0; console.log(`${r.task} ${r.arm}: ${r.passed ? "right" : r.repeated ? "repeated the mistake" : !r.works ? `does not work (${String(r.failed ?? r.why).split("\n")[0].slice(0, 200)})` : "broke the project's tests"} $${r.usd.toFixed(3)}`); }
       } catch (e) { console.error(`${item.trap.id} ${item.arm}: ${e.message}`); process.exitCode = 1; } finally { gate.leave(budget, spent); }
     }
   }));

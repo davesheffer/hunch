@@ -12,7 +12,7 @@ const CACHES = { GOCACHE: "go-build", GOMODCACHE: "go-mod", npm_config_cache: "n
 export function personEnv(data, home, name, { path = [], more = {} } = {}) {
   mkdirSync(home, { recursive: true });
   const config = join(home, ".gitconfig");
-  if (!existsSync(config)) writeFileSync(config, `[user]\n\tname = ${name}\n\temail = ${name.toLowerCase()}@example.test\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[advice]\n\tdetachedHead = false\n`);
+  if (!existsSync(config)) writeFileSync(config, `[user]\n\tname = ${name}\n\temail = ${name.toLowerCase()}@example.test\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n[advice]\n\tdetachedHead = false\n[core]\n\tautocrlf = false\n`);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !DROP.test(key)));
   for (const [key, folder] of Object.entries(CACHES)) { env[key] = join(data, "cache", folder); mkdirSync(env[key], { recursive: true }); }
   return { ...env, HOME: home, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", GIT_TERMINAL_PROMPT: "0", GOFLAGS: "-mod=mod", GOTOOLCHAIN: "local", PATH: [...path, process.env.PATH].join(delimiter), ...more };

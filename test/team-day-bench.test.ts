@@ -35,10 +35,10 @@ test("team day: a day without Hunch goes from morning to evening with nothing lo
   const home = mkdtempSync(join(tmpdir(), "hunch-team-day-")), out = join(home, "out.jsonl");
   t.after(() => cleanupDir(home));
   execFileSync(process.execPath, [join(dir, "run.mjs"), "run", "--stub", "--home", join(home, "data"), "--out", out, "--arms", "none"], { encoding: "utf8" });
-  const rows = readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { evening?: boolean; task: string; works: boolean; lost: string[]; missing: unknown[]; merge: { conflicts: string[] }; leaks: string[] });
+  const rows = readFileSync(out, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { evening?: boolean; task: string; works: boolean; failed?: string | null; wrong?: unknown[]; lost: string[]; missing: unknown[]; merge: { conflicts: string[] }; leaks: string[] });
   assert.equal(rows.length, 16);
   const sessions = rows.filter((r) => !r.evening);
-  assert.ok(sessions.every((r) => r.works && !r.lost.length && !r.leaks.length));
+  assert.deepEqual(sessions.filter((r) => !r.works || r.lost.length || r.leaks.length).map(({ task, failed, wrong, lost, leaks }) => ({ task, failed, wrong, lost, leaks })), []);
   assert.ok(sessions.some((r) => r.merge.conflicts.length), "people get in each other's way");
   assert.deepEqual(rows.at(-1)!.missing, []);
 });
