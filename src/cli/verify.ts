@@ -170,9 +170,12 @@ export function registerVerifyCommand(program: Command): void {
       const config = readConfig(hunchPaths(root)).verify ?? {};
       const files = listRepoFiles(root);
       const allTests = discoverTests(files, typeof config.tests === "string" ? config.tests : undefined);
+      const noTests = allTests.length ? null
+        : `found no test files at ${config.tests ?? "test/**/*.test.ts"}. If they are elsewhere, set verify.tests, and the command that runs them in verify.command, in .hunch/config.json, for example { "verify": { "tests": "tests/**/*.test.js", "command": "node --test {files}" } }`;
       const template = typeof config.command === "string" ? config.command : undefined;
       const mapPath = opts.map ? (isAbsolute(opts.map) ? opts.map : join(root, opts.map)) : join(root, DEFAULT_IMPACT_MAP);
       if (opts.refreshMap) {
+        if (noTests && !opts.only?.length) { console.error(noTests); process.exitCode = 1; return; }
         const total = opts.only?.length ?? allTests.length;
         console.log(`▶ refreshing impact map: ${total} test file(s) under V8 coverage`);
         const { map, failed } = await refreshImpactMap({ root, tests: allTests, files, template, mapPath, only: opts.only });
@@ -181,7 +184,7 @@ export function registerVerifyCommand(program: Command): void {
         if (failed.length) console.log(`  ${failed.length} test file(s) failed (partial coverage recorded, not trusted): ${failed.join(", ")}`);
         return;
       }
-      const note: string[] = [];
+      const note: string[] = noTests ? [noTests] : [];
       let sel: Selection;
       let hasMap = false;
       if (opts.full || opts.ci) {
