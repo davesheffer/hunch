@@ -40,7 +40,7 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
       const files = repairIntegrationPins(root, { fastHooks: true });
       // Nothing to repair is not a failure: `hunch update` ends here in every repository.
       const setUp = files.length > 0 || inspectIntegrations(root).harnesses.length > 0;
-      console.log(files.length ? `Updated ${files.length} integration file(s): ${files.join(", ")}. Reconnect active MCP sessions.` : setUp ? "Integration pins already aligned." : "Hunch is not set up in this repository. To set it up, run hunch init.");
+      console.log(files.length ? `Updated ${files.length} integration file${files.length === 1 ? "" : "s"}: ${files.join(", ")}` : setUp ? "The assistant settings are up to date already." : "Hunch is not set up in this repository. To set it up, run hunch init.");
       // Each part on its own: one file that can't be written must not leave the rest behind.
       const refresh = (what: string, run: () => string[]): void => {
         try {
@@ -66,7 +66,7 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
         refresh("git hooks (this clone only)", () => refreshGitHooks(root, resolveInvocation().shell));
       }
       if (files.includes(".codex/hooks.json")) {
-        console.log("Codex: open /hooks to review and trust the changed commands, then start a new session. Command changes require renewed trust; Hunch does not grant it automatically.");
+        console.log("Codex: open /hooks to review and trust the changed commands, then start a new session.");
       }
       // `hunch update` runs this command with the NEW release, so existing repos pick up
       // managed .gitignore entries added since they were set up (no re-init needed).
@@ -76,7 +76,7 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
         console.log(`.gitignore not upgraded: ${(error as Error).message}`);
       }
       const grounding = refreshGrounding();
-      if (grounding.length) console.log(`Updated Hunch instructions: ${grounding.join(", ")}. Reconnect the agent to load task reporting instructions.`);
+      if (grounding.length) console.log(`Updated Hunch instructions: ${grounding.join(", ")}`);
       if (!setUp) return;
       const report = inspectIntegrations(root);
       // An update that worked needs one line; `integrations check` has the full table.

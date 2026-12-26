@@ -155,11 +155,10 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   }
   if (foreignHint) log(foreignHint); // again, so it is not lost above npm output
   if (!opts.dryRun) {
-    const checked = inspectIntegrations(root).harnesses.length ? "repository configuration check passed." : "this repository is not set up for it (run hunch init to add it).";
-    log(`Hunch updated; ${checked} Review and commit the changed files so other clones and CI get them. Restart or reconnect active harnesses to load the new MCP version. Runtime hook delivery is not verified by this check.`);
-    if (existsSync(join(root, ".codex", "hooks.json"))) {
-      log("Codex: open /hooks to review and trust any changed commands, then start a new session. Command changes require renewed trust; Hunch does not grant it automatically.");
-    }
+    // What was changed, Codex's own step included, is said by the new release above.
+    log(declared.length || inspectIntegrations(root).harnesses.length
+      ? `Done: Hunch ${version}. Restart or reconnect your assistants to load it, and commit the files it changed, if any, so your team gets them.`
+      : `Hunch ${version} is installed. Restart or reconnect your assistants to load it. There is no Hunch in this folder yet: hunch init adds it.`);
   }
 }
 

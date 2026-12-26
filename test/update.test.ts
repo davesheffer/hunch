@@ -62,7 +62,7 @@ test("a repository that was never set up is told to run hunch init, not failed",
     const repaired = run("repair-pins");
     assert.equal(repaired.code, undefined);
     assert.match(repaired.out, /not set up in this repository.*hunch init/);
-    assert.doesNotMatch(repaired.out, /ERROR|already aligned/);
+    assert.doesNotMatch(repaired.out, /ERROR|up to date already/);
     // The CI check still fails: there it means a missing setup.
     assert.equal(run("check").code, 1);
     updateHunch(f.root, {}, f.run, f.log, () => null);
@@ -86,16 +86,15 @@ test("preview only reads the registry", () => {
   } finally { f.cleanup(); }
 });
 
-test("updates with Codex hooks explain trust renewal and remaining runtime verification", () => {
+test("update ends with one short line that is also true when nothing changed; Codex's step is said once, by the repair", () => {
   const f = fixture();
   try {
     mkdirSync(join(f.root, ".codex"));
     const file = join(f.root, ".codex", "hooks.json");
     writeFileSync(file, '{"hooks":{}}');
     updateHunch(f.root, {}, f.run, f.log, () => null);
-    assert.match(f.logs.join("\n"), /\/hooks.*review.*trust.*changed commands/i);
-    assert.match(f.logs.join("\n"), /new session/i);
-    assert.match(f.logs.join("\n"), /runtime.*not verified/i);
+    assert.equal(f.logs.at(-1), "Done: Hunch 9.8.7. Restart or reconnect your assistants to load it, and commit the files it changed, if any, so your team gets them.");
+    assert.doesNotMatch(f.logs.join("\n"), /Codex|check passed|not verified/);
     assert.equal(readFileSync(file, "utf8"), '{"hooks":{}}');
   } finally { f.cleanup(); }
 });
