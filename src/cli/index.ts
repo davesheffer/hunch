@@ -51,7 +51,7 @@ import { docEchoNote } from "../integrations/docEcho.js";
 import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
 import { KeptRecords } from "../store/keptRecords.js";
-import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
+import { cameAlong, committedAt, HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { selectEmbedder } from "../store/embedder.js";
 import { assertCompleteRepoScan, assertParserReads, describeUnreadLanguages, indexRepo, LanguageUnreadableError, mergeScannedEdges, scanRepo } from "../extractors/indexer.js";
@@ -531,7 +531,9 @@ program.hook("postAction", (_thisCommand, actionCommand) => {
 async function staleBatched(store: HunchStore, root: string, only?: ReadonlySet<string>) {
   const b = parallelLastChange(root);
   await b.prefetch(store.stalenessFiles(only));
-  return store.staleness(b.lastChange, only);
+  const found = store.changedSince(b.lastChange, only);
+  await b.prefetch(found.map(committedAt));
+  return found.filter((s) => !cameAlong(s, b.lastChange));
 }
 
 /** Somebody waits for a commit check, and its rules come from the records, not from the index. */

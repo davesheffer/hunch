@@ -184,6 +184,10 @@ const toldTitles = (hits: SearchHit[], told: ReadonlyMap<string, Decision>): Sea
   hits.map((h) => ({ ...h, title: (h.kind === "decisions" && told.get(h.ref)?.title) || h.title }));
 
 const isMemoryFile = (path: string): boolean => path.startsWith(".hunch/");
+/** Where a record of this kind lies when it is committed with the code. */
+export const committedAt = (s: Pick<StaleRecord, "kind" | "id">): string => `.hunch/${s.kind}s/${s.id}.json`;
+export const cameAlong = (s: StaleRecord, lastChange: (file: string) => string): boolean => s.kind !== "finding" && Date.parse(lastChange(committedAt(s))) >= Date.parse(s.changed_at);
+
 /** Kinds that say which files they are about. */
 const NAMES_FILES: ReadonlySet<EntityKind> = new Set(["decisions", "constraints", "bugs", "findings"]);
 
@@ -3295,7 +3299,8 @@ export class HunchStore {
   /** Drift detection (DESIGN §9 "staleness kills trust"): a decision/constraint
    *  is STALE when a file in its scope changed AFTER it was last verified. The
    *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). `only` limits the
-   *  question to those ids. */
+   *  question to those ids. A squash merge gives a branch's files a new date on the way in, and
+   *  the record came in the same commit: that is no change after it. */
   staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions")): StaleRecord[] {
     const out: StaleRecord[] = [];
     const check = (kind: string, id: string, files: readonly string[], verified: string | undefined) => {
@@ -3305,6 +3310,11 @@ export class HunchStore {
       if (Number.isNaN(vt)) return;
       let newest = "";
       for (const f of files) {
+    return this.changedSince(lastChange, only, decisions).filter((s) => !cameAlong(s, lastChange));
+  }
+
+  /** The first half of `staleness`, by the records' own dates alone. */
+  changedSince(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions")): StaleRecord[] {
         const d = lastChange(f);
         if (d && Date.parse(d) > vt && d > newest) newest = d;
       }
