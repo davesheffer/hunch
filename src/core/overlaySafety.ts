@@ -2,6 +2,9 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { ENTITY_KINDS } from "./types.js";
 
+/** Another session that writes to the same memory renames its temporary files away in between. */
+const gone = (e: unknown): boolean => (e as NodeJS.ErrnoException | null)?.code === "ENOENT";
+
 function pathIsWithin(path: string, parent: string): boolean {
   const rel = relative(parent, path);
   return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
@@ -25,7 +28,8 @@ export function safeOverlayTree(root: string): boolean {
 
       for (const name of readdirSync(dir)) {
         const entry = join(dir, name);
-        const stat = lstatSync(entry);
+        let stat: ReturnType<typeof lstatSync>;
+        try { stat = lstatSync(entry); } catch (e) { if (gone(e)) continue; throw e; }
         if (stat.isSymbolicLink()) return false;
         // No per-entry realpath: Node's realpathSync only resolves components
         // lstat reports as links (junctions included on Windows), so a non-link
@@ -41,7 +45,7 @@ export function safeOverlayTree(root: string): boolean {
           continue;
         }
         if (stat.isDirectory()) {
-          if (!walk(entry)) return false;
+          try { if (!walk(entry)) return false; } catch (e) { if (!gone(e) || existsSync(entry)) throw e; }
         } else if (!stat.isFile()) {
           return false;
         }

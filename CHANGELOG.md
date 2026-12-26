@@ -120,6 +120,7 @@
 - After a compaction in the middle of its work, your assistant still knows how to save a rule and which task it is on.
 - Fewer repeated lines: the reminder that a change was never checked comes once per change and stops when you commit, and "yes", "go on" or "thanks" no longer brings the task line again.
 - The task of a session you closed in the middle is closed and recorded a day later, not left open for good.
+- With several sessions on one shared memory, Hunch sometimes refused to answer because another session was just saving. It no longer does.
 
 ## 2.2.0 — 2026-12-26
 
