@@ -72,6 +72,9 @@
 - The assistant's merge verdict also checks what decisions say about the structure, like `hunch check`.
 - The daily check speaks in every assistant that shows Hunch's messages, not only in Claude Code and Codex.
 - A private project that is cloned while a session runs says at the first edit that its memory isn't connected.
+- A plain `cat`, `head`, `tail` or `sed -n` of one file no longer brings its rules twice in Claude Code versions that load them by themselves.
+- A memory that two projects shared is only claimed by the project whose files it names.
+- The plugin doesn't ask to add Hunch to a try-out in the temporary folder.
 
 ## 2.2.0 — 2026-12-26
 

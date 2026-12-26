@@ -58,12 +58,29 @@ export function memoryFits(root: string, hunchDir: string): { refused?: string; 
   return { refused: "this is the memory of another project. Two projects in one memory would be told each other's reasons, so use a repository or folder of its own for each project" };
 }
 
+/** Do the files that the records name exist here? Two projects may have shared a memory before owners
+ *  were noted, and the one that saves first is not always the one it is about. */
+function aboutThisProject(root: string, hunchDir: string): boolean {
+  const named = new Set<string>();
+  for (const [kind, field] of [["decisions", "related_files"], ["bugs", "affected_files"], ["constraints", "scope"], ["findings", "affected_files"]] as const) {
+    let files: string[] = [];
+    try { files = readdirSync(join(hunchDir, kind)).filter((n) => n.endsWith(".json")).slice(0, 200); } catch { /* none of these */ }
+    for (const f of files) {
+      try {
+        const list = (JSON.parse(readFileSync(join(hunchDir, kind, f), "utf8")) as Record<string, unknown>)[field];
+        for (const path of Array.isArray(list) ? list : []) if (typeof path === "string" && path && !/[*?{[!]|^\/|\.\./.test(path)) named.add(path);
+      } catch { /* not readable here either */ }
+    }
+  }
+  return [...named].filter((path) => existsSync(join(root, path))).length * 2 >= named.size;
+}
+
 /** Note whose memory this is, with the first save: an empty memory repository has nothing to commit yet. */
 export function claimMemory(root: string, hunchDir: string): void {
   try {
     if (existsSync(ownersDir(hunchDir)) || !holdsRecords(hunchDir)) return;
     const id = repoIdOf(root);
-    if (!id) return;
+    if (!id || !aboutThisProject(root, hunchDir)) return;
     mkdirSync(ownersDir(hunchDir), { recursive: true });
     writeFileAtomic(join(ownersDir(hunchDir), `${id}.json`), `${JSON.stringify({ id, first_commits: firstCommits(root) }, null, 2)}\n`);
   } catch { /* the next save notes it */ }
