@@ -138,6 +138,18 @@ test("a rule for the whole project is said once a session, one for a folder at e
   assert.match(opened, /and \d+ more: hunch_why/);
 });
 
+test("a prompt that names a file by its last part brings that file's memory", { timeout: 120_000 }, (t) => {
+  const p = project(t);
+  p.rule("con_total000001", "Sums are made on the server", ["src/cart/**"]);
+  p.rule("con_total000002", "Amounts are integer cents", ["src/cart/total.ts"]);
+  p.rule("con_config00001", "Settings are read once", ["packages/api/src/index.ts"]);
+  for (const f of ["src/cart/total.ts", "packages/api/src/index.ts", "packages/web/src/index.ts"]) p.put(f, "x\n");
+  p.commit();
+  const ask = (prompt: string) => said(p.hook({ hook_event_name: "UserPromptSubmit", session_id: randomUUID(), prompt }));
+  for (const words of ["please fix total.ts", "תתקן את cart/total.ts בבקשה"]) assert.deepEqual(ask(words), ["con_total000001", "con_total000002"], words);
+  assert.deepEqual(ask("please fix index.ts"), [], "there are two of them, and one has no memory");
+});
+
 test("a pattern without a folder is saved for every folder", { timeout: 120_000 }, (t) => {
   const p = project(t);
   p.put("db/001.sql", "select 1;\n"); p.commit();

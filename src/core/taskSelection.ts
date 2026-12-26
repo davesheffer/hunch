@@ -386,6 +386,23 @@ const OPERATIONS: ReadonlyArray<[order: RegExp, about: RegExp]> = [
 ];
 const ENVIRONMENTS = [/\b(?:prod|production|live)\b/i, /\bstag(?:e|ing)\b/i];
 
+/** Names so many folders have that one of them alone says nothing. */
+const IN_EVERY_FOLDER = /^(?:index|main|mod|lib|init|__init__|app|page|layout|route|types?|utils?|helpers?|config|constants|styles?|test|readme|package|values|variables|outputs|dockerfile|makefile)\./i;
+/** The files a prompt names. People say "total.ts" or "cart/total.ts" for src/cart/total.ts: that is
+ *  the one recorded file with this name, when there is just one. */
+function recordedPaths(named: readonly string[], records: TaskSelectionRecords, exists?: (path: string) => boolean): string[] {
+  let files: Set<string> | null = null;
+  const out = new Set<string>();
+  for (const p of named) {
+    if (exists ? exists(p) : p.includes("/")) { out.add(p); continue; }
+    if (!exists || IN_EVERY_FOLDER.test(p)) continue;
+    files ??= new Set([...records.constraints.map((c) => c.scope), ...records.decisions.map((d) => d.related_files), ...records.bugs.map((b) => b.affected_files), ...records.findings.map((f) => f.affected_files)].flat());
+    const same = [...files].filter((f) => f.endsWith(`/${p}`) && exists(f));
+    if (same.length === 1) out.add(same[0]!);
+  }
+  return [...out];
+}
+
 /** Score live records against one prompt. Text fields per kind (title + rationale):
  *  decision title/context/decision; bug title/symptom/root_cause; constraint
  *  statement/rationale; finding title/observation. Path anchors: decision
@@ -399,7 +416,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   let taskTerms = termTokens(promptIdentifiers);
   // Without an existence check (pure/offline) only a slashed token is trusted as a
   // path: "e.g.", "Node.js" or "v1.2" would otherwise match a broad glob.
-  const paths = promptPaths(promptText ?? "", opts.root).filter((p) => opts.pathExists ? opts.pathExists(p) : p.includes("/"));
+  const paths = recordedPaths(promptPaths(promptText ?? "", opts.root), records, opts.pathExists);
   if (!taskTerms.size && !paths.length) return { qualifying: [], top: [] };
   const base = PROFILE_BASE_SCORE.builder;
   // A pasted log or document proposes nothing.
