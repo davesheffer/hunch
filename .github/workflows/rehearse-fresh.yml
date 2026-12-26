@@ -30,7 +30,8 @@ jobs:
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: sed -i 's#repository, commit, api,#repository, commit, api, workflow: "ci.yml", branch: "main",#' tooling/release-prior-tests.mjs && node tooling/release-prior-tests.mjs
+        run: |
+          sed -i 's#repository, commit, api,#repository, commit, api, workflow: "ci.yml", branch: "main",#' tooling/release-prior-tests.mjs && node tooling/release-prior-tests.mjs
 
       - name: Download its shard manifests
         id: download
@@ -136,7 +137,8 @@ jobs:
           pattern: ${{ needs.prior-tests.outputs.proven == 'true' && 'release-prior-tests' || 'release-test-shard-*' }}-${{ github.sha }}
           path: ${{ runner.temp }}/tests
 
-      - run: git tag -f "v$(node -p 'require("./package.json").version')"
+      - run: |
+          git tag -f "v$(node -p 'require("./package.json").version')"
 
       - name: Run the tagged release gate on that proof
         env:
