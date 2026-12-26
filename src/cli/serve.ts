@@ -41,7 +41,7 @@ export const DEFAULT_CONFIG = "hunch-serve.json";
 
 export function registerServeCommands(program: Command): void {
   const serve = program.command("serve")
-    .description("Serve nuryel.state/1 over HTTP for organization / team / user / repository partitions (binds 127.0.0.1; put it behind SSH or a reverse proxy)")
+    .description("Run a server that lets several agents share records.")
     .option("--config <file>", `serve config (nuryel.serve-config/1); default ${DEFAULT_CONFIG}`)
     .option("--port <n>", "override the configured port")
     .action(async (opts: { config?: string; port?: string }) => {
@@ -69,7 +69,7 @@ export function registerServeCommands(program: Command): void {
     });
 
   serve.command("revoke")
-    .description("Revoke a principal credential; current servers reload the config before each request")
+    .description("Take an agent's access away.")
     .requiredOption("--principal <id>", "principal whose credential to revoke")
     .action((opts: { principal: string }) => {
       const { file, ...config } = readServeConfig(resolve(serve.opts<{ config?: string }>().config ?? DEFAULT_CONFIG));
@@ -80,7 +80,7 @@ export function registerServeCommands(program: Command): void {
     });
 
   serve.command("compact")
-    .description("Compact a served partition's change ledger: keep the newest N events, move the floor up; subscribers below the floor resynchronize")
+    .description("Shorten the server's change list.")
     .requiredOption("--partition <kind:id>", "the partition whose ledger to compact")
     .option("--keep <n>", "events to keep", "1000")
     .option("--json", "machine-readable output")
@@ -98,7 +98,7 @@ export function registerServeCommands(program: Command): void {
     });
 
   serve.command("replay")
-    .description("Replay determinism check: fold a partition's change ledger into the state it implies and compare it, hash for hash, to the records on file. Exits 1 on any divergence — wire into CI.")
+    .description("Check that the change list matches the records.")
     .option("--partition <kind:id>", "the served partition to verify (from --config); omit with --root")
     .option("--root <dir>", "verify the partition a directory IS (its .hunch/partition.json, or the repository) without a serve config")
     .option("--json", "machine-readable report (nuryel.replay/1)")
@@ -127,7 +127,7 @@ export function registerServeCommands(program: Command): void {
     });
 
   serve.command("init")
-    .description("Declare a partition directory and mint a principal token (printed once; only its hash is stored)")
+    .description("Create the server's folder and a token for one agent.")
     .requiredOption("--partition <kind:id>", "the scope this directory IS, e.g. user:david or organization:acme")
     .requiredOption("--root <dir>", "directory whose .hunch/ holds the partition (created if missing)")
     .option("--config <file>", `serve config to create or extend; default ${DEFAULT_CONFIG}`)

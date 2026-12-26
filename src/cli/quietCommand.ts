@@ -23,7 +23,7 @@ export function footprintAdvice(f: GitFootprint): string | null {
 
 export function registerQuietCommand(program: Command): void {
   program.command("quiet")
-    .description("Show how much Hunch adds to this repository's git history; --apply stops its separate commits and takes the derived code graph out of git.")
+    .description("Show how much Hunch adds to your git history, and choose how it saves.")
     .option("--apply", "carry memory in your own next commit and gitignore the derived code graph (stages the change; you commit it)")
     .option("--style <style>", "with --apply: milestones (one commit when an operation is finished) or next-commit (memory rides your own commits); default: what your history suggests")
     .action((opts: { apply?: boolean; style?: string }) => {

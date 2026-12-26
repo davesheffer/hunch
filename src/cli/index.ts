@@ -640,7 +640,7 @@ function memoryOnly(root: string): void {
 
 program
   .command("init")
-  .description("Scaffold .hunch/, index the repo, install the git hook, and wire up your coding assistants (Claude Code, Cursor, VS Code, Windsurf, Antigravity, Codex).")
+  .description("Set Hunch up in this project. Safe to run again.")
   .option("--no-index", "skip the initial repo index")
   .option("--no-enforce", "do not install the advisory pre-commit constraint guard")
   .option("--enforce-strict", "make the pre-commit guard FAIL the commit on a direct, high-confidence, non-stale blocking invariant (kept on later runs)")
@@ -965,7 +965,7 @@ program
 // ---- uninstall ------------------------------------------------------------
 program
   .command("uninstall")
-  .description("Remove everything Hunch installed in this repository (instruction blocks, MCP entries, agent and git hooks, merge driver, slash commands, CI workflow) and opt the repository out so Hunch never sets itself up here again. Keeps .hunch/ (your engineering memory) unless --purge.")
+  .description("Remove what Hunch installed in this project. Your memory in `.hunch/` stays unless you ask otherwise.")
   .option("--dry-run", "print what would change and write nothing")
   .option("--purge", "also delete .hunch/ (the engineering memory), the derived cache, Hunch's .gitignore blocks and this clone's pointer in the git dir")
   .action((opts: { dryRun?: boolean; purge?: boolean }) => {
@@ -1002,7 +1002,7 @@ program
 // ---- index ----------------------------------------------------------------
 program
   .command("index")
-  .description("Parse the repo into a symbol/dependency graph + components (deterministic, no LLM).")
+  .description("Read the code again.")
   .option("--no-auto-commit", "refresh the graph without committing it (for validation and release gates)")
   .option("--public-only", "use only the records committed here, as CI without the shared memory does; commits nothing")
   .action((opts: { autoCommit: boolean; publicOnly?: boolean }) => {
@@ -1080,7 +1080,7 @@ function parseSamples(v: string | undefined): number | undefined {
 
 program
   .command("backfill")
-  .description("Replay git history to seed decisions (cold-start fix).")
+  .description("Draft decisions from the project's history.")
   .option("--since <spec>", "how far back, e.g. 90d", "90d")
   .option("--max <n>", "max commits to process", "40")
   .option("--concurrency <n>", "commits to synthesize in parallel (the LLM call is the bottleneck)", "4")
@@ -1139,7 +1139,7 @@ program
 // ---- fold-held (pre-commit hook, auto_commit "next-commit") ---------------
 program
   .command("fold-held")
-  .description("Stage the held .hunch/ files into the commit being made (run by the pre-commit hook under auto_commit \"next-commit\"). Never fails a commit.")
+  .description("Add waiting memory to the commit being made. The git hook runs this.")
   .option("--quiet", "no output on success (a reason for staging nothing still prints)")
   .option("--stow", "instead: put records aside that wait for a commit on another branch (run by the post-checkout hook)")
   .action((opts: { quiet?: boolean; stow?: boolean }) => {
@@ -1183,7 +1183,7 @@ function settleEarlierFixes(root: string): void {
 // ---- sync (post-commit hook) ----------------------------------------------
 program
   .command("sync")
-  .description("Put memory, documents and team in order, and say what needs you. With a commit: save a decision from it (the git hook does that for you).")
+  .description("Put memory, documents and team in order, and say what needs you. With a commit or an option it saves a decision from a commit; the git hook does that for you.")
   .argument("[sha]", "save a decision from this commit")
   .option("--from-hook", "invoked by the git hook")
   .option("--quiet", "minimal output")
@@ -2255,7 +2255,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
 
 program
   .command("private [dir]")
-  .description("Keep this project\'s memory PRIVATE: everything already recorded here moves to a separate place, and nothing new is committed in this repository. Your assistant and terminal still read all of it. Writes a gitignored .hunch/local.json so it\'s auto-detected (no env var needed).")
+  .description("Keep the memory outside this repository.")
   .option("--repo <url>", "clone a private git repo to use as the store (into ./.hunch-private)")
   .option("--no-hook", "don't switch the post-commit hook to private sync")
   .option("--no-auto-commit", "DON'T auto commit+push the overlay after each capture (default: ON — fully automated two-way sync, never push by hand)")
@@ -2266,7 +2266,7 @@ program
 
 program
   .command("shared [dir]")
-  .description("Enable a SHARED memory overlay repo for this project (works for any repo: private or public). Memory stays in one location, shared across teammates, branches, and worktrees.")
+  .description("Keep the project's memory in one repository the whole team uses.")
   .option("--repo <url>", "clone a git repo to use as the shared memory store (into ./.hunch-private)")
   .option("--no-hook", "don't switch the post-commit hook to overlay sync")
   .option("--no-auto-commit", "DON'T auto commit+push the overlay after each capture (default: ON — fully automated two-way sync)")
@@ -2279,11 +2279,11 @@ program
 const CONSTITUTION_DIRS = ["policies", "proofs", "plans", "evidence", "corpora", "dispositions", "shadow"];
 const memoryPolicyCmd = program
   .command("memory-policy")
-  .description("Inspect and enforce the committed memory home policy (.hunch/config.json `memory`): which kinds live in the overlay and which stay public.");
+  .description("See which records live in this repository and which live outside it.");
 
 memoryPolicyCmd
   .command("status")
-  .description("Print the effective memory policy, the overlay this checkout resolves and its source, and this machine's profile entry.")
+  .description("Show where records go now.")
   .action(() => {
     const root = findRoot();
     const store = new HunchStore(hunchPaths(root)), policy = store.memoryPolicy;
@@ -2316,7 +2316,7 @@ memoryPolicyCmd
 
 memoryPolicyCmd
   .command("check")
-  .description("CI gate: fail when the branch adds or modifies a public .hunch/ record whose kind the policy homes in the overlay. Diffs git paths only; needs no overlay.")
+  .description("Fail when a branch adds a record that belongs outside this repository.")
   .option("--base <ref>", "the ref the branch is compared against", "origin/main")
   .action((opts: { base: string }) => {
     const root = findRoot();
@@ -2408,7 +2408,7 @@ function reportMigratedGrounding(root: string, docs: GroundingMoveRefresh, moved
 
 memoryPolicyCmd
   .command("migrate")
-  .description("Move public records of overlay-homed kinds into the overlay and delete the public files. Commits nothing; review and commit yourself.")
+  .description("Move such records to their place.")
   .option("--dry-run", "list what would move and write nothing")
   .action((opts: { dryRun?: boolean }) => {
     const root = findRoot();
@@ -2439,7 +2439,7 @@ memoryPolicyCmd
 
 memoryPolicyCmd
   .command("strays")
-  .description("List records of overlay-homed kinds held in this checkout's or a worktree's .hunch/ that the overlay lacks or holds differently. --import rescues them into the overlay; sources are never modified or deleted.")
+  .description("List records left behind in this copy or a worktree.")
   .option("--import", "copy missing records into the overlay; quarantine differing or unreadable files under <overlay>/strays/ for a human")
   .action((opts: { import?: boolean }) => {
     const root = findRoot();
@@ -2473,7 +2473,7 @@ memoryPolicyCmd
 
 memoryPolicyCmd
   .command("forget")
-  .description("Drop this machine's profile entry for this repository's origin, so a fresh clone no longer restores the overlay. Touches nothing in the checkout.")
+  .description("Forget where this machine keeps the memory of this project.")
   .action(() => {
     const root = findRoot();
     const key = repoProfileKey(root);
@@ -2490,7 +2490,7 @@ memoryPolicyCmd
 // ---- worktree (one-command worktree wired into Hunch) ----------------------
 program
   .command("worktree <path>")
-  .description("Create a git worktree already wired into Hunch — it shares this repo's memory overlay, with zero per-worktree setup.")
+  .description("Create a git worktree that already has the project's memory.")
   .option("-b, --branch <name>", "create the worktree on a NEW branch")
   .option("--no-share", "don't register the overlay at the git common dir (the worktree won't see private memory)")
   .option("--no-index", "don't build the new worktree's code graph (skip if you'll index later)")
@@ -2580,11 +2580,11 @@ program
 // LIVE from git, other machines from the store, and stored records are display-only.
 const workspacesCmd = program
   .command("workspaces")
-  .description("Workspace ledger: which worktrees are open on which machine (this machine live, other machines from memory). Read-only unless you run `snapshot`.");
+  .description("See which worktrees are open on which machine.");
 
 workspacesCmd
   .command("list", { isDefault: true })
-  .description("Every worktree across machines: branch, dirty, last commit, when the machine last reported.")
+  .description("List the worktrees on every machine.")
   .option("--machine <label>", "only this machine")
   .option("--branch <name>", "only worktrees on this branch")
   .option("--fetch", "run `git fetch --prune` first (network; off by default)")
@@ -2606,7 +2606,7 @@ workspacesCmd
 
 workspacesCmd
   .command("snapshot")
-  .description("Record this machine's worktrees and branches into memory (the overlay when one is configured). Offline unless --fetch. Also run by the post-checkout / post-commit hooks and at MCP session start.")
+  .description("Record this machine's worktrees and branches.")
   .option("--fetch", "run `git fetch --prune` first (network; off by default)")
   .option("--dry-run", "print the record that WOULD be written and write nothing")
   .option("--json", "print the record as JSON")
@@ -2654,7 +2654,7 @@ workspacesCmd
 
 workspacesCmd
   .command("prune")
-  .description("Branches and worktrees that are provably merged and safe to delete. Prints the exact git commands per machine (dry run). --apply runs them on THIS machine only — never a remote, never another machine — from a live snapshot, with `git branch -d` / `git worktree remove` (no force flags), after confirmation.")
+  .description("List branches and worktrees that are safe to delete.")
   .option("--apply", "execute this machine's commands (asks for confirmation; --yes in a non-interactive shell)")
   .option("--yes", "skip the confirmation prompt (required with --apply when stdin is not a terminal)")
   .option("--fetch", "run `git fetch --prune` first (network; off by default)")
@@ -2700,7 +2700,7 @@ workspacesCmd
 
 workspacesCmd
   .command("label [label]")
-  .description("Show or set this machine's label (what other machines see). Defaults to machine-<id>; never the hostname.")
+  .description("Show or set this machine's name.")
   .action((label?: string) => {
     const identity = label ? setMachineLabel(label) : loadOrCreateMachine();
     console.log(`${identity.label}  (${identity.id}, ${machineFile()})`);
@@ -2710,7 +2710,7 @@ workspacesCmd
 
 workspacesCmd
   .command("forget <machine>")
-  .description("Remove a machine's stored workspace record (by label or id) — e.g. a retired laptop. A memory move like any other: revertable via `hunch log`.")
+  .description("Remove a machine you no longer use.")
   .action((machine: string) => {
     const { store, root } = storeFor();
     try {
@@ -2742,7 +2742,7 @@ workspacesCmd
 
 program
   .command("branches")
-  .description("Every local branch across machines with a deterministic verdict: merged (ancestry / squash / rebase), pushed, dirty worktree, and a recommended action. Read-only; never deletes anything.")
+  .description("List every branch: merged, pushed, or with unsaved changes.")
   .option("--merged", "only branches proven merged")
   .option("--unpushed", "only branches with no upstream")
   .option("--stale <days>", "only branches whose last commit is older than N days")
@@ -2774,7 +2774,7 @@ program
 // ---- query ----------------------------------------------------------------
 program
   .command("query")
-  .description("Full-text + graph search over Hunch (add --semantic for embeddings-backed recall).")
+  .description("Search the memory and the code by words.")
   .argument("<question...>", "what to search for")
   .option("--semantic", "blend in local semantic search (requires `hunch embed`)")
   .action(async (parts: string[], opts: { semantic?: boolean }) => {
@@ -2811,7 +2811,7 @@ program
 // ---- eval (retrieval quality; measures the graph-stream lift) --------------
 program
   .command("eval")
-  .description("Measure quality over a golden set: retrieval (Recall@k, MRR); with --guards, ENFORCEMENT (block/warn/pass precision & recall); with --grounding, prompt-time GROUNDING delivery (precision & recall).")
+  .description("Measure search quality on your own list of questions.")
   .option("--file <path>", "golden set JSON — retrieval: [{ query, expected }]; guards: [{ name, files, expect }]; grounding: [{ name, prompt, eligible, allowed? }]")
   .option("--guards", "score the GUARDS instead of retrieval: did the gate block the bad changes and pass the good ones?")
   .option("--grounding", "score what the prompt hook DELIVERS per task: precision (delivered records that belong) and recall (needed records delivered)")
@@ -2931,7 +2931,7 @@ program
 // ---- runbook (distill reusable "how" from a commit range; roadmap #5) ------
 program
   .command("runbook")
-  .description("Capture a runbook (the 'how' of a recurring task) from a commit range, or --find one. Advisory.")
+  .description("Save the steps of a recurring task from commits, or find one.")
   .argument("[range]", "commit range for capture: <base>..<head>, or <base> (→ <base>..HEAD)")
   .option("--task <task>", "the recurring task this runbook answers (capture mode)")
   .option("--find <query>", "look up the runbooks that best match a task/intent (scoped retrieval)")
@@ -2993,7 +2993,7 @@ program
 // ---- capture-comments (inline intent → graph; addendum #2) ----------------
 program
   .command("capture-comments")
-  .description("Capture inline intent comments into the graph: `hunch-why:` → a decision, `hunch-rule:` → a file-scoped constraint. Deterministic + idempotent.")
+  .description("Turn `hunch-why:` and `hunch-rule:` comments in code into records.")
   .option("--private", "write captured records into the private overlay (HUNCH_PRIVATE_DIR)")
   .action(async (opts: { private?: boolean }) => {
     const { store, root } = storeFor();
@@ -3076,7 +3076,7 @@ program
 // ---- derive-rules (markdown hunch:rule markers → constraints) ---------------
 program
   .command("derive-rules")
-  .description("Derive constraints from `<!-- hunch:rule scope=<glob> [severity=…] [type=…] [id=…] -->` markers in markdown docs; the paragraph after a marker is the rule. Deterministic + idempotent. The doc is the rule's source, the graph its authority: edited paragraphs wait for --accept-changes and removed markers are reported, never silently applied or retired.")
+  .description("Read rules out of marked paragraphs in your documents.")
   .argument("[path]", "markdown file or directory to scan (default: every tracked .md file)")
   .option("--dry-run", "report what would change without writing")
   .option("--check", "write nothing; exit 1 when docs and graph disagree (new, edited, or removed markers; malformed markers) — for CI")
@@ -3288,7 +3288,7 @@ program
 // ---- conform (Architectural Conformance: does the code still satisfy recorded intent) ----
 program
   .command("conform")
-  .description("Architectural Conformance: prove the code still SATISFIES each recorded architectural invariant (deterministic, over the graph) — the semantic rules pattern-SAST can't express: layering, must-reach, dependency direction. Catches AI changes that pass a linter but break the architecture.")
+  .description("Check that the code still keeps the structure you decided on.")
   .option("--strict", "exit non-zero if any invariant is violated (use as a CI gate)")
   .option("--add <title>", "record an architectural invariant instead of checking, e.g. --add \"controllers never touch the DB directly\"")
   .option("--assert <kind>", "calls | not-calls | imports | not-imports | exists  (with --add)")
@@ -3384,11 +3384,11 @@ program
 // ---- policy (Hunch Constitution — versioned policy/proof lifecycle) -------
 const policyCmd = program
   .command("policy")
-  .description("Hunch Constitution: compile, prove, inspect, activate, and evaluate deterministic engineering policy.");
+  .description("Work with policies: rules about the structure of the code, tested against your history first.");
 
 policyCmd
   .command("list")
-  .description("List Policy IR records from the public store plus the local private overlay.")
+  .description("List the policies.")
   .option("--state <state>", "filter by lifecycle state")
   .option("--public-only", "exclude private-overlay policy records")
   .option("--json", "emit id/state/severity/statement/authority/proof/data_class as JSON (the VS Code panel's data source)")
@@ -3419,7 +3419,7 @@ policyCmd
 
 policyCmd
   .command("show")
-  .description("Show canonical Policy IR and, optionally, its proof artifact.")
+  .description("Show one policy.")
   .argument("<id>", "policy id")
   .option("--proof", "include the linked proof artifact")
   .option("--public-only", "exclude private-overlay policy records")
@@ -3440,7 +3440,7 @@ policyCmd
 
 policyCmd
   .command("corpus")
-  .description("Import or inspect a policy-bound known-good/known-bad commit corpus. Known-good fixtures may carry a human attestation; imported refs resolve to immutable SHAs.")
+  .description("Give a policy known good and known bad commits to be tested on.")
   .argument("<id>", "policy id")
   .option("--import <file>", "JSON file with known_bad/known_good ref and label arrays; known_good may include attestation { actor, reason }")
   .option("--public-only", "exclude private-overlay policy/corpus records when inspecting")
@@ -3468,7 +3468,7 @@ policyCmd
 
 policyCmd
   .command("card")
-  .description("Render the deterministic proof card: exact policy, evidence vector, uncertainty, authority, and next actions.")
+  .description("Show what a policy says, how it was tested and what to do next.")
   .argument("<id>", "policy id")
   .option("--json", "emit the canonical proof-card object")
   .option("--public-only", "exclude private-overlay policy/proof records")
@@ -3486,7 +3486,7 @@ policyCmd
 
 policyCmd
   .command("compile")
-  .description("Compile one structured Decision.conformance predicate into a non-active Policy IR candidate.")
+  .description("Make a policy draft from a decision.")
   .argument("<decision-id>", "source decision id")
   .option("--through <selector>", "compile a negative boundary as must-pass-through via this symbol selector")
   .option("--private", "write the policy/proof only to the configured private overlay")
@@ -3508,7 +3508,7 @@ policyCmd
 
 policyCmd
   .command("upgrade-correction")
-  .description("Turn one exact supported correction into a proved review proposal without activating it.")
+  .description("Make a tested draft from a correction.")
   .argument("<constraint-id>", "captured correction constraint id")
   .option("--public-only", "read and write only the public correction home")
   .option("--private", "keep correction-derived artifacts private; refresh the public source-code graph before proof")
@@ -3566,7 +3566,7 @@ policyCmd
 
 policyCmd
   .command("plan")
-  .description("Generate or inspect the canonical, non-executing ProofPlan for a Policy IR candidate.")
+  .description("Show how a draft would be tested.")
   .argument("<id>", "policy id")
   .option("--history <n>", "maximum accepted-history commits", "20")
   .option("--mutations <n>", "maximum deterministic mutations", "3")
@@ -3598,7 +3598,7 @@ policyCmd
 
 policyCmd
   .command("prove")
-  .description("Execute the canonical ProofPlan: isolated current/history/control replay plus deterministic mutation; grants no authority.")
+  .description("Test a draft against your history and broken copies of your code.")
   .argument("<id>", "policy id")
   .action((id: string) => {
     const { store, root } = storeFor();
@@ -3634,7 +3634,7 @@ policyCmd
 
 policyCmd
   .command("history")
-  .description("Inspect or human-classify exact violated accepted-history receipts. Classifications are append-only and grant no activation authority.")
+  .description("Look at, or label, past commits that would have failed.")
   .argument("<id>", "policy id")
   .option("--commit <sha>", "full 40-character accepted-history commit SHA")
   .option("--classify <kind>", "true_positive_actionable | true_positive_accepted_exception | false_positive_selector | false_positive_semantics | false_positive_stale | unknown_insufficient_parser")
@@ -3670,7 +3670,7 @@ policyCmd
 
 policyCmd
   .command("shadow")
-  .description("Record or inspect non-blocking shadow evaluations, append human dispositions, and derive raw precision/P4-readiness measurements. Never activates policy.")
+  .description("Try a policy silently and look at the results.")
   .argument("<id>", "policy id")
   .option("--record", "record the current deterministic evaluation once for this exact graph receipt")
   .option("--event <id>", "shadow evaluation id to classify")
@@ -3736,7 +3736,7 @@ policyCmd
 
 policyCmd
   .command("accept")
-  .description("Human-only activation of a proved policy. Blocking requires P3+ proof.")
+  .description("Turn a tested policy on.")
   .argument("<id>", "policy id")
   .option("--advisory", "activate as advisory")
   .option("--blocking", "activate as blocking")
@@ -3760,7 +3760,7 @@ policyCmd
 
 policyCmd
   .command("withdraw")
-  .description("Targeted advisory withdrawal: pull the human authority back (active_advisory → proposed). The policy stops surfacing as an active rule and re-enters the inline escalation loop. History retained.")
+  .description("Take back your approval of an advisory policy.")
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited withdrawal reason")
@@ -3781,7 +3781,7 @@ policyCmd
 
 policyCmd
   .command("retire")
-  .description("Permanently retire a policy, or drop a candidate (→ retired): it stops surfacing anywhere, its valid-time window closes, and its full history stays (supersede, never erase).")
+  .description("Retire a policy, or drop a draft.")
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited retirement reason")
@@ -3802,7 +3802,7 @@ policyCmd
 
 policyCmd
   .command("demote")
-  .description("Immediately demote an active blocking policy to advisory without erasing history.")
+  .description("Make a blocking policy advisory.")
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited demotion reason")
@@ -3823,7 +3823,7 @@ policyCmd
 
 policyCmd
   .command("exception")
-  .description("Human-link a strictly narrower opposite policy to its parent; invalidates child proof/authority and never enables blocking.")
+  .description("Link a narrower policy as an exception to a wider one.")
   .argument("<id>", "narrow exception policy id")
   .requiredOption("--parent <id>", "broader parent policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
@@ -3846,7 +3846,7 @@ policyCmd
 
 policyCmd
   .command("relations")
-  .description("Inspect explicit exception-parent links without evaluating, composing, activating, or enforcing policy.")
+  .description("Show those links.")
   .argument("<id>", "policy id")
   .option("--public-only", "exclude private-overlay policy records")
   .action((id: string, opts: { publicOnly?: boolean }) => {
@@ -3863,7 +3863,7 @@ policyCmd
 
 policyCmd
   .command("consolidation")
-  .description("Inspect a non-mutating advisory consolidation candidate from an existing scope suggestion.")
+  .description("Show whether several policies could be one.")
   .argument("<id>", "anchor policy id")
   .option("--public-only", "exclude private-overlay policy records")
   .action((id: string, opts: { publicOnly?: boolean }) => {
@@ -3880,7 +3880,7 @@ policyCmd
 
 policyCmd
   .command("evaluate")
-  .description("Evaluate one or all policies with the neutral deterministic result algebra.")
+  .description("Check the code against one policy or all.")
   .argument("[id]", "optional policy id")
   .option("--active", "evaluate active policies only")
   .option("--public-only", "exclude private-overlay policies and graph records")
@@ -3925,11 +3925,11 @@ policyCmd
 // ---- constitution (deterministic evidence -> candidate bootstrap) --------
 const constitutionCmd = program
   .command("constitution")
-  .description("Bootstrap Hunch Constitution candidates from attributable structured evidence.");
+  .description("Look for policy drafts in what is already recorded.");
 
 constitutionCmd
   .command("scorecard")
-  .description("Validate and score a versioned EXP-03 Intent Compiler case bank; writes nothing.")
+  .description("Score a file of test cases for drafting. For Hunch's own development.")
   .argument("[file]", "path to a version-1 EXP-03 JSON case bank", join(dirname(fileURLToPath(import.meta.url)), "../../bench/constitution-exp03-v1.json"))
   .option("--json", "emit the canonical scorecard as JSON")
   .action((file: string, opts: { json?: boolean }) => {
@@ -3944,7 +3944,7 @@ constitutionCmd
 
 constitutionCmd
   .command("ingest")
-  .description("Normalize local corrections/failures, committed instructions/ADRs, and local review/PR exports into Git-native EvidenceEvents; creates no policy authority.")
+  .description("Collect corrections, failures and documents to draft from.")
   .option("--since <duration>", "evidence window, e.g. 90d or 12w", "90d")
   .option("--max-events <n>", "maximum events normalized in one run (hard-capped at 200)", "100")
   .option("--instructions", "hash-normalize bounded committed instruction and ADR markdown")
@@ -3981,7 +3981,7 @@ constitutionCmd
 
 constitutionCmd
   .command("delta")
-  .description("Inspect the exact first-parent structural delta and supported candidates for one human-confirmed fix/revert decision; writes nothing.")
+  .description("Show what a fix changed, and which policies it could become.")
   .argument("<decision-id>", "git-anchored decision id")
   .option("--public-only", "read only the public decision and graph")
   .option("--private", "read only the configured private overlay decision and union graph")
@@ -4002,7 +4002,7 @@ constitutionCmd
 
 constitutionCmd
   .command("bootstrap")
-  .description("Normalize eligible decisions into evidence events and compile at most three non-active Policy IR candidates.")
+  .description("Propose at most three policy drafts.")
   .option("--since <duration>", "evidence window, e.g. 90d or 12w", "90d")
   .option("--max-candidates <n>", "maximum surfaced candidates (hard-capped at 3)", "3")
   .option("--public-only", "read/write only public evidence and policies")
@@ -4569,11 +4569,11 @@ landscapeCmd
 // ---- dna (read-only, exact-revision repository convention profile) -------
 const dnaCmd = program
   .command("dna")
-  .description("Inspect evidence-backed Project DNA and evaluate repository-native artifacts without writing graph authority.");
+  .description("See the project's habits.");
 
 dnaCmd
   .command("inspect")
-  .description("Derive a deterministic Project DNA profile from one exact Git revision. This command never writes memory.")
+  .description("Show the habits found in one version of the project.")
   .option("--ref <ref>", "Git commit/ref to inspect", "HEAD")
   .option("--json", "emit the complete machine-readable profile")
   .action((opts: { ref: string; json?: boolean }) => {
@@ -4600,7 +4600,7 @@ dnaCmd
 
 dnaCmd
   .command("match")
-  .description("Explainably score a commit, PR, issue, or message against deterministic checks in an exact-revision DNA profile.")
+  .description("Score a title or message against the habits.")
   .requiredOption("--kind <kind>", "artifact kind: commit, pull_request, issue, or message")
   .requiredOption("--title <title>", "artifact title or commit subject")
   .option("--body <body>", "artifact body (for example a PR description)")
@@ -4634,7 +4634,7 @@ dnaCmd
 
 dnaCmd
   .command("context")
-  .description("Render the bounded advisory Project DNA supplement used by normal Hunch context delivery.")
+  .description("Show the lines an assistant gets.")
   .option("--ref <ref>", "Git commit/ref to inspect", "HEAD")
   .option("--traits <count>", "maximum traits in the orientation slice", "8")
   .option("--json", "emit the complete machine-readable supplement")
@@ -4651,7 +4651,7 @@ dnaCmd
 
 dnaCmd
   .command("diff")
-  .description("Compare two exact-revision DNA profiles without rewriting either snapshot.")
+  .description("Compare two versions.")
   .argument("<from>", "older Git revision")
   .argument("<to>", "newer Git revision")
   .option("--json", "emit the complete sealed delta")
@@ -4752,7 +4752,7 @@ landscapeCmd
 // ---- compare (rank N candidate solutions by architectural fit) ------------
 program
   .command("compare")
-  .description("Rank candidate branches/commits by how well each fits the architecture — deterministic merge-verdict over the graph (the 'evaluate 5 solutions' check).")
+  .description("Rank branches that solve the same task by how well they fit the memory.")
   .argument("<candidates...>", "refs to compare (branches or commits), e.g. feat-a feat-b feat-c")
   .option("--base <ref>", "base to diff each candidate against (3-dot, since merge-base)", "main")
   .action((candidates: string[], opts: { base: string }) => {
@@ -4776,7 +4776,7 @@ program
 // ---- embed (opt-in semantic search) ---------------------------------------
 program
   .command("embed")
-  .description("Generate local embeddings for semantic search (opt-in; needs @huggingface/transformers).")
+  .description("Prepare search by meaning. Needs an extra package.")
   .option("--batch <n>", "embedding batch size", "32")
   .action(async (opts: { batch: string }) => {
     const { store } = storeFor();
@@ -4822,7 +4822,7 @@ program
 // ---- why ------------------------------------------------------------------
 program
   .command("why")
-  .description("Explain why a file/symbol is the way it is (decisions, bugs, constraints).")
+  .description("Explain why a file, a function or a record is the way it is.")
   .argument("<target>", "file path, symbol name, topic, or record id (dec_/con_/bug_/fnd_/cmp_)")
   .option("--as-of <ref>", "time-travel: what was believed as of a commit/tag/branch (e.g. v0.7.0, HEAD~5)")
   .option("--json", "print the same data as one JSON object")
@@ -4885,7 +4885,7 @@ program
 // ---- fragile --------------------------------------------------------------
 program
   .command("fragile")
-  .description("Ranked fragility report with evidence.")
+  .description("List the parts of the code most likely to break.")
   .option("--limit <n>", "how many", "15")
   .action((opts: { limit: string }) => {
     const { store } = storeFor();
@@ -4902,7 +4902,7 @@ program
 // ---- record-bug -----------------------------------------------------------
 program
   .command("record-bug")
-  .description("Capture a Bug from a failing test (symptom + suspect ranking).")
+  .description("Save a bug from a failing test.")
   .requiredOption("--test <id>", "failing test id/name")
   .requiredOption("--message <msg>", "failure message / stack")
   .option("--private", "keep the bug and its failure text in the private overlay; uses deterministic local synthesis")
@@ -4944,7 +4944,7 @@ const approver = (root: string, given: string | undefined): string => {
 
 program
   .command("lock")
-  .description("Lock human-approved design files (HLD, diagrams, ADRs): their exact bytes are bound to your approval in .hunch/locks.json, and Hunch's hooks deny agents any change to them. Re-running on a changed file approves its new contents. Interactive terminal only.")
+  .description("Lock approved design files, so an assistant can't change them.")
   .argument("<files...>", "repo-relative files to lock")
   .option("--reviewed-by <name>", "who approves these exact contents (default: your name in Git)")
   .option("--kind <kind>", `what the file is: ${LOCK_KINDS.join(" | ")}`, "hld")
@@ -4971,7 +4971,7 @@ program
 
 program
   .command("unlock")
-  .description("Release a locked design file so it can be edited again. Interactive terminal only.")
+  .description("Release a locked file.")
   .argument("<file>", "repo-relative locked file")
   .option("--reviewed-by <name>", "who releases the lock (default: your name in Git)")
   .action(async (file: string, opts: { reviewedBy?: string }) => {
@@ -4990,7 +4990,7 @@ program
 
 program
   .command("locks")
-  .description("List locked design files and verify each still matches its approved bytes. --check exits non-zero on any mismatch (CI / pre-commit gate).")
+  .description("List locked files and check that they are unchanged.")
   .option("--check", "exit non-zero if any locked file changed, went missing, or the registry is invalid")
   .option("--json", "machine-readable output")
   .action((opts: { check?: boolean; json?: boolean }) => {
@@ -5042,7 +5042,7 @@ function printQuestion(q: HldQuestion): void {
 
 program
   .command("import-hld")
-  .description("Import a high-level design (Markdown with Mermaid diagrams, a .mmd file, or a draw.io diagram) as a draft. Hunch reads its components and connections and turns every gap into a question for the human; your coding assistant asks them one at a time. Re-importing keeps answers that still apply. Deterministic, no LLM; the source file is never rewritten.")
+  .description("Read a design document or diagram as a draft.")
   .argument("<file>", "repo-relative HLD file")
   .option("--dry-run", "parse and list the questions without writing the draft")
   .option("--json", "print the draft as JSON")
@@ -5093,7 +5093,7 @@ program
 
 program
   .command("hld")
-  .description("Show imported HLD drafts, or one draft's questions and answers.")
+  .description("Show imported designs and their open questions.")
   .argument("[file]", "repo-relative HLD file (omit to list every draft)")
   .option("--json", "machine-readable output")
   .action((file: string | undefined, opts: { json?: boolean }) => {
@@ -5126,7 +5126,7 @@ program
 
 program
   .command("hld-answer")
-  .description("Record the human's answer to one question in an HLD draft (or skip it).")
+  .description("Answer or skip one question about a design.")
   .argument("<file>", "repo-relative HLD file")
   .argument("[answer...]", "the answer text")
   .requiredOption("--question <id>", "question id (q_…), from `hunch hld <file>`")
@@ -5159,7 +5159,7 @@ program
 
 program
   .command("hld-approve")
-  .description("Approve a fully answered HLD draft as the project's design. Locks the source file and its answers so agents cannot change them. Interactive terminal only.")
+  .description("Approve a design once every question is answered.")
   .argument("<file>", "repo-relative HLD file")
   .option("--reviewed-by <name>", "who approves the design (default: your name in Git)")
   .action(async (file: string, opts: { reviewedBy?: string }) => {
@@ -5197,7 +5197,7 @@ program
 
 program
   .command("export-hld")
-  .description("Write one standard high-level design document from the graph: components and their dependencies (Mermaid), decisions in force with what they rejected, constraints, and approved designs with their clarifications. Regenerable; --check fails when it is stale or hand-edited (CI).")
+  .description("Write one design document from the memory.")
   .argument("[file]", "repo-relative output file", DEFAULT_HLD_EXPORT)
   .option("--check", "write nothing; exit non-zero if the file is missing, stale, or hand-edited")
   .option("--dry-run", "print the document instead of writing it")
@@ -5248,7 +5248,7 @@ program
 // ---- import-adr (MADR/Nygard corpus import — the MADR bridge, import half) --
 program
   .command("import-adr")
-  .description("Import an existing MADR/Nygard ADR corpus (docs/adr etc.) into the decision graph — deterministic, no LLM. Re-running updates the same records (ids derive from file paths).")
+  .description("Read existing decision documents into the memory.")
   .argument("[dir]", "ADR directory (default: probe docs/adr, docs/decisions, doc/adr, adr, docs/architecture/decisions)")
   .option("--dry-run", "parse and report what would be imported without writing")
   .option("--private", "write imported decisions into the private overlay instead of the committed store")
@@ -5335,7 +5335,7 @@ program
 // ---- export-adr (MADR projection — the MADR bridge, export half) -----------
 program
   .command("export-adr")
-  .description("Project the PUBLIC decision graph as a regenerated MADR 3.x corpus (a disposable build artifact — the graph stays the source of truth). Only files carrying the hunch:generated marker are ever overwritten.")
+  .description("Write the decisions out as documents.")
   .argument("[dir]", "output directory (repo-relative)", "docs/adr")
   .option("--dry-run", "render and report without writing")
   .action((dirArg: string, opts: { dryRun?: boolean }) => {
@@ -5390,7 +5390,7 @@ program
 // ---- record-constraint (human-authored invariant) -------------------------
 program
   .command("record-constraint")
-  .description("Record an invariant the codebase must not break — what `hunch check` and the strict agent hook enforce.")
+  .description("Write a rule, with a check if it can have one.")
   .argument("<statement>", 'the invariant, e.g. "vectors are derived, never the source of truth"')
   .option("--scope <globs>", "comma-separated path/glob(s) it applies to (e.g. src/store/**)", "")
   .option("--severity <s>", "advisory | warning | blocking", "warning")
@@ -5501,7 +5501,7 @@ program
 const UNREAD_RUN = "The run failed, but its output names no failing test Hunch can read, so no bug was recorded.";
 program
   .command("test")
-  .description("Run the test suite; capture failures as Bugs (suspects + recurrence → Constraints), mark passing tests' bugs fixed.")
+  .description("Run the tests and save failures as bugs. Tests that pass again mark their bugs fixed.")
   .argument("[cmd...]", "test command to run (default: `npm test`); put -- before it when it has options of its own")
   .option("--dry-run", "show what would be captured without writing")
   .option("--private", "keep captured test failures in the private overlay and use deterministic local synthesis")
@@ -5562,7 +5562,7 @@ ${testCaptureSummary(cap.results, cap.fixed.length, run.status)}`);
 // ---- stale (drift detection) ----------------------------------------------
 program
   .command("stale")
-  .description("List decisions/constraints whose files changed after they were last verified (drift).")
+  .description("List records whose files changed since they were last checked.")
   .option("--resync", "re-synthesize stale decisions from their commit via the LLM (drift repair)")
   .action(async (opts: { resync?: boolean }) => {
     const { store, root } = storeFor();
@@ -5603,7 +5603,7 @@ program
 // ---- check (constraint enforcement) ---------------------------------------
 program
   .command("check")
-  .description("Flag changes that touch a do-not-break invariant — the local guardrail AND the CI/PR Constraint Guard. Also flags (advisory) symbols you add that already exist elsewhere — possible re-implementation/sprawl.")
+  .description("Check a change against the rules, and against approaches that were turned down.")
   .option("--staged", "check git staged files (default)")
   .option("--working", "check all working-tree edits vs HEAD (staged, unstaged, and untracked files)")
   .option("--commit <sha>", "check a specific commit's files (judged alone, against its parent; use --base to gate a whole branch)")
@@ -5845,7 +5845,7 @@ function gateOrFail(source: GateSource, root: string, store: HunchStore): { file
 // ---- veto (the rejected-alternative class, in isolation) ------------------
 const vetoCmd = program
   .command("veto")
-  .description("Does this change bring back an approach the project decided against?")
+  .description("Check whether a change brings back something the project decided against.")
   .option("--staged", "check git staged files (default)")
   .option("--commit <sha>", "check a specific commit's files")
   .option("--base <ref>", "check a PR/branch: files changed vs <ref> (e.g. origin/main)")
@@ -5897,7 +5897,7 @@ const vetoCmd = program
 
 vetoCmd
   .command("backfill")
-  .description("List what Hunch watches for: for every rejected alternative, what would bring it back, or that it can't be checked automatically. Nothing is written.")
+  .description("List what Hunch watches for, and what it can't check by itself.")
   .action(() => {
     const { store } = storeFor();
     const all = store.told(store.allRecs("decisions")).filter((d) => isInForce(d) && d.alternatives_rejected.length);
@@ -5918,7 +5918,7 @@ vetoCmd
 // ---- ci (scaffold the CI Constraint Guard) --------------------------------
 program
   .command("ci")
-  .description("Scaffold the CI Constraint Guard: a GitHub Action that runs `hunch check` on PRs, comments the result, and fails on a blocking invariant.")
+  .description("Write the GitHub workflow that checks pull requests.")
   .action(() => {
     const root = findRoot();
     const r = writeCiWorkflow(root);
@@ -5935,7 +5935,7 @@ program
 // ---- change-id (squash-stable exact delta identity) -----------------------
 program
   .command("change-id")
-  .description("Derive an exact change identity that survives commit-message and squash metadata changes.")
+  .description("Print a fingerprint of a change that survives squashing and rewording.")
   .argument("<base>", "base commit or ref")
   .argument("[head]", "head commit or ref", "HEAD")
   .option("--json", "emit the complete sealed identity as JSON")
@@ -5962,7 +5962,7 @@ program
 // ---- prove (standalone semantic proof for an exact committed change) ------
 program
   .command("prove")
-  .description("Derive Hunch's sealed semantic proof for one exact committed tree transition.")
+  .description("Print a sealed record of what one committed change did.")
   .argument("<base>", "base commit or ref")
   .argument("[result]", "result commit or ref", "HEAD")
   .option("--public-only", "exclude the configured private-memory overlay from the proof")
@@ -5996,7 +5996,7 @@ program
 // ---- context (surgical retrieval) -----------------------------------------
 program
   .command("context")
-  .description("Assemble the minimal relevant Hunch slice for a task on a file/symbol.")
+  .description("Print a short brief for a piece of work: rules, decisions, past bugs and what depends on it.")
   .argument("<target>", "file path or symbol")
   .option("--budget <n>", "rough token budget", "1500")
   .option("--profile <profile>", "delivery role: builder, reviewer, or architect", "builder")
@@ -6079,7 +6079,7 @@ program
 // ---- timeline -------------------------------------------------------------
 program
   .command("timeline")
-  .description("Time-travel: the decision history for a file/symbol — what was believed, and when/why it changed.")
+  .description("Show how the decisions about a file changed over time.")
   .argument("<target>", "file path or symbol name")
   .action((target: string) => {
     const { store } = storeFor();
@@ -6101,7 +6101,7 @@ program
 // ---- supersede ------------------------------------------------------------
 program
   .command("supersede")
-  .description("Mark one decision as replaced by another: closes the old one's valid-time window (invalidate, don't delete).")
+  .description("Mark one decision as replaced by another.")
   .argument("<old>", "decision id being replaced")
   .requiredOption("--by <new>", "decision id that supersedes it")
   .action((oldId: string, opts: { by: string }) => {
@@ -6139,7 +6139,7 @@ program
 // ---- retire-constraint -----------------------------------------------------
 program
   .command("retire-constraint")
-  .description("Retire an active constraint: close its valid-time window (invalidate, don't delete) so `hunch check` and the strict hook stop enforcing it.")
+  .description("Retire a rule, so it is no longer checked.")
   .argument("<id>", "constraint id (con_*)")
   .option("--reason <text>", "why it's being retired — kept on the record and in the commit's text")
   .action(async (id: string, opts: { reason?: string }) => {
@@ -6245,7 +6245,7 @@ const collectOption = (value: string, previous: string[]): string[] => [...previ
 
 program
   .command("edit")
-  .description("Edit one memory record's text (decision, constraint, bug or finding) by id; auto-committed as one memory move.")
+  .description("Change the text of a record.")
   .argument("<id>", "record id (dec_*, con_*, bug_*, fnd_*)")
   .option("--title <text>", "new title (decision, bug, finding)")
   .option("--text <text>", "new decision / statement / symptom / observation")
@@ -6260,7 +6260,7 @@ program
 
 program
   .command("link")
-  .description("Link one memory record to files, components or a feature (topic); removing an absent link is a no-op.")
+  .description("Connect a record to files, parts of the code or a topic.")
   .argument("<id>", "record id (dec_*, con_*, bug_*, fnd_*)")
   .option("--feature <topic>", "set the decision's topic (one live decision per topic)")
   .option("--clear-feature", "unset the decision's topic")
@@ -6285,7 +6285,7 @@ program
 
 program
   .command("remove")
-  .description("Retire one memory record without deleting it (decision rejected/superseded, constraint retired, finding stale). A bug can't be removed. Undo with `hunch restore`.")
+  .description("Retire a record. It stays in the history.")
   .argument("<id>", "record id (dec_*, con_*, fnd_*)")
   .option("--reason <text>", "why — kept on the record and in the commit's text")
   .option("--superseded-by <dec_id>", "decisions only: record the live decision that already says it replaces this one")
@@ -6331,7 +6331,7 @@ ${reason}`);
 
 program
   .command("rules")
-  .description("List rules (constraints) with their lifecycle state: draft, active, challenged or retired.")
+  .description("List the rules and the state each one is in.")
   .option("--status <state>", "only rules in this state: draft|active|challenged|retired")
   .option("--json", "print a JSON array of rule views")
   .action((opts: { status?: string; json?: boolean }) => {
@@ -6345,10 +6345,10 @@ program
     } finally { store.close(); }
   });
 
-const ruleCmd = program.command("rule").description("Inspect one rule.");
+const ruleCmd = program.command("rule").description("Look at one rule.");
 ruleCmd
   .command("show")
-  .description("Show one rule with the decision behind it and the options that decision rejected.")
+  .description("Show a rule with the decision behind it.")
   .argument("<id>", "constraint id (con_*)")
   .option("--json", "print the rule detail as JSON")
   .action((id: string, opts: { json?: boolean }) => {
@@ -6367,7 +6367,7 @@ scope: ${d.scope.join(", ")}`);
 
 program
   .command("challenge")
-  .description("Challenge a rule: it keeps being enforced but is flagged for a person to review. `hunch challenge clear <id>` ends it (a person action).")
+  .description("Dispute a rule. It stays in force until a person decides.")
   .argument("<id>", "constraint id (con_*), or `clear` followed by the id")
   .argument("[clearId]", "the constraint id when the first argument is `clear`")
   .option("--reason <text>", "why the rule looks wrong (or, with clear, why it stands)")
@@ -6397,7 +6397,7 @@ program
 
 program
   .command("restore")
-  .description("Undo `hunch remove`: reopen a rejected/superseded decision, a retired constraint or a stale/resolved finding.")
+  .description("Bring a retired record back.")
   .argument("<id>", "record id (dec_*, con_*, fnd_*)")
   .option("--status <status>", "decision: proposed|accepted (default: the status before remove); finding: open|accepted-risk|scheduled (default open)")
   .option("--clear-superseded-by", "decisions only: also forget who replaced it, undoing `remove --superseded-by`")
@@ -6408,7 +6408,7 @@ program
 
 program
   .command("new")
-  .description("Add one memory record by hand (decision, constraint or finding); auto-committed as one capture. A decision or rule lands unconfirmed — sign it with `hunch review --confirm <id>`.")
+  .description("Add a decision, a rule or a finding by hand.")
   .argument("<kind>", `what to add: ${NEW_KINDS.join(" | ")}`)
   .option("--title <text>", "title (decision, finding)")
   .option("--text <text>", "the decision / statement / observation")
@@ -6485,7 +6485,7 @@ program
 // ---- firmness (agent-hook enforcement level) ------------------------------
 program
   .command("firmness")
-  .description("Get or set how firmly agent lifecycle hooks enforce Hunch before edits.")
+  .description("Show or set how firmly Hunch acts before an edit.")
   .argument("[level]", "off | advisory | firm | strict (omit to print the current level)")
   .option("--here", "only for this copy of the project on this machine; nothing the team shares changes")
   .option("--json", "print the current level + choices as JSON (for the VS Code switch)")
@@ -6527,7 +6527,7 @@ function sayUnread(root: string, say: (line: string) => void): void {
 // ---- switches (hook-overhead switches) ------------------------------------
 program
   .command("switches")
-  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge, daily_check; loop and chat_notes default off) in .hunch/config.json; env vars override.")
+  .description("Show or set the small switches for what Hunch does in a conversation.")
   .argument("[name]", HOOK_SWITCH_NAMES.join(" | "))
   .argument("[value]", "on | off | default (lean_grounding also: preserve)")
   .option("--json", "print every switch with its value and source as JSON")
@@ -6568,7 +6568,7 @@ program
 // ---- provider (per-user synthesis provider choice) -----------------------
 program
   .command("provider")
-  .description("Show or set the local LLM provider Hunch may use for synthesis. Never changes team config.")
+  .description("Show or choose which assistant on this machine may help write drafts. Applies to this machine only.")
   .argument("[name]", `auto | ${SYNTH_PREFERENCES.filter((p) => p !== "auto").join(" | ")} (omit to inspect)`)
   .action(async (value: string | undefined) => {
     const root = findRoot();
@@ -6610,7 +6610,7 @@ program
 // ---- status (enforcement readiness at a glance) ---------------------------
 program
   .command("status")
-  .description("Enforcement readiness at a glance: what's enforcing, what's waiting to confirm, what went stale.")
+  .description("Show what is enforced, what waits for you and what went out of date.")
   .action(async () => {
     const { store, root } = storeFor();
     const firmness = readConfig(hunchPaths(root)).firmness;
@@ -6672,7 +6672,7 @@ function parseStatsSince(value: string): { ms: number; label: string } {
 
 program
   .command("stats")
-  .description("Compounding-value receipt: accumulated memory, caught violations, and payback")
+  .description("Show how much memory there is and what it caught.")
   .option("--json", "emit the hunch.stats/1 machine contract")
   .option("--since <duration>", "recent return window (7d, 24h, 2w)", "7d")
   .option("--private", "include the local private/shared overlay")
@@ -6708,7 +6708,7 @@ program
 
 program
   .command("served")
-  .description("Delivery receipts: which memory records actually reached an agent, how often, and which never have")
+  .description("Show which records reached an assistant, and which never did.")
   .option("--json", "emit the raw ledger summary")
   .action((opts: { json?: boolean }) => {
     const { store, root } = storeFor();
@@ -6764,7 +6764,7 @@ program
 
 program
   .command("hook")
-  .description("Agent-agnostic hook handler: normalizes Claude, VS Code, Cursor, Windsurf, and Antigravity events into Hunch context and strict policy checks. Reads hook JSON on stdin.")
+  .description("Answer an assistant's event. Your assistant runs this.")
   .option("--provider <provider>", "hook event dialect: claude | vscode | cursor | windsurf | antigravity", "claude")
   .action(async (opts: { provider?: string }) => { await runHookCommand(opts); });
 
@@ -6816,7 +6816,7 @@ function printReviewItem(it: ReviewItem): void {
 
 program
   .command("adopt-drafts")
-  .description("Auto-trust migration: adopt every legacy un-vouched proposed draft as trusted ADVISORY memory (status → accepted, source unchanged so it STILL never blocks). Clears the old review backlog in one shot — nothing is deleted, enforcement stays human-gated, and blocking authority is still granted inline. Idempotent.")
+  .description("Accept old, never reviewed drafts as advice.")
   .option("--dry-run", "list what would be adopted; change nothing")
   .option("--private", "include local private/shared-overlay drafts")
   .action((opts: { dryRun?: boolean; private?: boolean }) => {
@@ -6854,7 +6854,7 @@ program
 
 program
   .command("review")
-  .description("Answer hash-bound imported-ADR questions, or triage deliberate proposed drafts.")
+  .description("Confirm, accept or drop one record by its id, or answer questions about imported documents.")
   .option("--accept <id>", "promote a decision to accepted/human-confirmed (shows, then blocks, what would bring a rejected approach back)")
   .option("--reject <id>", "reject a draft decision with a durable lifecycle tombstone")
   .option("--confirm <id>", "countersign an agent-recorded decision (dec_…) or correction (con_…) as human-confirmed WITHOUT changing its status or content — the human act a capture token alone cannot stand in for")
@@ -7140,7 +7140,7 @@ function printAutoEntry(e: AutoReviewEntry): void {
 
 program
   .command("auto-review")
-  .description("Harness-driven draft triage: delegate relevance to the coding-assistant CLI, then dedup, auto-confirm the verified+relevant, and reject duplicates/irrelevant with lifecycle tombstones. Dry-run unless --apply; apply is person-only (terminal or person token) and refuses an incomplete requested harness batch.")
+  .description("Let your assistant sort old drafts.")
   .option("--apply", "execute the plan (accept/reject) only after a complete requested harness batch; person-only, since accepting confirms drafts. Without it, print the plan and change nothing.")
   .option("--min-grounded <n>", "grounded-ness threshold for the auto-accept gate", String(READY_MIN_GROUNDED))
   .option("--min-reject-confidence <n>", "minimum harness confidence to DELETE an irrelevant draft (else kept for a human)", "0.7")
@@ -7258,7 +7258,7 @@ function printAutoReviewPlan(plan: AutoReviewPlan): void {
 // ---- mcp ------------------------------------------------------------------
 program
   .command("mcp")
-  .description("Start the MCP server over stdio (Claude Code connects here).")
+  .description("Start the tools for an assistant. Your assistant runs this.")
   .option("--root <dir>", "serve exactly this store or served partition and ignore the client's workspace roots and cwd hints")
   .action(async (opts: { root?: string }) => {
     const { startServer } = await import("../mcp/server.js");
@@ -7285,7 +7285,7 @@ program
 // ---- migrate (schema versioning) ------------------------------------------
 program
   .command("migrate")
-  .description("Upgrade .hunch/ records to the current schema version and stamp the manifest.")
+  .description("Bring the records to the current format.")
   .action(() => {
     const { root, store } = storeFor();
     // Unified shared mode has one source of truth: migrate and stamp the overlay
@@ -7323,7 +7323,7 @@ program
 // ---- reconcile-topics (decision-grounding §4 Enforcement) -----------------
 program
   .command("reconcile-topics")
-  .description("Find topics with more than one live decision (the invariant a git merge can violate) and surface them for human resolution. Exits non-zero if any collision exists — wire into a post-merge hook or CI.")
+  .description("Find topics with two current decisions.")
   .action(() => {
     const { store } = storeFor();
     try {
@@ -7347,7 +7347,7 @@ program
 // ---- escalations (the inline "ask the human" surface) ---------------------
 program
   .command("escalations")
-  .description("The decisions a human must make now — ask them inline in the prompt, never queued in the background. Captured memory auto-trusts on landing, so this lists only what the graph cannot resolve itself: topic conflicts, premise-stale decisions, a queued commit-provenance repair awaiting `--apply`, Constitution candidates awaiting review, and proposed policies whose activation is a human call. Normally empty; exits non-zero when any are open so an assistant or CI knows to raise them.")
+  .description("List what only a person can decide now.")
   .option("--json", "emit the escalation entries as JSON (the VS Code panel's data source)")
   .action(async (opts: { json?: boolean }) => {
     const { store, root } = storeFor();
@@ -7386,7 +7386,7 @@ program
 // ---- log / revert-move (the memory-move timeline — VS Code Source Control) -
 program
   .command("log")
-  .description("The memory-move timeline: every commit that changed .hunch/ (capture/adopt/supersede/prune), newest first. --json powers the VS Code Hunch Source Control view.")
+  .description("Show every change to the memory, newest first.")
   .option("--json", "emit the moves as JSON for tooling")
   .option("-n, --limit <n>", "max moves to show", "100")
   .option("--diff <sha>", "print one move's .hunch/ diff (the click-through), instead of the list")
@@ -7512,7 +7512,7 @@ function catchUpMoves(store: HunchStore, root: string): { count: number; homes: 
 
 program
   .command("repair")
-  .description("Self-repair: heal memory bindings (the files, folders and scopes that decisions, rules, bugs, findings and policies name) after a commit's renames — git's own rename detection, zero guessing. Dry-run unless --apply; the sync hook applies this automatically in the background.")
+  .description("Follow renamed files after a commit.")
   .argument("[sha]", "commit whose renames to heal (default: HEAD)")
   .option("--apply", "rewrite the bindings (auto-commits each touched store as a `repair` move)")
   .action((sha: string | undefined, opts: { apply?: boolean }) => {
@@ -7536,7 +7536,7 @@ program
 // ---- repair-provenance (squash-merge commit-provenance self-repair) -------
 program
   .command("repair-provenance")
-  .description("Self-repair: detect a decision's commit provenance going orphaned by a squash-merge, matched by exact related_files overlap against the newly merged commit range — zero guessing beyond that. A fresh match not already rejected via --drop is queued (.hunch/pending-commit-repairs.json, local-only); --apply/--drop require the --expect hash printed by the preview or escalation; --only <dec_id> limits approval to one decision. Approval never scans for fresh matches. The post-merge hook runs detection automatically in the background but never passes --apply — the match signal isn't strong enough to trust an unattended write into shared team memory.")
+  .description("Reconnect decisions to commits after a squash merge.")
   .option("--apply", "apply the reviewed queued candidates (requires --expect; does not scan for new matches)")
   .option("--expect <hash>", "exact queue review hash printed by the preview or escalation; required for --apply/--drop")
   .option("--only <dec_id>", "with --apply, rewrite only this decision id; everything else stays queued untouched")
@@ -7831,7 +7831,7 @@ program
 
 program
   .command("revert-move <sha>")
-  .description("Undo one validated memory-only move from a clean checkout (LOCAL only, never pushed). Powers the Hunch view's 'reject move'.")
+  .description("Undo one memory commit.")
   .action((sha: string) => {
     const root = findRoot();
     if (!isGitRepo(root)) return fail("not a git repo.");
@@ -7844,7 +7844,7 @@ program
 
 program
   .command("push")
-  .description("The approve-to-push step: push the current branch to its remote. Auto-commit keeps memory LOCAL by design; this is the one explicit outward move (public .hunch/ rides the repo, so this is a plain branch push).")
+  .description("Push the current branch, memory included.")
   .action(() => {
     const root = findRoot();
     if (!isGitRepo(root)) return fail("not a git repo.");
@@ -7855,7 +7855,7 @@ program
 // ---- footprint (how much text Hunch injects into an agent's context) -------
 program
   .command("footprint")
-  .description("Measure how much text Hunch injects into an agent's context — MCP tool list, hunch_context brief, grounding block, hook text — from the same code paths the product serves. Tokens are estimated as characters / 4.")
+  .description("Show how much text Hunch adds to your assistant's conversation.")
   .option("--json", "emit the report (hunch.footprint/1) as JSON")
   .option("--target <file>", "file to measure the hunch_context result for (default: the file most decisions cite)")
   .action(async (opts: { json?: boolean; target?: string }) => {
@@ -7873,7 +7873,7 @@ program
 // ---- drift (doc≠graph detector; advisory + CI-gateable) -------------------
 program
   .command("drift")
-  .description("Where memory, documents and code no longer agree, and what to do about each. Exits non-zero when a document or a file follows a replaced decision, a topic has two current decisions, or the change ledger differs from the records; --fail-on adds further kinds.")
+  .description("List places where the memory and the code or documents disagree, with what to do about each.")
   .option("--fail-on <kinds>", `comma-separated drift kinds that also fail the gate (${DRIFT_KINDS.join(", ")})`)
   .option("--public-only", "check only the records committed here; the shared or private memory is neither needed nor read")
   .action((opts: { failOn?: string; publicOnly?: boolean }) => {
@@ -7926,7 +7926,7 @@ function groundingBlockContent(text: string): string | null {
 
 program
   .command("grounding")
-  .description("Check the committed grounding docs (CLAUDE.md, AGENTS.md, copilot-instructions, hunch.mdc, hunch.md) against what the PUBLIC graph generates — direction-aware: counts that merely LAG a merge are reported, counts AHEAD of the store (a record never committed) or divergent prose fail. --refresh regenerates every existing doc from the public store (never the overlay union, never a doc the project lacks). Exits 1 on ahead/diverged unless refreshed.")
+  .description("Check that Hunch's note in the instruction files is up to date.")
   .option("--refresh", "regenerate the existing grounding docs from the public store (what the post-merge hook and the release remedy run)")
   .option("--force", "with --refresh: write even when that lowers the committed counts or replaces a block written by a newer Hunch template")
   .option("--json", "machine-readable verdicts")
@@ -8008,7 +8008,7 @@ program
 // ---- findings (the open-observations ledger) --------------------------------
 program
   .command("findings")
-  .description("LIVE findings — observed gaps/debt with no fix landed yet (audits, measurements, incidents; anchored to a date + evidence, not a commit). Same store method as the hunch_findings MCP tool. Read-only, advisory.")
+  .description("List known gaps that have no fix yet.")
   .argument("[scope]", "a path, glob, or symbol (e.g. src/procs/** or dbo.GetOrders); omit for all")
   .option("--all", "include resolved/stale findings (the full history)")
   .action((scope: string | undefined, opts: { all?: boolean }) => {
@@ -8036,7 +8036,7 @@ program
 // ---- path (shortest dependency chain) --------------------------------------
 program
   .command("path")
-  .description("Shortest dependency path between two symbols/files/components — 'how does A reach B?'. Walks call/import/dependency/contains edges in either direction. Read-only.")
+  .description("Show the shortest way one part of the code reaches another.")
   .argument("<from>", "symbol id/name or file path")
   .argument("<to>", "symbol id/name or file path")
   .option("--max-depth <n>", "maximum hops to search", "8")
@@ -8071,7 +8071,7 @@ program
 // ---- structure (graph-served orientation — the anti-grep) -------------------
 program
   .command("structure")
-  .description("The indexed shape of the repo, a directory, a file, or a symbol — orient from the graph instead of grep rounds. No target: repo map. Read-only.")
+  .description("Show the shape of the project, a folder, a file or a function.")
   .argument("[target]", "a directory, file path, or exact symbol name (omit for the repo map)")
   .action((target: string | undefined) => {
     const { store } = storeFor();
@@ -8086,7 +8086,7 @@ program
 // ---- impact (PR impact — read-only, advisory) ------------------------------
 program
   .command("impact")
-  .description("PR impact: the dependency + memory surface of a change — dependent files reached, invariants direct/near, and the decisions concerned. Read-only, advisory (gating is `hunch check`). Omit base and --commit to inspect staged changes.")
+  .description("Show what a branch touches: dependent files, rules and decisions.")
   .argument("[base]", "diff against this base ref (e.g. origin/main) for a branch/PR")
   .option("--commit <sha>", "impact of a single commit")
   .option("--working", "impact all working-tree edits vs HEAD (staged, unstaged, and untracked files)")
@@ -8112,7 +8112,7 @@ program
 // ---- wiki (generated component wiki — a derived VIEW of the graph) ----------
 program
   .command("wiki")
-  .description("Generate a component wiki from the graph — pages are a derived VIEW (the graph stays the source of truth), pinned with hunch:topic anchors and freshness-hashed into a wiki-manifest. Stale pages surface as wiki-stale in `hunch drift`; --heal regenerates ONLY those. Prose via the configured LLM provider when available; deterministic template otherwise. Default: PUBLIC-store records only, written to <repo>/wiki/. With --private: the FULL graph (overlay included), written into the private overlay repo — never committed here.")
+  .description("Write a small wiki from the memory.")
   .option("--dir <dir>", "output directory (default: wiki/, or the manifest's dir once adopted)")
   .option("--heal", "regenerate only new/stale pages (manifest hash mismatch) and remove orphans")
   .option("--check", "report stale pages and exit non-zero (CI gate); writes nothing")
@@ -8236,7 +8236,7 @@ program
 // ---- now (the hot view: recent activity + roadmap) --------------------------
 program
   .command("now")
-  .description("The hot view — last decisions recorded (any status) and the ROADMAP: every live PROPOSED decision. Record what's next as a proposed decision; shipping it (accept/supersede) removes it here automatically. Same data as the wiki's now.md page. Read-only.")
+  .description("Show the latest decisions and what is planned.")
   .option("--private", "include the private overlay (union) — local terminal output only")
   .option("--recent <n>", "how many recent decisions to show", "10")
   .action((opts: { private?: boolean; recent: string }) => {
@@ -8285,7 +8285,7 @@ program
 // ---- repair-ref (atomic decision reference correction) --------------------
 program
   .command("repair-ref")
-  .description("Atomically repair one exact file reference in a decision's scope and provenance evidence (never changes the decision itself).")
+  .description("Correct one file path in a decision.")
   .argument("<decision>", "decision id containing the stale reference")
   .requiredOption("--from <path>", "exact stale path to replace")
   .requiredOption("--to <path>", "exact current path (use private:<path> for a private-overlay file)")
@@ -8315,7 +8315,7 @@ program
 // ---- compact (bound Hunch growth) -----------------------------------------
 program
   .command("compact")
-  .description("Preview low-value auto-captured records eligible for future tombstone-based compaction.")
+  .description("Show old drafts that could be cleaned up.")
   .option("--apply", "reserved for a future tombstone-based GC transaction; currently refused")
   .option("--max-age <days>", "minimum age in days for stale-draft pruning", "180")
   .option("--min-confidence <n>", "confidence below which a draft is prunable", "0.35")
@@ -8348,7 +8348,7 @@ program
 // ---- merge-driver (internal; git invokes this) ----------------------------
 program
   .command("merge-driver")
-  .description("(internal) git merge driver for .hunch JSON — resolves concurrent edits by record id.")
+  .description("Merge two versions of a record. Git runs this.")
   .argument("<base>", "%O — common ancestor")
   .argument("<ours>", "%A — current branch (also the OUTPUT file)")
   .argument("<theirs>", "%B — other branch")
@@ -8379,7 +8379,7 @@ program
 // ---- merge-driver-grounding (internal) -----------------------------------
 program
   .command("merge-driver-grounding")
-  .description("(internal) git's merge driver for the generated grounding docs: auto-resolves a hard conflict confined to the record-counts sentence.")
+  .description("Merge two versions of Hunch's note in the instruction files. Git runs this.")
   .argument("<base>", "common ancestor (%O)")
   .argument("<ours>", "current branch version, and the output file (%A)")
   .argument("<theirs>", "other branch version (%B)")
@@ -8394,7 +8394,7 @@ program
 // ---- doctor ---------------------------------------------------------------
 program
   .command("doctor")
-  .description("Diagnose the environment (git, synthesis provider, index freshness).")
+  .description("Check the setup and say what is missing.")
   .action(async () => {
     const doctorRoot = findRoot();
     if (isOptedOut(doctorRoot)) {
@@ -8754,10 +8754,10 @@ async function gatePerson(action: string, ruleId: string): Promise<boolean> {
   process.exitCode = EXIT_PERSON_REQUIRED;
   return false;
 }
-const personTokenCmd = program.command("person-token").description("Manage the person token that lets a trusted tool (the Nuryel control plane), or your own shell, act as a person for person-only commands without typing each id.");
+const personTokenCmd = program.command("person-token").description("Manage the token that lets your own shell act as you.");
 personTokenCmd
   .command("init")
-  .description("Create the person token (interactive terminal only). The token is printed once; only its sha256 is stored in ~/.hunch/person-token.json.")
+  .description("Create that token. It is shown once.")
   .option("--rotate", "replace an existing token (the old one stops working)")
   .action((opts: { rotate?: boolean }) => {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {

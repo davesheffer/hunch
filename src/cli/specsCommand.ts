@@ -11,7 +11,7 @@ import { readDocs, readSpecs } from "../integrations/docEcho.js";
 
 export function registerSpecsCommand(program: Command): void {
   program.command("specs")
-    .description("Your specs: the documents whose sections reach your assistant when it opens the code they name.")
+    .description("List your specs and the documents that read like one, or mark a document as a spec.")
     .option("--mark <files...>", "mark these documents as specs (adds `hunch: spec` to their front matter)")
     .option("--json", "machine-readable output")
     .action((opts: { mark?: string[]; json?: boolean }) => {

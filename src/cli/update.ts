@@ -165,7 +165,7 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
 
 export function registerUpdateCommand(program: Command): void {
   program.command("update")
-    .description("Update everything in one go: Hunch itself, and in this repository its assistant settings, hooks, CI workflow, slash commands and instructions")
+    .description("Update Hunch, and everything it set up in this project, to the latest version.")
     .option("--global", "also update the global CLI when a repository dependency exists (done automatically when the running CLI is the global one); for a pnpm, Yarn or Bun global CLI, update prints that manager's command instead")
     .option("--dry-run", "resolve latest and print commands without changing files")
     .action((opts: UpdateOptions) => updateHunch(findRoot(), opts));

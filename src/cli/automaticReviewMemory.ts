@@ -80,7 +80,7 @@ export function registerAutomaticReviewMemory(command: Command,
     .option("--private", "save in the configured private overlay")
     .option("--public", "allow generated rules and source links into repository-visible memory")
     .option("--output <file>", "also write the JSON report atomically to this path")
-    .description("Automatically select, draft, verify and save advisory rules; uncertain cases stay in the JSON report")
+    .description("Choose, draft and save advisory rules from review comments in one go.")
     .action(async (opts: { repository: string; from?: string; limit: string; dryRun?: boolean; discussions: boolean;
       private?: boolean; public?: boolean; output?: string; retry?: boolean; cliConfig?: string; initiator?: string }) => {
       // Validate identifiers before they can enter an external command.

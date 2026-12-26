@@ -1,12 +1,12 @@
 import type { Command } from "commander";
-import { NOT_AGREED, threadFor, threadText } from "../core/thoughts.js";
+import { threadFor, threadText } from "../core/thoughts.js";
 import { threads, threadsForScope } from "../integrations/thinking.js";
 import { isPrivateHere } from "./jsonViews.js";
 import type { HunchStore } from "../store/hunchStore.js";
 
 export function registerThoughtsCommand(program: Command, open: () => { store: HunchStore }): void {
   program.command("thoughts")
-    .description(`What people are thinking about and have not decided (${NOT_AGREED}): who, which way they lean, and what they ruled out.`)
+    .description("Show what people are weighing and have not decided.")
     .argument("[target]", "a file or glob, a tht_* id, or the question; omit for everything open")
     .option("--all", "include settled and dropped thinking")
     .option("--json", "print the threads as JSON")
