@@ -58,11 +58,24 @@
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch check --working          <i># everything not committed yet</i>
 hunch check --base main        <i># a whole branch</i>
 hunch check --working --strict <i># fails when a signed blocking rule is broken</i></code></pre></div>
+<p><code>hunch check</code> alone looks at what is staged.</p>
 <p>In chat, ask: &quot;May this be merged?&quot;</p>
 <h2 id="on-pull-requests">On pull requests<a class="anchor" href="#on-pull-requests" aria-label="Link to On pull requests">#</a></h2>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch ci
 git add .github/workflows/hunch-guard.yml</code></pre></div>
-<p>This writes a GitHub workflow. It runs on pull requests that are ready for review and comments only when something is wrong. It checks again when you push, when the pull request gets another target branch, and in a merge queue. To make it count, mark &quot;Hunch Guard&quot; as a required check in your repository's settings on GitHub.</p>
+<p>This writes a GitHub workflow. It runs on pull requests that are ready for review and comments only when something is wrong. It checks again when you push, when the pull request gets another target branch, and in a merge queue. To make it count, mark the check <code>hunch-guard</code> as required in your repository's settings on GitHub.</p>
+<h3 id="without-github-actions">Without GitHub Actions<a class="anchor" href="#without-github-actions" aria-label="Link to Without GitHub Actions">#</a></h3>
+<p>On GitLab, Bitbucket, Jenkins or anywhere else, run one command in the job for a merge request. It fails the job when a signed blocking rule is broken. This is the job for GitLab:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch-guard:
+  image: node:22
+  rules:
+    - if: $CI_PIPELINE_SOURCE == &quot;merge_request_event&quot;
+  variables:
+    GIT_DEPTH: &quot;0&quot;
+  script:
+    - git fetch origin &quot;+refs/heads/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME:refs/remotes/origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME&quot;
+    - npx -y @davesheffer/hunch check --base &quot;origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME&quot; --strict --public-only</code></pre></div>
+<p>The command needs the target branch and the history the two branches share. When something is missing, it says what to fetch and fails.</p>
 <h2 id="example">Example<a class="anchor" href="#example" aria-label="Link to Example">#</a></h2>
 <p>A rule that a person signed as blocking, and a change that breaks it:</p>
 <div class="code"><button type="button" class="copy" data-copy="hunch check --working --strict">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch check --working --strict</b>
