@@ -121,6 +121,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://www.hunchmemory.com/ar/blog/post?slug=the-road-to-2-2</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
     <loc>https://www.hunchmemory.com/ar/blog/post?slug=the-state-layer</loc>
     <lastmod>2026-09-09</lastmod>
     <priority>0.6</priority>
@@ -243,6 +248,11 @@
   <url>
     <loc>https://www.hunchmemory.com/blog/post?slug=the-receipt</loc>
     <lastmod>2026-09-09</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/blog/post?slug=the-road-to-2-2</loc>
+    <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
   </url>
   <url>
@@ -506,6 +516,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://www.hunchmemory.com/es/blog/post?slug=the-road-to-2-2</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
     <loc>https://www.hunchmemory.com/es/blog/post?slug=the-state-layer</loc>
     <lastmod>2026-09-09</lastmod>
     <priority>0.6</priority>
@@ -636,6 +651,11 @@
     <priority>0.6</priority>
   </url>
   <url>
+    <loc>https://www.hunchmemory.com/he/blog/post?slug=the-road-to-2-2</loc>
+    <lastmod>2026-12-26</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
     <loc>https://www.hunchmemory.com/he/blog/post?slug=the-state-layer</loc>
     <lastmod>2026-09-09</lastmod>
     <priority>0.6</priority>
@@ -763,6 +783,11 @@
   <url>
     <loc>https://www.hunchmemory.com/ru/blog/post?slug=the-receipt</loc>
     <lastmod>2026-09-09</lastmod>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://www.hunchmemory.com/ru/blog/post?slug=the-road-to-2-2</loc>
+    <lastmod>2026-12-26</lastmod>
     <priority>0.6</priority>
   </url>
   <url>

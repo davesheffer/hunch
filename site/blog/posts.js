@@ -3,6 +3,96 @@
    global so it works on a static host with no build step. */
 window.POSTS = [
   {
+    slug: "the-road-to-2-2",
+    title: "The road to 2.2: the agent knows before it writes",
+    dek: "Three big releases in one week. Hunch got out of the way, learned to work with many agents, and then stopped waiting to be asked. Repeated mistakes went from 36 in 60 to 1. Here are all the benchmarks, the weak ones too.",
+    date: "2026-12-26", tag: "Release", read: "6 min", pinned: true,
+    cover: {
+      src: "/assets/road-to-2-2.png",
+      alt: "Mistakes repeated in 60 tasks: 36 without Hunch, 4 with Hunch 2.1, 1 with Hunch 2.2",
+    },
+    body: `
+<p class="lead">In one week in December, Hunch went from 1.59 to 2.2.0. It was the biggest upgrade so far, and it started with a complaint: Hunch got in the way. It filled the git history with its own commits, made approving rules a chore, and cost the assistant extra steps. A memory that does that gets switched off. This is what we changed, what we measured, and where the numbers are weaker than we would like.</p>
+
+<h2>2.0: out of your way</h2>
+<ul>
+  <li><strong>Quiet git.</strong> In a new project Hunch makes no commits of its own. What it learned travels with your next commit, and it keeps off your main, staging and release branches.</li>
+  <li><strong>Sign-off is a conversation.</strong> Hunch brings up one open decision at a time, says why it matters, and you answer in the chat: keep, change or drop.</li>
+  <li><strong>Only a person can make a rule block.</strong> Everything else is advice.</li>
+</ul>
+
+<h2>2.1: many agents, one project</h2>
+<p>Several assistants can work in the same project, or in several copies of it, without tripping over each other. One command, <code>hunch update</code>, brings a whole repository up to date.</p>
+<p>Then we ran the first serious benchmark, and it hurt. 2.1 prevented almost every repeated mistake, and charged for it: <strong>a task cost 62% more than without Hunch and took almost twice as many turns.</strong> The assistant spent its time asking Hunch things.</p>
+
+<h2>2.2: the agent knows before it writes</h2>
+<p>So we turned it around. The assistant no longer has to ask.</p>
+<ul>
+  <li><strong>Opening a file is enough.</strong> In Claude Code its rules, past decisions, rejected ideas and old bugs arrive when the file is opened, before a line is written.</li>
+  <li><strong>Less said.</strong> A decision is said once in a session. The text at an edit went from 641 to 264 characters on average, and the list of tools from 31,322 to 13,920.</li>
+  <li><strong>Rejected ideas stay rejected.</strong> When a change brings back something you turned down, Hunch says so.</li>
+  <li><strong>Thinking counts too.</strong> A question that isn't settled can be saved and shared, so a teammate's assistant knows what is still open.</li>
+  <li><strong>Teams share by default, and private stays private.</strong> <code>hunch work private</code> keeps new notes on your machine.</li>
+  <li><strong>Every language is remembered,</strong> DevOps files included.</li>
+</ul>
+
+<h2>The benchmarks</h2>
+<p>All of them ran in December 2026 with Claude Code and a mid-priced model. Hidden checks run the code after the assistant is done; no model judges.</p>
+
+<h3>Does it repeat a mistake the team already made?</h3>
+<p>Sixty tasks whose obvious answer goes against something the team had learned.</p>
+<div class="wide"><table>
+  <tr><th>60 traps</th><th class="num">No Hunch</th><th class="num">2.1.0</th><th class="num">2.2.0</th></tr>
+  <tr><td>Repeated the mistake</td><td class="num">36</td><td class="num">4</td><td class="num"><strong>1</strong></td></tr>
+  <tr><td>Cost per task</td><td class="num">$0.066</td><td class="num">$0.107</td><td class="num">$0.077</td></tr>
+  <tr><td>Turns per task</td><td class="num">4.2</td><td class="num">7.8</td><td class="num">4.1</td></tr>
+</table></div>
+<p>The 1 is a little flattering. On its first try 2.2.0 repeated 3, and we improved it after reading what went wrong. Three is the number for tasks it had never seen.</p>
+
+<h3>What does it cost on ordinary work?</h3>
+<p>Forty changes that 26 public projects really made, in seven languages and DevOps files. Each ran three times with each version, 360 sessions in all, and the projects' own tests decided.</p>
+<div class="wide"><table>
+  <tr><th>120 sessions each</th><th class="num">No Hunch</th><th class="num">2.1.0</th><th class="num">2.2.0</th></tr>
+  <tr><td>Passes the project's tests</td><td class="num">74</td><td class="num">76</td><td class="num">76</td></tr>
+  <tr><td>Cost per task</td><td class="num">$0.217</td><td class="num">$0.245</td><td class="num"><strong>$0.208</strong></td></tr>
+  <tr><td>Turns per task</td><td class="num">9.0</td><td class="num">11.4</td><td class="num"><strong>8.7</strong></td></tr>
+</table></div>
+<p>That is 18% cheaper than 2.1.0, with 27% fewer turns. Against no Hunch it is a draw: the number of passes is the same within chance, and once you count what Hunch spends on learning from commits ($0.220 per task), so is the cost.</p>
+
+<h3>And over time, or in a team?</h3>
+<div class="wide"><table>
+  <tr><th></th><th class="num">No Hunch</th><th class="num">2.2.0</th></tr>
+  <tr><td>Ten sessions in each of six projects: known mistake repeated</td><td class="num">2 of 24</td><td class="num">0 of 24</td></tr>
+  <tr><td>… cost per session</td><td class="num">$0.107</td><td class="num">$0.111</td></tr>
+  <tr><td>Five people, two working days: repeated what a teammate knew</td><td class="num">2 of 10</td><td class="num">0 of 10</td></tr>
+  <tr><td>… cost per session</td><td class="num">$0.051</td><td class="num">$0.057</td></tr>
+</table></div>
+<p>The direction is right, but the difference is small enough to be chance. In small projects an assistant finds most lessons in the code by itself.</p>
+
+<h3>Does it notice a rejected idea coming back?</h3>
+<div class="wide"><table>
+  <tr><th></th><th class="num">2.1.0</th><th class="num">2.2.0</th></tr>
+  <tr><td>Rejected idea came back: noticed</td><td class="num">0 of 182</td><td class="num"><strong>148 of 182</strong></td></tr>
+  <tr><td>Harmless look-alike: false alarm</td><td class="num">0 of 189</td><td class="num">5 of 189</td></tr>
+  <tr><td>The right memory reaches the assistant, among 651 saved</td><td class="num">60 of 60</td><td class="num">60 of 60</td></tr>
+  <tr><td>Sets up Kubernetes, 32,000 files</td><td class="num">out of memory</td><td class="num">124 seconds</td></tr>
+</table></div>
+
+<h2>What the numbers don't say</h2>
+<ul>
+  <li><strong>Hunch doesn't make an assistant smarter.</strong> Where nothing was learned before, it passes as many tasks with Hunch as without.</li>
+  <li><strong>Some steps got slower.</strong> Starting a session takes 0.31 seconds instead of 0.20, and a commit 0.31 instead of 0.27.</li>
+  <li><strong>We wrote the traps ourselves.</strong> They show that Hunch prevents known mistakes, not how often your team meets one.</li>
+  <li><strong>All paid runs used Claude Code.</strong> Hunch works with other assistants, but we haven't measured them this way.</li>
+</ul>
+<p>Every method, limit and weaker result is <a href="https://github.com/davesheffer/hunch/tree/main/bench" target="_blank" rel="noopener">in the repository</a>, with the commands to run it yourself.</p>
+
+<h2>In short</h2>
+<blockquote>Without Hunch the assistant repeated 36 of 60 mistakes the team already knew. With it, 1. The price is about a cent per task.</blockquote>
+<p>New here? <a href="/docs/start">Start in five minutes</a>. Already using Hunch? Run <code>hunch update</code> in your project.</p>
+`,
+  },
+  {
     slug: "knowledge-vs-state",
     title: "Knowledge is what's true. State is what happened.",
     dek: "A knowledge base tells an agent what is true about the world. It does not tell it what the organization decided, did, owes and currently believes — and which of those a colleague agent is about to contradict. We ran ten clinics, a year of mail, chat and CRM, and three agents through the state layer to find out where the line is.",
@@ -48,7 +138,7 @@ window.POSTS = [
     slug: "the-state-layer",
     title: "Agents are probabilistic. Organizations need deterministic state.",
     dek: "Every employee is getting an agent. Each one reconstructs what was decided, what was done and what is still owed — and each one gets it slightly differently. Hunch is becoming the state layer between the agents and the organization. Here is what that means, in plain words, and what shipped this week.",
-    date: "2026-09-08", tag: "Deterministic State", read: "6 min", pinned: true,
+    date: "2026-09-08", tag: "Deterministic State", read: "6 min", pinned: false,
     body: `
 <p class="lead"><strong>Agents are probabilistic. Organizations need deterministic state.</strong> The category is <strong>Deterministic State</strong>, and Hunch competes for it from the organizational side: drawers per company, team and person, a key per agent, a second contradicting fact refused at write time instead of merged later, receipts and commitments as first-class facts, and every fact a file in git. Others hold deterministic state for one person’s agents. Hunch holds it for an organization. That sentence is the whole roadmap. The rest of this post explains it without jargon, and says exactly what exists today versus what is still a promise.</p>
 
