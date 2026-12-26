@@ -101,6 +101,7 @@ import { registerWorkCommand, workLine } from "./workCommand.js";
 import { registerThoughtsCommand } from "./thoughtsCommand.js";
 import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
+import { pendingSignoffs } from "../integrations/signoffSession.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
@@ -6562,6 +6563,8 @@ program
     if (ready.length || scrutiny.length) {
       console.log(`\n  ⏳ TO CONFIRM   ${ready.length} ready · ${scrutiny.length} need scrutiny   → hunch review${ready.length ? " --accept-verified" : ""}`);
     }
+    const toSign = pendingSignoffs(store).needed.length;
+    if (toSign) console.log(`\n  ✎ TO SIGN      ${toSign} waiting for you   → hunch signoff`);
     if (stale.length) {
       console.log(`\n  ♻ STALE        ${stale.length} rule(s) whose guarded code moved since last verified   → re-confirm to keep the teeth`);
     }

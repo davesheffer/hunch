@@ -290,6 +290,7 @@ test("cli:signoff: lists what is waiting, and without a terminal never asks or a
   const run = (...args: string[]) => spawnSync(process.execPath, hunchCliArgs(...args), { cwd: root, env, encoding: "utf8", input: "apply\n" });
   const json = JSON.parse(run("signoff", "--list", "--json").stdout) as { needed: Array<{ id: string }>; optional: Array<{ id: string }> };
   assert.deepEqual([json.needed.map((i) => i.id), json.optional.map((i) => i.id)], [["con_a1"], ["dec_a"]]);
+  assert.match(run("status").stdout, new RegExp(`TO SIGN +${json.needed.length} waiting for you +→ hunch signoff`));
   const list = run("signoff", "--list").stdout;
   assert.match(list, /1 waiting for you:\n {2}con_a1/);
   assert.doesNotMatch(list, /dec_a/);
