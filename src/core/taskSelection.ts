@@ -314,6 +314,10 @@ const termTokens = (text: string): Set<string> => new Set([...lexicalTokens(text
 
 /** The option a rejected alternative names, without its reason: "Kafka: too heavy" -> "Kafka". */
 const optionName = (alternative: string): string => alternative.split(/:\s|\s[-\u2013\u2014]\s|\s\(|\bbecause\b/)[0]!.trim();
+const withoutShortName = (alternative: string): string => {
+  const name = optionName(alternative);
+  return name.split(/\s+/).length > 2 ? alternative : alternative.slice(name.length);
+};
 /** Words right before a name that bring the option in ("switch to X", "with X", "in X"), and
  *  those that take it out ("remove X", "away from X", "replace X with Y"). */
 const BRINGS_IN = /(?:^|[^\p{L}\p{N}])(?:to|with|in|into|on|onto|via|through|use|using|try|adopt|add|introduce|choose|pick|install)\s+(?:(?:a|an|the|this|our)\s*)?:?\s*$/iu;
@@ -385,7 +389,9 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
       paths.reduce((best, path) => Math.max(best, constraintScore(c, "builder", path)), constraintScore(c, "builder", "")), c.severity !== "blocking");
   }
   for (const d of records.decisions) {
-    consider(d.id, "decision", d.title, [bareTitle(d.title), d.context, d.decision, ...d.alternatives_rejected], d.related_files,
+    // The short name of a rejected option doesn't count here: whether it is proposed or merely
+    // mentioned is for proposedOption to tell.
+    consider(d.id, "decision", d.title, [bareTitle(d.title), d.context, d.decision, ...d.alternatives_rejected.map(withoutShortName)], d.related_files,
       base.decisions + (d.status === "accepted" ? 20 : 0) + (d.provenance.confidence ?? 0), true);
     const last = candidates[candidates.length - 1]!;
     last.proposed = proposedOption(own, d.alternatives_rejected, last.tokens);
