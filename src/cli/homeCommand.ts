@@ -52,14 +52,14 @@ export async function needsYou(store: HunchStore, root: string): Promise<string[
 export async function homeCard(store: HunchStore, root: string, now = Date.now()): Promise<string> {
   const since = now - WEEK_MS;
   const decisions = store.told(store.allRecs("decisions")).filter((d) => d.status === "accepted" && !d.superseded_by);
-  const rules = store.allRecs("constraints").filter((c) => c.status === "active");
+  const kept = store.allRecs("constraints").filter((c) => c.status !== "retired"), rules = kept.filter((c) => c.status === "active"), unsigned = kept.length - rules.length;
   const findings = store.allRecs("findings").filter((f) => f.triage === "open");
   const open = threads(store).filter((t) => t.state === "open").length;
-  const saved = [...decisions, ...rules, ...findings].filter((r) => Date.parse(("date" in r ? r.date : "valid_from" in r ? r.valid_from : "") ?? "") >= since).length;
+  const saved = [...decisions, ...kept, ...findings].filter((r) => Date.parse(("date" in r ? r.date : "valid_from" in r ? r.valid_from : "") ?? "") >= since).length;
   const events = [...readEvents(hunchPaths(root)), ...(store.privateDir ? readEvents(hunchPathsForDir(store.privateDir)) : [])];
   const stopped = events.filter((e) => /^(?:constraint|veto|lock)$/.test(e.kind) && Date.parse(e.at) >= since).length;
   const told = deliveredSince(root, new Date(since).toISOString());
-  const knows = list([decisions.length > 0 && many(decisions.length, "decision"), rules.length > 0 && many(rules.length, "rule"), findings.length > 0 && many(findings.length, "open finding"), open > 0 && `${many(open, "thing")} not decided yet (hunch thoughts)`]);
+  const knows = list([decisions.length > 0 && many(decisions.length, "decision"), rules.length > 0 && many(rules.length, "rule"), unsigned > 0 && `${many(unsigned, "rule")} not signed yet (hunch signoff --all)`, findings.length > 0 && many(findings.length, "open finding"), open > 0 && `${many(open, "thing")} not decided yet (hunch thoughts)`]);
   const week = list([
     saved > 0 && `${saved} saved`,
     told.records > 0 && `${told.records} shown to your assistant in ${many(told.sessions, "conversation")}`,

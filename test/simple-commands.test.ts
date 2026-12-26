@@ -66,6 +66,14 @@ test("hunch alone: what it remembers, what it did this week and what needs the p
   assert.match(p.hunch([]), /Needs you {4}1 open question only you can settle: hunch escalations shows it/);
 });
 
+test("hunch alone counts a rule that nobody signed yet: the assistant hears it already", (t) => {
+  const p = project(t);
+  p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", status: "draft", valid_from: new Date().toISOString() })));
+  assert.match(p.hunch([]), /Remembers {4}1 rule not signed yet \(hunch signoff --all\)\n {2}This week {4}1 saved\n/);
+  p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", status: "retired" })));
+  assert.match(p.hunch([]), /Remembers {4}nothing yet/);
+});
+
 test("hunch sync corrects a moved file, says what a person has to do, and is quiet the second time", (t) => {
   const p = project(t);
   p.put("src/session.js", "export const a = 1;\nexport const b = 2;\n");
