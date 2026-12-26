@@ -11,6 +11,10 @@ import { preCommitFoldMissing } from "../src/integrations/hooks.js";
 import { foldHeldCaptures } from "../src/integrations/sync.js";
 import { installClaudeHooks } from "../src/integrations/scaffold.js";
 import { claudeHookLauncherCommand } from "../src/integrations/hookLauncher.js";
+import { hunchPaths } from "../src/core/paths.js";
+import type { Decision } from "../src/core/types.js";
+import { HunchStore } from "../src/store/hunchStore.js";
+import { prov } from "./helpers.js";
 import { isolatedCliEnv, tempDir, tidyUp } from "./fixtures.js";
 
 /** Git never copies .git/hooks on a clone. The project's own assistant hooks do travel, so the
@@ -150,6 +154,11 @@ test("hunch sync typed in a fresh clone adds the Git hooks and brings the instru
   assert.doesNotMatch(first, /hunch grounding/);
   assert.match(readFileSync(join(clone, "AGENTS.md"), "utf8"), /^# Ours\n[^]*hunch_/);
   git(clone, "add", "-A"); git(clone, "commit", "-qm", "docs again");
-  assert.equal(spawnSync(process.execPath, hunchCliArgs("record-constraint", "ZZ prices are whole cents", "--scope", "a.js"), { cwd: clone, encoding: "utf8", env }).status, 0);
+  const store = new HunchStore(hunchPaths(clone));
+  store.json.put("decisions", {
+    id: "dec_aaaaaaaaaa", title: "Cache in memory", status: "accepted", context: "", decision: "", consequences: [], alternatives_rejected: [], supersedes: null, superseded_by: null,
+    related_files: [], related_components: [], related_bugs: [], commit: null, provenance: prov(), date: new Date().toISOString(),
+  } as unknown as Decision);
+  store.close();
   assert.match(sync(), /✓ Everything is in order\n$/, "one more record in the count is no reason to change the file");
 });
