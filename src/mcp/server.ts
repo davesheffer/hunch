@@ -1351,6 +1351,8 @@ export interface RootControlOptions {
   deferStartupSync?: boolean;
   /** The folder the client works in, where it is known: paths are read from there (core/callerPath.ts). */
   startFolder?: string;
+  /** Built inside another command, which nobody reads as a server's log. */
+  inProcess?: boolean;
 }
 
 /** Delivered to every MCP client at initialize — the one grounding channel that
@@ -1521,7 +1523,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   try { hasPolicies = new PolicyRepository(root, store).listPolicies().length > 0; } catch { /* unreadable policies: keep the group hidden */ }
   const toolset = resolveMcpToolset(root, { configSpec: readConfig(hunchPaths(root)).mcp_tools ?? null, pinned, hasPolicies });
   const hiddenTools = new Set(toolset.hidden);
-  if (toolset.hidden.length) process.stderr.write(`[hunch-mcp] tool groups: ${toolset.groups.length ? toolset.groups.join(", ") : "core only"} (${toolset.source}); ${toolset.hidden.length} specialist tool(s) hidden — HUNCH_MCP_TOOLS=all or .hunch/config.json mcp_tools to expose\n`);
+  if (toolset.hidden.length && !options.inProcess) process.stderr.write(`[hunch-mcp] tool groups: ${toolset.groups.length ? toolset.groups.join(", ") : "core only"} (${toolset.source}); ${toolset.hidden.length} specialist tool(s) hidden — HUNCH_MCP_TOOLS=all or .hunch/config.json mcp_tools to expose\n`);
   const server = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: mcpInstructions(root) });
   installLeanToolList(server, () => {
     const left = new Set(toolset.unlisted);
@@ -4500,7 +4502,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
 /** Back-compatible server construction for tests and callers that do not need
  *  to drive roots directly. The server still owns and closes its active store. */
 export function buildServer(root: string): McpServer {
-  return buildServerWithRootControl(root).server;
+  return buildServerWithRootControl(root, { inProcess: true }).server;
 }
 
 function provLine(record: unknown): string {
