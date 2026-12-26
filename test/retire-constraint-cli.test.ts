@@ -211,7 +211,7 @@ test("retire-constraint idempotent-refuses an already-retired id, reporting the 
   }
 });
 
-test("retire-constraint warns when --reason has nowhere to land because auto-commit is off", () => {
+test("retire-constraint keeps --reason on the record when auto-commit is off", () => {
   const root = mkdtempSync(join(tmpdir(), "hunch-retire-constraint-no-commit-"));
   try {
     initRepo(root);
