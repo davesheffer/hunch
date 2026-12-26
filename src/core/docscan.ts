@@ -1,6 +1,6 @@
 /**
- * Repo-doc scanner — the "specs" half of the doc≠graph spoke. Walks the repo's
- * own markdown (same bounded walk `hunch drift` uses) and grades every doc with
+ * Repo-doc scanner — the "specs" half of the doc≠graph spoke. Reads the repo's
+ * own markdown (the same documents `hunch drift` uses) and grades every doc with
  * a DETERMINISTIC freshness status from signals that already exist:
  *
  *   - grounded   — carries `<!-- hunch:topic … -->` anchors and every pin points
@@ -16,11 +16,13 @@
  * (route to grounded prose, warn on stale) without ever rewriting prose.
  */
 import { readFileSync, readdirSync, existsSync } from "node:fs";
-import { join, extname } from "node:path";
+import { join } from "node:path";
 import type { Decision } from "./types.js";
 import { parseDocAnchors } from "./docanchors.js";
 import { currentForTopic } from "./topics.js";
 import { compareCodeUnits } from "./canonicalOrder.js";
+import { isGeneratedPath } from "./codeFiles.js";
+import { listedFiles } from "../extractors/git.js";
 
 // Self-referential status declarations only. A bare "proposed" is too loose:
 // the auto-generated grounding block in AGENTS.md legitimately DESCRIBES the
@@ -29,36 +31,49 @@ import { compareCodeUnits } from "./canonicalOrder.js";
 export const STALE_MARKER = /\b(?:status|state)\s*[:\-—]\s*(?:proposed|draft)\b|\bnot yet implemented\b|\bno code yet\b/i;
 export const SRC_REF = /\bsrc\/[A-Za-z0-9_\-/]+\.ts\b/g;
 
-const SKIP_DIRS = new Set(["node_modules", ".git", ".hunch", ".hunch-private", "dist", "vscode-extension", "site"]);
+const MARKDOWN = /\.mdx?$/i;
+/** Agent-facing prose in dot-folders: skills and commands rot against the memory like any document. */
+const AGENT_DOCS = [".claude/skills", ".claude/commands"], AGENT_FILES = ["AGENTS.md", "CLAUDE.md"];
 
-/** Bounded walk for repo markdown (root + docs/, depth-limited; heavy/irrelevant trees skipped). */
-export function markdownDocs(root: string): Array<{ path: string; rel: string }> {
-  const out: Array<{ path: string; rel: string }> = [];
-  const walk = (dir: string, rel: string, depth: number): void => {
-    if (depth > 4) return;
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      if (e.isDirectory()) {
-        if (e.name.startsWith(".") || SKIP_DIRS.has(e.name)) continue;
-        walk(join(dir, e.name), rel ? `${rel}/${e.name}` : e.name, depth + 1);
-      } else if (extname(e.name) === ".md") {
-        out.push({ path: join(dir, e.name), rel: rel ? `${rel}/${e.name}` : e.name });
+/** Why a markdown file of this folder is not read as one of its documents; null when it is. */
+export function docLeftOut(rel: string): "not markdown" | "in a hidden folder" | "somebody else's or generated" | null {
+  if (!MARKDOWN.test(rel)) return "not markdown";
+  if (AGENT_DOCS.some((dir) => rel.startsWith(`${dir}/`))) return null;
+  if (/(?:^|\/)\.[^/]+\//.test(rel)) return "in a hidden folder";
+  // Inside a docs folder a name like "vendor" is a subject, not a package folder.
+  const docs = /(?:^|\/)docs?\//i.exec(rel);
+  const theirs = docs ? isGeneratedPath(rel.slice(0, docs.index + 1)) || rel.includes("node_modules/") : isGeneratedPath(rel);
+  return theirs ? "somebody else's or generated" : null;
+}
+
+const MAX_DEPTH = 12, MAX_ENTRIES = 20_000;
+/** Markdown below a folder, the nearest first. Bounded: outside Git it can be somebody's home folder. */
+function walk(root: string, from: string): string[] {
+  const out: string[] = [];
+  let level = [from], seen = 0;
+  for (let depth = 0; level.length && depth < MAX_DEPTH; depth++) {
+    const next: string[] = [];
+    for (const dir of level) {
+      let entries;
+      try { entries = readdirSync(join(root, dir), { withFileTypes: true }); } catch { continue; }
+      for (const e of entries) {
+        if (++seen > MAX_ENTRIES) return out;
+        const rel = dir ? `${dir}/${e.name}` : e.name;
+        if (!e.isDirectory()) { if (MARKDOWN.test(e.name)) out.push(rel); }
+        else if (!e.name.startsWith(".") && !docLeftOut(`${rel}/x.md`)) next.push(rel);
       }
     }
-  };
-  walk(root, "", 0);
-  // Agent-facing prose lives under dot-dirs the general walk skips: skills and
-  // commands are exactly the docs that rot against the graph (a skill preaching
-  // a superseded decision misleads every future session) — scan them explicitly.
-  for (const sub of [".claude/skills", ".claude/commands"]) {
-    walk(join(root, sub), sub, 1);
+    level = next;
   }
   return out;
+}
+
+/** The markdown documents of a project: what Git has or would take, wherever it lies. */
+export function markdownDocs(root: string): Array<{ path: string; rel: string }> {
+  const found = listedFiles(root, [":(icase)*.md", ":(icase)*.mdx"])?.filter((rel) => existsSync(join(root, rel))) ?? walk(root, "");
+  // A project may keep these out of Git and still work by them.
+  const all = new Set([...found, ...AGENT_FILES.filter((rel) => existsSync(join(root, rel))), ...AGENT_DOCS.flatMap((dir) => walk(root, dir))]);
+  return [...all].filter((rel) => !docLeftOut(rel)).sort(compareCodeUnits).map((rel) => ({ path: join(root, rel), rel }));
 }
 
 export type DocStatus = "grounded" | "stale" | "unverified";

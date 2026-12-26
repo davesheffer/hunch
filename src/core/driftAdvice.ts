@@ -12,6 +12,8 @@ export const DRIFT_ADVICE: Record<DriftKind, string> = {
   "doc-anchor-stale": "Heal: bring the text in line with the current decision, then put its id in the marker. Only if the decision itself is wrong now, record a new one.",
   "doc-anchor-dangling": "Heal: put the id of a decision that exists in the marker, or remove the marker.",
   "doc-names-replaced": "Heal: bring the text in line with the current decision and name that one instead.",
+  "doc-names-withdrawn": "Heal: nothing holds in its place. Take the passage out, or say that it was dropped and take the marker away.",
+  "doc-left-behind": "Heal: read the line next to the decision. Where it still says the old thing, bring it in line. If it holds as it stands, leave it; this is said for a month at most.",
   "spec-file-moved": "Heal: put the new path in the document.",
   "doc-fence-unclosed": "Heal: close the code fence where the example ends; the markers below it count again.",
   "wiki-stale": "Heal: `hunch wiki --heal` writes only the outdated pages again.",
@@ -21,6 +23,9 @@ export const DRIFT_ADVICE: Record<DriftKind, string> = {
   "madr-stale": "Heal: `hunch export-adr` writes the decision documents again.",
   "madr-edited": "Heal: put the change into the decision and export again, or delete the hunch:generated marker to keep the file as your own.",
   "madr-orphan": "Heal: delete the file, or run `hunch export-adr`. If the decision became private, delete it: the file is public.",
+  "adr-changed": "Heal: `hunch sync` takes over a new status by itself when nobody signed the decision. For the rest a person runs `hunch import-adr <folder>` again.",
+  "hld-stale": "Heal: `hunch sync` writes it again. A locked one a person unlocks first.",
+  "rejected-taken": "Heal: ask the user. If the later one replaces the earlier: `hunch supersede <earlier> --by <later>`. If both hold, give each its own topic.",
 };
 
 /** The findings, each kind together and followed by its way out. */
@@ -46,13 +51,18 @@ export const DRIFT_PLAIN: Record<DriftKind, string> = {
   "doc-anchor-stale": "A document still follows a replaced decision",
   "doc-anchor-dangling": "A document points to a decision that does not exist",
   "doc-names-replaced": "A document still names a replaced decision",
+  "doc-names-withdrawn": "A document still follows a withdrawn decision",
+  "doc-left-behind": "A document's line was written for a decision that no longer holds",
   "spec-file-moved": "A spec names a file that moved",
   "doc-fence-unclosed": "A document has a code block that never ends",
   "wiki-stale": "A wiki page is out of date",
-  "finding-stale": "A finding is about a file that changed or is gone",
+  "finding-stale": "A finding is about a file or a rule that is gone",
   "premise-stale": "The reason for a decision may no longer hold",
   "commit-unresolvable": "A decision's commit is no longer in this clone",
   "madr-stale": "A decision document is out of date",
   "madr-edited": "A decision document was changed by hand",
   "madr-orphan": "A decision document has no decision any more",
+  "adr-changed": "An imported decision document says something else than the memory",
+  "hld-stale": "The exported design document is out of date",
+  "rejected-taken": "A decision takes what another current one turned down",
 };

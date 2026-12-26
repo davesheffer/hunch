@@ -775,7 +775,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             // Claude Code loads those files without a hook, so what they hold is announced here.
             lead = [lead, withKeepOut(s, evt.session_id, ruleFilesText(root)).endsWith(KEEP_OUT) ? KEEP_OUT : ""].filter(Boolean).join("\n\n");
           }
-          else { try { specsByFile(root, { again: true }); } catch { /* the documents stay unread */ } }
+          else { try { specsByFile(root, { again: true, decisions: s.told(s.advisoryRecs("decisions")) }); } catch { /* the documents stay unread */ } }
           if (evt.source !== "compact" && evt.source !== "clear" && evt.source !== "resume") lead = [lead, offerSpecs(root)].filter(Boolean).join("\n\n");
           historyIsNew(evt.session_id, evt.source === "resume");
           // Mode-aware: in unified ("shared") mode the public `.hunch/` is only a routing
@@ -1506,7 +1506,8 @@ function usedFilesGrounding(root: string, provider: HookProvider, evt: HunchHook
   const constraints = store.advisoryRecs("constraints");
   const history = fileHistory(root, store);
   const known = linesForFiles(files, constraints, history);
-  const findings = new Map(files.flatMap((f) => store.liveFindingsFor(f)).map((f) => [f.id, findingLine(f)]));
+  const noted = new Map(history.findings?.map((f) => [f.id, f]));
+  const findings = new Map(files.flatMap((f) => store.liveFindingsFor(f)).map((f) => [f.id, findingLine(noted.get(f.id) ?? f)]));
   // Rules first, then what was found, then the history.
   const rules = new Set(constraints.map((c) => c.id));
   const lines = [...[...known].filter(([id]) => rules.has(id)).map(([, line]) => line), ...findings.values(), ...[...known].filter(([id]) => !rules.has(id) && !findings.has(id)).map(([, line]) => line)];

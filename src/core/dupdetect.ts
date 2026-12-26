@@ -159,3 +159,34 @@ export function mayReplace(rec: Decision, live: readonly Decision[], max = 2): D
   }
   return scored.sort((a, b) => b.score - a.score || a.d.id.localeCompare(b.d.id)).slice(0, max).map((s) => s.d);
 }
+
+const TAKEN_BACK = /\b(?:no|not|without|instead|drop(?:s|ped)?|remov\w*|replac\w*|stop\w*|avoid\w*|never|rather|away|off|from|leave|kill|retire\w*|over|than)\b|n't\b/i;
+const wordsOf = (s: string): string[] => (s.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).filter((w) => w.length > 1 && !STOP.has(w) && !/^(?:a|an|use|using|used|keep|kept|to|of|on|in|by|as|at|it|be)$/.test(w));
+
+/** What an earlier decision turned down and this one, on the same file and matter, now takes. Only
+ *  a plain case counts: the turned-down option is short and this title names all of it. */
+export function takesRejected(rec: Decision, live: readonly Decision[]): { of: Decision; option: string }[] {
+  if (!live.length) return [];
+  const files = fileSet(rec.related_files), title = wordsOf(rec.title), named = new Set(title);
+  if (rec.status !== "accepted" || rec.superseded_by || rec.valid_to || !files.size || files.size > MAX_REPLACE_FILES || TAKEN_BACK.test(rec.title)) return [];
+  const own = rec.alternatives_rejected.map((a) => wordsOf(a).join(" "));
+  return live.flatMap((d) => {
+    if (d.id === rec.id || d.id === rec.supersedes || d.status !== "accepted" || d.superseded_by || d.valid_to || d.date > rec.date) return [];
+    if (rec.topic && d.topic && !sameTopic(rec.topic, d.topic)) return []; // a person split them already
+    const theirs = fileSet(d.related_files), old = new Set(wordsOf(d.title));
+    if (!theirs.size || theirs.size > MAX_REPLACE_FILES || ![...theirs].some((f) => files.has(f))) return [];
+    const option = d.alternatives_rejected.find((a) => {
+      const want = wordsOf(a.split(/[:;(,]|\s[-–—]\s|\s(?:because|since|as|for|due)\s/)[0]!);
+      return want.length > 0 && want.length <= 4 && want.every((w) => named.has(w)) && want.some((w) => !old.has(w)) && !own.includes(want.join(" "))
+        && [...title].some((w) => old.has(w) && !want.includes(w));
+    });
+    return option ? [{ of: d, option }] : [];
+  });
+}
+
+/** Every pair of recorded decisions where the later one takes what the earlier one turned down. */
+export function rejectedYetTaken(decisions: readonly Decision[]): { taken: Decision; of: Decision; option: string }[] {
+  const byFile = new Map<string, Decision[]>();
+  for (const d of decisions) if (d.alternatives_rejected.length) for (const f of fileSet(d.related_files)) (byFile.get(f) ?? byFile.set(f, []).get(f)!).push(d);
+  return decisions.flatMap((d) => takesRejected(d, [...new Set([...fileSet(d.related_files)].flatMap((f) => byFile.get(f) ?? []))]).map((h) => ({ taken: d, ...h })));
+}

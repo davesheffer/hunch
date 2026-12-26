@@ -1,4 +1,6 @@
-import { cleanupDir } from "./fixtures.js";
+import { cleanupDir, writeLocalPointer } from "./fixtures.js";
+import { hunchPaths } from "../src/core/paths.js";
+import { HunchStore } from "../src/store/hunchStore.js";
 /**
  * Findings — observations with no diff (the anchor is a date + evidence, not a
  * commit). Covers: JSON round-trip + unified-FTS ride (no dedicated SQL table),
@@ -15,6 +17,12 @@ import { formatContext } from "../src/core/format.js";
 import { computeDrift } from "../src/core/drift.js";
 import { findingId } from "../src/core/ids.js";
 import { ConstraintSchema, type Finding } from "../src/core/types.js";
+import { execFileSync, spawnSync } from "node:child_process";
+import { settledBy, standing } from "../src/core/findingFix.js";
+import { settleFindings } from "../src/integrations/findingState.js";
+import { recordLines } from "../src/integrations/ruleFiles.js";
+import { fileHistory } from "../src/integrations/statedReasons.js";
+import { hunchCliArgs } from "./cli-invocation.js";
 
 const finding = (over: Partial<Finding> = {}): Finding => {
   const title = over.title ?? "SPs missing tenant scoping";
@@ -170,4 +178,88 @@ test("a legacy graph without a findings directory loads empty and reindexes clea
   assert.equal(counts.findings, 0);
   assert.deepEqual(store.liveFindingsFor("src/x.ts"), []);
   cleanup();
+});
+
+const F = "fnd_251beba8aa", G = "fnd_92e85ab332";
+test("only a plain fix, close or resolve next to its id settles a finding", () => {
+  const settles: [string, string?][] = [
+    [`fix: a.js no longer leaks the session token (${F})`], [`fix(auth)!: hide the token [${F}] (#12)`], [`Hide the token, fixes ${F}`],
+    ["Hide the token", `Some words.\n\nCloses: ${F}`], [`Resolved finding ${F}`], [`Hide the token to fix ${F}.`], ["Do it", `Do not log tokens. Fixes ${F}`], [`fixed ${G} and ${F}`],
+  ];
+  for (const [subject, body = ""] of settles) assert.ok(settledBy(subject, body).includes(F), subject + body);
+  const not: [string, string?][] = [
+    [`Look into ${F}`], [`docs: describe ${F}`], [`refactor before fixing ${F}`], [`fix: typo in the note about ${F} on the board`], [`feat: log less (${F})`],
+    ["Hide it", `This does not fix ${F}`], ["Hide it", `This doesn't really fix ${F}`], ["Hide it", `Partly fixes ${F}`], ["Hide it", `TODO: fix ${F}`], ["Hide it", `We will close ${F} later`],
+    [`fix: first step, partial cleanup (${F})`], [`Revert "fix: hide the token (${F})"`], ["Undo", `This reverts commit ${"a".repeat(40)}.\nfixes ${F}`], [`fixup! fix: hide the token (${F})`], [`Fix the leak seen in ${F}`],
+  ];
+  for (const [subject, body = ""] of not) assert.deepEqual(settledBy(subject, body), [], subject + body);
+});
+
+test("a revert takes the fix back, and a revert of the revert brings it back", () => {
+  const c = (sha: string, subject: string, body = "") => ({ sha: sha.repeat(40), at: 0, subject, body });
+  const fix = c("a", `fix: x (${F})`), undo = c("b", `Revert "fix: x (${F})"`, `This reverts commit ${"a".repeat(40)}.`), redo = c("c", `Reapply "fix: x (${F})"`, `This reverts commit ${"b".repeat(40)}.`);
+  assert.deepEqual(standing([fix]).stand.map((x) => x.sha[0]), ["a"]);
+  assert.deepEqual(standing([undo, fix]).stand, []);
+  assert.equal(standing([undo, fix]).undone.get(fix.sha), undo.sha);
+  assert.deepEqual(standing([redo, undo, fix]).stand.map((x) => x.sha[0]), ["a"]);
+  assert.deepEqual(standing([c("d", `Revert "fix: x (${F}) (#3)" (#4)`, "Reverts org/repo#3"), c("a", `fix: x (${F}) (#3)`)]).stand, [], "undone on GitHub: no commit is named");
+});
+
+test("a commit that names a finding as fixed settles it and says so; its revert opens it again", (t) => {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  const git = (...a: string[]): string => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "core.hooksPath=/dev/null", ...a], { cwd: root, encoding: "utf8" }).trim();
+  const save = (file: string, text: string, message: string): void => { writeFileSync(join(root, file), text); git("add", file); git("commit", "-qm", message); };
+  git("init", "-q", "-b", "main");
+  save("a.js", "1\n", "start"); save("b.js", "1\n", "start b");
+  const long = "2026-08-04T00:00:00.000Z";
+  store.json.put("findings", finding({ id: F, title: "a.js leaks the token", observation: "a.js prints the token", affected_files: ["a.js"], observed_at: long }));
+  store.json.put("findings", finding({ id: G, title: "b.js is slow", observation: "b.js is slow", affected_files: ["b.js"], observed_at: new Date(Date.now() + 5000).toISOString() }));
+  const lines = (again = true) => Object.fromEntries(Object.entries(recordLines([], fileHistory(root, store, { again }))).map(([id, l]) => [id, l.line]));
+  assert.equal(lines()[F], `- Found: a.js prints the token. Seen 2026-08-04; the file changed since, so look again. (${F})`);
+  assert.equal(lines(false)[F], lines()[F], "a hook reads what was kept");
+  assert.equal(lines()[G], `- Found: b.js is slow. (${G})`, "nothing changed since");
+
+  save("a.js", "2\n", `Look into ${F}`);
+  assert.deepEqual(settleFindings(store, root).settled, []);
+  save("a.js", "3\n", `fix: a.js no longer leaks the token (${F})`);
+  const fix = git("rev-parse", "HEAD");
+  const out = spawnSync(process.execPath, hunchCliArgs("sync"), { cwd: root, encoding: "utf8" });
+  assert.match(out.stdout, new RegExp(`✓ Settled finding ${F}, fixed by commit ${fix.slice(0, 8)}: "a\\.js leaks the token"`), out.stderr);
+  const got = () => store.json.get("findings", F)!;
+  assert.deepEqual([got().triage, got().resolved_commit], ["resolved", fix]);
+  assert.equal(lines()[F], undefined);
+  assert.deepEqual(settleFindings(store, root).settled, [], "once");
+
+  git("revert", "--no-edit", fix);
+  assert.deepEqual(settleFindings(store, root).settled.map((s) => [s.id, s.reopened]), [[F, true]]);
+  assert.deepEqual([got().triage, got().resolved_commit], ["open", null]);
+  assert.deepEqual(settleFindings(store, root).settled, []);
+  save("a.js", "4\n", `Say less, fixes ${F}`);
+  assert.equal(settleFindings(store, root).settled.length, 1);
+  store.json.put("findings", { ...got(), triage: "open", provenance: { ...got().provenance, last_verified: new Date(Date.now() + 5000).toISOString() } });
+  assert.deepEqual(settleFindings(store, root).settled, [], "a later look at it counts for more than the commit");
+});
+
+test("a finding kept outside the repository is settled when the fix reaches the default branch", (t) => {
+  const { store: first, root, cleanup } = tempStore();
+  first.close();
+  const outside = join(root, "outside", ".hunch");
+  mkdirSync(outside, { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: join(root, "outside") });
+  const git = (...a: string[]): string => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", "-c", "core.hooksPath=/dev/null", ...a], { cwd: root, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  writeLocalPointer(root, { privateDir: outside, mode: "private" });
+  const store = new HunchStore(hunchPaths(root));
+  t.after(() => { store.close(); cleanup(); });
+  git("commit", "-q", "--allow-empty", "-m", "start");
+  store.putPrivate("findings", finding({ id: F, affected_files: ["a.js"] }));
+  git("checkout", "-qb", "work");
+  git("commit", "-q", "--allow-empty", "-m", `fix: hide the token (${F})`);
+  assert.deepEqual(settleFindings(store, root).settled, [], "everybody reads it, and main still has the fault");
+  git("checkout", "-q", "main"); git("merge", "-q", "--no-ff", "--no-edit", "work");
+  const { settled, homes } = settleFindings(store, root);
+  assert.deepEqual([settled.map((s) => s.id), [...homes]], [[F], ["private"]]);
+  assert.equal(store.getPrivateRec("findings", F)!.triage, "resolved");
+  assert.equal(store.json.get("findings", F), undefined);
 });

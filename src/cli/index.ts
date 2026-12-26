@@ -46,6 +46,7 @@ import { registerSpecsCommand } from "./specsCommand.js";
 import { driftLines } from "../core/driftAdvice.js";
 import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
+import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { docEchoNote } from "../integrations/docEcho.js";
 import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
@@ -185,7 +186,7 @@ import {
   unverifiedNag,
 } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
-import { draftDuplicateOf, isAcceptedDuplicateAnchor } from "../core/dupdetect.js";
+import { draftDuplicateOf, isAcceptedDuplicateAnchor, mayReplace, takesRejected } from "../core/dupdetect.js";
 import { planAutoReview, planMutations, type AutoReviewPlan, type AutoReviewEntry } from "../core/autoreview.js";
 import { scanDecision, injectionReason } from "../core/injectionScan.js";
 import type { RelevanceVerdict, ExistingDecisionRef } from "../synthesis/provider.js";
@@ -1281,6 +1282,15 @@ program
         }
       } catch { /* repair is best-effort; drift still surfaces anything left behind */ }
     }
+    let findingsSettled = 0;
+    if (!alone) try {
+      const { settled, homes } = settleFindings(store, root);
+      publicRepairTouched ||= homes.has("public");
+      privateRepairTouched ||= homes.has("private");
+      findingsSettled = settled.length;
+      if (!opts.quiet) for (const s of settled) console.log(`  ↳ ${settledLine(s)}`);
+      if (settled.length) store.reindex();
+    } catch { /* the next commit tries again */ }
     let results: SyncResult[];
     if (opts.range !== undefined && rangeShas) {
       const ranged = await syncRange(store, root, rangeShas, {
@@ -1431,7 +1441,7 @@ program
               ? captureMessage(writtenPublic)
               : graphRefreshed
                 ? "hunch: refresh derived graph and correction reviews"
-                : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : "hunch: note where branch work went",
+                : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
             { push: false, alsoStage: groundingToStage },
           )
         : null;
@@ -1444,7 +1454,7 @@ program
                 ? `hunch: record ${g2Recorded} G2 shadow observation(s) and correction reviews`
                 : privateCorrectionQueued && graphRefreshed
                   ? "hunch: refresh correction review proposals"
-                  : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : "hunch: note where branch work went",
+                  : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
             {
               push: true,
               protectedRepoRoot: root,
@@ -6208,6 +6218,10 @@ async function runMemoryMove(
     console.log(`✓ ${id} ${verb === "edit" ? "edited" : verb === "link" ? "relinked" : verb === "remove" ? "removed (retired, not deleted)" : "restored"}.`);
     if (wasSigned && !isHumanConfirmed(after.provenance.source)) console.log(`  ⚠ The person's signature came off, because the words changed. To sign the new text: hunch review --confirm ${id}${home === "private" ? " --private" : ""}`);
     if (target.collection === "constraints") publicCopyNote(store, id);
+    if (verb === "remove" && target.collection === "decisions") {
+      const gone = after as Decision, note = docEchoNote(root, gone, gone.superseded_by ? store.getRec("decisions", gone.superseded_by) ?? null : null).trim();
+      if (note) console.log(note);
+    }
     if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
   } finally {
     store.close();
@@ -6441,6 +6455,12 @@ program
       else console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
       if (closed) console.log(`✓ ${closed.id} superseded by ${after.id}.${docEchoNote(root, closed, after as Decision)}`);
       if (kind === "decision") for (const l of watchLines(after as Decision)) console.log(`  watching for ${l}`);
+      if (kind === "decision") {
+        const others = store.recsInHome("decisions", home), taken = takesRejected(after as Decision, others);
+        const older = taken.length ? taken.map((x) => x.of) : mayReplace(after as Decision, others);
+        for (const { of, option } of taken) console.log(`  ⚠ ${of.id} "${of.title}" turned this down: ${option}`);
+        if (older.length) console.log(`  Does it replace ${older.map((d) => `${d.id} "${d.title}"`).join(" or ")}? Then: hunch supersede ${older[0]!.id} --by ${after.id}. If both stand, do nothing.`);
+      }
       if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
       const waiting = home === "private" && flush === "committed" ? unpushedLine(store) : "";
       if (waiting) console.log(`  ⚠ ${waiting}`);
@@ -7540,6 +7560,8 @@ program
       if (opts.fromHook) {
         const { homes } = settleLandings(store, root);
         if (!store.workingPrivately) try { for (const home of catchUpMoves(store, root).homes) homes.add(home); } catch { /* hunch sync tries again */ }
+        // A finding committed here waits for the next commit, or every clone would commit the same.
+        try { if (settleFindings(store, root, ["private"]).settled.length) { homes.add("private"); store.reindex(); } } catch { /* the next commit tries again */ }
         if (homes.size) pumpMemoryHomes(store, root, homes, "hunch: note where branch work went");
       }
       const decisions = store.recs("decisions");

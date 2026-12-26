@@ -9,6 +9,9 @@ import { topicCollisions } from "../core/topics.js";
 import { isGitRepo, isLinkedWorktree, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
 import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
 import { bringBackReverted } from "../extractors/revertedAway.js";
+import { followAdrs } from "../integrations/adrFollow.js";
+import { refreshHlds } from "../integrations/generatedExports.js";
+import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { hooksToRenew } from "../integrations/health.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
@@ -79,6 +82,18 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
     if (moved.count) did.push(`Corrected ${many(moved.count, "file name")} after a move`);
   });
 
+  if (git && !alone) await attempt("Findings", () => {
+    const { settled, homes: touched } = settleFindings(store, root);
+    for (const home of touched) homes.add(home);
+    did.push(...settled.map(settledLine));
+  });
+
+  if (!alone) await attempt("Imported decision documents", () => {
+    const followed = followAdrs(store, root);
+    for (const home of followed.homes) homes.add(home);
+    did.push(...followed.did);
+  });
+
   await attempt("The search index", () => {
     try { if (refreshLocalIndex(store, root, { force: true })) return; }
     // The plugin carries no parser: it works from the records alone, and that is nothing to report.
@@ -91,6 +106,8 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
     if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}`);
     const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
     if (adr && (adr.written || adr.removed)) did.push(`Updated the decision documents in ${adr.dir}/`);
+    const hld = store.graphMissing() ? [] : refreshHlds(store, root).changed;
+    if (hld.length) did.push(`Updated ${hld.join(", ")}`);
   });
 
   await attempt("Saving", () => {

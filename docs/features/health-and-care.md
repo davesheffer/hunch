@@ -64,7 +64,20 @@ In chat: `/heal`, or "check whether our documents still match the decisions".
 
 ## Look for problems
 
-`/audit` in Claude Code lets your assistant look through the code and save what it finds, with evidence. `hunch findings` shows the list. When one is solved, tell your assistant.
+`/audit` in Claude Code lets your assistant look through the code and save what it finds, with evidence. `hunch findings` shows the list.
+
+When one is solved, say so in the commit, next to its id:
+
+```console
+$ git commit -m "fix: hide the session token (fnd_251beba8aa)"
+$ hunch sync
+  ✓ Settled finding fnd_251beba8aa, fixed by commit 4be1c0d2: "a.js leaks the session token into the log"
+```
+
+- `fixes fnd_…`, `closes fnd_…` and `resolves fnd_…` work too, anywhere in the message. "Partly fixes" and a mere mention settle nothing. You can also just tell your assistant.
+- When that commit is reverted, the finding is open again.
+- When memory is kept outside the repository, the finding is settled once the fix is on the main branch.
+- When the file changed since somebody last looked, and no commit says it is fixed, your assistant reads the date with the finding and that it should look again.
 
 `hunch fragile` lists the parts that change often, are used in many places and had bugs.
 

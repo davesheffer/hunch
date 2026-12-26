@@ -1,4 +1,4 @@
-/** Where a document or a file still follows a decision that was replaced. Looked for once a day in
+/** Where a document or a file still follows a decision that was replaced or withdrawn. Looked for once a day in
  *  a detached process, so that nobody waits for it, and told to the assistant once. */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -13,7 +13,7 @@ import { topicCollisions } from "./topics.js";
 
 export interface Leftover { key: string; text: string }
 
-const FOLLOWS: ReadonlySet<DriftKind> = new Set(["anchor-stale", "doc-anchor-stale", "doc-names-replaced"]);
+const FOLLOWS: ReadonlySet<DriftKind> = new Set(["anchor-stale", "doc-anchor-stale", "doc-names-replaced", "doc-names-withdrawn", "doc-left-behind"]);
 const DAY_MS = 20 * 3_600_000;
 const CLAIM_MS = 10 * 60_000;
 /** A cloud machine forgets what was told, so there only what was replaced lately is worth a word. */
@@ -70,7 +70,7 @@ export function leftoverNote(root: string, now = Date.now()): string {
   if (!fresh.length) return "";
   write(root, { ...checked, told: [...checked.told, ...fresh.map((l) => l.key)] });
   return [
-    "Hunch's daily check found text or files here that still follow a decision that was replaced:",
+    "Hunch's daily check found text or files here that still follow a decision that was replaced or withdrawn:",
     ...fresh.slice(0, TELL).map((l) => `- ${l.text}`),
     ...(fresh.length > TELL ? [`- and ${fresh.length - TELL} more (\`hunch sync\`)`] : []),
     "Do the user's request first. At the end tell them this in one sentence and offer to fix it; change nothing for it before they say yes.",

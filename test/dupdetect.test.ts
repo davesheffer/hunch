@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { commitCoveredBy, draftDuplicateOf, dupTerms, mayReplace } from "../src/core/dupdetect.js";
+import { commitCoveredBy, draftDuplicateOf, dupTerms, mayReplace, rejectedYetTaken, takesRejected } from "../src/core/dupdetect.js";
 import type { Decision } from "../src/core/types.js";
 
 const NOW = Date.parse("2026-07-05T12:00:00Z");
@@ -66,4 +66,21 @@ test("mayReplace: names a live decision on the same file about the same thing, i
   assert.deepEqual(ids([{ ...old, topic: "retries" }], { ...rec, topic: "charges" }), [], "split by topic");
   const he = D({ id: "dec_he", title: "ניסיון חיוב חוזר פעם אחת", decision: "חיוב שנכשל מנוסה שוב פעם אחת בלבד", related_files: files });
   assert.deepEqual(ids([{ ...he, id: "dec_he_old", title: "ניסיון חיוב חוזר שלוש פעמים" }], he), ["dec_he_old"]);
+});
+
+test("takesRejected: only a title that plainly takes the turned-down option on the same matter", () => {
+  const files = ["src/cache.ts"];
+  const old = D({ id: "dec_old", title: "Keep the cache in postgres", alternatives_rejected: ["redis: one more service to run"], related_files: files });
+  const next = D({ id: "dec_new", title: "Use redis for the cache", related_files: files, date: "2026-07-05T10:00:00Z" });
+  const ids = (over: Partial<Decision>, o = old) => takesRejected({ ...next, ...over }, [o]).map((h) => `${h.of.id} ${h.option}`);
+  assert.deepEqual(ids({}), ["dec_old redis: one more service to run"]);
+  assert.deepEqual(ids({ title: "Never use redis for the cache" }), []);
+  assert.deepEqual(ids({ title: "Cache with a wrapper instead of redis" }), []);
+  assert.deepEqual(ids({ title: "Use redis for the mail queue" }), [], "another matter in the same file");
+  assert.deepEqual(ids({ related_files: ["src/mail.ts"] }), []);
+  assert.deepEqual(ids({ date: "2026-07-01T00:00:00Z" }), [], "it came first");
+  assert.deepEqual(ids({ supersedes: "dec_old" }), []);
+  assert.deepEqual(ids({ topic: "cache.pages" }, { ...old, topic: "cache.rows" }), [], "a person split them");
+  assert.deepEqual(ids({}, { ...old, status: "superseded", superseded_by: "dec_z" }), []);
+  assert.deepEqual(rejectedYetTaken([old, next]).map((x) => [x.taken.id, x.of.id]), [["dec_new", "dec_old"]]);
 });

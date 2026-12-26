@@ -3632,6 +3632,32 @@ export function commitMessages(shas: readonly string[], cwd: string): Map<string
   return out;
 }
 
+/** The commits of these refs since `after` (ms) whose message holds one of the patterns, newest first. */
+export function commitsSaying(patterns: readonly string[], after: number, refs: readonly string[], cwd: string): { sha: string; at: number; subject: string; body: string }[] {
+  const raw = gitSafe(["log", "--topo-order", "--no-show-signature", "-E", ...patterns.map((p) => `--grep=${p}`), ...since(after), "--format=%H%x1f%ct%x1f%s%x1f%b%x1e", ...refs, "--"], cwd);
+  return raw.split("\x1e").flatMap((row) => {
+    const [sha = "", at = "", subject = "", body = ""] = row.replace(/^\n/, "").split("\x1f");
+    return sha ? [{ sha, at: Number(at) * 1000, subject, body }] : [];
+  });
+}
+const since = (after: number): string[] => (after > 0 ? [`--since=${Math.floor(after / 1000) - 1}`] : []);
+
+/** The last commits that touched this file, newest first. */
+export const commitsOf = (file: string, max: number, cwd: string): string[] =>
+  gitSafe(["log", `-${max}`, "--format=%H", "--", file], cwd).split("\n").filter(Boolean);
+
+/** File -> when a commit last changed it (ms), for these files and folders and only after `after`. */
+export function changedSince(files: readonly string[], after: number, cwd: string): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!files.length) return out;
+  const raw = gitRawSafeIsolated(["--literal-pathspecs", "log", ...since(after), "--no-renames", "--name-only", "-z", "--format=%x01%ct", "--", ...files], cwd) ?? "";
+  for (const entry of raw.split("\x01").slice(1)) {
+    const [at = "", ...names] = entry.split(/[\0\n]+/).filter(Boolean);
+    for (const f of names) out.set(f, Math.max(out.get(f) ?? 0, Number(at) * 1000));
+  }
+  return out;
+}
+
 export interface CommitFileChange {
   status: "added" | "modified" | "deleted" | "renamed" | "copied";
   before: string | null;
@@ -4095,10 +4121,10 @@ export function commitDiff(sha: string, cwd: string, maxBytes = SYNTHESIS_DIFF_B
 export function linesAddedToDocs(sha: string, cwd: string): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
   let own: Set<string> | null = null;
-  for (const line of gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--format=", "--unified=0", "--", "*.md"], cwd).split(/\r?\n/)) {
+  for (const line of gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--format=", "--unified=0", "--", ":(icase)*.md", ":(icase)*.mdx"], cwd).split(/\r?\n/)) {
     if (line.startsWith("diff --git ")) own = null;
     else if (!own && line.startsWith("+++ b/")) out.set(line.slice(6).replace(/\t$/, ""), own = new Set());
-    else if (own && line.startsWith("+") && line.length > 25) own.add(line.slice(1).trim());
+    else if (own && line.startsWith("+") && line.length > 12) own.add(line.slice(1).trim());
   }
   return out;
 }
@@ -4561,6 +4587,13 @@ export function trackedFiles(cwd: string, exts: string[]): string[] {
   const out = gitSafe(["-c", "core.quotePath=false", "ls-files"], cwd);
   const all = out ? out.split("\n").filter(Boolean) : [];
   return all.filter((f) => exts.some((e) => f.endsWith(e)));
+}
+
+/** Files Git has or would take (untracked and not ignored) that fit, from this folder down; null
+ *  outside a repository. */
+export function listedFiles(cwd: string, pathspecs: readonly string[]): string[] | null {
+  const out = gitRawSafeIsolated(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...pathspecs], cwd);
+  return out === null ? null : [...new Set(out.split("\0").filter((f) => f && !f.endsWith("/")))];
 }
 
 /** One commit made in this worktree, as its HEAD log tells it. */

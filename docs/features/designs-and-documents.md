@@ -12,7 +12,12 @@ $ hunch import-adr docs/adr
 ✓ imported 2 ADR(s) … 2 of them work as unsigned advice
 ```
 
-From then on they work like other decisions: your assistant knows them, and what they rejected is [watched for](veto.md). If you change a file, run the import again.
+From then on they work like other decisions: your assistant knows them, and what they rejected is [watched for](veto.md).
+
+When an imported file changes later:
+
+- A new status, like "Superseded by ADR-7" or "Rejected", is taken over by `hunch sync`, once it is committed. A decision a person signed stays as it is, and `hunch sync` tells you.
+- For a new text or a new file in that folder, `hunch sync` and `hunch drift` say so. Run the import again to take it over. Nothing you did not import is added by itself.
 
 The other way round, `hunch export-adr docs/decisions` writes your decisions as such files. Don't edit those by hand. They are written again next time.
 
@@ -48,7 +53,7 @@ $ hunch hld-approve design/checkout.md     # when every question is answered
 
 Only a person can approve a design, in a terminal. The approved file is then locked.
 
-`hunch export-hld` writes one design document from the memory, to `docs/hld/HLD.md`. `hunch export-hld --check` tells you when it is out of date.
+`hunch export-hld` writes one design document from the memory, to `docs/hld/HLD.md`. `hunch export-hld --check` tells you when it is out of date, and `hunch sync` brings it up to date. One that you edited or locked stays as it is.
 
 ## Lock a file
 
@@ -92,8 +97,11 @@ Specs:
 From then on, when your assistant opens `src/checkout/pay.js` and the spec names that file, it gets the sentence that names it, with the file and line to read on. So write the file name where you describe what it must do.
 
 - A file that already has `type: spec` in its front matter counts too.
-- A file with a date in its name, or `status: draft`, `superseded` or `shipped`, counts as history and stays silent. `hunch: spec` on a dated file overrules the date.
+- A file with a date in its name, a numbered [decision document](#decision-documents), or `status: draft`, `superseded` or `shipped`, counts as history and stays silent. `hunch: spec` on a dated file overrules the date.
+- When more than two specs name a file, your assistant gets those about the fewest files, the newest first, and the names of the others.
 - When a file is renamed, the spec keeps working under the old name. `hunch drift` tells you the line that needs the new one.
+- `.md` and `.mdx` files count, in any folder. Left out are files that Git ignores, hidden folders and other people's code, such as `vendor/` or `node_modules/`.
+- `hunch specs` also lists marked documents that stay silent because of their status, and `hunch specs --mark` says so at once.
 - A spec informs, it doesn't block. For something that must never happen, make it a [rule](memory.md).
 
 ## When a decision changes
@@ -107,7 +115,14 @@ Written for the replaced decision:
 - docs/cart.md:3 "A cart is kept for a day."
 ```
 
-Hunch finds a line when it names the decision, or when it was written in the same commit. It doesn't guess from the subject alone.
+Hunch finds a line when it names the decision, or when it was written in the same commit and says the same. It doesn't guess from the subject alone.
+
+If the line stays as it is, you hear about it again:
+
+- `hunch drift` and `hunch sync` list it for a month, also for a decision that a teammate replaced. A line that still holds can stay; after that month nobody mentions it.
+- Where a spec has such a line, your assistant reads next to it that a newer decision came since.
+
+The same goes for a decision you withdraw with `hunch remove`. The command shows the lines written for it, and `hunch drift` keeps naming a document that names the decision, until the text says that it was dropped.
 
 ## Keep a document true
 

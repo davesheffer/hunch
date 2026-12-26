@@ -19,25 +19,28 @@
  *                 public graph). Only when a corpus was exported; healed by
  *                 `hunch export-adr`. See src/integrations/madrManifest.ts.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { liveSuccessor, type HunchStore } from "../store/hunchStore.js";
 import { isBareDraft } from "./statedReason.js";
 import { toPosixTarget } from "./paths.js";
+import { rejectedYetTaken } from "./dupdetect.js";
 import { canReplace, currentForTopic, elsewhere, isLive } from "./topics.js";
 import { evaluatePremises, type PremiseEnv } from "./premises.js";
-import { namesReplaced, type Doc } from "./livingDocs.js";
+import { namesGone, withdrawnOnly, type Doc } from "./livingDocs.js";
 import type { Decision } from "./types.js";
 import { scanDocAnchors } from "./docanchors.js";
-import { markdownDocs, STALE_MARKER, SRC_REF } from "./docscan.js";
+import { STALE_MARKER, SRC_REF } from "./docscan.js";
 import { computeWikiDrift } from "../wiki/wiki.js";
-import { readSpecs } from "../integrations/docEcho.js";
+import { leftLines, readDocs, readSpecs } from "../integrations/docEcho.js";
 import { ADR_FILE_RE } from "../extractors/adrImport.js";
+import { adrChanges } from "../integrations/adrFollow.js";
+import { exportedHlds } from "../integrations/generatedExports.js";
 import { computeMadrDrift, readMadrManifest } from "../integrations/madrManifest.js";
 import { rulesLeftBehind, rulesWithoutFiles } from "../extractors/moves.js";
 import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo, lastRemovalOf } from "../extractors/git.js";
 
-export const DRIFT_KINDS = ["dead-ref", "rule-covers-nothing", "rule-files-moved", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
+export const DRIFT_KINDS = ["dead-ref", "rule-covers-nothing", "rule-files-moved", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "doc-names-withdrawn", "doc-left-behind", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan", "adr-changed", "hld-stale", "rejected-taken"] as const;
 export type DriftKind = typeof DRIFT_KINDS[number];
 
 export interface DriftFinding {
@@ -56,19 +59,23 @@ export interface DriftReport {
 /** How long a record may be ahead of the code it is about before that needs somebody. */
 const EARLY_MS = 14 * 86_400_000;
 
-function followsReplaced(doc: Doc, replaced: ReadonlyMap<string, Decision>, byId: ReadonlyMap<string, Decision>, all: readonly Decision[]): DriftFinding[] {
-  return (replaced.size ? namesReplaced(doc, replaced) : []).flatMap(({ line, id }) => {
-    const current = liveSuccessor(replaced.get(id)!, byId, all)?.decision;
+/** The decisions that no longer hold: replaced, or withdrawn with nothing in their place. */
+const goneOf = (all: readonly Decision[]): Map<string, Decision> => new Map([...all.filter((d) => d.superseded_by), ...withdrawnOnly(all)].map((d) => [d.id, d] as const));
+
+function followsGone(doc: Doc, gone: ReadonlyMap<string, Decision>, byId: ReadonlyMap<string, Decision>, all: readonly Decision[]): DriftFinding[] {
+  return (gone.size ? namesGone(doc, gone) : []).flatMap<DriftFinding>(({ line, id }) => {
+    const d = gone.get(id)!, current = liveSuccessor(d, byId, all)?.decision;
+    if (!current && !d.superseded_by) return [{ kind: "doc-names-withdrawn" as const, id: doc.rel, detail: `line ${line}: follows ${id}, which was withdrawn, and nothing replaces it` }];
     return current ? [{ kind: "doc-names-replaced" as const, id: doc.rel, detail: `line ${line}: follows ${id}, which was replaced by ${current.id} — "${current.title}"` }] : [];
   });
 }
 
-/** Documents that still follow a decision this change replaced: `changed` holds its record. What a
+/** Documents that still follow a decision this change replaced or withdrew: `changed` holds its record. What a
  *  document said wrong before the change is `hunch drift`'s to tell, not every pull request's. */
 export function docsLeftBehind(decisions: readonly Decision[], root: string, changed: readonly string[]): DriftFinding[] {
   const touched = new Set(changed), byId = new Map(decisions.map((d) => [d.id, d] as const));
-  const replaced = new Map(decisions.filter((d) => d.superseded_by && touched.has(`.hunch/decisions/${d.id}.json`)).map((d) => [d.id, d] as const));
-  return replaced.size ? markdownDocs(root).flatMap(({ path, rel }) => followsReplaced({ rel, text: safeRead(path) }, replaced, byId, decisions)) : [];
+  const gone = new Map([...goneOf(decisions)].filter(([id]) => touched.has(`.hunch/decisions/${id}.json`)));
+  return gone.size ? readDocs(root).flatMap((doc) => followsGone(doc, gone, byId, decisions)) : [];
 }
 
 /** recordsOnly: judge the records alone, for a caller on a page-open budget. Skips the
@@ -206,15 +213,18 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
     }
   }
 
-  const replaced = new Map(decisions.filter((d) => d.superseded_by).map((d) => [d.id, d] as const));
+  const noLonger = goneOf(decisions), docs = recordsOnly ? [] : readDocs(root);
   // A spec that names a file by its old path still works, and should get the new one.
-  for (const [file, all] of recordsOnly ? [] : readSpecs(root).passages) for (const p of all) {
+  for (const [file, all] of recordsOnly ? [] : readSpecs(root, docs).passages) for (const p of all) {
     if (p.was) findings.push({ kind: "spec-file-moved", id: p.rel, detail: `line ${p.line}: ${p.was} is now ${file}` });
   }
 
+  // 4c. DOC-LEFT-BEHIND: a line written for a decision that was replaced or withdrawn lately.
+  for (const l of docs.length ? leftLines(root, decisions, docs) : []) findings.push({ kind: "doc-left-behind", id: l.rel, detail: `line ${l.line}: written for ${l.old}, which ${l.now}` });
+
   // One markdown pass feeds the prose checks (3 + 5): read each doc once.
-  for (const doc of recordsOnly ? [] : markdownDocs(root)) {
-    const text = safeRead(doc.path);
+  for (const doc of docs) {
+    const { text } = doc;
 
     // 3. DOC-STALE — a doc that still advertises "proposed / not implemented" while
     //    referencing code that exists. Heuristic + advisory; scoped to the repo's own
@@ -228,8 +238,8 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
       }
     }
 
-    // 4b. DOC-NAMES-REPLACED: a document that is to hold today names a decision that was replaced.
-    findings.push(...followsReplaced({ rel: doc.rel, text }, replaced, byId, decisions));
+    // 4b. DOC-NAMES-REPLACED: a document that is to hold today names a decision that was replaced or withdrawn.
+    findings.push(...followsGone(doc, noLonger, byId, decisions));
 
     // 5. DOC-ANCHORS (prose≠graph, decision-grounding for markdown) — a section
     //    PINNED via `<!-- hunch:topic <topic> <dec_id> -->` to a decision that has
@@ -257,6 +267,8 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
           id: doc.rel,
           detail: `line ${a.line}: prose pinned to superseded ${a.pin} (topic "${a.topic}"); the current decision is ${current.id} — "${current.title}". Reconcile the prose with it, then re-pin.`,
         });
+      } else if (!current && noLonger.has(a.pin) && !pinned.superseded_by) {
+        findings.push({ kind: "doc-names-withdrawn", id: doc.rel, detail: `line ${a.line}: pinned to ${a.pin} (topic "${a.topic}"), which was withdrawn, and nothing replaces it` });
       }
     }
   }
@@ -272,6 +284,18 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
   //     leaking into a public drift report is the same class of bug as one
   //     leaking into the export itself). Fires only where a corpus was exported.
   if (!recordsOnly) findings.push(...computeMadrDrift(store.json.loadAll("decisions"), root));
+
+  // 6b'. The other way round: a document somebody imported says something else now.
+  if (!recordsOnly) findings.push(...adrChanges(store, root).map((c) => ({ kind: "adr-changed" as const, id: c.rel, detail: c.text })));
+  // Without the local graph every design document would look behind.
+  if (!recordsOnly && !store.graphMissing()) for (const { file, state } of exportedHlds(store, root)) {
+    if (state === "stale") findings.push({ kind: "hld-stale", id: file, detail: "written before the memory last changed" });
+  }
+
+  // 2b. REJECTED-TAKEN: two current decisions about one file, and the later takes what the earlier turned down.
+  for (const { taken, of, option } of rejectedYetTaken(decisions.filter((d) => isLive(d) && !isBareDraft(d) && !elsewhere(d)))) {
+    findings.push({ kind: "rejected-taken", id: taken.id, detail: `"${taken.title}" takes what ${of.id} "${of.title}" turned down (${option.replace(/\s+/g, " ").slice(0, 80)}), and both are current` });
+  }
 
   // 6c. RULE-COVERS-NOTHING: a rule that had files, and lost all of them to a move Git can't prove
   //     or a deletion. It looks armed and never fires. One made for files to come is no drift.
@@ -337,12 +361,4 @@ function referenceExists(store: HunchStore, root: string, kind: "decisions" | "f
   // containment check on Windows (issue #31).
   if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return false;
   return existsSync(candidate);
-}
-
-function safeRead(path: string): string {
-  try {
-    return readFileSync(path, "utf8");
-  } catch {
-    return "";
-  }
 }
