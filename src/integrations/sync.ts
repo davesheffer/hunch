@@ -697,7 +697,7 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
       const ignored = ignoredHeld(publicHunchDir, env, paths);
       if (!ignored) { result = none("held .hunch/ files not staged: git could not report ignore rules"); return; }
       if (ignored.size > 0) {
-        notices.push(`${ignored.size} held .hunch/ file(s) are now gitignored and were not folded`);
+        notices.push(`${ignored.size} saved record file(s) stay out of this commit and on this machine: Git ignores them now, because the memory moved out of this repository. \`hunch sync\` takes them along`);
         held = Object.fromEntries(Object.entries(held).filter(([path]) => !ignored.has(path)));
         writeHeldCaptures(publicHunchDir, held);
         paths = paths.filter((path) => !ignored.has(path));
