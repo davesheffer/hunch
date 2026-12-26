@@ -87,6 +87,7 @@ import { registerTaskReportTools, startTask } from "./taskReportTools.js";
 import { EdgeSchema, ResourceSchema, type Runbook } from "../core/types.js";
 import { compareCandidates } from "../core/compare.js";
 import { checkConformance } from "../core/conformance.js";
+import { judgeDecisionFiles } from "../core/ruleChanges.js";
 import { ConstitutionService, policyEvaluationEnvelope } from "../constitution/service.js";
 import { NOT_UPGRADABLE_REASON, isUpgradableCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { sourceGraphSnapshot } from "../constitution/evaluator.js";
@@ -3866,14 +3867,26 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const scope = commit ? `commit ${commit}` : base ? `${base}..HEAD` : working ? "working changes" : "staged changes";
         const freshAt = checkFreshnessRevision({ base, commit }, root);
         const report = store.buildCheckReport(files, gate.diff, { strict: true, lastChange: (f) => lastChangeDate(f, root, freshAt), diffStatus: gate });
-        if (!files.length && reportIsClean(report)) return ok(`VERDICT: ✅ PASS — no changed files in ${scope}.`);
-        const v = verdict(report);
+        // What decisions say about the structure, also those a person signed and this change takes away.
+        const decisions = store.recs("decisions");
+        const dropped = judgeDecisionFiles(gate.decisions ?? [], (id) => decisions.find((d) => d.id === id)).enforce.filter((d) => d.how).map((d) => d.decision);
+        const said = [...decisions, ...dropped.filter((d) => !decisions.some((x) => x.id === d.id))].some((d) => d.conformance?.length);
+        const broken = new Map<string, string>();
+        let unread = "";
+        if (said) try {
+          const graph = scanRepo(store, root, { churn: false, source: commit ? { kind: "commit", ref: commit } : base ? { kind: "base" } : { kind: working ? "working" : "staged" } });
+          assertCompleteRepoScan(graph);
+          for (const c of [...checkConformance(store, { graph }), ...checkConformance(store, { graph, decisions: dropped })]) if (!c.satisfied && !c.draft) broken.set(`${c.decision} ${c.detail}`, `- ${c.decision} "${c.title}": ${c.detail}`);
+        } catch (e) { unread = `**What decisions say about the structure could not be checked**: ${(e as Error).message.split("\n")[0]}\n\n`; }
+        const structure = broken.size ? `**The code no longer does what was decided**\n${[...broken.values()].join("\n")}\n\n` : unread;
+        if (!files.length && !structure && reportIsClean(report)) return ok(`VERDICT: ✅ PASS — no changed files in ${scope}.`);
+        const judged = verdict(report), v = broken.size ? "block" : unread && judged === "pass" ? "warn" : judged;
         const head = v === "block"
           ? "VERDICT: ⛔ BLOCK — a recorded guard requires review; inspect the cited scope and evidence below before merge."
           : v === "warn"
             ? "VERDICT: ⚠ WARN — this change touches engineering memory; review the cited why below before merge."
             : "VERDICT: ✅ PASS — touches no recorded invariants and re-introduces nothing deliberately retired.";
-        return ok(`${head}\n(scope: ${scope}, ${files.length} file(s))\n\n${renderMarkdown(report)}`);
+        return ok(`${head}\n(scope: ${scope}, ${files.length} file(s))\n\n${structure}${renderMarkdown(report)}`);
       } catch (e) {
         return err(`Failed to compute merge verdict: ${(e as Error).message}`);
       }

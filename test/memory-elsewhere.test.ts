@@ -124,6 +124,9 @@ test("on another computer a private project says that its memory is elsewhere an
     assert.match(hook(home, { hook_event_name: "UserPromptSubmit", session_id: `s2-${base}`, prompt: "No, never use floats for money, always use cents" }), /tell them this once/, "but what they want kept would be lost");
     const passerBy = computer(base, "Cy").on("cy", code);
     assert.match(hook(passerBy, { ...start, session_id: `c1-${base}` }), /don't raise it unless the user asks/);
+    const edit = { hook_event_name: "PreToolUse", session_id: `c2-${base}`, tool_name: "Edit", tool_input: { file_path: join(passerBy.root, "src/tax.ts"), old_string: "1", new_string: "2" } };
+    assert.match(hook(passerBy, edit), /isn't connected on this computer/, "cloned while the session ran: the first edit says it");
+    assert.doesNotMatch(hook(passerBy, edit), /isn't connected/, "once");
 
     assert.match(cli(home, []), /nothing on this computer[\s\S]*hunch private --repo <its address>/);
     const sync = cli(home, ["sync"]);

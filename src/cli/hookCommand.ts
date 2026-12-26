@@ -999,7 +999,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // A rejected approach on its way back, said once per decision: from a draft too, as a hint.
       let back: string | null = null;
       try { back = comebackNote(evt.session_id, vetoes()); } catch { /* the edit goes on without it */ }
-      const text = [...broken, back, ...signed, changed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
+      // Cloned while the session ran, or worked on from the folder above: the start of the session didn't say it.
+      const elsewhere = evt.session_id && memoryElsewhere(root) ? notConnected(root, evt, ELSEWHERE_LINE, "private") : "";
+      const text = [...broken, elsewhere, back, ...signed, changed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
       const recalled = grounded?.recalled ?? undefined;
       if (!text) { // no noise on files Hunch hasn't learned yet
         if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));
