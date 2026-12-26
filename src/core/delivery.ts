@@ -282,9 +282,9 @@ function sourceTier(source: string | undefined): string {
   return source || "unknown";
 }
 
-/** One spelling for the forms of a word: merge, merges, merged, merging. */
 /** The same few thousand words make up every record. */
 const stems = new Map<string, string>();
+/** One spelling for the forms of a word: merge, merges, merged, merging. */
 function stemToken(token: string): string {
   let stem = stems.get(token);
   if (stem === undefined) {
