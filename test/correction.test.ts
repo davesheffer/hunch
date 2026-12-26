@@ -4,12 +4,21 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { looksLikeCorrection, buildCorrectionConstraint, CORRECTION_NUDGE } from "../src/core/correction.js";
+import { looksLikeCorrection, sameRule, buildCorrectionConstraint, CORRECTION_NUDGE } from "../src/core/correction.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { blockingInScope, signedRuleNote } from "../src/core/hookpolicy.js";
 
 const NOW = "2026-06-20T00:00:00.000Z";
+
+test("a rule said again with other quotes, capitals or no full stop is the same rule; other words are not", () => {
+  const rule = buildCorrectionConstraint({ rule: "Never write `any` in the API." }, NOW);
+  for (const again of ["never write any in the API", "Never write “any” in the  API!"]) assert.equal(sameRule([rule], again)?.id, rule.id, again);
+  for (const other of ["Never write any in the CLI", "Always write any in the API", "", "."]) assert.equal(sameRule([rule], other), undefined, other);
+  const limit = buildCorrectionConstraint({ rule: "Timeouts are < 30s" }, NOW);
+  assert.equal(sameRule([limit], "Timeouts are > 30s"), undefined);
+  assert.equal(sameRule([{ ...rule, status: "retired" }], rule.statement), undefined);
+});
 
 test("looksLikeCorrection fires on real corrections", () => {
   for (const p of [

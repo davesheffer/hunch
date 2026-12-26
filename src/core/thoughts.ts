@@ -46,6 +46,12 @@ const clip = (text: string, max: number): string => (text.length > max ? `${text
 export const questionKey = (question: string): string =>
   question.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+/** "Redis or Postgres for the queue" and "Postgres or Redis for the queue" are one question. */
+const OR = "(?:or|vs|versus|oder|ou|או|или)";
+const CHOICES = new RegExp(`(?<=^| )[\\p{L}\\p{N}]+(?: ${OR} [\\p{L}\\p{N}]+)+(?= |$)`, "gu");
+export const threadKey = (question: string): string =>
+  questionKey(question).replace(CHOICES, (all) => all.split(new RegExp(` ${OR} `, "u")).sort().join(" or "));
+
 /** A name a teammate can use, or "" when Git only knows an email. */
 export const personName = (gitName: string): string => (gitName.includes("@") ? "" : clean(gitName, 60));
 
@@ -98,7 +104,7 @@ export const withoutUndone = (thoughts: readonly Thought[], undone: (decisionId:
 export function threadsOf(thoughts: readonly Thought[]): Thread[] {
   const by = new Map<string, Thought[]>();
   for (const t of thoughts) {
-    const key = questionKey(t.question);
+    const key = threadKey(t.question);
     if (key) by.set(key, [...(by.get(key) ?? []), t]);
   }
   return [...by].map(([key, list]) => {
@@ -114,7 +120,7 @@ export function threadsOf(thoughts: readonly Thought[]): Thread[] {
 /** The thread a tht_* id or a question names. */
 export function threadFor(threads: readonly Thread[], ref: string): Thread | undefined {
   const byId = threads.find((t) => t.entries.some((e) => e.id === ref.trim()));
-  return byId ?? threads.find((t) => t.key === questionKey(ref));
+  return byId ?? threads.find((t) => t.key === threadKey(ref));
 }
 
 const touches = (scope: readonly string[], file: string): boolean =>

@@ -25,7 +25,7 @@ import { Command } from "commander";
 import { HOOK_LAUNCHER_FILE, hunchPaths, hunchPathsForDir, type HunchPaths, findRoot, toPosixTarget, isDir, realpathNorm, repoRelativeTarget, safeRepoScope } from "../core/paths.js";
 import { writeFileAtomic } from "../core/io.js";
 import { boundedSpawnSync } from "../core/boundedSpawn.js";
-import { looksLikeCorrection, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
+import { looksLikeCorrection, sameRule, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { registerIntegrationCommands } from "./integrations.js";
@@ -35,7 +35,7 @@ import { registerStateCommands } from "./state.js";
 import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } from "./serve.js";
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
-import { noSuchFile, whyLine } from "../core/whyNothing.js";
+import { noSuchFile, noSuchFileFor, whyLine } from "../core/whyNothing.js";
 import { answeredAbove, hasMemory, homeCard } from "./homeCommand.js";
 import { notHereYet, putInOrder } from "./putInOrder.js";
 import { runDailyCheck } from "../core/leftovers.js";
@@ -200,7 +200,7 @@ import { adoptProsePrompt } from "../wiki/adopt.js";
 import { canReplace, topicCollisions, isInForce, liveForTopic } from "../core/topics.js";
 import { kindOfId, editRecord, linkRecord, removeRecord, restoreRecord, unsign, type EditResult, type MemoryKind, type MemoryRecord } from "../core/memoryEdit.js";
 import { NEW_KINDS, isNewKind, newRecord } from "../core/memoryNew.js";
-import { ADR_DIR_CANDIDATES, ADR_FILE_RE, mapAdrCorpus } from "../extractors/adrImport.js";
+import { ADR_DIR_CANDIDATES, ADR_FILE_RE, looksLikeAdr, mapAdrCorpus } from "../extractors/adrImport.js";
 import { confirmCommand, countersignConstraint, countersignDecision, planBatchConfirm, resign } from "../core/countersign.js";
 import { LOCK_KINDS, LOCKS_FILE, fileSha, lockFor, lockablePath, readLocks, removeLock, setLock, verifyLocks, type LockKind } from "../core/locks.js";
 import { createInterface } from "node:readline/promises";
@@ -4820,6 +4820,7 @@ program
     const w = store.why(target, { asOf });
     // A topic names its current decision (two of them, when the topic is contested).
     if (!asOf && !w.byId?.record) w.decisions.unshift(...liveForTopic(store.told(store.allRecs("decisions")), target).filter((d) => !w.decisions.some((x) => x.id === d.id)));
+    if (!asOf && store.isQuestion(target, w)) w.constraints = [];
     const shown = new Set([...w.decisions, ...w.constraints].map((r) => r.id));
     if (opts.json) {
       const stale = new Set((await staleBatched(store, root, shown)).map((x) => x.id));
@@ -4836,13 +4837,15 @@ program
       return;
     }
     const staleIds = new Set((await staleBatched(store, root, shown)).map((s) => s.id));
-    const drift = (id: string) => (staleIds.has(id) ? " ⚠STALE" : "");
+    const drift = (id: string) => (staleIds.has(id) ? " (its file changed since)" : "");
     console.log(asOf ? `Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n` : `Why "${target}":\n`);
     if (w.decisions.length) {
       console.log("DECISIONS:");
       for (const d of w.decisions) console.log(`  • ${d.id} [${standing(d)}]${priv(d.id)}${drift(d.id)} ${d.title}\n      ${whyLine(d)} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
     }
     if (w.constraints.length) {
+      const typo = asOf ? null : noSuchFileFor(root, target, w);
+      if (typo) console.log(`${typo} These rules hold for every file:\n`);
       console.log("CONSTRAINTS (must not break):");
       for (const c of w.constraints) console.log(`  • ${c.id} [${c.severity}${ruleStateTag(c)}]${priv(c.id)}${drift(c.id)} ${c.statement}`);
     }
@@ -5248,7 +5251,8 @@ program
       if (!dir || !existsSync(join(root, dir))) {
         return fail(dirArg ? `ADR directory not found: ${dirArg}` : `no ADR corpus found (probed: ${ADR_DIR_CANDIDATES.join(", ")})`);
       }
-      const files = readdirSync(join(root, dir)).filter((f) => ADR_FILE_RE.test(f)).sort();
+      const all = readdirSync(join(root, dir)).sort(), files = all.filter((f) => ADR_FILE_RE.test(f)), others = all.filter(looksLikeAdr);
+      if (others.length) console.log(`  ⚠ not read, because the name isn't like 0001-use-postgres.md: ${others.slice(0, 5).join(", ")}${others.length > 5 ? ` and ${others.length - 5} more` : ""}`);
       if (!files.length) return fail(`no NNNN-slug.md ADR files in ${dir}`);
       const sources = files.map((f) => {
         const relPath = `${dir}/${f}`;
@@ -5306,8 +5310,8 @@ program
       const home = store.captureHome(!!opts.private, "decisions");
       if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
       const flush = flushCapture(store, hunchPaths(root).hunch, !!opts.private, `hunch: import ${decisions.length} ADR(s) from ${dir}`, undefined, undefined, "decisions");
-      const live = decisions.filter((d) => d.status === "accepted").length;
-      console.log(`✓ imported ${decisions.length} ADR(s) from ${dir} (${created} new, ${updated} updated; ${live} live, ${decisions.length - live} historical)${opts.private ? " [private overlay]" : ""}`);
+      const live = decisions.filter((d) => d.status === "accepted").length, proposed = decisions.filter((d) => d.status === "proposed").length;
+      console.log(`✓ imported ${decisions.length} ADR(s) from ${dir} (${created} new, ${updated} updated; ${live} live, ${proposed ? `${proposed} proposed, ` : ""}${decisions.length - live - proposed} historical)${opts.private ? " [private overlay]" : ""}`);
       const pending = pendingImportedAdrReviews(decisions);
       if (pending.length) {
         console.log(`  ${pending.length} of them work as unsigned advice. To sign any: hunch signoff --all, or hunch review`);
@@ -6423,6 +6427,8 @@ program
     const { store, root } = storeFor();
     try {
       const home = store.captureHome(false, collection);
+      const said = kind === "constraint" ? sameRule(store.allRecs("constraints"), text) : undefined;
+      if (said) return fail(`${said.id} already exists ("${said.statement}") — edit it instead of adding it again`);
       if (opts.supersedes && heldByAll(store, "decisions", opts.supersedes)) return fail(SEEN_BY_ALL);
       if (opts.supersedes && store.getRec("decisions", opts.supersedes) && !store.decisionInStore(opts.supersedes, home === "private")) {
         return fail(`"${opts.supersedes}" is not in the ${home} memory this decision goes to, so it can't be replaced from here`);
@@ -6450,9 +6456,11 @@ program
         console.log(JSON.stringify({ changed: true, id: after.id, kind, home, before: null, after, flush, uncommitted }));
         return;
       }
-      if (kind === "constraint" && !byPerson) console.log(`  ↳ recorded as a DRAFT (agent_recorded): a person must approve it with "hunch review --confirm ${after.id}" before it is enforced.`);
-      if (kind === "finding") console.log(`✓ added finding ${after.id}`); // an observation: nobody signs it
+      if (kind === "constraint" && !byPerson) console.log(`✓ added constraint ${after.id}, recorded as a DRAFT: it warns, and is enforced once a person signs it: ${confirmCommand(after.id, { private: home === "private" })}`);
+      else if (kind === "finding") console.log(`✓ added finding ${after.id}`); // an observation: nobody signs it
       else console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
+      const nowhere = kind === "constraint" ? missingScopeNote(root, (after as Constraint).scope) : null;
+      if (nowhere) console.log(`  ⚠ ${nowhere}`);
       if (closed) console.log(`✓ ${closed.id} superseded by ${after.id}.${docEchoNote(root, closed, after as Decision)}`);
       if (kind === "decision") for (const l of watchLines(after as Decision)) console.log(`  watching for ${l}`);
       if (kind === "decision") {

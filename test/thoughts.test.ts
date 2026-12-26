@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { newsText, NEWS_MAX_CHARS, questionKey, teamNews, threadFor, threadLine, threadsOf, thoughtAfter, personName, withoutUndone, type ThoughtInput } from "../src/core/thoughts.js";
+import { newsText, NEWS_MAX_CHARS, questionKey, teamNews, threadFor, threadLine, threadsOf, thoughtAfter, personName, withoutUndone, type ThoughtInput, threadKey } from "../src/core/thoughts.js";
 import { ThoughtSchema, type Thought } from "../src/core/types.js";
 
 const at = (h: number): string => new Date(Date.parse("2026-01-01T00:00:00Z") + h * 3_600_000).toISOString();
@@ -66,4 +66,11 @@ test("news: your own thinking only from before this session, first and under its
   assert.deepEqual(keys, ["retry queue", "which bank"]);
   assert.match(text, /^Hunch - the user stopped in the middle.*\n- "Retry queue\?" \(the user, 3h ago.*Leaning: queue \(private: keep it out.*\nHunch - from your team.*\n- "Which bank\?" \(Ben/);
   assert.ok(text.length <= NEWS_MAX_CHARS);
+});
+
+test("the same choice asked the other way round is the same question", () => {
+  assert.equal(threadKey("Redis or Postgres for the queue?"), threadKey("Postgres or Redis for the queue"));
+  assert.equal(threadKey("Kafka, or Redis or Postgres?"), threadKey("Postgres or Kafka or Redis"));
+  assert.notEqual(threadKey("Move from Redis to Postgres?"), threadKey("Move from Postgres to Redis?"));
+  assert.notEqual(threadKey("Redis or Postgres for the queue?"), threadKey("Redis or Postgres for the cache?"));
 });

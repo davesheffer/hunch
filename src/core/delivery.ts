@@ -7,6 +7,7 @@
  * receipt only `delivered`, never every record returned by retrieval.
  */
 import { replacedNote } from "./standing.js";
+import { isKorean, isUnspaced, koreanStem, unspacedWords } from "./unspaced.js";
 import { hebrewStem } from "./hebrew.js";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -287,7 +288,7 @@ const stems = new Map<string, string>();
 function stemToken(token: string): string {
   let stem = stems.get(token);
   if (stem === undefined) {
-    stem = /^[a-z0-9]+$/.test(token) ? withoutEnding(token).replace(/(?<=^.{4,})e$/, "") : hebrewStem(token);
+    stem = /^[a-z0-9]+$/.test(token) ? withoutEnding(token).replace(/(?<=^.{4,})e$/, "") : isKorean(token) ? koreanStem(token) : hebrewStem(token);
     if (stems.size < 20_000) stems.set(token, stem);
   }
   return stem;
@@ -306,8 +307,8 @@ function withoutEnding(token: string): string {
 
 export function lexicalTokens(value: string): Set<string> {
   const expanded = value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
-  const words = expanded.match(/[\p{L}\p{N}]+/gu) ?? [];
-  return new Set(words.map(stemToken).filter((token) => token.length >= 3 && !TASK_STOP_WORDS.has(token)));
+  const words = (expanded.match(/[\p{L}\p{N}]+/gu) ?? []).flatMap((word) => (isUnspaced(word) ? unspacedWords(word) : [word]));
+  return new Set(words.map(stemToken).filter((token) => token.length >= (isUnspaced(token) || isKorean(token) ? 2 : 3) && !TASK_STOP_WORDS.has(token)));
 }
 
 function codeSyntaxTokens(value: string): Set<string> {

@@ -11,7 +11,7 @@ import { lexicalTokens, type DeliverySupplement } from "../core/delivery.js";
 import { noteOpened, sessionSince, unopened } from "../core/hookcache.js";
 import { liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { loadOrCreateMachine } from "../core/machine.js";
-import { NEWS_KEY, newsText, personName, questionKey, teamNews, threadFor, threadLine, threadsOf, threadTouches, thoughtAfter, withoutUndone, type Thread, type ThoughtInput } from "../core/thoughts.js";
+import { NEWS_KEY, newsText, personName, questionKey, teamNews, threadFor, threadKey, threadLine, threadsOf, threadTouches, thoughtAfter, withoutUndone, type Thread, type ThoughtInput } from "../core/thoughts.js";
 import type { Decision, Finding, Thought } from "../core/types.js";
 import { currentBranch, gitCommonDir, gitUserName } from "../extractors/git.js";
 import type { HunchStore, Privacy } from "../store/hunchStore.js";
@@ -73,7 +73,7 @@ function write(store: HunchStore, root: string, ref: string, asked: Privacy, nex
   const id = thoughtId(key, who, `${cloneKey(root)}${isPrivate ? "\0private" : ""}`);
   const prior = home === "private" ? store.getPrivateRec("thoughts", id) : store.json.get("thoughts", id);
   const thought = store.putCapture("thoughts", next(prior, { id, question, who, branch: currentBranch(root) || null, now: new Date().toISOString() }), isPrivate);
-  const thread = threadsOf([...homeRecs(store, home, isPrivate).filter((t) => t.id !== id), thought]).find((t) => t.key === key)!;
+  const thread = threadsOf([...homeRecs(store, home, isPrivate).filter((t) => t.id !== id), thought]).find((t) => t.key === threadKey(question))!;
   return { thought, thread, home, isPrivate, existed: !!prior };
 }
 
@@ -95,7 +95,7 @@ export function settleThought(store: HunchStore, root: string, ref: string, deci
 export function settledByDecision(store: HunchStore, root: string, decision: Decision, settles: string | undefined): Recorded | null {
   if (settles) return settleThought(store, root, settles, decision.id);
   if (decision.status !== "accepted") return null;
-  const keys = new Set([decision.topic ?? "", decision.title].map(questionKey).filter(Boolean));
+  const keys = new Set([decision.topic ?? "", decision.title].map(threadKey).filter(Boolean));
   const match = threads(store).find((t) => t.state === "open" && keys.has(t.key));
   return match ? settleThought(store, root, match.entries[0]!.id, decision.id) : null;
 }

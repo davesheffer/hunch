@@ -11,6 +11,7 @@
  *   - fragility():      ranked fragility report with evidence
  */
 import { hebrewForms } from "../core/hebrew.js";
+import { isKorean, isUnspaced, koreanStem, unspacedWords } from "../core/unspaced.js";
 import { promptPaths } from "../core/taskSelection.js";
 import { isTestFile } from "../core/testFiles.js";
 import { isReadBug } from "../core/unreadBug.js";
@@ -44,7 +45,7 @@ import {
   sameGitPublication,
   scopedLastChangeDates, unreadableRecordFile,
 } from "../extractors/git.js";
-import { MAX_PATH_CHARS, included, isExclusion, leavesOut, pathMatchesGlob, scopeCovers, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
+import { MAX_PATH_CHARS, holdsEverywhere, included, isExclusion, leavesOut, pathMatchesGlob, scopeCovers, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
 import { cochangeFor } from "../core/cochange.js";
 import { withServedDatabase } from "../core/served.js";
 import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectTaskSlots, type RankingContext, type RankingQuery, type RankingWeights, type SlotOptions, type TaskSelection } from "../core/taskRanking.js";
@@ -1505,7 +1506,8 @@ export class HunchStore {
       const matched = new Map<string, { weight: number; terms: number }>();
       let asked = 0;
       for (const term of terms) {
-        const refs = uses.all(toFtsQuery([term])!) as Array<{ ref: string }>;
+        const match = this.matchFor([term]);
+        const refs = match ? uses.all(match) as Array<{ ref: string }> : [];
         const weight = Math.log(1 + (total - refs.length + 0.5) / (refs.length + 0.5));
         asked += weight;
         for (const { ref } of refs) {
@@ -1516,7 +1518,7 @@ export class HunchStore {
       const rows = this.db.prepare(
         `SELECT ref, kind, title, snippet(search, 3, '[', ']', '…', 12) AS snippet, bm25(search) AS score
          FROM search WHERE search MATCH ? AND kind IN (${kinds}) ORDER BY score LIMIT ?`,
-      ).all(toFtsQuery(terms)!, Math.max(limit, 50)) as unknown as SearchHit[];
+      ).all(this.matchFor(terms) ?? '""', Math.max(limit, 50)) as unknown as SearchHit[];
       const scored = rows.map((hit) => ({ hit: { ...hit }, share: (matched.get(hit.ref)?.weight ?? 0) / asked, terms: matched.get(hit.ref)?.terms ?? 0 }))
         .filter((r) => r.terms > 1 || r.share >= 0.5)
         .map((r) => ({ hit: r.hit, answers: r.hit.score * r.share }))
@@ -1529,7 +1531,24 @@ export class HunchStore {
 
   /** The MATCH expression for a free-text query. */
   private ftsMatch(query: string): string | null {
-    return toFtsQuery(this.queryTerms(query));
+    return this.matchFor(this.queryTerms(query));
+  }
+
+  /** Search words as a tolerant FTS5 MATCH expression, or null for none. */
+  private matchFor(terms: readonly string[]): string | null {
+    // Quoted, and OR-ed so recall is high. A prefix match is for partial words: on a word of up
+    // to three letters it finds a different one ("to" -> token, total).
+    const forms = terms.flatMap((term) => isUnspaced(term) ? this.runsWith(term).map((run) => `"${run}"`)
+      : isKorean(term) ? [`"${koreanStem(term)}"*`]
+      : hebrewForms(term).map((t) => [...t].length > 3 ? `"${t}"*` : `"${t}"`));
+    return forms.length ? forms.join(" OR ") : null;
+  }
+
+  /** The indexed runs of text a Chinese or Japanese word stands in: without spaces, the index
+   *  holds whole phrases as one word. Throws without FTS5, where the caller scans the text itself. */
+  private runsWith(word: string): string[] {
+    this.db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS temp.search_words USING fts5vocab('main', 'search', 'row')`);
+    return (this.db.prepare(`SELECT term FROM temp.search_words WHERE instr(term, ?) ORDER BY doc DESC LIMIT 100`).all(word) as Array<{ term: string }>).map((r) => r.term);
   }
 
   /** The words of a query to look up. A pasted log has thousands, more than FTS5 takes: the
@@ -1539,7 +1558,7 @@ export class HunchStore {
     if (terms.length <= MAX_SEARCH_TERMS) return terms;
     try {
       const uses = this.db.prepare(`SELECT count(*) c FROM (SELECT 1 FROM search WHERE search MATCH ? LIMIT 1000)`);
-      const used = terms.slice(0, MAX_COUNTED_TERMS).map((term) => ({ term, n: (uses.get(`"${term}"`) as { c: number }).c })).filter((t) => t.n);
+      const used = terms.slice(0, MAX_COUNTED_TERMS).map((term) => ({ term, n: (uses.get(this.matchFor([term]) ?? '""') as { c: number }).c })).filter((t) => t.n);
       return used.sort((a, b) => a.n - b.n).slice(0, MAX_SEARCH_TERMS).map((t) => t.term);
     } catch {
       return terms.slice(0, MAX_SEARCH_TERMS);
@@ -1642,7 +1661,7 @@ export class HunchStore {
    * where this fallback is the only search there is. Escaping keeps the term literal;
    * leaving `_` unescaped would silently over-match instead. */
   private likeSearch(query: string, limit: number, kind?: string, allowedIds?: readonly string[]): SearchHit[] {
-    const terms = (query.toLowerCase().match(/[\p{L}\p{N}_]+/gu)
+    const terms = (query.toLowerCase().match(/[\p{L}\p{N}_]+/gu)?.flatMap((term) => (isUnspaced(term) ? unspacedWords(term) : [term]))
       ?? [query.toLowerCase().trim()].filter(Boolean)).slice(0, 32);
     if (!terms.length) return [];
     const predicates = terms.map(() => `(lower(title) LIKE ? ESCAPE '\\' OR lower(body) LIKE ? ESCAPE '\\')`).join(" OR ");
@@ -2860,7 +2879,7 @@ export class HunchStore {
     let staleIds = new Set<string>();
     if (opts.strict && opts.lastChange) {
       const ask = new Set([...vetoes.map((v) => v.decision), ...[...direct.values()].filter(({ c }) => c.severity === "blocking" && !effectiveForbids(c)).map(({ c }) => c.id)]);
-      if (ask.size) staleIds = new Set(this.staleness(opts.lastChange, ask).map((s) => s.id));
+      if (ask.size) staleIds = new Set(this.staleness(opts.lastChange, ask, undefined, true).map((s) => s.id));
       if (vetoes.some((v) => staleIds.has(v.decision))) vetoes = this.vetoHits(content, files, staleIds);
     }
     const redundant = this.redundantSymbols(an.addedSymbols, files, {
@@ -3293,16 +3312,22 @@ export class HunchStore {
     const asked = (id: string): boolean => !only || only.has(id);
     const all = new Set<string>();
     for (const d of this.allRecs("decisions")) if (asked(d.id) && d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
-    for (const c of this.allRecs("constraints")) if (asked(c.id) && c.provenance.last_verified) included(c.scope).forEach((f) => all.add(f));
+    for (const c of this.allRecs("constraints")) if (asked(c.id) && c.provenance.last_verified) this.filesNamedBy(c).forEach((f) => all.add(f));
     for (const f of this.allRecs("findings")) if (asked(f.id) && f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
     return [...all];
+  }
+
+  /** The files a rule names one by one. A rule for a folder or for everything is about whatever
+   *  comes there: any commit at all would make it look out of date. */
+  private filesNamedBy(c: Constraint): string[] {
+    return included(c.scope).filter((g) => !/[*?{]/.test(g) && !this.isFolder(g.replace(/\/+$/, "")));
   }
 
   /** Drift detection (DESIGN §9 "staleness kills trust"): a decision/constraint
    *  is STALE when a file in its scope changed AFTER it was last verified. The
    *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). `only` limits the
-   *  question to those ids. */
-  staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions")): StaleRecord[] {
+   *  question to those ids; `folders` also asks about the rules for a whole folder, as the strict check does. */
+  staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions"), folders = false): StaleRecord[] {
     const out: StaleRecord[] = [];
     const check = (kind: string, id: string, files: readonly string[], verified: string | undefined) => {
       if (only && !only.has(id)) return;
@@ -3317,7 +3342,7 @@ export class HunchStore {
       if (newest) out.push({ kind, id, last_verified: verified, changed_at: newest, files: files.slice(0, 8) });
     };
     for (const d of decisions) check("decision", d.id, d.related_files, d.provenance.last_verified);
-    for (const c of this.allRecs("constraints")) check("constraint", c.id, included(c.scope), c.provenance.last_verified);
+    for (const c of this.allRecs("constraints")) check("constraint", c.id, folders ? included(c.scope) : this.filesNamedBy(c), c.provenance.last_verified);
     // A LIVE finding whose affected files changed after it was observed/verified may
     // be silently fixed (or worse) — flag for re-verification (re-run its method).
     for (const f of this.allRecs("findings")) {
@@ -3361,7 +3386,7 @@ export class HunchStore {
    *  shares a word with the phrase must not stand in for every decision and rule about it. */
   contextFor(target: string, budget = 1500, opts: { asOf?: string } = {}): { ctx: AssembledContext; hits: SearchHit[]; named: boolean; files?: string[] } {
     const ctx = this.assembleContext(target, budget, opts);
-    const named = !!(ctx.constraints.length || ctx.decisions.length || (ctx.bugs.length && !ctx.bugs_by_text) || ctx.blast_radius.length
+    const named = !!(ctx.constraints.some((c) => !holdsEverywhere(c.scope)) || ctx.decisions.length || (ctx.bugs.length && !ctx.bugs_by_text) || ctx.blast_radius.length
       || ctx.findings.length || ctx.landscape?.resources.length || ctx.landscape?.relationships.length);
     if (named || opts.asOf || this.isPathTarget(ctx.target)) return { ctx, hits: [], named };
     const files = promptPaths(target, this.paths.root).filter((f) => this.isKnownPath(f)).slice(0, 3);
@@ -3375,7 +3400,7 @@ export class HunchStore {
       files,
       ctx: {
         ...ctx,
-        constraints: found("constraints") as Constraint[],
+        constraints: [...new Map([...found("constraints") as Constraint[], ...ctx.constraints].map((c) => [c.id, c])).values()],
         decisions: found("decisions") as Decision[],
         bugs: found("bugs") as Bug[],
         findings: found("findings") as Finding[],
@@ -3408,6 +3433,13 @@ export class HunchStore {
   }
 
   /** Whether `target` names a place in the repository, on record or not, rather than text to search for. */
+  /** Whether a target is a word or a question: no file, symbol or component, so the rules for the
+   *  whole project are no answer to it. */
+  isQuestion(target: string, w: WhyResult): boolean {
+    return !w.byId && !w.decisions.length && !w.bugs.length && !w.symbols.length && !w.components.length
+      && w.constraints.every((c) => holdsEverywhere(c.scope)) && !this.isPathTarget(target) && !this.isFolder(target);
+  }
+
   private isPathTarget(target: string): boolean {
     if (target.length > MAX_PATH_CHARS || /\s/.test(target)) return false;
     return this.isKnownPath(target) || (target.includes("/") && (/\.[a-z0-9]{1,8}$/i.test(target) || existsSync(join(this.paths.root, target))));
@@ -3762,20 +3794,12 @@ function relevantHits(hits: SearchHit[]): SearchHit[] {
 const MAX_SEARCH_TERMS = 64;
 const MAX_COUNTED_TERMS = 5_000;
 
-/** Search words as a tolerant FTS5 MATCH expression, or null for none. */
-function toFtsQuery(terms: readonly string[]): string | null {
-  if (!terms.length) return null;
-  // Quoted, and OR-ed so recall is high. A prefix match is for partial words: on a word of up
-  // to three letters it finds a different one ("to" -> token, total).
-  return terms.flatMap(hebrewForms).map((t) => [...t].length > 3 ? `"${t}"*` : `"${t}"`).join(" OR ");
-}
-
 /** The words of a query worth looking up, once each: sentence words ("the", "should") and those
  *  that hand out a job ("add", "fix") say nothing about the subject. A query of only such words
  *  keeps them. */
 function searchTerms(q: string): string[] {
   // Unicode word chars so accented/non-Latin terms still tokenize for FTS.
-  const terms = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
+  const terms = [...new Set((q.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).flatMap((term) => (isUnspaced(term) ? unspacedWords(term) : [term])))];
   const telling = terms.filter((t) => !SENTENCE_WORDS.has(t));
   return telling.length ? telling : terms;
 }

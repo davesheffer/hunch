@@ -20,7 +20,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { callerArgs, withNested } from "./callerArgs.js";
-import { noSuchFile, whyLine } from "../core/whyNothing.js";
+import { noSuchFile, noSuchFileFor, whyLine } from "../core/whyNothing.js";
 import { hunchPaths, findRoot, repoFiles, toPosixTarget, repoRelativeTarget } from "../core/paths.js";
 import { matchSymbolsTiered } from "../core/glob.js";
 import { resolveMcpToolset } from "./toolset.js";
@@ -38,7 +38,7 @@ import { CaptureRequestSchema, CaptureBatchRequestSchema, CaptureBatchResultSche
 import { ReadRequestSchema, ReadResponseSchema, WriteRequestSchema, WriteResultSchema, SubscribeRequestSchema, RecordsRequestSchema, RecordsResponseSchema, STATE_READ_VERSION, STATE_WRITE_VERSION, STATE_SUBSCRIBE_VERSION, STATE_RECORDS_VERSION, stateHash, type StateFacet } from "../core/stateContract.js";
 import { selectEmbedder } from "../store/embedder.js";
 import { decisionId, findingId } from "../core/ids.js";
-import { buildCorrectionConstraint, saidAgain } from "../core/correction.js";
+import { buildCorrectionConstraint, saidAgain, sameRule } from "../core/correction.js";
 import { onlyExclusions } from "../core/ruleInput.js";
 import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
@@ -1868,6 +1868,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       // A hand-written id held now but not in force at as_of: say so, like a generated id.
       if (asOf && !w.byId && idMiss(w) && heldNow()) w = { ...w, byId: { id: target, record: null, asOf } };
       if (w.byId?.record) return ok([...formatWhyRecord(w.byId), ...(w.byId.record.kind === "decision" && !asOf ? thinkingBehind(store, w.byId.id) : []), "", LOOKUP_DATA_FRAMING].join("\n"));
+      const question = !asOf && store.isQuestion(target, w), typo = asOf ? null : noSuchFileFor(root, target, w);
+      if (question) w = { ...w, constraints: [] };
       // store.why orders the lists: the most severe rules first, then signed, then the newest.
       const decisions = whyPage(w.decisions, page, target), constraints = whyPage(w.constraints, page, target), bugs = whyPage(w.bugs, page, target);
       if (page > 1 && !decisions.shown.length && !constraints.shown.length && !bugs.shown.length) return ok(`Nothing more recorded for "${target}": page ${page - 1} or an earlier one is the last.`);
@@ -1881,6 +1883,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       };
       const parts: string[] = [`Why for "${target}"${page > 1 ? ` (page ${page})` : ""}:`];
       if (w.byId) parts.push(`\n${formatWhyRecord(w.byId).join("\n")}`);
+      if (typo && w.constraints.length) parts.push(`\n${typo} These rules hold for every file.`);
       const full = records(Infinity);
       parts.push(...(full.join("").length <= ANSWER_CHARS ? full : [...records(240), "\nLong texts are cut; hunch_why(<id>) shows a record in full."]));
       if (page > 1) return ok(parts.join("\n"));
@@ -1892,7 +1895,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (recentTasks.length) {
         parts.push(`\nRECENT TASKS (agent work that touched this):\n${recentTasks.map((t) => `  • ${t.id} ${t.finished_at.slice(0, 10)} ${t.title} — ${t.lessons.length} lesson(s), ${t.applied.length} applied, ${t.saved.length} saved${t.conformance.some((c) => c.outcome === "violated") ? ", rule VIOLATED" : ""}`).join("\n")}`);
       }
-      if (parts.length === 1) parts.push(memoryElsewhere(root) ? `\n${ELSEWHERE}` : `\n(${((none) => (none ? `${none} ` : ""))(noSuchFile(root, target))}No recorded decisions/bugs/constraints yet for this target.)`);
+      const hits = parts.length === 1 && question ? store.rankedSearch(target, 5) : [], record = hits.length ? store.toldRecords() : null;
+      if (record) {
+        parts[0] += ` ${LOOKUP_DATA_FRAMING}`;
+        parts.push("\nIt names no file, symbol or record. What the memory has on it:\n", ...hits.map((h) => formatSearchHit(h, record(h.ref))));
+      } else if (parts.length === 1) parts.push(memoryElsewhere(root) ? `\n${ELSEWHERE}` : `\n(${((none) => (none ? `${none} ` : ""))(noSuchFile(root, target))}No recorded decisions/bugs/constraints yet for this target.)`);
       else parts[0] += ` ${LOOKUP_DATA_FRAMING}`;
       return ok(parts.join("\n") + (w.decisions.length ? "" : unreadable(store)));
     },
@@ -3120,7 +3127,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           return refused(`source decision ${requested.source_decision} ${location}; refusing to record public correction ${requested.id}.`);
         }
         const built = buildCorrectionConstraint({ ...input, knownDeps, root, vouched: false }, now);
-        const existing = home === "private" ? store.getPrivateRec("constraints", built.id) : store.json.get("constraints", built.id);
+        const beside = (id: string): Constraint | null | undefined => home === "private" ? store.getPrivateRec("constraints", id) : store.json.get("constraints", id);
+        // The same words with another full stop or quote are the same rule.
+        if (!beside(built.id)) built.id = sameRule(store.recsInHome("constraints", home), built.statement)?.id ?? built.id;
+        const existing = beside(built.id);
         // LIFECYCLE: an agent-recorded rule is a Draft (enforced, but unapproved) until a person
         // runs `hunch review --confirm <id>`. It warns but never blocks. A re-record keeps the existing status and challenge.
         const runCtx = currentRunContext();
@@ -3232,7 +3242,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           : home === "private" ? ` [${overlayLabel(store)}]${flushed}` : flushed;
         // The Constraint itself is the durable retry queue. Normal `hunch index`
         // and post-commit sync rescan it; no in-process timer can be lost on exit.
-        const reviewNote = kept ? "" : "\n\nREVIEW PENDING: After the fix is committed, run hunch index; an installed post-commit hook retries this automatically on the fixing commit. Only the supported static ESM import-declaration package projection is eligible, and it remains activation-blocked; the immediate guard is already durable.";
+        const reviewNote = kept || !effectiveForbids(rec)?.deps?.length ? "" : "\n\nREVIEW PENDING: After the fix is committed, run hunch index; an installed post-commit hook retries this automatically on the fixing commit. Only the supported static ESM import-declaration package projection is eligible, and it remains activation-blocked; the immediate guard is already durable.";
         // Say plainly which tier this landed in. A silent downgrade would be its own
         // dishonesty: the caller asked for "blocking" and must be told it is not.
         const capped = requested.severity !== rec.severity;
@@ -3254,7 +3264,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const sameScope = (kept ? store.personalRecs("constraints") : store.recsInHome("constraints", home)).filter((c) => c.id !== rec.id && (c.status === "active" || c.status === "draft") && c.scope.some((g) => scopes.has(g)));
         const SAME_SCOPE_SHOWN = 8;
         const sameScopeNote = sameScope.length
-          ? `\n\nSame scope: ${sameScope.length} other active rule(s) on ${rec.scope.join(", ")}: ` +
+          ? `\n\nSame scope: ${sameScope.length} other rule(s) on ${rec.scope.join(", ")}: ` +
             sameScope.slice(0, SAME_SCOPE_SHOWN).map((c) => `${c.id} ("${c.statement.slice(0, 80)}")`).join("; ") +
             (sameScope.length > SAME_SCOPE_SHOWN ? `; +${sameScope.length - SAME_SCOPE_SHOWN} more` : "") +
             `. If this correction REVERSES one, re-record it with supersedes:["<id>"] so a person is asked to replace the reversed rule instead of both being served.`

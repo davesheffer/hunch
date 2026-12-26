@@ -1,4 +1,5 @@
 /** What to say when nothing is recorded under the name somebody asked `why` for. */
+import { holdsEverywhere } from "./glob.js";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -47,6 +48,10 @@ export function noSuchFile(root: string, target: string): string | null {
   const near = nearestFile(root, target);
   return `There is no ${target} here.${near ? ` Did you mean ${near}?` : ""}`;
 }
+
+/** That line, when what is recorded for the target is only what holds for every file: a mistyped name must not look like an answer. */
+export const noSuchFileFor = (root: string, target: string, w: { decisions: readonly unknown[]; bugs: readonly unknown[]; constraints: ReadonlyArray<{ scope: string[] }> }): string | null =>
+  w.decisions.length || w.bugs.length || !w.constraints.every((c) => holdsEverywhere(c.scope)) ? null : noSuchFile(root, target);
 
 /** The line of a decision in a list. A draft made without a model knows only what changed; where the
  *  commit message said why, that is what was asked for. */
