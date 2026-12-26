@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.2.0 — 2026-12-24
+## 2.2.0 — 2026-12-26
 
 The agent knows before it writes.
 
