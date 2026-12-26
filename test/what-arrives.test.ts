@@ -87,6 +87,23 @@ test("Codex: a rule in the closing message is saved; elsewhere nobody is asked f
 const said = (out: string): string[] => [...new Set(out.match(/\b(?:con|dec|bug|fnd)_[a-z0-9]{10,}/g) ?? [])].sort();
 const write = (p: ReturnType<typeof project>, path: string, provider = "codex"): string => p.hook({ hook_event_name: "PreToolUse", tool_name: "Write", tool_input: { file_path: join(p.root, path), content: "x\n" } }, provider);
 
+test("a patch that changes several files brings the memory of each, every record once", { timeout: 120_000 }, (t) => {
+  const p = project(t);
+  p.rule("con_cents000001", "Totals are integer cents", ["src/pay.ts"]);
+  p.rule("con_queue000001", "Queue jobs are idempotent", ["src/queue/**"]);
+  p.rule("con_source00001", "Source files have an owner", ["src/**"]);
+  for (const f of ["src/other.ts", "src/pay.ts", "src/queue/worker.ts"]) p.put(f, "export const v = 1;\n");
+  p.commit();
+  const patch = ["src/other.ts", "src/pay.ts", "src/queue/worker.ts"].map((f) => `*** Update File: ${f}\n@@\n-export const v = 1;\n+export const v = 2;`).join("\n");
+  const out = p.hook({ hook_event_name: "PreToolUse", tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n${patch}\n*** End Patch` } }, "codex");
+  assert.deepEqual(said(out), ["con_cents000001", "con_queue000001", "con_source00001"]);
+  assert.equal(out.split("- con_source00001 ").length - 1, 1);
+  const files = ["src/pay.ts", "src/queue/worker.ts"].map((f) => ({ filePath: join(p.root, f), oldString: "v = 1", newString: "v = 2" }));
+  const copilot = { tool_name: "multi_replace_string_in_file", tool_input: { replacements: files }, session_id: randomUUID() };
+  const both = p.hook({ hook_event_name: "PreToolUse", ...copilot }, "vscode") + p.hook({ hook_event_name: "PostToolUse", ...copilot, tool_response: "ok" }, "vscode");
+  assert.deepEqual(said(both), ["con_cents000001", "con_queue000001", "con_source00001"]);
+});
+
 test("what is recorded for a folder or a pattern arrives for the files in it, however it was written", { timeout: 120_000 }, (t) => {
   const p = project(t);
   const signedDecision = (id: string, related_files: string[]): void => p.put(`.hunch/decisions/${id}.json`, JSON.stringify(DecisionSchema.parse({ id, title: `Choice ${id}`, decision: `Choice ${id}`, status: "accepted", related_files, date: "2026-12-01T00:00:00.000Z", provenance: signed })));

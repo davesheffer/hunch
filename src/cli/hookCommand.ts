@@ -924,8 +924,6 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         }
       }
 
-      // Grounding below stays about the first in-repo file; the strict gate checks every target.
-      const { abs, target } = targets[0]!;
       const away = unconnectedTeam(root);
       if (away) { sayUnconnected(root, provider, evt, away); return; }
 
@@ -1015,10 +1013,15 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       let changed = "";
       try { changed = [syncStopped(store, evt), changedSinceRead(root, store, provider, evt)].filter(Boolean).join("\n\n"); } catch { /* the edit goes on without it */ }
       // advisory / firm / strict(non-blocking): inject the relevant Hunch slice.
-      const grounded = renamed(() => fileGrounding(root, store!, provider!, evt, target, abs, processRoot));
+      // One call can change several files (a Codex patch): each brings its own records.
+      const telling = tellingFiles(store, targets.map((t) => t.target));
+      const grounded = new Map(renamed(() => telling.files.map((f) => [f, fileGrounding(root, store!, provider!, evt, f, targets.find((t) => t.target === f)!.abs, processRoot)] as const)));
+      const texts = [...grounded].map(([target, g]) => ({ target, text: g?.text ?? "" }));
+      const memory = [...(texts.length === 1 ? [texts[0]!.text] : eachRecordOnce(texts).parts),
+        telling.left ? `Hunch: ${telling.left} more of these files have something recorded: hunch_check_constraints(<file>).` : ""];
       // strict: signed rules Hunch can't check by content are said out loud, once per file.
       const signed = firmness === "strict"
-        ? renamed(() => targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, grounded?.mode === "full" ? grounded.all : "") })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note))
+        ? renamed(() => targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, [...grounded.values()].map((g) => (g?.mode === "full" ? g.all : "")).join("\n")) })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note))
         : [];
       // A sibling worktree with uncommitted changes to the same file: one advisory line,
       // once per session per file set (never a deny; empty on a miss).
@@ -1032,8 +1035,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       try { back = comebackNote(evt.session_id, vetoes()); } catch { /* the edit goes on without it */ }
       // Cloned while the session ran, or worked on from the folder above: the start of the session didn't say it.
       const elsewhere = evt.session_id && memoryElsewhere(root) ? notConnected(root, evt, ELSEWHERE_LINE, "private") : "";
-      const text = [...broken, elsewhere, back, ...signed, changed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
-      const recalled = grounded?.recalled ?? undefined;
+      const text = [...broken, elsewhere, back, ...signed, changed, overlap, news, ...memory].filter(Boolean).join("\n\n");
+      const recalled = [...grounded.values()].find((g) => g?.recalled)?.recalled ?? undefined;
       if (!text) { // no noise on files Hunch hasn't learned yet
         if (recalled && provider === "claude" && !aside && !carried.length) process.stdout.write(JSON.stringify({ systemMessage: recalled }));
         return;
@@ -1264,25 +1267,30 @@ function checkoutTop(start: string): string {
  *  Already-served grounding (a delta) is not repeated. */
 const MAX_SHELL_GROUNDED = 3, MAX_SHELL_TOLD = 8, MAX_SHELL_LOOKED_AT = 300;
 function shellWriteGrounding(root: string, store: HunchStore, provider: HookProvider, evt: HunchHookInput, written: readonly string[], ledgerRoot = root): string {
-  const parts: string[] = [];
-  const grounded: string[] = [], same: string[] = [];
-  const said = new Set<string>();
   // Claude Code loaded the rule files of what its file tools opened; nothing in them is new here.
   const read = new Set(provider === "claude" && evt.transcript_path && !evt.agent_id ? filesOpenedByTools(evt.transcript_path).map((f) => toRepoRel(root, f)) : []);
   const { files, left } = tellingFiles(store, written);
-  for (const target of files) {
+  const { parts, names } = eachRecordOnce(files.map((target) => {
     const g = fileGrounding(root, store, provider, evt, target, join(root, target), ledgerRoot);
-    const text = g?.mode === "full" ? (read.has(target) ? g.text : g.fresh) : "";
-    // Each record once, however many of the files it covers.
+    return { target, text: g?.mode === "full" ? (read.has(target) ? g.text : g.fresh) : "" };
+  }));
+  if (!parts.length) return "";
+  const more = written.length - names.length;
+  return `Hunch: this shell command wrote ${names.join(", ")}${more ? ` and ${more} more file(s)` : ""}${left ? `; ${left} of them have more recorded: hunch_check_constraints(<file>)` : ""}. Check the change against what is recorded for it:\n\n${parts.join("\n\n")}`;
+}
+/** What is recorded for several files, each record once, however many of the files it covers.
+ *  `names`: the files it is about, those that bring something of their own first. */
+function eachRecordOnce(grounded: ReadonlyArray<{ target: string; text: string }>): { parts: string[]; names: string[] } {
+  const parts: string[] = [], bring: string[] = [], same: string[] = [];
+  const said = new Set<string>();
+  for (const { target, text } of grounded) {
     const lines = text.split("\n").filter((line) => !said.has(line));
     if (!lines.some((line) => line.startsWith("- "))) { if (text) same.push(target); continue; }
-    for (const line of lines) if (line.startsWith("- ")) said.add(line);
+    for (const line of lines) if (line.startsWith("- ") || line.startsWith("«Quoted»")) said.add(line);
     parts.push(lines.join("\n"));
-    grounded.push(target);
+    bring.push(target);
   }
-  if (!parts.length) return "";
-  const names = [...grounded, ...same], more = written.length - names.length;
-  return `Hunch: this shell command wrote ${names.join(", ")}${more ? ` and ${more} more file(s)` : ""}${left ? `; ${left} of them have more recorded: hunch_check_constraints(<file>)` : ""}. Check the change against what is recorded for it:\n\n${parts.join("\n\n")}`;
+  return { parts, names: [...bring, ...same] };
 }
 /** Of many written files the ones to speak about: those that bring a record the others don't, what is
  *  particular to a place first. `left`: files with records of their own that found no room. */
