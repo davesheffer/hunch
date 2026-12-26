@@ -19,7 +19,8 @@ import { looksLikeCorrection, CORRECTION_NUDGE, CORRECTION_WATCH, stripHostBlock
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
 import { HunchStore, type AssembledContext, type VetoHit } from "../store/hunchStore.js";
-import { currentBranch, earlierPaths, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
+import { renamesFor } from "../extractors/moves.js";
+import { currentBranch, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
 import { IN_ENGLISH_TOO, otherScript, saidRules, SAY_THE_RULE } from "../core/saidRules.js";
@@ -241,11 +242,11 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
                 // The edit tools' Veto and invariant gate never saw this text: judge
                 // what the files gained. Each check fails open on its own.
                 if (firmness === "strict") {
-                  try { shellVeto = vetoForWrittenFiles(opened, root, written, undefined, { since }); } catch { shellVeto = null; }
+                  try { shellVeto = knowingRenames(root, opened, written, () => vetoForWrittenFiles(opened, root, written, undefined, { since })); } catch { shellVeto = null; }
                 }
                 let broken: { target: string; hit: BlockingHit } | null = null;
                 if (!shellVeto) {
-                  try { broken = constraintForWrittenFiles(opened, root, written, undefined, { since }); } catch { broken = null; }
+                  try { broken = knowingRenames(root, opened, written, () => constraintForWrittenFiles(opened, root, written, undefined, { since })); } catch { broken = null; }
                 }
                 // strict interrupts the agent; looser modes name the violation as context.
                 if (firmness === "strict") shellVeto = shellVeto ?? broken;
@@ -256,7 +257,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
                 let others = new Set<string>();
                 try { others = claimedByOthers(root, evt.session_id, evt.agent_id, written); } catch { /* ground all */ }
                 const own = written.filter((f) => !others.has(f));
-                shellGround = [note, own.length ? shellWriteGrounding(root, opened, provider, evt, own, processRoot) : ""].filter(Boolean).join("\n\n");
+                shellGround = [note, own.length ? knowingRenames(root, opened, own, () => shellWriteGrounding(root, opened, provider!, evt, own, processRoot)) : ""].filter(Boolean).join("\n\n");
               }
             }
           } else if (!shell) {
@@ -924,7 +925,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // themselves; the index only serves the grounding below, so it is rebuilt when memory
       // changed since it was built and not on every edit.
       let found: VetoHit[] | undefined;
-      const vetoes = (): VetoHit[] => (found ??= store!.vetoForEdits(targets));
+      let renames: ReturnType<typeof renamesFor> = [];
+      try { renames = renamesFor(store, root, targets.map((t) => t.target)); } catch { /* the records as they are */ }
+      const renamed = <T,>(fn: () => T): T => store!.whileRenamed(renames, (folder) => !existsSync(join(root, folder)), fn);
+      const vetoes = (): VetoHit[] => (found ??= renamed(() => store!.vetoForEdits(targets)));
       if (firmness === "strict") {
         store.reindexIfMoved();
         // The lines this edit would ADD — so a content-matched invariant denies only
@@ -937,7 +941,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // Veto Guard (live): the proposed edit text re-introduces an approach an
           // in-force decision REJECTED. The agent self-corrects before staging;
           // only human-confirmed tripwires deny.
-          const hit = blockingInScope(store, t.target, t.change) ?? (refused ? refused.filter((v) => v.files.includes(t.target)).map((v) => vetoDenial(t.target, v))[0] ?? null : vetoInScope(store, t.target, t.change));
+          const hit = renamed(() => blockingInScope(store!, t.target, t.change)) ?? (refused ? refused.filter((v) => v.files.includes(t.target)).map((v) => vetoDenial(t.target, v))[0] ?? null : renamed(() => vetoInScope(store!, t.target, t.change)));
           if (hit) denials.push({ target: t.target, hit });
         }
         if (denials.length) {
@@ -960,27 +964,27 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const reason = denials.length === 1
             ? say(denials[0]!)
             : `Hunch: this patch is denied for ${denials.length} files (${denials.map((d) => d.target).join(", ")}).\n${denials.map(say).join("\n")}`;
-          logRuleChecks(root, store, targets, new Set(denials.map((d) => d.hit.event.constraint as string | undefined).filter((x): x is string => !!x)), evt, true);
+          renamed(() => logRuleChecks(root, store!, targets, new Set(denials.map((d) => d.hit.event.constraint as string | undefined).filter((x): x is string => !!x)), evt, true));
           emitDeny(provider, reason);
           for (const d of denials) observeHookDenial(processRoot, provider, evt, d.target, d.hit);
           return;
         }
       }
 
-      logRuleChecks(root, store, targets, new Set(), evt, false);
+      renamed(() => logRuleChecks(root, store!, targets, new Set(), evt, false));
       let changed = "";
       try { changed = [syncStopped(store, evt), changedSinceRead(root, store, provider, evt)].filter(Boolean).join("\n\n"); } catch { /* the edit goes on without it */ }
       // advisory / firm / strict(non-blocking): inject the relevant Hunch slice.
-      const grounded = fileGrounding(root, store, provider, evt, target, abs, processRoot);
+      const grounded = renamed(() => fileGrounding(root, store!, provider!, evt, target, abs, processRoot));
       // strict: signed rules Hunch can't check by content are said out loud, once per file.
       const signed = firmness === "strict"
-        ? targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, grounded?.mode === "full" ? grounded.all : "") })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note)
+        ? renamed(() => targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, grounded?.mode === "full" ? grounded.all : "") })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note))
         : [];
       // A sibling worktree with uncommitted changes to the same file: one advisory line,
       // once per session per file set (never a deny; empty on a miss).
       const overlap = await worktreeOverlapNote(root, evt, targets.map((t) => t.target));
       // Rules these very lines break come first: the ranked slice below may not list them.
-      const broken = targets.map((t) => brokenRuleNote(store!, t.target, t.change));
+      const broken = renamed(() => targets.map((t) => brokenRuleNote(store!, t.target, t.change)));
       let news: string | null = null;
       try { news = evt.agent_id ? null : newsForSession(store, root, evt.session_id, { files: targets.map((t) => t.target) }); } catch { /* the edit goes on without it */ }
       // A rejected approach on its way back, said once per decision: from a draft too, as a hint.
@@ -1470,16 +1474,11 @@ function ownBugs(store: HunchStore, target: string, bugs: Bug[]): Bug[] {
   return bugs.filter((b) => b.affected_files.includes(target) || b.affected_symbols.some((s) => here.has(s)));
 }
 
-/** Bugs recorded under a path this file had before. Git is asked only when a bug names a file that
- *  is gone and shares this one's name or folder. */
-function bugsBeforeMove(root: string, store: HunchStore, target: string): Bug[] {
-  const gone = (f: string): boolean => (basename(f) === basename(target) || dirname(f) === dirname(target)) && f !== target && !existsSync(join(root, f));
-  const candidates = store.recs("bugs").filter((b) => b.affected_files.some(gone));
-  if (!candidates.length) return [];
-  const before = new Set(earlierPaths(target, root));
-  // Named by its present path: a record whose files are all gone counts as out of date.
-  return candidates.filter((b) => b.affected_files.some((f) => before.has(f)))
-    .map((b) => ({ ...b, affected_files: b.affected_files.map((f) => (before.has(f) ? target : f)) }));
+/** `fn` with the store reading its records as if they knew the renames these files went through. */
+function knowingRenames<T>(root: string, store: HunchStore, targets: readonly string[], fn: () => T): T {
+  let renames: ReturnType<typeof renamesFor> = [];
+  try { renames = renamesFor(store, root, targets); } catch { /* the records as they are */ }
+  return store.whileRenamed(renames, (folder) => !existsSync(join(root, folder)), fn);
 }
 
 function fileGrounding(root: string, store: HunchStore, provider: HookProvider, evt: HunchHookInput, target: string, abs: string, ledgerRoot = root): FileGrounding | null {
@@ -1506,7 +1505,6 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   const everything = store.assembleContext(target);
   // The file's own bugs only: with none, the assembler looks for the path's words in others'.
   everything.bugs = everything.bugs.length ? ownBugs(store, target, everything.bugs) : [];
-  if (!everything.bugs.length) everything.bugs = bugsBeforeMove(root, store, target);
   const quietDrafts = everything.decisions.length ? heldBack(ledgerRoot, store.recs("decisions")) : new Set<string>();
   const assembled = quietDrafts.size ? { ...everything, decisions: everything.decisions.filter((d) => !quietDrafts.has(d.id)) } : everything;
   const qualifying = selection ? new Set(selection.qualifying) : null;

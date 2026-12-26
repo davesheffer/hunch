@@ -72,18 +72,19 @@ import {
   extractJson,
   type SynthPreference,
 } from "../synthesis/provider.js";
-import { hasRemote, isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail, foreignRepoEnv, readGate, type GateSource, type GateDiff } from "../extractors/git.js";
+import { hasRemote, isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail, foreignRepoEnv, readGate, type GateSource, type GateDiff } from "../extractors/git.js";
 import { runbookDraft } from "../core/runbookDraft.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
-import { renamesOf, planRepair, repairDecision, repairConstraint, type RepairPlan } from "../core/repair.js";
+import { footing, planRepair, repairAffected, repairDecision, repairConstraint, type RepairPlan } from "../core/repair.js";
+import { commitMoves, followMoves, movedWhole, rulesWithoutFiles, stagedMoves, type Moves } from "../extractors/moves.js";
 import { orphanedCommitDecisions, planCommitRepair, recordedPatchId, repairDecisionCommit, pickRewrite, commitRepairReviewHash, mergeRewrites, firstFor, deadRewrites, resolvedRewriteIds, withoutDropped, addDropped, withheldForUnresolvableTo, type CommitRewrite, type DroppedRewrite } from "../core/commitrepair.js";
 import { readPendingRepairs, writePendingRepairs, readDroppedRepairs, writeDroppedRepairs, readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { planPolicyRepair, repairPolicySpec, type PolicyBindingRewrite } from "../constitution/repairPolicies.js";
 import { writeTeamConfig, migrateCommand, unconnectedTeam, UNCONNECTED_LINE, ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, trustTeamStore, teamTrustFile, untrustedTeamStoreMessage, safeGitUrl, safeTeamRef, overlayMatchesTeamRemote, advertisedTeamRemoteContract, boundedTeamGitEnv, cloneValidatedTeamOverlay, explicitTeamRemoteContract, teamRemoteContract } from "../integrations/team.js";
 import { runbookId, decisionId } from "../core/ids.js";
 import { deriveForbids, effectiveForbids } from "../core/constraintmatch.js";
-import type { Runbook } from "../core/types.js";
+import type { EntityFor, Runbook } from "../core/types.js";
 import { EXIT_PERSON_REQUIRED, requirePerson, personTokenVerified, personTokenHome, initPersonToken, takePersonToken } from "../core/personGate.js";
 import { appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
 import { extractInlineIntent } from "../extractors/comments.js";
@@ -108,7 +109,7 @@ import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
 import { pendingSignoffs } from "../integrations/signoffSession.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
-import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, stowWaiting, type MemoryHome } from "../integrations/sync.js";
+import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, foldsMemory, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
@@ -1115,11 +1116,23 @@ program
 
 function foldHeld(root: string, quiet: boolean): void {
   try {
+    if (foldsMemory(hunchPaths(root).hunch)) correctStagedMoves(root);
     const folded = foldHeldCaptures(hunchPaths(root).hunch);
     if (folded.notice) console.error(`hunch: ${folded.notice}`);
     if (folded.reason) console.error(`hunch: ${folded.reason}`);
     else if (folded.staged.length && !quiet) console.log(`hunch: staged ${folded.staged.length} held .hunch/ file(s) into this commit`);
   } catch { /* a fold never blocks a commit */ }
+}
+
+/** The commit that renames a file corrects what the records name too, so every clone gets both at
+ *  once. The rest of the memory's homes follow after the commit. */
+function correctStagedMoves(root: string): void {
+  const moves = stagedMoves(root);
+  if (!moves.renames.length) return;
+  const { store } = storeFor();
+  try {
+    if (!store.workingPrivately && runRepair(store, root, moves, true, { commitMode: "deferred", publicOnly: true })?.publicTouched) recordHeldCaptures(hunchPaths(root).hunch);
+  } finally { store.close(); }
 }
 
 // ---- sync (post-commit hook) ----------------------------------------------
@@ -1146,10 +1159,7 @@ program
       if (answeredAbove(findRoot(), ["sync"])) return;
       const { store, root, teamPullStatus } = storeFor();
       try {
-        console.log(await putInOrder(store, root, teamPullStatus, (commit, only) => {
-          const r = runRepair(store, root, commit, true, { commitMode: "deferred", only });
-          return { count: r?.applied ? r.plan.rewrites.length + r.policyRewrites.length : 0, homes: [...(r?.publicTouched ? ["public" as const] : []), ...(r?.privateTouched ? ["private" as const] : [])] };
-        }));
+        console.log(await putInOrder(store, root, teamPullStatus, () => catchUpMoves(store, root)));
       } finally { store.close(); }
       return;
     }
@@ -1222,12 +1232,19 @@ program
     const alone = store.workingPrivately;
     if (!rangeShas && !alone) {
       try {
-        const repaired = runRepair(store, root, target, true, { commitMode: "deferred" });
+        const repaired = runRepair(store, root, commitMoves(target, root), true, { commitMode: "deferred" });
         if (repaired?.applied) {
           publicRepairTouched ||= repaired.publicTouched;
           privateRepairTouched ||= repaired.privateTouched;
           repairedBindings = repaired.plan.rewrites.length + repaired.policyRewrites.length;
           if (!opts.quiet) console.log(`  ↳ repaired ${repairedBindings} memory binding(s) after rename`);
+        }
+        // Moves a `git pull --rebase` brought: no hook ran for those.
+        if (opts.fromHook) {
+          const caught = catchUpMoves(store, root);
+          publicRepairTouched ||= caught.homes.has("public");
+          privateRepairTouched ||= caught.homes.has("private");
+          repairedBindings += caught.count;
         }
       } catch { /* repair is best-effort; drift still surfaces anything left behind */ }
     }
@@ -2625,6 +2642,7 @@ workspacesCmd
       if (!isGitRepo(root)) return fail("`hunch workspaces snapshot` needs a git repo");
       // The post-checkout hook runs this: a new worktree, or a switch from a branch that still
       // tracked the graph, leaves none on disk.
+      if (!opts.dryRun) stowWaiting(hunchPaths(root).hunch);
       if (!opts.dryRun) { try { refreshLocalIndex(store, root); } catch { /* the ledger does not depend on it */ } }
       const out = recordWorkspaceSnapshot(store, root, { fetch: opts.fetch, dryRun: opts.dryRun });
       const record = out.status === "off" || out.status === "private" ? null : out.record;
@@ -6591,6 +6609,8 @@ program
     for (const line of brokenRecordLines(store)) console.log(`  ⚠ ${line}\n`);
     console.log(`  firmness: ${firmness}   ← ${fnote[firmness] ?? ""}\n`);
     console.log(`  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant`);
+    const empty = isGitRepo(root) ? rulesWithoutFiles(store, root) : [];
+    if (empty.length) console.log(`  ⚠ ${empty.length} rule(s) cover no file any more: ${empty.slice(0, 5).join(", ")}   → hunch drift`);
     if (blocking.length) {
       console.log(`       ${precise.length} precise (block the actual violation, immune to staleness)`);
       console.log(`       ${scopeOnly.length} scope-only (shown, never blocks)${scopeOnly.length ? "  → harden with --forbid-dep" : ""}`);
@@ -7404,44 +7424,45 @@ type RepairResult = {
 function runRepair(
   store: HunchStore,
   root: string,
-  sha: string,
+  moves: Moves,
   apply: boolean,
-  options: { commitMode?: "immediate" | "deferred"; only?: ReadonlySet<string> } = {},
+  options: { commitMode?: "immediate" | "deferred"; only?: ReadonlySet<string>; publicOnly?: boolean } = {},
 ): RepairResult | null {
-  const renames = renamesOf(commitChanges(sha, root)).filter((r) => !options.only || options.only.has(r.before));
+  const only = options.only && [...options.only].map(footing);
+  const renames = moves.renames.filter((r) => !only || only.some((p) => r.before === p || r.before.startsWith(`${p}/`)));
   if (!renames.length) return null;
-  const plan = planRepair(renames, store.recs("decisions"), store.recs("constraints"));
+  const whole = movedWhole(moves, root);
+  const from = <K extends "decisions" | "constraints" | "bugs" | "findings">(kind: K) => (options.publicOnly ? store.recsInHome(kind, "public") : store.recs(kind));
+  const plan = planRepair(renames, from("decisions"), from("constraints"), { bugs: from("bugs"), findings: from("findings"), movedWhole: whole });
   // Policy bindings heal under the same zero-guessing contract; a broken policy
   // store must never take graph-record repair down (fail open).
   let service: ConstitutionService | null = null;
   let policyRewrites: PolicyBindingRewrite[] = [];
   try {
     service = new ConstitutionService(store, root);
-    policyRewrites = planPolicyRepair(renames, service.list());
+    policyRewrites = planPolicyRepair(renames, service.list({ publicOnly: !!options.publicOnly }), whole);
   } catch { service = null; }
   if (!plan.rewrites.length && !policyRewrites.length) return null;
   if (!apply) return { plan, policyRewrites, applied: false, publicTouched: false, privateTouched: false };
   let privateTouched = false, publicTouched = false;
   const touchedHomes = new Set<MemoryHome>();
-  for (const d of store.recs("decisions")) {
-    const healed = repairDecision(d, plan);
-    if (healed === d) continue;
-    const home = decisionMemoryHome(store, d.id);
-    store.putWhereItLives("decisions", healed);
-    touchedHomes.add(home);
-    if (home === "private") privateTouched = true; else publicTouched = true;
-  }
-  for (const c of store.recs("constraints")) {
-    const healed = repairConstraint(c, plan);
-    if (healed === c) continue;
-    const home: MemoryHome = store.getPrivateRec("constraints", c.id) ? "private" : "public";
-    store.putWhereItLives("constraints", healed);
-    touchedHomes.add(home);
-    if (home === "private") privateTouched = true; else publicTouched = true;
-  }
+  const heal = <K extends "decisions" | "constraints" | "bugs" | "findings">(kind: K, fix: (r: EntityFor[K]) => EntityFor[K]): void => {
+    for (const r of from(kind)) {
+      const healed = fix(r);
+      if (healed === r) continue;
+      const home: MemoryHome = !options.publicOnly && store.getPrivateRec(kind, r.id) ? "private" : "public";
+      if (options.publicOnly) store.json.put(kind, healed); else store.putWhereItLives(kind, healed);
+      touchedHomes.add(home);
+      if (home === "private") privateTouched = true; else publicTouched = true;
+    }
+  };
+  heal("decisions", (d) => repairDecision(d, plan));
+  heal("constraints", (c) => repairConstraint(c, plan));
+  heal("bugs", (b) => repairAffected("bugs", b, plan));
+  heal("findings", (f) => repairAffected("findings", f, plan));
   if (service && policyRewrites.length) {
     const at = new Date().toISOString();
-    for (const p of service.list()) {
+    for (const p of service.list({ publicOnly: !!options.publicOnly })) {
       const healed = repairPolicySpec(p, policyRewrites, at);
       if (healed === p) continue;
       const home = service.repository.homeOfPolicy(p.id);
@@ -7454,15 +7475,27 @@ function runRepair(
   store.reindex();
   if (store.autoCommit && options.commitMode !== "deferred") {
     const total = plan.rewrites.length + policyRewrites.length;
-    const message = `hunch: repair ${total} binding(s) after rename (${sha.slice(0, 7)})`;
+    const message = `hunch: repair ${total} binding(s) after rename (${moves.after?.slice(0, 7) ?? "staged"})`;
     pumpMemoryHomes(store, root, touchedHomes, message);
   }
   return { plan, policyRewrites, applied: true, publicTouched, privateTouched };
 }
 
+/** Correct what records name after moves already in the history (extractors/moves.ts). */
+function catchUpMoves(store: HunchStore, root: string): { count: number; homes: Set<MemoryHome> } {
+  const homes = new Set<MemoryHome>();
+  const count = followMoves(store, root, (commit, only) => {
+    const r = runRepair(store, root, commitMoves(commit, root), true, { commitMode: "deferred", only });
+    if (r?.publicTouched) homes.add("public");
+    if (r?.privateTouched) homes.add("private");
+    return r?.applied ? r.plan.rewrites.length + r.policyRewrites.length : 0;
+  });
+  return { count, homes };
+}
+
 program
   .command("repair")
-  .description("Self-repair: heal memory bindings (decision files, tripwire/constraint scopes) after a commit's renames — git's own rename detection, exact-path matches only, zero guessing. Dry-run unless --apply; the sync hook applies this automatically in the background.")
+  .description("Self-repair: heal memory bindings (the files, folders and scopes that decisions, rules, bugs, findings and policies name) after a commit's renames — git's own rename detection, zero guessing. Dry-run unless --apply; the sync hook applies this automatically in the background.")
   .argument("[sha]", "commit whose renames to heal (default: HEAD)")
   .option("--apply", "rewrite the bindings (auto-commits each touched store as a `repair` move)")
   .action((sha: string | undefined, opts: { apply?: boolean }) => {
@@ -7470,8 +7503,8 @@ program
     try {
       if (!isGitRepo(root)) return fail("repair needs a git repo.");
       if (sha && !revExists(sha, root)) return fail(`no commit "${sha}" in this repository`);
-      const res = runRepair(store, root, sha ?? headSha(root), !!opts.apply);
-      if (!res) { console.log("✓ Nothing to repair — the commit renamed nothing that memory binds exactly."); return; }
+      const res = runRepair(store, root, commitMoves(sha ?? headSha(root), root), !!opts.apply);
+      if (!res) { console.log("✓ Nothing to repair — the commit renamed nothing that memory names."); return; }
       const total = res.plan.rewrites.length + res.policyRewrites.length;
       console.log(`${res.applied ? "✓ Repaired" : "Would repair"} ${total} binding(s):`);
       for (const r of res.plan.rewrites) console.log(`  ${r.id}  ${r.field}: ${r.from} → ${r.to}`);
@@ -7522,6 +7555,7 @@ program
       // An unresolvable DEFAULT range just means no merge happened: detection is skipped below.
       if (opts.fromHook) {
         const { homes } = settleLandings(store, root);
+        if (!store.workingPrivately) try { for (const home of catchUpMoves(store, root).homes) homes.add(home); } catch { /* hunch sync tries again */ }
         if (homes.size) pumpMemoryHomes(store, root, homes, "hunch: note where branch work went");
       }
       const decisions = store.recs("decisions");

@@ -3117,11 +3117,6 @@ export function pathKnownToHistory(root: string, file: string): boolean {
 
 /** Current branch name (e.g. "main", "feat/x"), or "" in detached HEAD / non-repo.
  *  Stamped onto auto-captured decisions so branch-scoped work stays filterable. */
-/** The last commit that took this path away (deleted or renamed it), or "". */
-export function lastRemovalOf(path: string, cwd: string): string {
-  return gitSafe(["log", "-1", "--diff-filter=D", "--no-renames", "--format=%H", "--", `:(literal)${path}`], cwd);
-}
-
 /** `user.name` as Git would sign a commit here, or "". */
 export function gitUserName(cwd: string): string {
   return process.env.GIT_AUTHOR_NAME?.trim() || gitSafe(["config", "--get", "user.name"], cwd);
@@ -3900,7 +3895,7 @@ const GATE_DIFF_MAX_BUFFER = 256 * 1024 * 1024;
 /** Pinned so user/repo config cannot change what the diff parser sees: literal
  *  UTF-8 paths (issue #50) and a/ b/ prefixes regardless of diff.noprefix or
  *  diff.mnemonicPrefix. */
-const GATE_DIFF_FLAGS = ["--no-ext-diff", "--no-textconv", "--no-color", "--unified=2", "--src-prefix=a/", "--dst-prefix=b/"];
+const GATE_DIFF_FLAGS = ["-M", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=2", "--src-prefix=a/", "--dst-prefix=b/"];
 
 /** The diff a GATE evaluates (`hunch check`, the CI Constraint Guard, merge verdict,
  *  veto, PR impact). Complete — no byte budget and no noise exclusion — or explicitly
@@ -3941,18 +3936,33 @@ export function readGate({ commit, base, working, head = "HEAD" }: GateSource, c
   if (commit) {
     const files = gitOutputOrNull(commitFilesArgs(commit), cwd);
     if (files === null) throw new Error(`git could not list what commit ${commit} changed. ${FETCH_ALL}`);
-    return { files: nulPaths(files), gate: { ...commitGateDiff(commit, cwd), texts: changeTexts(cwd, `${commit}^`, commit), ...recordFileChanges(`${commit}^`, commit, `${commit}^`, cwd) } };
+    return { files: nulPaths(files), gate: { ...commitGateDiff(commit, cwd), texts: changeTexts(cwd, `${commit}^`, commit), folderGone: folderGone(cwd, commit), ...recordFileChanges(`${commit}^`, commit, `${commit}^`, cwd) } };
   }
   if (base) {
     const start = gitSafe(["merge-base", base, head], cwd);
     const files = start ? rangeFilesOrNull(base, cwd, head) : null;
     if (files === null) throw new Error(`git could not compare ${head} with ${base}: this checkout does not hold their common history. ${FETCH_ALL}`);
-    return { files, gate: { ...rangeGateDiff(base, cwd, head), texts: changeTexts(cwd, start, head), ...recordFileChanges(base, head, start, cwd) } };
+    return { files, gate: { ...rangeGateDiff(base, cwd, head), texts: changeTexts(cwd, start, head), folderGone: folderGone(cwd, head), ...recordFileChanges(base, head, start, cwd) } };
   }
-  if (working) return { files: workingFiles(cwd), gate: { ...workingGateDiff(cwd), texts: changeTexts(cwd, "HEAD", null) } };
+  if (working) return { files: workingFiles(cwd), gate: { ...workingGateDiff(cwd), texts: changeTexts(cwd, "HEAD", null), folderGone: (folder) => !existsSync(join(cwd, folder)) } };
   const staged = gitOutputOrNull(stagedFilesArgs, cwd);
   if (staged === null && isGitRepo(cwd)) throw new Error("git could not list the staged files");
-  return { files: nulPaths(staged), gate: { ...stagedGateDiff(cwd), texts: changeTexts(cwd, "HEAD", ":0") } };
+  return { files: nulPaths(staged), gate: { ...stagedGateDiff(cwd), texts: changeTexts(cwd, "HEAD", ":0"), folderGone: folderGone(cwd, null) } };
+}
+/** Whether a commit (null: the index) has no file below a folder. */
+function folderGone(cwd: string, rev: string | null): (folder: string) => boolean {
+  const known = new Map<string, boolean>();
+  return (folder) => {
+    let is = known.get(folder);
+    if (is === undefined) known.set(folder, (is = !filesUnder(folder, rev, cwd)?.length));
+    return is;
+  };
+}
+/** The files a commit (null: the index) has below a folder; null when git can't say. */
+export function filesUnder(folder: string, rev: string | null, cwd: string): string[] | null {
+  const args = rev === null ? ["ls-files", "--full-name", "-z", "--", `:(top,literal)${folder}`] : ["ls-tree", "-r", "-z", "--name-only", "--full-tree", rev, "--", `${folder}/`];
+  const out = gitOutputOrNull(args, cwd);
+  return out === null ? null : nulPaths(out);
 }
 const FETCH_ALL = "Fetch the full history first (git fetch --unshallow, or fetch-depth: 0 in GitHub Actions).";
 

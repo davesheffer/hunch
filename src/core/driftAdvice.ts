@@ -4,6 +4,7 @@ import type { DriftFinding, DriftKind } from "./drift.js";
  *  reads as a broken loop. */
 export const DRIFT_ADVICE: Record<DriftKind, string> = {
   "dead-ref": "Heal: update the decision's related_files, `hunch repair-ref <id> --from <old> --to <new>`, or replace the decision if it no longer applies.",
+  "rule-covers-nothing": "Heal: a person decides. `hunch link <id> --add-file <new place>` if the code moved, `hunch retire-constraint <id>` if the rule went with it.",
   supersede: "Heal: `hunch supersede <old> --by <new>` closes the old decision and links the two.",
   "doc-stale": "Heal: update the document's status to match reality.",
   "anchor-stale": "Heal: bring the file in line with the current decision. Only if the decision itself is wrong now, record a new one.",
@@ -36,6 +37,7 @@ export function driftLines(findings: readonly DriftFinding[], max = 50): string[
 /** The same for a person who only wants to know what is wrong. */
 export const DRIFT_PLAIN: Record<DriftKind, string> = {
   "dead-ref": "A decision names a file that is gone",
+  "rule-covers-nothing": "A rule covers no file any more",
   supersede: "A decision says it replaces another, and the other does not know",
   "doc-stale": "A document's status is out of date",
   "anchor-stale": "A file still follows a replaced decision",

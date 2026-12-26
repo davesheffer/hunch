@@ -184,6 +184,8 @@ export interface DiffStatus {
   truncated?: boolean;
   /** Files whose content could not be read into the diff. */
   unreadFiles?: string[];
+  /** Whether the state this change leads to has no file below a folder any more. */
+  folderGone?: (folder: string) => boolean;
   /** The changed files whole, so a hit can be checked against the code around it. */
   texts?: ChangeTexts;
   /** Rule, decision and policy records that differ between the base and this change. */

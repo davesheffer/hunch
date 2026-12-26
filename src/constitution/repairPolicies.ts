@@ -1,9 +1,9 @@
 /**
  * Policy binding self-repair (Phase 5 slice 2). Same zero-guessing contract as
- * core/repair.ts: git-confirmed renames only, EXACT matches only.
+ * core/repair.ts: git-confirmed renames only.
  *
  * Repairable bindings:
- *   - scope.paths entries that are exact paths (globs are scope-intent, untouched);
+ *   - scope.paths entries: exact paths, and folders and globs whose whole folder moved;
  *   - `symbol:<file>:<name>` selector file parts (mirrors evaluator.ts's
  *     lastIndexOf(":") parse exactly); bare `symbol:<name>`, `symbol-id:`,
  *     `external:` and component selectors carry no file identity and are untouched.
@@ -19,7 +19,7 @@
  * policy surfaces as an inline escalation asking for a re-prove.
  */
 import type { PolicySpec } from "./schema.js";
-import type { RenamePair } from "../core/repair.js";
+import { follower, type MovedWhole, type RenamePair } from "../core/repair.js";
 
 export interface PolicyBindingRewrite {
   id: string;
@@ -40,20 +40,16 @@ function repairSelector(raw: string, map: Map<string, string>): string {
   return to ? `symbol:${to}:${target.slice(split + 1)}` : raw;
 }
 
-function isExactPath(entry: string): boolean {
-  return !/[*?[\]{}]/.test(entry);
-}
-
 /** Live policies only — a superseded/retired/rejected policy's history stays as
  *  written. Returns the rewrites; empty when the renames touch nothing exactly. */
-export function planPolicyRepair(renames: readonly RenamePair[], policies: readonly PolicySpec[]): PolicyBindingRewrite[] {
-  const map = new Map(renames.map((r) => [r.before, r.after]));
+export function planPolicyRepair(renames: readonly RenamePair[], policies: readonly PolicySpec[], movedWhole?: MovedWhole): PolicyBindingRewrite[] {
+  const map = new Map(renames.map((r) => [r.before, r.after])), follow = follower(renames, movedWhole);
   const rewrites: PolicyBindingRewrite[] = [];
   if (!map.size) return rewrites;
   for (const p of policies) {
     if (p.state === "superseded" || p.state === "retired" || p.state === "rejected") continue;
     for (const path of p.scope.paths) {
-      const to = isExactPath(path) ? map.get(path) : undefined;
+      const to = follow(path);
       if (to) rewrites.push({ id: p.id, field: "scope.paths", from: path, to });
     }
     if (p.assertion.kind !== "executable-behavior") {
