@@ -39,7 +39,7 @@ function hook(root: string, event: string, extra: Record<string, unknown>): stri
   });
 }
 
-const nudged = (out: string) => /hunch_record_correction/.test(out);
+const nudged = (out: string) => /This looks like a correction/.test(out);
 
 test("a human prompt with the phrase is a correction (control)", (t) => {
   const root = fixture(t);

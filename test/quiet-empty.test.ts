@@ -158,9 +158,9 @@ test("quiet-empty: a correction prompt keeps reminder and nudge when retrieval i
   const offRoot = repo(t);
   const off = ctx(offRoot, false, { hook_event_name: "UserPromptSubmit", prompt });
   assert.ok(on.includes(HOOK_REMINDER));
-  assert.match(on, /hunch_record_correction/);
+  assert.match(on, /This looks like a correction\..*Hunch rule:/s);
   assert.ok(off.includes(HOOK_REMINDER));
-  assert.match(off, /hunch_record_correction/);
+  assert.match(off, /This looks like a correction\..*Hunch rule:/s);
 });
 
 test("quiet-empty: PreToolUse Edit with only structural content is silent under HUNCH_QUIET_EMPTY", t => {

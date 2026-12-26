@@ -12,7 +12,7 @@ test("the correction watch comes with the first prompt after an edit, once, and 
   const root = tempDir("hunch-watch-");
   const env = isolatedCliEnv(root);
   const hook = (event: Record<string, unknown>): string => {
-    const r = spawnSync(process.execPath, hunchCliArgs("hook", "--provider", "claude"), { cwd: root, env, encoding: "utf8", input: JSON.stringify({ cwd: root, ...event }) });
+    const r = spawnSync(process.execPath, hunchCliArgs("hook", "--provider", "codex"), { cwd: root, env, encoding: "utf8", input: JSON.stringify({ cwd: root, ...event }) });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout;
   };

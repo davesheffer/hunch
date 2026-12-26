@@ -28,6 +28,14 @@ Say it in your own words. Your assistant chooses the right kind.
 
 > Write down that checkout accepts a negative count. We'll fix it later.
 
+In Claude Code a rule is saved without an extra step. Your assistant ends its answer with one line, and Hunch keeps it, as a draft until you [sign it](sign-off.md):
+
+```
+Hunch rule: Dates are formatted with Intl, without a date library. Why: the last one doubled the bundle (src)
+```
+
+What stands in the brackets is the file or folder it covers, or `everywhere`.
+
 For a decision that matters, type `/capture` in Claude Code, or ask to be interviewed about it. Your assistant then asks one question at a time: the reason, the alternatives, what would break.
 
 Commits are remembered too. When you commit, Hunch drafts a decision from the message and the change. A commit message that says why gives a good one.

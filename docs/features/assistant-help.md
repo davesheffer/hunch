@@ -11,7 +11,7 @@ Your assistant gets the right part of the memory by itself, at the moment it mat
 | It opens or changes a file | The rules, decisions, past bugs and findings of that file |
 | It runs a command that applies files, such as `terraform apply` | The same, for the files the command uses |
 | A change breaks a rule, or brings back something you turned down | A warning, or a refusal if you [chose that](#how-firm-hunch-is) |
-| You correct it | A request to save your correction as a rule |
+| You correct it, or tell it a rule | A request to save it as a rule. In Claude Code that is one line at the end of its answer, `Hunch rule: ...` |
 | A prompt is finished | One line for you, if something was saved, stopped or failed |
 
 ## Example

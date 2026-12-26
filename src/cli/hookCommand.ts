@@ -21,6 +21,7 @@ import { HunchStore, type AssembledContext, type VetoHit } from "../store/hunchS
 import { currentBranch, earlierPaths, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
+import { saidRules, SAY_THE_RULE } from "../core/saidRules.js";
 import { saveNudge, talkEndedUnsaved } from "../core/saveNudge.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
@@ -406,6 +407,18 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             return;
           }
         }
+        // Rules in the closing message, each saved once a session. What could not be saved goes
+        // back to the assistant, once: it has said that it was.
+        const rules = evt.agent_id ? [] : saidRules(evt.last_assistant_message ?? (provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : undefined), (path) => existsSync(join(root, path))).filter((rule) => injectionMode(evt.session_id, `said:${reportHash(rule.rule)}`, JSON.stringify(rule)) === "full");
+        if (rules.length) {
+          let refused: string[];
+          try { refused = await (await import("../mcp/saveSaid.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt)); }
+          catch (e) { refused = [e instanceof Error ? e.message.split("\n")[0]! : "unknown error"]; }
+          if (refused.length && !evt.interrupted) {
+            emitStop(provider, `Hunch did not save this rule: ${refused.join(" ")}\nSave it with hunch_record_correction, or tell the user why it isn't saved.`);
+            return;
+          }
+        }
         // The turn is over: close the prompt's task and keep its record, whether
         // or not the agent called finish. Fail-open: the card below still renders.
         // One source snapshot serves every record and the card: between them only the
@@ -499,10 +512,14 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         }
         if (isCorrection) {
           injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER);
-          parts.push(`${HOOK_REMINDER}\n\n${CORRECTION_NUDGE}`);
+          parts.push(HOOK_REMINDER, ...(provider === "claude" ? [`This looks like a correction.${injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full" ? ` ${SAY_THE_RULE}` : " If it should hold next time too, end your reply with its `Hunch rule:` line."}`] : [CORRECTION_NUDGE]));
         } else if (!quiet && injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER) === "full") parts.push(HOOK_REMINDER);
-        if (isCorrection) injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH);
-        else if (!reply && !evt.agent_id && stripHostBlocks(evt.prompt ?? "").trim() && !nonTaskPromptReason(evt.prompt) && (sessionFiles(evt.session_id).length || injectionMode(evt.session_id, "had-prompt", "1") === "delta") && injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH) === "full") parts.push(CORRECTION_WATCH);
+        const person = !reply && !evt.agent_id && !!stripHostBlocks(evt.prompt ?? "").trim() && !nonTaskPromptReason(evt.prompt);
+        // This host hands its assistant's closing message to the stop hook: rules are saved from there,
+        // also one that comes with the very first request.
+        if (provider === "claude") { if (!isCorrection && person && injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full") parts.push(SAY_THE_RULE); }
+        else if (isCorrection) injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH);
+        else if (person && (sessionFiles(evt.session_id).length || injectionMode(evt.session_id, "had-prompt", "1") === "delta") && injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH) === "full") parts.push(CORRECTION_WATCH);
         // Reporting failure must not suppress the existing correction/policy reminder.
         try {
           const report = startHookReport(root, provider, evt, quiet ? { minimal: true } : undefined);
