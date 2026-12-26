@@ -49,7 +49,12 @@ export function optedOutAt(start: string): boolean {
 
 /** The refusal, naming the marker of the repository actually checked (#488). */
 export function optOutMessage(marker: string = OPT_OUT_FILE): string {
-  return `Hunch was removed from this repository on purpose (${marker}), so it will not set itself up here again. To reinstall, delete ${marker} and run \`hunch init\`.`;
+  // The same file remembers a "no" to the plugin's question, where Hunch never was.
+  let no = false;
+  try { no = readFileSync(marker, "utf8").startsWith("No Hunch in this project"); } catch { /* named only */ }
+  return no
+    ? `Hunch is off in this project: the answer to it was no, kept in ${marker}. To use it after all, delete that file and run \`hunch init\`.`
+    : `Hunch was removed from this repository on purpose (${marker}), so it will not set itself up here again. To reinstall, delete that file and run \`hunch init\`.`;
 }
 
 function markerText(): string {

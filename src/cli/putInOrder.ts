@@ -4,6 +4,7 @@ import { computeDrift, type DriftFinding } from "../core/drift.js";
 import { isImportedAdrDecision } from "../core/importReview.js";
 import { collisionText } from "../core/leftovers.js";
 import { configNeeds, holdsEveryWrite, readAutoCommitPolicy, savingStopped } from "../core/config.js";
+import { cannotWriteIn } from "../core/io.js";
 import { hunchPaths } from "../core/paths.js";
 import { notEnglish } from "../core/saidRules.js";
 import { topicCollisions } from "../core/topics.js";
@@ -12,9 +13,10 @@ import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
 import { bringBackReverted } from "../extractors/revertedAway.js";
 import { followAdrs } from "../integrations/adrFollow.js";
 import { refreshHlds } from "../integrations/generatedExports.js";
+import { cloneHooksLine } from "../integrations/cloneHooks.js";
 import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
-import { hooksToRenew } from "../integrations/health.js";
+import { assistantNeeds, hooksToRenew } from "../integrations/health.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
 import { mendLeftConflicts } from "../integrations/leftConflicts.js";
 import { bringBackEnglish } from "../integrations/lostEnglish.js";
@@ -28,7 +30,7 @@ import { ELSEWHERE, memoryElsewhere } from "../integrations/team.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { markCaptured, missedCommits } from "../synthesis/catchup.js";
 import { syncCommit } from "../synthesis/synthesize.js";
-import { many } from "./homeCommand.js";
+import { many, toSign } from "./homeCommand.js";
 import { resolveInvocation } from "./invocation.js";
 
 /** `hunch sync` with nothing after it: brings memory, documents and team in line where only one
@@ -38,7 +40,9 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
   const attempt = async (what: string, step: () => void | Promise<void>): Promise<void> => {
     try { await step(); } catch (e) { failed.push(`${what}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`); }
   };
-  const paths = hunchPaths(root), stopped = !!savingStopped(paths);
+  const paths = hunchPaths(root);
+  if (cannotWriteIn(paths.hunch)) return `🧠 hunch sync in ${basename(root)}\n\n  ⚠ Nothing can be written in this folder, so nothing was put in order. What is remembered can still be read.`;
+  const stopped = !!savingStopped(paths);
   const alone = store.workingPrivately || stopped, git = isGitRepo(root), homes = new Set<MemoryHome>();
 
   const theirs = store.mode === "private" ? "your private memory's repository" : "your team";
@@ -55,7 +59,10 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
     if (saved) did.push(`Added ${many(saved, "commit")} that ${saved === 1 ? "was" : "were"} not in the memory yet`);
   });
 
-  if (git && !isLinkedWorktree(root)) await attempt("Git hooks", () => {
+  if (git) await attempt("Git hooks", () => {
+    // A clone, or a folder that became a Git project after the setup: what the first assistant session would do.
+    if (cloneHooksLine(root, () => store)) { did.push("Added Hunch's Git hooks to this copy: what is saved here goes along with your commits"); return; }
+    if (isLinkedWorktree(root)) return;
     const fixed = refreshGitHooks(root, resolveInvocation().shell);
     if (fixed.length) did.push(`Brought Hunch's Git hooks up to date: ${fixed.join(", ")}`);
   });
@@ -135,11 +142,13 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
   for (const [topic, both] of topicCollisions(store.told())) left.push(`${collisionText(topic, both)}. Tell your assistant which one stands`);
   left.unshift(...configNeeds(paths));
   if (memoryStranded(root)) left.push("New memory goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager");
-  const older = hooksToRenew(root).map((name) => ({ cursor: "Cursor", vscode: "Copilot", antigravity: "Antigravity" })[name]);
+  const behind = assistantNeeds(root);
+  left.push(...behind.map((n) => n[0]!.toUpperCase() + n.slice(1)));
+  const older = behind.some((n) => n.endsWith("hunch update")) ? [] : hooksToRenew(root).map((name) => ({ cursor: "Cursor", vscode: "Copilot", antigravity: "Antigravity" })[name]);
   if (older.length) left.push(`${older.join(" and ")} ${older.length === 1 ? "doesn't" : "don't"} tell this version everything it listens to: hunch update`);
   if (cameBack) left.push(cameBack);
   const broken = store.damagedFiles();
-  const sign = pendingSignoffs(store).needed.length;
+  const sign = toSign(pendingSignoffs(store).needed);
 
   const lines = [`🧠 hunch sync in ${basename(root)}`, "", ...did.map((d) => `  ✓ ${d}`), ...failed.map((f) => `  ⚠ ${f}`),
     ...withoutEnglish(store),
@@ -153,7 +162,7 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
   if (broken.length) lines.push(`  • ${many(broken.length, "saved record")} can't be read and ${broken.length === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken.length === 1 ? "it" : "them"} back`,
     ...broken.slice(0, 5).map((b) => `      ${basename(b.file)}: ${b.why}`), ...(broken.length > 5 ? [`      and ${broken.length - 5} more`] : []));
   for (const l of left) lines.push(`  • ${l}`);
-  if (sign) lines.push(`  • ${many(sign, "rule or decision", "rules or decisions")} to sign. Tell your assistant: "what needs my sign-off?"`);
+  if (sign) lines.push(`  • ${sign} to sign. Tell your assistant: "what needs my sign-off?"`);
   if (forAssistant) lines.push("", "  Tell your assistant: \"fix what hunch drift lists\".");
   return lines.join("\n");
 }

@@ -85,7 +85,7 @@ $ hunch
 
   Remembers    14 decisions, 3 rules
   This week    4 saved, 9 shown to your assistant in 6 conversations, 1 change stopped
-  Needs you    2 rules or decisions to sign: tell your assistant "what needs my sign-off?"
+  Needs you    1 rule and 1 decision to sign: tell your assistant "what needs my sign-off?"
 
   hunch sync         put everything in order
   hunch why <file>   why it is the way it is

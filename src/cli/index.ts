@@ -18,6 +18,7 @@ import "./preflight.js"; // MUST stay the first import — Node-version gate bef
 import { chmodSync, existsSync, lstatSync, statSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { leftOutNote, recordWithoutSecrets, takeLeftOut } from "../core/redaction.js";
+import { homedir } from "node:os";
 import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -36,7 +37,7 @@ import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } fr
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
 import { noSuchFile, noSuchFileFor, whyLine } from "../core/whyNothing.js";
-import { answeredAbove, hasMemory, homeCard } from "./homeCommand.js";
+import { answeredAbove, hasMemory, homeCard, many } from "./homeCommand.js";
 import { notHereYet, putInOrder } from "./putInOrder.js";
 import { runDailyCheck } from "../core/leftovers.js";
 import { shortenHelp } from "./seldomUsed.js";
@@ -48,7 +49,7 @@ import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
 import { findingsWait, settledLine, settleFindings, settleWaiting, settleWithNextCommit } from "../integrations/findingState.js";
 import { docEchoNote } from "../integrations/docEcho.js";
-import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
+import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning, newerHere, newerLine } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
 import { KeptRecords } from "../store/keptRecords.js";
 import { cameAlong, committedAt, HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
@@ -674,6 +675,10 @@ program
   .option("--all-assistants", "configure every supported assistant, not only those found on this machine or in this repository")
   .option("--details", "print every setup step and the per-assistant integration status")
   .action((opts: { index: boolean; enforce: boolean; enforceStrict?: boolean; providers: boolean; agentHooks: boolean; firmness?: string; privateSync?: boolean; sharedSync?: boolean; memoryOnly?: boolean; autoCommit?: boolean; allAssistants?: boolean; details?: boolean }) => {
+    // The settings an assistant keeps for every project live here: they would get this project's hooks.
+    if (samePathLoose(findRoot(), homedir()) && !isGitRepo(findRoot())) return fail(samePathLoose(process.cwd(), homedir())
+      ? "this is your home folder, not a project, so nothing was set up. Go into your project and run hunch init there."
+      : "Hunch is set up in your home folder, and this folder counts as part of it, so nothing was changed. Run git init here first, then hunch init.");
     if (opts.memoryOnly) return memoryOnly(findRoot());
     // Validate --firmness up front, before any side effects (indexing, git hooks,
     // .mcp.json) or opening the store — a bad value must not leave a half-init.
@@ -681,6 +686,8 @@ program
       return fail(`--firmness must be one of: ${FIRMNESS_LEVELS.join(", ")}`);
     }
     const root = findRoot();
+    const newer = newerHere(root);
+    if (newer) return fail(newerLine(newer));
     const paths = hunchPaths(root);
     // Every later step needs this file, so an unreadable one stops init before the first.
     const unreadable = existsSync(paths.config) && configAbortsInit(paths);
@@ -780,7 +787,7 @@ program
         store.reindex();
         if (res) {
           say(`  ✓ indexed committed HEAD (${res.files} files) → ${res.symbols} symbols, ${res.edges} edges, ${res.components} components`);
-          summary.index = `indexed committed HEAD (${res.files} files, ${res.symbols} symbols)`;
+          summary.index = `indexed committed HEAD (${many(res.files, "file")}, ${many(res.symbols, "symbol")})`;
           for (const item of res.coverage) {
             const reasons = Object.entries(item.reasons).map(([reason, count]) => `${reason}:${count}`).join(", ");
             say(`    coverage ${item.language}: ${item.eligible} eligible · ${item.parsed} parsed · ${item.skipped} skipped${reasons ? ` (${reasons})` : ""}`);
@@ -797,7 +804,7 @@ program
         store.json.replaceAll("edges", mergeScannedEdges(store.json.loadAll("edges"), []));
         store.json.replaceAll("components", []);
         store.reindex();
-        say("  ⚠ skipped code graph: no committed HEAD — commit code, then run `hunch index`");
+        say("  ⚠ skipped code graph: no committed HEAD — your first commit builds it");
       }
     }
 
@@ -879,7 +886,7 @@ program
       say(`  ✓ ${summary.commits}`);
       for (const line of machineHooksLine(root)) say(line);
     } else {
-      say("  ⚠ not a git repo — skipped hooks (run `git init` to enable the learning loop)");
+      say("  ⚠ not a git repo — skipped hooks, so nothing is learned from commits: run `git init`, then `hunch sync`");
     }
 
     // .mcp.json is the CANONICAL registration: Claude Code resolves it by file path,
@@ -912,8 +919,9 @@ program
     if (opts.agentHooks !== false) {
       // A published install writes the self-contained bootstrap hook (hookLauncher.ts): the
       // committed .claude/hunch-hook-launch.cjs when present and ours, else the same pinned npx.
-      // Its lines (commit the launcher, or why it was kept) show in the default summary too.
-      const hookCmd = claudeAgentHookCommand(root, inv, (text) => lines.push({ text, warn: true }), gitIgnored(root, [HOOK_LAUNCHER_FILE]).length > 0);
+      // Its lines (commit the launcher, or why it was kept) show in the default summary too; the first
+      // setup says to commit all of it.
+      const hookCmd = claudeAgentHookCommand(root, inv, (text) => lines.push({ text, warn: !firstInit || text.includes("⚠") }), gitIgnored(root, [HOOK_LAUNCHER_FILE]).length > 0);
       try {
         const a = installClaudeHooks(root, hookCmd);
         say(`  ✓ Claude Code agent hooks ${a.action} (firmness: ${firmness} — change with \`hunch firmness <level>\`)`);
@@ -952,6 +960,7 @@ program
     }
     for (const line of sharedHooksNote(root, installs)) say(line);
 
+    const draftable = isGitRepo(root) && revExists("HEAD", root) && !store.allRecs("decisions").length && !store.allRecs("constraints").length;
     store.close();
     if (unfinished.length) {
       summary.assistants = summary.assistants.filter((a) => !unfinished.some((u) => u.startsWith(a)));
@@ -975,8 +984,8 @@ program
     console.log(`  ✓ assistants: ${summary.assistants.join(", ")}`);
     if (summary.skipped.length) console.log(`    not found here, so not configured: ${summary.skipped.join(", ")} (add with --all-assistants)`);
     for (const l of lines) if (l.warn) console.log(l.text);
-    if (!untrusted) console.log("\nNext: reload your assistant, then ask it why a file you're about to change is built that way.");
-    if (!untrusted) console.log("No memory yet? Draft it from this repository's history: hunch backfill --since 90d");
+    if (!untrusted) console.log(`\nNext: reload your assistant${firstInit ? ", and commit the new files: teammates and other copies of this project get Hunch from them." : ", then ask it why a file you're about to change is built that way."}`);
+    if (!untrusted && draftable) console.log("No memory yet? Draft it from this repository's history: hunch backfill --since 90d");
     console.log("More: hunch init --details (everything that was written) · hunch doctor (check the setup)");
   });
 
@@ -8446,6 +8455,11 @@ program
       return;
     }
     const integrations = inspectIntegrations(doctorRoot);
+    if (!integrations.harnesses.length && !hasMemory(doctorRoot) && !isSetUpHere(doctorRoot) && (!isGitRepo(doctorRoot) || Object.values(hookReport(doctorRoot)).every((h) => h.state === "missing"))) {
+      const { store } = storeFor(), elsewhere = !!store.privateDir;
+      store.close();
+      if (!elsewhere) { console.log(`Hunch is not set up in ${doctorRoot}: hunch init does it. There is nothing more to check here.`); return; }
+    }
     console.log(formatIntegrationHealth(integrations));
     try {
       const { store: rulesStore } = storeFor();
@@ -8474,7 +8488,7 @@ program
     for (const line of brokenRecordLines(store)) console.log(`memory:     ⚠ ${line}`);
     const npmLine = npmMemoryLine(root);
     if (npmLine) console.log(`npm:        ⚠ ${npmLine}.`);
-    console.log(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : ""}`);
+    console.log(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? headSha(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : "(no commit yet)" : ""}`);
     // post-commit and post-merge are the two hooks every setup path installs; a repo
     // initialized before post-merge existed never got it and had no way to notice.
     // pre-commit is opt-out (--no-enforce), so its absence is informational only.
@@ -8837,6 +8851,7 @@ program.parseAsync(process.argv.length > 2 ? process.argv : [...process.argv, "h
   }
   // A refused value (a mistyped id, say) reads as its own sentence, not as a JSON dump.
   const issues = e instanceof z.ZodError ? e.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(": ")).join("; ") : "";
-  console.error(`hunch: ${isLocked(e) ? "not done: another Hunch process is using this project's index. Try again in a moment" : issues || (e instanceof Error ? e.message : String(e))}`);
+  const io = e as NodeJS.ErrnoException, readOnly = (io?.code === "EROFS" || io?.code === "EACCES") && io.path;
+  console.error(`hunch: ${readOnly ? `not done: ${dirname(readOnly)} can't be written to (${io.code === "EROFS" ? "it is read-only" : "no permission"})` : isLocked(e) ? "not done: another Hunch process is using this project's index. Try again in a moment" : issues || (e instanceof Error ? e.message : String(e))}`);
   process.exit(1);
 });

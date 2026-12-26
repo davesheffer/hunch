@@ -286,6 +286,8 @@ test("hunch index never installs any hook in a repo that never ran hunch init â€
 test("hunch doctor: both hooks missing points at hunch init, not hunch index (index alone can't fix this)", () => {
   const r = committedRepo();
   try {
+    // A clone of a project with Hunch: its memory came along, its Git hooks didn't.
+    mkdirSync(join(r, ".hunch"), { recursive: true }); writeFileSync(join(r, ".hunch", "config.json"), "{}\n");
     const run = runCli(r, "doctor");
     const out = `${run.stdout}${run.stderr}`;
     assert.match(out, /hooks:[\s\S]*âš [\s\S]*missing[\s\S]*post-commit[\s\S]*post-merge/);

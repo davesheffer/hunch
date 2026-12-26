@@ -13,6 +13,7 @@ import { recordServed } from "../src/core/served.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { mkConstraint, prov } from "./helpers.js";
+import { toSign } from "../src/cli/homeCommand.js";
 import { adrDecisionId } from "../src/extractors/adrImport.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 
@@ -35,6 +36,10 @@ function project(t: TestContext, dir = tempDir("hunch-simple-")) {
     const r = spawnSync(process.execPath, hunchCliArgs(...args), { cwd, encoding: "utf8", env });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout;
+  }, refused: (args: string[]) => {
+    const r = spawnSync(process.execPath, hunchCliArgs(...args), { cwd: dir, encoding: "utf8", env });
+    assert.equal(r.status, 1, r.stdout);
+    return r.stderr;
   } };
 }
 const replaced = (s: HunchStore, date = new Date().toISOString()): void => {
@@ -67,6 +72,18 @@ test("hunch alone: what it remembers, what it did this week and what needs the p
   assert.match(p.hunch([]), /Needs you {4}1 open question only you can settle: hunch escalations shows it/);
 });
 
+test("hunch alone counts a rule that nobody signed yet: the assistant hears it already", (t) => {
+  const p = project(t);
+  p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", status: "draft", valid_from: new Date().toISOString() })));
+  assert.match(p.hunch([]), /Remembers {4}1 rule not signed yet\n {2}This week {4}1 saved\n/);
+  assert.equal(toSign([{ kind: "constraint" }, { kind: "decision" }, { kind: "decision" }]), "1 rule and 2 decisions");
+  p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", status: "draft", severity: "blocking" })));
+  assert.match(p.hunch([]), /Needs you {4}1 rule to sign: tell your assistant/);
+  assert.match(p.hunch(["sync"]), /• 1 rule to sign\. Tell your assistant/);
+  p.inStore((s) => s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", status: "retired" })));
+  assert.match(p.hunch([]), /Remembers {4}nothing yet/);
+});
+
 test("hunch sync corrects a moved file, says what a person has to do, and is quiet the second time", (t) => {
   const p = project(t);
   p.put("src/session.js", "export const a = 1;\nexport const b = 2;\n");
@@ -86,6 +103,29 @@ test("hunch sync corrects a moved file, says what a person has to do, and is qui
   assert.match(out, /Needs you:\n {2}• A document still names a replaced decision: .*docs\/auth\.md/);
   assert.equal(readFileSync(join(p.dir, "docs/auth.md"), "utf8"), `# Sessions\n\nKept in Redis (${OLD}).\n`, "a person's text is left alone");
   assert.match(p.hunch([]), /1 place still follows a replaced decision/);
+});
+
+test("both say when the assistants here use an older Hunch, or a settings file with a typing error", (t) => {
+  const p = project(t), mcp = (version: string): string => JSON.stringify({ mcpServers: { hunch: { command: "npx", args: ["-y", `@davesheffer/hunch@${version}`, "mcp"] } } });
+  p.put(".mcp.json", mcp("2.0.0"));
+  p.git("add", "-A"); p.git("commit", "-qm", "one");
+  assert.match(p.hunch([]), /Needs you {4}this project still uses Hunch 2\.0\.0, and this is \S+: hunch update\n/);
+  const out = p.hunch(["sync"]);
+  assert.match(out, /Needs you:\n {2}• This project still uses Hunch 2\.0\.0/);
+  assert.doesNotMatch(out, /in order/);
+  p.put(".mcp.json", mcp("99.0.0"));
+  assert.match(p.hunch([]), /this project uses Hunch 99\.0\.0, newer than the \S+ that runs here: hunch update/);
+  // An older Hunch doesn't take the team back to its own version.
+  for (const args of [["init"], ["integrations", "repair-pins"]]) {
+    const r = p.refused(args);
+    assert.match(r, /error: this project uses Hunch 99\.0\.0, newer than the \S+ that runs here, so nothing was changed\. Update yours first: npm i -g @davesheffer\/hunch@99\.0\.0/);
+  }
+  assert.equal(p.git("status", "--porcelain").trim(), "M .mcp.json");
+  p.put(".mcp.json", '{ // mine\n "mcpServers": {} }'); p.put(".vscode/mcp.json", "");
+  assert.match(p.hunch([]), /Needs you {4}nothing/, "a project's own file without Hunch is no fault");
+  p.put(".claude/settings.json", '{ "permissions": {, }');
+  assert.match(p.hunch([]), /\.claude\/settings\.json has a typing error, so nothing in it works: correct it, then run hunch init/);
+  assert.match(p.hunch(["sync"]), /typing error/);
 });
 
 test("hunch sync names what has no English line, with the command that adds it, until it has one", (t) => {
@@ -214,7 +254,7 @@ test("hunch sync takes over a new status of an imported document, and only says 
   p.hunch(["import-adr"]);
   const read = (rel: string) => p.inStore((s) => s.json.get("decisions", adrDecisionId(rel)))!;
   p.git("add", "-A"); p.git("commit", "-qm", "memory");
-  assert.match(p.hunch(["sync"]), /✓ Everything is in order|✓ Everything else is in order|Needs you:\n {2}• 3 rules or decisions to sign/);
+  assert.match(p.hunch(["sync"]), /✓ Everything is in order|✓ Everything else is in order|Needs you:\n {2}• 3 decisions to sign/);
 
   // Signed: the second one belongs to a person.
   p.inStore((s) => { const d = s.json.get("decisions", adrDecisionId(two))!; s.json.put("decisions", { ...d, provenance: { ...d.provenance, source: "imported:madr+human_confirmed" } }); });

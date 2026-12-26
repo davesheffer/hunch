@@ -22,6 +22,7 @@ import { graphMissing } from "../core/graphStatus.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { conflictSides } from "./merge.js";
+import { cannotWriteIn } from "../core/io.js";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, samePlace, type HunchPaths } from "../core/paths.js";
 import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extractors/unread.js";
 import { replacedRules, retireRecord } from "../core/lifecycle.js";
@@ -1023,8 +1024,8 @@ export class HunchStore {
       try {
         this._db = openDb(this.paths.sqlite, { create: !this.indexInMemory });
       } catch (error) {
-        if (!isLocked(error)) throw error;
-        // Not even its tables can be made now: answer from an index of this process's own.
+        if (!isLocked(error) && !cannotWriteIn(this.paths.hunch)) throw error;
+        // Not even its tables can be made now, or nothing can be written here at all: answer from an index of this process's own.
         const own = this._db = openMemoryDb();
         this.standIn = true;
         withTx(own, () => this.rebuildKinds([...ENTITY_KINDS], this.indexMarks()));

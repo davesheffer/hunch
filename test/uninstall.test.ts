@@ -6,7 +6,7 @@ import { isAbsolute, join } from "node:path";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { writeWindsurfHooks } from "../src/integrations/providers.js";
 import { hunchCliArgs } from "./cli-invocation.js";
-import { applyUninstall, formatUninstallPlan, OPT_OUT_FILE, planUninstall, type UninstallPlan } from "../src/integrations/uninstall.js";
+import { applyUninstall, formatUninstallPlan, OPT_OUT_FILE, optOutMessage, planUninstall, type UninstallPlan } from "../src/integrations/uninstall.js";
 import { HUNCH_END, HUNCH_START } from "../src/integrations/claudemd.js";
 import { planHookRemoval } from "../src/integrations/hooks.js";
 
@@ -568,4 +568,12 @@ test("uninstall in a --separate-git-dir checkout removes its hooks rather than d
     assert.ok(!existsSync(hook));
     assert.equal(spawnSync("git", ["config", "--get", "merge.hunch.driver"], { cwd: work, env }).status, 1);
   } finally { cleanupDir(base); }
+});
+
+test("a plugin's no is called a no, not a removal", (t) => {
+  const dir = tempDir("hunch-said-no-"); t.after(() => cleanupDir(dir));
+  const marker = join(dir, ".hunch-removed");
+  writeFileSync(marker, "No Hunch in this project, said on 2026-01-02.\n");
+  assert.match(optOutMessage(marker), /^Hunch is off in this project: the answer to it was no, kept in .*\.hunch-removed\. To use it after all, delete that file and run `hunch init`\.$/);
+  assert.match(optOutMessage(join(dir, "gone")), /was removed from this repository on purpose/);
 });

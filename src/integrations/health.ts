@@ -7,6 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { parseJsonc, withoutBom } from "../core/jsonc.js";
 import { writeFileAtomic } from "../core/io.js";
+import { isNewerVersion } from "../core/updatecheck.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { readConfig } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
@@ -440,6 +441,34 @@ export function hooksToRenew(root: string): Array<"cursor" | "vscode" | "antigra
       return all.length > 0 && all.length === hookCommands(Object.values(events)).length;
     } catch { return false; }
   });
+}
+
+/** The Hunch this project's assistants use, where a teammate brought it past the one that runs here.
+ *  Writing this one's settings over it would take the whole team back. */
+export function newerHere(root: string): string | null {
+  try {
+    return inspectIntegrations(root).pins.map((p) => p.version).filter((v) => isNewerVersion(v, HUNCH_VERSION)).sort((a, b) => (isNewerVersion(a, b) ? -1 : 1))[0] ?? null;
+  } catch { return null; }
+}
+/** Why this older Hunch leaves the project's settings alone. */
+export const newerLine = (newer: string): string => `this project uses Hunch ${newer}, newer than the ${HUNCH_VERSION} that runs here, so nothing was changed. Update yours first: npm i -g @davesheffer/hunch@${newer}`;
+
+/** What keeps this project's assistants from the Hunch that runs here, with the way out, in plain words. */
+export function assistantNeeds(root: string): string[] {
+  try {
+    const broken = [...new Set(Object.values(HARNESSES).flatMap((spec) => [spec.mcp, spec.hooks]))].filter((file) => file?.endsWith(".json") && existsSync(join(root, file))).filter((file) => {
+      const text = withoutBom(readFileSync(join(root, file), "utf8"));
+      try { if (text.trim()) parseJsonc(text); return false; } catch { return true; }
+    });
+    const needs = broken.map((file) => `${file} has a typing error, so nothing in it works: correct it, then run hunch init`);
+    const manifest = join(root, "package.json");
+    if (existsSync(manifest) && object(JSON.parse(withoutBom(readFileSync(manifest, "utf8")))).name === "@davesheffer/hunch") return needs;
+    const report = inspectIntegrations(root), used = [...new Set([...report.pins.map((p) => p.version), report.expectedVersion])], newer = newerHere(root);
+    const behind = used.filter((v) => isNewerVersion(HUNCH_VERSION, v));
+    if (newer) needs.push(`this project uses Hunch ${newer}, newer than the ${HUNCH_VERSION} that runs here: hunch update`);
+    else if (behind.length) needs.push(`this project still uses Hunch ${behind.join(" and ")}, and this is ${HUNCH_VERSION}: hunch update`);
+    return needs;
+  } catch { return []; }
 }
 
 export function repairIntegrationPins(root: string, opts: {
