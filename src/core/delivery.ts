@@ -6,6 +6,7 @@
  * Keeping that boundary explicit makes delivery receipts truthful: callers
  * receipt only `delivered`, never every record returned by retrieval.
  */
+import { replacedNote } from "./standing.js";
 import { hebrewStem } from "./hebrew.js";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -938,7 +939,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       staleDetail: validation.detail,
       retiredDetail: retired ? "constraint is retired at HEAD" : undefined,
       statement: constraint.statement,
-      line: `${constraint.id} | constraint/${constraint.severity} | ${quoteRecord(constraint.statement, constraint.severity === "blocking" ? Number.MAX_SAFE_INTEGER : 360)}${scopeNote(constraint.scope)} | ${sourceTier(constraint.provenance.source)}/${validation.state}`,
+      line: `${constraint.id} | constraint/${constraint.severity} | ${quoteRecord(constraint.statement, constraint.severity === "blocking" ? Number.MAX_SAFE_INTEGER : 360)}${replacedNote(constraint)}${scopeNote(constraint.scope)} | ${sourceTier(constraint.provenance.source)}/${validation.state}`,
     });
   }
 

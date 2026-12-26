@@ -238,3 +238,17 @@ export function buildCorrectionConstraint(input: CorrectionInput, now: string): 
       : { source: "agent_recorded", confidence: 0.75, evidence: wanted ? [WANTS_BLOCKING] : [], last_verified: now },
   } as Constraint;
 }
+
+/** A draft said again: it covers the new place too, and what was known about it stays. */
+export function saidAgain(draft: Constraint, now: Constraint, input: CorrectionInput): Constraint {
+  const scope = [...new Set([...draft.scope, ...now.scope])];
+  const hadReason = !!draft.rationale.trim() && ![VOUCHED_CORRECTION_RATIONALE, TESTIMONY_CORRECTION_RATIONALE].includes(draft.rationale);
+  return {
+    ...now,
+    scope: scope.includes("**") ? ["**"] : scope,
+    rationale: hadReason ? draft.rationale : now.rationale,
+    severity: input.severity ? now.severity : draft.severity,
+    source_decision: now.source_decision ?? draft.source_decision,
+    violations: draft.violations,
+  };
+}

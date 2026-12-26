@@ -36,7 +36,7 @@ import { CaptureRequestSchema, CaptureBatchRequestSchema, CaptureBatchResultSche
 import { ReadRequestSchema, ReadResponseSchema, WriteRequestSchema, WriteResultSchema, SubscribeRequestSchema, RecordsRequestSchema, RecordsResponseSchema, STATE_READ_VERSION, STATE_WRITE_VERSION, STATE_SUBSCRIBE_VERSION, STATE_RECORDS_VERSION, stateHash, type StateFacet } from "../core/stateContract.js";
 import { selectEmbedder } from "../store/embedder.js";
 import { decisionId, findingId } from "../core/ids.js";
-import { buildCorrectionConstraint } from "../core/correction.js";
+import { buildCorrectionConstraint, saidAgain } from "../core/correction.js";
 import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
 import { givenTripwires, keptTripwires, watchNote } from "../core/tripwires.js";
@@ -3070,7 +3070,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // runs `hunch review --confirm <id>`. It warns but never blocks. A re-record keeps the existing status and challenge.
         const runCtx = currentRunContext();
         const rec: Constraint = {
-          ...built,
+          ...(existing?.status === "draft" ? saidAgain(existing, built, input) : built),
           ...((english) => (english ? { english } : {}))(input.english?.trim() || existing?.english),
           // A retired rule re-recorded by an agent comes back as an unapproved draft, never as live authority.
           status: existing && existing.status !== "retired" ? existing.status : "draft",
@@ -3205,7 +3205,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (existing?.status === "retired") {
           return ok(`Recorded ${rec.id} as a draft; a person approves it with \`hunch review --confirm ${rec.id}\`.${where}${dest}${retiredNote}${reviewNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
         }
-        return ok(`${existing ? "Updated" : "Recorded"} ${rec.severity} constraint ${rec.id}: "${rec.statement}" (scope: ${rec.scope.join(", ")}).${where}${dest}${retiredNote} It now ${enforce}.${reviewNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
+        const keptReason = existing && input.rationale && rec.rationale !== input.rationale ? ` Its first reason is kept: "${clipForPrompt(rec.rationale).slice(0, 200)}".` : "";
+        return ok(`${existing ? "Updated" : "Recorded"} ${rec.severity} constraint ${rec.id}: "${rec.statement}" (scope: ${rec.scope.join(", ")}).${keptReason}${where}${dest}${retiredNote} It now ${enforce}.${reviewNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record correction: ${(e as Error).message}`);
       }

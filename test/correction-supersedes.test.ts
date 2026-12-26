@@ -18,6 +18,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildServer } from "../src/mcp/server.js";
 import { constraintId } from "../src/core/ids.js";
+import { replacedNote } from "../src/core/standing.js";
+import { planRuleFiles } from "../src/integrations/ruleFiles.js";
 
 type Con = { id: string; statement: string; scope: string[]; status: string; valid_to: string | null; provenance: { source: string } };
 
@@ -42,6 +44,7 @@ async function setup(overlay?: string) {
   return {
     root,
     call: (args: Record<string, unknown>) => callTool("hunch_record_correction", args),
+    why: (target: string) => callTool("hunch_why", { target }),
     token: async () => /capture_token:"([^"]+)"/.exec(await callTool("hunch_capture_decision", { topic: "t.topic" }))![1]!,
     cleanup: () => {
       void client.close().catch(() => {});
@@ -214,5 +217,35 @@ test("private supersedes with no overlay configured says so", async () => {
     const out = await s.call({ rule: PALETTE_NEW, scope_hint_file: "site/dna-hero.js", private: true, supersedes: [constraintId(PALETTE_OLD)] });
     assert.match(out, /No private store configured/);
     assert.doesNotMatch(out, /other memory home/);
+  } finally { s.cleanup(); }
+});
+
+test("a draft said for a second place covers both and keeps its first reason", async () => {
+  const s = await setup();
+  try {
+    const rule = "Amounts are integer cents";
+    await s.call({ rule, scope_hint_file: "src/pay.ts", rationale: "floats lost a cent" });
+    const again = await s.call({ rule, scope_hint_file: "src/a.ts", rationale: "same here" });
+    assert.match(again, /scope: src\/pay\.ts, src\/a\.ts/);
+    assert.match(again, /first reason is kept: "floats lost a cent"/);
+    const [c] = readConstraints(join(s.root, ".hunch", "constraints")) as Array<Con & { rationale: string }>;
+    assert.deepEqual(c!.scope, ["src/pay.ts", "src/a.ts"]);
+    assert.equal(c!.rationale, "floats lost a cent");
+  } finally { s.cleanup(); }
+});
+
+test("a draft that a newer one reverses is told as such, everywhere the two are read together", async () => {
+  const s = await setup();
+  try {
+    const old = constraintId("Amounts are integer cents"), next = constraintId("Amounts are decimal strings");
+    await s.call({ rule: "Amounts are integer cents", scope_hint_file: "src/pay.ts" });
+    await s.call({ rule: "Amounts are decimal strings", scope_hint_file: "src/pay.ts", supersedes: [old] });
+    const why = await s.why("src/pay.ts");
+    assert.match(why, new RegExp(`${old} \\[[^\\]]*being replaced by ${next}\\]`));
+    assert.doesNotMatch(why, new RegExp(`being replaced by ${old}`));
+    const rules = readConstraints(join(s.root, ".hunch", "constraints")) as never[];
+    assert.match([...planRuleFiles(rules).values()].join(), new RegExp(`integer cents \\(being replaced by ${next}\\)`));
+    const signed = (readConstraints(join(s.root, ".hunch", "constraints")).find((c) => c.id === old)!);
+    assert.equal(replacedNote({ ...signed, provenance: { ...signed.provenance, source: "human_confirmed" } } as never), "", "only a person says that about a signed rule");
   } finally { s.cleanup(); }
 });

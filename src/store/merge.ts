@@ -48,7 +48,13 @@ export function mergeHunchJson(baseText: string, oursText: string, theirsText: s
   if (!ours.ok || !theirs.ok) return { text: oursText, conflict: true };
   if (!hasIds(ours.records) || !hasIds(theirs.records)) return { text: oursText, conflict: true };
 
-  const merged = mergeRecordsById(base.ok ? base.records : [], ours.records, theirs.records);
+  // The id comes from the words, so two branches can write one draft each: with nothing before
+  // them, all that both say is an addition.
+  const before = base.ok ? base.records : [];
+  const known = byId(before), their = byId(theirs.records);
+  const drafts = ours.records.filter((r) => /^(?:con|dec)_/.test(String(r.id)) && !known.has(String(r.id)) && !humanConfirmed(r)
+    && their.has(String(r.id)) && !humanConfirmed(their.get(String(r.id))!));
+  const merged = mergeRecordsById([...before, ...drafts.map((r) => ({ id: r.id }))], ours.records, theirs.records);
   merged.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 
   // An index file stays an array; a per-record file stays a single object.
