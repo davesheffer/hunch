@@ -23,7 +23,8 @@ export type TeamStoreOptions = {
   /** An ordinary read may use what a pull of the last minute brought (hooks run on every
    *  edit). For ten minutes after that it still answers at once, while another process pulls. */
   reuseRecentPull?: boolean;
-  /** With reuseRecentPull: wait for a pull older than a minute (a session that starts). */
+  /** With reuseRecentPull: wait for a pull older than a minute (a session's first prompt), unless
+   *  the session's start already fetched. */
   waitForNews?: boolean;
 };
 const REUSE_PULL_MS = 60_000;
@@ -59,9 +60,20 @@ export function fetchNewsInBackground(root: string, store: HunchStore): void {
     if (!store.privateDir) return;
     const gitDir = join(dirname(store.privateDir), ".git"), asked = join(gitDir, "hunch-pull-asked");
     if (!/^\s*\[remote /m.test(readFileSync(join(gitDir, "config"), "utf8"))) return;
-    if ([asked, join(gitDir, "hunch-last-pull.json")].some((f) => existsSync(f) && Math.abs(Date.now() - statSync(f).mtimeMs) < REUSE_PULL_MS)) return;
+    const just = (f: string): boolean => existsSync(f) && Math.abs(Date.now() - statSync(f).mtimeMs) < REUSE_PULL_MS;
+    if (just(asked)) return;
+    if (just(join(gitDir, "hunch-last-pull.json"))) { writeFileSync(asked, ""); return; }
     if (refreshInBackground(root, gitDir)) writeFileSync(asked, "");
   } catch { /* the next session or prompt asks again */ }
+}
+
+/** The start of a session asked for news and it has come, so its first prompt need not wait again. */
+function newsHasCome(privateDir: string): boolean {
+  const gitDir = join(dirname(privateDir), ".git");
+  try {
+    const asked = statSync(join(gitDir, "hunch-pull-asked")).mtimeMs, { goodAt } = JSON.parse(readFileSync(join(gitDir, "hunch-last-pull.json"), "utf8")) as { goodAt?: number };
+    return typeof goodAt === "number" && goodAt > asked - REUSE_PULL_MS;
+  } catch { return false; }
 }
 
 /** The worker: one ordinary pull with every check of a command that waits for it, then the
@@ -151,7 +163,7 @@ export function openTeamStore(root: string, opts: TeamStoreOptions = {}): {
       remote,
       ...(opts.reuseRecentPull && !opts.requireFreshTeamMemory ? {
         reuseWithinMs: REUSE_PULL_MS,
-        ...(opts.waitForNews ? {} : { serveStale: { withinMs: SERVE_STALE_MS, refresh: (gitDir: string) => refreshInBackground(root, gitDir) } }),
+        ...(opts.waitForNews && !newsHasCome(store.privateDir) ? {} : { serveStale: { withinMs: SERVE_STALE_MS, refresh: (gitDir: string) => refreshInBackground(root, gitDir) } }),
       } : {}),
     }));
     // The route may be coherently rewritten while the bounded pull is blocked.

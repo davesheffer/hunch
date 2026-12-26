@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cli, hook, makeTeam, mcp, sharedHistory, type Member } from "./team-fixture.js";
 import { hunchCliArgs } from "./cli-invocation.js";
@@ -89,6 +89,20 @@ test("an edit answers from the local clone while another process pulls, and not 
     await mcp(ana, [think("Fourth?", { files: ["src/pay.ts"] })]);
     age(2 * 60_000);
     assert.match(edit(ben, randomUUID(), "src/pay.ts", { HUNCH_TEAM_REFRESH: "0" }), /Fourth\?/, "switched off, the edit pulls itself");
+    // A session's first prompt waits for news, unless the session's start already fetched them.
+    const first = (session: string): string => hook(ben, { hook_event_name: "UserPromptSubmit", session_id: session, prompt: "Please change src/pay.ts" }, on);
+    await mcp(ana, [think("Sixth?", { files: ["src/pay.ts"] })]);
+    age(2 * 60_000);
+    assert.match(first(randomUUID()), /Sixth\?/);
+    age(2 * 60_000);
+    const s7 = randomUUID(), before = pulled().at;
+    hook(ben, { hook_event_name: "SessionStart", source: "startup", session_id: s7 }, on);
+    for (let i = 0; i < 300 && (pulled().at === before || existsSync(claim)); i++) await new Promise((r) => setTimeout(r, 100));
+    await mcp(ana, [think("Seventh?", { files: ["src/pay.ts"] })]);
+    age(90_000);
+    utimesSync(join(git, "hunch-pull-asked"), new Date(Date.now() - 95_000), new Date(Date.now() - 95_000));
+    assert.ok(!first(s7).includes("Seventh?"), "answered at once");
+    for (let i = 0; i < 300 && existsSync(claim); i++) await new Promise((r) => setTimeout(r, 100));
     // The worker by hand: silent, and it brings the news.
     await mcp(ana, [think("Fifth?", { files: ["src/pay.ts"] })]);
     assert.equal(cli(ben, ["team-refresh"]), "");

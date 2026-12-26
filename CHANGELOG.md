@@ -68,6 +68,10 @@
 - **"Not here yet" is no longer reported as broken.** Shared memory often arrives before the code it is about. `hunch sync` now says so in one line instead of listing it under what needs you.
 - **Merging an old branch no longer brings the memory back.** A branch from before the memory moved out put its records back into the repository, and `hunch sync` found that fine. The merge and `hunch sync` now move them out again and say which ones.
 - **`hunch private --keep-public` works on a project that is already private.** It said it was done and changed nothing. New records now go into the repository again. `hunch memory-policy status` shows the setting that is really used.
+- A session's first prompt no longer waits for the shared memory when the start of the session already fetched it.
+- The assistant's merge verdict also checks what decisions say about the structure, like `hunch check`.
+- The daily check speaks in every assistant that shows Hunch's messages, not only in Claude Code and Codex.
+- A private project that is cloned while a session runs says at the first edit that its memory isn't connected.
 
 ## 2.2.0 — 2026-12-26
 
