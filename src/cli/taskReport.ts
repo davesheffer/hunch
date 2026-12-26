@@ -18,15 +18,15 @@ import { taskRecordStats } from "../core/taskRecordStats.js";
 import type { HunchStore } from "../store/hunchStore.js";
 
 export function registerTaskReportCommands(program: Command, openStore: () => { store: HunchStore; root: string }): void {
-  const task = program.command("task").description("Record an explicit task lifecycle for Hunch contribution reports");
-  task.command("start <title>").option("--id <id>", "retry an exact existing task identity")
+  const task = program.command("task").description("Look at the tasks Hunch followed.");
+  task.command("start <title>").description("Start a task by hand.").option("--id <id>", "retry an exact existing task identity")
     .action((title: string, opts: { id?: string }) => console.log(JSON.stringify(startReportTask(findRoot(), title, opts.id), null, 2)));
-  task.command("conform <id>").description("Evaluate each delivered lesson's declared rule against the changed files; Hunch computes the verdict, never the agent")
+  task.command("conform <id>").description("Check the task's changed files against each lesson it was given.")
     .action((id: string) => {
       const { store, root } = openStore();
       try { console.log(JSON.stringify(runReportConformance(root, store, id), null, 2)); } finally { store.close(); }
     });
-  task.command("finish <id>").option("--interrupted", "record interruption instead of completion")
+  task.command("finish <id>").description("Close a task.").option("--interrupted", "record interruption instead of completion")
     .action((id: string, opts: { interrupted?: boolean }) => {
       const root = findRoot();
       // Rule evaluation is Hunch's own observation; its failure is disclosed by
@@ -52,7 +52,7 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
       } catch (error) { graph = `\nGraph     not saved: ${(error as Error).message}`; }
       console.log(renderTaskReport(readTaskReport(root, id, currentSource(root))) + graph + milestone);
     });
-  task.command("list").description("Recent tasks observed in this repository with what Hunch delivered, saved, guarded, and checked")
+  task.command("list").description("List recent tasks and what Hunch did in each.")
     .option("--limit <n>", "how many recent tasks (max 30)", "30")
     .option("--json", "machine-readable summaries (consumed by the VS Code Contribution view)")
     .action((opts: { limit: string; json?: boolean }) => {
@@ -69,7 +69,7 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
       if (!summaries.length) { console.log("No task activity observed yet."); return; }
       for (const s of summaries) console.log(`${s.task.started_at.slice(0, 16).replace("T", " ")}  ${s.task.task_id}  ${s.task.state.padEnd(11)} ${renderTaskStatusLine(s) || "nothing observed"}${s.durable ? `  [graph: ${s.durable.home}${s.task.episode ? ` as ${s.task.episode}` : ""}]` : ""}${s.task.continues && !s.durable ? `  (continues ${s.task.continues})` : ""}`);
     });
-  task.command("stats").description("Adherence over a window: how many prompts Hunch reached (delivery), checked, saved, or guarded — from the ledger, never from agent claims")
+  task.command("stats").description("Show how many prompts Hunch reached, over a period.")
     .option("--days <days>", "window in days", "7")
     .option("--json", "machine-readable")
     .action((opts: { days: string; json?: boolean }) => {
@@ -97,7 +97,7 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
         } finally { opened.store.close(); }
       } catch { /* no store: ledger stats only */ }
     });
-  task.command("rank-eval").description("Offline leave-one-out check of task-record ranking against 'latest 3 on the file' (Hit@5, MRR, paired bootstrap CI); the pre-registered metric behind dec_66925aa0ee")
+  task.command("rank-eval").description("Measure how well past tasks are matched to new ones. For Hunch's own development.")
     .option("--since <days>", "only task records finished in the last N days", "365")
     .option("--split <fraction>", "evaluate the newest fraction of cases (temporal split)", "0.3")
     .option("--json", "machine-readable report")
@@ -112,7 +112,7 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
         console.log(opts.json ? JSON.stringify(report, null, 2) : renderRankEval(report));
       } finally { store.close(); }
     });
-  task.command("status").description("One line for a terminal status line: the current prompt's task when Claude Code's status-line JSON arrives on stdin, otherwise the most recent task here")
+  task.command("status").description("Print one line about the current task, for a status line.")
     .option("--json", "machine-readable summary")
     .action(async (opts: { json?: boolean }) => {
       const input = process.stdin.isTTY ? "" : await readStdinText();
@@ -133,12 +133,12 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
       const line = renderTaskStatusLine(summary);
       if (line) console.log(line);
     });
-  task.command("forget <id>").description("Delete this closed task's local observations and generated report; retains project memory")
+  task.command("forget <id>").description("Delete one closed task's report from this machine.")
     .action((id: string) => { forgetReportTask(findRoot(), id); console.log("Task report history removed; project memory retained."); });
-  task.command("prune").description("Delete local report history for tasks closed more than the retention period ago")
+  task.command("prune").description("Delete old task reports from this machine.")
     .option("--days <days>", "retention period in days", "90")
     .action((opts: { days: string }) => console.log(`Removed ${pruneReportHistory(findRoot(), Number(opts.days))} expired task report(s).`));
-  task.command("presentation <mode>").description("What Hunch shows when a prompt is done: on (one line, only when it saved a record, stopped an edit, or a rule or check fails; the default), full (the whole card) or off")
+  task.command("presentation <mode>").description("Choose what Hunch shows when a prompt is done.")
     .action((mode: string) => {
       if (mode !== "on" && mode !== "full" && mode !== "off") throw new Error("presentation must be on, full or off");
       const root = findRoot(), directory = assertReportPath(root, ".hunch"), file = assertReportPath(root, ".hunch", "local.json");
@@ -148,7 +148,7 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
       writeFileAtomic(file, JSON.stringify({ ...existing, reportPresentation: mode === "full" ? "full" : mode === "on" }, null, 2) + "\n");
       console.log(`Automatic contribution cards ${mode}; task evidence remains available with hunch report.`);
     });
-  task.command("verify <id> <command...>").description("Explicitly run a verification command and retain its result/hash, never raw output; use -- before the command")
+  task.command("verify <id> <command...>").description("Run a command and keep its result with the task.")
     .option("--label <label>", "short name of the check", "Verification command")
     .option("--timeout <seconds>", `seconds before the command tree is stopped and recorded as timed out (max ${MAX_CHECK_TIMEOUT_MS / 1000})`, String(DEFAULT_CHECK_TIMEOUT_MS / 1000))
     .option("--json", "emit only the result JSON, suppressing live command output")
@@ -176,7 +176,7 @@ export function registerTaskReportCommands(program: Command, openStore: () => { 
         process.removeListener("SIGINT", interrupt); process.removeListener("SIGTERM", terminate);
       }
     });
-  program.command("report [id]").description("Inspect task-scoped memory delivery and independently observed command results")
+  program.command("report [id]").description("Show one task's report.")
     .option("--lesson <record-id>", "inspect retained appearances of this exact lesson across tasks")
     .option("--kind <kind>", "record kind for --lesson, for example constraints or decisions")
     .option("--revision <hash>", "restrict lesson history to one exact content hash")

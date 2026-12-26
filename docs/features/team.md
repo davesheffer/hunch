@@ -66,6 +66,8 @@ $ hunch worktree ../shop-fix -b fix/count
   ✓ memory shared via the git common dir — this worktree sees the same decisions / bugs / constraints
 ```
 
+When the memory is in the code repository, the new copy has what its branch has committed.
+
 | Command | What it does |
 | --- | --- |
 | `hunch workspaces` | Which worktrees are open, on every machine |

@@ -7,7 +7,7 @@
  * the same commit updates rather than duplicates. New records are LOW-confidence
  * and `proposed` until confirmed — advisory and cheap to discard.
  */
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import { amendsTags, copyOfPicked, DETACHED, followRebase, revertsTags, unmergedTag } from "../extractors/landing.js";
@@ -29,7 +29,9 @@ import type { Decision, Bug, Constraint, Component, Symbol } from "../core/types
 import type { TestReport } from "../extractors/testreport.js";
 import { isSubstantive } from "../extractors/languages.js";
 import { codeLanguage, isBotBump, isGeneratedPath, needsHead, onlyVersionsMoved } from "../core/codeFiles.js";
+import { relativeImportCandidates } from "../core/relativeImports.js";
 import { isTestFile } from "../core/testFiles.js";
+import { importSpecifiers } from "../core/testSelection.js";
 import { summaryResult } from "../core/observedCheck.js";
 import { noteLeftOut, proseWithoutSecrets, withoutValues } from "../core/redaction.js";
 
@@ -426,7 +428,7 @@ export async function recordFailure(
   store: HunchStore,
   root: string,
   failure: { test: string; message: string; recentDiff?: string; file?: string; command?: string },
-  opts: { private?: boolean; byPerson?: boolean } = {},
+  opts: { private?: boolean; byPerson?: boolean; /** Bugs that fail in the same run: one cause can break several tests, and that is no comeback. */ together?: ReadonlySet<string> } = {},
 ): Promise<FailureResult> {
   const symbols = store.json.loadAll("symbols");
   const secrets = new Set<string>();
@@ -459,9 +461,10 @@ export async function recordFailure(
   const cameBack = known?.status === "fixed" || known?.status === "regressed";
   // Otherwise recurrence = a DIFFERENT prior bug with a similar symptom.
   // Query text mirrors the corpus side (title+symptom+root_cause) for symmetry.
-  const prior = findRecurrence(store, `${draft.title} ${draft.symptom} ${draft.root_cause}`, id, home);
+  const prior = findRecurrence(store, `${draft.title} ${draft.symptom} ${draft.root_cause}`, new Set([id, ...(opts.together ?? [])]), home);
 
-  const affectedFiles = [...new Set([...suspects.map((s) => s.file), ...(testFile ? [testFile] : [])])];
+  const suspected = suspects.length || !testFile ? suspects.map((s) => s.file) : testedFiles(testFile, root);
+  const affectedFiles = [...new Set([...suspected, ...(testFile ? [testFile] : [])])];
   const bug: Bug = {
     id,
     title: known?.title ?? draft.title,
@@ -557,8 +560,9 @@ export async function captureTestRun(
 
   const results: CapturedFailure[] = [];
   const touchedHomes = new Set<SynthesisHome>();
+  const together = new Set(failures.map((f) => bugId(f.test)));
   for (const f of failures) {
-    const r = await recordFailure(store, root, { ...f, command: input.cmd }, { private: input.private, byPerson: input.byPerson });
+    const r = await recordFailure(store, root, { ...f, command: input.cmd }, { private: input.private, byPerson: input.byPerson, together });
     r.touchedHomes.forEach((home) => touchedHomes.add(home));
     results.push({ bug: r.bug, constraint: r.constraint, constraintKept: r.constraintKept });
   }
@@ -722,6 +726,14 @@ function ownPath(printed: string, root: string, symbols: readonly Symbol[]): str
   return hits.size === 1 ? [...hits][0] : undefined;
 }
 
+/** An assertion names only the test in its stack: what that file imports from the project is what it tests. */
+function testedFiles(testFile: string, root: string): string[] {
+  let source = "";
+  try { source = readFileSync(join(root, testFile), "utf8"); } catch { return []; }
+  const files = importSpecifiers(source).flatMap((spec) => relativeImportCandidates(testFile, spec).find((f) => statSync(join(root, f), { throwIfNoEntry: false })?.isFile()) ?? []);
+  return [...new Set(files)].filter((f) => !isTestFile(f)).slice(0, 6);
+}
+
 /** A word that is code, not English: `parseConfig`, `parse_config`, `Money::round`, `round(`. */
 const CODE_NAME = /[a-z][A-Z]|_[A-Za-z]|^[A-Z][a-z]+[A-Z]|\d/;
 /** The symbols a failure points at, by churn and fan-in: those of a product file in its stack, and those it names as code.
@@ -777,13 +789,13 @@ export function salientTerms(text: string): Set<string> {
 /** Recurrence = a DIFFERENT prior bug whose salient terms overlap strongly with
  *  this one (in-memory, no FTS/reindex dependency, threshold-gated to avoid the
  *  over-broad OR false positives). Returns the best match above threshold. */
-function findRecurrence(store: HunchStore, text: string, excludeId: string, home: "public" | "private"): Bug | undefined {
+function findRecurrence(store: HunchStore, text: string, exclude: ReadonlySet<string>, home: "public" | "private"): Bug | undefined {
   const want = salientTerms(text);
   if (want.size === 0) return undefined;
   let best: Bug | undefined;
   let bestScore = 0;
   for (const b of [...store.recsInHome("bugs", home), ...(store.keepsPersonal("bugs") ? store.personalRecs("bugs") : [])]) {
-    if (b.id === excludeId) continue;
+    if (exclude.has(b.id)) continue;
     // symmetric with the query side (which now also includes root_cause)
     const have = salientTerms(`${b.title} ${b.symptom} ${b.root_cause}`);
     if (have.size === 0) continue;

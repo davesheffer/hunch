@@ -645,6 +645,15 @@ export function foldsMemory(publicHunchDir: string): boolean {
   return gitHeadUnsettled(dirname(publicHunchDir)) === null && !basename(process.env.GIT_INDEX_FILE ?? "").startsWith("next-index");
 }
 
+/** Whether anything is staged. When nothing is, git is about to say "nothing to commit", or was
+ *  asked for an empty commit: memory must not turn that into a commit of its own. */
+export function commitsSomething(publicHunchDir: string): boolean {
+  const env = foreignRepoEnv(process.env);
+  if (process.env.GIT_INDEX_FILE) env.GIT_INDEX_FILE = resolve(process.cwd(), process.env.GIT_INDEX_FILE);
+  // Any answer but "no difference" counts, a repository without a first commit included.
+  return foldGit(publicHunchDir, env, ["diff-index", "--cached", "--quiet", "HEAD", "--"]) === null;
+}
+
 /** The pre-commit fold (`hunch fold-held`): stage the held public .hunch/ files into the
  *  commit being made. All or nothing, and it never throws: any doubt stages nothing. */
 export function foldHeldCaptures(publicHunchDir: string): FoldResult {

@@ -11,9 +11,9 @@ import { publishedMcpInvocation, resolveInvocation } from "./invocation.js";
 import { describeGitignoreUpgrade, upgradeManagedGitignore } from "../integrations/gitignore.js";
 
 export function registerIntegrationCommands(program: Command, refreshGrounding: () => string[]): void {
-  const integrations = program.command("integrations").description("Check harness coverage and repair stale repository Hunch pins");
+  const integrations = program.command("integrations").description("Check how Hunch is connected to each assistant.");
   integrations.command("check")
-    .description("Fail on configuration drift; optionally require verified capabilities for CI")
+    .description("Show, per assistant, what is connected and what was seen working.")
     .option("--harness <name>", "claude | codex | cursor | vscode | windsurf | antigravity")
     .option("--require <capabilities>", "comma-separated capabilities that must be verified")
     .option("--probe", "start the selected harness's published Hunch MCP launcher and perform a memory read (may download its pinned package)")
@@ -34,7 +34,7 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
       if (integrationHealthFails(report, required as Capability[])) process.exitCode = 1;
     });
   integrations.command("repair-pins")
-    .description("Bring everything Hunch wrote in this repository to one version: assistant settings, hooks, CI workflow, slash commands and instructions; preserves other settings and adds nothing that was not set up")
+    .description("Bring everything Hunch wrote in this project to one version.")
     .action(() => {
       const root = findRoot();
       const files = repairIntegrationPins(root, { fastHooks: true });

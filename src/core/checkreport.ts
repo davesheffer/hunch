@@ -222,19 +222,27 @@ export function renderText(r: CheckReport, alsoFails: readonly string[] = [], br
   return unread ? `${text.trimEnd()}\n${unread}${reportIsClean(r) ? "" : "\n"}` : text;
 }
 
+/** So many of one kind fit where a commit is being made. */
+const BRIEF_ITEMS = 8;
+
 function checkText(r: CheckReport, alsoFails: readonly string[], brief: boolean): string {
   if (reportIsClean(r)) {
     return `✓ ${r.fileCount} changed file(s) touch no recorded invariants (directly or via blast radius) and re-introduce nothing deliberately retired.`;
   }
   const out: string[] = [];
+  const few = <T>(all: readonly T[]): readonly T[] => (brief ? all.slice(0, BRIEF_ITEMS) : all);
+  const rest = (all: readonly unknown[]): void => { if (brief && all.length > BRIEF_ITEMS) out.push(`  …and ${all.length - BRIEF_ITEMS} more: hunch check`); };
   for (const f of r.unreadable ?? []) out.push(`  ⛔ A rule file ${unreadableText(f)}\n`);
   if (r.ruleChanges?.length) {
     out.push(`Takes away or loosens ${r.ruleChanges.length} signed record(s) (have a person look):\n`);
-    for (const c of r.ruleChanges) out.push(`  ⚠ ${c.how}: ${clip(c.statement, 240)}\n      ${c.id}\n`);
+    for (const c of few(r.ruleChanges)) out.push(`  ⚠ ${c.how}: ${clip(c.statement, 240)}\n      ${c.id}\n`);
+    rest(r.ruleChanges);
   }
   if (r.direct.length) {
     out.push(`Directly touches ${r.direct.length} invariant(s):\n`);
-    for (const c of r.direct) {
+    // What is broken comes first: the rest of a long list is only counted.
+    const weight = (c: (typeof r.direct)[number]): number => (isBroken(c) || c.ruleChange !== undefined ? (c.severity === "blocking" ? 0 : 1) : 2);
+    for (const c of few(brief ? [...r.direct].sort((a, b) => weight(a) - weight(b)) : r.direct)) {
       const note = c.draft ? "  (draft: nobody signed it yet)" : r.strict && c.severity === "blocking" && !c.strictBlocks
         ? c.downgrade === "stale" ? "  (advisory: stale)" : c.downgrade === "no-content-check" ? "  (check it yourself: no content check)" : "  (advisory: low confidence)"
         : "";
@@ -247,31 +255,36 @@ function checkText(r: CheckReport, alsoFails: readonly string[], brief: boolean)
         : "";
       out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}${note}\n      ${c.id} · in: ${some(c.files)}${c.rationale ? `\n      rationale: ${c.rationale}` : ""}${unevaluable}${brokenLines(c).map((l) => `\n      ✗ breaks it — ${l}`).join("")}${c.ruleChange !== undefined ? `\n      ${ruleChangeText(c)}` : ""}${whyText(c.why)}`);
     }
+    rest(r.direct);
   }
   if (r.near.length) {
     out.push(`${r.direct.length ? "\n" : ""}Near ${r.near.length} invariant(s) via blast radius (a guarded dependency changed — review; never blocks):\n`);
-    for (const c of r.near) {
+    for (const c of few(r.near)) {
       out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}${c.draft ? "  (draft)" : ""}\n      ${c.id}\n      ${c.via.slice(0, 4).join("\n      ")}${c.via.length > 4 ? `\n      …+${c.via.length - 4} more path(s)` : ""}`);
     }
+    rest(r.near);
   }
   if (r.regressions.length) {
     out.push(`${r.direct.length || r.near.length ? "\n" : ""}Re-introduces ${r.regressions.length} deliberately-retired item(s):\n`);
-    for (const h of r.regressions) {
+    for (const h of few(r.regressions)) {
       out.push(`  ${h.blocking ? "⛔" : "⚠"} re-adds ${h.kind} \`${h.name}\` — ${h.decision} removed it${h.blocking ? " (blocking-linked)" : ""}\n      “${h.title}”\n      ${h.reason}`);
     }
+    rest(r.regressions);
   }
   if (r.vetoes.length) {
     out.push(`${r.direct.length || r.near.length || r.regressions.length ? "\n" : ""}Brings back ${r.vetoes.length} approach(es) this project decided against:\n`);
-    for (const v of r.vetoes) {
+    for (const v of few(brief ? [...r.vetoes].sort((a, b) => Number(!!b.blocking) - Number(!!a.blocking)) : r.vetoes)) {
       out.push(`  ${v.blocking ? "⛔" : "⚠"} “${clip(v.title)}” (${v.decision})${v.blocking ? " blocks this" : " (a warning)"}\n      rejected: ${clip(v.alternative)}\n      chosen:   ${clip(v.chosen)}\n      seen in:  ${v.evidence.slice(0, 4).join(", ")}${v.by ? `\n      decided:  ${v.by}` : ""}${vetoChange(v).map((t) => `\n      ${t}`).join("")}`);
     }
+    rest(r.vetoes);
     out.push(`\n  ${BACK_ON_PURPOSE}`);
   }
   if (r.redundant.length) {
     out.push(`${r.direct.length || r.near.length || r.regressions.length || r.vetoes.length ? "\n" : ""}Possibly re-implements ${r.redundant.length} symbol(s) that already exist (advisory — review, never blocks):\n`);
-    for (const x of r.redundant) {
+    for (const x of few(r.redundant)) {
       out.push(`  ⟲ adds ${x.kind} \`${x.name}\` — already defined in ${x.existingFile}`);
     }
+    rest(r.redundant);
   }
   if (reportFailsStrict(r) || (r.strict && alsoFails.length)) {
     out.push(`\n✗ ${[...strictBlockerReasons(r), ...alsoFails].join(" + ")} — review before committing.`);

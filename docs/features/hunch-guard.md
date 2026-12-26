@@ -23,6 +23,8 @@ hunch check --base main        # a whole branch
 hunch check --working --strict # fails when a signed blocking rule is broken
 ```
 
+`hunch check` alone looks at what is staged.
+
 In chat, ask: "May this be merged?"
 
 ## On pull requests
@@ -32,7 +34,25 @@ hunch ci
 git add .github/workflows/hunch-guard.yml
 ```
 
-This writes a GitHub workflow. It runs on pull requests that are ready for review and comments only when something is wrong. It checks again when you push, when the pull request gets another target branch, and in a merge queue. To make it count, mark "Hunch Guard" as a required check in your repository's settings on GitHub.
+This writes a GitHub workflow. It runs on pull requests that are ready for review and comments only when something is wrong. It checks again when you push, when the pull request gets another target branch, and in a merge queue. To make it count, mark the check `hunch-guard` as required in your repository's settings on GitHub.
+
+### Without GitHub Actions
+
+On GitLab, Bitbucket, Jenkins or anywhere else, run one command in the job for a merge request. It fails the job when a signed blocking rule is broken. This is the job for GitLab:
+
+```yaml
+hunch-guard:
+  image: node:22
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - git fetch origin "+refs/heads/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME:refs/remotes/origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - npx -y @davesheffer/hunch check --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" --strict --public-only
+```
+
+The command needs the target branch and the history the two branches share. When something is missing, it says what to fetch and fails.
 
 ## Example
 

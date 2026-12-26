@@ -1,8 +1,10 @@
 import { test } from "node:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { tempStore } from "./helpers.js";
 import { captureTestRun, testCaptureSummary } from "../src/synthesis/synthesize.js";
-import type { TestReport } from "../src/extractors/testreport.js";
+import { parseTestReport, type TestReport } from "../src/extractors/testreport.js";
 
 // Force the deterministic provider so the loop needs no credentials/network.
 process.env.HUNCH_SYNTH_PROVIDER = "deterministic";
@@ -113,4 +115,21 @@ test("testCaptureSummary distinguishes active promoted rules from drafts and rea
   assert.doesNotMatch(active, /draft|awaiting/);
   const mixed = testCaptureSummary([{ bug, constraint: { status: "draft" } }, { bug, constraint: { status: "active" } }], 1, 0);
   assert.match(mixed, /2 constraint\(s\) promoted \(1 awaiting `hunch review --confirm`\)/);
+});
+
+test("one cause that breaks two tests at once is no comeback, and the bug is told for the file under test", async () => {
+  const { store, root, cleanup } = tempStore();
+  try {
+    mkdirSync(join(root, "src")); mkdirSync(join(root, "test"));
+    writeFileSync(join(root, "src", "price.js"), "export const price = (p) => p.toFixed(1);\n");
+    for (const name of ["price", "total"]) writeFileSync(join(root, "test", `${name}.test.js`), 'import test from "node:test";\nimport { price } from "../src/price.js";\n');
+    const failed = (name: string, n: number): string => [`not ok ${n} - ${name} shows two decimals`, "  ---", `  location: '${root.replace(/\\/g, "/")}/test/${name}.test.js:2:1'`,
+      "  error: \"'5,0' == '5,00'\"", "  code: 'ERR_ASSERTION'", "  expected: '5,00'", "  actual: '5,0'", "  ..."].join("\n");
+    const output = `TAP version 13\n${failed("price", 1)}\n${failed("total", 2)}\n1..2\n`;
+    const run = () => captureTestRun(store, root, { report: parseTestReport(output), status: 1, cmd: "npm test", output });
+    for (const { results } of [await run(), await run()]) {
+      assert.deepEqual(results.map((r) => [r.bug.lineage.recurrence_of, r.constraint]), [[null, undefined], [null, undefined]]);
+      assert.deepEqual(results.map((r) => r.bug.affected_files), [["src/price.js", "test/price.test.js"], ["src/price.js", "test/total.test.js"]]);
+    }
+  } finally { cleanup(); }
 });

@@ -46,13 +46,13 @@ export function walkCommands(root) {
 
 const under = (name, list) => list.some((entry) => name === entry || name.startsWith(`${entry} `));
 
-function commandSection(name, command, summary) {
+function commandSection(name, command) {
   const args = command.registeredArguments.map((a) => {
     const label = `${a.name()}${a.variadic ? "..." : ""}`;
     return a.required ? `<${label}>` : `[${label}]`;
   });
   const options = command.options.filter((o) => !o.hidden);
-  const lines = [`${name.includes(" ") ? "####" : "###"} hunch ${name}`, "", `${summary}`, ""];
+  const lines = [`${name.includes(" ") ? "####" : "###"} hunch ${name}`, "", command.description(), ""];
   if (command.commands.length && !options.length && !args.length) return lines;
   lines.push("```", ["hunch", name, ...args, options.length ? "[options]" : ""].filter(Boolean).join(" "), "```", "");
   if (options.length) {
@@ -87,8 +87,8 @@ export async function renderReference() {
   const { MCP_TOOL_GROUPS, MCP_MERGED_TOOLS } = await import(pathToFileURL(join(ROOT, "src/mcp/toolset.ts")).href);
   const root = await program();
   const commands = walkCommands(root);
-  const described = new Map(GROUPS.flatMap(([, list]) => Object.entries(list)));
-  const missing = [...commands.keys()].filter((n) => !described.has(n) && !under(n, LEAVING) && !INTERNAL.includes(n));
+  const described = new Map(GROUPS.flatMap(([, list]) => list.map((name) => [name, commands.get(name)?.description()])));
+  const missing = [...commands.keys()].filter((n) => !described.get(n) && !under(n, LEAVING) && !INTERNAL.includes(n));
   const gone = [...described.keys()].filter((n) => !commands.has(n));
 
   const all = await tools("all");
@@ -120,7 +120,7 @@ export async function renderReference() {
   ];
   for (const [title, list] of GROUPS) {
     lines.push(`## ${title}`, "");
-    for (const [name, summary] of Object.entries(list)) lines.push(...commandSection(name, commands.get(name), summary));
+    for (const name of list) lines.push(...commandSection(name, commands.get(name)));
   }
   lines.push("# Tools for assistants", "",
     "Your assistant calls these by itself; you ask in your own words. The everyday tools are always there. "

@@ -13,6 +13,7 @@ const SINCE: Record<string, string> = { "spec-sync": "2.3.0" };
 export function registerRemovedCommands(program: Command): void {
   for (const [name, instead] of Object.entries(REMOVED)) {
     program.command(name, { hidden: true })
+      .description("No longer part of Hunch. It says what to use instead.")
       .helpOption(false)
       .allowUnknownOption()
       .allowExcessArguments()

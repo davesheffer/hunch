@@ -1,6 +1,6 @@
 /** What the commits since say about a finding: one that names it as fixed settles it, and one that
  *  only changed its file makes it worth a second look. */
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { settledBy, standing, type Told } from "../core/findingFix.js";
 import { writeFileAtomic } from "../core/io.js";
@@ -19,7 +19,7 @@ type Home = "public" | "private";
 /** Settle the findings a commit says it fixes, and open one again whose fix was reverted. A record
  *  committed here follows this branch; one kept outside follows the default branch, since everybody
  *  reads it. */
-export function settleFindings(store: HunchStore, root: string, which: readonly Home[] = ["public", "private"]): { settled: Settled[]; homes: Set<Home> } {
+export function settleFindings(store: HunchStore, root: string, which: readonly Home[] = ["public", "private"], write = true): { settled: Settled[]; homes: Set<Home> } {
   const settled: Settled[] = [], homes = new Set<Home>();
   if (store.workingPrivately) return { settled, homes };
   for (const home of which) {
@@ -38,12 +38,27 @@ export function settleFindings(store: HunchStore, root: string, which: readonly 
       if (open && fix && fix.at + 1000 > seenAt(f)) next = { ...f, triage: "resolved", resolved_commit: fix.sha, provenance: { ...f.provenance, evidence: [...f.provenance.evidence, `${FIXED_BY}${fix.sha}`] } };
       else if (undo && !fix) next = { ...f, triage: "open", resolved_commit: null, provenance: { ...f.provenance, evidence: [...f.provenance.evidence, `fix-reverted-by:${undo}`] } };
       if (!next) continue;
-      if (home === "private") store.putPrivate("findings", next); else store.json.put("findings", next);
+      if (write) { if (home === "private") store.putPrivate("findings", next); else store.json.put("findings", next); }
       homes.add(home);
       settled.push({ id: f.id, title: f.title, sha: open ? fix!.sha : undo!, reopened: !open });
     }
   }
   return { settled, homes };
+}
+
+/** Left after a commit that settles a finding kept in this repository. Written at once, the finding
+ *  would be a tracked file changed right after the commit, and `npm version` and other release tools
+ *  refuse that: the next commit settles it and takes it along. */
+const WAITING = [".hunch-cache", "findings-to-settle"];
+export function settleWithNextCommit(store: HunchStore, root: string): void {
+  if (!settleFindings(store, root, ["public"], false).settled.length) return;
+  mkdirSync(join(root, WAITING[0]!), { recursive: true });
+  writeFileAtomic(join(root, ...WAITING), "");
+}
+export const findingsWait = (root: string): boolean => existsSync(join(root, ...WAITING));
+export function settleWaiting(store: HunchStore, root: string): boolean {
+  rmSync(join(root, ...WAITING), { force: true });
+  return settleFindings(store, root, ["public"]).settled.length > 0;
 }
 
 /** What `hunch sync` prints for each. */

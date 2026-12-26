@@ -9,7 +9,7 @@ import { openTeamStore } from "./teamStore.js";
 
 export function registerSignoffCommand(program: Command): void {
   program.command("signoff [id]")
-    .description("Think through the rules and decisions waiting for you, one at a time: apply, discard, change or archive. In a chat, ask your assistant for a sign-off session instead.")
+    .description("Go through what waits for your signature, one at a time.")
     .option("--list", "only list what is waiting")
     .option("--all", "include decisions and reminders, which work the same whether or not you sign them")
     .option("--json", "with --list: print { needed, optional } as JSON")

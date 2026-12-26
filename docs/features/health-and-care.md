@@ -66,7 +66,7 @@ In chat: `/heal`, or "check whether our documents still match the decisions".
 
 `/audit` in Claude Code lets your assistant look through the code and save what it finds, with evidence. `hunch findings` shows the list.
 
-When one is solved, say so in the commit, next to its id:
+When one is solved, say so in the commit, next to its id. Hunch settles it with your next commit, or at once with `hunch sync`:
 
 ```console
 $ git commit -m "fix: hide the session token (fnd_251beba8aa)"
