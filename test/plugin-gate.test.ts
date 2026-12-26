@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cleanupDir } from "./helpers.js";
@@ -180,4 +180,14 @@ test("a project that has Hunch through the plugin is not told that its own setup
   assert.match(start({}), /integration needs attention/);
   assert.doesNotMatch(start({ HUNCH_BY_PLUGIN: "1" }), /integration needs attention/);
   assert.match(readFileSync("plugin-global/gate.cjs", "utf8"), /process\.env\.HUNCH_BY_PLUGIN = "1"/);
+});
+
+test("plugin gate: a session opened through a link is the project's own, and brings nothing twice", { skip: process.platform === "win32" }, (t) => {
+  const { above, said, at } = place(t), link = join(above, "..", "link");
+  symlinkSync(at("shop"), link);
+  mkdirSync(join(at("shop"), ".claude"));
+  writeFileSync(join(at("shop"), ".claude", "settings.json"), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "npx hunch hook" }] }] } }));
+  assert.deepEqual(said(link, edit(join(at("shop"), "src", "a.js"))), [], "the project's own hook speaks");
+  assert.deepEqual(said(at("shop"), edit(join(link, "src", "a.js"))), []);
+  assert.deepEqual(said(above, shell(`cat shop/src/a.js ${link}/src/a.js`)), ["shop"], "one project, one answer");
 });

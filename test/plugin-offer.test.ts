@@ -69,6 +69,18 @@ test("offer: a no stays in the project, so a new machine doesn't ask either; bri
   assert.equal(say(at("clone"), prompt("fix the total", "d"), cloud), "");
 });
 
+test("offer: after an uninstall Hunch stays quiet, and comes back with its memory when somebody asks for it", (t) => {
+  const { at, repo, say, settle } = place(t); repo("shop");
+  mkdirSync(join(at("shop"), ".hunch")); writeFileSync(join(at("shop"), ".hunch", "config.json"), "{}");
+  writeFileSync(join(at("shop"), ".hunch-removed"), "Hunch was removed from this repository on purpose (`hunch uninstall`, 2026-01-02).\n");
+  assert.equal(say(at("shop"), prompt("fix the total")), "");
+  assert.equal(say(at("shop"), edit("a.js")), "");
+  assert.match(say(at("shop"), prompt("add hunch back to this project")), /shop: Hunch was taken out on 2026-01-02; its memory is still there and comes back\. To add it: `node ".*gate\.cjs" add/);
+  assert.equal(settle("no", "shop").status, 0);
+  assert.match(readFileSync(join(at("shop"), ".hunch-removed"), "utf8"), /on purpose/, "an uninstall's own text stays");
+  assert.ok(existsSync(join(at("shop"), ".hunch", "config.json")));
+});
+
 test("offer: silent where nobody can answer, where somebody only looks, and where memory is on another branch", (t) => {
   const { at, repo, git, say, work } = place(t); repo("shop");
   for (const quiet of [{ CI: "1" }, { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" }]) assert.equal(say(at("shop"), prompt("fix it"), quiet), "");

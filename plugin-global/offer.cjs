@@ -10,7 +10,9 @@ const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return "
 const json = (f) => { try { return JSON.parse(text(f)); } catch { return {}; } };
 const save = (f, v) => { try { F.mkdirSync(P.dirname(f), { recursive: true }); F.writeFileSync(f, JSON.stringify(v), { mode: 0o600 }); } catch { /* asked again */ } };
 const answers = async () => P.join(P.dirname((await import(pathToFileURL(P.join(__dirname, "app", "dist", "core", "updatecheck.js")).href)).defaultCacheFile()), "asked-to-add.json");
-const key = (dir) => { const r = (() => { try { return remote(dir); } catch { return null; } })(); return r ? `${r.owner}/${r.name}` : dir; };
+const key = (dir) => { const r = (() => { try { return remote(dir); } catch { return null; } })(); if (r) return `${r.owner}/${r.name}`; try { const at = F.realpathSync.native(dir); return process.platform === "win32" ? at.toLowerCase() : at; } catch { return dir; } };
+/** Memory that is in use: `hunch uninstall` keeps it, and leaves the marker. */
+const inUse = (dir) => F.existsSync(P.join(dir, ".hunch")) && !F.existsSync(P.join(dir, OFF));
 const run = (what, dir) => `node "${P.join(__dirname, "gate.cjs").replace(/\\/g, "/")}" ${what} "${dir.replace(/\\/g, "/")}"`;
 
 /** Memory that this checkout doesn't show: kept elsewhere on this machine, or on the default branch. */
@@ -43,9 +45,9 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 /** Somebody brought Hunch up: say how things stand, and how to add it, whatever was answered before. */
 function mentioned(dirs, below) {
-  const without = [...new Set([...dirs, ...below.filter((d) => !F.existsSync(P.join(d, ".hunch")))])].slice(0, 20); if (!without.length) return "";
-  const have = below.filter((d) => F.existsSync(P.join(d, ".hunch"))).map((d) => P.basename(d));
-  const line = (d) => { const no = /\d{4}-\d\d-\d\d/.exec(text(P.join(d, OFF)))?.[0]; return `- ${P.basename(d)}: no Hunch memory${no ? `; they said no on ${no}` : F.existsSync(P.join(d, OFF)) ? "; they said no" : ""}. To add it: \`${run("add", d)}\``; };
+  const without = [...new Set([...dirs, ...below.filter((d) => !inUse(d))])].slice(0, 20); if (!without.length) return "";
+  const have = below.filter(inUse).map((d) => P.basename(d));
+  const line = (d) => { const no = /\d{4}-\d\d-\d\d/.exec(text(P.join(d, OFF)))?.[0], kept = F.existsSync(P.join(d, ".hunch", "config.json")) && F.existsSync(P.join(d, OFF)); return `- ${P.basename(d)}: ${kept ? `Hunch was taken out${no ? ` on ${no}` : ""}; its memory is still there and comes back` : "no Hunch memory"}${kept ? "" : no ? `; they said no on ${no}` : F.existsSync(P.join(d, OFF)) ? "; they said no" : ""}. To add it: \`${run("add", d)}\``; };
   return `Hunch, in case the user asks whether a project has it:${have.length ? `\n- has it: ${have.join(", ")}` : ""}\n${without.map(line).join("\n")}\nAdd it only where they want it now. An earlier no doesn't stand in the way of a yes: say that they said no before, and ask.`;
 }
 
@@ -53,6 +55,7 @@ async function settle(what, given) {
   const dir = P.resolve(given || "."); if (!F.existsSync(P.join(dir, ".git"))) { console.error(`${dir} is not the top folder of a git project.`); return 1; }
   const store = await answers(); save(store, { ...json(store), [key(dir)]: { answer: what, on: today() } });
   if (what === "no") {
+    if (F.existsSync(P.join(dir, OFF))) { console.log("Hunch is off in this project already; nothing was changed."); return 0; }
     if (F.existsSync(P.join(dir, ".hunch"))) { console.error(`${P.basename(dir)} has Hunch memory already; nothing was changed. To take Hunch out, run hunch uninstall.`); return 1; }
     F.writeFileSync(P.join(dir, OFF), `No Hunch in this project, said on ${today()}.\n\nHunch is not installed here: this file only remembers the answer, so nobody is asked again.\nYou can delete it, no problem. To add Hunch after all, tell your assistant "add Hunch".\n`);
     console.log(`Noted in ${OFF}: nobody is asked again here, in any session that has this file. Let it go along with the next commit. Say so in one short sentence.`); return 0;

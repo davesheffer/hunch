@@ -12,7 +12,11 @@ const around = (dir) => {
     if (P.dirname(d) === d || d === OS.homedir()) return null;
   }
 };
-const hasMemory = (dir) => !!dir && !!stat(P.join(dir, ".hunch", "config.json"));
+/** `hunch uninstall` keeps the memory and leaves the marker: Hunch is out there, until somebody asks for it. */
+const hasMemory = (dir) => !!dir && !!stat(P.join(dir, ".hunch", "config.json")) && !stat(P.join(dir, ".hunch-removed"));
+/** One folder has several names: through a link, or with another case on Windows. */
+const real = (dir) => { try { const r = F.realpathSync.native(dir); return process.platform === "win32" ? r.toLowerCase() : r; } catch { return dir; } };
+const same = (a, b) => !!a && !!b && (a === b || real(a) === real(b));
 /** The project around a folder: the nearest checkout, if it holds Hunch memory. */
 const project = (dir) => { const d = around(dir); return hasMemory(d) ? d : null; };
 const holder = (path) => around(isDir(path) ? path : P.dirname(path));
@@ -20,7 +24,7 @@ const home = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const TMP = OS.tmpdir();
 /** HUNCH_GATE_LOG=<file>: one line per event, to see which project was found. */
 const log = (line) => { if (process.env.HUNCH_GATE_LOG) try { F.appendFileSync(process.env.HUNCH_GATE_LOG, line + "\n"); } catch { /* only a trace */ } };
-const uniq = (a) => [...new Set(a.filter(Boolean))];
+const uniq = (a) => [...new Set(a.filter(Boolean))].filter((d, i, all) => all.findIndex((o) => same(o, d)) === i);
 
 /** Does the project this session was started in run Hunch's hooks itself? Naming Hunch elsewhere in the settings is not that. */
 const ownHooks = () => ["settings.json", "settings.local.json"].some((f) => Object.values(json(P.join(home, ".claude", f))?.hooks ?? {}).some((groups) => /hunch/i.test(JSON.stringify([groups].flat().flatMap((g) => g?.hooks ?? [])))));
@@ -84,12 +88,12 @@ async function hook(text) {
   if (!at.length && !more) return log(`${e.hook_event_name} ${e.tool_name || ""} projects=- remote=${process.env.CLAUDE_CODE_REMOTE || ""} home=${home}`);
   const mine = project(home), file = e.tool_input?.file_path;
   // The project of this session speaks for itself when it brings its own Hunch.
-  const own = at.includes(mine) && ownHooks(); if (own) at = at.filter((d) => d !== mine);
+  const own = at.some((d) => same(d, mine)) && ownHooks(); if (own) at = at.filter((d) => !same(d, mine));
   // Claude Code read this folder's rule files with the file.
-  if (e.tool_name === "Read" && file && at[0] === home) at = [];
+  if (e.tool_name === "Read" && file && same(at[0], home)) at = [];
   log(`${e.hook_event_name} ${e.tool_name || ""} own=${own} projects=${at.map((d) => P.basename(d)).join(",") || "-"} remote=${process.env.CLAUDE_CODE_REMOTE || ""} home=${home}`);
   if (!at.length && !more) return;
-  if ((e.tool_name || e.hook_event_name === "UserPromptSubmit") && at.join() !== mine) remember(e.session_id, at);
+  if ((e.tool_name || e.hook_event_name === "UserPromptSubmit") && !(at.length === 1 && same(at[0], mine))) remember(e.session_id, at);
   if (at.length === 1 && !more) {
     // The usual case: Hunch runs in this very process.
     process.chdir(at[0]); process.argv = [process.argv[0], APP, "hook"]; globalThis[Symbol.for("hunch.hook.input")] = text;
