@@ -491,7 +491,7 @@ test("strict CLI refuses an existing shared overlay whose remote differs from co
     assert.equal(result.status, 1, text);
     assert.doesNotMatch(text, /REMOTE_A_ONLY_RULE/,
       "the strict gate must reject remote-identity drift before evaluating stale overlay A");
-    assert.match(text, /team\.json|advertised team memory|does not match.*(?:remote|overlay)|(?:remote|overlay).*does not match/i,
+    assert.match(text, /memory has a new address|team\.json|advertised team memory|does not match.*(?:remote|overlay)|(?:remote|overlay).*does not match/i,
       "the failure must identify the committed-vs-local memory identity mismatch");
     assert.doesNotMatch(text, /have not trusted/, "consent is given; the refusal must come from the remote-identity gate");
     assert.deepEqual(jsonSnapshot(fixture.code.root), publicJsonBefore);
@@ -530,7 +530,7 @@ test("MCP refuses an existing shared overlay whose remote differs from committed
     const text = output(result);
     assert.equal(result.error, undefined, result.error?.message);
     assert.equal(result.status, 1, text);
-    assert.match(text, /team\.json|advertised team memory|does not match.*(?:remote|overlay)|(?:remote|overlay).*does not match/i,
+    assert.match(text, /memory has a new address|team\.json|advertised team memory|does not match.*(?:remote|overlay)|(?:remote|overlay).*does not match/i,
       "MCP must identify the committed-vs-local memory identity mismatch");
     assert.doesNotMatch(text, /have not trusted/, "consent is given; the refusal must come from the remote-identity gate");
     assert.doesNotMatch(text, /serving Hunch|REMOTE_A_ONLY_RULE/,

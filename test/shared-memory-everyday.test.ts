@@ -23,6 +23,7 @@ function team(base: string) {
   const person = (name: string, from?: string) => {
     const home = join(base, `home-${name}`), root = join(base, name);
     mkdirSync(home);
+    writeFileSync(join(home, ".gitconfig"), `[user]\n\tname = ${name}\n\temail = ${name}@team.test\n`);
     const env = isolatedCliEnv({ HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, ".config"), GIT_ALLOW_PROTOCOL: "file", HUNCH_SYNTH_PROVIDER: "deterministic", HUNCH_DAEMON: "0", HUNCH_NO_UPDATE_CHECK: "1", NO_COLOR: "1" });
     const git = (...args: string[]): string => execFileSync("git", args, { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     if (from) execFileSync("git", ["clone", "-q", from, root], { env, stdio: "ignore" }); else execFileSync("git", ["init", "-q", "-b", "main", root], { env });
