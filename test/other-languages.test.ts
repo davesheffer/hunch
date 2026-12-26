@@ -47,7 +47,7 @@ test("a rule said in the closing message carries its English line", () => {
 });
 
 test("the prompt hook says it once, and only to somebody who writes in another script", (t) => {
-  for (const text of ["Fix the total", "Corrige el cálculo, señor", "```js\nconst π = 3\n```"]) assert.equal(otherScript(text), false, text);
+  for (const text of ["Cart in Redis. Cart lives in Redis", "Fix the total", "Corrige el cálculo, señor", "```js\nconst π = 3\n```"]) assert.equal(otherScript(text), false, text);
   for (const text of ["תתקן את הסכום", "أصلح المجموع", "исправь сумму"]) assert.equal(otherScript(text), true, text);
   const root = repo(t), env = isolatedCliEnv({ HUNCH_HOOK_DAEMON: "0" });
   const say = (prompt: string, session_id: string, prompt_id: string) => String(spawnSync(process.execPath, hunchCliArgs("hook"), { cwd: root, encoding: "utf8", env, input: JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: root, session_id, prompt_id, prompt }) }).stdout);

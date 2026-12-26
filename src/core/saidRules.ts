@@ -39,7 +39,8 @@ export function notEnglish(text: string): boolean {
   if (otherScript(text)) return true;
   const said = text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, " ").toLowerCase().match(/(?<![\p{L}\p{N}_./-])\p{L}+(?![\p{L}\p{N}_/-])/gu) ?? [];
   let english = 0, other = 0;
-  for (const w of said) {
+  // Each word once: "in" said twice is no more foreign than said once.
+  for (const w of new Set(said)) {
     if (ENGLISH.has(w)) english += 2;
     else if (FOREIGN.has(w)) other += 2;
     else if (FOREIGN_MAYBE.has(w) || /[^a-z]/.test(w)) other++;
