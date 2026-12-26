@@ -104,6 +104,25 @@ The results below are from the earlier form of this bench: only JavaScript, two 
 - **Seconds** without Hunch are pulled up by a few very long test runs, so don't read the difference as Hunch making the assistant faster.
 - **What this says:** on ordinary changes, in projects whose history already tells a lot, Hunch no longer costs anything noticeable. What it brings shows where something was learned before: [`mistakes`](../mistakes).
 
+### The same forty tasks with 2.3.0
+
+Later the same day: the same 40 tasks three times each, memory learned again by 2.3.0 from the same 641 commits. 120 sessions, $24.77, and $1.48 for learning. The other two columns are the runs above.
+
+| 120 sessions each | No Hunch | 2.2.0 | 2.3.0 |
+| --- | --- | --- | --- |
+| Passes the project's tests | 74 | 76 | 75 |
+| Dollars per task | 0.217 | 0.208 | **0.206** |
+| ... with learning | 0.217 | 0.220 | 0.219 |
+| Turns per task | 9.0 | 8.7 | **8.5** |
+| Seconds, median | 92 | 69 | 67 |
+| Seconds, average | 168 | 93 | 115 |
+
+- **Against 2.2.0: the same within chance.** Money 1% less (95% range 7% less to 5% more), turns 2% fewer (8% fewer to 5% more), one pass less.
+- **Against no Hunch:** 5% less money before learning (range 11% less to about the same), about the same after it. One pass more, which chance explains.
+- **The higher average in seconds** comes from one Nodemailer task and one of pyenv, where the assistant waited for test suites that hang without a network. The Nodemailer one took just as long without Hunch. Without the three tasks from these projects where that happened, the averages are 126 without Hunch, 86 for 2.2.0 and 80 for 2.3.0.
+- **The task that went from 3 passes to 1** (`caddy-098cc69f`): the two failed changes do fix the bug, but read the port from another variable, one that the project's test sets differently.
+- **Not side by side:** 2.3.0 ran some hours after the others, so a change in the model or the machine would show up here too.
+
 ### After cutting what the hooks say, on projects not used for it
 
 What the first round showed was changed in Hunch as general rules: no advice to look things up when the memory arrives by itself, no callers or headers at an edit, no "missing fix" from cleanups and features, and the tests that changed with a file are named when it is opened. Then nine tasks from three other projects, Axios, Stylelint and Mocha, chosen by the same rule. The money limit left three unfinished; six were done in both arms:

@@ -10,17 +10,18 @@ node bench/free/find.mjs <hunch cli.js> out.json <memory folder of a real-repos 
 
 ## Is the right memory found?
 
-The 60 lessons of [`mistakes`](../mistakes), saved among 591 records Hunch learned from the commits of 26 public projects: 651 in all.
+The 60 lessons of [`mistakes`](../mistakes), saved among 586 records Hunch learned from the commits of 26 public projects: 646 in all.
 
-| Of 60 | 2.1.0 | 2.2.0 |
+| Of 60 | 2.2.0 | 2.3.0 |
 | --- | --- | --- |
 | Reached the assistant by itself, with the message or at the edit | 60 | 60 |
-| ... already with the message, before any work | 29 | 33 |
+| ... already with the message, before any work | 35 | **44** |
 | Asked with the words of the task: first in the list | 44 | 44 |
 | ... among the first three | 51 | 51 |
-| Characters at the edit, on average | 641 | 264 |
+| Characters with the message, on average | 2,011 | 1,637 |
+| Characters at the edit, on average | 249 | 173 |
 
-2.2.0 doesn't say at the edit what it said with the message, so half of its edits bring nothing.
+Neither says at the edit what it said with the message. 2.1.0 reached 60 of 60 too, 29 of them with the message, with 641 characters at each edit; that was among other records.
 
 ## Does it notice when something rejected comes back?
 
@@ -30,45 +31,55 @@ The 60 lessons of [`mistakes`](../mistakes), saved among 591 records Hunch learn
 | --- | --- | --- |
 | 2.1.0 | 0 of 182 | 0 of 189 |
 | 2.2.0 | 148 of 182 | 5 of 189 |
-| 2.3 (in development) | 158 of 182 | 2 of 189 |
+| 2.3.0 | 178 of 182 | 0 of 189 |
 
 2.1.0 noticed only what had been written down as an exact pattern. The decisions here say it in words, as people do. The cases are kept out of this repository, so that nobody tunes to them.
 
-For 2.3 the misses of that exam were read and fixed, so its number there says little. A second exam was written by somebody else and not looked at: 36 other decisions, 181 changes.
+For 2.3.0 the misses of that exam were read and fixed, so its number there says little. Six more exams followed, each written by somebody else about other decisions. The first try is the honest one; after it the misses were read and what was wrong in general was fixed.
 
-| | Noticed | False alarms |
-| --- | --- | --- |
-| 2.2.0 | 71 of 91 | 3 of 90 |
-| 2.3 (in development) | 79 of 91 | 4 of 90 |
+| 2.3.0 while it was built | First try: noticed | False alarms | Now: noticed | False alarms |
+| --- | --- | --- | --- | --- |
+| Second exam | 79 of 91 | 4 of 90 | 79 of 91 | 0 of 90 |
+| Third | 89 of 114 | 9 of 120 | 104 of 114 | 0 of 120 |
+| Fourth | 77 of 92 | 3 of 120 | 82 of 92 | 0 of 120 |
+| Fifth | 87 of 104 | 8 of 120 | 95 of 104 | 0 of 120 |
+| Sixth | 83 of 109 | 4 of 120 | 93 of 109 | 0 of 120 |
+| Seventh | 83 of 106 | 1 of 120 | 90 of 106 | 0 of 120 |
 
-All 116 decisions together, held against 215 real commits of ESLint, Fastify, Undici and webpack, which never made them, spoke up 4 times. Each time the line did hold what the decision had turned down.
+So expect about eight in ten on decisions of your own, and a false alarm about once in a hundred look-alikes. 2.2.0 noticed 71 of 91 in the second exam, with 3 false alarms in 90.
+
+The 116 decisions of the first two exams, held against 237 real commits of Axios, Express, Mocha and Stylelint, which never made them, spoke up 6 times. Each time the line did hold what the decision had turned down.
 
 ## How long does it take?
 
-Median milliseconds on Linux, 4 cores, a project with 651 records. The background process is off, so this is the slow case; with it an edit takes about 180 in both.
+Median milliseconds on Linux, 4 cores, a project with 651 records, both versions measured the same evening. Normally a background process answers the hooks; without it is the slow case.
 
-| | 2.1.0 | 2.2.0 |
-| --- | --- | --- |
-| Start of a session | 200 | 310 |
-| Message | 640 | 580 |
-| Edit | 300 | 310 |
-| Commit | 265 | 310 |
-| `hunch query` | 255 | 330 |
-| Search by the assistant | 8 | 40 |
-| Tool list, characters | 31,322 (23 tools) | 13,920 (19 tools) |
+| | 2.2.0 | 2.3.0 | 2.2.0, background process | 2.3.0, background process |
+| --- | --- | --- | --- | --- |
+| Start of a session | 280 | 255 | 152 | 131 |
+| Message | 580 | **337** | 385 | **182** |
+| Edit | 260 | 275 | 116 | 133 |
+| End of a turn | 102 | 101 | 38 | 40 |
+| `hunch check` | 238 | 225 | | |
+| `hunch query` | 282 | 265 | | |
+| Search by the assistant | 27 | 28 | | |
+| Tool list, characters (19 tools) | 13,920 | 13,954 | | |
 
-2.2.0 starts later because it writes the rule files that save repeated text afterwards. Search and commit take a little longer because Hunch now checks which decisions still stand on this branch.
+An edit takes 15 milliseconds longer because more is looked at there: the folder's memory, notebooks, scripts, several files at once. 2.1.0 needed 200 for a start, 640 for a message and 300 for an edit, and its tool list was 31,322 characters.
 
 ## A huge project
 
-Kubernetes: 32,133 files, 224,756 symbols.
+Kubernetes: 32,133 files, 224,756 symbols. 2.1.0 could not set it up; it ran out of memory.
 
-| | 2.1.0 | 2.2.0 |
+| | 2.2.0 | 2.3.0 |
 | --- | --- | --- |
-| `hunch init` | stops, out of memory | 124 s, 1.1 GB |
-| Update after a commit, in the background | – | about 33 s |
-| Edit | – | 0.77 s |
-| Commit | – | 0.8 s |
+| `hunch init` | 124 s, 1.1 GB | 119 s, 1.0 GB |
+| Start of a session | 115 ms | 232 ms |
+| Message | 226 ms | 232 ms |
+| Edit | 651 ms | **237 ms** |
+| End of a turn | 101 ms | 103 ms |
+
+The start takes longer, once per session, because the project's documents are looked through for specifications.
 
 ## What it can't show
 
