@@ -38,6 +38,7 @@ function stateKey(root: string, store: HunchStore): string {
 
 /** One line on what became of a record since it was read. */
 function correction(id: string, before: RecordLine, after: RecordLine | undefined, decisions: ReadonlyMap<string, Decision>, rules: ReadonlyMap<string, Constraint>): Pick<Change, "say" | "by"> {
+  if (before.kind === "finding") return { say: after ? "" : `finding ${id} is settled` };
   if (before.kind === "bug") return { say: "" };
   if (before.kind === "rule") {
     const rule = rules.get(id);
@@ -90,7 +91,7 @@ export function historyIsNew(session: string | undefined, resumed: boolean): voi
 }
 /** What this session saved itself is no news to it. */
 export const savedHere = (session: string | undefined, reply: string): void => {
-  const ids = reply.match(/\b(?:dec|con)_[A-Za-z0-9_-]+/g);
+  const ids = reply.match(/\b(?:dec|con|fnd)_[A-Za-z0-9_-]+/g);
   if (ids) noteOpened(session, OWN, ids);
 };
 /** Records whose line in the files changed after this session had read them. */

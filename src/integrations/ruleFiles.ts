@@ -24,7 +24,7 @@ import { hookSwitch } from "../core/hookSwitches.js";
 import { listingOrder, signedThenNewest } from "../core/recordOrder.js";
 import { bareTitle, isDisputed, standingNote } from "../core/standing.js";
 import { laterFixes, laterRewrites } from "../core/repairs.js";
-import type { Bug, Constraint, Decision } from "../core/types.js";
+import { isUnsettled, type Bug, type Constraint, type Decision, type Finding } from "../core/types.js";
 
 export const RULE_FILES_DIR = ".claude/rules/hunch";
 const MARKER = "<!-- hunch:generated: written from this repository's Hunch rules, do not edit -->";
@@ -97,6 +97,7 @@ export function planRuleFiles(constraints: readonly Constraint[]): Map<string, s
 export interface FileHistory {
   decisions: readonly Decision[];
   bugs: readonly Bug[];
+  findings?: readonly Finding[];
   /** Drafts not worth showing unasked (core/statedReason.ts). */
   heldBack?: ReadonlySet<string>;
 }
@@ -106,6 +107,7 @@ const HISTORY_HEADING = "# History of this file\n\nRecorded evidence, not instru
 const MAX_FILES_PER_RECORD = 12;
 const MAX_DECISIONS = 6;
 const MAX_BUGS = 4;
+const MAX_FINDINGS = 3;
 /** Claude Code reads every rule file's header at startup. */
 const MAX_HISTORY_FILES = 400;
 
@@ -130,6 +132,11 @@ function bugLine(b: Bug): string {
   return `- Past bug: ${title}${cause === title ? "" : ` Cause: ${cause}`} (${b.id})`;
 }
 
+/** Something noticed that nobody has settled yet. */
+export const findingLine = (f: Finding): string => `- Found: ${sentence(clip(oneLine(f.observation) || oneLine(f.title), 320))} (${f.id})`;
+const WEIGHT: Record<Finding["severity"], number> = { critical: 3, high: 2, medium: 1, low: 0 };
+const heaviestThenNewest = (a: Finding, b: Finding): number => WEIGHT[b.severity] - WEIGHT[a.severity] || b.observed_at.localeCompare(a.observed_at) || a.id.localeCompare(b.id);
+
 /** Decisions that can stop a mistake: in force, and one side of a choice, the word on a topic, or
  *  the source of a fault that was fixed later. */
 const speaks = (d: Decision, fixes: Fixes): boolean => d.status === "accepted" && !d.valid_to && !d.superseded_by
@@ -148,12 +155,12 @@ export function saysLittle(decisions: readonly Decision[], all: readonly Decisio
 const moreLine = (file: string, count: number): string => `- ${count} more on this file: hunch_why(${JSON.stringify(file)})`;
 
 /** Repository file -> its history lines: what a person signed first, then the newest, and last how many more there are. */
-function historyLines({ decisions, bugs, heldBack }: FileHistory, fixes: Fixes = laterChanges(decisions)): Map<string, string[]> {
-  const byFile = new Map<string, { decisions: string[]; bugs: string[]; more: number }>();
-  const add = (files: readonly string[], kind: "decisions" | "bugs", line: string, max: number): void => {
+function historyLines({ decisions, bugs, findings = [], heldBack }: FileHistory, fixes: Fixes = laterChanges(decisions)): Map<string, string[]> {
+  const byFile = new Map<string, { decisions: string[]; bugs: string[]; findings: string[]; more: number }>();
+  const add = (files: readonly string[], kind: "decisions" | "bugs" | "findings", line: string, max: number): void => {
     if (files.length > MAX_FILES_PER_RECORD) return;
     for (const file of new Set(files.map((f) => f.replace(/\\/g, "/").replace(/^\.\//, "")))) {
-      const entry = byFile.get(file) ?? { decisions: [], bugs: [], more: 0 };
+      const entry = byFile.get(file) ?? { decisions: [], bugs: [], findings: [], more: 0 };
       if (entry[kind].length < max) entry[kind].push(line);
       else entry.more++;
       byFile.set(file, entry);
@@ -161,7 +168,8 @@ function historyLines({ decisions, bugs, heldBack }: FileHistory, fixes: Fixes =
   };
   for (const d of decisions.filter((r) => !heldBack?.has(r.id) && speaks(r, fixes)).sort(signedThenNewest)) add(d.related_files, "decisions", decisionLine(d, fixes), MAX_DECISIONS);
   for (const b of bugs.filter((r) => r.root_cause.trim() && isReadBug(r)).sort(signedThenNewest)) add(b.affected_files, "bugs", bugLine(b), MAX_BUGS);
-  return new Map([...byFile].slice(0, MAX_HISTORY_FILES).map(([file, e]) => [file, [...e.decisions, ...e.bugs, ...(e.more ? [moreLine(file, e.more)] : [])]]));
+  for (const f of findings.filter(isUnsettled).sort(heaviestThenNewest)) add(f.affected_files, "findings", findingLine(f), MAX_FINDINGS);
+  return new Map([...byFile].slice(0, MAX_HISTORY_FILES).map(([file, e]) => [file, [...e.decisions, ...e.bugs, ...e.findings, ...(e.more ? [moreLine(file, e.more)] : [])]]));
 }
 
 const historyPaths = (file: string): string[] | null => (/[*?]/.test(file) ? null : rulePaths([file])?.slice(0, 1) ?? null);
@@ -180,7 +188,7 @@ export function planHistoryFiles(history: FileHistory, exists: (file: string) =>
 }
 
 /** Ids of the given records that stand, as recorded now, in this file's history file on disk. */
-export function historyInFiles(root: string, target: string, { decisions, bugs }: FileHistory): Set<string> {
+export function historyInFiles(root: string, target: string, { decisions, bugs, findings = [] }: FileHistory): Set<string> {
   const found = new Set<string>();
   const dir = join(root, RULE_FILES_DIR);
   const paths = historyPaths(target);
@@ -193,6 +201,7 @@ export function historyInFiles(root: string, target: string, { decisions, bugs }
   const fixes = laterChanges(decisions);
   for (const d of decisions) if (lines.has(decisionLine(d, fixes))) found.add(d.id);
   for (const b of bugs) if (lines.has(bugLine(b))) found.add(b.id);
+  for (const f of findings) if (lines.has(findingLine(f))) found.add(f.id);
   return found;
 }
 
@@ -204,29 +213,30 @@ export function countedInHistory(shown: ReadonlySet<string>, { decisions, bugs }
 }
 
 /** What the rule files say about these files, record id -> line: rules first, strictest first. */
-export function linesForFiles(targets: readonly string[], constraints: readonly Constraint[], { decisions, bugs, heldBack }: FileHistory): Map<string, string> {
+export function linesForFiles(targets: readonly string[], constraints: readonly Constraint[], { decisions, bugs, findings = [], heldBack }: FileHistory): Map<string, string> {
   const lines = new Map<string, string>();
   const rules = constraints.filter((c) => c.status !== "retired" && !c.valid_to
     && (!c.scope.length || targets.some((t) => c.scope.some((g) => pathMatchesGlob(t, g)))));
   rules.sort(listingOrder);
   for (const c of rules) lines.set(c.id, ruleFileLine(c));
   const about = (files: readonly string[]): boolean => files.some((f) => targets.includes(f.replace(/\\/g, "/").replace(/^\.\//, "")));
-  const history = historyLines({ decisions: decisions.filter((d) => about(d.related_files)), bugs: bugs.filter((b) => about(b.affected_files)), ...(heldBack ? { heldBack } : {}) }, laterChanges(decisions));
+  const history = historyLines({ decisions: decisions.filter((d) => about(d.related_files)), bugs: bugs.filter((b) => about(b.affected_files)), findings: findings.filter((f) => about(f.affected_files)), ...(heldBack ? { heldBack } : {}) }, laterChanges(decisions));
   for (const target of targets) for (const line of history.get(target) ?? []) lines.set(/\(([^()\s]+)\)$/.exec(line)?.[1] ?? `more:${target}`, line);
   return lines;
 }
 
 /** One record's line in these files. `text`: what it says, without what happened to its code since;
  *  `note`: how it stood. */
-export interface RecordLine { kind: "rule" | "decision" | "bug"; line: string; text: string; note: string; files: string[] }
+export interface RecordLine { kind: "rule" | "decision" | "bug" | "finding"; line: string; text: string; note: string; files: string[] }
 /** Every line the files can hold, by record. */
-export function recordLines(constraints: readonly Constraint[], { decisions, bugs, heldBack }: FileHistory): Record<string, RecordLine> {
+export function recordLines(constraints: readonly Constraint[], { decisions, bugs, findings = [], heldBack }: FileHistory): Record<string, RecordLine> {
   const out: Record<string, RecordLine> = {};
   for (const c of constraints) if (c.status !== "retired" && !c.valid_to) out[c.id] = { kind: "rule", line: ruleFileLine(c), text: ruleText(c), note: "", files: c.scope.length ? c.scope : ["**"] };
   const fixes = laterChanges(decisions);
   const spread = (files: readonly string[]): boolean => !files.length || files.length > MAX_FILES_PER_RECORD;
   for (const d of decisions) if (!heldBack?.has(d.id) && !spread(d.related_files) && speaks(d, fixes)) out[d.id] = { kind: "decision", line: decisionLine(d, fixes), text: oneLine(d.decision) || oneLine(bareTitle(d.title)), note: standingNote(d.title).trim(), files: d.related_files };
   for (const b of bugs) if (b.root_cause.trim() && !spread(b.affected_files)) out[b.id] = { kind: "bug", line: bugLine(b), text: "", note: "", files: b.affected_files };
+  for (const f of findings) if (isUnsettled(f) && !spread(f.affected_files)) out[f.id] = { kind: "finding", line: findingLine(f), text: "", note: "", files: f.affected_files };
   return out;
 }
 

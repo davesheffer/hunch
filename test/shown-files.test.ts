@@ -4,8 +4,10 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { isolatedCliEnv, mkConstraint, tempStore, tsxLoaderUrl } from "./helpers.js";
+import { planHistoryFiles, recordLines } from "../src/integrations/ruleFiles.js";
+import { fileHistory } from "../src/integrations/statedReasons.js";
 import { shownFiles } from "../src/core/shownFiles.js";
-import { BugSchema } from "../src/core/types.js";
+import { BugSchema, FindingSchema } from "../src/core/types.js";
 
 function repo(t: { after: (f: () => void) => void }) {
   const { store, root, cleanup } = tempStore();
@@ -23,6 +25,8 @@ test("shown files: what a command prints, and nothing it writes or only searches
   assert.deepEqual(seen("cat src/api/a.js; ls src; git log | head -5"), ["src/api/a.js"]);
   assert.deepEqual(seen("cd src && tail -n +1 api/*.js 2>/dev/null | head -80"), ["src/api/a.js", "src/api/b.js"]);
   assert.deepEqual(seen("sed -n '1,40p' \"src/ui/c d.js\" && head -n 5 'readme.md'"), ["src/ui/c d.js", "readme.md"]);
+  assert.deepEqual(seen("cat src/api/{a,b,missing}.js {readme,x}.md"), ["src/api/a.js", "src/api/b.js", "readme.md"]);
+  assert.deepEqual(seen("cat src/{api,ui}/*.js src/{a,{b"), ["src/api/a.js", "src/api/b.js", "src/ui/c d.js"]);
   assert.deepEqual(seen("cat src/api/a.js src/api/a.js missing.js src"), ["src/api/a.js"]);
   for (const other of ["grep -rn a src/api/a.js", "sed -i s/a/b/ src/api/a.js", "cat src/api/a.js > src/api/b.js", "cat <<'E' > src/api/a.js\nx\nE", "cd $DIR && cat src/api/a.js", "cat $(ls src/api/*)", "node src/api/a.js", ""]) assert.deepEqual(seen(other), [], other);
 });
@@ -65,6 +69,25 @@ test("opening a file with a shell command brings its rules and history, each onc
   const late = run(root, script);
   assert.match(late, /con_api0000002/, "a rule recorded since then still arrives");
   assert.doesNotMatch(late, /con_api0000001/);
+});
+
+test("opening a file brings what was found in it and not settled, and the history file holds it too", (t) => {
+  const { store, root } = repo(t);
+  const found = (id: string, observation: string, more: Record<string, unknown> = {}) => store.json.put("findings", FindingSchema.parse({ id, title: id, observation, affected_files: ["src/api/a.js"], observed_at: "2026-12-01T00:00:00.000Z", provenance: { source: "agent_recorded", confidence: 0.7, evidence: [] }, ...more }));
+  found("fnd_open000001", "The locks read only 8 characters of an id");
+  found("fnd_done000001", "Was slow", { triage: "resolved" });
+  for (let i = 0; i < 5; i++) found(`fnd_minor0000${i}`, `Minor thing ${i}`, { severity: "low" });
+  const text = run(root, shell("cat src/api/{a,b}.js"));
+  assert.match(text, /- Found: The locks read only 8 characters of an id\. \(fnd_open000001\)/);
+  assert.doesNotMatch(text, /fnd_done/);
+  assert.equal((text.match(/Minor thing/g) ?? []).length, 2, "the heaviest three");
+  assert.match(text, /- 3 more on this file: hunch_why\("src\/api\/a\.js"\)/);
+
+  const history = fileHistory(root, store);
+  const [name, file] = [...planHistoryFiles(history)][0]!;
+  assert.match(file, /fnd_open000001/);
+  const lines = recordLines([], history);
+  assert.ok(lines["fnd_open000001"] && !lines["fnd_done000001"], name);
 });
 
 test("opening a file with a shell command: long lists are cut and say so, a host that can't show it and rule_files off stay silent", (t) => {
