@@ -2873,7 +2873,7 @@ export class HunchStore {
     let staleIds = new Set<string>();
     if (opts.strict && opts.lastChange) {
       const ask = new Set([...vetoes.map((v) => v.decision), ...[...direct.values()].filter(({ c }) => c.severity === "blocking" && !effectiveForbids(c)).map(({ c }) => c.id)]);
-      if (ask.size) staleIds = new Set(this.staleness(opts.lastChange, ask).map((s) => s.id));
+      if (ask.size) staleIds = new Set(this.staleness(opts.lastChange, ask, undefined, true).map((s) => s.id));
       if (vetoes.some((v) => staleIds.has(v.decision))) vetoes = this.vetoHits(content, files, staleIds);
     }
     const redundant = this.redundantSymbols(an.addedSymbols, files, {
@@ -3320,8 +3320,8 @@ export class HunchStore {
   /** Drift detection (DESIGN §9 "staleness kills trust"): a decision/constraint
    *  is STALE when a file in its scope changed AFTER it was last verified. The
    *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). `only` limits the
-   *  question to those ids. */
-  staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions")): StaleRecord[] {
+   *  question to those ids; `folders` also asks about the rules for a whole folder, as the strict check does. */
+  staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions"), folders = false): StaleRecord[] {
     const out: StaleRecord[] = [];
     const check = (kind: string, id: string, files: readonly string[], verified: string | undefined) => {
       if (only && !only.has(id)) return;
@@ -3336,7 +3336,7 @@ export class HunchStore {
       if (newest) out.push({ kind, id, last_verified: verified, changed_at: newest, files: files.slice(0, 8) });
     };
     for (const d of decisions) check("decision", d.id, d.related_files, d.provenance.last_verified);
-    for (const c of this.allRecs("constraints")) check("constraint", c.id, this.filesNamedBy(c), c.provenance.last_verified);
+    for (const c of this.allRecs("constraints")) check("constraint", c.id, folders ? included(c.scope) : this.filesNamedBy(c), c.provenance.last_verified);
     // A LIVE finding whose affected files changed after it was observed/verified may
     // be silently fixed (or worse) — flag for re-verification (re-run its method).
     for (const f of this.allRecs("findings")) {
