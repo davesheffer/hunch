@@ -100,7 +100,7 @@ test("the settings `hunch init` writes for Claude Code count as the project's ow
   assert.match(start(), /Git hooks/);
   assert.match(hook("pre-commit"), /hunch/);
   // Node was upgraded: the hooks name a file that is gone. Nothing is blocked, and it is said.
-  const gone = (text: string): string => text.replaceAll(process.execPath, "/opt/old/bin/node").replace(/npx tsx (?=")/g, '"/opt/old/bin/node" ').replace(/if (\[ -e [^\n]*\]; then)/, 'if [ -e "/opt/old/bin/node" ] && $1').replace(/&& HUNCH_FOLDED=1 \|\| true/, "|| exit $?");
+  const gone = (text: string): string => text.replaceAll(JSON.stringify(process.execPath), '"/opt/old/bin/node"').replace(/npx tsx (?=")/g, '"/opt/old/bin/node" ').replace(/if (\[ -e [^\n]*\]; then)/, 'if [ -e "/opt/old/bin/node" ] && $1').replace(/&& HUNCH_FOLDED=1 \|\| true/, "|| exit $?");
   for (const name of ["pre-commit", "post-commit", "post-merge", "post-checkout"]) put(join(clone, ".git/hooks", name), gone(hook(name)));
   put(join(clone, ".git/hunch/git-hooks.json"), JSON.stringify({ ...JSON.parse(readFileSync(join(clone, ".git/hunch/git-hooks.json"), "utf8")) as object, runs: ["/opt/old/bin/node"] }));
   saveRule();

@@ -963,7 +963,8 @@ test("the prompt hook stays silent about a repair the human already tombstoned w
     writeFileSync(droppedFile(f.root), JSON.stringify([{ id: entry.id, from: entry.from, to: entry.to }]));
     const run = overlayHook(f, "claude", privatePrompt());
     assert.equal(run.status, 0, run.stderr);
-    assert.ok(!run.stdout.includes(f.decisionId), run.stdout);
+    // The decision itself may be told, for the file the prompt names; its commit is not asked about.
+    assert.doesNotMatch(run.stdout, /resolve in this repository|repair-provenance|recorded commit/, run.stdout);
   } finally { f.cleanup(); }
 });
 

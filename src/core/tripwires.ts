@@ -64,6 +64,11 @@ function like(text: string, glob: string): boolean {
 /** `a` itself or something below it (`lodash` covers `lodash/debounce`). */
 const under = (text: string, name: string, sep: string): boolean => like(text, name) || (!name.endsWith("*") && text.startsWith(name + sep));
 
+/** Who only packs what others make: `bitnami/redis` is turned down for who packs it. */
+const PACKERS = /^(?:bitnami\w*|library|linuxserver|docker|amd64|arm64v8|cimg|circleci|ubuntu|rapidfort|chainguard|public)$/;
+/** `nickfedor/watchtower` is Watchtower too, when `containrrr/watchtower` is turned down. */
+const forked = (name: string, want: string): boolean => { const w = want.split("/"), n = name.split("/"); return w.length === 2 && !want.includes("*") && n.length > 1 && !PACKERS.test(w[0]!) && w[1]!.length > 4 && !PLAIN.has(w[1]!) && n.at(-1) === w[1]; };
+
 /** Does this fact bring in what the tripwire names? `itself`: only the thing, not something made
  *  around it. A choice for Rails doesn't choose `rspec-rails`. */
 export function factMatches(spec: Spec, fact: Fact, itself = false): boolean {
@@ -74,7 +79,7 @@ export function factMatches(spec: Spec, fact: Fact, itself = false): boolean {
   switch (fact.kind) {
     case "image": {
       const last = name.slice(name.lastIndexOf("/") + 1);
-      if (!(like(last, spec.name) || like(name, spec.name) || name.endsWith(`/${spec.name}`))) return false;
+      if (!(like(last, spec.name) || like(name, spec.name) || name.endsWith(`/${spec.name}`) || forked(name, spec.name))) return false;
       if (!spec.qual) return true;
       const tag = fact.qual ?? "latest";
       return like(tag, spec.qual) || tag.startsWith(`${spec.qual}-`) || tag.startsWith(`${spec.qual}.`) || name.split("/").includes(spec.qual);
@@ -167,7 +172,7 @@ function named(fact: Fact, name: string, want: string): boolean {
 
 /** Words that look like a name on their own but are no library anybody rejects by that word, or
  *  are part of a language's own library, where the import would be everywhere. */
-const PLAIN = new Set(("a about abstract access account action actions active actor actors adapter admin advisory agent aggregate ajax alert alias all always amd analysis annotation annotations any api apis app apps application approach archive array arrays assert assertions async atomic attribute audit auth authentication authorization auto automatic background backend backup base bash batch big binary block blocking blog bot both branch branches browser buffer build builds builtin bundle bus button bytes c cache caches caching call callback callbacks catalog central certificate chain channel channels char chat check checks child choice chunk class classes cli client clients clock cloud cluster code codegen collection collections column columns command commands comment comments common compiler complete component components composition concurrency conf config configs configuration connection connections console constant constants constraint constraints container containers content context contexts contract controller controllers convention cookie cookies copy core cors count counter coverage cpu cqrs crash cron cross css csv current custom daemon daily dashboard data database databases dataclass dataclasses date dates datetime debug decimal decorator decorators default defaults defer delete deploy deployment design desktop dev development device dict dictionary diff digest direct directory disable disk dispatch distributed dns do doc document documents docs domain dom dotenv double draft driver drivers dry dto dynamic each eager early edge editor either element email embedded empty encoding encryption endpoint endpoints engine enum enums environment error errors event events exception exceptions exec execution existing exit expires export exports expression extension external factory fallback false fast feature features fetch field fields file files filter fix flag flags flat float folder folders fork form format forms framework frontend full function functions gateway general generated generator generators generic generics getters git github global globals go goroutine goroutines graph grid group guard guards guid handler handlers hash header headers health helper helpers history hook hooks host hosting html http https hybrid icon id ids image images immutable implicit import imports in-memory index indexes info inheritance init inline inner input instance instances int integer integration interface interfaces internal io iterator java javascript job jobs join json key keys kind kotlin language layer layers layout lazy lib library limit line link linear linter list lists live loader local locale localization lock locks log logger logging logic login logs long loop loops macro macros mail main manager manual map maps mapper mapping markdown math memory menu merge message messages messaging metadata method methods metrics micro microfrontend microfrontends microservice microservices middleware migration migrations mixin mixins mobile mock mocks modal model models module modules monad monitoring monolith monorepo mount multi mutable mutex mvc mvp naming native nested network networking new nightly node none normal nosql notification null nullable number object objects observer offline offset old one online open operator optimistic option optional options os other override own package packages page pages pagination parallel parser partial partitioning password passwords path paths pattern patterns pdf per performance permission persistent pipeline pipelines plain platform plugin plugins pod pods pointer policy polling polymorphism pool pooling port ports private process processes production profile program project promise promises properties property protocol prototype provider providers proxy proxies public pull push python query querying queue queues quick random rate raw read reader reading readme rebase record records recursion recursive reducer ref reference reflection regex region registry relational relative release remote render rendering repo repos repository repositories request requests-per response rest result results retry retries return reverse review rich role roles root route router routers routes routing row rpc ruby rule rules runner runners runtime rust saga scalar schedule scheduled scheduler schema schemas scope script scripts sdk search secret secrets security select self separate sequence serial serialization server servers service services session sessions setter setters shadow shard sharding shared shell sidecar sidecars signal signals simple single singleton singletons site size slice snapshot snapshots soap-style socket sockets source space spec speed split spreadsheet sql ssr standard state stateful stateless static statistics status step storage store stored stream streaming streams strict string strings struct structs style styles subclass subdomain submodule submodules subprocess subscription suite swagger-only switch symbol sync synchronous syntax syslog system systems tab table tables tag tags target task tasks team template templates tenant terminal test testing tests text theme thread threading-model threads three throw time timeout timer timers timestamps timezone token tokens tool tools total trace tracing traffic transaction transactions transfer tree trigger triggers true trunk try tuple two type types typescript ui unicode union unique unit unit-tests universal update upload uploads url urls user users util utility utilities utils uuid uuids validation validator value values var variable variables vendor version versions video view views virtual volume volumes wait warning web webhook webhooks weekly widget window windows worker workers workflow workflows workspace workspaces wrapper wrappers write writer xml yaml zero zip nothing something everything anything status-quo bff ddd tdd bdd etl elt cdn dsl orm odm spa pwa vpn vm vms iac ide mfa sso oidc oauth oauth2 saml rbac abac utc gmt ssh ftp sftp tcp udp http2 http3 grpc-web-like json-schema css-modules in-house homegrown home-grown build-time run-time copy-paste hand-written handwritten hand-rolled off-the-shelf third-party open-source closed-source server-side client-side event-driven event-sourcing blue-green trunk-based long-lived short-lived multi-tenant single-tenant multi-region single-region read-only write-only top-level low-level high-level per-request per-user per-tenant key-value real-time realtime").split(" "));
+const PLAIN = new Set(("a also outline about abstract access account action actions active actor actors adapter admin advisory agent aggregate ajax alert alias all always amd analysis annotation annotations any api apis app apps application approach archive array arrays assert assertions async atomic attribute audit auth authentication authorization auto automatic background backend backup base bash batch big binary block blocking blog bot both branch branches browser buffer build builds builtin bundle bus button bytes c cache caches caching call callback callbacks catalog central certificate chain channel channels char chat check checks child choice chunk class classes cli client clients clock cloud cluster code codegen collection collections column columns command commands comment comments common compiler complete component components composition concurrency conf config configs configuration connection connections console constant constants constraint constraints container containers content context contexts contract controller controllers convention cookie cookies copy core cors count counter coverage cpu cqrs crash cron cross css csv current custom daemon daily dashboard data database databases dataclass dataclasses date dates datetime debug decimal decorator decorators default defaults defer delete deploy deployment design desktop dev development device dict dictionary diff digest direct directory disable disk dispatch distributed dns do doc document documents docs domain dom dotenv double draft driver drivers dry dto dynamic each eager early edge editor either element email embedded empty encoding encryption endpoint endpoints engine enum enums environment error errors event events exception exceptions exec execution existing exit expires export exports expression extension external factory fallback false fast feature features fetch field fields file files filter fix flag flags flat float folder folders fork form format forms framework frontend full function functions gateway general generated generator generators generic generics getters git github global globals go goroutine goroutines graph grid group guard guards guid handler handlers hash header headers health helper helpers history hook hooks host hosting html http https hybrid icon id ids image images immutable implicit import imports in-memory index indexes info inheritance init inline inner input instance instances int integer integration interface interfaces internal io iterator java javascript job jobs join json key keys kind kotlin language layer layers layout lazy lib library limit line link linear linter list lists live loader local locale localization lock locks log logger logging logic login logs long loop loops macro macros mail main manager manual map maps mapper mapping markdown math memory menu merge message messages messaging metadata method methods metrics micro microfrontend microfrontends microservice microservices middleware migration migrations mixin mixins mobile mock mocks modal model models module modules monad monitoring monolith monorepo mount multi mutable mutex mvc mvp naming native nested network networking new nightly node none normal nosql notification null nullable number object objects observer offline offset old one online open operator optimistic option optional options os other override own package packages page pages pagination parallel parser partial partitioning password passwords path paths pattern patterns pdf per performance permission persistent pipeline pipelines plain platform plugin plugins pod pods pointer policy polling polymorphism pool pooling port ports private process processes production profile program project promise promises properties property protocol prototype provider providers proxy proxies public pull push python query querying queue queues quick random rate raw read reader reading readme rebase record records recursion recursive reducer ref reference reflection regex region registry relational relative release remote render rendering repo repos repository repositories request requests-per response rest result results retry retries return reverse review rich role roles root route router routers routes routing row rpc ruby rule rules runner runners runtime rust saga scalar schedule scheduled scheduler schema schemas scope script scripts sdk search secret secrets security select self separate sequence serial serialization server servers service services session sessions setter setters shadow shard sharding shared shell sidecar sidecars signal signals simple single singleton singletons site size slice snapshot snapshots soap-style socket sockets source space spec speed split spreadsheet sql ssr standard state stateful stateless static statistics status step storage store stored stream streaming streams strict string strings struct structs style styles subclass subdomain submodule submodules subprocess subscription suite swagger-only switch symbol sync synchronous syntax syslog system systems tab table tables tag tags target task tasks team template templates tenant terminal test testing tests text theme thread threading-model threads three throw time timeout timer timers timestamps timezone token tokens tool tools total trace tracing traffic transaction transactions transfer tree trigger triggers true trunk try tuple two type types typescript ui unicode union unique unit unit-tests universal update upload uploads url urls user users util utility utilities utils uuid uuids validation validator value values var variable variables vendor version versions video view views virtual volume volumes wait warning web webhook webhooks weekly widget window windows worker workers workflow workflows workspace workspaces wrapper wrappers write writer xml yaml zero zip nothing something everything anything status-quo bff ddd tdd bdd etl elt cdn dsl orm odm spa pwa vpn vm vms iac ide mfa sso oidc oauth oauth2 saml rbac abac utc gmt ssh ftp sftp tcp udp http2 http3 grpc-web-like json-schema css-modules in-house homegrown home-grown build-time run-time copy-paste hand-written handwritten hand-rolled off-the-shelf third-party open-source closed-source server-side client-side event-driven event-sourcing blue-green trunk-based long-lived short-lived multi-tenant single-tenant multi-region single-region read-only write-only top-level low-level high-level per-request per-user per-tenant key-value real-time realtime").split(" "));
 
 const VERBS = /^(?:(?:keep(?:ing)?|continu\w+|stay(?:ing)?|stick(?:ing)?)\s+(?:on\s+|with\s+|to\s+)?(?:using\s+)?|(?:us(?:e|ing)|adopt(?:ing)?|add(?:ing)?|introduc\w+|pull(?:ing)?\s+in|bring(?:ing)?\s+in|install(?:ing)?|try(?:ing)?|go(?:ing)?\s+(?:with|for)|rely(?:ing)?\s+on|depend(?:ing)?\s+on|run(?:ning)?(?:\s+on)?|deploy(?:ing)?|host(?:ing)?|pick(?:ing)?|choos\w+|import(?:ing)?|considered?|evaluated?|switch(?:ing)?\s+to|mov(?:e|ing)\s+to|migrat(?:e|ing)\s+to|build(?:ing)?\s+on|set(?:ting)?\s+up|spin(?:ning)?\s+up|writ(?:e|ing)|call(?:ing)?|plain|a|an|the|another|full|self-hosted|managed|hosted|standalone|vanilla|pure|just|only|simply|something\s+like)\s+)/i;
 /** The option is about doing without the thing, changing it, or building one ourselves: naming it
@@ -234,7 +239,7 @@ export function chosenNames(d: Pick<Decision, "title" | "decision"> & Partial<Pi
   const clauses = (t: string, first: boolean): Array<{ clause: string; first: boolean }> => t.split(/[.;:!?](?=\s|$)|\s[-–—]\s|[()]/).map((clause) => ({ clause, first }));
   for (const { clause, first } of [...clauses(`${clean(d.title ?? "")}. ${lead}`, true), ...clauses(decided.slice(lead.length), false)]) {
     const ws = clause.split(/\s+/).filter(Boolean);
-    const told = (i: number): boolean => turned.has(token(unprefix(ws[i]!)).toLowerCase()) && (TURNED_DOWN.test(ws.slice(i + 1).join(" ").replace(/^(?:(?:and|or|,|\/)\s+(?:\S+\s+){1,4}?)*(?=(?:is|are|was|were|isn't|aren't)\s)/i, ""))
+    const told = (i: number): boolean => turned.has(token(unprefix(ws[i]!)).toLowerCase()) && (/^(?:used|had)$/i.test(ws[i - 1] ?? "") || TURNED_DOWN.test(ws.slice(i + 1).join(" ").replace(/^(?:(?:and|or|,|\/)\s+(?:\S+\s+){1,4}?)*(?=(?:is|are|was|were|isn't|aren't)\s)/i, ""))
       || (!first && !ws.slice(Math.max(0, i - 2), i).some((w) => PICKED.test(token(w)))));
     const negated = ws.map((_, i) => told(i) || ws.slice(Math.max(0, i - 4), i).some((w, k, before) => NEGATORS.test(token(w)) && !before.slice(k + 1).some((x, j) => /,$/.test(x) || /^(?:to|with|by|and|but|use|using)$/i.test(x) && !(j === 0 && /^us/i.test(x)) && /^(?:from|replac\w+|remov\w+|dropp?\w*|not|no)$/i.test(token(w)))));
     const plain = ws.map((w) => token(unprefix(w)));
@@ -437,7 +442,7 @@ function listedIn(text: string): NameEntry[] {
  *  option that is still rejected, and for the other options a draft from their own words (`gate`:
  *  only where it can matter). */
 export function tripwiresOf(d: Told, gate?: (alternative: string, d: Told) => boolean): RejectedTripwire[] {
-  const stored = (d.rejected_tripwires ?? []).filter((tw) => isHumanConfirmed(tw.provenance.source) ? !isEmpty(tw.forbids) : !machineDraft(tw) && !isEmpty(tw.forbids) && (d.alternatives_rejected.length === 0 || d.alternatives_rejected.some((a) => same(a, tw.alternative))));
+  const stored = (d.rejected_tripwires ?? []).filter((tw) => isHumanConfirmed(tw.provenance.source) ? !isEmpty(tw.forbids) : !machineDraft(tw) && !isEmpty(tw.forbids) && (d.alternatives_rejected.length === 0 || d.alternatives_rejected.some((a) => same(a, tw.alternative)))).map((tw) => (isHumanConfirmed(tw.provenance.source) ? tw : reread(tw)));
   const out = [...stored];
   for (const a of d.alternatives_rejected) {
     const signed = stored.some((tw) => same(tw.alternative, a) && isHumanConfirmed(tw.provenance.source));
@@ -453,7 +458,11 @@ export function tripwiresOf(d: Told, gate?: (alternative: string, d: Told) => bo
 }
 /** What the assistant gave and what the option's own words say, together: either may name what the
  *  other left out. The draft's identifiers and patterns only where none were given. */
-function joined(given: RejectedTripwire, draft: RejectedTripwire): RejectedTripwire {
+function joined(given: RejectedTripwire, wide: RejectedTripwire): RejectedTripwire {
+  // "Laravel Octane", given as `laravel/octane`: all of Laravel is not meant.
+  const makers = new Set(given.forbids.deps.map(parseSpec).flatMap((s) => (s && /^[a-z][\w-]*\/[\w-]/.test(s.name) && new RegExp(`\\b${escape(s.name.split("/")[0]!)}\\s+\\S`, "i").test(given.alternative) ? [s.name.split("/")[0]!] : [])));
+  const all = makers.size ? new Set([...makers].flatMap((m) => { const e = libraryNamed(m); return e ? specsOf(e) : [`pkg:${m}`, `pkg:${m}/*`]; })) : null;
+  const draft = all ? { ...wide, forbids: { ...wide.forbids, deps: wide.forbids.deps.filter((x) => !all.has(x)) } } : wide;
   const code = given.forbids.symbols.length || given.forbids.patterns.length ? given : draft;
   // What everybody means by the words holds too: the assistant thought of `curl … | bash`, not of `bash <(curl …)`.
   if (code === given && given.forbids.patterns.length && draft.forbids.patterns.length && draft.scope.every((g) => g.startsWith("**/") || g.startsWith("."))) return { ...given, scope: given.scope.length ? [...new Set([...given.scope, ...draft.scope])] : [], forbids: { ...given.forbids, deps: [...new Set([...given.forbids.deps, ...draft.forbids.deps])], patterns: [...new Set([...given.forbids.patterns, ...draft.forbids.patterns])] } };
@@ -480,6 +489,25 @@ function packagesIn(pattern: string): string[] {
     .filter((p) => /^(?:@[a-z][\w-]*\/[\w./-]+|[a-z][\w-]*\.(?:com|org|io|in|dev|net|sh)(?:\/[\w.-]+)*|(?:com|org|net|io|dev)\.[a-z]\w*(?:\.\w+)*)$/i.test(p) && !/^(?:(?:github|gitlab|bitbucket)\.(?:com|org)|docker\.io|(?:ghcr|quay|gcr)\.io|index\.docker\.io)$/i.test(p));
 }
 
+/** `^eval in src/formula src/reports/columns.ts`: a pattern with the places it was given for. Folders
+ *  parted by spaces count like those parted by commas, and a second pattern is a second one. */
+function placed(text: string): Array<{ pattern: string; scope: string[] }> {
+  return text.split(/\s+pattern:\s*/).filter(Boolean).map((part) => {
+    const where = /\s+in\s+((?:[\w@.*{}/-]+(?:\s*,\s*|\s+|$))+)$/.exec(part);
+    const said = where?.[1]!.split(/[\s,]+/).filter(Boolean) ?? [];
+    const plain = said.length > 0 && said.every((s) => said.length === 1 || /[/*]|\.\w+$/.test(s));
+    const safe = plain ? said.map((s) => safeRepoScope(toPosixTarget(s))) : [];
+    return safe.length && safe.every(Boolean) ? { pattern: part.slice(0, where!.index), scope: (safe as string[]).map(scopeOf) } : { pattern: part, scope: [] };
+  });
+}
+const UNREAD = /\sin\s+[\w@.*{}/,-]+(?:\s+[\w@.*{}/,-]+)+$|\spattern:/;
+/** A line recorded before `placed` knew those forms holds folders inside its pattern. */
+function reread(tw: RejectedTripwire): RejectedTripwire {
+  if (!tw.forbids.patterns.some((p) => UNREAD.test(p))) return tw;
+  const read = tw.forbids.patterns.flatMap((p) => (UNREAD.test(p) ? placed(p) : [{ pattern: p, scope: [] }]));
+  return { ...tw, scope: [...new Set([...tw.scope, ...read.flatMap((r) => r.scope)])], forbids: { ...tw.forbids, patterns: [...new Set(read.map((r) => r.pattern))] } };
+}
+
 /** One line per rejected option, in order: `npm:moment npm:moment-timezone`, `image:redis`,
  *  `symbol:localStorage in src/auth`, `pattern:^export default in src/ui`. */
 export function givenTripwires(lines: readonly string[] | undefined, d: Told): { tripwires: RejectedTripwire[]; problems: string[] } {
@@ -494,16 +522,19 @@ export function givenTripwires(lines: readonly string[] | undefined, d: Told): {
     // "pattern:hotjar\\.com in public npm:@hotjar/browser": the packages after the folder are their own.
     const more = /^(.*\bpattern:.*\sin\s+\S+(?:\s*,\s*\S+)*?)((?:\s+\w+:\S+)+)$/.exec(text);
     if (more) text = `${more[2]!.trim()} ${more[1]!}`;
-    const where = /\s+in\s+(\S+(?:\s*,\s*\S+)*)$/.exec(text);
+    const pats = /(?:^|\s)pattern:\s*(.+)$/.exec(text);
+    const several = pats && UNREAD.test(text) ? placed(pats[1]!) : null;
+    if (several) { scope = [...new Set(several.flatMap((s) => s.scope))]; text = text.slice(0, pats!.index); }
+    const where = several ? null : /\s+in\s+(\S+(?:\s*,\s*\S+)*)$/.exec(text);
     if (where) {
       const safe = where[1]!.split(/\s*,\s*/).map((s) => safeRepoScope(toPosixTarget(s)));
       if (safe.every(Boolean)) { scope = (safe as string[]).map(scopeOf); text = text.slice(0, where.index); }
     }
     const deps: string[] = [], symbols: string[] = [], patterns: string[] = [];
     const pat = /(?:^|\s)pattern:\s*(.+)$/.exec(text);
-    if (pat) {
-      text = text.slice(0, pat.index);
-      const p = pat[1]!.trim().replace(/^\/(.*)\/$/, "$1");
+    if (pat) text = text.slice(0, pat.index);
+    for (const one of several?.map((s) => s.pattern) ?? (pat ? [pat[1]!] : [])) {
+      const p = one.trim().replace(/^\/(.*)\/$/, "$1");
       let re: RegExp | null = null;
       try { re = new RegExp(p); } catch { bad(`/${p}/ is not a valid pattern`); }
       if (re && (re.test("") || p.replace(/\\[bBswd]|[\\^$.*+?()[\]{}|]/g, "").length < 3 || p.length > 300 || /\([^)]*[+*][^)]*\)[+*]/.test(p))) bad(`/${p}/ would match nearly anything`);
@@ -628,6 +659,8 @@ const ONE_USE: ReadonlyArray<[RegExp, RegExp]> = [
   [/^sessions?(?: stor(?:e|age))?$/i, /session|\bsess\b|connect-redis/i],
   [/^(?:local|session)storage$/i, /(?:local|session)storage/i],
   [/^(?:https?[- ]?only )?cookies?$/i, /cookie/i],
+  [/^(?:edge )?(?:tls|ssl|https)\b.*/i, /ssl|tls|https|\b443\b|certificat|letsencrypt|acme/i],
+  [/^primary keys?\b.*/i, /primary.?key|\binsert\b|create table|migration|schema|column|entity|model|default|\bsql|repositor/i],
 ];
 function oneUse(alternative: string): { thing: string; use: string; seen: RegExp } | null {
   const said = /^\s*`?([\w.@/-]+)`?\s+(?:(?:in|for|as)\s+(?:the\s+|an?\s+)?)?`?([a-z][a-z -]*?)`?\s*(?:$|[:;,.(–—]|\s-\s)/i.exec(alternative);
@@ -641,9 +674,34 @@ export function otherUse(tw: RejectedTripwire, text: string): boolean {
   // What is kept there counts as well: a theme in localStorage is no token.
   return !one.seen.test(text) || (/^(?:jwts?|tokens?)$/i.test(one.thing) && !/jwt|token|bearer|auth|login/i.test(text));
 }
-/** Folders a decision names as the place where the thing belongs: "env() only inside config/". */
-export function allowedIn(d: Told): string[] {
-  return [...`${d.title}. ${d.decision}`.matchAll(/\bonly\s+(?:(?:be\s+)?(?:used|read|called|allowed|written|made|done|live[sd]?)\s+)?(?:inside|in|under|within|from|through|via)\s+(?:the\s+)?`?([\w@.-]+(?:\/[\w@.*-]*)+)`?/gi)].map((m) => m[1]!.replace(/\/?\*.*$/, "").replace(/[.\/]+$/, "")).filter(Boolean);
+/** Folders a decision names as the place where the rejected thing belongs: "env() only inside
+ *  config/", "the binary in cli/ only prints errors, so there anyhow is welcome". */
+export function allowedIn(d: Told, alternative: string): string[] {
+  const words = (t: string): string[] => (t.toLowerCase().match(/[a-z][a-z0-9]{2,}/g) ?? []).filter((w) => !FILLER.has(w));
+  const about = new Set(words(alternative)), chosen = new Set(words(d.title));
+  const text = `${d.title}. ${d.decision}`;
+  // "Named exports only in src/" says where the choice holds, not where default exports may be.
+  const only = [...text.matchAll(/([^.;:\n]*)\bonly\s+(?:(?:be\s+)?(?:used|read|called|allowed|written|made|done|live[sd]?)\s+)?(?:inside|in|under|within|from|through|via)\s+(?:the\s+)?`?([\w@.-]+(?:\/[\w@.*-]*)+)`?/gi)]
+    .filter((m) => !words(m[1]!).some((w) => chosen.has(w) && !about.has(w))).map((m) => m[2]!);
+  const welcome = text.split(/(?<=[.;!?])\s+/).filter((s) => FINE.test(s) && !/\b(?:not|never|no longer)\s+(?:fine|ok|okay|allowed|welcome)\b/i.test(s) && [...about].some((w) => new RegExp(`\\b${escape(w)}\\b`, "i").test(s))).flatMap((s) => [...s.matchAll(/(?:^|[\s(`])((?:[\w@.-]+\/)+[\w@.*-]*)/g)].map((m) => m[1]!));
+  return [...only, ...welcome].map((f) => f.replace(/\/?\*.*$/, "").replace(/[.\/]+$/, "")).filter(Boolean);
+}
+/** Words that let something be, in a decision against it. */
+const FINE = /\b(?:(?:is|are) (?:still |perfectly |also )?(?:fine|ok|okay|allowed|welcome|permitted|acceptable)|(?:may|can) (?:still |stay|keep|remain|use))\b/i;
+
+/** Files where the thing is named but not brought back: a Dockerfile that is root while it installs
+ *  and ends on another user, a database image that only runs its client, code that clears out what
+ *  an older version left in the browser. */
+export function passing(alternative: string, evidence: readonly string[], file: string, text: string): boolean {
+  if (!text) return false;
+  const said = evidence.join(" ");
+  // "time.Sleep outside a synctest bubble", "fetch without a timeout": here it has one.
+  const lacks = /\b(?:outside|without)\s+(?:of\s+)?(?:an?\s+|the\s+|any\s+)?`?([a-z][\w.-]{4,})/i.exec(alternative)?.[1]?.toLowerCase();
+  if (lacks && !FILLER.has(lacks) && text.toLowerCase().includes(lacks)) return true;
+  if (/\bUSER\s+(?:root|0)\b/.test(said) && /(?:docker|container)file/i.test(file)) { const last = [...text.matchAll(/^\s*USER\s+(\S+)/gim)].at(-1)?.[1] ?? "root"; return !/^(?:root|0)(?::|$)/.test(last); }
+  if (/postgres|mysql|mariadb|mongo|redis/i.test(said)) return /(?:\b(?:command|entrypoint|args|run|script)\b|\bdocker run\b)[^#]*?\b(?:psql|pg_dump|pg_restore|pg_isready|mysql|mysqldump|redis-cli|mongosh|mongodump|mongorestore)\b/i.test(text.replace(/\n\s*(?:-\s*)?/g, " ")) && !/statefulset|volumeclaim|\bports?:|containerPort|POSTGRES_(?:PASSWORD|DB|USER)|MYSQL_ROOT|\bservices:/i.test(text);
+  if (/^\+?(?:local|session)Storage$/i.test(said.trim())) return /storage\.(?:removeItem|clear)\(/i.test(text) && !/storage(?:\.setItem\(|\s*\[[^\]]+\]\s*=[^=]|\.(?!removeItem|clear|getItem|length|key\b)\w+\s*=[^=])/i.test(text);
+  return false;
 }
 /** Folder names that say nothing about what is in them. */
 const EVERYWHERE = new Set("src lib app apps packages internal pkg cmd main source code index js ts py go rb php java tf yml yaml sh css".split(" "));

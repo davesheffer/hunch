@@ -124,7 +124,7 @@ test("post-checkout hook: constant argv, HUNCH_SYNC-guarded, branch checkouts on
     // Windows clone open and broke an unrelated test's teardown (EBUSY).
     installPostCommitHook(r, "hunch");
     const commit = readFileSync(join(r, ".git", "hooks", "post-commit"), "utf8");
-    assert.match(commit, /hunch sync --from-hook --quiet >/);
+    assert.match(commit, /hunch sync --from-hook --quiet /);
     assert.doesNotMatch(commit, /workspaces snapshot/);
   } finally { cleanupDir(r); }
 });

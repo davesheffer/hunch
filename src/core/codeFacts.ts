@@ -11,12 +11,14 @@ export type FactKind =
   | "image" | "action" | "tf" | "chart" | "kind" | "cmd" | "sys" | "file" | "packagemanager" | "setting";
 export interface Fact { kind: FactKind; name: string; /** Image tag or Kubernetes API. */ qual?: string }
 
+/** What Git, Docker or a linter is told to leave alone is not used. */
+const IGNORES = /(?:^|\/)\.\w+ignore$/i;
 const LOCK = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock|poetry\.lock|pdm\.lock|uv\.lock|pipfile\.lock|go\.sum|composer\.lock|gemfile\.lock|cargo\.lock|mix\.lock|pubspec\.lock|podfile\.lock|package\.resolved|packages\.lock\.json|gradle\.lockfile|\.terraform\.lock\.hcl|chart\.lock|flake\.lock)$/i;
 const FOREIGN = /(?:^|\/)(?:node_modules|vendor|third_party|dist|\.git|\.hunch|\.hunch-cache|__snapshots__)\/|\.(?:min\.js|map|snap|svg|csv|ipynb|patch|diff)$/i;
 /** A file whose words say nothing about what the project uses. */
 /** Text files that hold packages, not prose. */
 const PACKAGES_TXT = /(?:^|\/)(?:(?:requirements|constraints)(?![\w.-]*lock)[\w.-]*\.(?:txt|in)|requirements\/[\w.-]+\.(?:txt|in)|cmakelists\.txt)$/i;
-export const saysNothing = (file: string): boolean => (isProse(file) && !PACKAGES_TXT.test(file)) || LOCK.test(file) || FOREIGN.test(file);
+export const saysNothing = (file: string): boolean => (isProse(file) && !PACKAGES_TXT.test(file)) || LOCK.test(file) || FOREIGN.test(file) || IGNORES.test(file);
 
 const ext = (f: string): string => (/\.([A-Za-z0-9]+)$/.exec(f)?.[1] ?? "").toLowerCase();
 const base = (f: string): string => f.slice(f.lastIndexOf("/") + 1).toLowerCase();
@@ -315,7 +317,7 @@ function js(lines: readonly string[], out: Fact[]): void {
 
 /** What a framework is told to use by name: `queue_adapter = :delayed_job`, `QUEUE_CONNECTION=sqs`,
  *  `ENGINE: "django.db.backends.mysql"`. No package is named on such a line. */
-const SETTING_KEY = /^(?:[\w.]*_)?(?:adapter|driver|engine|dialect|backend)$|^(?:QUEUE|DB|CACHE|BROADCAST|SESSION)_CONNECTION$/i;
+const SETTING_KEY = /^(?:[\w.]*_)?(?:adapter|driver|engine|dialect|backend|worker_class|runner|transport)$|^(?:QUEUE|DB|CACHE|BROADCAST|SESSION)_CONNECTION$/i;
 const setting = (value: string, out: Fact[]): void => {
   const v = /^[:"'`]?([a-z][\w.-]{2,})["'`]?$/i.exec(value.trim())?.[1];
   if (v) out.push({ kind: "setting", name: v.split(".").pop()!.toLowerCase() });

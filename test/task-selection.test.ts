@@ -685,5 +685,5 @@ test("a rule about one helper comes for the one word it is about, and for no eve
   const top = (prompt: string) => selectForTask(all, prompt).top.map((x) => x.id);
   for (const prompt of ["Add a delivery slot picker that offers slots from today until next week", "Write a function that says whether the coupon expires today", "Expire coupons at the end of today"]) assert.deepEqual(top(prompt), ["con_today"], prompt);
   assert.ok(top("Add an export that names the file with the current date").includes("con_today"));
-  for (const prompt of ["Add a dark mode toggle to the settings page", "Show the user name in the header", "Print the receipt twice", "Load the product images later", "Sort the cart by price"]) assert.deepEqual(top(prompt), [], prompt);
+  for (const prompt of ["Add a dark mode toggle to the settings page", "Show the user name in the header", "Print the receipt twice", "Bring the readme up to date", "Load the product images later", "Sort the cart by price"]) assert.deepEqual(top(prompt), [], prompt);
 });

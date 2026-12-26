@@ -130,7 +130,7 @@ chakra, chakra ui, chakra-ui: @chakra-ui/*
 ant design, antd: @ant-design/*
 shadcn: file:components.json cmd:shadcn
 radix, radix ui: @radix-ui/* radix-ui
-sass, scss: node-sass sass-loader sass-embedded
+sass, scss: node-sass sass-loader sass-embedded file:*.scss file:*.sass
 less: less-loader
 jquery, jquery ui: jquery-ui @types/jquery
 backbone: marionette

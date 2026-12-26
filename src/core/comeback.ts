@@ -6,7 +6,7 @@
 import type { Decision, RejectedTripwire } from "./types.js";
 import { ChangeContent, type FileChange } from "./changeContent.js";
 import { factsIn, isSource, mayHoldFacts, saysNothing, type Fact } from "./codeFacts.js";
-import { aboutIt, allowedIn, chosenNames, draftGate, factMatches, inScope, otherUse, parseSpec, reach, tripwiresOf, type Spec } from "./tripwires.js";
+import { aboutIt, allowedIn, chosenNames, draftGate, factMatches, inScope, otherUse, parseSpec, passing, reach, tripwiresOf, type Spec } from "./tripwires.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { isTestFile } from "./testFiles.js";
 
@@ -102,11 +102,13 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     const signed = isHumanConfirmed(tripwire.provenance.source);
     // The use may be in another file of the same change: the client here, the session store there.
     const elsewhere = (f: string): boolean => !signed && otherUse(tripwire, `${f} ${content.texts?.after([f]).get(f) ?? ""} ${[...content.changes].map(([file, c]) => `${file} ${c.added.join("\n")}`).join("\n")}`);
+    const fine = signed ? [] : allowedIn(d, tripwire.alternative);
+    const excusedIn = (f: string, evidence: string[]): boolean => fine.some((x) => f.startsWith(`${x}/`) || f === x) || passing(tripwire.alternative, evidence, f, content.texts?.after([f]).get(f) ?? content.changes.get(f)?.added.join("\n") ?? "");
     const specs = tripwire.forbids.deps.map(parseSpec).filter((s): s is Spec => !!s);
     if (specs.length && gained.length) {
       const hits = new Set(specs.flatMap((s) => matching(s, gained)));
       const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || specs.some((s) => /[/\\:.]/.test(s.name) && !s.name.includes("*") && factMatches(s, f) && !(chosen ??= chosenFact(d))(f, true)) || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
-        .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length && !elsewhere(g.file));
+        .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length && !elsewhere(g.file) && (signed || !excusedIn(g.file, g.facts.map(factWords))));
       if (found.length) {
         out.push({ tripwire, tier: "dep", evidence: [...new Set(found.flatMap((g) => g.facts.map(factWords)))].slice(0, 4), files: found.map((g) => g.file) });
         continue;
@@ -119,7 +121,7 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     // Tools demand their own way of writing in their config files and stories.
     const shaped = (f: string): boolean => !signed && /\.(?:config|stories)\.\w+$|\.d\.ts$/.test(f);
     const scope = reach(d, tripwire);
-    const testsToo = tripwire.scope.some((g) => /test|spec/i.test(g));
+    const testsToo = tripwire.scope.some((g) => /test|spec/i.test(g)) || /\btests?\b/i.test(tripwire.alternative);
     const here = files.filter((f) => inScope({ ...tripwire, scope }, f) && !saysNothing(f) && !shaped(f) && (testsToo || older.length || !isTestFile(f)));
     if (!here.length) continue;
     let { broken } = content.judge(forbids, scope, here, true, signed ? undefined : takesAway);
@@ -129,8 +131,7 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
       return !was || !contentOf([{ file: b.file, before: null, after: was }]).judge(forbids, [], [b.file], true).broken.length;
     });
     if (!signed && broken.length) {
-      const fine = allowedIn(d);
-      broken = broken.filter((b) => !fine.some((f) => b.file.startsWith(`${f}/`) || b.file === f) && !elsewhere(b.file) && aboutIt(d, tripwire, `${b.file} ${content.texts?.after([b.file]).get(b.file) ?? content.changes.get(b.file)?.added.join("\n") ?? ""}`));
+      broken = broken.filter((b) => !excusedIn(b.file, b.match.evidence) && !elsewhere(b.file) && aboutIt(d, tripwire, `${b.file} ${content.texts?.after([b.file]).get(b.file) ?? content.changes.get(b.file)?.added.join("\n") ?? ""}`));
     }
     if (broken.length) out.push({ tripwire, tier: broken[0]!.match.tier, evidence: [...new Set(broken.flatMap((b) => b.match.evidence))].slice(0, 4), files: broken.map((b) => b.file) });
   }
@@ -139,7 +140,7 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
 
 /** A line that takes the rejected thing out, or only tells about it: `localStorage.removeItem(…)`,
  *  `drop column deleted_at`, `echo "don't run kubectl apply yourself"`. */
-const takesAway = (line: string): boolean => /\.(?:remove|delete|clear|unset)(?:Item|Key|Cookie)?\(|\bdrop\s+(?:column|table|index|constraint|view|trigger|function|schema|extension)\b|^\s*delete\s+from\b|\b(?:uninstall|unregister|unsubscribe)\b|\b(?:rm|del|unset|remove|prune)\s+-?\S/i.test(line)
+const takesAway = (line: string): boolean => /\.(?:remove|delete|clear|unset)(?:Item|Key|Cookie)?\(|\bdrop\s+(?:column|table|index|constraint|view|trigger|function|schema|extension)\b|^\s*delete\s+from\b|\b(?:uninstall|unregister|unsubscribe)\b|\b(?:rm|del|unset|remove|purge|prune)\s+-?\S|\bsystemctl\s+(?:--\S+\s+)*(?:disable|stop|mask)\b/i.test(line)
   || /^[\s@-]*(?:echo|printf|write-host|puts|print|console\.(?:log|warn|info|error)|logger?\.\w+)\b[\s(]*(["'`])(?:(?!\1).)*\1[\s);]*$/i.test(line);
 
 const had = new WeakMap<ChangeContent, Map<string, Fact[]>>();

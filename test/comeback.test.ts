@@ -114,8 +114,8 @@ test("the assistant can say what would bring it back; mistakes are named, never 
   assert.match(problems.join("\n"), /not a valid pattern[\s\S]*nearly anything[\s\S]*too common[\s\S]*what the decision chose/);
   const full = { ...d, rejected_tripwires: tripwires };
   assert.ok(back(full, added("tools/a.js", 'const m = require("moment-timezone");\n')).length);
-  assert.ok(back(full, added("src/auth/a.ts", "sessionStorage.clear();\n")).length);
-  assert.deepEqual(back(full, added("src/pay/a.ts", "sessionStorage.clear();\n")), []);
+  assert.ok(back(full, added("src/auth/a.ts", "sessionStorage.setItem(k, v);\n")).length);
+  assert.deepEqual(back(full, added("src/pay/a.ts", "sessionStorage.setItem(k, v);\n")), []);
   // Written again without the field, it stays while its option does.
   assert.equal(keptTripwires(full, [], ["A date library"]).length, 1);
 });
@@ -282,4 +282,63 @@ test("a package turned down for one use needs that use near by", () => {
   // The whole thing turned down, with a use in the reason or a product that is that use.
   assert.deepEqual(back(dec("Redis: sessions got lost"), added("src/rates.ts", redis)), ["ioredis"]);
   assert.equal(back(dec("Hotjar session recording"), added("src/heatmap.ts", 'import h from "@hotjar/browser";\n')).length, 1);
+});
+
+/** A decision with what an assistant gave for its one rejected option. */
+const given = (over: Partial<Decision>, line: string): Decision => {
+  const d = dec(over.alternatives_rejected ?? "x", over), { tripwires, problems } = givenTripwires([line], d);
+  assert.deepEqual(problems, [], line);
+  return { ...d, rejected_tripwires: tripwires };
+};
+
+test("a pattern can be given for several folders, and more than one at a time", () => {
+  const over = { alternatives_rejected: ["eval() or new Function() on formulas"], related_files: ["src/formula/run.ts"] };
+  const use = added("src/reports/columns.ts", "export const f = new Function('a', body);\n");
+  for (const line of ["pattern:\\beval\\(|\\bnew Function\\b in src/formula src/reports/columns.ts", "pattern:\\beval\\( in src/formula pattern:\\bnew Function\\b in src/reports", "pattern:\\bnew Function\\b in src/formula, src/reports"]) {
+    const d = given(over, line);
+    assert.equal(back(d, use).length, 1, line);
+    assert.ok(d.rejected_tripwires[0]!.forbids.patterns.every((p) => !p.includes("src/")), line);
+  }
+  // Recorded before that was understood.
+  const old = given(over, "pattern:\\bnew Function\\b in src/formula");
+  old.rejected_tripwires[0]!.forbids.patterns = ["\\bnew Function\\b in src/formula src/reports/columns.ts"];
+  assert.equal(back(old, use).length, 1);
+  assert.ok(given(over, "pattern:\\bfor x in rows\\b in src").rejected_tripwires[0]!.forbids.patterns[0]!.includes("in rows"), "words of the pattern stay in it");
+});
+
+test("what a decision lets be, and what only cleans up or passes by, is no comeback", () => {
+  const anyhow = given({ title: "Libraries return typed errors", decision: "Crates under crates/ use thiserror. The binary in cli/ only prints errors, so there anyhow is welcome.", alternatives_rejected: ["anyhow in a library crate"], related_files: ["crates/a/src/lib.rs"] }, "crate:anyhow");
+  assert.deepEqual(back(anyhow, added("cli/src/main.rs", "use anyhow::Result;\n")), []);
+  assert.equal(back(anyhow, added("crates/a/src/lib.rs", "use anyhow::Result;\n")).length, 1);
+  // Where the choice holds is not where the rejected thing may be.
+  const named = given({ title: "Named exports only in src/", decision: "Modules under src/ export by name.", alternatives_rejected: ["Default exports in src/"], related_files: ["src/a.ts"] }, "pattern:^export default in src");
+  assert.equal(back(named, added("src/Picker.tsx", "export default function Picker() {}\n")).length, 1);
+  const root = given({ alternatives_rejected: ["Running a container as root"], related_files: ["Dockerfile"] }, "pattern:^USER\\s+root in Dockerfile");
+  assert.deepEqual(back(root, added("Dockerfile", "FROM node:22\nUSER root\nRUN apt-get update\nUSER node\n")), []);
+  assert.equal(back(root, added("Dockerfile", "FROM node:22\nUSER node\nUSER root\n")).length, 1);
+  const pg = given({ alternatives_rejected: ["Postgres in the cluster"], related_files: ["k8s/a.yaml"] }, "pattern:image:.*postgres in k8s");
+  assert.deepEqual(back(pg, added("k8s/vacuum.yaml", "kind: Job\nspec:\n  containers:\n    - image: postgres:17\n      command: [psql, -c, vacuum]\n")), []);
+  assert.equal(back(pg, added("k8s/db.yaml", "kind: StatefulSet\nspec:\n  containers:\n    - image: postgres:17\n")).length, 1);
+  const drafts = given({ alternatives_rejected: ["localStorage for drafts"], related_files: ["src/drafts/store.ts"] }, "symbol:localStorage in src/drafts");
+  assert.deepEqual(back(drafts, added("src/drafts/cleanup.ts", "for (const k of Object.keys(localStorage)) localStorage.removeItem(k);\n")), []);
+  assert.equal(back(drafts, added("src/drafts/save.ts", "localStorage.setItem(k, v);\nlocalStorage.removeItem(old);\n")).length, 1);
+  const wandb = given({ alternatives_rejected: ["wandb"], related_files: ["conf/a.yaml"] }, "pattern:wandb in conf");
+  assert.deepEqual(back(wandb, added(".gitignore", "wandb/\n")), []);
+  const sleep = given({ alternatives_rejected: ["time.Sleep in tests outside a synctest bubble"], related_files: ["internal/a.go"] }, "pattern:time\\.Sleep in internal");
+  assert.deepEqual(back(sleep, added("internal/a_test.go", "synctest.Run(func() {\n\ttime.Sleep(time.Hour)\n})\n")), []);
+  assert.equal(back(sleep, added("internal/a_test.go", "func TestA(t *testing.T) {\n\ttime.Sleep(80)\n}\n")).length, 1, "it speaks of tests, so it is looked for in tests");
+});
+
+test("a product of a framework is not the framework, a fork is the same tool, and an annotation belongs to its line", () => {
+  const octane = given({ alternatives_rejected: ["Laravel Octane"] }, "composer:laravel/octane");
+  assert.deepEqual(back(octane, added("app/Price.php", "<?php\nuse Illuminate\\Support\\Facades\\Schema;\n")), []);
+  const json = (more: string): string => `{\n  "require": {\n    "laravel/framework": "^11"${more}\n  }\n}\n`;
+  assert.deepEqual(back(octane, added("composer.json", json(',\n    "laravel/octane": "^2"'), json(""))), ["laravel/octane"]);
+  const tower = given({ alternatives_rejected: ["Watchtower"] }, "image:containrrr/watchtower");
+  assert.equal(back(tower, added("compose.yml", "services:\n  up:\n    image: nickfedor/watchtower:1.8\n")).length, 1);
+  const packed = given({ alternatives_rejected: ["The Bitnami image"] }, "image:bitnami/valkey");
+  assert.deepEqual(back(packed, added("compose.yml", "services:\n  up:\n    image: valkey/valkey:8\n")), []);
+  const field = given({ alternatives_rejected: ["Field injection with @Autowired"], related_files: ["src/A.java"] }, "pattern:@Autowired\\b[^;{(]*\\s\\w+\\s*; in src");
+  assert.equal(back(field, added("src/B.java", "class B {\n    @Autowired\n    private Billing billing;\n}\n")).length, 1);
+  assert.deepEqual(back(field, added("src/C.java", "class C {\n    @Autowired\n    C(Billing billing) {\n    }\n}\n")), []);
 });

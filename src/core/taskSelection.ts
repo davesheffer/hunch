@@ -464,6 +464,8 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     const common = keys.filter((key) => (df.get(key) ?? 0) > MIN_DF_CAP);
     if (common.length) wordGroups.set(word, common);
   }
+  // "Up to date" is about no date.
+  const spoken = termTokens((promptText ?? "").replace(/\bup[- ]to[- ]date\b/gi, " "));
   const shortPrompt = lexicalTokens(stripQuotedText(stripHostBlocks(promptText ?? ""))).size < MIN_CONTENT_TOKENS;
   const strongIds = new Set([...scanIdentifiers(promptIdentifiers)].filter(([, strong]) => strong).map(([term]) => term));
   const rareTerms = new Map<string, { weight: number; strong: boolean }>();
@@ -499,7 +501,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     if (proposed) termScore += Math.round(Math.log(1 + candidates.length) * 1000) * IDENTIFIER_WEIGHT;
     if (order) termScore += Math.round(Math.log(1 + candidates.length) * 1000) * order;
     // No edit follows an order, so a blocking rule about it is told here or not at all.
-    const onSubject = shortPrompt || !subject ? [] : [...words].filter((word) => subject.has(word) && (df.get(word) ?? 0) < MIN_DF_CAP);
+    const onSubject = shortPrompt || !subject ? [] : [...words].filter((word) => spoken.has(word) && subject.has(word) && (df.get(word) ?? 0) < MIN_DF_CAP);
     for (const word of onSubject) termScore += rareTerms.get(word)?.weight ?? 0;
     if (pathHits > 0 || termsQualify || proposed || order || onSubject.length) scored.push({ ...rest, pathHits, termScore, listable: rest.listable || !!order });
   }

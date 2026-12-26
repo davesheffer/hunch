@@ -63,6 +63,14 @@ const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const squash = (l: string): string => l.replace(/\s+/g, "");
 const satisfies = (spec: string, dep: string): boolean => spec === dep || spec.startsWith(`${dep}/`);
 
+/** An annotation alone on its line, with what it stands on: `@Autowired` + `private Foo foo;`. A
+ *  pattern written for one line means both. */
+function annotated(lines: readonly string[]): string[] {
+  const out: string[] = [];
+  lines.forEach((l, i) => { if (/^[\s+]*@[A-Za-z][\w.]*(?:\([^()]*\))?\s*$/.test(l) && lines[i + 1]?.trim()) out.push(`${l.trimEnd()} ${lines[i + 1]!.trim()}`); });
+  return out;
+}
+
 /** Every place `view` breaks the rule. `alone`: the lines are not a whole file. */
 function breaks(f: Forbids, view: CodeView, alone: boolean, used = false): Item[] {
   const out: Item[] = [];
@@ -83,7 +91,7 @@ function breaks(f: Forbids, view: CodeView, alone: boolean, used = false): Item[
   }
   for (const p of f.patterns) {
     const re = pattern(p);
-    if (re) for (const l of view.text) if (re.test(l)) out.push({ tier: "pattern", key: `p ${p} ${squash(l)}`, line: squash(l), raw: l, evidence: `/${p}/ matched: ${l.trim().slice(0, 80)}` });
+    if (re) for (const l of used ? [...view.text, ...annotated(view.text)] : view.text) if (re.test(l)) out.push({ tier: "pattern", key: `p ${p} ${squash(l)}`, line: squash(l), raw: l, evidence: `/${p}/ matched: ${l.trim().slice(0, 80)}` });
   }
   return out;
 }
@@ -96,7 +104,7 @@ function mayBreak(f: Forbids, lines: readonly string[], file: string): boolean {
   const deps = f.deps.length ? pattern(`["'\`](?:${f.deps.map(escape).join("|")})(?:/[^"'\`]*)?["'\`]`) : null;
   const words = f.symbols.map(wholeWord);
   const pats = f.patterns.map(pattern);
-  return lines.some((l) => deps?.test(l) || words.some((re) => re.test(l)) || pats.some((re) => re && (re.test(l) || re.test(lineCode(l, file)) || re.test(l.trimEnd()))));
+  return (pats.length ? [...lines, ...annotated(lines)] : lines).some((l) => deps?.test(l) || words.some((re) => re.test(l)) || pats.some((re) => re && (re.test(l) || re.test(lineCode(l, file)) || re.test(l.trimEnd()))));
 }
 
 /** `a` without what `b` holds, each entry of `b` cancelling one of `a`. */
