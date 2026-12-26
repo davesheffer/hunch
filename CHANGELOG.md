@@ -75,6 +75,7 @@
 - A plain `cat`, `head`, `tail` or `sed -n` of one file no longer brings its rules twice in Claude Code versions that load them by themselves.
 - A memory that two projects shared is only claimed by the project whose files it names.
 - The plugin doesn't ask to add Hunch to a try-out in the temporary folder.
+- `hunch sync` names memories in another language that have no English line, and `hunch edit <id> --english` adds one. Your assistant may do that without changing the words or the signature.
 
 ## 2.2.0 — 2026-12-26
 

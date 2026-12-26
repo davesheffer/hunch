@@ -72,6 +72,7 @@ Nothing is overwritten. The old answer stays readable as history.
 | You want to | Command |
 | --- | --- |
 | Correct the wording | `hunch edit <id> --text "..."` |
+| Make a memory in another language easier to find | `hunch edit <id> --english "<one line>"`. Your assistant may add it, and `hunch sync` names the ones without |
 | Connect it to a file or a topic | `hunch link <id> --add-file src/cart.js` |
 | Replace an old decision by a new one | `hunch new decision --supersedes <old> --title "..." --text "..."` |
 | Say that one saved decision replaced another | `hunch supersede <old> --by <new>` |

@@ -1008,6 +1008,14 @@
       }
     ]
   },
+  "edit --english": {
+    "tests": [
+      {
+        "file": "test/memory-edit.test.ts",
+        "title": "cli:edit --english: an assistant may add the missing line of a rule, and only a person changes it"
+      }
+    ]
+  },
   "edit --json": {
     "tests": [
       {

@@ -51,7 +51,7 @@ function stamp<R extends MemoryRecord>(rec: R, patch: Partial<R>, now: string): 
 
 // ---- edit ------------------------------------------------------------------
 
-export interface EditChange { title?: string; text?: string; context?: string; rationale?: string; keepCurrent?: boolean }
+export interface EditChange { title?: string; text?: string; context?: string; rationale?: string; english?: string; keepCurrent?: boolean }
 
 export function editRecord(kind: MemoryKind, rec: MemoryRecord, change: EditChange, now: string): EditResult {
   const given = (["title", "text", "context", "rationale"] as const).filter((k) => change[k] !== undefined);
@@ -60,7 +60,15 @@ export function editRecord(kind: MemoryKind, rec: MemoryRecord, change: EditChan
     if (given.length) return refuse("--keep-current keeps the text as it is — leave out --title, --text, --context and --rationale");
     return { ok: true, record: withoutOtherEdits(rec, () => true), changed: others.length > 0 };
   }
-  if (!given.length) return refuse("nothing to edit — pass at least one of --title, --text, --context, --rationale");
+  // Only for finding the record: its words and who stands behind them stay as they are.
+  if (change.english !== undefined) {
+    const english = change.english.trim();
+    if (kind !== "decision" && kind !== "constraint") return refuse(`--english applies to decisions and constraints only, not a ${kind}`);
+    if (given.length) return refuse("--english goes by itself: change the words first, then add the line");
+    if (!english || /[\r\n]/.test(english)) return refuse("--english needs one line of text");
+    return { ok: true, record: { ...rec, english } as MemoryRecord, changed: (rec as Decision | Constraint).english !== english };
+  }
+  if (!given.length) return refuse("nothing to edit — pass at least one of --title, --text, --context, --rationale, --english");
   for (const k of ["title", "text"] as const) {
     if (change[k] !== undefined && !change[k]!.trim()) return refuse(`--${k} can't be empty`);
   }

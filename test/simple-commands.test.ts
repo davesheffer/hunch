@@ -84,6 +84,15 @@ test("hunch sync corrects a moved file, says what a person has to do, and is qui
   assert.match(p.hunch([]), /1 place still follows a replaced decision/);
 });
 
+test("hunch sync names what has no English line, with the command that adds it, until it has one", (t) => {
+  const p = project(t);
+  p.inStore((s) => s.json.put("decisions", decision({ id: NEW, title: "כל התשלומים עוברים דרך התור", decision: "כל התשלומים עוברים דרך התור" })));
+  p.git("add", "-A"); p.git("commit", "-qm", "one");
+  assert.match(p.hunch(["sync"]), new RegExp(`1 memory has no line in English.*hunch edit <id> --english.*${NEW}`));
+  p.hunch(["edit", NEW, "--english", "All payments go through the queue"]);
+  assert.doesNotMatch(p.hunch(["sync"]), /line in English/);
+});
+
 test("a file that was deleted, not moved, is told and not guessed at", (t) => {
   const p = project(t);
   p.put("src/session.js", "export const a = 1;\n"); p.put("src/other.js", "const z = 'unrelated';\n");

@@ -553,6 +553,7 @@ hunch edit <id> [options]
 | `--text <text>` | New decision / statement / symptom / observation. |
 | `--context <text>` | New context (decisions only). |
 | `--rationale <text>` | New rationale (constraints only). |
+| `--english <line>` | For a decision or rule in another language: one line in English, so that work in English finds it. |
 | `--keep-current` | When two people changed it at once: keep the text as it is now. |
 | `--json` | Print the result as JSON, for a program. |
 

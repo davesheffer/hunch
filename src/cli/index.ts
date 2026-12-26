@@ -6118,7 +6118,7 @@ const heldByAll = (store: HunchStore, kind: EntityKind, id: string): boolean => 
 async function runMemoryMove(
   verb: "edit" | "link" | "remove" | "restore",
   id: string,
-  opts: { json?: boolean; reason?: string },
+  opts: { json?: boolean; reason?: string; english?: string },
   transform: (kind: MemoryKind, rec: MemoryRecord, store: HunchStore, now: string, home: MemoryHome) => EditResult,
 ): Promise<void> {
   const target = kindOfId(id);
@@ -6131,7 +6131,9 @@ async function runMemoryMove(
     // Rules (constraints) are person-only: decided by the resolved record, not the id's spelling. Gate before any write.
     // A verified person's edit is their own wording, so their signature stays on it.
     const byPerson = target.collection === "constraints" ? true : verb === "edit" && personTokenVerified();
-    if (target.collection === "constraints" && !await gatePerson(verb === "edit" ? "edit a rule (a signature on it stays, now on your new text)" : `${verb} a rule`, id)) return;
+    // A missing English line only helps to find the rule, so an assistant may add it.
+    const findable = opts.english !== undefined && !(existing as Constraint).english;
+    if (target.collection === "constraints" && !findable && !await gatePerson(verb === "edit" ? "edit a rule (a signature on it stays, now on your new text)" : `${verb} a rule`, id)) return;
     const home: MemoryHome = (target.collection === "decisions" ? decisionMemoryHome(store, id) : store.getPrivateRec(target.collection, id) ? "private" : "public");
     const result = transform(target.kind, existing, store, new Date().toISOString(), home);
     if (!result.ok) return fail(result.reason);
@@ -6174,9 +6176,10 @@ program
   .option("--text <text>", "new decision / statement / symptom / observation")
   .option("--context <text>", "new context (decisions only)")
   .option("--rationale <text>", "new rationale (constraints only)")
+  .option("--english <line>", "for a decision or rule in another language: one line in English, so that work in English finds it")
   .option("--keep-current", "two people changed it at once: keep the text as it is and drop the other")
   .option("--json", "print { changed, id, kind, home, before, after, flush } as one JSON object")
-  .action(async (id: string, opts: { title?: string; text?: string; context?: string; rationale?: string; keepCurrent?: boolean; json?: boolean }) => {
+  .action(async (id: string, opts: { title?: string; text?: string; context?: string; rationale?: string; english?: string; keepCurrent?: boolean; json?: boolean }) => {
     return runMemoryMove("edit", id, opts, (kind, rec, _store, now) => editRecord(kind, rec, opts, now));
   });
 

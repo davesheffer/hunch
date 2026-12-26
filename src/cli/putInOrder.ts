@@ -1,7 +1,9 @@
 import { basename } from "node:path";
 import { DRIFT_PLAIN } from "../core/driftAdvice.js";
 import { computeDrift, type DriftFinding } from "../core/drift.js";
+import { isImportedAdrDecision } from "../core/importReview.js";
 import { hunchPaths } from "../core/paths.js";
+import { notEnglish } from "../core/saidRules.js";
 import { topicCollisions } from "../core/topics.js";
 import { isGitRepo, isLinkedWorktree, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
 import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
@@ -90,6 +92,7 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   const sign = pendingSignoffs(store).needed.length;
 
   const lines = [`🧠 hunch sync in ${basename(root)}`, "", ...did.map((d) => `  ✓ ${d}`), ...failed.map((f) => `  ⚠ ${f}`),
+    ...withoutEnglish(store),
     ...(drift.early.length ? [`  · ${notHereYet(drift.early.length)}`] : [])];
   const away = memoryElsewhere(root);
   if (!left.length && !sign && !away) return [...lines, `  ✓ ${failed.length ? "Nothing else needs you" : did.length ? "Everything else is in order" : "Everything is in order"}`].join("\n");
@@ -100,6 +103,15 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   if (sign) lines.push(`  • ${many(sign, "rule or decision", "rules or decisions")} to sign. Tell your assistant: "what needs my sign-off?"`);
   if (left.length) lines.push("", "  Tell your assistant: \"fix what hunch drift lists\".");
   return lines.join("\n");
+}
+
+/** Records in another language that work in English can't find by their words. The assistant that runs this adds the line. */
+function withoutEnglish(store: HunchStore): string[] {
+  const ids = [
+    ...store.told().filter((d) => d.status === "accepted" && !d.english && !isImportedAdrDecision(d) && notEnglish(`${d.title}. ${d.decision}`)),
+    ...store.recs("constraints").filter((c) => c.status === "active" && !c.english && notEnglish(c.statement)),
+  ].map((r) => r.id);
+  return ids.length ? [`  · ${many(ids.length, "memory has", "memories have")} no line in English, so work in English can miss ${ids.length === 1 ? "it" : "them"}. Your assistant adds one with hunch edit <id> --english "<one line>": ${ids.slice(0, 10).join(", ")}${ids.length > 10 ? ` and ${ids.length - 10} more` : ""}`] : [];
 }
 
 export const notHereYet = (n: number): string => `${many(n, "saved record is", "saved records are")} about code that hasn't reached this copy yet`;

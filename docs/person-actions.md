@@ -20,7 +20,7 @@ An assistant may suggest, write drafts and object. A few things only you can do.
 
 What an assistant writes without you is a draft. It can be read and it can warn. It never blocks.
 
-Open to assistants: saving decisions, findings and draft rules, objecting to a rule with `hunch challenge`, and switching to private work.
+Open to assistants: saving decisions, findings and draft rules, objecting to a rule with `hunch challenge`, adding a missing English line to a rule (`hunch edit <id> --english`), and switching to private work.
 
 When an assistant or a script runs one of these commands, nothing changes. The command says why and ends with exit code 4 (the design commands with 1):
 
