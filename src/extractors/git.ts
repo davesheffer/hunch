@@ -1541,7 +1541,8 @@ function isDerivedStoreArtifact(relativeName: string): boolean {
     // Clone-local scratch that must never ride a public flush or an overlay force-add into shared memory.
     || relativeName === "pending-commit-repairs.json"
     || relativeName === "dropped-commit-repairs.json"
-    || relativeName === "pending-doc-rules.json";
+    || relativeName === "pending-doc-rules.json"
+    || relativeName === "publication.local.json";
 }
 
 /** Case-folded, NFC-normalized match key. On a case-insensitive checkout the

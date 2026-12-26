@@ -267,6 +267,7 @@ test("without a person nothing gets signed: conform --add leaves a draft that fa
   const made = r.cli(...add);
   assert.equal(made.code, 0, made.out);
   assert.match(made.out, /recorded as a DRAFT/);
+  assert.match(made.out, /⚠ the code does not match it today: /);
   const id = /invariant (dec_\w+)/.exec(made.out)![1]!;
   const record = JSON.parse(readFileSync(join(r.root, `.hunch/decisions/${id}.json`), "utf8")) as { status: string; provenance: { source: string } };
   assert.equal(record.status, "proposed");
@@ -274,6 +275,10 @@ test("without a person nothing gets signed: conform --add leaves a draft that fa
   const strict = r.cli("conform", "--strict");
   assert.equal(strict.code, 0, strict.out);
   assert.match(strict.out, /⚠ dec_\w+.*draft: nobody signed it yet/);
+  assert.doesNotMatch(strict.out, /✅ the code satisfies every/);
+  assert.match(strict.out, /no signed invariant is broken, but the code does not match 1 draft/);
+  const typo = r.cli("conform", "--add", "top never calls lwo", "--assert", "not-calls", "--subject", "top", "--object", "lwo");
+  assert.match(typo.out, /⚠ check the names: target "lwo" not found/);
   assert.equal(r.cli(...add).code, 4, "an existing invariant is not re-recorded without a person");
   const accept = r.cli("policy", "accept", "pol_x", "--blocking", "--actor", "human:someone");
   assert.equal(accept.code, 4, accept.out);

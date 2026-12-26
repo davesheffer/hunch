@@ -1,0 +1,108 @@
+# Memory
+
+Hunch keeps what a project learns, so that nobody has to explain it twice.
+
+| Kind | Example |
+| --- | --- |
+| Decision | "Sessions stay on the server", with the reason and what was turned down |
+| Rule | "Dates are formatted with Intl, without a date library" |
+| Bug | "Prices showed one decimal", with cause and fix |
+| Finding | "Checkout accepts a negative count", observed and not fixed yet |
+
+A [thought](thinking.md) is kept apart from these, because it isn't agreed.
+
+## When you use it
+
+- You chose between two ways and don't want to have the discussion again.
+- You corrected your assistant and want it to hold next time too.
+- You saw a problem that isn't today's work.
+- You join a project and want to know why things are as they are.
+
+## In chat
+
+Say it in your own words. Your assistant chooses the right kind.
+
+> Save as a decision: the checkout total is rounded to 5 cents. Rounding each item was off by a few cents.
+
+> Never use a date library here. Remember that.
+
+> Write down that checkout accepts a negative count. We'll fix it later.
+
+For a decision that matters, type `/capture` in Claude Code, or ask to be interviewed about it. Your assistant then asks one question at a time: the reason, the alternatives, what would break.
+
+Commits are remembered too. When you commit, Hunch drafts a decision from the message and the change. A commit message that says why gives a good one.
+
+## In the terminal
+
+```console
+$ hunch new decision --title "Sessions stay on the server" \
+    --text "A session lives on the server and is ended there. The browser only keeps its id." \
+    --rejected "Signed tokens in the browser: they stay valid until they expire" \
+    --feature sessions --file src/session.js
+✓ added decision dec_4729ea9f4a (unconfirmed).
+
+$ hunch record-constraint "Dates are formatted with Intl, without a date library" \
+    --scope "src/**" --forbid-dep moment,dayjs
+
+$ hunch new finding --title "Slow start" --text "The first page takes 4 s." --file src/checkout.js
+✓ added finding fnd_92e85ab332
+```
+
+`--feature` gives a decision a topic. A topic has one current decision, so two can't contradict each other:
+
+```console
+$ hunch new decision --title "Cart kept for a week" --text "A cart is kept for 7 days." --feature cart-life
+error: topic "cart-life" already has a live decision: dec_e290237499 ("Cart kept for a day") — supersede it first
+```
+
+## Change your mind
+
+Nothing is overwritten. The old answer stays readable as history.
+
+| You want to | Command |
+| --- | --- |
+| Correct the wording | `hunch edit <id> --text "..."` |
+| Connect it to a file or a topic | `hunch link <id> --add-file src/cart.js` |
+| Replace an old decision by a new one | `hunch supersede <old> --by <new>` |
+| Retire a record | `hunch remove <id> --reason "..."` |
+| Bring it back | `hunch restore <id>` |
+| Say that a rule is wrong | `hunch challenge <id> --reason "..."` |
+| Retire a rule | `hunch retire-constraint <id>` |
+
+```console
+$ hunch why src/checkout.js
+DECISIONS:
+  • dec_a97788f0df [accepted] Cart kept for a week
+      A cart is kept for 7 days.
+  • dec_e290237499 [superseded → dec_a97788f0df] Cart kept for a day
+      A cart is kept for 24 hours.
+```
+
+Some of these need a person once a record is signed. See [Sign-off](sign-off.md).
+
+## From what you already have
+
+- **Git history:** `hunch backfill --since 90d` drafts decisions from past commits.
+- **Pull request reviews:** `hunch review-memory auto --repository acme/shop --dry-run` looks for review comments that could be rules. This uses your assistant.
+- **Comments in code:** after `hunch-why:` or `hunch-rule:` in a comment, `hunch capture-comments` saves the text.
+- **Decision documents:** see [Designs and documents](designs-and-documents.md).
+
+## In a team
+
+Records are committed with your code or kept in a [shared memory](team.md). When two people change the same record at once, Hunch merges what it can and asks about the rest.
+
+## Limits
+
+- A draft made from a commit knows only what the commit says. It is marked as uncertain.
+- Hunch doesn't judge whether a decision is good or a record is true. It shows who wrote it down and whether a person confirmed it.
+- A bug record can't be removed. It can be edited.
+
+## Common problems
+
+**Nothing was saved from my commit.** Small changes without an explanation are skipped. Write down why in the commit message, or save the decision yourself.
+
+**The record is not in git.** In a new project it goes along with your next commit. See [Quiet git](quiet-git.md).
+
+**A record says `[secret]`.** The text held something that looks like a password or key. Hunch left it out and told you so.
+
+**A warning says "publication risk".** The record holds a path on your machine or one of [your own words](../settings.md#words-that-should-not-be-published), and it would be committed. Change the text, or [keep it private](private-work.md).

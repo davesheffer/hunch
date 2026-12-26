@@ -1,15 +1,16 @@
 import { cleanupDir, writeLocalPointer } from "./fixtures.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { bugId, decisionId } from "../src/core/ids.js";
 import { hunchPaths } from "../src/core/paths.js";
 import type { Bug, Decision } from "../src/core/types.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { captureTestRun, recordFailure, syncCommit } from "../src/synthesis/synthesize.js";
+import { captureTestRun, recordFailure, syncCommit, withoutRoot } from "../src/synthesis/synthesize.js";
 import { commitPatchIds } from "../src/extractors/git.js";
 import { recordedPatchId } from "../src/core/commitrepair.js";
 
@@ -39,6 +40,21 @@ test("private bug capture stays in the overlay and never invokes a subscription 
     assert.equal(result.provider, "deterministic");
     assert.ok(store.getPrivateRec("bugs", result.bug.id), "private bug was written to the overlay");
     assert.equal(store.json.get("bugs", result.bug.id), undefined, "private bug never reached public .hunch");
+  } finally { cleanup(); }
+});
+
+test("a failure is recorded without the folder this person keeps the code in", async () => {
+  const { root, store, cleanup } = privateStore();
+  try {
+    const real = realpathSync.native(root);
+    const { bug } = await recordFailure(store, root, {
+      test: "total adds up",
+      message: `expected 3, got 4\n  at ${join(root, "src", "total.ts")}:4:9\n  at ${pathToFileURL(join(real, "test", "total.test.ts")).href}:7:1`,
+    });
+    const text = JSON.stringify(bug).replace(/\\+/g, "/");
+    for (const dir of [root, real]) assert.ok(!text.includes(dir.replace(/\\/g, "/")), text);
+    assert.match(text, /at src\/total\.ts:4:9/);
+    assert.equal(withoutRoot("at C:\\code\\shop\\src\\a.ts:1 file:///C:/code/shop/b.ts C:\\code\\shop2\\c.ts", "C:\\code\\shop"), "at src\\a.ts:1 b.ts C:\\code\\shop2\\c.ts");
   } finally { cleanup(); }
 });
 

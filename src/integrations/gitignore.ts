@@ -44,6 +44,8 @@ const ENTRIES = [
   ".hunch/dropped-commit-repairs.json",
   // `hunch derive-rules --propose` drafts awaiting human review — clone-local, never committed.
   ".hunch/pending-doc-rules.json",
+  // This person's list of words that must not be published: publishing it would publish them.
+  ".hunch/publication.local.json",
   // A local PRIVATE overlay store (HUNCH_PRIVATE_DIR) for sensitive memory — never
   // committed. This is the conventional in-repo path; point the env elsewhere for a
   // fully separate private repo.

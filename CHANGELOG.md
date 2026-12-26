@@ -159,6 +159,16 @@ Run `hunch update` in each repository to get the new wording and hooks.
 - **A damaged local file no longer switches off task reports for good.** Hunch sets it aside and starts a new one.
 - **A shorter tool list for your assistant.** The list a host loads into every session is about 3,500 tokens, down from about 8,400 (3,700 in a repository with policies). Descriptions are shorter, and titles, output schemas and value limits are left out. `hunch_report`, `hunch_now`, `hunch_policy_plan` and `hunch_policy_upgrade_correction` still answer by name but are no longer listed; `hunch_hld` and `hunch_review_imported_adr` are listed only while something waits for your answer. Where your host calls only listed tools, the commands `hunch report`, `hunch now`, `hunch policy plan` and `hunch import-hld` do the same. `HUNCH_MCP_TOOLS=all` lists everything.
 - **`hunch --help` is shorter.** 22 commands that git, CI or a printed message runs, such as `merge-driver` or `repair-provenance`, are no longer in the list. They work as before, and `hunch help --all` lists them.
+- **New documentation, one page per feature.** What each part does, how to use it and what its limits are, with a start page, all settings, and a [reference](docs/reference.md) of every command that is written from the code.
+- **Your own list of words that must not be published stays on your machine.** `.hunch/publication.local.json` was not ignored by git, so the next `git add -A` would have published the words.
+- **`hunch shared` in a teammate's clone points to `hunch shared --trust`.** Without it, Hunch made an empty store of its own, and every later command failed. Connecting a shared memory now also updates `CLAUDE.md` and `AGENTS.md` at once, so they no longer change on every teammate's machine.
+- **`hunch verify` no longer runs every test because Hunch saved a record.** When it finds no test files, it says which setting names them.
+- **`hunch conform` no longer ends with "satisfies every invariant" below a broken draft.** `hunch conform --add` says at once when the code doesn't match, or doesn't have that name.
+- **A recorded test failure no longer holds the folder your project is in.**
+- **`hunch status` lists what waits for your signature, and `hunch why <topic>` finds a topic's current decision.**
+- **The reason you give with `hunch remove`, `retire-constraint`, `edit`, `link` or `restore` stays on the record.** It was lost when memory rides your own commits.
+- **A branch merged by fast-forward counts as merged,** and `hunch workspaces prune` offers it.
+- **`hunch doctor` no longer says "no assistant CLI found" when you chose to work without one.**
 
 ### Removed
 

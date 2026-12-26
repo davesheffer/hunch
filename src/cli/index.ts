@@ -101,6 +101,7 @@ import { registerWorkCommand, workLine } from "./workCommand.js";
 import { registerThoughtsCommand } from "./thoughtsCommand.js";
 import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
+import { pendingSignoffs } from "../integrations/signoffSession.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
@@ -539,10 +540,10 @@ function pumpMemoryHome(store: HunchStore, root: string, home: MemoryHome, messa
   return flush;
 }
 
-/** `--reason` lives only in the commit body, so a held flush loses it. The hold's actual
- *  reason (default branch, `auto_commit` false, unlisted branch, unreadable setting) is
- *  printed by noteHeld; this line must not restate a different one. */
-const REASON_HELD_WARNING = "  ⚠ --reason is not recorded anywhere: the auto-commit policy held the commit (the \"not auto-committed\" note says why), so no commit message captured it.";
+/** The record with the person's `--reason` on it. The commit body carries it too, but a repository
+ *  whose memory rides the person's own commits, or that never commits it, has no such body. */
+const withReason = <T extends { provenance: { evidence: string[] } }>(record: T, did: string, reason: string | undefined): T =>
+  reason?.trim() ? { ...record, provenance: { ...record.provenance, evidence: [...record.provenance.evidence, `${did} ${new Date().toISOString()}: ${reason.replace(/\s+/g, " ").trim()}`] } } : record;
 
 const notCommitted = (home: MemoryHome): string => `saved, but not committed: git was busy, or other staged work or a stray file blocked the auto-commit. Check git status${home === "private" ? " in the memory overlay repo" : ""}, then commit it yourself. A later memory change tries again.`;
 
@@ -1906,6 +1907,9 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     hunchDir = join(dest, ".hunch");
   } else {
     hunchDir = dir ? overlayDirIn(resolve(root, dir)) : join(anchor, ".hunch-private", ".hunch");
+    // An empty store beside a team's advertised one is neither: every later command refuses it.
+    const team = dir || existsSync(hunchDir) ? null : readTeamConfig(root);
+    if (team) return fail(`this repository already has a shared memory (${team.shared_repo}). To join it, run \`hunch shared --trust\`; to keep your work to yourself after that, \`hunch work private\`.`);
   }
 
   // 2) create the layout (decisions/, manifest, …) so it's queryable immediately.
@@ -2081,6 +2085,15 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     if (upgraded.length) migrateNote = upgraded.map((line) => `  ✓ ${line}\n`).join("");
     const left = mode === "shared" && memoryPolicy(readConfig(paths)).home !== "overlay" ? leftInCode(paths) : 0;
     if (left) migrateNote += `  ⚠ ${left} older record(s) stay committed in THIS repository. They are still read, but a new decision can't replace one of them there.\n    Move them to the shared memory: ${migrateCommand(root)}\n`;
+  }
+  // team.json changes what the assistant docs say about where memory is. Write that now, so it is
+  // committed with it, and not later as a change on every teammate's machine.
+  if (teamNote && !opts.migrate) {
+    const gstore = new HunchStore(paths);
+    try {
+      const docs = refreshExistingGrounding(root, gstore, { asked: true });
+      if (docs.length) teamNote += `  ✓ ${docs.join(", ")} now say${docs.length === 1 ? "s" : ""} the memory is kept outside this repository (commit too)\n`;
+    } finally { gstore.close(); }
   }
 
   const lead = mode === "private"
@@ -3285,6 +3298,14 @@ program
       console.log(`✓ recorded architectural invariant ${d.id}: "${opts.add}"`);
       console.log(`  ${opts.subject} ${arrow} ${opts.object ?? ""}${opts.transitive ? " (transitive)" : ""}   [${opts.assert}]`);
       if (!byPerson) console.log(`  ↳ recorded as a DRAFT: a person must approve it with "hunch review --accept ${d.id}" before it can fail a check.`);
+      // Say at once when it does not hold, or names something the code does not have: a typo is seen now, not in CI.
+      try {
+        const scan = scanRepo(store, root, { churn: false, source: { kind: "working" } });
+        assertCompleteRepoScan(scan);
+        for (const r of checkConformance(store, { graph: scan, decisions: [d] })) {
+          if (!r.satisfied || r.detail.includes("not found in the graph")) console.log(`  ⚠ ${r.satisfied ? "check the names" : "the code does not match it today"}: ${r.detail}`);
+        }
+      } catch (error) { console.log(`  ⚠ not checked against the code yet: ${(error as Error).message}`); }
       console.log(`  enforce on every change:  hunch conform --strict   (wire into CI alongside hunch ci)`);
       store.close();
       return;
@@ -3313,6 +3334,8 @@ program
       if (violations.length) {
         console.log(`\n⛔ ${violations.length} architectural invariant(s) the code no longer satisfies — an AI change drifted from the recorded architecture.`);
         if (opts.strict) process.exitCode = 1;
+      } else if (results.some((r) => !r.satisfied)) {
+        console.log(`\n⚠ no signed invariant is broken, but the code does not match ${results.filter((r) => !r.satisfied).length} draft(s) above. A person signs or drops a draft with \`hunch review\`.`);
       } else {
         console.log(`\n✅ the code satisfies every recorded architectural invariant.`);
       }
@@ -4765,7 +4788,7 @@ program
 program
   .command("why")
   .description("Explain why a file/symbol is the way it is (decisions, bugs, constraints).")
-  .argument("<target>", "file path, symbol name, or record id (dec_/con_/bug_/fnd_/cmp_)")
+  .argument("<target>", "file path, symbol name, topic, or record id (dec_/con_/bug_/fnd_/cmp_)")
   .option("--as-of <ref>", "time-travel: what was believed as of a commit/tag/branch (e.g. v0.7.0, HEAD~5)")
   .option("--json", "print the same data as one JSON object")
   .action(async (target: string, opts: { asOf?: string; json?: boolean }) => {
@@ -4773,6 +4796,8 @@ program
     const asOf = opts.asOf ? asOfDate(opts.asOf, root) : undefined;
     if (opts.asOf && !asOf) return fail(`could not resolve --as-of "${opts.asOf}" to a commit (need a git repo and a valid ref)`);
     const w = store.why(target, { asOf });
+    // A topic names its current decision (two of them, when the topic is contested).
+    if (!asOf && !w.byId?.record) w.decisions.unshift(...liveForTopic(store.told(store.allRecs("decisions")), target).filter((d) => !w.decisions.some((x) => x.id === d.id)));
     const shown = new Set([...w.decisions, ...w.constraints].map((r) => r.id));
     if (opts.json) {
       const stale = new Set((await staleBatched(store, root, shown)).map((x) => x.id));
@@ -6065,7 +6090,7 @@ program
   .command("retire-constraint")
   .description("Retire an active constraint: close its valid-time window (invalidate, don't delete) so `hunch check` and the strict hook stop enforcing it.")
   .argument("<id>", "constraint id (con_*)")
-  .option("--reason <text>", "why it's being retired — recorded in the commit body, never the subject")
+  .option("--reason <text>", "why it's being retired — kept on the record and in the commit's text")
   .action(async (id: string, opts: { reason?: string }) => {
     if (!await gatePerson("retire a rule", id)) return;
     const { store, root } = storeFor();
@@ -6078,7 +6103,7 @@ program
     // Which store already holds the record decides where the close is written —
     // same rule supersede applies to a decision's home (decisionMemoryHome).
     const home: MemoryHome = store.getPrivateRec("constraints", id) ? "private" : "public";
-    const retired = store.retireConstraint(existing);
+    const retired = store.retireConstraint(withReason(existing, "retired", opts.reason));
     store.reindex();
     // Public grounding docs (CLAUDE.md's Top invariants list) are a publishable
     // artifact: flushMemoryHome regenerates them on the SAME commit when auto-commit
@@ -6090,16 +6115,10 @@ program
     // classifier (src/core/memorylog.ts) regexes the commit SUBJECT for keywords
     // like "supersed"/"repair"/"adopt"/"capture", so free-form reason text landing
     // in the subject could accidentally match one and misclassify the move.
-    const willCommit = home === "private" ? store.privateAutoCommit : store.autoCommit;
     const message = `hunch: retire constraint ${id}${opts.reason ? `\n\n${opts.reason}` : ""}`;
     const flush = pumpMemoryHome(store, root, home, message);
     console.log(`✓ ${retired.id} retired — window closed at ${retired.valid_to?.slice(0, 10)}.`);
     publicCopyNote(store, id);
-    if (opts.reason && !willCommit) {
-      console.log("  ⚠ --reason is not recorded anywhere: auto-commit is off, so no commit message captured it.");
-    } else if (opts.reason && flush === "held") {
-      console.log(REASON_HELD_WARNING);
-    }
     store.close();
   });
 
@@ -6143,12 +6162,11 @@ async function runMemoryMove(
     if (verb === "edit" && byPerson && wasSigned && !isHumanConfirmed(result.record.provenance.source)) {
       result.record = resign(target.kind, existing, result.record);
     }
-    const after = store.putWhereItLives(target.collection, result.record as never) as MemoryRecord;
+    const after = store.putWhereItLives(target.collection, withReason(result.record, { edit: "edited", link: "relinked", remove: "removed", restore: "restored" }[verb], opts.reason) as never) as MemoryRecord;
     store.reindex();
     // Same grounding gap retire-constraint closes: a public flush that won't commit the
     // tracked grounding docs must still refresh them on disk.
     if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
-    const willCommit = home === "private" ? store.privateAutoCommit : store.autoCommit;
     const flush = pumpMemoryHome(store, root, home, `hunch: ${verb} ${id}${opts.reason ? `\n\n${opts.reason}` : ""}`);
     const uncommitted = commitFailed(store, root, home, flush);
     if (opts.json) {
@@ -6159,8 +6177,6 @@ async function runMemoryMove(
     if (wasSigned && !isHumanConfirmed(after.provenance.source)) console.log(`  ⚠ The person's signature came off, because the words changed. To sign the new text: hunch review --confirm ${id}${home === "private" ? " --private" : ""}`);
     if (target.collection === "constraints") publicCopyNote(store, id);
     if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
-    if (opts.reason && !willCommit) console.log("  ⚠ --reason is not recorded anywhere: auto-commit is off, so no commit message captured it.");
-    else if (opts.reason && flush === "held") console.log(REASON_HELD_WARNING);
   } finally {
     store.close();
   }
@@ -6211,7 +6227,7 @@ program
   .command("remove")
   .description("Retire one memory record without deleting it (decision rejected/superseded, constraint retired, finding stale). A bug can't be removed. Undo with `hunch restore`.")
   .argument("<id>", "record id (dec_*, con_*, fnd_*)")
-  .option("--reason <text>", "why — recorded in the commit body, never the subject")
+  .option("--reason <text>", "why — kept on the record and in the commit's text")
   .option("--superseded-by <dec_id>", "decisions only: record the live decision that already says it replaces this one")
   .option("--json", "print { changed, id, kind, home, before, after, flush } as one JSON object")
   .action(async (id: string, opts: { reason?: string; supersededBy?: string; json?: boolean }) => {
@@ -6540,6 +6556,8 @@ program
     if (ready.length || scrutiny.length) {
       console.log(`\n  ⏳ TO CONFIRM   ${ready.length} ready · ${scrutiny.length} need scrutiny   → hunch review${ready.length ? " --accept-verified" : ""}`);
     }
+    const toSign = pendingSignoffs(store).needed.length;
+    if (toSign) console.log(`\n  ✎ TO SIGN      ${toSign} waiting for you   → hunch signoff`);
     if (stale.length) {
       console.log(`\n  ♻ STALE        ${stale.length} rule(s) whose guarded code moved since last verified   → re-confirm to keep the teeth`);
     }

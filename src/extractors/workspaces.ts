@@ -308,6 +308,13 @@ function firstParentsOf(root: string, head: string): Set<string> | null {
   return new Set(out.split("\n").map((l) => l.trim()).filter((l) => SHA.test(l)));
 }
 
+/** Git's own log of the branch says `head` was committed on it here. A branch only created at
+ *  that commit, or moved to it, has no such entry. */
+function committedOn(root: string, name: string, head: string): boolean {
+  const out = run(root, ["log", "-g", "--format=%H %gs", "--end-of-options", `refs/heads/${name}`, "--"]);
+  return !!out?.split("\n").some((l) => l.startsWith(`${head} commit`));
+}
+
 type DefaultFirstParents = () => Set<string> | null;
 
 /** Where a squash- or rebase-merged branch landed, filled in by {@link mergedVerdict}:
@@ -325,6 +332,7 @@ function mergedVerdict(root: string, name: string, head: string, def: DefaultBra
     const line = firstParents();
     if (line === null) return { status: "unknown", method: null, evidence: [`${head.slice(0, 12)} is an ancestor of ${def.ref}; its first-parent history could not be read`] };
     if (line.has(head)) {
+      if (committedOn(root, name, head)) return { status: "merged", method: "ancestry", evidence: [`${head.slice(0, 12)} was committed on this branch and is on ${def.ref}@${def.head.slice(0, 12)}: fast-forwarded`] };
       return { status: "no-commits", method: null, evidence: [`${head.slice(0, 12)} is on ${def.ref}@${def.head.slice(0, 12)} first-parent history: no commits of its own (or fast-forwarded)`] };
     }
     const verdict: MergedVerdict = { status: "merged", method: "ancestry", evidence: [`${head.slice(0, 12)} is an ancestor of ${def.ref}@${def.head.slice(0, 12)}`] };

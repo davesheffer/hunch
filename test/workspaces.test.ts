@@ -257,6 +257,24 @@ test("a branch with no commits of its own is labeled no-commits, not merged by a
   } finally { cleanup(); }
 });
 
+test("a branch merged by fast-forward is merged; one only created at or moved to that commit is not", () => {
+  const { repo, cleanup } = fixture();
+  try {
+    g(repo, "checkout", "-q", "-b", "feat/ff"); commitFile(repo, "ff.ts", "export const ff = 1;\n", "ff");
+    assert.equal(branch(snapshotWorkspace(repo, { machine: MACHINE, publish: "full" }), "feat/ff").merged.status, "unmerged");
+    g(repo, "branch", "feat/moved", "main");
+    g(repo, "checkout", "-q", "main"); g(repo, "merge", "-q", "--ff-only", "feat/ff"); g(repo, "push", "-q", "origin", "main");
+    g(repo, "branch", "feat/at-it");
+    g(repo, "branch", "-f", "feat/moved", "main");
+    const record = snapshotWorkspace(repo, { machine: MACHINE, publish: "full" });
+    const verdict = branch(record, "feat/ff").merged;
+    assert.deepEqual([verdict.status, verdict.method], ["merged", "ancestry"]);
+    assert.match(verdict.evidence.join(), /fast-forwarded/);
+    for (const name of ["feat/at-it", "feat/moved"]) assert.equal(branch(record, name).merged.status, "no-commits", name);
+    assert.deepEqual(planPrune(record, [record]).local.map((s) => s.branch), ["feat/ff"]);
+  } finally { cleanup(); }
+});
+
 test("status.showUntrackedFiles=no cannot hide an untracked file: the worktree is dirty and prune refuses it (#308)", () => {
   const { base, repo, cleanup } = fixture();
   try {
