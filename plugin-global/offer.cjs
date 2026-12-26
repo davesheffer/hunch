@@ -3,10 +3,8 @@
 // A project without Hunch memory: asked about once, yes or no. A no is kept in the project itself, because a cloud
 // session starts on a machine that knows nothing; who brings Hunch up later can still say yes.
 const F = require("fs"), P = require("path"), OS = require("os"), { spawnSync } = require("child_process"), { pathToFileURL } = require("url");
-const { remote, workedIn } = require("./overseer.cjs");
-const OFF = ".hunch-removed", APP = P.join(__dirname, "app", "dist", "cli", "index.js"), EDITS = new Set(["Edit", "Write", "MultiEdit"]);
-/** A command that changes files, as far as its text tells. */
-const CHANGES = /\bgit\s+(?:-C\s+\S+\s+)?commit\b|\bsed\s+(?:-\w+\s+)*-i|\btee\s+(?!\/dev\/)|\b(?:Set|Add)-Content\b|(?<![\d&=<>-])>>?\s*(?!\/dev\/|&|\$null)[\w."'~\/$]/;
+const { remote, workedIn, changes } = require("./overseer.cjs");
+const OFF = ".hunch-removed", APP = P.join(__dirname, "app", "dist", "cli", "index.js");
 const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
 const json = (f) => { try { return JSON.parse(text(f)); } catch { return {}; } };
 const save = (f, v) => { try { F.mkdirSync(P.dirname(f), { recursive: true }); F.writeFileSync(f, JSON.stringify(v), { mode: 0o600 }); } catch { /* asked again */ } };
@@ -31,7 +29,7 @@ async function offer(e, dirs, below) {
   if (process.env.CI || (/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "") && !process.env.HUNCH_ASK)) return "";
   const cloud = !!process.env.CLAUDE_CODE_REMOTE, file = P.join(OS.tmpdir(), `hunch-offer-${String(e.session_id).replace(/[^\w-]/g, "").slice(0, 80)}.json`);
   // Somebody who only looks around in a clone is left alone; a cloud session was opened for its projects.
-  const now = dirs.filter((d) => d !== OS.homedir() && (prompt ? cloud || workedIn(d) : EDITS.has(e.tool_name) || CHANGES.test(e.tool_input?.command ?? ""))); if (!now.length) return "";
+  const now = dirs.filter((d) => d !== OS.homedir() && (prompt ? cloud || workedIn(d) : changes(e))); if (!now.length) return "";
   const seen = json(file), store = await answers(), before = json(store), ask = now.filter((d) => !seen[d] && !before[key(d)] && !known(d)).slice(0, 1); // one question at a time
   if (now.some((d) => !seen[d])) save(file, { ...seen, ...Object.fromEntries(now.filter((d) => ask.includes(d) || !ask.length).map((d) => [d, 1])) });
   if (!ask.length) return "";

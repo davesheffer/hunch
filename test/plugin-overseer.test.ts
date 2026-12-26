@@ -145,6 +145,10 @@ test("overseer: an outdated Hunch of a project is asked about once, on an edit, 
   assert.match(ask, /orders-web runs its own Hunch 2\.1\.0, and 2\.2\.0 is out.*Only after a yes: run `npm exec --yes --package=hunch-exact@npm:@davesheffer\/hunch@2\.2\.0 -- hunch integrations repair-pins`/);
   assert.equal(readFileSync(file, "utf8"), before);
   assert.equal(say(at("orders-web"), on("Edit", "src/a.js", "next day")), "", "once per version, not per session");
+  // An edit made by a command counts, a look by one doesn't.
+  const shell = (command: string) => ({ hook_event_name: "PreToolUse", tool_name: "Bash", session_id: "shell", tool_input: { command } });
+  assert.doesNotMatch(say(at("orders-api"), shell("cat src/a.js")), /is out/);
+  assert.match(say(at("orders-api"), shell("sed -i s/1/2/ src/a.js"), { CLAUDE_CODE_REMOTE: "true" }), /2\.0\.3, and 2\.2\.0 is out/);
   assert.match(say(at("orders-api"), on("Edit", "src/a.js")), /2\.0\.3, and 2\.2\.0 is out.*`npx hunch update`/);
   for (const p of ["fresh-one", "bare-one"]) assert.doesNotMatch(say(at(p), on("Edit", "src/a.js")), /is out/);
   assert.ok(existsSync(join(tmp, "cache", "asked-to-update.json")));

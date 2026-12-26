@@ -488,3 +488,8 @@ test("by default a finished prompt says one line, and only when a check still fa
   assert.equal(hook(root, "Stop"), null, "the same check passed later: nothing to say");
   assert.equal(hook(root, "Stop", { prompt_id: undefined }), null, "a host without prompt ids gets no notice per turn");
 });
+
+test("a prompt that was given in the folder above the project has no task here, and its end says nothing", t => {
+  const root = fixture(t);
+  assert.equal(hook(root, "Stop", { prompt_id: "given-above" }), null);
+});

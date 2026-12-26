@@ -5,6 +5,9 @@ const { pathToFileURL } = require("url");
 const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
 const json = (f) => { try { return JSON.parse(text(f)); } catch { return null; } };
 const LOOK_AGAIN = 5 * 60_000, AT_ONCE = 5, EDITS = new Set(["Edit", "Write", "MultiEdit"]);
+/** A command that changes files, as far as its text tells. */
+const CHANGES = /\bgit\s+(?:-C\s+\S+\s+)?commit\b|\bsed\s+(?:-\w+\s+)*-i|\btee\s+(?!\/dev\/)|\b(?:Set|Add)-Content\b|(?<![\d&=<>-])>>?\s*(?!\/dev\/|&|\$null)[\w."'~\/$]/;
+const changes = (e) => EDITS.has(e.tool_name) || CHANGES.test(e.tool_input?.command ?? "");
 /** Names that are ordinary words: a project called so is meant only when the text says so. Where a project
  *  has Hunch memory, "hunch" is the tool. */
 const ORDINARY = new Set("admin agent agents android api app apps assets backend backup base blog bot build cache ci cli client cloud code common config console core dashboard data database demo deploy design dev docs documents editor engine example examples files frontend gateway home hunch infra internal ios lib library main mobile model models monitor notes platform plugin portal prod product project proxy public repo sample schema scripts search server service services shared shop site source staging storage store support system test tests tools types users utils web website widget worker workspace".split(" "));
@@ -98,9 +101,9 @@ async function overseer(e, dirs) {
   for (const dir of dirs) if (F.existsSync(P.join(dir, ".git"))) {
     out.push(neighbours(state, dir, `${path ? `${path} ${text(P.resolve(e.cwd || ".", path)).slice(0, 20_000)}` : ""} ${input.command ?? ""} ${input.new_string ?? ""} ${input.content ?? ""}`));
     // Those who only read are not asked to change anything.
-    if (EDITS.has(e.tool_name) && !e.agent_id) out.push(await outdated(state, dir, !!process.env.CLAUDE_CODE_REMOTE));
+    if (changes(e) && !e.agent_id) out.push(await outdated(state, dir, !!process.env.CLAUDE_CODE_REMOTE));
   }
   const now = JSON.stringify(state); if (e.session_id && now !== before) try { F.writeFileSync(file, now, { mode: 0o600 }); } catch { /* said again */ }
   return out.filter(Boolean).join("\n\n");
 }
-module.exports = { overseer, naming, remote, workedIn };
+module.exports = { overseer, naming, remote, workedIn, changes };

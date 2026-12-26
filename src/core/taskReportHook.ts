@@ -272,6 +272,8 @@ export function stopHookReport(root: string, provider: HookProvider, event: Hunc
   if (!id) return null;
   if (id === "legacy") return mode === "on" ? null : { systemMessage: "Hunch hook active. This host version does not provide an exact prompt identifier, so contribution for this response is unverified. Explicit task reports remain available with hunch report." };
   try {
+    // The prompt was given elsewhere, such as in the folder above this project, so nothing was opened here.
+    if (mode !== "full" && !reportTaskExists(root, id)) return null;
     const report = readTaskReport(root, id, source ?? currentSource(root));
     if (isEmptyTaskReport(report)) return null;
     // The HTML evidence view is a rendering of the local ledger, generated on
