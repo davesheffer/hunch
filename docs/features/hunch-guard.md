@@ -68,7 +68,7 @@ A change that only brings back something rejected, and that nobody signed, gets 
 | A draft rule is broken | Is mentioned, marked "nobody signed it yet" |
 | A rejected approach comes back | Is mentioned. Fails only when a person accepted the decision as blocking |
 
-You, or your assistant, write a rule with `hunch record-constraint` or in chat. It can be checked when it names what is forbidden: `--forbid-dep` for packages, `--forbid-symbol` for names in the code, `--match` for a piece of text.
+Tell your assistant a rule in chat and it saves it, or write one yourself in the terminal with `hunch record-constraint`. It can be checked when it names what is forbidden: `--forbid-dep` for packages, `--forbid-symbol` for names in the code, `--match` for a piece of text.
 
 ## Settings
 

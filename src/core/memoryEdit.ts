@@ -128,6 +128,8 @@ export interface LinkChange {
   knownComponents?: ReadonlySet<string>;
   /** Every decision visible to the store, for the one-live-decision-per-topic guard. */
   decisions?: readonly Decision[];
+  /** The record is being added, not changed. */
+  isNew?: boolean;
   /** Where the record lives; a `private:` file link is allowed only in the private home. */
   home?: "public" | "private";
 }
@@ -144,10 +146,10 @@ function applyList(list: readonly string[], add: readonly string[], remove: read
 }
 
 /** The conflict message when `rec` would become a second live decision on `topic`. */
-export function topicConflict(rec: Decision, topic: string, decisions: readonly Decision[]): string | null {
+export function topicConflict(rec: Decision, topic: string, decisions: readonly Decision[], isNew = false): string | null {
   const others = captureConflicts(decisions, topic, rec.id, null);
   if (!others.length) return null;
-  return `topic "${topic}" already has a live decision: ${others.map((o) => `${o.id} ("${o.title}")`).join(", ")} — supersede it first`;
+  return `topic "${topic}" already has a live decision: ${others.map((o) => `${o.id} ("${o.title}")`).join(", ")}. To replace it: ${isNew ? `add \`--supersedes ${others[0]!.id}\`` : `\`hunch supersede ${others[0]!.id} --by ${rec.id}\`, then run this again`}`;
 }
 
 /** A file link as stored, or a refusal: repo-relative only, and `private:` only from the
@@ -207,7 +209,7 @@ export function linkRecord(kind: MemoryKind, rec: MemoryRecord, change: LinkChan
       const topic = change.clearFeature ? null : change.feature!.trim();
       if (topic !== dec.topic) {
         if (topic !== null && isLive(dec)) {
-          const conflict = topicConflict(dec, topic, change.decisions ?? []);
+          const conflict = topicConflict(dec, topic, change.decisions ?? [], change.isNew);
           if (conflict) return refuse(conflict);
         }
         patch.topic = topic;

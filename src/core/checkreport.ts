@@ -215,13 +215,14 @@ function codeSpan(text: string): string {
 // ---------------------------------------------------------------------------
 // Terminal text (unchanged from the inline CLI output it replaces)
 // ---------------------------------------------------------------------------
-export function renderText(r: CheckReport, alsoFails: readonly string[] = []): string {
+/** `brief`, for the commit hook: a rule that only covers a changed file gets one line. */
+export function renderText(r: CheckReport, alsoFails: readonly string[] = [], brief = false): string {
   const unread = unreadLine(r.unread ?? []);
-  const text = checkText(r, alsoFails);
+  const text = checkText(r, alsoFails, brief);
   return unread ? `${text.trimEnd()}\n${unread}${reportIsClean(r) ? "" : "\n"}` : text;
 }
 
-function checkText(r: CheckReport, alsoFails: readonly string[]): string {
+function checkText(r: CheckReport, alsoFails: readonly string[], brief: boolean): string {
   if (reportIsClean(r)) {
     return `✓ ${r.fileCount} changed file(s) touch no recorded invariants (directly or via blast radius) and re-introduce nothing deliberately retired.`;
   }
@@ -237,10 +238,14 @@ function checkText(r: CheckReport, alsoFails: readonly string[]): string {
       const note = c.draft ? "  (draft: nobody signed it yet)" : r.strict && c.severity === "blocking" && !c.strictBlocks
         ? c.downgrade === "stale" ? "  (advisory: stale)" : c.downgrade === "no-content-check" ? "  (check it yourself: no content check)" : "  (advisory: low confidence)"
         : "";
+      if (brief && !isBroken(c) && c.ruleChange === undefined) {
+        out.push(`  ${mark(c.severity)} [${c.severity}] ${clip(c.statement.replace(/\s+/g, " "))}${note} (${c.id} · ${c.files.length === 1 ? c.files[0] : `${c.files.length} files`})`);
+        continue;
+      }
       const unevaluable = c.unevaluable
         ? `\n      ‼ NOT EVALUATED — ${c.unevaluable.reason}; added lines unavailable for: ${some(c.unevaluable.files)} (fails closed)`
         : "";
-      out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}${note}\n      ${c.id} · in: ${some(c.files)}\n      rationale: ${c.rationale || "—"}${unevaluable}${brokenLines(c).map((l) => `\n      ✗ breaks it — ${l}`).join("")}${c.ruleChange !== undefined ? `\n      ${ruleChangeText(c)}` : ""}${whyText(c.why)}`);
+      out.push(`  ${mark(c.severity)} [${c.severity}] ${c.statement}${note}\n      ${c.id} · in: ${some(c.files)}${c.rationale ? `\n      rationale: ${c.rationale}` : ""}${unevaluable}${brokenLines(c).map((l) => `\n      ✗ breaks it — ${l}`).join("")}${c.ruleChange !== undefined ? `\n      ${ruleChangeText(c)}` : ""}${whyText(c.why)}`);
     }
   }
   if (r.near.length) {

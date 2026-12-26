@@ -5763,9 +5763,11 @@ program
       constitutionFails ? `${policyResults.filter((r) => r.blocks || r.strict_error).length} policy failure(s)` : "",
       teamFreshnessFailure ? "team memory that could not be refreshed" : "",
     ].filter(Boolean);
+    // Git names the index to its hooks: a commit with nothing to say about gets no line.
+    const byHook = !markdown && !!opts.staged && !!process.env.GIT_INDEX_FILE;
     if (!sarif) {
-      const shown = markdown ? renderMarkdown(report, alsoFails) : files.length || !reportIsClean(report) ? renderText(report, alsoFails) : "No changed files to check.";
-      say(shown);
+      const shown = markdown ? renderMarkdown(report, alsoFails) : files.length || !reportIsClean(report) ? renderText(report, alsoFails, byHook) : "No changed files to check.";
+      if (!byHook || !reportIsClean(report)) say(shown);
       if (opts.publicOnly && memoryKeptElsewhere(root)) say(markdown ? `\n> ${NOT_CHECKED}` : NOT_CHECKED);
       if (markdown && !opts.publicOnly && showsOverlayMemory(store, shown)) say(`\n> ${KEEP_OUT} For a report you can post, add \`--public-only\`.`);
     }
@@ -5799,8 +5801,8 @@ program
           if (r.gate_error) say(`  - ‼ gate error: ${r.gate_error}`);
         }
       } else {
-        say("");
-        renderPolicyEvaluations(policyResults, { compact: true }).forEach(say);
+        const told = byHook ? policyResults.filter((r) => r.blocks || r.gate_error || r.evaluation.result !== "satisfied") : policyResults;
+        if (told.length) { say(""); renderPolicyEvaluations(told, { compact: true }).forEach(say); }
       }
     }
 
@@ -6403,12 +6405,13 @@ program
   .option("--rejected <text>", "an alternative the decision rejected (repeatable)", collectOption, [] as string[])
   .option("--evidence <text>", "what showed it: a command and its output (findings only; repeatable)", collectOption, [] as string[])
   .option("--feature <topic>", "the decision's topic (one live decision per topic)")
+  .option("--supersedes <dec_id>", "the decision this one replaces; it takes over that one's topic")
   .option("--file <path>", "a file or glob it concerns; a constraint without one applies repo-wide (repeatable)", collectOption, [] as string[])
   .option("--component <cmp_id>", "a component it concerns (decisions only; repeatable)", collectOption, [] as string[])
   .option("--severity <s>", "constraint: advisory | warning (blocking is granted on confirm); finding: low | medium | high | critical")
   .option("--status <status>", "decision: accepted (default) | proposed")
   .option("--json", "print { changed, id, kind, home, before, after, flush } as one JSON object")
-  .action(async (kind: string, opts: { title?: string; text?: string; context?: string; rationale?: string; rejected: string[]; evidence: string[]; feature?: string; file: string[]; component: string[]; severity?: string; status?: string; json?: boolean }) => {
+  .action(async (kind: string, opts: { title?: string; text?: string; context?: string; rationale?: string; rejected: string[]; evidence: string[]; feature?: string; supersedes?: string; file: string[]; component: string[]; severity?: string; status?: string; json?: boolean }) => {
     if (!isNewKind(kind)) return fail(`"${kind}" can't be added — choose ${NEW_KINDS.join(", ")}`);
     if (opts.text === undefined) return fail("--text is required");
     const leftOut = new Set<string>();
@@ -6421,9 +6424,13 @@ program
     const { store, root } = storeFor();
     try {
       const home = store.captureHome(false, collection);
+      if (opts.supersedes && heldByAll(store, "decisions", opts.supersedes)) return fail(SEEN_BY_ALL);
+      if (opts.supersedes && store.getRec("decisions", opts.supersedes) && !store.decisionInStore(opts.supersedes, home === "private")) {
+        return fail(`"${opts.supersedes}" is not in the ${home} memory this decision goes to, so it can't be replaced from here`);
+      }
       const result = newRecord(kind, {
         title: opts.title, text, context: opts.context, rationale: opts.rationale, rejected: opts.rejected,
-        evidence: opts.evidence, feature: opts.feature, files: opts.file, components: opts.component, severity: opts.severity, status: opts.status,
+        evidence: opts.evidence, feature: opts.feature, supersedes: opts.supersedes, files: opts.file, components: opts.component, severity: opts.severity, status: opts.status,
       }, {
         now: new Date().toISOString(), root, knownDeps: kind === "constraint" ? knownRepoDeps(root) : undefined,
         knownComponents: new Set(store.recs("components").map((c) => c.id)), decisions: store.recs("decisions"), home, byPerson,
@@ -6434,6 +6441,7 @@ program
       store.json.ensureDirs();
       const after = store.createCapture(collection, result.record as never) as MemoryRecord | null;
       if (!after) return fail(`${result.record.id} was just added by another run — edit it instead of adding it again`);
+      const closed = !opts.supersedes ? null : home === "private" ? store.supersedePrivate(opts.supersedes, after as Decision) : store.supersede(opts.supersedes, after as Decision);
       store.reindex();
       // Same grounding gap as runMemoryMove: a public flush that won't commit the docs must still refresh them.
       if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
@@ -6446,6 +6454,7 @@ program
       if (kind === "constraint" && !byPerson) console.log(`  ↳ recorded as a DRAFT (agent_recorded): a person must approve it with "hunch review --confirm ${after.id}" before it is enforced.`);
       if (kind === "finding") console.log(`✓ added finding ${after.id}`); // an observation: nobody signs it
       else console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
+      if (closed) console.log(`✓ ${closed.id} superseded by ${after.id}.${docEchoNote(root, closed, after as Decision)}`);
       if (kind === "decision") for (const l of watchLines(after as Decision)) console.log(`  watching for ${l}`);
       if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
       const waiting = home === "private" && flush === "committed" ? unpushedLine(store) : "";

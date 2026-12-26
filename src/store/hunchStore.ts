@@ -181,6 +181,8 @@ export class MemoryUnavailable extends Error {
 const toldTitles = (hits: SearchHit[], told: ReadonlyMap<string, Decision>): SearchHit[] =>
   hits.map((h) => ({ ...h, title: (h.kind === "decisions" && told.get(h.ref)?.title) || h.title }));
 
+const isMemoryFile = (path: string): boolean => path.startsWith(".hunch/");
+
 export class HunchStore {
   readonly json: JsonStore;
   /** Optional PRIVATE overlay (HUNCH_PRIVATE_DIR) — a second store in a repo the
@@ -2773,7 +2775,10 @@ export class HunchStore {
     this.suppressPrivate = opts.publicOnly ?? false;
     try {
     const direct = new Map<string, { c: Constraint; files: string[] }>();
+    // A record tells about code and is none: only a rule that names the memory is about it.
+    const judged = (c: Constraint, f: string): boolean => !isMemoryFile(f) || c.scope.some((g) => isMemoryFile(g.replace(/^\.\//, "")));
     for (const f of files) for (const c of this.checkConstraints(f)) {
+      if (!judged(c, f)) continue;
       const e = direct.get(c.id) ?? { c, files: [] };
       e.files.push(f);
       direct.set(c.id, e);
@@ -2831,7 +2836,7 @@ export class HunchStore {
     for (const { rule, how } of enforce) {
       const forbids = effectiveForbids(rule);
       if (!forbids || directReport.some((d) => d.id === rule.id && d.strictBlocks)) continue;
-      const covered = files.filter((f) => rule.scope.some((g) => pathMatchesGlob(f, g)));
+      const covered = files.filter((f) => judged(rule, f) && rule.scope.some((g) => pathMatchesGlob(f, g)));
       const hit = this.judgeRule(content, rule, forbids, covered, missingContent);
       if (!hit) continue;
       const at = directReport.findIndex((d) => d.id === rule.id);
@@ -2852,7 +2857,7 @@ export class HunchStore {
     }
     const unreadable = [this.json, ...(this.suppressPrivate ? [] : [this.privateJson, this.personalJson()])].flatMap((home) => home?.unreadableRecordFiles("constraints") ?? []);
     return {
-      fileCount: files.length,
+      fileCount: files.filter((f) => !isMemoryFile(f)).length,
       ...(files.some(unreadLanguage) ? { unread: files.filter(unreadLanguage) } : {}),
       strict: opts.strict,
       ...(ruleChanges.length ? { ruleChanges } : {}),

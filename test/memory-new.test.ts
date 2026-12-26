@@ -221,6 +221,23 @@ test("cli:new refuses a taken id, a second live decision on a feature, an unknow
   } finally { cleanupDir(root); }
 });
 
+test("cli:new decision --supersedes replaces the old one and takes over its topic", () => {
+  const root = fixtureRepo();
+  try {
+    const run = (...args: string[]) => spawnSync(process.execPath, hunchCliArgs("new", "decision", ...args), { cwd: root, encoding: "utf8", env: cliEnv() });
+    const refused = run("--title", "Other storage", "--text", "x", "--feature", "storage");
+    assert.match(refused.stderr, /To replace it: add `--supersedes dec_acc`/);
+    assert.match(run("--title", "Y", "--text", "x", "--supersedes", "dec_nope").stderr, /"dec_nope" not found/);
+    const made = run("--title", "Other storage", "--text", "x", "--supersedes", "dec_acc");
+    assert.equal(made.status, 0, made.stderr);
+    assert.match(made.stdout, /dec_acc superseded by dec_/);
+    const next = read<Decision>(root, "decisions", decisionId("manual:Other storage")), old = read<Decision>(root, "decisions", "dec_acc");
+    assert.deepEqual([next.topic, next.supersedes, old.superseded_by, old.status], ["storage", "dec_acc", next.id, "superseded"]);
+    assert.equal(git(root, "status", "--porcelain"), "", "one commit holds both");
+    assert.match(run("--title", "Z", "--text", "x", "--supersedes", "dec_acc").stderr, /already replaced by/);
+  } finally { cleanupDir(root); }
+});
+
 test("JsonStore.create: a second writer of the same id gets null and the first record survives", () => {
   const root = fixtureRepo();
   try {

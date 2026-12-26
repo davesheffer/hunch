@@ -334,6 +334,7 @@ hunch new <kind> [options]
 | `--rejected <text>` | An alternative that was turned down. Can be given more than once. |
 | `--evidence <text>` | What showed it. Can be given more than once. |
 | `--feature <topic>` | The decision's topic. A topic has one current decision. |
+| `--supersedes <dec_id>` | The decision this one replaces; it takes over that one's topic. |
 | `--file <path>` | A file or pattern it is about. Can be given more than once; a rule without one covers the whole project. |
 | `--component <cmp_id>` | The part of the code it is about, by id. Can be given more than once. |
 | `--severity <s>` | For a rule: `advisory` or `warning`. For a finding: `low`, `medium`, `high` or `critical`. |

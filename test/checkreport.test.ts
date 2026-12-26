@@ -169,3 +169,12 @@ test("every reason the check fails reaches the comment, and a long list is cut",
   const many = renderComment(base({ strict: true, vetoBlocking: 12, vetoes: Array.from({ length: 12 }, (_, i) => ({ decision: `dec_${i}`, title: "t", alternative: "a", chosen: "c", tier: "", evidence: ["e"], blocking: true })) }));
   assert.match(many, /…and 4 more in the full report/);
 });
+
+test("at the commit, a rule that only covers a changed file gets one line; a broken one keeps its details", () => {
+  const covers = { id: "con_f", severity: "warning", statement: "Format everything\nbefore the commit", rationale: "", files: ["a.ts", "b.ts"], strictBlocks: false };
+  const r = base({ direct: [covers, { ...covers, id: "con_m", statement: "No moment", rationale: "Bundle size", files: ["a.ts"], broken: [{ file: "a.ts", evidence: ["moment"] }] }] });
+  const text = renderText(r, [], true);
+  assert.match(text, /\n  ⚠ \[warning\] Format everything before the commit \(con_f · 2 files\)\n/);
+  assert.match(text, /No moment\n +con_m · in: a\.ts\n +rationale: Bundle size\n +✗ breaks it — a\.ts: moment/);
+  assert.doesNotMatch(renderText(r), /rationale: (—|\n)/, "no empty reason, anywhere");
+});

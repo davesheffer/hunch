@@ -60,8 +60,10 @@ $ hunch new finding --title "Slow start" --text "The first page takes 4 s." --fi
 
 ```console
 $ hunch new decision --title "Cart kept for a week" --text "A cart is kept for 7 days." --feature cart-life
-error: topic "cart-life" already has a live decision: dec_e290237499 ("Cart kept for a day") — supersede it first
+error: topic "cart-life" already has a live decision: dec_e290237499 ("Cart kept for a day"). To replace it: add `--supersedes dec_e290237499`
 ```
+
+With `--supersedes`, the new decision takes over the topic and the old one becomes history.
 
 ## Change your mind
 
@@ -71,7 +73,8 @@ Nothing is overwritten. The old answer stays readable as history.
 | --- | --- |
 | Correct the wording | `hunch edit <id> --text "..."` |
 | Connect it to a file or a topic | `hunch link <id> --add-file src/cart.js` |
-| Replace an old decision by a new one | `hunch supersede <old> --by <new>` |
+| Replace an old decision by a new one | `hunch new decision --supersedes <old> --title "..." --text "..."` |
+| Say that one saved decision replaced another | `hunch supersede <old> --by <new>` |
 | Retire a record | `hunch remove <id> --reason "..."` |
 | Bring it back | `hunch restore <id>` |
 | Say that a rule is wrong | `hunch challenge <id> --reason "..."` |
