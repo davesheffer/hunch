@@ -33,7 +33,7 @@ const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  *  same owner's count, and those somebody works in here. */
 function naming(dir) {
   const me = remote(dir), found = [], names = [...new Set([P.basename(dir).toLowerCase(), me?.name].filter(Boolean))];
-  const edge = "(?<![\\w-])", end = "(?![\\w-]|\\.\\w)";
+  const edge = "(?<!\\w)(?<![\\w-]-)", end = "(?![\\w-]|\\.\\w)";
   const plain = names.filter((n) => n.length > 3 && !ORDINARY.has(n)).map((n) => edge + "(?<!/)" + escaped(n) + end);
   const said = names.flatMap((n) => [`\`${escaped(n)}\``, `${edge}${escaped(n)}\\s+(?:repo|repository|project|service)\\b`, ...(me ? [`${edge}${escaped(me.owner)}/${escaped(n)}${end}`] : [])]);
   const mention = new RegExp([...said, ...plain].join("|"), "i");

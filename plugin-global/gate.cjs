@@ -47,8 +47,9 @@ const inside = (dir) => { try { return F.readdirSync(dir, { withFileTypes: true 
 const checkoutsBelow = (dir) => (around(dir) ? [] : inside(dir).map((d) => P.join(dir, d.name)).filter((d) => stat(P.join(d, ".git"))).slice(0, 40));
 /** Projects right below this folder that the prompt names. */
 const named = (prompt, cwd) => {
-  const said = ` ${String(prompt ?? "").toLowerCase()} `;
-  return uniq(inside(cwd).filter((d) => { const n = d.name.toLowerCase(), i = said.indexOf(n); return i > 0 && !/[\w-]/.test(said[i - 1]) && !/[\w-]/.test(said[i + n.length]); }).map((d) => project(P.join(cwd, d.name)))).slice(0, 3);
+  const said = String(prompt ?? "");
+  // Hebrew ties "in" to a name with a hyphen; my-shop is still not shop.
+  return uniq(inside(cwd).filter((d) => new RegExp(`(?<!\\w)(?<![\\w-]-)${d.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i").test(said)).map((d) => project(P.join(cwd, d.name)))).slice(0, 3);
 };
 function projectsOf(e) {
   const cwd = e.cwd || process.cwd(), input = e.tool_input || {}, file = input.file_path || input.notebook_path;

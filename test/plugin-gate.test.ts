@@ -97,6 +97,9 @@ test("plugin gate: from above the projects, a prompt and the end of a turn belon
   assert.deepEqual(said(above, prompt("In Shop, never round twice", "a")), ["shop"]);
   assert.deepEqual(said(above, stop("a")), ["shop"]);
   assert.deepEqual(said(above, stop("b")), []);
+  // "In shop, ..." in Hebrew: the word for "in" sticks to the name with a hyphen.
+  assert.deepEqual(said(above, prompt("ב-shop, אף פעם לא לעגל פעמיים", "c")), ["shop"]);
+  assert.deepEqual(said(above, prompt("Fix my-shop and --shop", "d")), []);
 });
 
 test("plugin gate: its server has the tools of the project it starts in, none beside a server of its own, and never fails", async (t) => {
