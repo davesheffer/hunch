@@ -1147,11 +1147,15 @@
   },
   "HUNCH_BY_PLUGIN": {
     "class": "internal",
-    "purpose": "Set by the plugin's gate, so that a project without its own setup is not told that it is missing",
+    "purpose": "Set by the plugin's gate, so that a project without its own setup is not told that it is missing, and a prompt typed above the project counts for it",
     "tests": [
       {
         "file": "test/plugin-gate.test.ts",
         "title": "a project that has Hunch through the plugin is not told that its own setup is missing"
+      },
+      {
+        "file": "test/what-arrives.test.ts",
+        "title": "a session started above the project gets the prompt's memory from the plugin, and no other checkout's"
       }
     ]
   },

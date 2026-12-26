@@ -18,10 +18,30 @@ export const SAY_THE_RULE =
   "`Hunch rule: <the rule, in the user's words>. Why: <reason> (<file or folder, or everywhere>)`. " +
   "\"Hunch strict rule:\" for never or must; \"; replaces con_...\" in the brackets if it reverses a rule. Not for a one-off change; don't ask first.";
 
-/** Told once, to somebody who writes in another script: memory is found by words, and most of it is in English. */
+/** Told once, to somebody who doesn't write in English: memory is found by words, and most of it is in English. */
 export const IN_ENGLISH_TOO =
-  "The user doesn't write in English. Ask Hunch's memory in English too, and give what you save an `english` line; in a `Hunch rule:` line put ` English: <the rule in English>.` before ` Why:`.";
+  "The user doesn't write in English, and their words don't find what was recorded in English. Before you work on a request, ask Hunch's memory in English too (hunch_query). Give what you save an `english` line.";
+/** Only where the closing message is read. */
+export const ENGLISH_IN_RULE_LINE = " In a `Hunch rule:` line that is ` English: <the rule in English>.` before ` Why:`.";
 export const otherScript = (text: string): boolean => (text.match(/[^\P{L}\p{Script=Latin}]/gu)?.length ?? 0) > 3;
+
+const words = (list: string): ReadonlySet<string> => new Set(list.split(" "));
+const ENGLISH = words("the of and for with from when that this not should add fix make show remove update change create write why how what are be to use run let by you please");
+/** Small words of languages in Latin letters. The second list also means something in English or is a common name there. */
+const FOREIGN = words("der das und nicht ist ein eine einen mit für auf dem bei wenn soll bitte wir nur beim zum zur ins im sich le les une est dans pour avec sur pas du aux cette et el los las una para por que del se al y como um uma não com em ao il lo gli di che non della sono nel het een voor niet naar ook zijn się nie jest dla och att det inte på som för ett ikke og på bir için bu ve yang untuk dengan tidak");
+const FOREIGN_MAYBE = words("die den des la de con do da dos en per pro van met na in un os");
+/** Whether somebody writes in a language other than English, in any script. A doubtful text counts as English. */
+export function notEnglish(text: string): boolean {
+  if (otherScript(text)) return true;
+  const said = text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, " ").toLowerCase().match(/(?<![\p{L}\p{N}_./-])\p{L}+(?![\p{L}\p{N}_/-])/gu) ?? [];
+  let english = 0, other = 0;
+  for (const w of said) {
+    if (ENGLISH.has(w)) english += 2;
+    else if (FOREIGN.has(w)) other += 2;
+    else if (FOREIGN_MAYBE.has(w) || /[^a-z]/.test(w)) other++;
+  }
+  return said.length > 2 && other > 1 && other > english;
+}
 
 const FENCED = /^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1[ \t]*$/gm;
 const LINE = /^[ \t]*(?:[-*][ \t]+)?[`*_]*Hunch (strict )?rule:[`*_]*[ \t]*(\S.*)$/gim;
