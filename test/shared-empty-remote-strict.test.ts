@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanupDir } from "./helpers.js";
@@ -77,6 +77,12 @@ test("#427: first-time shared setup on an empty memory repo is committable under
     const setup = hunch(root, e, "shared", "--repo", memory, "--no-hook");
     assert.equal(setup.status, 0, setup.out);
     assert.match(setup.out, /published \.hunch\/team\.json \(commit it\)/);
+    // The docs change with team.json, so a teammate's machine has nothing left to change in them.
+    const doc = readFileSync(join(root, "CLAUDE.md"), "utf8");
+    assert.match(doc, /Its memory is kept outside this repository/);
+    assert.match(setup.out, /CLAUDE\.md.* the memory is kept outside this repository \(commit too\)/);
+    assert.equal(hunch(root, e, "grounding", "--refresh").status, 0);
+    assert.equal(readFileSync(join(root, "CLAUDE.md"), "utf8"), doc);
     assert.equal(bareRefs(memory), "", "setup alone still does not invent a memory commit");
 
     const check = hunch(root, e, "check", "--staged", "--strict");

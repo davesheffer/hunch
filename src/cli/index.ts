@@ -2085,6 +2085,15 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     const left = mode === "shared" && memoryPolicy(readConfig(paths)).home !== "overlay" ? leftInCode(paths) : 0;
     if (left) migrateNote += `  ⚠ ${left} older record(s) stay committed in THIS repository. They are still read, but a new decision can't replace one of them there.\n    Move them to the shared memory: ${migrateCommand(root)}\n`;
   }
+  // team.json changes what the assistant docs say about where memory is. Write that now, so it is
+  // committed with it, and not later as a change on every teammate's machine.
+  if (teamNote && !opts.migrate) {
+    const gstore = new HunchStore(paths);
+    try {
+      const docs = refreshExistingGrounding(root, gstore, { asked: true });
+      if (docs.length) teamNote += `  ✓ ${docs.join(", ")} now say${docs.length === 1 ? "s" : ""} the memory is kept outside this repository (commit too)\n`;
+    } finally { gstore.close(); }
+  }
 
   const lead = mode === "private"
     ? `✓ private overlay enabled → ${hunchDir}\n`
