@@ -4,6 +4,7 @@ import { computeDrift, type DriftFinding } from "../core/drift.js";
 import { hunchPaths } from "../core/paths.js";
 import { topicCollisions } from "../core/topics.js";
 import { isGitRepo, lastRemovalOf, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
+import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
 import { refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { refreshMadrCorpus } from "../integrations/madrManifest.js";
 import { refreshExistingGrounding } from "../integrations/providers.js";
@@ -57,7 +58,10 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   });
 
   await attempt("The search index", () => {
-    if (!refreshLocalIndex(store, root, { force: true })) store.reindexIfMoved();
+    try { if (refreshLocalIndex(store, root, { force: true })) return; }
+    // The plugin carries no parser: it works from the records alone, and that is nothing to report.
+    catch (e) { if (!isParserLoadError(e)) throw e; }
+    store.reindexIfMoved();
   });
 
   await attempt("Generated documents", () => {
