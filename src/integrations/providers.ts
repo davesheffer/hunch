@@ -771,7 +771,7 @@ export function takeGroundingSkipNotice(root?: string): string | null {
     const skip = groundingSkips.get(key);
     if (!skip) continue;
     groundingSkips.delete(key);
-    if (skip.outdated.size) lines.push(`grounding: ${[...skip.outdated].join(", ")} no longer match${skip.outdated.size === 1 ? "es" : ""} the memory; \`hunch grounding --refresh\` rewrites ${skip.outdated.size === 1 ? "it" : "them"} for you to commit.`);
+    if (skip.outdated.size) lines.push(`grounding: ${[...skip.outdated].join(", ")} no longer match${skip.outdated.size === 1 ? "es" : ""} the memory; \`hunch sync\` rewrites ${skip.outdated.size === 1 ? "it" : "them"} for you to commit.`);
     if (!skip.docs.size && !skip.counts.size) continue;
     const what = [
       ...(skip.docs.size ? [`${[...skip.docs].join(", ")} unchanged`] : []),

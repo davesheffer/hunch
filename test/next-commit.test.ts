@@ -738,8 +738,8 @@ test("a record made by hand leaves the generated docs as they are; an outdated r
   assert.equal(userCommit(f.root).status, 0);
   assert.ok(f.lastFiles().some((p) => p.startsWith(".hunch/decisions/")) && !f.lastFiles().includes("CLAUDE.md"));
   assert.equal(git(f.root, "status", "--porcelain", "--untracked-files=no"), "", "nothing generated is left behind");
-  assert.match(ruleSaid, /CLAUDE\.md no longer matches the memory; `hunch grounding --refresh`/);
-  cliRun("grounding", "--refresh");
+  assert.match(ruleSaid, /CLAUDE\.md no longer matches the memory; `hunch sync`/);
+  assert.doesNotMatch(cliRun("sync"), /no longer match/, "sync writes it and has nothing left to say");
   assert.match(readFileSync(join(f.root, "CLAUDE.md"), "utf8"), /Never import lodash/);
 });
 
