@@ -17,6 +17,7 @@ import { z } from "zod";
 import "./preflight.js"; // MUST stay the first import — Node-version gate before node:sqlite loads
 import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
+import { leftOutNote, recordWithoutSecrets } from "../core/redaction.js";
 import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -3705,7 +3706,8 @@ policyCmd
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited withdrawal reason")
-  .action((id: string, opts: { actor: string; reason: string }) => {
+  .action(async (id: string, opts: { actor: string; reason: string }) => {
+    if (!await gatePerson("withdraw a policy", id)) return;
     const { store, root } = storeFor();
     try {
       const service = new ConstitutionService(store, root);
@@ -3725,7 +3727,8 @@ policyCmd
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited retirement reason")
-  .action((id: string, opts: { actor: string; reason: string }) => {
+  .action(async (id: string, opts: { actor: string; reason: string }) => {
+    if (!await gatePerson("retire a policy", id)) return;
     const { store, root } = storeFor();
     try {
       const service = new ConstitutionService(store, root);
@@ -3745,7 +3748,8 @@ policyCmd
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited demotion reason")
-  .action((id: string, opts: { actor: string; reason: string }) => {
+  .action(async (id: string, opts: { actor: string; reason: string }) => {
+    if (!await gatePerson("demote a policy", id)) return;
     const { store, root } = storeFor();
     try {
       const service = new ConstitutionService(store, root);
@@ -3766,7 +3770,8 @@ policyCmd
   .requiredOption("--parent <id>", "broader parent policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited reason this narrow opposite is intentional")
-  .action((id: string, opts: { parent: string; actor: string; reason: string }) => {
+  .action(async (id: string, opts: { parent: string; actor: string; reason: string }) => {
+    if (!await gatePerson("link a policy exception", id)) return;
     const { store, root } = storeFor();
     try {
       const service = new ConstitutionService(store, root);
@@ -6344,14 +6349,18 @@ program
   .action(async (kind: string, opts: { title?: string; text?: string; context?: string; rationale?: string; rejected: string[]; evidence: string[]; feature?: string; file: string[]; component: string[]; severity?: string; status?: string; json?: boolean }) => {
     if (!isNewKind(kind)) return fail(`"${kind}" can't be added — choose ${NEW_KINDS.join(", ")}`);
     if (opts.text === undefined) return fail("--text is required");
+    const leftOut = new Set<string>();
+    const text = recordWithoutSecrets(opts.text, leftOut);
+    opts = recordWithoutSecrets(opts, leftOut);
+    if (leftOut.size) console.error(leftOutNote(leftOut));
     const collection = `${kind}s` as "decisions" | "constraints" | "findings";
     // A rule enforces only once a person added it; otherwise it lands as an unapproved draft.
-    const byPerson = kind === "constraint" ? (await requirePerson("add a rule", constraintId(opts.text))).ok : false;
+    const byPerson = kind === "constraint" ? (await requirePerson("add a rule", constraintId(text))).ok : false;
     const { store, root } = storeFor();
     try {
       const home = store.captureHome(false, collection);
       const result = newRecord(kind, {
-        title: opts.title, text: opts.text, context: opts.context, rationale: opts.rationale, rejected: opts.rejected,
+        title: opts.title, text, context: opts.context, rationale: opts.rationale, rejected: opts.rejected,
         evidence: opts.evidence, feature: opts.feature, files: opts.file, components: opts.component, severity: opts.severity, status: opts.status,
       }, {
         now: new Date().toISOString(), root, knownDeps: kind === "constraint" ? knownRepoDeps(root) : undefined,
@@ -6959,13 +6968,15 @@ program
     } else {
       const allDecisions = decisions();
       const imported = pendingImportedAdrReviews(allDecisions);
-      const drafts = allDecisions.filter(isReviewDraft);
+      // As they stand in this checkout: what was reverted or never merged waits for nobody.
+      const told = new Map(store.told(allDecisions).map((d) => [d.id, d]));
+      const drafts = allDecisions.filter((d) => isReviewDraft(d) && told.get(d.id)!.status === "proposed").map((d) => ({ ...d, title: told.get(d.id)!.title }));
       const { ready, scrutiny } = partitionReview(drafts, minGrounded);
+      const draftRules = (opts.private ? store.allRecs("constraints") : store.recs("constraints")).filter((c) => c.status === "draft");
       if (opts.json) {
-        const draftRules = store.recs("constraints").filter((c) => c.status === "draft");
         console.log(JSON.stringify(reviewJson({ imported, ready, scrutiny, rules: draftRules, minGrounded }), null, 2));
       } else if (!ready.length && !scrutiny.length && !imported.length) {
-        console.log("✓ No drafts awaiting review — captured memory auto-trusts (advisory) the moment it lands.");
+        console.log(`✓ No ${draftRules.length ? "decision " : ""}drafts awaiting review — captured memory auto-trusts (advisory) the moment it lands.`);
       } else {
         if (imported.length) {
           const d = imported[0]!;
@@ -6990,13 +7001,14 @@ program
           let dupCount = 0;
           for (const it of scrutiny) {
             printReviewItem(it);
-            const m = draftDuplicateOf(it.d, all);
+            const m = draftDuplicateOf(all.find((d) => d.id === it.d.id) ?? it.d, all);
             if (m) { dupCount++; console.log(`      ⚠ likely DUPLICATE of ${m.of.id} — "${m.of.title}" (${Math.round(m.score * 100)}%)`); }
           }
           if (dupCount) console.log(`\n   Batch-reject the ${dupCount} duplicate(s): hunch review --reject-duplicates`);
         }
         console.log(`\nAccept: hunch review --accept <id>   Reject: hunch review --reject <id>   Confirm (sign, keep status): hunch review --confirm <id>`);
       }
+      if (draftRules.length && !opts.json) console.log(`${draftRules.length} draft rule(s) only warn until you sign them: hunch signoff --all`);
     }
     if (touchedHomes.size) pumpMemoryHomes(store, root, touchedHomes, "hunch: review decision lifecycle");
     store.close();

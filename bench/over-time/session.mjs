@@ -66,7 +66,9 @@ export function total(answers) {
 /** Runs a program and waits until it and whatever it left in the background with its output open are done. */
 export function run(command, args, { cwd, env, timeout = 120_000, input } = {}) {
   return new Promise((done) => {
-    const child = spawn(command, args, { cwd, env, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
+    // Windows starts no script by its first line, and the run's own `node` is one.
+    const script = /\.m?js$/.test(command);
+    const child = spawn(script || command === "node" ? process.execPath : command, script ? [command, ...args] : args, { cwd, env, stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"], detached: true });
     let out = "", err = "", late = false;
     const timer = setTimeout(() => { late = true; try { process.kill(-child.pid, "SIGKILL"); } catch { /* it just ended */ } }, timeout);
     child.stdout.on("data", (d) => { out += d; });

@@ -73,7 +73,7 @@ export function openParseCache(root: string): ParseCache {
     // ignore it, and it would show up there as an untracked file.
     const shared = join(mainWorktreeRoot(root), ".hunch-cache");
     const dir = existsSync(shared) ? shared : join(root, ".hunch-cache");
-    if (dir !== shared && !existsSync(join(root, ".hunch"))) return NO_CACHE;
+    if (!existsSync(dir) && !existsSync(join(root, ".hunch"))) return NO_CACHE;
     mkdirSync(dir, { recursive: true });
     file = { path: join(dir, "parse.db"), build };
   } catch {

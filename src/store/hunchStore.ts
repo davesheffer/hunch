@@ -10,6 +10,8 @@
  *   - bugLineage():     bugs matching a symptom/symbol + their lineage
  *   - fragility():      ranked fragility report with evidence
  */
+import { hebrewForms } from "../core/hebrew.js";
+import { promptPaths } from "../core/taskSelection.js";
 import { isTestFile } from "../core/testFiles.js";
 import { isReadBug } from "../core/unreadBug.js";
 import { memoized } from "../core/hookMemo.js";
@@ -1410,25 +1412,71 @@ export class HunchStore {
     }
   }
 
-  /** Hits without the chance ones. In a small index every word is common, so the scores can't
-   *  tell a weak match from a good one: there all of them stay. */
-  private relevant(hits: SearchHit[]): SearchHit[] {
-    if (hits.length < 2) return hits;
+  /** The hits for a query without the chance ones. In a small index every word is common, so the
+   *  scores can't tell a weak match from a good one: there all of them stay. */
+  private related(query: string, limit: number): SearchHit[] {
+    const hits = this.search(query, limit);
     const { c } = this.db.prepare(`SELECT count(*) c FROM (SELECT 1 FROM search LIMIT ?)`).get(MIN_SCORED_INDEX) as { c: number };
-    return c < MIN_SCORED_INDEX ? hits : relevantHits(hits);
+    if (c < MIN_SCORED_INDEX) return hits;
+    const memory = this.relatedMemory(query, limit);
+    if (!memory) return relevantHits(hits);
+    // Code and state keep their places by score, and the records fill theirs in their own order.
+    const rest = relevantHits(hits.filter((h) => !isScoredKind(h.kind)));
+    const places = [...rest, ...memory].sort((a, b) => a.score - b.score).map((h) => isScoredKind(h.kind));
+    return places.map((isMemory) => (isMemory ? memory : rest).shift()!).slice(0, limit);
   }
 
-  /** The MATCH expression for a free-text query. A pasted log has thousands of words, more than
-   *  FTS5 takes: the rarest ones any record uses say what it is about. */
+  /** Records ranked by how much of the query they answer, not only by how rare a shared word is:
+   *  one word out of a whole question is chance. Asked apart from code, whose short titles would
+   *  fill the list. Null when there is nothing to weigh (no FTS5, no words). */
+  private relatedMemory(query: string, limit: number): SearchHit[] | null {
+    const terms = this.queryTerms(query);
+    if (!terms.length) return null;
+    const kinds = SCORED_KINDS.map((k) => `'${k}'`).join(",");
+    try {
+      const { n: total } = this.db.prepare(`SELECT count(*) n FROM search WHERE kind IN (${kinds})`).get() as { n: number };
+      const uses = this.db.prepare(`SELECT ref FROM search WHERE search MATCH ? AND kind IN (${kinds})`);
+      const matched = new Map<string, { weight: number; terms: number }>();
+      let asked = 0;
+      for (const term of terms) {
+        const refs = uses.all(toFtsQuery([term])!) as Array<{ ref: string }>;
+        const weight = Math.log(1 + (total - refs.length + 0.5) / (refs.length + 0.5));
+        asked += weight;
+        for (const { ref } of refs) {
+          const seen = matched.get(ref) ?? { weight: 0, terms: 0 };
+          matched.set(ref, { weight: seen.weight + weight, terms: seen.terms + 1 });
+        }
+      }
+      const rows = this.db.prepare(
+        `SELECT ref, kind, title, snippet(search, 3, '[', ']', '…', 12) AS snippet, bm25(search) AS score
+         FROM search WHERE search MATCH ? AND kind IN (${kinds}) ORDER BY score LIMIT ?`,
+      ).all(toFtsQuery(terms)!, Math.max(limit, 50)) as unknown as SearchHit[];
+      const scored = rows.map((hit) => ({ hit: { ...hit }, share: (matched.get(hit.ref)?.weight ?? 0) / asked, terms: matched.get(hit.ref)?.terms ?? 0 }))
+        .filter((r) => r.terms > 1 || r.share >= 0.5)
+        .map((r) => ({ hit: r.hit, answers: r.hit.score * r.share }))
+        .sort((a, b) => a.answers - b.answers);
+      return scored.filter((r) => r.answers <= scored[0]!.answers * RELEVANCE_FLOOR).map((r) => r.hit);
+    } catch {
+      return null;
+    }
+  }
+
+  /** The MATCH expression for a free-text query. */
   private ftsMatch(query: string): string | null {
+    return toFtsQuery(this.queryTerms(query));
+  }
+
+  /** The words of a query to look up. A pasted log has thousands, more than FTS5 takes: the
+   *  rarest ones any record uses say what it is about. */
+  private queryTerms(query: string): string[] {
     const terms = searchTerms(query);
-    if (terms.length <= MAX_SEARCH_TERMS) return toFtsQuery(terms);
+    if (terms.length <= MAX_SEARCH_TERMS) return terms;
     try {
       const uses = this.db.prepare(`SELECT count(*) c FROM (SELECT 1 FROM search WHERE search MATCH ? LIMIT 1000)`);
       const used = terms.slice(0, MAX_COUNTED_TERMS).map((term) => ({ term, n: (uses.get(`"${term}"`) as { c: number }).c })).filter((t) => t.n);
-      return toFtsQuery(used.sort((a, b) => a.n - b.n).slice(0, MAX_SEARCH_TERMS).map((t) => t.term));
+      return used.sort((a, b) => a.n - b.n).slice(0, MAX_SEARCH_TERMS).map((t) => t.term);
     } catch {
-      return toFtsQuery(terms.slice(0, MAX_SEARCH_TERMS));
+      return terms.slice(0, MAX_SEARCH_TERMS);
     }
   }
 
@@ -1821,7 +1869,7 @@ export class HunchStore {
   /** Fast relevance ranking for task-phrase context fallback: FTS + bounded graph priors, no model. */
   rankedSearch(query: string, limit = 12, opts: RankedSearchOpts = {}): SearchHit[] {
     return this.rerankByPriors(
-      this.relevant(this.search(query, Math.max(limit, 24))),
+      this.related(query, Math.max(limit, 24)),
       limit,
       query,
       opts.freshnessRoot ?? this.paths.root,
@@ -1872,13 +1920,13 @@ export class HunchStore {
   async hybridSearch(query: string, limit = 12, opts: HybridSearchOpts = {}): Promise<SearchHit[]> {
     // Explicit `embedder: null` forces pure FTS-only (no semantic, no graph) — the
     // documented escape hatch and the lean-fallback regression guard.
-    if (opts.embedder === null) return toldTitles(this.relevant(this.search(query, limit)), new Map(this.told(this.allRecs("decisions")).map((d) => [d.id, d])));
+    if (opts.embedder === null) return toldTitles(this.related(query, limit), new Map(this.told(this.allRecs("decisions")).map((d) => [d.id, d])));
     const embedder = opts.embedder !== undefined ? opts.embedder : await selectEmbedder();
     // graphWeight override lets the eval harness A/B the graph stream (0 = off) on one
     // store without re-loading the module const; defaults to the configured weight.
     const gw = opts.graphWeight ?? RRF_W_GRAPH;
 
-    const fts = this.relevant(this.search(query, Math.max(limit, 50)));
+    const fts = this.related(query, Math.max(limit, 50));
     let sem: SearchHit[] = [];
     if (embedder && this.semanticReady(embedder)) {
       try {
@@ -3099,6 +3147,13 @@ export class HunchStore {
     return (direct.length ? direct : fixes.filter((d) => hits.includes(d.id))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, limit);
   }
 
+  /** Findings about a symptom: an incident is usually saved as one, and a bug lookup alone would say "nothing". */
+  pastFindings(symptom: string, limit = 3): Finding[] {
+    const known = new Map(this.allRecs("findings").filter((f) => f.triage !== "stale").map((f) => [f.id, f]));
+    if (!known.size) return [];
+    return this.search(symptom, 12, [...known.keys()]).filter((h) => h.kind === "findings").flatMap((h) => known.get(h.ref) ?? []).slice(0, limit);
+  }
+
   /** Ranked fragility report (hunch fragile). fragility = weighted churn + bugs + fan-in. */
   fragility(limit = 15): FragileNode[] {
     const syms = this.allRecs("symbols");
@@ -3220,17 +3275,19 @@ export class HunchStore {
   /** assembleContext, or for a phrase that names no file or symbol here the closest graph
    *  matches (`hits`). Whether to search is decided by what the target NAMES: a past bug that
    *  shares a word with the phrase must not stand in for every decision and rule about it. */
-  contextFor(target: string, budget = 1500, opts: { asOf?: string } = {}): { ctx: AssembledContext; hits: SearchHit[]; named: boolean } {
+  contextFor(target: string, budget = 1500, opts: { asOf?: string } = {}): { ctx: AssembledContext; hits: SearchHit[]; named: boolean; files?: string[] } {
     const ctx = this.assembleContext(target, budget, opts);
     const named = !!(ctx.constraints.length || ctx.decisions.length || (ctx.bugs.length && !ctx.bugs_by_text) || ctx.blast_radius.length
       || ctx.findings.length || ctx.landscape?.resources.length || ctx.landscape?.relationships.length);
     if (named || opts.asOf || this.isPathTarget(ctx.target)) return { ctx, hits: [], named };
-    const hits = this.rankedSearch(target, 8);
+    const files = promptPaths(target, this.paths.root).filter((f) => this.isKnownPath(f)).slice(0, 3);
+    const hits = this.withRecordsFor(files, this.rankedSearch(target, 8));
     if (!hits.length) return { ctx, hits, named };
     const found = (kind: string): unknown[] => hits.filter((h) => h.kind === kind).map((h) => this.toldRecord(h.ref)).filter(Boolean);
     return {
       hits,
       named,
+      files,
       ctx: {
         ...ctx,
         constraints: found("constraints") as Constraint[],
@@ -3239,6 +3296,30 @@ export class HunchStore {
         findings: found("findings") as Finding[],
       },
     };
+  }
+
+  /** The hits for a phrase that names files: what was recorded for those files goes first, and
+   *  a few of their records come although no word of the phrase is in them. */
+  private withRecordsFor(files: readonly string[], hits: SearchHit[]): SearchHit[] {
+    if (!files.length) return hits;
+    const own = new Map<string, SearchHit>(), few: SearchHit[] = [];
+    for (const file of files) {
+      const w = this.why(file);
+      const take = (kind: string, records: ReadonlyArray<{ id: string; title: string }>, always: (id: string) => boolean = () => false): void => {
+        let added = 0;
+        for (const r of records) {
+          const hit = { ref: r.id, kind, title: r.title, snippet: "", score: 0 };
+          if (!own.has(r.id) && !hits.some((h) => h.ref === r.id) && (always(r.id) || added++ < RECORDS_PER_FILE)) few.push(hit);
+          own.set(r.id, hit);
+        }
+      };
+      const blocking = new Set(w.constraints.filter((c) => c.severity === "blocking").map((c) => c.id));
+      take("constraints", w.constraints.map((c) => ({ id: c.id, title: c.statement })), (id) => blocking.has(id));
+      take("decisions", w.decisions.filter((d) => isInForce(d) && d.related_files.includes(file) && (d.alternatives_rejected.length || d.topic || /agent_recorded|human_confirmed/.test(d.provenance.source))));
+      take("bugs", w.bugs.filter((b) => b.affected_files.includes(file)));
+      take("findings", this.liveFindingsFor(file));
+    }
+    return [...hits.filter((h) => own.has(h.ref)), ...few, ...hits.filter((h) => !own.has(h.ref))];
   }
 
   /** Whether `target` names a place in the repository, on record or not, rather than text to search for. */
@@ -3514,7 +3595,12 @@ const DECISION_FRESHNESS_PATH_CACHE_CAP = 4_096;
  *  This is bounded calibration, not immunity to arbitrary corpus growth.
  *  Set HUNCH_MEMORY_PRIOR_SHIFT=0 to disable. */
 const MEMORY_PRIOR_SHIFT = numEnv("HUNCH_MEMORY_PRIOR_SHIFT", 16);
-const MEMORY_KINDS = new Set(["decisions", "constraints", "bugs", "runbooks", "policies", ...STATE_KINDS]);
+/** Of each kind, how many records of a file a phrase naming it brings without a shared word. */
+const RECORDS_PER_FILE = 2;
+/** What people wrote down, ranked by how much of a query it answers. */
+const SCORED_KINDS = ["decisions", "constraints", "bugs", "findings", "runbooks", "policies"] as const;
+const isScoredKind = (kind: string): boolean => (SCORED_KINDS as readonly string[]).includes(kind);
+const MEMORY_KINDS = new Set<string>([...SCORED_KINDS, ...STATE_KINDS]);
 /** State-of-record ordering in the RAW search path: a nuryel.state/1 history hit (superseded
  *  derived, done/cancelled commitment, failed receipt, retired entity) keeps this fraction of
  *  its bm25 score (bm25 is negative, so scaling toward 0 demotes). 0.5 keeps the previous
@@ -3583,7 +3669,7 @@ const RELEVANCE_FLOOR = 1 / 3;
 const MIN_SCORED_INDEX = 20;
 function relevantHits(hits: SearchHit[]): SearchHit[] {
   const best = { memory: 0, code: 0 };
-  const group = (h: SearchHit): "memory" | "code" => MEMORY_KINDS.has(h.kind) || h.kind === "findings" ? "memory" : "code";
+  const group = (h: SearchHit): "memory" | "code" => MEMORY_KINDS.has(h.kind) ? "memory" : "code";
   for (const h of hits) best[group(h)] = Math.min(best[group(h)], h.score);
   return hits.filter((h) => isStateKind(h.kind) || h.score <= best[group(h)] * RELEVANCE_FLOOR);
 }
@@ -3596,11 +3682,12 @@ function toFtsQuery(terms: readonly string[]): string | null {
   if (!terms.length) return null;
   // Quoted, and OR-ed so recall is high. A prefix match is for partial words: on a word of up
   // to three letters it finds a different one ("to" -> token, total).
-  return terms.map((t) => [...t].length > 3 ? `"${t}"*` : `"${t}"`).join(" OR ");
+  return terms.flatMap(hebrewForms).map((t) => [...t].length > 3 ? `"${t}"*` : `"${t}"`).join(" OR ");
 }
 
-/** The words of a query worth looking up, once each: sentence words ("the", "should") are in
- *  every record and say nothing about the subject. A query of only such words keeps them. */
+/** The words of a query worth looking up, once each: sentence words ("the", "should") and those
+ *  that hand out a job ("add", "fix") say nothing about the subject. A query of only such words
+ *  keeps them. */
 function searchTerms(q: string): string[] {
   // Unicode word chars so accented/non-Latin terms still tokenize for FTS.
   const terms = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
@@ -3609,5 +3696,6 @@ function searchTerms(q: string): string[] {
 }
 const SENTENCE_WORDS: ReadonlySet<string> = new Set((
   "a an and are as at be been but by can could did do does for from had has have how i if in into is it its me my not of on or our "
-  + "s should so t that the their them then there these they this those to us was we were what when where which who why will with would you your"
+  + "s should so t that the their them then there these they this those to us was we were what when where which who why will with would you your "
+  + "add fix let make need please tell want"
 ).split(" "));

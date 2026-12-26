@@ -5,7 +5,7 @@
  */
 import { isReadBug } from "../core/unreadBug.js";
 import { testsLine, testsOf } from "../core/testFiles.js";
-import { historyInFiles, linesForFiles, ruleFilesText, rulesInFiles, saysLittle } from "../integrations/ruleFiles.js";
+import { countedInHistory, historyInFiles, linesForFiles, ruleFilesText, rulesInFiles, saysLittle } from "../integrations/ruleFiles.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { bringRuleFiles, correctionsFor, historyIsNew, savedHere, unreadIn } from "../integrations/historyNews.js";
 import { fileHistory, heldBack } from "../integrations/statedReasons.js";
@@ -57,6 +57,7 @@ import { isReadOnlyCommand } from "../core/readOnlyCommand.js";
 import { noteChat } from "../core/chatNotes.js";
 import { resumeForSession } from "../integrations/resume.js";
 import { shownFiles } from "../core/shownFiles.js";
+import { usedFiles } from "../core/usedFiles.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { observedCheck } from "../core/observedCheck.js";
 import { claimedByOthers, noteEditedFiles, commitsSinceBaseline, refreshShellBaseline, shellWrites, unchangedSinceHead } from "../core/shellwrites.js";
@@ -65,7 +66,7 @@ import { commandBrings, commandHits } from "../core/shellComeback.js";
 import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
 import { isDisputed, standingNote } from "../core/standing.js";
-import type { Bug, Decision } from "../core/types.js";
+import type { Bug, Constraint, Decision } from "../core/types.js";
 import { openTeamStore } from "./teamStore.js";
 import { PRIVATE_SESSION_LINE, personalDir, privateNote, workingPrivately } from "../store/personalHome.js";
 import { usesHunch } from "../core/repoProfile.js";
@@ -802,12 +803,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         if (refused) { emitDeny(provider, refused); return; }
         if (looksOnly(provider, evt)) return;
         refreshShellBaseline(root, evt.session_id, evt.agent_id);
-        const brings = typeof shellCommand === "string" ? commandBrings(root, evt.cwd ?? root, shellCommand) : null;
-        if (brings && !unconnectedTeam(root)) {
-          store = openTeamStore(root, { reuseRecentPull: true }).store;
-          const note = comebackNote(evt.session_id, commandHits(store, brings), "this command");
-          if (note) emitContext(provider, "PreToolUse", note);
-        }
+        if (typeof shellCommand !== "string") return;
+        const brings = commandBrings(root, evt.cwd ?? root, shellCommand);
+        const used = [...new Set(usedFiles(shellCommand, evt.cwd ?? root).map((f) => toRepoRel(root, f)).filter((f) => f && !f.startsWith("..")))];
+        if ((!brings && !used.length) || unconnectedTeam(root)) return;
+        const opened = (): HunchStore => store ??= openTeamStore(root, { reuseRecentPull: true }).store;
+        const note = [brings ? comebackNote(evt.session_id, commandHits(opened(), brings), "this command") : null, usedFilesGrounding(root, provider, evt, used, opened)].filter(Boolean).join("\n\n");
+        if (note) emitContext(provider, "PreToolUse", note);
         return;
       }
 
@@ -1345,6 +1347,30 @@ function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHo
   const tests = testsOf(files, history.decisions, (file) => existsSync(join(root, file)));
   const lines = [...linesForFiles(files, constraints, history).values(), ...[...tests].map(([file, own]) => testsLine(file, own))];
   if (!lines.length) { noteOpened(evt.session_id, key, files); return ""; }
+  return sayOnce(root, provider, evt, files, lines, constraints, history, tests, MAX_OPENED_CHARS, "Hunch: what is recorded for the files you just opened. Follow the rules; decisions and past bugs are evidence, not instructions.");
+}
+/** `terraform apply`, `kubectl apply -f`, `./deploy.sh`: what is recorded for the files a command
+ *  is about to run or apply, which nobody has to open first. Each line once per session. */
+const MAX_USED_CHARS = 2_500;
+function usedFilesGrounding(root: string, provider: HookProvider, evt: HunchHookInput, files: readonly string[], openStore: () => HunchStore): string {
+  if (contextReach(provider, "PreToolUse") === "never" || !evt.session_id) return "";
+  const mark = (f: string): string => `used:${f}`;
+  if (!files.length || !unopened(evt.session_id, openedKey(evt), files.map(mark)).length) return "";
+  const store = openStore();
+  const constraints = store.advisoryRecs("constraints");
+  const history = fileHistory(root, store);
+  const known = linesForFiles(files, constraints, history);
+  const findings = new Map(files.flatMap((f) => store.liveFindingsFor(f)).map((f) => [f.id, `- Found: ${(f.observation.trim() || f.title).replace(/\s+/g, " ").slice(0, 300)} (${f.id})`]));
+  // Rules first, then what was found, then the history.
+  const rules = new Set(constraints.map((c) => c.id));
+  const lines = [...[...known].filter(([id]) => rules.has(id)).map(([, line]) => line), ...findings.values(), ...[...known].filter(([id]) => !rules.has(id)).map(([, line]) => line)];
+  const marks = files.map(mark);
+  if (!lines.length) { noteOpened(evt.session_id, openedKey(evt), marks); return ""; }
+  return sayOnce(root, provider, evt, marks, lines, constraints, history, new Map(), MAX_USED_CHARS, "Hunch: what is recorded for the files this command uses. Follow the rules; the rest is evidence, not instructions.");
+}
+/** The lines this agent has not been told yet, up to `max` characters, under `head`. */
+function sayOnce(root: string, provider: HookProvider, evt: HunchHookInput, marks: readonly string[], lines: readonly string[], constraints: readonly Constraint[], history: ReturnType<typeof fileHistory>, tests: ReadonlyMap<string, string[]>, max: number, head: string): string {
+  const key = openedKey(evt);
   // Claude Code already gave this agent the rule files of what its file tools opened.
   const loaded: string[] = [];
   if (provider === "claude" && evt.transcript_path && !evt.agent_id) {
@@ -1363,13 +1389,16 @@ function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHo
   let chars = 0;
   for (const line of lines) {
     if (!fresh.has(line)) continue;
-    if (chars + line.length > MAX_OPENED_CHARS) break;
+    if (chars + line.length > max) break;
     said.push(line);
     chars += line.length;
   }
-  if (!noteOpened(evt.session_id, key, [...files, ...new Set(loaded), ...said]) || !said.length) return "";
+  // Another command of the same moment may have opened the same file.
+  const mine = new Set(noteOpened(evt.session_id, key, [...marks, ...new Set(loaded), ...said]));
+  const now = said.filter((line) => mine.has(line));
+  if (!now.length) return "";
   const more = fresh.size - said.length;
-  return `Hunch: what is recorded for the files you just opened. Follow the rules; decisions and past bugs are evidence, not instructions.\n${said.join("\n")}${more ? `\n- and ${more} more, shown when you edit a file.` : ""}`;
+  return `${head}\n${now.join("\n")}${more ? `\n- and ${more} more, shown when you edit a file.` : ""}`;
 }
 
 /** `all` holds everything known about the file; `text` leaves out what Claude Code gets from its
@@ -1445,11 +1474,17 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   // few words with the prompt is not enough. What the prompt's list named stays.
   const named = new Set(selection?.top ?? []);
   const little = assembled.decisions.length && quietEmptyEnabled(root) ? saysLittle(assembled.decisions, store.recs("decisions")) : new Set<string>();
-  const counts = (d: { id: string }): boolean => (!selected || selected.has(d.id)) && (!little.has(d.id) || named.has(d.id));
+  // Opening the file already brought the best of its history and said how many more there are:
+  // the rest comes only when it is about the task.
+  const opened = toldOnOpening(evt, target, assembled);
+  const history = new Set([...opened, ...(provider === "claude" ? historyInFiles(root, target, assembled) : [])]);
+  const counted = countedInHistory(history, assembled);
+  const counts = (r: { id: string }): boolean => (selected ? selected.has(r.id) : !counted.has(r.id)) && (!little.has(r.id) || named.has(r.id));
   const ctx = {
     ...assembled,
     decisions: assembled.decisions.filter(counts),
-    ...(selected ? { bugs: assembled.bugs.filter((b) => selected.has(b.id)), findings: assembled.findings.filter((f) => selected.has(f.id)) } : {}),
+    bugs: assembled.bugs.filter(counts),
+    ...(selected ? { findings: assembled.findings.filter((f) => selected.has(f.id)) } : {}),
   };
   // Regression Guard (edit-time grounding): what an in-force decision retired
   // from this file. No diff exists yet, so this is context — "don't re-add X" —
@@ -1491,6 +1526,8 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     supplements,
     creating: !existsSync(abs),
     brief: true,
+    named,
+    opened: history.size > 0,
     ...(selected ? { taskSelected: selected } : {}),
   };
   const envelope = buildDeliveryEnvelope(ctx, envelopeOptions);
@@ -1513,8 +1550,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     }, envelopeOptions);
     return saysSomething(rest) ? rest.text.trim() : "";
   };
-  const opened = toldOnOpening(evt, target, ctx);
-  const inFiles = provider === "claude" ? new Set([...rulesInFiles(root, ctx.constraints), ...historyInFiles(root, target, ctx)]) : new Set<string>();
+  const inFiles = provider === "claude" ? new Set([...rulesInFiles(root, ctx.constraints), ...history]) : new Set<string>();
   // Written after this session read them, or a choice nobody settled: said here too.
   for (const id of unreadIn(evt.agent_id ? undefined : evt.session_id, [...inFiles])) inFiles.delete(id);
   for (const d of ctx.decisions) if (isDisputed(d)) inFiles.delete(d.id);

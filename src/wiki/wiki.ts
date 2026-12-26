@@ -202,7 +202,7 @@ export function assemblePack(
     .sort((a, b) => b.metrics.fan_in - a.metrics.fan_in || b.metrics.loc - a.metrics.loc || compareCodeUnits(a.name, b.name));
   const files = [...new Set(symbols.map((s) => toPosixTarget(s.file)))].sort(compareCodeUnits);
 
-  const decisions = read("decisions")
+  const decisions = wikiDecisions(store, source)
     .filter(isLive)
     .filter((d) => d.related_components.includes(component.id) || (d.related_files ?? []).some((f) => owns(prefixes, f)))
     .sort((a, b) => compareCodeUnits(b.valid_from ?? b.date, a.valid_from ?? a.date) || compareCodeUnits(a.id, b.id))
@@ -293,6 +293,14 @@ export function slugFor(name: string, id: string, taken: Set<string>): string {
 }
 
 const DOC_BADGE: Record<string, string> = { grounded: "✅ grounded", stale: "⚠ stale", unverified: "◻ unverified" };
+
+/** The decisions a wiki tells as settled. One made on a branch that isn't merged is left out by its
+ *  stored mark and not by this checkout, so that the pages read the same from every branch. A
+ *  decision kept in the code repository counts wherever its file is. */
+function wikiDecisions(store: HunchStore, source: WikiSource): Decision[] {
+  if (source !== "all") return store.json.loadAll("decisions");
+  return store.recs("decisions").filter((d) => !d.provenance.evidence.some((e) => /^(?:unmerged|dropped):/.test(e)) || !!store.json.get("decisions", d.id));
+}
 
 /** `docsLinkable`: pages in the MAIN repo can relative-link ../<doc>; a private
  *  home's pages live in the OVERLAY repo where those paths don't resolve, so
@@ -642,7 +650,7 @@ export function compareWikiComponents(
 
 export function wikiStatus(store: HunchStore, home: WikiHome, srcRoot: string): WikiStatus {
   const manifest = readWikiManifestAt(home.manifestPath);
-  const decisions = home.source === "all" ? store.recs("decisions") : store.json.loadAll("decisions");
+  const decisions = wikiDecisions(store, home.source);
   const docs = scanRepoDocs(decisions, srcRoot);
   const components = (home.source === "all" ? store.recs("components") : store.json.loadAll("components"))
     .filter((c) => c.status === "active")

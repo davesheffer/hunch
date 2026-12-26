@@ -6,6 +6,7 @@
  * Keeping that boundary explicit makes delivery receipts truthful: callers
  * receipt only `delivered`, never every record returned by retrieval.
  */
+import { hebrewStem } from "./hebrew.js";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -14,6 +15,7 @@ import type { Component, Decision, Symbol } from "./types.js";
 import type { ExecutionObligation } from "./pipeline.js";
 import { pathMatchesGlob, pathsRelated } from "./glob.js";
 import { toPosixTarget } from "./paths.js";
+import { isInForce } from "./topics.js";
 import { bareTitle } from "./standing.js";
 import { isSigned, recordedAt } from "./recordOrder.js";
 import { contestedOn, isLive, renderGrounding, topicCollisions } from "./topics.js";
@@ -156,6 +158,15 @@ export interface DeliveryOptions {
    *  selected decision has passed relevance against the task text, so it is not
    *  withheld for lacking task context; the confidence floor still applies. */
   taskSelected?: ReadonlySet<string>;
+  /** Record ids in the order a search for the target found them: the best answer comes first,
+   *  whatever its kind. */
+  found?: readonly string[];
+  /** Records the prompt's own list picked for the task. */
+  named?: ReadonlySet<string>;
+  /** Opening the file already told the best of its history. */
+  opened?: boolean;
+  /** The files the work is on, when the target only mentions them. */
+  files?: readonly string[];
   /** The target is a file about to be created: a record naming it is not out of date. */
   creating?: boolean;
   /** For a hook, which speaks unasked: only what is known, no header around a single line, no
@@ -198,6 +209,8 @@ export const SEVERITY = { advisory: 1, warning: 2, blocking: 3, low: 1, medium: 
 const MIN_ADVISORY_CONFIDENCE = 0.5;
 const MIN_UNCONDITIONED_CONFIDENCE = 0.7;
 const MAX_ACTIONABLE_HYPOTHESES = 2;
+/** A busy file has dozens of decisions, and an edit is about one or two of them. */
+const MAX_UNASKED_DECISIONS = 4, MAX_UNASKED_AFTER_OPENING = 2;
 const MAX_PROFILE_HEADLINES = 8;
 /** How far a supplement's text is clipped in the rendered line. Shared so
  *  `deliveryDedupeInput` can reconstruct that exact line to project over it. */
@@ -263,15 +276,17 @@ function sourceTier(source: string | undefined): string {
   return source || "unknown";
 }
 
+/** One spelling for the forms of a word: merge, merges, merged, merging. */
 function stemToken(token: string): string {
-  if (!/^[a-z0-9]+$/.test(token)) return token;
-  if (token.endsWith("ies") && token.length > 5) return `${token.slice(0, -3)}y`;
+  if (!/^[a-z0-9]+$/.test(token)) return hebrewStem(token);
+  return withoutEnding(token).replace(/(?<=^.{4,})e$/, "");
+}
+function withoutEnding(token: string): string {
+  if (/ie[sd]$/.test(token) && token.length > 5) return `${token.slice(0, -3)}y`;
   for (const suffix of ["ing", "ed"]) {
-    if (token.endsWith(suffix) && token.length - suffix.length >= 4) {
-      const base = token.slice(0, -suffix.length);
-      if (base.endsWith("s") && !base.endsWith("ss")) return `${base}e`;
-      return base;
-    }
+    const base = token.slice(0, -suffix.length);
+    if (!token.endsWith(suffix) || base.length < 4) continue;
+    return base.replace(/([bdfgmnprt])\1$/, "$1");
   }
   if (/(?:sses|xes|zes|ches|shes)$/.test(token) && token.length > 5) return token.slice(0, -2);
   if (token.endsWith("s") && !token.endsWith("ss") && token.length > 4) return token.slice(0, -1);
@@ -351,8 +366,9 @@ function decisionHypothesis(decision: Decision, matches: string[], target: strin
   const components = decision.related_components.slice(0, Math.max(0, 3 - files.length)).map((id) => `component:${id}`);
   const where = [...files, ...components];
   const location = where.length ? where.join(", ") : "an unanchored record";
+  const words = new Set(target.toLowerCase().match(/[a-z0-9]+/g));
   const why = matches.length
-    ? `Matches task evidence (${matches.join(", ")}) and is anchored to ${location}.`
+    ? `Matches task evidence (${matches.map((m) => words.has(`${m}e`) ? `${m}e` : m).join(", ")}) and is anchored to ${location}.`
     : `No symptom-term overlap was found; it is included because its authority/confidence passed delivery and its recorded scope is ${location}. Treat it as a hypothesis, not proof.`;
   const consequences = decision.consequences.slice(0, 2).join("; ");
   const pattern = quoteRecord(
@@ -442,6 +458,17 @@ function renderHypothesis(hypothesis: Omit<DeliveryHypothesis, "rank">, provenan
     lines.push(`  controller: ${hypothesis.obligations.map((item) => `${item.id} [${item.category}/${item.phase}] ${item.description}`).join("; ")}`);
   }
   return lines.join("\n  ");
+}
+
+/** Being recorded for the very file the work is on is reason enough to show a decision, whatever
+ *  words the task uses. Of a busy file only the closest few: those naming the fewest files, the
+ *  newest first. One spread over many files says little about any of them. */
+const MAX_RECORDED_FOR_FILE = 2, MAX_FILES_OF_ONE_SUBJECT = 8;
+function recordedForFiles(decisions: readonly Decision[], files: readonly string[]): Set<string> {
+  return new Set(decisions
+    .filter((d) => isInForce(d) && d.related_files.length <= MAX_FILES_OF_ONE_SUBJECT && (d.provenance.confidence ?? 0) >= MIN_ADVISORY_CONFIDENCE && d.related_files.some((f) => files.includes(f)))
+    .sort((a, b) => a.related_files.length - b.related_files.length || b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
+    .slice(0, MAX_RECORDED_FOR_FILE).map((d) => d.id));
 }
 
 const ENOUGH_SHARED_TERMS = 6;
@@ -917,6 +944,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
 
   // Two live answers to one topic: neither may read as settled (topics.renderGrounding asks the person).
   const contested = options.decisionCorpus?.length ? topicCollisions(options.decisionCorpus) : new Map<string, Decision[]>();
+  const forFile = recordedForFiles(ctx.decisions, options.files ?? [toPosixTarget(ctx.target)]);
   for (const decision of ctx.decisions) {
     const open = decision.topic && isLive(decision) && contestedOn(contested, decision.topic) ? decision.topic : null;
     const retired = !options.historical && (decision.status === "rejected" || decision.status === "superseded" || !!decision.superseded_by || decision.valid_to != null);
@@ -932,9 +960,10 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       true,
       canValidateAnchors,
     );
-    const abstention = decisionAbstention(decision, query, options.taskSelected?.has(decision.id) ?? false);
+    const abstention = decisionAbstention(decision, query, forFile.has(decision.id) || (options.taskSelected?.has(decision.id) ?? false));
     const relevanceTerms = query.taskPhrase ? decisionEvidenceMatches(decision, query) : undefined;
     const hypothesis = query.taskPhrase ? decisionHypothesis(decision, relevanceTerms ?? [], ctx.target) : undefined;
+    const title = open ? bareTitle(decision.title) : decision.title;
     candidates.push({
       ref: { kind: "decisions", record_id: decision.id },
       mandatory: false,
@@ -950,7 +979,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       relevanceTerms,
       line: hypothesis
         ? `${renderHypothesis(hypothesis, validation.state, decision.provenance.source)}${open ? " | ⚠ UNRESOLVED topic" : ""}`
-        : `${decision.id} | decision/${open ? "UNRESOLVED" : decision.status} | ${quoteRecord(`${open ? bareTitle(decision.title) : decision.title}: ${decision.decision}`, 220)}${scopeNote(decision.related_files.length ? decision.related_files : decision.related_components.length ? decision.related_components : ["unanchored"])} | ${sourceTier(decision.provenance.source)}/${validation.state}`,
+        : `${decision.id} | decision/${open ? "UNRESOLVED" : decision.status} | ${quoteRecord(decision.decision === bareTitle(decision.title) ? title : `${title}: ${decision.decision}`, 220)}${scopeNote(decision.related_files.length ? decision.related_files : decision.related_components.length ? decision.related_components : ["unanchored"])} | ${sourceTier(decision.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -974,7 +1003,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       statement: bug.title,
       provenance: validation.state,
       staleDetail: validation.detail,
-      line: `${bug.id} | bug/${bug.status}/${bug.severity} | ${quoteRecord(`${bug.title} — root cause: ${bug.root_cause}`, 220)} | ${sourceTier(bug.provenance.source)}/${validation.state}`,
+      line: `${bug.id} | bug/${bug.status}/${bug.severity} | ${quoteRecord(bug.root_cause === bug.title ? bug.title : `${bug.title} — root cause: ${bug.root_cause}`, 220)} | ${sourceTier(bug.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -1109,13 +1138,15 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     // above generic verbs such as "parse", "value", and "property".
     candidate.score += rarity * 10;
   }
-  eligible.sort((left, right) => Number(right.mandatory) - Number(left.mandatory) || right.score - left.score || byMaking(left, right));
+  const place = new Map((options.found ?? []).map((id, index) => [id, index]));
+  const placeOf = (candidate: Candidate): number => place.get(candidate.ref?.record_id ?? "") ?? place.size;
+  eligible.sort((left, right) => Number(right.mandatory) - Number(left.mandatory) || placeOf(left) - placeOf(right) || right.score - left.score || byMaking(left, right));
   // Architect direct hit: among constraints of the same mandatory + severity, reorder only the constraint slots by
   // score + bonus, so an exact-file constraint ranks first within its severity while every other kind keeps its
   // position (the kind sequence is unchanged) and the sort comparator stays transitive.
   const runKey = (candidate: Candidate): string => `${Number(candidate.mandatory)}:${candidate.tieGroup}`;
   const constraintSlots = new Map<string, number[]>();
-  eligible.forEach((candidate, index) => {
+  if (!place.size) eligible.forEach((candidate, index) => {
     if (candidate.ref?.kind !== "constraints" || candidate.tieGroup === undefined) return;
     const key = runKey(candidate);
     constraintSlots.set(key, [...(constraintSlots.get(key) ?? []), index]);
@@ -1128,8 +1159,13 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   }
 
   const boundedEligible: Candidate[] = [];
-  let actionableHypotheses = 0;
+  const unasked = options.opened ? MAX_UNASKED_AFTER_OPENING : MAX_UNASKED_DECISIONS;
+  let actionableHypotheses = 0, fileDecisions = 0;
   for (const candidate of eligible) {
+    if (options.brief && candidate.ref?.kind === "decisions" && !options.named?.has(candidate.ref.record_id) && ++fileDecisions > unasked) {
+      omitted.push({ ...candidate.ref, reason: "profile-cap", detail: `a hook brings at most ${unasked} decisions the prompt did not ask about` });
+      continue;
+    }
     if (candidate.hypothesis && candidate.ref) {
       if (actionableHypotheses >= MAX_ACTIONABLE_HYPOTHESES) {
         omitted.push({

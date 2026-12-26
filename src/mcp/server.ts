@@ -1,4 +1,5 @@
 import { memoryStranded } from "../integrations/gitFootprint.js";
+import { leftOutNote, recordWithoutSecrets } from "../core/redaction.js";
 import { hooksLeftBehind } from "../integrations/health.js";
 import { conventionSupplements } from '../core/conventionDelivery.js';
 import { type HldDraft, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, canonicalSource as hldCanonicalSource, grillingProtocol as hldGrillingProtocol, importHld, reimportBlock as hldReimportBlock, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft } from "../core/hld.js";
@@ -48,7 +49,7 @@ import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkF
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
 import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
-import { ANSWER_CHARS, fitLines, formatSearchHit, formatStructure } from "../core/format.js";
+import { ANSWER_CHARS, fitLines, formatSearchHit, formatStructure, ruleStateTag } from "../core/format.js";
 import { isStateKind, stateSupplements } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
@@ -88,7 +89,7 @@ import { ConstitutionService, policyEvaluationEnvelope } from "../constitution/s
 import { NOT_UPGRADABLE_REASON, isUpgradableCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { G2_RUNBOOK_CATEGORIES } from "../constitution/g2.js";
-import { KEEP_OUT, showsOverlayMemory } from "../integrations/keepOut.js";
+import { KEEP_OUT, overlayNote, showsOverlayMemory } from "../integrations/keepOut.js";
 import { renderMarkdown, reportIsClean, renderImpact, verdict } from "../core/checkreport.js";
 import { nowData, wikiStatus, publicHome, readWikiManifestAt } from "../wiki/wiki.js";
 import { HUNCH_VERSION } from "../core/version.js";
@@ -129,6 +130,8 @@ type ToolResult = {
 const ok = (text: string): ToolResult => ({ content: [{ type: "text", text }] });
 const err = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
 
+/** Tools that save what the assistant hands in. */
+const SAVES_TEXT = /^hunch_(?:record_|signoff$|challenge$)/;
 /** Never hand the agent a blank answer. An empty observation reads as a signal in
  *  itself (an agent that sees nothing after a call guesses at what it means), so a
  *  tool result whose text is empty or whitespace-only is replaced by one sentence
@@ -1724,6 +1727,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         } catch { /* corrupt/churning local source — serve the last durable indexed view */ }
         // A shared-miss check in the callback's synchronous prefix may reuse this
         // request's fresh pull; any later (post-await) check falls back to a forced pull.
+        const leftOut = new Set<string>();
+        if (SAVES_TEXT.test(name)) args[0] = recordWithoutSecrets(args[0], leftOut);
         const result = await withInitiator(initiatorFromClient(server.server.getClientVersion()?.name), () => {
           requestPulledFresh = pulledFresh;
           try {
@@ -1736,7 +1741,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           return refused("The team-memory route changed while the tool was running. Its startup destination was not published; reconnect Hunch before retrying.");
         }
         const answer = keepOut(name, fitAnswer(name, explicitEmpty(name, args[0], result), () => store.graphMissing())) as ToolResult;
-        const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : privateNote(root, (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n"));
+        if (leftOut.size) answer.content = [...(answer.content ?? []), { type: "text" as const, text: `Tell the user: ${leftOutNote(leftOut)}` }];
+        const said = (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n");
+        const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : [overlayNote(store, said), privateNote(root, said)].filter(Boolean).join("\n");
         return label ? { ...answer, content: [...answer.content, { type: "text" as const, text: label }] } : answer;
       } finally {
         activeRequests--;
@@ -1835,9 +1842,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const records = (max: number): string[] => {
         const text = (value: string): string => value.length > max ? `${value.slice(0, max).trimEnd()}…` : value;
         return [
-          ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${standing(d)}] ${d.date.slice(0, 10)} ${d.title}\n      ${text(d.decision)}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
-          ...(constraints.shown.length ? [`\nCONSTRAINTS (must not break):\n${constraints.shown.map((c) => `  • ${c.id} [${c.severity}] ${text(c.statement)}${provLine(c)}`).join("\n")}${constraints.note}`] : []),
-          ...(bugs.shown.length ? [`\nBUG HISTORY:\n${bugs.shown.map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}\n      root cause: ${text(b.root_cause)}${provLine(b)}`).join("\n")}${bugs.note}`] : []),
+          ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${standing(d)}] ${d.date.slice(0, 10)} ${d.title}${d.decision === bareTitle(d.title) ? "" : `\n      ${text(d.decision)}`}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
+          ...(constraints.shown.length ? [`\nCONSTRAINTS (must not break):\n${constraints.shown.map((c) => `  • ${c.id} [${c.severity}${ruleStateTag(c)}] ${text(c.statement)}${provLine(c)}`).join("\n")}${constraints.note}`] : []),
+          ...(bugs.shown.length ? [`\nBUG HISTORY:\n${bugs.shown.map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}${b.root_cause === b.title ? "" : `\n      root cause: ${text(b.root_cause)}`}${provLine(b)}`).join("\n")}${bugs.note}`] : []),
         ];
       };
       const parts: string[] = [`Why for "${target}"${page > 1 ? ` (page ${page})` : ""}:`];
@@ -1847,6 +1854,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (page > 1) return ok(parts.join("\n"));
       if (w.components.length) parts.push(`\nCOMPONENTS: ${w.components.map((c) => `${c.name} (${c.id})`).join(", ")}`);
       if (w.symbols.length) parts.push(`\nSYMBOLS: ${w.symbols.slice(0, WHY_CAP * 2).map((s) => `${s.name} [fan-in ${s.metrics.fan_in}, churn ${s.metrics.churn_90d}]`).join(", ")}${more(w.symbols.length, WHY_CAP * 2)}`);
+      const open = asOf ? [] : store.liveFindingsFor(target).filter((f) => f.triage === "open");
+      if (open.length) parts.push(`\nOPEN FINDINGS (known gaps):\n${open.slice(0, 5).map((f) => `  • ${f.id} [${f.severity}] ${f.title}`).join("\n")}${more(open.length, 5)}`);
       const recentTasks = store.tasksFor(target, 5);
       if (recentTasks.length) {
         parts.push(`\nRECENT TASKS (agent work that touched this):\n${recentTasks.map((t) => `  • ${t.id} ${t.finished_at.slice(0, 10)} ${t.title} — ${t.lessons.length} lesson(s), ${t.applied.length} applied, ${t.saved.length} saved${t.conformance.some((c) => c.outcome === "violated") ? ", rule VIOLATED" : ""}`).join("\n")}`);
@@ -1870,7 +1879,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const bugs = store.bugLineage(symptom_or_symbol);
       const fixes = store.pastFixes(symptom_or_symbol)
         .map((d) => `• ${d.id} ${d.title}${d.commit ? ` (${d.commit.slice(0, 8)})` : ""}${d.context ? `\n    ${d.context.replace(/\s+/g, " ").slice(0, 300)}` : ""}${provLine(d)}`);
-      const fixed = fixes.length ? `Earlier fixes about this:\n\n${fixes.join("\n")}` : "";
+      const found = store.pastFindings(symptom_or_symbol).map((f) => `• ${f.id} [${f.triage}/${f.severity}] ${f.title}\n    ${f.observation.replace(/\s+/g, " ").slice(0, 400)}${provLine(f)}`);
+      const fixed = [fixes.length ? `Earlier fixes about this:\n\n${fixes.join("\n")}` : "", found.length ? `Findings about this:\n\n${found.join("\n")}` : ""].filter(Boolean).join("\n\n");
       if (!bugs.length) return ok(fixed || `No matching bugs for "${echo(symptom_or_symbol)}".`);
       const lines = bugs.map((b) => {
         const l = b.lineage;
@@ -1901,8 +1911,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         .filter((c) => !seen.has(c.id) && !!seen.add(c.id))
         .sort(listingOrder);
       if (!cons.length) return ok(`No constraints in scope "${scope}".`);
-      const full = cons.map((c) => `• ${c.id} [${c.severity}/${c.enforcement}] ${c.statement}\n    rationale: ${c.rationale}${provLine(c)}`);
-      const brief = (c: Constraint): string => `• ${c.id} [${c.severity}] ${c.statement.length > 200 ? `${c.statement.slice(0, 200).trimEnd()}…` : c.statement}`;
+      const full = cons.map((c) => `• ${c.id} [${c.severity}/${c.enforcement}${ruleStateTag(c)}] ${c.statement}\n    rationale: ${c.rationale}${provLine(c)}`);
+      const brief = (c: Constraint): string => `• ${c.id} [${c.severity}${ruleStateTag(c)}] ${c.statement.length > 200 ? `${c.statement.slice(0, 200).trimEnd()}…` : c.statement}`;
       const blocking = cons.filter((c) => c.severity === "blocking").length;
       return ok(full.join("\n").length <= ANSWER_CHARS
         ? `Constraints affecting "${scope}":\n\n${full.join("\n")}`
@@ -2195,7 +2205,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       };
       const asOf = as_of ? asOfDate(as_of, root) : undefined;
       if (as_of && !asOf) return invalid(`Could not resolve as_of "${as_of}" to a commit.`);
-      const { ctx, hits } = store.contextFor(target, budget_tokens ?? 1500, { asOf });
+      const { ctx, hits, files } = store.contextFor(target, budget_tokens ?? 1500, { asOf });
       // Both extras below cost brief tokens (and, for DNA/recent-tasks selection, extra
       // latency) — opt-in only via `include`, omitted from the default brief.
       let dnaSupplement: ReturnType<typeof projectDnaDeliverySupplement> = null;
@@ -2232,7 +2242,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         .filter((hit) => !["constraints", "decisions", "bugs", "findings"].includes(hit.kind) && !teamThinking.some((t) => t.id === hit.ref) && !isStateKind(hit.kind))
         .map((hit, index) => ({ id: hit.ref, kind: `search-${hit.kind}`, text: `${hit.ref} — ${hit.title}: ${hit.snippet}`, priority: 100 - index }));
       const envelope = buildDeliveryEnvelope(ctx, hits.length
-        ? { ...options, supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...searched] }
+        ? { ...options, files, found: hits.map((hit) => hit.ref), supplements: [...(dnaSupplement ? [dnaSupplement] : []), ...stateGrounding, ...recentTasks, ...teamThinking, ...searched] }
         : options);
       return deliver(envelope);
     },
@@ -3284,7 +3294,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         }
         if (action === "list") {
           const waiting = pendingSignoffs(store);
-          const row = (i: (typeof waiting.needed)[number]) => `- ${i.record.id} (${i.reason}${isPrivateRecord(store, i.record.id) ? ", private" : ""}): ${clipForPrompt(i.kind === "constraint" ? i.record.statement : i.record.title, 160)}`;
+          const row = (i: (typeof waiting.needed)[number]) => `- ${i.record.id} (${i.reason}${isPrivateRecord(store, i.record.id) ? ", private" : ""}): ${clipForPrompt(waiting.title(i), 160)}`;
           return ok([
             waiting.needed.length ? `${waiting.needed.length} waiting for the user:` : "Nothing needs the user's sign-off.",
             ...waiting.needed.slice(0, 40).map(row),

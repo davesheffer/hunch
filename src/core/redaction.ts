@@ -27,6 +27,14 @@ const NAMED = [
   /(\b(?:docker|podman|nerdctl|buildah|skopeo|helm|oras|crane|az|oc)\b[^|;]*?\blogin\b[^|;]*?\s-p[\s=]*)("[^"]*"|'[^']*'|\S+)/g,
   /((?:סיסמ[האת]\S*|סיסמאות|טוקן|מפתח\s+(?:API|סודי|גישה))\s*[:=]\s*)("[^"]*"|'[^']*'|\S+)/g,
   /(\b(?:mysql|mysqldump|mariadb|mongo|mongosh)\b[^|;]*?\s-p)([^\s'"]+|"[^"]*"|'[^']*')/g,
+  /(\bredis-cli\b[^|;]*?\s(?:-a|--pass)\s+)("[^"]*"|'[^']*'|\S+)/g,
+  /(--from-literal[= ][\w.-]+=)("[^"]*"|'[^']*'|[^\s;|&]+)/g,
+  // A name and its value side by side: `{ name: DB_PASSWORD, value: x }`, `["--token", "x"]`, `('smtp_password', 'x')`, `set $token "x"`, `aws configure set aws_secret_access_key x`.
+  new RegExp(String.raw`(\b(?:name|key)["']?\s*:\s*["']?[\w.-]*${WORD}[\w.-]*["']?\s*,\s*["']?value["']?\s*:\s*)("[^"]*"|'[^']*'|[^\s,}]+)`, "gi"),
+  new RegExp(String.raw`(["']--?[\w-]*${WORD}[\w-]*["']\s*,\s*)("[^"]*"|'[^']*')`, "gi"),
+  new RegExp(String.raw`(\(\s*'[\w.-]*${WORD}[\w.-]*'\s*,\s*)('(?=[^']*[^A-Za-z_'])[^']*')`, "gi"),
+  new RegExp(String.raw`(\b(?:set\s+\$|config(?:ure)?\s+set\s+)[\w./:-]*${WORD}[\w.-]*\s+)("[^"]*"|'[^']*'|[^\s;|&]+)`, "gi"),
+  /(\b[A-Z0-9_]+_AUTH\s*=\s*)("[^"]*"|'[^']*'|[^\s;|&]+)/g,
 ];
 /** A user and password inside an address. */
 const URL_LOGIN = /(\b[a-z][a-z0-9+.-]*:\/\/)([^\s/@:"'<>]*:[^\s/@"'<>]+)(?=@)/gi;
@@ -39,18 +47,22 @@ const ITS_VALUE = /^(\s*(?:-\s+)?["']?(?:value|default|stringValue|secret_string
 const PASTED_KEY = /(?<![\w./+-])(?=[A-Za-z0-9+/_-]*[a-z])(?=[A-Za-z0-9+/_-]*[A-Z])(?=[A-Za-z0-9+/_-]*\d)[A-Za-z0-9+/_-]{24,}={0,2}(?![\w/.])/g;
 
 const bare = (value: string): string => value.replace(/^\\?["']|\\?["']$/g, "");
-/** One line, its secret values taken out; `found` collects them. In code only a written-out string is a value. */
-function cleanLine(line: string, data: boolean, found: Set<string>): string {
+/** What stands after "password:" in a sentence without being one. */
+const NOT_ONE = /^(?:argon2\w*|sha-?\d+|md5|[hrep]s\d{3}|aes-?\d+[\w-]*|base64|pbkdf2\S*|bcrypt\w*|scrypt\w*|oauth\S*|ed25519|x\.?509|k8s\S*)$/i;
+/** One line, its secret values taken out; `found` collects them. In code only a written-out string is a value.
+ *  `prose`: someone's sentence, where only a value with letters and digits is taken for a secret. */
+function cleanLine(line: string, data: boolean, found: Set<string>, prose = false): string {
   const take = (lead: string, value: string): string => {
     const inner = bare(value);
     if (inner.length < 3 || inner.includes(GONE) || POINTER.test(inner) || (!data && !/^\\?["']/.test(value))) return lead + value;
+    if (prose && (inner.length < 6 || !/\d/.test(inner) || !/[A-Za-z]/.test(inner) || NOT_ONE.test(inner.replace(/[.,;]$/, "")))) return lead + value;
     found.add(inner);
     return lead + (inner === value ? GONE : value.replace(inner, () => GONE));
   };
   let out = line.replace(SECRET_MATERIAL, (m) => { found.add(m); return GONE; });
   out = out.replace(URL_LOGIN, (whole, lead: string, login: string) => { const pass = login.slice(login.indexOf(":") + 1); if (POINTER.test(pass)) return whole; found.add(pass); return `${lead}${GONE}`; });
   for (const re of NAMED) out = out.replace(re, (_, lead: string, value: string) => take(lead, value));
-  return data ? out.replace(PASTED_KEY, (m) => { if (/^(?:sha\d+-)?[0-9a-f]+$/i.test(m) || m.split(/[/_-]/).every((w) => /^[A-Za-z]*\d{0,3}$/.test(w))) return m; found.add(m); return GONE; }) : out;
+  return data && !prose ? out.replace(PASTED_KEY, (m) => { if (/^(?:sha\d+-)?[0-9a-f]+$/i.test(m) || m.split(/[/_-]/).every((w) => /^[A-Za-z]*\d{0,3}$/.test(w))) return m; found.add(m); return GONE; }) : out;
 }
 
 /** Text of one file without its secret values. `mark` is how many leading characters are not the file's (a diff's `+`). */
@@ -91,6 +103,18 @@ export function diffWithoutSecrets(diff: string): { diff: string; found: Set<str
   });
   return { diff: out.join(""), found };
 }
+
+/** What an assistant or a person hands in to be saved (evidence is often a command and its output),
+ *  every text in it without its secret values. */
+export function recordWithoutSecrets<T>(value: T, found: Set<string>): T {
+  if (typeof value === "string") return value.split("\n").map((line) => cleanLine(line, true, found, true)).join("\n") as T;
+  if (Array.isArray(value)) return value.map((v) => recordWithoutSecrets(v, found)) as T;
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, /(?:_token|^id|_id|^cwd|^comeback|^forbids)$/.test(k) ? v : recordWithoutSecrets(v, found)])) as T;
+  return value;
+}
+
+/** Said to whoever handed it in. */
+export const leftOutNote = (found: ReadonlySet<string>): string => found.size ? `${found.size === 1 ? "One value that looks" : `${found.size} values that look`} like a password or key ${found.size === 1 ? "was" : "were"} not saved; the record says ${GONE} there.` : "";
 
 /** Prose without these values and without any known credential shape or login in an address. */
 export function withoutValues(text: string, values: ReadonlySet<string>): string {
