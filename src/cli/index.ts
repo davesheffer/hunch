@@ -112,6 +112,7 @@ import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, share
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
+import { keepOutOfNpm, npmMemoryLine } from "../integrations/npmPackage.js";
 import { learnStatedReasons } from "../integrations/statedReasons.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { bringRuleFiles } from "../integrations/historyNews.js";
@@ -683,6 +684,9 @@ program
     // A repo migrated to a private overlay by an older release: bring its private-only
     // block up to date (and stop publishing newly ignored memory dirs).
     for (const line of describeGitignoreUpgrade(upgradeManagedGitignore(root))) lines.push({ text: `  ✓ ${line}`, warn: line.includes("git index") });
+    if (keepOutOfNpm(root)) say("  ✓ .npmignore: Hunch's memory stays out of the npm package");
+    const npmLine = npmMemoryLine(root);
+    if (npmLine) lines.push({ text: `  ⚠ ${npmLine}.`, warn: true });
     if (!store.privateDir) {
       const ignored = memoryIgnoreRule(root);
       if (ignored) say(`  ⚠ ${describeMemoryIgnoreRule(ignored)}`);
@@ -8369,6 +8373,8 @@ program
     const work = workLine(store, root);
     if (work) console.log(work);
     for (const line of brokenRecordLines(store)) console.log(`memory:     ⚠ ${line}`);
+    const npmLine = npmMemoryLine(root);
+    if (npmLine) console.log(`npm:        ⚠ ${npmLine}.`);
     console.log(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : ""}`);
     // post-commit and post-merge are the two hooks every setup path installs; a repo
     // initialized before post-merge existed never got it and had no way to notice.

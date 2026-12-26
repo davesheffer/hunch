@@ -22,6 +22,7 @@ import { writeFileAtomic } from "../core/io.js";
 import { currentBranch, gitCommonDir, isGitRepo, isLinkedWorktree, separateGitDirLink } from "../extractors/git.js";
 import { HUNCH_END, HUNCH_START } from "./claudemd.js";
 import { ciWorkflowYaml } from "./ciAction.js";
+import { stripNpmignore } from "./npmPackage.js";
 import { assertSafeTopLevelConfigFile, stripCloneExclude, stripManagedGitignore } from "./gitignore.js";
 import { isHunchHookCommand } from "./hookmatch.js";
 import { HOOK_LAUNCHER_FILE, LEGACY_HOOK_LAUNCHER_FILE, ownsLauncherText } from "./hookLauncher.js";
@@ -444,6 +445,8 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
         p.refused.push({ path: ".gitignore", reason: (e as Error).message });
       }
     }
+    const npmignore = p.text(".npmignore");
+    if (npmignore !== null && stripNpmignore(npmignore) !== npmignore) p.steps.push({ path: ".npmignore", kind: "edit", note: "removed Hunch's lines", run: () => writeFileAtomic(join(root, ".npmignore"), stripNpmignore(npmignore)) });
     if (existsSync(hunchDir)) p.steps.push({ path: ".hunch/", kind: "delete", note: `engineering memory, config and derived index (--purge)${!common && existsSync(join(personalDir(root), ".hunch")) ? ", including the records you kept private on this machine" : ""}`, run: () => rmSync(hunchDir, { recursive: true, force: true }) });
     const cache = join(root, ".hunch-cache");
     if (existsSync(cache)) p.steps.push({ path: ".hunch-cache/", kind: "delete", note: "derived cache", run: () => rmSync(cache, { recursive: true, force: true }) });
