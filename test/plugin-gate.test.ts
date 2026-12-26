@@ -1,0 +1,137 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { cleanupDir } from "./helpers.js";
+
+// The gate decides which project an event is about. A stand-in for Hunch says where it was run and with what.
+const STUB = `import { basename } from "node:path"; const k = Symbol.for("hunch.hook.input"); let t = globalThis[k];
+if (process.argv[2] === "mcp") { console.log("SERVER " + basename(process.cwd())); process.exit(0); }
+if (t === undefined) { t = ""; for await (const c of process.stdin) t += c; }
+const e = JSON.parse(t), here = basename(process.cwd());
+if (e.deny === here) { console.error("no: " + here); process.exit(2); }
+console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: e.hook_event_name, additionalContext: "from " + here } }));`;
+
+function place(t: { after: (f: () => void) => void }) {
+  const dir = mkdtempSync(join(tmpdir(), "hunch-gate-"));
+  t.after(() => cleanupDir(dir));
+  const plugin = join(dir, "plugin"), above = join(dir, "work"), tmp = join(dir, "tmp");
+  mkdirSync(join(plugin, "app", "dist", "cli"), { recursive: true });
+  mkdirSync(tmp);
+  writeFileSync(join(plugin, "app", "package.json"), '{"type":"module"}');
+  writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), STUB);
+  writeFileSync(join(plugin, "gate.cjs"), readFileSync(resolve("plugin-global/gate.cjs")));
+  for (const p of ["shop", "my site", "plain"]) {
+    mkdirSync(join(above, p, "src"), { recursive: true });
+    mkdirSync(join(above, p, ".git"));
+    writeFileSync(join(above, p, "src", "a.js"), "1\n");
+    if (p !== "plain") { mkdirSync(join(above, p, ".hunch")); writeFileSync(join(above, p, ".hunch", "config.json"), "{}"); }
+  }
+  const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "" };
+  const run = (home: string, event: Record<string, unknown>) => spawnSync(process.execPath, [join(plugin, "gate.cjs"), "hook"], { cwd: home, encoding: "utf8", env: { ...env, CLAUDE_PROJECT_DIR: home }, input: JSON.stringify({ session_id: "s", cwd: home, ...event }) });
+  /** The projects that spoke. */
+  const said = (home: string, event: Record<string, unknown>) => {
+    const r = run(home, event);
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout.trim() ? String(JSON.parse(r.stdout).hookSpecificOutput.additionalContext).split("\n\n").map((l) => l.replace("from ", "")).sort() : [];
+  };
+  return { above, plugin, env, run, said, at: (p: string) => join(above, p) };
+}
+const edit = (file_path: string) => ({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path } });
+const shell = (command: string) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command } });
+
+test("plugin gate: goes by the file or the command, not by the folder the session started in", (t) => {
+  const { above, said, at } = place(t);
+  assert.deepEqual(said(above, edit(join(at("shop"), "src", "a.js"))), ["shop"]);
+  assert.deepEqual(said(above, edit("my site/src/new/b.js")), ["my site"]);
+  assert.deepEqual(said(at("plain"), edit(join(at("shop"), "src", "a.js"))), ["shop"]);
+  assert.deepEqual(said(join(at("shop"), "src"), edit(join(at("shop"), "src", "a.js"))), ["shop"]);
+  assert.deepEqual(said(above, edit(join(at("plain"), "src", "a.js"))), []);
+  assert.deepEqual(said(at("shop"), edit(join(at("plain"), "src", "a.js"))), []);
+  assert.deepEqual(said(above, shell("cat shop/src/a.js | head -5")), ["shop"]);
+  assert.deepEqual(said(above, shell('cd "my site" && cat src/a.js')), ["my site"]);
+  assert.deepEqual(said(above, shell('cat shop/src/a.js "my site/src/a.js"')), ["my site", "shop"]);
+  assert.deepEqual(said(above, shell("cat plain/src/a.js; ls")), []);
+});
+
+test("plugin gate: a refusal of any project is a refusal", (t) => {
+  const { above, run } = place(t);
+  for (const command of ["cat shop/src/a.js", 'cat shop/src/a.js "my site/src/a.js"']) {
+    const r = run(above, { ...shell(command), deny: "shop" });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /no: shop/);
+  }
+});
+
+test("plugin gate: a project that runs its own Hunch speaks for itself, for its own files only", (t) => {
+  const { above, said, at } = place(t);
+  mkdirSync(join(at("shop"), ".claude"));
+  const settings = join(at("shop"), ".claude", "settings.json");
+  // Naming Hunch is not running it: silence here would leave nobody speaking.
+  writeFileSync(settings, JSON.stringify({ permissions: { allow: ["mcp__hunch__hunch_why"] }, hooks: { Stop: [{ hooks: [{ type: "command", command: "npm test" }] }] } }));
+  assert.deepEqual(said(at("shop"), edit("src/a.js")), ["shop"]);
+  writeFileSync(settings, JSON.stringify({ hooks: { PreToolUse: [{ matcher: "Edit", hooks: [{ type: "command", command: "npx hunch hook" }] }] } }));
+  assert.deepEqual(said(at("shop"), edit("src/a.js")), []);
+  assert.deepEqual(said(at("shop"), { hook_event_name: "UserPromptSubmit", prompt: "x" }), []);
+  assert.deepEqual(said(at("shop"), edit(join(at("my site"), "src", "a.js"))), ["my site"]);
+  // Those hooks don't load for a session started above it.
+  assert.deepEqual(said(above, edit("shop/src/a.js")), ["shop"]);
+});
+
+test("plugin gate: from above the projects, a prompt and the end of a turn belong to one of them", (t) => {
+  const { above, said } = place(t);
+  const prompt = (text: string, session_id: string) => ({ hook_event_name: "UserPromptSubmit", prompt: text, session_id });
+  const stop = (session_id: string) => ({ hook_event_name: "Stop", session_id });
+  assert.deepEqual(said(above, prompt("Fix the workshop page", "a")), []);
+  assert.deepEqual(said(above, stop("a")), []);
+  assert.deepEqual(said(above, prompt("In shop, never round twice", "a")), ["shop"]);
+  assert.deepEqual(said(above, { ...edit("my site/src/a.js"), session_id: "a" }), ["my site"]);
+  assert.deepEqual(said(above, stop("a")), ["my site"]);
+  assert.deepEqual(said(above, prompt("In Shop, never round twice", "a")), ["shop"]);
+  assert.deepEqual(said(above, stop("a")), ["shop"]);
+  assert.deepEqual(said(above, stop("b")), []);
+});
+
+test("plugin gate: its server has tools only inside a project that has none of its own, and never fails", async (t) => {
+  const { above, plugin, env, at } = place(t);
+  const answer = (home: string) => new Promise<string>((ok) => {
+    const c = spawn(process.execPath, [join(plugin, "gate.cjs"), "mcp"], { cwd: home, env: { ...env, CLAUDE_PROJECT_DIR: home } });
+    c.stdin.on("error", () => {});
+    c.stdout.once("data", (d) => { c.kill(); ok(String(d)); });
+    c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })}\n`);
+  });
+  for (const home of [above, at("plain")]) assert.deepEqual(JSON.parse(await answer(home)).result.capabilities, {});
+  assert.equal((await answer(at("shop"))).trim(), "SERVER shop");
+  writeFileSync(join(at("shop"), ".mcp.json"), JSON.stringify({ mcpServers: { hunch: { command: "npx" } } }));
+  assert.deepEqual(JSON.parse(await answer(at("shop"))).result.capabilities, {});
+});
+
+test("plugin: it listens where a project's own Hunch listens, and to opened files", () => {
+  const hooks = JSON.parse(readFileSync("plugin-global/hooks/hooks.json", "utf8")).hooks as Record<string, { matcher?: string; hooks: { command: string }[] }[]>;
+  assert.deepEqual(Object.keys(hooks).sort(), ["PostToolUse", "PostToolUseFailure", "PreCompact", "PreToolUse", "SessionStart", "Stop", "SubagentStart", "UserPromptSubmit"]);
+  assert.match(hooks.PostToolUse![0]!.matcher!, /\bRead\b/);
+  for (const group of Object.values(hooks).flat()) for (const h of group.hooks) assert.equal(h.command, 'node "${CLAUDE_PLUGIN_ROOT}/gate.cjs" hook');
+  assert.ok(existsSync("plugin-global/.mcp.json"));
+});
+
+test("tooling/build-plugin.mjs puts the plugin and the built Hunch in a new folder, and never writes over one", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "hunch-plugin-"));
+  t.after(() => cleanupDir(dir));
+  const from = join(dir, "repo"), app = ["dist/cli/index.js", "dist/cli/preflight.js", "dist/cli/index.bundle.js", "dist/cli/hook.bundle.js", "dist/cli/hook-client.bundle.js", "server.json", "contracts/a.json", "LICENSE", "NOTICE"];
+  cpSync("plugin-global", join(from, "plugin-global"), { recursive: true });
+  mkdirSync(join(from, "tooling"));
+  writeFileSync(join(from, "tooling", "build-plugin.mjs"), readFileSync("tooling/build-plugin.mjs"));
+  writeFileSync(join(from, "package.json"), '{"version":"9.8.7"}');
+  const build = (out: string) => spawnSync(process.execPath, [join(from, "tooling", "build-plugin.mjs"), out], { encoding: "utf8" });
+  const out = join(dir, "out");
+  assert.match(build(out).stderr, /run `npm run build` first/);
+  assert.equal(existsSync(out), false);
+  for (const f of app) { mkdirSync(join(from, f, ".."), { recursive: true }); writeFileSync(join(from, f), "x"); }
+  assert.equal(build(out).status, 0);
+  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "app", "gate.cjs", "hooks"]);
+  for (const f of app) assert.ok(existsSync(join(out, "app", f)), f);
+  assert.equal(JSON.parse(readFileSync(join(out, ".claude-plugin", "plugin.json"), "utf8")).version, "9.8.7");
+  assert.match(build(out).stderr, /exists already/);
+});

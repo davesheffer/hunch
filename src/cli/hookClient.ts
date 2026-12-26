@@ -17,6 +17,9 @@ import { traceFastHook } from "./testTrace.js";
 const HANDED_INPUT = Symbol.for("hunch.hook.input");
 
 function readInput(): Promise<string> {
+  // The plugin's gate has read it already, to find the project it is about.
+  const handed = (globalThis as Record<symbol, unknown>)[HANDED_INPUT];
+  if (typeof handed === "string") return Promise.resolve(handed);
   return new Promise((resolve) => {
     let data = "";
     process.stdin.setEncoding("utf8");
@@ -28,7 +31,7 @@ function readInput(): Promise<string> {
 
 async function run(): Promise<void> {
   const fast = fastHookArgs(process.argv.slice(2));
-  if (fast && !process.stdin.isTTY) {
+  if (fast && (!process.stdin.isTTY || HANDED_INPUT in globalThis)) {
     try {
       // An opted-out repository stays silent with no daemon started for it.
       if (markerFor(process.cwd())) process.exit(0);

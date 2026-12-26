@@ -7,6 +7,7 @@
 - **`hunch drift` says what to do about each finding.** `hunch heal` said the same in other words and is now part of it. Drift also finds a document that still follows a replaced decision without a marker.
 - **`hunch spec-sync` is gone.** Specs as documents take its place. The command says so for one version.
 - **Rules arrive when Claude Code was started somewhere else.** Hunch left out what its rule files hold, because Claude Code reads those itself. It does so only for the folder the session started in, so a session started in a parent folder, a subfolder or another worktree missed those rules at the edit. Hunch now says them there.
+- **One install for every project.** A plugin for your Claude account brings a project's memory to any session, on your computer or in the cloud, whatever folder it starts in. It goes by the file, the command or the project your prompt names. In projects without Hunch it says nothing and costs no tokens. Where a project runs its own Hunch, of any version, that one speaks and nothing comes twice. From a folder above several projects the `hunch_*` tools are not offered; the memory still arrives with the files.
 
 ## 2.2.0 — 2026-12-24
 

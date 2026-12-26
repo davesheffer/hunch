@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "hunch": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/gate.cjs",
+        "mcp"
+      ]
+    }
+  }
+}

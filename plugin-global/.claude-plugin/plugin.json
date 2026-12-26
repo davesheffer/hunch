@@ -1,0 +1,11 @@
+{
+  "name": "hunch-global",
+  "description": "A project's Hunch memory in every Claude Code session, whatever folder it starts in. Silent in projects without Hunch; where a project runs its own Hunch, that one speaks.",
+  "author": {
+    "name": "Dave Sheffer",
+    "url": "https://github.com/davesheffer"
+  },
+  "homepage": "https://www.hunchmemory.com",
+  "repository": "https://github.com/davesheffer/hunch",
+  "license": "FSL-1.1-ALv2"
+}
