@@ -54,5 +54,10 @@ test("the stop hook saves it as an unapproved draft, once, and sends back what i
     assert.match(hook(refused), /did not save this rule.*con_missing1/s);
     assert.doesNotMatch(hook(refused), /did not save/, "said once, never a loop");
     assert.equal(rules().length, 1);
+    const key = ["sk_", "live_", "4fJq8ZtR2mNv7KpX3wLc9YbH"].join("");
+    const said = hook({ ...stop, last_assistant_message: `Hunch rule: Always test payments with the Stripe key ${key}; the admin password is ${["Winter", "2026x"].join("")}. (src/pay.ts)` });
+    assert.match((JSON.parse(said) as { systemMessage: string }).systemMessage, /^Hunch: 2 values that look like a password or key were not saved; the record says \[secret\] there\./);
+    assert.ok(rules().some((r) => r.statement === "Always test payments with the Stripe key [secret]; the admin password is [secret]."), JSON.stringify(rules().map((r) => r.statement)));
+    assert.doesNotMatch(execFileSync("grep", ["-rh", "", ".hunch", ...(existsSync(join(root, ".claude")) ? [".claude"] : [])], { cwd: root, encoding: "utf8" }), /4fJq8Zt|Winter2026/);
   } finally { cleanupDir(root); }
 });

@@ -75,7 +75,7 @@ export function moveToOverlay(store: HunchStore, { dryRun = false, log = () => {
       // A write or delete that fails (a file another process holds open) must not
       // abort the run: the moves already made and the summary still get reported.
       try {
-        if (!existing) store.putPrivate(kind, record);
+        if (!existing) store.putPrivate(kind, record, { asIs: true });
         store.json.delete(kind, id);
       } catch (error) {
         log(`conflict: ${kind} ${id} could not be moved: ${(error as Error).message} — kept the public copy; re-run`);

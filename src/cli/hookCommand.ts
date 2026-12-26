@@ -434,12 +434,13 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // Rules in the closing message, each saved once a session. What could not be saved goes
         // back to the assistant, once: it has said that it was.
         const rules = evt.agent_id ? [] : saidRules(evt.last_assistant_message ?? (provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : undefined), (path) => existsSync(join(root, path)) || existsSync(resolve(evt.cwd ?? root, path))).filter((rule) => injectionMode(evt.session_id, `said:${reportHash(rule.rule)}`, JSON.stringify(rule)) === "full");
+        let leftOut = "";
         if (rules.length) {
           let refused: string[];
-          try { refused = await (await import("../mcp/saveSaid.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt), evt.cwd); }
+          try { ({ refused, leftOut } = await (await import("../mcp/saveSaid.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt), evt.cwd)); }
           catch (e) { refused = [e instanceof Error ? e.message.split("\n")[0]! : "unknown error"]; }
           if (refused.length && !evt.interrupted) {
-            emitStop(provider, `Hunch did not save this rule: ${refused.join(" ")}\nSave it with hunch_record_correction, or tell the user why it isn't saved.`);
+            emitStop(provider, `Hunch did not save this rule: ${refused.join(" ")}\nSave it with hunch_record_correction, or tell the user why it isn't saved.${leftOut ? `\nTell the user: ${leftOut}` : ""}`);
             return;
           }
         }
@@ -469,7 +470,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // The same words again are a new prompt from here on.
         if (provider === "antigravity") injectionMode(evt.session_id, "turn-prompt", "\0");
         const report = provider === "claude" || provider === "codex" ? stopHookReport(root, provider, evt, source) : null;
-        if (report) console.log(JSON.stringify(report));
+        const shown = [leftOut && `Hunch: ${leftOut}`, report?.systemMessage].filter(Boolean).join("\n");
+        if (provider === "claude" || provider === "codex") { if (shown) console.log(JSON.stringify({ systemMessage: shown })); }
+        else if (leftOut) holdContext(evt.session_id, evt.agent_id, `Tell the user: Hunch: ${leftOut}`);
         return;
       }
 

@@ -5,7 +5,7 @@
  *  another file, and what a change takes out never count. */
 import type { Decision, RejectedTripwire } from "./types.js";
 import { ChangeContent, type FileChange } from "./changeContent.js";
-import { factsIn, isSource, mayHoldFacts, saysNothing, type Fact } from "./codeFacts.js";
+import { factsIn, imageFact, isSource, mayHoldFacts, saysNothing, type Fact } from "./codeFacts.js";
 import { aboutIt, allowedIn, chosenNames, draftGate, factMatches, inScope, otherUse, parseSpec, passing, reach, tripwiresOf, type Spec } from "./tripwires.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { isTestFile } from "./testFiles.js";
@@ -97,7 +97,7 @@ function matching(spec: Spec, gained: readonly Gained[]): Fact[] {
 /** The rejected options of one decision this change brings back. */
 export function comebacks(d: Judged, content: ChangeContent, files: readonly string[], gained: readonly Gained[] = gainedFacts(content, files), gate = draftGate(gained.flatMap((g) => g.facts), files)): Comeback[] {
   const out: Comeback[] = [];
-  let chosen: ((f: Fact) => boolean) | null = null;
+  let chosen: ((f: Fact, exact?: boolean) => boolean) | null = null, tagged: ((s: Spec) => boolean) | null = null;
   for (const tripwire of tripwiresOf(d, gate)) {
     const signed = isHumanConfirmed(tripwire.provenance.source);
     // The use may be in another file of the same change: the client here, the session store there.
@@ -108,7 +108,7 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     const specs = tripwire.forbids.deps.map(parseSpec).filter((s): s is Spec => !!s);
     if (specs.length && gained.length) {
       const hits = new Set(specs.flatMap((s) => matching(s, gained)));
-      const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || specs.some((s) => (/[/\\:.]/.test(s.name) || (s.name.includes("-") && said.includes(s.name))) && !s.name.includes("*") && factMatches(s, f) && !(chosen ??= chosenFact(d))(f, true)) || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
+      const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || specs.some((s) => (/[/\\:.]/.test(s.name) || (s.name.includes("-") && said.includes(s.name))) && !s.name.includes("*") && factMatches(s, f) && !(chosen ??= chosenFact(d))(f, true)) || specs.some((s) => s.kind === "image" && s.qual && factMatches(s, f) && !(tagged ??= chosenTag(d))(s)) || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
         .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length && !elsewhere(g.file) && (signed || !excusedIn(g.file, g.facts.map(factWords))));
       if (found.length) {
         out.push({ tripwire, tier: "dep", evidence: [...new Set(found.flatMap((g) => g.facts.map(factWords)))].slice(0, 4), files: found.map((g) => g.file) });
@@ -176,6 +176,12 @@ function chosenFact(d: Judged): (f: Fact, exact?: boolean) => boolean {
     if (words.has(name) || exact) return words.has(name);
     return words.has(name.split(/[/\\]/).slice(0, name.startsWith("@") ? 2 : 1).join("/")) || specs.some((s) => factMatches(s, f, f.kind !== "cmd" && f.kind !== "setting" && f.kind !== "file"));
   };
+}
+
+/** Does what was chosen have this tag itself? "Use python:3.12-slim" chose Python, and turned down `python:3.12-alpine` all the same. */
+function chosenTag(d: Judged): (s: Spec) => boolean {
+  const { words } = chosenNames(d), images = [...words].filter((w) => w.includes(":")).map(imageFact).filter((f): f is Fact => !!f?.qual);
+  return (s) => words.has(s.qual!.replace(/\*/g, "")) || images.some((f) => factMatches(s, f));
 }
 
 /** Who turned it down and when, in words. */

@@ -121,6 +121,6 @@ Talk to your assistant in your own language. What it saves stays in your words, 
 
 **The record is not in git.** In a new project it goes along with your next commit. See [Quiet git](quiet-git.md).
 
-**A record says `[secret]`.** The text held something that looks like a password or key. Hunch left it out and told you so.
+**A record says `[secret]`.** The text held something that looks like a password or key. Hunch left it out and told you so. That goes for everything it saves: what you say in chat, what you type, commit messages and the output of a failing test. A record from an earlier version stays as it was, so if a key stands in one, replace the key.
 
 **A warning says "publication risk".** The record holds a path on your machine or one of [your own words](../settings.md#words-that-should-not-be-published), and it would be committed. Change the text, or [keep it private](private-work.md).

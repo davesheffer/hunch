@@ -658,9 +658,9 @@ export class HunchStore {
     const target = this.captureStore(kind, false);
     if (target.get(kind, id) || this.json.get(kind, id) || this.privateJson?.get(kind, id)) throw new Error(`${id} is already shared`);
     target.ensureDirs();
-    target.put(kind, record);
+    const shared = target.put(kind, record);
     personal.delete(kind, id);
-    return { record, home };
+    return { record: shared, home };
   }
 
   private captureStore(kind: EntityKind, isPrivate: Privacy): JsonStore {
@@ -973,19 +973,19 @@ export class HunchStore {
   /** Write a record into the PRIVATE overlay (never the public repo). Throws if no
    *  HUNCH_PRIVATE_DIR is configured, so a "private" write can never silently land
    *  in the public `.hunch/`. */
-  putPrivate<K extends EntityKind>(kind: K, record: EntityFor[K]): EntityFor[K] {
+  putPrivate<K extends EntityKind>(kind: K, record: EntityFor[K], opts: { asIs?: boolean } = {}): EntityFor[K] {
     const id = (record as { id: string }).id;
     // An update stays where the record lives; a new one follows the switch.
     if (this.isPersonal(kind, id) || (this.keepsPersonal(kind) && !this.privateJson?.get(kind, id))) {
       const personal = this.openPersonal();
       personal.ensureDirs();
-      return personal.put(kind, record);
+      return personal.put(kind, record, opts);
     }
     if (!this.privateJson) {
       throw new Error("No private store configured — set HUNCH_PRIVATE_DIR to a directory Hunch can write sensitive records into.");
     }
     this.privateJson.ensureDirs();
-    return this.privateJson.put(kind, record);
+    return this.privateJson.put(kind, record, opts);
   }
 
   get db(): DB {

@@ -17,7 +17,7 @@ import { z } from "zod";
 import "./preflight.js"; // MUST stay the first import — Node-version gate before node:sqlite loads
 import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
-import { leftOutNote, recordWithoutSecrets } from "../core/redaction.js";
+import { leftOutNote, recordWithoutSecrets, takeLeftOut } from "../core/redaction.js";
 import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -521,6 +521,8 @@ program.hook("postAction", (_thisCommand, actionCommand) => {
   const notice = takeGroundingSkipNotice();
   const { quiet, fromHook } = actionCommand.opts() as { quiet?: boolean; fromHook?: boolean };
   if (notice && actionCommand.name() !== "hook" && !quiet && !fromHook) console.error(`  ⚠ ${notice}`);
+  const leftOut = leftOutNote(takeLeftOut());
+  if (leftOut && actionCommand.name() !== "hook" && !quiet) console.error(`  ⚠ ${leftOut}`);
 });
 
 /** `only`: the record ids whose staleness will be shown; every file asked about is a git spawn. */
@@ -3304,7 +3306,7 @@ program
       store.reindex();
       if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
       pumpMemoryHome(store, root, home, `hunch: record architectural invariant ${d.id}`);
-      console.log(`✓ recorded architectural invariant ${d.id}: "${opts.add}"`);
+      console.log(`✓ recorded architectural invariant ${d.id}: "${d.title}"`);
       console.log(`  ${opts.subject} ${arrow} ${opts.object ?? ""}${opts.transitive ? " (transitive)" : ""}   [${opts.assert}]`);
       if (!byPerson) console.log(`  ↳ recorded as a DRAFT: a person must approve it with "hunch review --accept ${d.id}" before it can fail a check.`);
       // Say at once when it does not hold, or names something the code does not have: a typo is seen now, not in CI.

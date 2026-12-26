@@ -84,6 +84,9 @@
 - **A path means the file in the folder you work in.** In a package of a monorepo, a rule about `src/config.ts` was saved for a file at the top of the repository that didn't exist, and nobody ever got it. Saving and asking now both mean the package's own file, for patterns like `src/**` too. Where the top has the same name, Hunch says which one it took.
 - **A submodule's own rules arrive in the main project too.** Working from the main project, an edit in a submodule with its own Hunch memory got no word from it, not even from a blocking rule. The same goes for commands, for questions and for other repositories inside the project.
 - **A sparse checkout no longer looks like a project without memory.** `hunch init` set up an empty memory over the team's and changed its settings. It now brings the memory into your checkout as it is, and every other command says that it is left out. The plugin doesn't offer to add Hunch there.
+- **Passwords and keys you say in chat stay out of the memory.** Only some kinds were recognised: a Stripe, Google, GitLab, npm or SendGrid key, a Slack webhook address or "the password is …" was saved and committed word for word. They are now left out of every record, also one made from a commit message, a failing test or a rule you type yourself. The rest of the sentence stays and Hunch tells you in one line. What is already saved isn't changed: if a key is in there, replace the key.
+- **"No Alpine" also counts when the decision names its image.** With "use `python:3.12-slim`, not Alpine", a change to `python:3.12-alpine` went by without a word. An option that names an exact image, such as `node:22-alpine`, is checked too.
+- A rejected library is also noticed in every form of a Gradle version catalog, and where a build file uses the catalog's name for it.
 
 ## 2.2.0 — 2026-12-26
 

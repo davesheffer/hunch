@@ -212,7 +212,7 @@ vert.x, vertx: io.vertx
 micronaut: io.micronaut
 quarkus: io.quarkus quarkus-*
 dagger: com.google.dagger dagger.hilt
-hilt: dagger.hilt
+hilt: dagger.hilt com.google.dagger.hilt
 koin: org.koin io.insert-koin
 retrofit: com.squareup.retrofit2 retrofit2
 okhttp: com.squareup.okhttp3 okhttp3

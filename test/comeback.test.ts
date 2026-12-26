@@ -423,3 +423,34 @@ test("a build tag, a hook file, Git LFS and an except block on two lines are not
   assert.equal(back(csv, added("src/import/b.ts", "const c = row.split(',');\n")).length, 1);
   assert.deepEqual(back(csv, added("src/http/b.ts", "const c = raw.split(',');\n")), []);
 });
+
+test("a rejected image tag is noticed when the decision names the image it chose", () => {
+  const python = given({ title: "Python base image", decision: "Use python:3.12-slim", alternatives_rejected: ["Alpine: wheels don't build on musl"] });
+  assert.deepEqual(back(python, added("Dockerfile", "FROM python:3.12-alpine\n", "FROM python:3.12-slim\n")), ["image python:3.12-alpine"]);
+  assert.deepEqual(back(python, added("Dockerfile", "FROM python:3.13-slim\n", "FROM python:3.12-slim\n")), []);
+  const debian = given({ title: "Images are based on node debian slim", alternatives_rejected: ["Alpine"] });
+  assert.equal(back(debian, added("Dockerfile", "FROM node:22-alpine\n")).length, 1);
+  assert.deepEqual(back(debian, added("Dockerfile", "FROM node:22-slim\n")), []);
+  const exact = given({ title: "Node image", decision: "Use node:22-slim", alternatives_rejected: ["node:22-alpine: musl broke our native modules"] });
+  assert.equal(back(exact, added("Dockerfile", "FROM node:22-alpine\n", "FROM node:22-slim\n")).length, 1);
+  assert.deepEqual(back(exact, added("Dockerfile", "FROM node:24-slim\n", "FROM node:22-slim\n")), []);
+  const newer = given({ title: "Node image", decision: "Use node:22-alpine", alternatives_rejected: ["node:18-alpine: end of life"] });
+  assert.equal(back(newer, added("Dockerfile", "FROM node:18-alpine\n")).length, 1);
+  assert.deepEqual(back(newer, added("Dockerfile", "FROM node:22-alpine\n")), []);
+  const partly = given({ title: "Images", decision: "Use alpine for the builder and debian for the rest", alternatives_rejected: ["Alpine for the app: musl"] });
+  assert.deepEqual(back(partly, added("Dockerfile", "FROM node:22-alpine AS build\n")), []);
+  const builtin = given({ title: "File access", decision: "Use fs-extra", alternatives_rejected: ["node:fs directly"] });
+  assert.deepEqual(back(builtin, added("Dockerfile", "FROM node:22-alpine\n")), []);
+});
+
+test("a rejected library is noticed in every form of a Gradle version catalog", () => {
+  const koin = given({ title: "Dependency injection", decision: "Use Koin", alternatives_rejected: ["Hilt: slow builds"], related_files: ["app/build.gradle.kts"] });
+  const catalog = "gradle/libs.versions.toml";
+  for (const line of [
+    'hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }', 'hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }',
+    'hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }', 'hilt = "com.google.dagger.hilt.android:2.51"',
+  ]) assert.equal(back(koin, added(catalog, `[libraries]\n${line}\n`, "[libraries]\n")).length, 1, line);
+  assert.equal(back(koin, added("app/build.gradle.kts", "dependencies {\n  implementation(libs.hilt.android)\n}\n", "dependencies {\n}\n")).length, 1);
+  assert.deepEqual(back(koin, added(catalog, '[libraries]\nkoin = { group = "io.insert-koin", name = "koin-android", version.ref = "koin" }\n', "[libraries]\n")), []);
+  assert.deepEqual(back(koin, added("app/build.gradle.kts", "dependencies {\n  implementation(libs.koin.android)\n  minSdk = libs.versions.minSdk.get()\n}\n", "dependencies {\n}\n")), []);
+});
