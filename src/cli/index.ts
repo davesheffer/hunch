@@ -200,13 +200,15 @@ import { ADR_DIR_CANDIDATES, ADR_FILE_RE, mapAdrCorpus } from "../extractors/adr
 import { confirmCommand, countersignConstraint, countersignDecision, planBatchConfirm, resign } from "../core/countersign.js";
 import { LOCK_KINDS, LOCKS_FILE, fileSha, lockFor, lockablePath, readLocks, removeLock, setLock, verifyLocks, type LockKind } from "../core/locks.js";
 import { createInterface } from "node:readline/promises";
-import { DEFAULT_HLD_EXPORT, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, approveDraft as approveHldDraft, canonicalSource as hldCanonicalSource, draftPath as hldDraftPath, exportState as hldExportState, exportTitle as hldExportTitle, importHld, isHunchPath, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, nextQuestion as nextHldQuestion, openCount as hldOpenCount, readDraft as readHldDraft, renderHld, sourceSha as hldSourceSha, writeDraft as writeHldDraft, type HldDraft, type HldQuestion, externalAnswersNote as externalHldAnswersNote, moveDraftsToOverlay as moveHldDraftsToOverlay } from "../core/hld.js";
+import { DEFAULT_HLD_EXPORT, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, approveDraft as approveHldDraft, canonicalSource as hldCanonicalSource, draftPath as hldDraftPath, exportState as hldExportState, importHld, isHunchPath, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, nextQuestion as nextHldQuestion, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft, type HldDraft, type HldQuestion, externalAnswersNote as externalHldAnswersNote, moveDraftsToOverlay as moveHldDraftsToOverlay } from "../core/hld.js";
 import { dropChat } from "../core/chatNotes.js";
 import { allDesigns, designHome } from "../store/designHome.js";
 import { guardHome, SEEN_BY_ALL } from "../store/privateGate.js";
 import { personalDir, workingPrivately } from "../store/personalHome.js";
 import { applyImportedAdrReview, carryImportedAdrReview, importedAdrReviewHash, importedAdrSourceHash, isImportedAdrDecision, pendingImportedAdrReviews } from "../core/importReview.js";
 import { exportMadrCorpus, isRegenerableMadr } from "../integrations/madrExport.js";
+import { claimMemory, memoryFits } from "../integrations/memoryOwner.js";
+import { refreshExportsAfterMove, renderPublicHld } from "../integrations/generatedExports.js";
 import { buildMadrManifest, writeMadrManifest, refreshMadrCorpus } from "../integrations/madrManifest.js";
 import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, relevantEscalations, type Escalation } from "../core/escalations.js";
 import { premiseEscalations } from "../core/premises.js";
@@ -1958,6 +1960,8 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   mkdirSync(dirname(hunchDir), { recursive: true });
   new JsonStore(hunchPathsForDir(hunchDir)).ensureDirs();
   const inv = resolveInvocation();
+  const fits = memoryFits(root, hunchDir);
+  if ("refused" in fits) return fail(`${opts.repo ?? hunchDir}: ${fits.refused}`);
   // Install the structured merge driver IN the overlay repo so concurrent captures from
   // multiple machines/worktrees merge by RECORD ID (no manual conflict resolution) when the
   // two-way auto-sync pulls before pushing. The overlay repo root is the parent of its .hunch.
@@ -2038,6 +2042,8 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     freshSetup?.markProfileWrite();
     writeRepoProfileOrWarn(root, { privateDir: resolve(hunchDir), mode, autoCommit: !!opts.autoCommit });
   } else {
+    if (fits.claim) claimMemory(root, hunchDir);
+    if (fits.warn) worktreeNote += `  ⚠ ${fits.warn}\n`;
     worktreeNote = "  ⚠ could not register the overlay in this checkout's git common dir, so Hunch will not use .hunch/local.json here; set HUNCH_PRIVATE_DIR to this overlay instead\n";
   }
 
@@ -2100,6 +2106,10 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     if (constitutionMoved.proofs) breakdownParts.push(`${constitutionMoved.proofs} proofs`);
     if (constitutionMoved.plans) breakdownParts.push(`${constitutionMoved.plans} proof plans`);
     if (constitutionMoved.evidence) breakdownParts.push(`${constitutionMoved.evidence} evidence events`);
+    // A document made from those records tells the same story, and is committed with the move.
+    const documents = refreshExportsAfterMove(gstore, root);
+    const telling = refreshGroundingAfterMove(root, gstore, false);
+    const leftDocs = [...new Set([...documents.kept, ...(telling.generated ?? []), ...telling.published.map((p) => p.doc), ...telling.failed.map((f) => f.doc)])];
     if (constitutionMoved.corpora) breakdownParts.push(`${constitutionMoved.corpora} proof corpora`);
     if (constitutionMoved.dispositions) breakdownParts.push(`${constitutionMoved.dispositions} history dispositions`);
     if (constitutionMoved.shadow) breakdownParts.push(`${constitutionMoved.shadow} shadow records`);
@@ -2127,6 +2137,8 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     if (left) migrateNote += `  ⚠ ${left} older record(s) stay committed in THIS repository. They are still read, but a new decision can't replace one of them there.\n    Move them to the shared memory: ${migrateCommand(root)}\n`;
   }
   // team.json changes what the assistant docs say about where memory is. Write that now, so it is
+      (documents.changed.length ? `  ✓ ${documents.changed.join(", ")} written again without what moved\n` : "") +
+      (leftDocs.length ? `  ⛔ still tell${leftDocs.length === 1 ? "s" : ""} what moved: ${leftDocs.join(", ")}. Remove it there before you commit\n` : "") +
   // committed with it, and not later as a change on every teammate's machine.
   if (teamNote && !opts.migrate) {
     const gstore = new HunchStore(paths);
@@ -2142,7 +2154,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   const tail = mode === "private" && memoryPolicy(readConfig(paths)).home === "overlay"
     ? "  every record routes to the overlay; none is written to this repository.\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
     : mode === "private"
-    ? "  ⚠ only commit captures and records marked private go to the overlay. Any other record is still committed in THIS repository.\n    To keep all of it out of this repository: hunch private --migrate\n  record sensitive items with private:true (hunch_record_decision / hunch_record_correction)\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
+    ? "  ⚠ only commit captures and records marked private go to the overlay. Any other record is still committed in THIS repository.\n    To keep all of it out of this repository: hunch private --migrate\n  record sensitive items with private:true (any hunch_record_* tool)\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
     : "  UNIFIED: every capture (decisions, bugs, constraints, runbooks) routes HERE — one source of truth\n  across branches, worktrees, teammates, and agents. Override per-shell with HUNCH_PRIVATE_DIR if needed.";
   console.log(
     lead +
@@ -5200,16 +5212,7 @@ program
         return isHunchPath(t) || !rel || !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel));
       };
       if (!target || intoStore(target)) return fail(`cannot export to ${file}: give a repo-relative path outside .hunch/`);
-      // PUBLIC store only: the document is committable, so overlay records never reach it.
-      const fresh = renderHld({
-        title: hldExportTitle(root),
-        approval: (d) => hldApprovalState(root, d),
-        components: store.json.loadAll("components"),
-        edges: store.json.loadAll("edges"),
-        decisions: store.json.loadAll("decisions"),
-        constraints: store.json.loadAll("constraints"),
-        drafts: listHldDrafts(root),
-      });
+      const fresh = renderPublicHld(store, root);
       if (opts.dryRun) { process.stdout.write(fresh); return; }
       const abs = join(root, target);
       const existing = existsSync(abs) ? readFileSync(abs, "utf8") : null;
