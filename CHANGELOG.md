@@ -154,6 +154,14 @@ Run `hunch update` in each repository to get it.
 - **Outside a Git project `hunch check` fails.** It used to pass without having checked anything. A project without Hunch now says so, and `hunch ci` says what to run on GitLab, Bitbucket and Azure.
 - `hunch help --all` says in plain words what each command does, saving a rule gives a short answer, and `hunch new` says when the file of a rule doesn't exist.
 - `hunch` also counts the rules nobody signed yet, and `hunch footprint` prints only its result.
+- **What you save about a folder or a pattern reaches your assistant at every file in it.** Decisions, bugs and findings saved for a folder never came at an edit, and in assistants without rule files a rule on `k8s/` didn't either.
+- **When an assistant changes several files in one go,** as Codex and Copilot do, the memory of all of them arrives, not only of the first.
+- **A script that brings back something you decided against is noticed too,** right after it ran.
+- Rejected packages are noticed in notebooks, and a rejected package manager by the lock file it leaves.
+- A rule for "*.sql" covers SQL files in every folder.
+- Name a file by its short name ("fix total.ts") and its memory comes along.
+- Commands that work in another worktree get its memory.
+- In assistants without rule files, a rule for the whole project is said once a session instead of at every file.
 
 ## 2.2.0 — 2026-12-26
 

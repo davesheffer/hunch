@@ -454,3 +454,20 @@ test("a rejected library is noticed in every form of a Gradle version catalog", 
   assert.deepEqual(back(koin, added(catalog, '[libraries]\nkoin = { group = "io.insert-koin", name = "koin-android", version.ref = "koin" }\n', "[libraries]\n")), []);
   assert.deepEqual(back(koin, added("app/build.gradle.kts", "dependencies {\n  implementation(libs.koin.android)\n  minSdk = libs.versions.minSdk.get()\n}\n", "dependencies {\n}\n")), []);
 });
+
+test("the code cells of a notebook and the lock file an install leaves behind bring a rejected tool back", () => {
+  const altair = given({ title: "Notebooks plot with Altair", alternatives_rejected: ["matplotlib"] });
+  const notebook = (cells: object[], language = "python"): string => JSON.stringify({ cells, metadata: { language_info: { name: language } }, nbformat: 4 }, null, 1);
+  const code = (...source: string[]) => ({ cell_type: "code", source, outputs: [{ text: ["import matplotlib.pyplot as plt\n"] }] });
+  assert.deepEqual(back(altair, added("nb/a.ipynb", notebook([code("import matplotlib.pyplot as plt\n", "plt.plot([1])")]))), ["matplotlib.pyplot"]);
+  assert.equal(back(altair, added("nb/a.ipynb", notebook([code("!pip install matplotlib\n")]))).length, 1);
+  assert.deepEqual(back(altair, added("nb/a.ipynb", notebook([{ cell_type: "markdown", source: ["import matplotlib"] }, code("import altair as alt\n", "# import matplotlib")]))), []);
+  assert.deepEqual(back(altair, added("nb/a.ipynb", notebook([code("import matplotlib.pyplot as plt\n"), code("x = 1\n")]), notebook([code("import matplotlib.pyplot as plt\n")]))), []);
+
+  const pnpm = given({ title: "The package manager is pnpm", alternatives_rejected: ["npm", "Yarn"] });
+  assert.deepEqual(back(pnpm, added("package-lock.json", '{"lockfileVersion": 3}\n')), ["package manager npm"]);
+  assert.deepEqual(back(pnpm, added("yarn.lock", "# yarn lockfile v1\n")), ["package manager yarn"]);
+  assert.deepEqual(back(pnpm, added("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")), []);
+  assert.deepEqual(back(pnpm, added("package-lock.json", '{"lockfileVersion": 3, "name": "a"}\n', '{"lockfileVersion": 3}\n')), [], "there already");
+  assert.deepEqual(back(pnpm, { file: "yarn.lock", before: "# yarn lockfile v1\n", after: "" }), [], "taken out");
+});

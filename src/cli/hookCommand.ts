@@ -34,7 +34,7 @@ import { readConfig } from "../core/config.js";
 import type { EditedFile } from "../core/changeContent.js";
 import { blockingInScope, editChange, signatureEditReason, vetoDenial, vetoInScope, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
-import { included, scopeCovers } from "../core/glob.js";
+import { included, pathMatchesGlob, scopeCovers } from "../core/glob.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, KNEW_HOW_TO_SAVE, sessionNote, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, sessionSince, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { holdContext, isOwnStopReason, noteStopReason, takeHeld } from "../core/hookHold.js";
 import { hasOwnHooks } from "../integrations/health.js";
@@ -63,14 +63,14 @@ import { isReadOnlyCommand, onlyChecks } from "../core/readOnlyCommand.js";
 import { noteChat } from "../core/chatNotes.js";
 import { resumeForSession } from "../integrations/resume.js";
 import { loadsRulesOnCat, shownFiles, showsOneFile } from "../core/shownFiles.js";
-import { usedFiles } from "../core/usedFiles.js";
+import { usedFiles, worksIn } from "../core/usedFiles.js";
 import { answeredAlready, inNested, nestedProjects, nestedSession, type Aside } from "../core/nestedProject.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { observedCheck } from "../core/observedCheck.js";
 import { claimedByOthers, noteEditedFiles, commitsSinceBaseline, refreshShellBaseline, shellWrites, unchangedSinceHead } from "../core/shellwrites.js";
 import { comebackLine } from "../core/comeback.js";
 import { commandBrings, commandHits } from "../core/shellComeback.js";
-import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
+import { comebacksInWrittenFiles, constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
 import { isDisputed, replacedNote, standingNote } from "../core/standing.js";
 import { isBareDraft } from "../core/statedReason.js";
@@ -273,7 +273,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
                 let others = new Set<string>();
                 try { others = claimedByOthers(root, evt.session_id, evt.agent_id, written); } catch { /* ground all */ }
                 const own = written.filter((f) => !others.has(f));
-                shellGround = [note, own.length ? knowingRenames(root, opened, own, () => shellWriteGrounding(root, opened, provider!, evt, own, processRoot)) : ""].filter(Boolean).join("\n\n");
+                let back: string | null = null;
+                try { back = shellVeto || !own.length ? null : knowingRenames(root, opened, own, () => comebackNote(evt.session_id, comebacksInWrittenFiles(opened, root, own, since))); } catch { /* a hint, never a failure */ }
+                shellGround = [note, back, own.length ? knowingRenames(root, opened, own, () => shellWriteGrounding(root, opened, provider!, evt, own, processRoot)) : ""].filter(Boolean).join("\n\n");
               }
             }
           } else if (!shell) {
@@ -924,8 +926,6 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         }
       }
 
-      // Grounding below stays about the first in-repo file; the strict gate checks every target.
-      const { abs, target } = targets[0]!;
       const away = unconnectedTeam(root);
       if (away) { sayUnconnected(root, provider, evt, away); return; }
 
@@ -1015,10 +1015,15 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       let changed = "";
       try { changed = [syncStopped(store, evt), changedSinceRead(root, store, provider, evt)].filter(Boolean).join("\n\n"); } catch { /* the edit goes on without it */ }
       // advisory / firm / strict(non-blocking): inject the relevant Hunch slice.
-      const grounded = renamed(() => fileGrounding(root, store!, provider!, evt, target, abs, processRoot));
+      // One call can change several files (a Codex patch): each brings its own records.
+      const telling = tellingFiles(store, targets.map((t) => t.target));
+      const grounded = new Map(renamed(() => telling.files.map((f) => [f, fileGrounding(root, store!, provider!, evt, f, targets.find((t) => t.target === f)!.abs, processRoot)] as const)));
+      const texts = [...grounded].map(([target, g]) => ({ target, text: g?.text ?? "" }));
+      const memory = [...(texts.length === 1 ? [texts[0]!.text] : eachRecordOnce(texts).parts),
+        telling.left ? `Hunch: ${telling.left} more of these files have something recorded: hunch_check_constraints(<file>).` : ""];
       // strict: signed rules Hunch can't check by content are said out loud, once per file.
       const signed = firmness === "strict"
-        ? renamed(() => targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, grounded?.mode === "full" ? grounded.all : "") })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note))
+        ? renamed(() => targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, [...grounded.values()].map((g) => (g?.mode === "full" ? g.all : "")).join("\n")) })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note))
         : [];
       // A sibling worktree with uncommitted changes to the same file: one advisory line,
       // once per session per file set (never a deny; empty on a miss).
@@ -1032,8 +1037,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       try { back = comebackNote(evt.session_id, vetoes()); } catch { /* the edit goes on without it */ }
       // Cloned while the session ran, or worked on from the folder above: the start of the session didn't say it.
       const elsewhere = evt.session_id && memoryElsewhere(root) ? notConnected(root, evt, ELSEWHERE_LINE, "private") : "";
-      const text = [...broken, elsewhere, back, ...signed, changed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
-      const recalled = grounded?.recalled ?? undefined;
+      const text = [...broken, elsewhere, back, ...signed, changed, overlap, news, ...memory].filter(Boolean).join("\n\n");
+      const recalled = [...grounded.values()].find((g) => g?.recalled)?.recalled ?? undefined;
       if (!text) { // no noise on files Hunch hasn't learned yet
         if (recalled && provider === "claude" && !aside && !carried.length) process.stdout.write(JSON.stringify({ systemMessage: recalled }));
         return;
@@ -1217,7 +1222,7 @@ function toRepoRel(root: string, abs: string): string {
 
 /** The repository root a hook event belongs to. Normally the process root, but an
  *  edit to a file in another LINKED worktree of the same repository (or a subagent
- *  started in one) belongs to that worktree's memory: grounded against the process
+ *  started in one, or a shell command that works there) belongs to that worktree's memory: grounded against the process
  *  root it was dropped as "outside the repo", with no output at all. Re-roots only
  *  to a worktree sharing this repository's git common dir that carries its own
  *  .hunch/; one without it is reported as ungrounded rather than skipped silently.
@@ -1227,7 +1232,9 @@ function toRepoRel(root: string, abs: string): string {
  *  different checkout than the process root's. */
 function hookEventRoot(processRoot: string, evt: HunchHookInput): { root: string; ungrounded?: string } {
   const toolEvent = evt.hook_event_name === "PreToolUse" || evt.hook_event_name === "PostToolUse" || evt.hook_event_name === "PostToolUseFailure";
+  const command = evt.tool_name === "Bash" || evt.tool_name === "PowerShell" ? evt.tool_input?.command : undefined;
   const subject = evt.hook_event_name === "SubagentStart" ? evt.cwd
+    : toolEvent && typeof command === "string" ? join(worksIn(command, evt.cwd ?? processRoot), "x")
     : toolEvent ? (evt.tool_input?.patch_files?.[0]?.path ?? evt.tool_input?.file_path) : undefined;
   if (!subject || !isAbsolute(subject)) return { root: processRoot };
   try {
@@ -1264,25 +1271,30 @@ function checkoutTop(start: string): string {
  *  Already-served grounding (a delta) is not repeated. */
 const MAX_SHELL_GROUNDED = 3, MAX_SHELL_TOLD = 8, MAX_SHELL_LOOKED_AT = 300;
 function shellWriteGrounding(root: string, store: HunchStore, provider: HookProvider, evt: HunchHookInput, written: readonly string[], ledgerRoot = root): string {
-  const parts: string[] = [];
-  const grounded: string[] = [], same: string[] = [];
-  const said = new Set<string>();
   // Claude Code loaded the rule files of what its file tools opened; nothing in them is new here.
   const read = new Set(provider === "claude" && evt.transcript_path && !evt.agent_id ? filesOpenedByTools(evt.transcript_path).map((f) => toRepoRel(root, f)) : []);
   const { files, left } = tellingFiles(store, written);
-  for (const target of files) {
+  const { parts, names } = eachRecordOnce(files.map((target) => {
     const g = fileGrounding(root, store, provider, evt, target, join(root, target), ledgerRoot);
-    const text = g?.mode === "full" ? (read.has(target) ? g.text : g.fresh) : "";
-    // Each record once, however many of the files it covers.
+    return { target, text: g?.mode === "full" ? (read.has(target) ? g.text : g.fresh) : "" };
+  }));
+  if (!parts.length) return "";
+  const more = written.length - names.length;
+  return `Hunch: this shell command wrote ${names.join(", ")}${more ? ` and ${more} more file(s)` : ""}${left ? `; ${left} of them have more recorded: hunch_check_constraints(<file>)` : ""}. Check the change against what is recorded for it:\n\n${parts.join("\n\n")}`;
+}
+/** What is recorded for several files, each record once, however many of the files it covers.
+ *  `names`: the files it is about, those that bring something of their own first. */
+function eachRecordOnce(grounded: ReadonlyArray<{ target: string; text: string }>): { parts: string[]; names: string[] } {
+  const parts: string[] = [], bring: string[] = [], same: string[] = [];
+  const said = new Set<string>();
+  for (const { target, text } of grounded) {
     const lines = text.split("\n").filter((line) => !said.has(line));
     if (!lines.some((line) => line.startsWith("- "))) { if (text) same.push(target); continue; }
-    for (const line of lines) if (line.startsWith("- ")) said.add(line);
+    for (const line of lines) if (line.startsWith("- ") || line.startsWith("«Quoted»")) said.add(line);
     parts.push(lines.join("\n"));
-    grounded.push(target);
+    bring.push(target);
   }
-  if (!parts.length) return "";
-  const names = [...grounded, ...same], more = written.length - names.length;
-  return `Hunch: this shell command wrote ${names.join(", ")}${more ? ` and ${more} more file(s)` : ""}${left ? `; ${left} of them have more recorded: hunch_check_constraints(<file>)` : ""}. Check the change against what is recorded for it:\n\n${parts.join("\n\n")}`;
+  return { parts, names: [...bring, ...same] };
 }
 /** Of many written files the ones to speak about: those that bring a record the others don't, what is
  *  particular to a place first. `left`: files with records of their own that found no room. */
@@ -1290,14 +1302,17 @@ function tellingFiles(store: HunchStore, written: readonly string[]): { files: s
   if (written.length <= MAX_SHELL_GROUNDED) return { files: [...written], left: 0 };
   const rules = store.recs("constraints").filter((c) => c.status !== "retired" && !c.valid_to);
   const particular = new Set(rules.filter((c) => c.scope.length && !included(c.scope).every(isRepoWideScope)).map((c) => c.id));
-  const byFile = new Map<string, string[]>();
-  const note = (id: string, files: readonly string[]): void => { particular.add(id); for (const f of files) byFile.set(f, [...byFile.get(f) ?? [], id]); };
+  const byFile = new Map<string, string[]>(), byPlace: Array<{ id: string; place: string }> = [];
+  const note = (id: string, files: readonly string[]): void => {
+    particular.add(id);
+    for (const f of files) if (/[*?{]|\/$|(?:^|\/)[^./]+$/.test(f)) byPlace.push({ id, place: f }); else byFile.set(f, [...byFile.get(f) ?? [], id]);
+  };
   for (const d of store.recs("decisions")) if (d.status !== "rejected" && !d.superseded_by && !d.valid_to) note(d.id, d.related_files);
   for (const b of store.recs("bugs")) note(b.id, b.affected_files);
   for (const f of store.recs("findings")) note(f.id, f.affected_files);
   const groups = new Map<string, { file: string; ids: string[] }>();
   for (const file of written.slice(0, MAX_SHELL_LOOKED_AT)) {
-    const ids = [...rules.filter((c) => !c.scope.length || scopeCovers(file, c.scope)).map((c) => c.id), ...byFile.get(file) ?? []];
+    const ids = [...rules.filter((c) => !c.scope.length || scopeCovers(file, c.scope)).map((c) => c.id), ...new Set([...byFile.get(file) ?? [], ...byPlace.filter((r) => pathMatchesGlob(file, r.place)).map((r) => r.id)])];
     if (ids.length && !groups.has(ids.join())) groups.set(ids.join(), { file, ids });
   }
   const told = new Set<string>(), files: string[] = [];
@@ -1553,7 +1568,7 @@ function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHo
   const history = fileHistory(root, store);
   const tests = testsOf(files, history.decisions, (file) => existsSync(join(root, file)));
   // A draft or a finding the prompt already brought has nothing to add here. A decision somebody made has its reason.
-  const drafts = history.decisions.filter(isBareDraft), before = new Set(toldBefore(evt, [...drafts, ...history.findings ?? []]));
+  const drafts = history.decisions.filter(isBareDraft), before = new Set(toldBefore(evt, [...constraints.filter(forEverything), ...drafts, ...history.findings ?? []]));
   // What stands in the rule files that Claude Code loads for this very command.
   if (!read && !evt.agent_id && files.length === 1 && showsOneFile(evt.tool_input?.command ?? "") && evt.transcript_path && loadsRuleFiles(provider, root) && loadsRulesOnCat(readTail(evt.transcript_path, 64_000) ?? ""))
     for (const id of [...rulesInFiles(root, constraints), ...historyInFiles(root, files[0]!, history)]) before.add(id);
@@ -1600,7 +1615,10 @@ function sayOnce(root: string, provider: HookProvider, evt: HunchHookInput, mark
   const fresh = new Set(unopened(evt.session_id, key, lines).filter((line) => !known.has(line)));
   const said: string[] = [];
   let chars = 0;
-  for (const line of lines) {
+  // Not everything fits: what is about these files goes before what holds everywhere.
+  const general = [...fresh].reduce((n, l) => n + l.length, 0) > max ? new Set(constraints.filter(forEverything).map((c) => c.id)) : null;
+  const wide = (line: string): boolean => !!general?.has(/\(([^()\s]+)\)$/.exec(line)?.[1] ?? "");
+  for (const line of general ? [...lines.filter((l) => !wide(l)), ...lines.filter(wide)] : lines) {
     if (!fresh.has(line)) continue;
     if (chars + line.length > max) break;
     said.push(line);
@@ -1638,7 +1656,7 @@ function retiredNames(notes: ReturnType<HunchStore["retiredForFile"]>, abs: stri
  *  task lives — the process root when the event was re-rooted to a linked worktree. */
 function ownBugs(store: HunchStore, target: string, bugs: Bug[]): Bug[] {
   const here = new Set(store.symbolsNaming(target).filter((s) => s.file === target).map((s) => s.id));
-  return bugs.filter((b) => b.affected_files.includes(target) || b.affected_symbols.some((s) => here.has(s)));
+  return bugs.filter((b) => b.affected_files.some((f) => pathMatchesGlob(target, f)) || b.affected_symbols.some((s) => here.has(s)));
 }
 
 /** `fn` with the store reading its records as if they knew the renames these files went through. */
@@ -1765,8 +1783,8 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   for (const d of ctx.decisions) if (isDisputed(d)) inFiles.delete(d.id);
   for (const id of opened) inFiles.add(id);
   // Told at the prompt or for another file of this session, and worded the same: once is enough.
-  // Rules are said again for each file they cover.
-  const once = [...ctx.decisions, ...ctx.bugs, ...ctx.findings], again = toldBefore(evt, once);
+  // So is a rule for the whole project. One for a part of it is said again for each file it covers.
+  const once = [...ctx.constraints.filter(forEverything), ...ctx.decisions, ...ctx.bugs, ...ctx.findings], again = toldBefore(evt, once);
   const shown = without(new Set([...inFiles, ...again]));
   const fresh = without(new Set([...opened, ...again]));
   // Identical grounding already shown this session → one-line delta instead of
@@ -1838,9 +1856,11 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   return { mode: "full", text: shown && shown + reportNotice, all: text + reportNotice, fresh: fresh && fresh + reportNotice, recalled };
 }
 
-/** Decisions, bugs and findings this agent has read this session, on whatever file or prompt. */
+/** A rule that covers every file, short of one that can stop an edit. */
+const forEverything = (c: Constraint): boolean => c.severity !== "blocking" && c.scope.length > 0 && c.scope.every(isRepoWideScope);
+/** Decisions, bugs, findings and project-wide rules this agent has read this session, on whatever file or prompt. */
 const toldKey = (evt: HunchHookInput): string => openedKey(evt).replace("opened", "told");
-const wording = (r: MemoryRecord): string => `${r.id} ${"decision" in r ? r.decision : "observation" in r ? r.observation : "root_cause" in r ? r.root_cause : ""}`;
+const wording = (r: MemoryRecord): string => `${r.id} ${"statement" in r ? r.statement : "decision" in r ? r.decision : "observation" in r ? r.observation : "root_cause" in r ? r.root_cause : ""}`;
 function noteTold(evt: HunchHookInput, records: readonly MemoryRecord[]): void {
   if (records.length) noteOpened(evt.session_id, toldKey(evt), records.map(wording));
 }

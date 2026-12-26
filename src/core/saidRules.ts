@@ -71,7 +71,7 @@ const bare = (text: string): string => text.trim().replace(/^[`"']+|[`"']+$/g, "
  *  are part of the sentence. Places may be joined by a word, in any language: "a.ts and b.ts". */
 function place(text: string, exists: (path: string) => boolean): Pick<SaidRule, "scope_hint_file" | "also_in" | "applies_to_all" | "supersedes" | "unread"> | undefined {
   const out: NonNullable<ReturnType<typeof place>> = {}, places: string[] = [];
-  const shaped = (word: string): boolean => /^[^\s<>]*\/[^\s<>]*(?:\.[a-z]\w*|\*|\/)$/i.test(word) || (word.includes(".") && exists(word));
+  const shaped = (word: string): boolean => /^\*\.[a-z]\w*$/i.test(word) || /^[^\s<>]*\/[^\s<>]*(?:\.[a-z]\w*|\*|\/)$/i.test(word) || (word.includes(".") && exists(word));
   const surely = (word: string): boolean => !!word && (shaped(word) || exists(word));
   for (const raw of text.split(/[;,；，、](?![^{}]*\})/)) {
     const part = bare(raw);

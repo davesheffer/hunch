@@ -5,7 +5,7 @@
  *  another file, and what a change takes out never count. */
 import type { Decision, RejectedTripwire } from "./types.js";
 import { ChangeContent, type FileChange } from "./changeContent.js";
-import { factsIn, imageFact, isSource, mayHoldFacts, saysNothing, type Fact } from "./codeFacts.js";
+import { factsIn, imageFact, isSource, mayHoldFacts, readable as isReadable, saysNothing, type Fact } from "./codeFacts.js";
 import { aboutIt, allowedIn, chosenNames, draftGate, factMatches, inScope, otherUse, parseSpec, passing, reach, tripwiresOf, type Spec } from "./tripwires.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { isTestFile } from "./testFiles.js";
@@ -29,7 +29,7 @@ const cache = new WeakMap<ChangeContent, Gained[]>();
 export function gainedFacts(content: ChangeContent, files: Iterable<string>): Gained[] {
   const known = cache.get(content);
   if (known) return known;
-  const readable = [...files].map((f) => content.changes.get(f)).filter((c): c is FileChange => !!c && !saysNothing(c.file) && !c.hidden);
+  const readable = [...files].map((f) => content.changes.get(f)).filter((c): c is FileChange => !!c && isReadable(c.file) && !c.hidden);
   const gaining = readable.filter((c) => c.copied || mayHoldFacts(c.file, c.added));
   const texts = readTexts(content, gaining.filter((c) => !isSource(c.file)));
   let out = gaining.map((c) => ({ file: c.file, facts: minus(side(c, texts, "after"), c.copied ? [] : side(c, texts, "before")) })).filter((g) => g.facts.length);

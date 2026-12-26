@@ -22,6 +22,10 @@ const PACKAGES_TXT = /(?:^|\/)(?:(?:requirements|constraints)(?![\w.-]*lock)[\w.
 const BY_KIND = /\.(?:ipynb|mdx)$/i;
 export const saysNothing = (file: string): boolean => (isProse(file) && !PACKAGES_TXT.test(file) && !BY_KIND.test(file)) || LOCK.test(file) || (FOREIGN.test(file) && !BY_KIND.test(file)) || IGNORES.test(file);
 
+/** What an install leaves behind says which package manager ran, whatever is in it. */
+const LOCK_OF: Readonly<Record<string, string>> = { "package-lock.json": "npm", "npm-shrinkwrap.json": "npm", "yarn.lock": "yarn", "pnpm-lock.yaml": "pnpm", "bun.lock": "bun", "bun.lockb": "bun" };
+const lockOf = (file: string): string | undefined => (FOREIGN.test(file) ? undefined : LOCK_OF[base(file)]);
+
 const ext = (f: string): string => (/\.([A-Za-z0-9]+)$/.exec(f)?.[1] ?? "").toLowerCase();
 const base = (f: string): string => f.slice(f.lastIndexOf("/") + 1).toLowerCase();
 
@@ -34,7 +38,9 @@ const isShell = (f: string): boolean => /\.(?:sh|bash|zsh|ps1)$|(?:^|\/)(?:makef
 /** Could a changed line hold a fact at all? Cheap, and lets most edits skip the reading. */
 const CODE_HINT = /\b(?:import|require|require_once|from|use|using|extern|include|library|alias|new|load|script)\b|\blibs\.\w|\\\w|["'`]|=\s*:\w|^#!/;
 export const mayHoldFacts = (file: string, lines: readonly string[]): boolean =>
-  !saysNothing(file) && lines.some((l) => l.trim() && (!CODE_FILE.has(ext(file)) || CODE_HINT.test(l)));
+  readable(file) && lines.some((l) => l.trim() && (!CODE_FILE.has(ext(file)) || CODE_HINT.test(l)));
+/** Can facts come from this file at all? */
+export const readable = (file: string): boolean => !saysNothing(file) || !!lockOf(file);
 const CODE_FILE = new Set([...JS, ...JVM, "py", "pyi", "go", "rb", "rs", "php", "cs", "fs", "vb", "swift", "dart", "ex", "exs", "c", "h", "cc", "cpp", "hpp", "m", "r", "jl", "lua", "pl", "css", "scss", "html", "sql"]);
 
 /** Source code: read from a parse of the whole file, or from single lines. */
@@ -42,10 +48,13 @@ export const isSource = (file: string): boolean => CODE_FILE.has(ext(file)) && !
 
 /** Everything `file` brings in. `text` is the whole file, or some of its lines (`part`). */
 export function factsIn(file: string, text: string, part = false): Fact[] {
+  const lock = lockOf(file);
+  if (lock) return text && !part ? [{ kind: "packagemanager", name: lock }] : [];
   if (!text || saysNothing(file)) return [];
   const out: Fact[] = [];
   const name = base(file), e = ext(file);
   if (!part) out.push({ kind: "file", name: file.toLowerCase() });
+  if (e === "ipynb") { notebook(text, part, out); return out; }
   if (BY_KIND.test(file)) return out;
   if (name === "package.json" || name === "deno.json" || name === "deno.jsonc") { fromPackageJson(text, part, out); return out; }
   if (name === "composer.json") { for (const m of text.matchAll(/"([a-z0-9_.-]+\/[a-z0-9_.-]+)"\s*:\s*"[^"]*\d|"([a-z0-9_.-]+\/[a-z0-9_.-]+)"\s*:\s*"(?:\*|dev-[^"]*)"/gi)) out.push({ kind: "composer", name: m[1] ?? m[2]! }); return out; }
@@ -63,6 +72,22 @@ export function factsIn(file: string, text: string, part = false): Fact[] {
   if (by) commandFacts(by[1]!, out);
   if (CODE_FILE.has(e)) for (const l of lines) for (const m of l.matchAll(CALLED)) if (!/^(?:www|docs?|blog|help|support|status|community|developers?|learn|forum|cdn|raw)\./.test(m[1]!)) out.push({ kind: "host", name: m[1]!.toLowerCase() });
   return out;
+}
+
+/** The code cells of a notebook, not its texts and outputs. A part is what an edit writes into a cell. */
+function notebook(text: string, part: boolean, out: Fact[]): void {
+  let lines = text.split(/\r?\n/), language = "python";
+  if (part) lines = lines.filter((l) => !/^\s*(?:"|[{}[\]])/.test(l));
+  else {
+    try {
+      const nb = JSON.parse(text) as { cells?: Array<{ cell_type?: string; source?: string | string[] }>; metadata?: { kernelspec?: { language?: string }; language_info?: { name?: string } } };
+      language = nb.metadata?.language_info?.name ?? nb.metadata?.kernelspec?.language ?? language;
+      lines = (nb.cells ?? []).filter((c) => c.cell_type === "code").flatMap((c) => [c.source ?? []].flat().join("").split("\n"));
+    } catch { return; }
+  }
+  for (const l of lines) { const run = /^\s*[!%]\s*(\w.*)/.exec(l); if (run) commandFacts(run[1]!, out); }
+  const e = ({ python: "py", r: "r", julia: "jl" } as Record<string, string | undefined>)[language.toLowerCase()];
+  if (e) code(e, lines.map((l) => lineCode(l, `cell.${e}`)), out);
 }
 
 /** The address of a service, not of its website. */
