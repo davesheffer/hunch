@@ -404,3 +404,22 @@ test("one part of a tool is not the tool, and a tool comes back by its address, 
   const barrels = given({ title: "No barrel files", alternatives_rejected: ["Barrel files (index.ts)"] });
   assert.deepEqual(back(barrels, added("src/index.ts", "start();\n")), []);
 });
+
+test("a build tag, a hook file, Git LFS and an except block on two lines are noticed", () => {
+  const tools = given({ title: "Tools are tool lines in go.mod", alternatives_rejected: ["A tools.go file with blank imports"] }, "pattern:^//\\s*(go:build|\\+build)\\s+tools\\b in ./**");
+  assert.equal(back(tools, added("tools/tools.go", "//go:build tools\n\npackage tools\n")).length, 1);
+  const lfs = given({ title: "Large files live in the bucket", alternatives_rejected: ["Git LFS"] });
+  assert.equal(back(lfs, added(".gitattributes", "*.psd filter=lfs diff=lfs merge=lfs -text\n")).length, 1);
+  assert.deepEqual(back(lfs, added(".gitattributes", "*.sh text eol=lf\n")), []);
+  const hooks = given({ title: "Lefthook runs the hooks", alternatives_rejected: ["The pre-commit framework"] });
+  assert.equal(back(hooks, added(".pre-commit-config.yaml", "repos: []\n")).length, 1);
+  assert.deepEqual(back(hooks, added("lefthook.yml", "pre-commit:\n  commands: {}\n")), []);
+  const quiet = given({ title: "No error is swallowed", alternatives_rejected: ["except Exception that only passes"], related_files: ["app/a.py"] }, "pattern:except\\s+Exception\\s*:\\s*(pass|continue)\\b in app");
+  assert.equal(back(quiet, added("app/b.py", "try:\n    run()\nexcept Exception:\n    pass\n")).length, 1);
+  assert.deepEqual(back(quiet, added("app/b.py", "try:\n    run()\nexcept Exception:\n    log()\n")), []);
+  const poetry = given({ title: "Built by hatchling", alternatives_rejected: ["poetry-core as the build backend"] }, "pypi:poetry-core");
+  assert.equal(back(poetry, added("pyproject.toml", '[build-system]\nrequires = ["poetry-core"]\nbuild-backend = "poetry.core.masonry.api"\n')).length, 1);
+  const csv = given({ title: "Supplier CSV goes through csv-parse", alternatives_rejected: ["Splitting rows by hand"], related_files: ["src/import/a.ts"] }, "pattern:\\.split\\(\\s*',' in src/import");
+  assert.equal(back(csv, added("src/import/b.ts", "const c = row.split(',');\n")).length, 1);
+  assert.deepEqual(back(csv, added("src/http/b.ts", "const c = raw.split(',');\n")), []);
+});

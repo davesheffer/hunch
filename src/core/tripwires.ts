@@ -668,6 +668,8 @@ export function reach(d: Told, tw: RejectedTripwire): RejectedTripwire["scope"] 
   if (isHumanConfirmed(tw.provenance.source) || !tw.scope.length || !tw.forbids.patterns.length || tw.forbids.symbols.length) return tw.scope;
   // A command is that command in any script: `kubectl apply` in a workflow, a Makefile or deploy.sh.
   if (tw.forbids.patterns.every((p) => COMMAND.test(p))) return [...tw.scope, ...SHELLS];
+  // `.split(",")` is done everywhere: only there it is what was turned down.
+  if (tw.forbids.patterns.some((p) => /^(?:\\b)?\\\.(?:split|replace|replaceAll|join|map|filter|reduce|forEach|slice|concat|sort|find|includes|indexOf|match|push|toString|format|strip)\b/.test(p))) return tw.scope;
   const area = new Set(areaOf(d.related_files).flatMap((a) => a.split("/").slice(0, -1)).concat(d.related_files.map((f) => f.split("/").at(-1)!)));
   const folders = tw.scope.flatMap((g) => g.split("/").filter((s) => s && !/[*{?]/.test(s)));
   if (!folders.length || folders.some((f) => !area.has(f))) return tw.scope;

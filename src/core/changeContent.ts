@@ -67,12 +67,15 @@ const satisfies = (spec: string, dep: string): boolean => spec === dep || spec.s
  *  pattern written for one line means both. */
 function annotated(lines: readonly string[]): string[] {
   const out: string[] = [];
-  lines.forEach((l, i) => { if (/^[\s+]*@[A-Za-z][\w.]*(?:\([^()]*\))?\s*$/.test(l) && lines[i + 1]?.trim()) out.push(`${l.trimEnd()} ${lines[i + 1]!.trim()}`); });
+  lines.forEach((l, i) => {
+    if (/^[\s+]*except\b[^#]*:\s*$/.test(l) && lines[i + 1]?.trim()) out.push(`${l.trimEnd()} ${lines[i + 1]!.trim()}`); // Python: `except Exception:` + `pass`
+    if (/^[\s+]*@[A-Za-z][\w.]*(?:\([^()]*\))?\s*$/.test(l) && lines[i + 1]?.trim()) out.push(`${l.trimEnd()} ${lines[i + 1]!.trim()}`);
+  });
   return out;
 }
 
 /** What a comment can switch off: a rule against `@ts-ignore` is about comments. */
-const DIRECTIVE = /@ts-|eslint-|type\s*:?(?:\\s\*?|\s)*:?(?:\\s\*?|\s)*ignore|\bnoqa\b|\bnolint\b|\bnosec\b|NOSONAR|pylint|rubocop|phpstan-|psalm-|phpcs|noinspection|prettier-ignore|stylelint-|(?:istanbul|c8|v8) ignore|pragma:? no/i;
+const DIRECTIVE = /@ts-|go:build|\+build|go:generate|eslint-|type\s*:?(?:\\s\*?|\s)*:?(?:\\s\*?|\s)*ignore|\bnoqa\b|\bnolint\b|\bnosec\b|NOSONAR|pylint|rubocop|phpstan-|psalm-|phpcs|noinspection|prettier-ignore|stylelint-|(?:istanbul|c8|v8) ignore|pragma:? no/i;
 
 /** Every place `view` breaks the rule. `alone`: the lines are not a whole file. `raw`: them with their comments. */
 function breaks(f: Forbids, view: CodeView, alone: boolean, used = false, raw?: readonly string[]): Item[] {

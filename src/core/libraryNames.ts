@@ -119,6 +119,7 @@ websocket, websockets, web sockets: ws socket.io socket.io-client github.com/gor
 qemu: docker/setup-qemu-action
 socket.io, socketio: socket.io socket.io-client python-socketio flask-socketio flask_socketio
 signalr: @microsoft/signalr microsoft.aspnetcore.signalr
+onesignal: @onesignal/* react-onesignal onesignal-node onesignal-expo-plugin react-native-onesignal
 pusher: pusher-js pusher/pusher-php-server
 styled-components, styled components
 emotion: @emotion/*
@@ -249,7 +250,7 @@ polars
 numpy
 scipy
 dask: dask-*
-spark, pyspark, apache spark: pyspark org.apache.spark image:spark tf:databricks
+spark, pyspark, apache spark: pyspark org.apache.spark image:spark tf:databricks tf:aws_emr* tf:google_dataproc*
 pydantic: pydantic-settings pydantic_settings pydantic-core
 marshmallow: marshmallow-* flask-marshmallow
 attrs: attr

@@ -112,7 +112,7 @@ function manifest(file: string, name: string, e: string, lines: readonly string[
       const keyed = /^\s*["']?([A-Za-z][\w.-]*)["']?\s*=\s*(?:["'][\^~=<>*\d]|\{.*\b(?:version|git|path|extras)\b)/.exec(l);
       if (keyed && !/^(?:version|python|python_version|requires-python|python_full_version|line-length|target-version)$/.test(keyed[1]!) && (!section || /dependencies|packages$/i.test(section))) out.push({ kind: "pypi", name: keyed[1]! });
       const backend = /^\s*build-backend\s*=\s*["']([\w.]+)/.exec(l);
-      if (backend) out.push({ kind: "pypi", name: backend[1]! });
+      if (backend) out.push({ kind: "pypi", name: backend[1]! }, ...(/^\w+\.core\b/.test(backend[1]!) ? [{ kind: "pypi" as const, name: `${backend[1]!.split(".")[0]!}-core` }] : []));
     }
     return true;
   }

@@ -32,6 +32,8 @@ export const IDIOMS: readonly Idiom[] = [
   { when: /\bwpf\b/i, patterns: ["<UseWPF>\\s*true"], words: "`<UseWPF>true`", where: ["**/*.csproj", "**/Directory.Build.props"] },
   { when: /\bwin(?:dows )?forms\b/i, patterns: ["<UseWindowsForms>\\s*true"], words: "`<UseWindowsForms>true`", where: ["**/*.csproj", "**/Directory.Build.props"] },
   { when: /\bmaui\b/i, patterns: ["<UseMaui>\\s*true"], deps: ["nuget:Microsoft.Maui"], words: "`<UseMaui>true`", where: ["**/*.csproj", "**/Directory.Build.props"] },
+  { when: /\bgit[- ]lfs\b/i, patterns: ["\\bfilter=lfs\\b", "\\bgit\\s+lfs\\s", "^\\s*lfs:\\s*true\\b"], words: "`filter=lfs`, `git lfs`", where: ["**/.gitattributes", "**/.lfsconfig", "**/.github/**", "**/.gitlab-ci.yml", "**/*.sh"] },
+  { when: /\bpre-commit framework\b/i, deps: ["file:.pre-commit-config.yaml", "pypi:pre-commit", "action:pre-commit/action"], words: "the pre-commit framework" },
   { when: /\bdocker ?hub\b/i, deps: ["image:docker.io/*"], words: "an image from Docker Hub" },
   // JavaScript, TypeScript, React
   { when: /\bdefault[- ]exports?\b|\bexport default\b/i, patterns: ["^\\s*export\\s+default\\b", "^\\s*export\\s*\\{[^}]*\\bas\\s+default\\b"], words: "`export default`", in: JS },
