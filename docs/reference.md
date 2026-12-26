@@ -1116,7 +1116,8 @@ hunch private [dir] [options]
 | `--no-hook` | Leave the git hook as it is. |
 | `--no-auto-commit` | Don't commit and push the memory after each save. |
 | `--sync` | Commit and push the memory now. |
-| `--migrate` | Once: move the memory already in this repository there, and keep all new memory there. |
+| `--keep-public` | Leave the memory in this repository; only records marked private and what Hunch learns from commits go there. |
+| `--migrate` | Move out also what `.hunch/config.json` says stays public. |
 
 ### hunch work
 

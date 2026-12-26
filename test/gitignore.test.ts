@@ -300,7 +300,7 @@ test("re-running `hunch private <dir>` on a repo migrated by an older release up
       git(root, "add", "-A");
       git(root, "commit", "-qm", "seed");
       const cli = resolve("src/cli/index.ts");
-      const result = spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "private", join(overlayParent, ".hunch"), "--no-hook", "--no-auto-commit"], {
+      const result = spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "private", join(overlayParent, ".hunch"), "--keep-public", "--no-hook", "--no-auto-commit"], {
         cwd: root,
         env: { ...process.env, HUNCH_PRIVATE_DIR: "" },
         encoding: "utf8",

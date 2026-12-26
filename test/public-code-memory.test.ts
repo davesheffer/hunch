@@ -18,7 +18,7 @@ import { setLock } from "../src/core/locks.js";
 import { mergeHunchJson } from "../src/store/merge.js";
 import { buildCorrectionConstraint } from "../src/core/correction.js";
 
-test("after private --migrate every new record goes to the overlay, and no rule text to a committed file", { timeout: 180_000 }, async () => {
+test("after hunch private every new record goes to the overlay, and no rule text to a committed file", { timeout: 180_000 }, async () => {
   const base = tempDir("hunch-pubcode-");
   const root = join(base, "code"), overlay = join(base, "memory", ".hunch");
   const env = { ...isolatedCliEnv(base), XDG_CONFIG_HOME: join(base, "cfg") };
@@ -33,10 +33,12 @@ test("after private --migrate every new record goes to the overlay, and no rule 
     git("add", "-A");
     git("commit", "-qm", "init");
 
-    const plain = cli("private", overlay, "--no-hook");
-    assert.equal(plain.status, 0, plain.stderr);
-    assert.match(plain.stdout, /still committed in THIS repository/, "a partial setup says what it leaves public");
-    const migrated = cli("private", overlay, "--no-hook", "--migrate");
+    const partial = cli("private", overlay, "--no-hook", "--keep-public");
+    assert.equal(partial.status, 0, partial.stderr);
+    assert.match(partial.stdout, /still committed in THIS repository/, "a partial setup says what it leaves public");
+    assert.notEqual(cli("private", overlay, "--no-hook", "--keep-public", "--migrate").status, 0);
+    // Private means private: no flag needed.
+    const migrated = cli("private", overlay, "--no-hook");
     assert.equal(migrated.status, 0, migrated.stderr);
     assert.deepEqual((JSON.parse(readFileSync(join(root, ".hunch/config.json"), "utf8")) as { memory: unknown }).memory, { home: "overlay", public_kinds: [] });
     assert.doesNotMatch(migrated.stdout, /still committed in THIS repository/);
@@ -86,6 +88,34 @@ test("after private --migrate every new record goes to the overlay, and no rule 
       writeFileSync(join(root, file), JSON.stringify(config));
     }
     assert.match(cli("doctor").stdout, /set up to publish no memory, but new records/);
+  } finally { cleanupDir(base); }
+});
+
+test("hunch private moves what is already here, and leaves a project's own choice of public kinds alone", { timeout: 120_000 }, () => {
+  const base = tempDir("hunch-privmove-");
+  const env = { ...isolatedCliEnv(base), XDG_CONFIG_HOME: join(base, "cfg") };
+  try {
+    for (const own of [false, true]) {
+      const root = join(base, own ? "own" : "plain"), overlay = join(base, own ? "m1" : "m2", ".hunch");
+      const git = (...args: string[]): string => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.test", ...args], { cwd: root, encoding: "utf8", env });
+      mkdirSync(join(root, ".hunch"), { recursive: true });
+      mkdirSync(overlay, { recursive: true });
+      git("init", "-q");
+      writeFileSync(join(root, ".hunch/config.json"), JSON.stringify(own ? { memory: { home: "overlay", public_kinds: ["decisions"] } } : {}));
+      const store = new HunchStore(hunchPaths(root));
+      try {
+        store.json.ensureDirs();
+        store.json.put("decisions", DecisionSchema.parse({ id: "dec_zz", title: "ZSECRET rounding", status: "accepted", date: "2026-01-01T00:00:00Z", provenance: { source: "agent_recorded", confidence: 0.8 } }));
+      } finally { store.close(); }
+      git("add", "-A");
+      git("commit", "-qm", "init");
+      const run = spawnSync(process.execPath, hunchCliArgs("private", overlay, "--no-hook"), { cwd: root, encoding: "utf8", env });
+      assert.equal(run.status, 0, run.stderr);
+      assert.equal(existsSync(join(root, ".hunch/decisions/dec_zz.json")), own);
+      assert.equal(existsSync(join(overlay, "decisions/dec_zz.json")), !own);
+      assert.equal(git("ls-files", ".hunch/decisions").trim() !== "", own);
+      if (!own) assert.match(run.stdout, /stays readable in this repository's git history/);
+    }
   } finally { cleanupDir(base); }
 });
 

@@ -1418,7 +1418,7 @@ program
   });
 
 // ---- private (one-command setup for the private memory overlay) ------------
-type OverlaySetupOpts = { repo?: string; hook: boolean; autoCommit?: boolean; sync?: boolean; migrate?: boolean; trust?: boolean };
+type OverlaySetupOpts = { repo?: string; hook: boolean; autoCommit?: boolean; sync?: boolean; migrate?: boolean; keepPublic?: boolean; trust?: boolean };
 
 function canonicalSharedRef(repoRoot: string): string | null {
   const env = boundedTeamGitEnv();
@@ -1819,6 +1819,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     const paths = hunchPaths(root);
     const commandName = mode === "private" ? "private" : "shared";
   if (opts.trust) return trustAdvertisedTeamStore(root, dir, opts);
+  if (opts.keepPublic && opts.migrate) return fail("--keep-public leaves the memory here and --migrate moves it out: choose one");
   // A repository URL reaches Git before the overlay is trusted in BOTH modes.
   // Keep private split stores private by omitting team.json, not by weakening the
   // clone transport gate: credentials stay in normal Git helpers and every setup
@@ -2054,22 +2055,27 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     hookNote += note(machineHooksLine(root));
   }
 
+  // Private means private: unless the person keeps the records here, or this repository says which
+  // kinds stay public, `hunch private` moves the memory out and lets none back in.
+  const moveAll = !!opts.migrate || (mode === "private" && !opts.keepPublic && readConfig(paths).memory === undefined && !workingPrivately(personalDir(root)));
+
   // 5) one-time migration: MOVE existing public memory INTO the overlay, then make
   //    THIS repo code-only. Records are absorbed (union by id) BEFORE the public
   //    store is emptied, so an interrupted run never loses memory.
   let migrateNote = "";
-  if (opts.migrate) {
+  if (moveAll) {
+    const real = realpathNorm(hunchDir); // the folder may be a link; what moves goes to the place itself
     const pub = new JsonStore(paths);
     pub.attachKept(KeptRecords.open(root, paths.hunch));
-    const priv = new JsonStore(hunchPathsForDir(hunchDir));
+    const priv = new JsonStore(hunchPathsForDir(real));
     const res = movePublicMemoryToPrivate(pub, priv);
     // The Constitution migration below deletes each public artifact category
     // after copying it. Transfer ownership of a fresh clone before that first
     // destructive seam: failures before here leave public memory intact and may
     // remove the clone; failures from here onward retain the migrated clone.
     freshSetup?.preserveOverlayOnRollback();
-    const constitutionMoved = movePolicyArtifactsToPrivate(paths.hunch, hunchDir);
-    const designsMoved = moveHldDraftsToOverlay(root, hunchDir);
+    const constitutionMoved = movePolicyArtifactsToPrivate(paths.hunch, real);
+    const designsMoved = moveHldDraftsToOverlay(root, real);
     for (const kind of ENTITY_KINDS) pub.dropAll(kind); // public store now empty on disk
     if (process.env.HUNCH_TEST_FAIL_OVERLAY_MIGRATION_AFTER_PUBLIC_DROP === "1") {
       throw new Error("injected late overlay migration failure after public memory drop");
@@ -2082,9 +2088,9 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     if (memoryPolicy(readConfig(paths)).home !== "overlay") writeConfig(paths, { memory: { home: "overlay", public_kinds: [] } });
     ensureSharedOverlayPointer(root, hunchDir, !!opts.autoCommit, mode); // this clone keeps the policy too, for older branches
     const gstore = new HunchStore(paths); // public store is empty → grounding shows no memory
-    const grounding = regenerateGrounding(root, gstore);
+    const grounding = opts.migrate ? regenerateGrounding(root, gstore) : refreshExistingGrounding(root, gstore, { asked: true });
     gstore.close();
-    const migrationCommit = commitAndPushHunch(hunchDir, "hunch: absorb public memory into private overlay", {
+    const migrationCommit = !opts.migrate && !opts.autoCommit ? null : commitAndPushHunch(real, "hunch: absorb public memory into private overlay", {
       push: true,
       protectedRepoRoot: root,
       remote: setupSharedRemote ?? undefined,
@@ -2103,7 +2109,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
       `  ✓ migrated public memory → overlay (${breakdown}); public store emptied\n` +
       `  ✓ untracked + gitignored the .hunch memory tree — this repo is now CODE-ONLY\n` +
       "  ✓ every new record goes to the overlay from now on (memory.home in .hunch/config.json, commit it)\n" +
-      `  ✓ regenerated ${grounding.length} grounding file(s) (CLAUDE.md, AGENTS.md, …) — no public memory shown\n` +
+      (grounding.length ? `  ✓ regenerated ${grounding.length} grounding file(s) (CLAUDE.md, AGENTS.md, …) — no public memory shown\n` : "") +
       (migrationCommit === "pushed"
         ? "  ✓ committed + pushed the private overlay\n"
         : migrationCommit === "committed"
@@ -2136,7 +2142,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   const tail = mode === "private" && memoryPolicy(readConfig(paths)).home === "overlay"
     ? "  every record routes to the overlay; none is written to this repository.\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
     : mode === "private"
-    ? "  ⚠ only commit captures and records marked private go to the overlay. Any other record is still committed in THIS repository.\n    To keep all of it out of this repository, add --migrate.\n  record sensitive items with private:true (hunch_record_decision / hunch_record_correction)\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
+    ? "  ⚠ only commit captures and records marked private go to the overlay. Any other record is still committed in THIS repository.\n    To keep all of it out of this repository: hunch private --migrate\n  record sensitive items with private:true (hunch_record_decision / hunch_record_correction)\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
     : "  UNIFIED: every capture (decisions, bugs, constraints, runbooks) routes HERE — one source of truth\n  across branches, worktrees, teammates, and agents. Override per-shell with HUNCH_PRIVATE_DIR if needed.";
   console.log(
     lead +
@@ -2155,12 +2161,13 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
 
 program
   .command("private [dir]")
-  .description("Enable a PRIVATE memory overlay — sensitive decisions/bugs/constraints kept in a separate location, unioned into local queries, never committed here. Writes a gitignored .hunch/local.json so it's auto-detected (no env var needed).")
+  .description("Keep this project\'s memory PRIVATE: everything already recorded here moves to a separate place, and nothing new is committed in this repository. Your assistant and terminal still read all of it. Writes a gitignored .hunch/local.json so it\'s auto-detected (no env var needed).")
   .option("--repo <url>", "clone a private git repo to use as the store (into ./.hunch-private)")
   .option("--no-hook", "don't switch the post-commit hook to private sync")
   .option("--no-auto-commit", "DON'T auto commit+push the overlay after each capture (default: ON — fully automated two-way sync, never push by hand)")
   .option("--sync", "flush the configured private store now (git add+commit+push) — catches records made via MCP between commits")
-  .option("--migrate", "ONE-TIME: move this repo's EXISTING public .hunch memory into the overlay, then make the public repo code-only — untrack + gitignore the memory tree and regenerate grounding so no memory is published here")
+  .option("--keep-public", "leave the memory in this repository: only commit captures and records marked private go to the overlay")
+  .option("--migrate", "move the memory out even where .hunch/config.json says what stays public (without that setting it is moved anyway)")
   .action((dir: string | undefined, opts: OverlaySetupOpts) => configureOverlay(dir, opts, "private"));
 
 program

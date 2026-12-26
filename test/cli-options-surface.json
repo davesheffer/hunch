@@ -2445,6 +2445,14 @@
       }
     ]
   },
+  "private --keep-public": {
+    "tests": [
+      {
+        "file": "test/public-code-memory.test.ts",
+        "title": "after hunch private every new record goes to the overlay, and no rule text to a committed file"
+      }
+    ]
+  },
   "private --migrate": {
     "tests": [
       {

@@ -89,7 +89,7 @@ Where the map of your code is kept. `"local"` keeps it out of git, and each copy
 
 ### `memory`
 
-Where records live when the project also has a [private or shared memory](features/team.md). `hunch private --migrate` and `hunch shared --migrate` write it for you.
+Where records live when the project also has a [private or shared memory](features/team.md). `hunch private` and `hunch shared --migrate` write it for you.
 
 | Name | Effect | Default |
 | --- | --- | --- |
