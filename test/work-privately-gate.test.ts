@@ -59,7 +59,7 @@ const others = (i: Ids): string[][] => [
 const toolCalls = (i: Ids): Array<[string, Record<string, unknown>]> => [
   ["hunch_record_decision", { decision: { title: `Tool ${secret}`, decision: secret, related_files: ["src/pay.ts"] } }],
   ["hunch_record_decision", { decision: { title: `Replaces ${secret}`, topic: "pay-queue", decision: secret, supersedes: i.dec } }],
-  ["hunch_record_correction", { rule: `Never ${secret}`, scope: ["src/pay.ts"] }],
+  ["hunch_record_correction", { rule: `Never ${secret}`, scope_hint_file: "src/pay.ts" }],
   ["hunch_record_finding", { finding: { title: `Tool f ${secret}`, observation: secret } }],
   ["hunch_record_finding", { thinking: { question: secret, considering: secret } }],
   ["hunch_challenge", { constraint_id: i.con, reason: secret }],

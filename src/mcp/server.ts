@@ -176,6 +176,14 @@ const cwdHintField = z.string().optional();
 /** Attributes a save to its task; never affects who may decide. */
 const saveTaskIdField = TaskIdSchema.optional();
 
+/** What a saving tool takes, and nothing else: an unknown argument is refused, because one that is
+ *  dropped may be the one that says the record is private. */
+const saveInput = <T extends z.ZodRawShape>(shape: T) => z.strictObject(shape, {
+  error: (issue) => issue.code === "unrecognized_keys"
+    ? `nothing was saved, because it does not know ${(issue.keys as string[]).map((k) => `"${k}"`).join(", ")}. It takes ${Object.keys(shape).join(", ")}; private: true keeps the record out of the repository`
+    : undefined,
+});
+
 /** The everyday tools that answer for one checkout without naming `cwd` themselves. They get
  *  it bare: hunch_context says what it is, and each schema is read every session. Without it an agent in
  *  another worktree would hear the home checkout's memory. */
@@ -2644,7 +2652,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       title: "Record a decision",
       description:
         "Save a decision the human makes or confirms; commits bring routine ones. Not for a rule (hunch_record_correction) or an observation (hunch_record_finding).",
-      inputSchema: {
+      inputSchema: saveInput({
         decision: z.object({
           title: z.string(),
           context: z.string().optional(),
@@ -2674,14 +2682,16 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           commit: z.string().optional(),
           supersedes: z.string().optional().describe("id it replaces"),
           settles: z.string().optional().describe("tht_* it decides"),
-          private: z.boolean().optional().describe("keep out of the public repo"),
+          private: z.boolean().optional(),
         }),
         capture_token: z.string().optional(),
+        private: z.boolean().optional(),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
-      },
+      }),
     },
-    async ({ decision, capture_token, task_id }): Promise<ToolResult> => {
+    async ({ decision, capture_token, private: besides, task_id }): Promise<ToolResult> => {
+      if (besides) decision = { ...decision, private: true };
       try {
         if (!decision.title.trim()) return invalid("title is required.");
         const misroute = misrouteGuard(root, `"${decision.title.slice(0, 60)}"`, guardEvidence(root, decision.related_files ?? []));
@@ -3007,7 +3017,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       title: "Record a rule",
       description:
         "A human corrects you ('never call X here'): save it as a rule for every assistant. Not for a design choice (hunch_record_decision) or a gap (hunch_record_finding).",
-      inputSchema: {
+      inputSchema: saveInput({
         rule: z.string().describe("in the human's words"),
         english: z.string().optional(),
         scope_hint_file: z.string().optional().describe("file it was about"),
@@ -3021,7 +3031,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         supersedes: z.array(z.string()).max(16).optional().describe("con_* this REVERSES, once a person agrees"),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
-      },
+      }),
     },
     async (input): Promise<ToolResult> => {
       try {
@@ -3375,7 +3385,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       title: "Record a finding",
       description:
         "Save something observed: a gap, a measurement, an incident. Shown when its files are edited, never blocks. SAME title updates it. Not for a rule (hunch_record_correction) or a choice (hunch_record_decision).",
-      inputSchema: {
+      inputSchema: saveInput({
         finding: z.object({
           title: z.string(),
           observation: z.string(),
@@ -3388,7 +3398,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           violates_constraint: z.string().optional().describe("con_*"),
           spawned_decision: z.string().optional().describe("dec_*"),
           resolved_commit: z.string().optional(),
-          private: z.boolean().optional().describe("keep out of the public repo"),
+          private: z.boolean().optional(),
         }).optional(),
         thinking: z.object({
           question: z.string().min(1).describe("or a tht_* id to join"),
@@ -3400,11 +3410,14 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           settled_by: z.string().optional().describe("dec_*"),
           private: z.boolean().optional(),
         }).optional().describe("instead: what the user weighs, undecided; never the chat. Save when a way is ruled out or the talk pauses"),
+        private: z.boolean().optional(),
         task_id: saveTaskIdField,
         cwd: cwdHintField,
-      },
+      }),
     },
-    async ({ finding, thinking, task_id }): Promise<ToolResult> => {
+    async ({ finding, thinking, private: besides, task_id }): Promise<ToolResult> => {
+      if (besides && finding) finding = { ...finding, private: true };
+      if (besides && thinking) thinking = { ...thinking, private: true };
       try {
         if (thinking && !finding) return saveThinking(thinking);
         if (!finding || thinking) return invalid("pass either finding or thinking.");

@@ -13,7 +13,7 @@ test("with shared team memory a record marked private is kept on this machine an
     const replies = await mcp(dana, [
       ["hunch_record_finding", { finding: { title: `Finding ${secret}`, observation: secret, affected_files: ["src/pay.ts"], private: true } }],
       ["hunch_record_decision", { decision: { title: `Decision ${secret}`, decision: secret, context: secret, related_files: ["src/pay.ts"], private: true } }],
-      ["hunch_record_correction", { rule: `Never ${secret}`, scope: ["src/pay.ts"], private: true }],
+      ["hunch_record_correction", { rule: `Never ${secret}`, scope_hint_file: "src/pay.ts", private: true }],
       ["hunch_record_finding", { finding: { title: "Retry queue doubles payments", observation: "seen twice", affected_files: ["src/pay.ts"] } }],
     ]);
     replies.push(...await mcp(dana, [
