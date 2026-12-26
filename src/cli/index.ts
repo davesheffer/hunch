@@ -7569,8 +7569,8 @@ program
       if (opts.fromHook) {
         const { homes } = settleLandings(store, root);
         if (!store.workingPrivately) try { for (const home of catchUpMoves(store, root).homes) homes.add(home); } catch { /* hunch sync tries again */ }
-        // A finding committed here waits for the next commit, or every clone would commit the same.
         try { for (const home of mendLeftConflicts(store).homes) homes.add(home); } catch { /* hunch sync tries again */ }
+        // A finding committed here waits for the next commit, or every clone would commit the same.
         try { if (settleFindings(store, root, ["private"]).settled.length) { homes.add("private"); store.reindex(); } } catch { /* the next commit tries again */ }
         if (homes.size) pumpMemoryHomes(store, root, homes, "hunch: note where branch work went");
       }
