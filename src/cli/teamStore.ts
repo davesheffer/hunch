@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { detachedNodeArgs } from "../core/detachedNode.js";
 import { hunchPaths } from "../core/paths.js";
@@ -52,6 +52,18 @@ function refreshInBackground(root: string, gitDir: string): boolean {
   } catch { return false; }
 }
 
+/** Memory kept in a repository of its own may have news from another computer or a teammate: fetch it
+ *  in the background, at most once a minute, for whatever reads the memory next. */
+export function fetchNewsInBackground(root: string, store: HunchStore): void {
+  try {
+    if (!store.privateDir) return;
+    const gitDir = join(dirname(store.privateDir), ".git"), asked = join(gitDir, "hunch-pull-asked");
+    if (!/^\s*\[remote /m.test(readFileSync(join(gitDir, "config"), "utf8"))) return;
+    if ([asked, join(gitDir, "hunch-last-pull.json")].some((f) => existsSync(f) && Math.abs(Date.now() - statSync(f).mtimeMs) < REUSE_PULL_MS)) return;
+    if (refreshInBackground(root, gitDir)) writeFileSync(asked, "");
+  } catch { /* the next session or prompt asks again */ }
+}
+
 /** The worker: one ordinary pull with every check of a command that waits for it, then the
  *  records an earlier push could not deliver. */
 export function teamRefresh(root: string): void {
@@ -60,6 +72,7 @@ export function teamRefresh(root: string): void {
     const { store } = openTeamStore(root);
     if (store.privateDir) {
       gitDir = join(dirname(store.privateDir), ".git");
+      if (store.mode === "private") pullHunchStatusDetailed(store.privateDir);
       if (store.privateAutoCommit && unpushedMemory(store.privateDir)) syncExistingHunch(store.privateDir, root, undefined, sharedRemoteFor(store));
     }
     store.close();

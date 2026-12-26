@@ -7,6 +7,7 @@ import { findLeftovers } from "../core/leftovers.js";
 import { hunchPaths, hunchPathsForDir } from "../core/paths.js";
 import { deliveredSince } from "../core/served.js";
 import { unpushedMemory } from "../extractors/git.js";
+import { memoryElsewhere } from "../integrations/team.js";
 import type { HunchStore } from "../store/hunchStore.js";
 
 const WEEK_MS = 7 * 86_400_000;
@@ -30,6 +31,7 @@ export function needsYou(store: HunchStore, root: string): string[] {
   const sign = pendingSignoffs(store).needed.length, left = findLeftovers(store, root).length;
   const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0;
   return [
+    ...(memoryElsewhere(root) ? ["this project's memory, kept in a private place, isn't connected on this computer: hunch private --repo <its address>"] : []),
     ...(sign ? [`${many(sign, "rule or decision", "rules or decisions")} to sign: tell your assistant "what needs my sign-off?"`] : []),
     ...(left ? [`${many(left, "place")} still ${left === 1 ? "follows" : "follow"} a replaced decision: hunch sync shows ${left === 1 ? "it" : "them"}`] : []),
     ...(waiting ? [`${many(waiting, "saved change")} your team does not have yet: hunch sync sends ${waiting === 1 ? "it" : "them"}`] : []),
@@ -54,7 +56,7 @@ export function homeCard(store: HunchStore, root: string, now = Date.now()): str
   const needs = needsYou(store, root);
   return [
     `🧠 Hunch in ${basename(root)}`, "",
-    `  Remembers    ${decisions.length + rules.length + findings.length ? knows : "nothing yet. Tell your assistant what you decided and why."}`,
+    `  Remembers    ${decisions.length + rules.length + findings.length ? knows : memoryElsewhere(root) ? "nothing on this computer" : "nothing yet. Tell your assistant what you decided and why."}`,
     `  This week    ${week || "nothing yet"}`,
     `  Needs you    ${needs.join("\n               ") || "nothing"}`, "",
     "  hunch sync         put everything in order",

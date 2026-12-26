@@ -36,7 +36,7 @@ import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } fr
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
 import { answeredAbove, hasMemory, homeCard } from "./homeCommand.js";
-import { putInOrder } from "./putInOrder.js";
+import { notHereYet, putInOrder } from "./putInOrder.js";
 import { runDailyCheck } from "../core/leftovers.js";
 import { shortenHelp } from "./seldomUsed.js";
 import { registerUpdateCommand } from "./update.js";
@@ -80,7 +80,7 @@ import { renamesOf, planRepair, repairDecision, repairConstraint, type RepairPla
 import { orphanedCommitDecisions, planCommitRepair, recordedPatchId, repairDecisionCommit, pickRewrite, commitRepairReviewHash, mergeRewrites, firstFor, deadRewrites, resolvedRewriteIds, withoutDropped, addDropped, withheldForUnresolvableTo, type CommitRewrite, type DroppedRewrite } from "../core/commitrepair.js";
 import { readPendingRepairs, writePendingRepairs, readDroppedRepairs, writeDroppedRepairs, readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { planPolicyRepair, repairPolicySpec, type PolicyBindingRewrite } from "../constitution/repairPolicies.js";
-import { writeTeamConfig, migrateCommand, unconnectedTeam, UNCONNECTED_LINE, ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, trustTeamStore, teamTrustFile, untrustedTeamStoreMessage, safeGitUrl, safeTeamRef, overlayMatchesTeamRemote, advertisedTeamRemoteContract, boundedTeamGitEnv, cloneValidatedTeamOverlay, explicitTeamRemoteContract, teamRemoteContract } from "../integrations/team.js";
+import { ELSEWHERE, memoryElsewhere, writeTeamConfig, migrateCommand, unconnectedTeam, UNCONNECTED_LINE, ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, trustTeamStore, teamTrustFile, untrustedTeamStoreMessage, safeGitUrl, safeTeamRef, overlayMatchesTeamRemote, advertisedTeamRemoteContract, boundedTeamGitEnv, cloneValidatedTeamOverlay, explicitTeamRemoteContract, teamRemoteContract } from "../integrations/team.js";
 import { runbookId, decisionId } from "../core/ids.js";
 import { deriveForbids, effectiveForbids } from "../core/constraintmatch.js";
 import type { Runbook } from "../core/types.js";
@@ -110,7 +110,7 @@ import { pendingSignoffs } from "../integrations/signoffSession.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
-import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
+import { ensureGitignore, ignoreHunchMemory, publishHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
 import { learnStatedReasons } from "../integrations/statedReasons.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
@@ -140,7 +140,7 @@ import { projectDnaDeliverySupplement } from "../core/projectDnaDelivery.js";
 import { HOOK_SWITCH_ENV, HOOK_SWITCH_NAMES, hookSwitch, ignoredHookSwitchValues, hookConfigProblems, parseHookSwitch, type HookSwitchName } from "../core/hookSwitches.js";
 import { readConfig, indexIsLocal, readAutoCommitPolicy, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
 import { readRepoProfile, resolveRepoProfile, removeRepoProfile, repoIdForgetConflict, repoProfileKey, repoIdOf, ensureRepoId, writeRepoProfileOrWarn, repoProfileFile } from "../core/repoProfile.js";
-import { sameCanonical } from "../core/stateCanonical.js";
+import { moveCameBack, moveToOverlay } from "../integrations/homePolicy.js";
 import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
 import { findStrays, importStrays } from "../store/strays.js";
 import { loadOrCreateMachine, setMachineLabel, machineFile, labelLeaksIdentity } from "../core/machine.js";
@@ -654,7 +654,9 @@ program
     // Team auto-discovery FIRST: a committed .hunch/team.json advertises the shared
     // store — a fresh clone wires itself to it before anything reads memory, so every
     // teammate/agent resolves the same single source of truth with zero manual setup.
-    const { store, teamWired } = openTeamStore(root);
+    // Trusting that store is the person's step, so without it only this clone's own part is set up.
+    const untrusted = unconnectedTeam(root);
+    const { store, teamWired } = untrusted ? { store: new HunchStore(paths), teamWired: null } : openTeamStore(root);
     const inv = resolveInvocation();
     // Step lines are collected: the default output is a short summary with one next
     // step; `--details` prints every step as written. Warnings always print.
@@ -692,6 +694,7 @@ program
       // It joins the summary's warnings, above "Next:".
       const policyProblem = memoryPolicyProblem(paths);
       if (policyProblem) lines.push({ text: unreadablePolicyLine(policyProblem), warn: true });
+      else if (untrusted) lines.push({ text: `  ⚠ this project's shared memory (${untrusted.shared_repo}) isn't connected on this machine, so none of it is shown and nothing can be saved. If this is your team's: hunch shared --trust`, warn: true });
       else if (store.memoryPolicy.home === "overlay") lines.push({ text: NO_OVERLAY_POLICY_LINE, warn: true });
     }
 
@@ -1957,11 +1960,11 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     return fail("the private/shared overlay must not resolve to the public .hunch directory");
   }
   if (unfit) return fail(unfit);
+  const fits = memoryFits(root, hunchDir);
+  if ("refused" in fits) return fail(`${opts.repo ?? hunchDir}: ${fits.refused}`);
   mkdirSync(dirname(hunchDir), { recursive: true });
   new JsonStore(hunchPathsForDir(hunchDir)).ensureDirs();
   const inv = resolveInvocation();
-  const fits = memoryFits(root, hunchDir);
-  if ("refused" in fits) return fail(`${opts.repo ?? hunchDir}: ${fits.refused}`);
   // Install the structured merge driver IN the overlay repo so concurrent captures from
   // multiple machines/worktrees merge by RECORD ID (no manual conflict resolution) when the
   // two-way auto-sync pulls before pushing. The overlay repo root is the parent of its .hunch.
@@ -2039,11 +2042,11 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     // committed repo id lets a clone with no network origin (a local path) find it too.
     freshSetup?.markConfigWrite();
     worktreeNote += repoIdNote(root);
+    if (fits.claim) claimMemory(root, hunchDir);
+    if (fits.warn) worktreeNote += `  ⚠ ${fits.warn}\n`;
     freshSetup?.markProfileWrite();
     writeRepoProfileOrWarn(root, { privateDir: resolve(hunchDir), mode, autoCommit: !!opts.autoCommit });
   } else {
-    if (fits.claim) claimMemory(root, hunchDir);
-    if (fits.warn) worktreeNote += `  ⚠ ${fits.warn}\n`;
     worktreeNote = "  ⚠ could not register the overlay in this checkout's git common dir, so Hunch will not use .hunch/local.json here; set HUNCH_PRIVATE_DIR to this overlay instead\n";
   }
 
@@ -2069,7 +2072,15 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   //    THIS repo code-only. Records are absorbed (union by id) BEFORE the public
   //    store is emptied, so an interrupted run never loses memory.
   let migrateNote = "";
-  if (moveAll) {
+  const keptOut = (): boolean => { const now = new HunchStore(paths); try { return now.memoryPolicy.home === "overlay"; } finally { now.close(); } };
+  if (opts.keepPublic && keptOut()) {
+    // "repo" said out loud, because a clone keeps the old answer for branches that say nothing.
+    writeConfig(paths, { memory: { home: "repo" } });
+    ensureSharedOverlayPointer(root, hunchDir, !!opts.autoCommit, mode);
+    publishHunchMemory(root);
+    migrateNote = "  ✓ new records are saved in this repository again. Commit .hunch/config.json and .gitignore\n" +
+      `  · what moved out before stays in ${hunchDir}, and your assistant still reads it\n`;
+  } else if (moveAll) {
     const real = realpathNorm(hunchDir); // the folder may be a link; what moves goes to the place itself
     const pub = new JsonStore(paths);
     pub.attachKept(KeptRecords.open(root, paths.hunch));
@@ -2095,6 +2106,10 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     ensureSharedOverlayPointer(root, hunchDir, !!opts.autoCommit, mode); // this clone keeps the policy too, for older branches
     const gstore = new HunchStore(paths); // public store is empty → grounding shows no memory
     const grounding = opts.migrate ? regenerateGrounding(root, gstore) : refreshExistingGrounding(root, gstore, { asked: true });
+    // A document made from those records tells the same story, and is committed with the move.
+    const documents = refreshExportsAfterMove(gstore, root);
+    const telling = refreshGroundingAfterMove(root, gstore, false);
+    const leftDocs = [...new Set([...documents.kept, ...(telling.generated ?? []), ...telling.published.map((p) => p.doc), ...telling.failed.map((f) => f.doc)])];
     gstore.close();
     const migrationCommit = !opts.migrate && !opts.autoCommit ? null : commitAndPushHunch(real, "hunch: absorb public memory into private overlay", {
       push: true,
@@ -2106,10 +2121,6 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     if (constitutionMoved.proofs) breakdownParts.push(`${constitutionMoved.proofs} proofs`);
     if (constitutionMoved.plans) breakdownParts.push(`${constitutionMoved.plans} proof plans`);
     if (constitutionMoved.evidence) breakdownParts.push(`${constitutionMoved.evidence} evidence events`);
-    // A document made from those records tells the same story, and is committed with the move.
-    const documents = refreshExportsAfterMove(gstore, root);
-    const telling = refreshGroundingAfterMove(root, gstore, false);
-    const leftDocs = [...new Set([...documents.kept, ...(telling.generated ?? []), ...telling.published.map((p) => p.doc), ...telling.failed.map((f) => f.doc)])];
     if (constitutionMoved.corpora) breakdownParts.push(`${constitutionMoved.corpora} proof corpora`);
     if (constitutionMoved.dispositions) breakdownParts.push(`${constitutionMoved.dispositions} history dispositions`);
     if (constitutionMoved.shadow) breakdownParts.push(`${constitutionMoved.shadow} shadow records`);
@@ -2126,6 +2137,8 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
           ? "  ✓ committed the private overlay locally; push did not complete\n"
           : "  ⚠ private overlay files remain local; no memory commit was created\n") +
       (wasPublished ? "  ⚠ what was already committed here stays readable in this repository's git history; Hunch does not rewrite history\n" : "") +
+      (documents.changed.length ? `  ✓ ${documents.changed.join(", ")} written again without what moved\n` : "") +
+      (leftDocs.length ? `  ⛔ still tell${leftDocs.length === 1 ? "s" : ""} what moved: ${leftDocs.join(", ")}. Remove it there before you commit\n` : "") +
       `  next: review, then commit the PUBLIC repo:\n` +
       `      git add -A && git commit -m "chore: move engineering memory to a private overlay" && git push\n`;
   } else {
@@ -2137,8 +2150,6 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     if (left) migrateNote += `  ⚠ ${left} older record(s) stay committed in THIS repository. They are still read, but a new decision can't replace one of them there.\n    Move them to the shared memory: ${migrateCommand(root)}\n`;
   }
   // team.json changes what the assistant docs say about where memory is. Write that now, so it is
-      (documents.changed.length ? `  ✓ ${documents.changed.join(", ")} written again without what moved\n` : "") +
-      (leftDocs.length ? `  ⛔ still tell${leftDocs.length === 1 ? "s" : ""} what moved: ${leftDocs.join(", ")}. Remove it there before you commit\n` : "") +
   // committed with it, and not later as a change on every teammate's machine.
   if (teamNote && !opts.migrate) {
     const gstore = new HunchStore(paths);
@@ -2204,18 +2215,18 @@ memoryPolicyCmd
   .description("Print the effective memory policy, the overlay this checkout resolves and its source, and this machine's profile entry.")
   .action(() => {
     const root = findRoot();
-    const policy = memoryPolicy(readConfig(hunchPaths(root)));
+    const store = new HunchStore(hunchPaths(root)), policy = store.memoryPolicy;
+    const remembered = policy.home === "overlay" && readConfig(hunchPaths(root)).memory === undefined;
     const problem = memoryPolicyProblem(hunchPaths(root));
     if (problem) {
       console.log(unreadablePolicyLine(problem));
       process.exitCode = 1;
     } else console.log(policy.home === "overlay"
-      ? `memory policy: home=overlay; public kinds: ${[...policy.publicKinds].join(", ")}`
+      ? `memory policy: home=overlay; public kinds: ${[...policy.publicKinds].join(", ")}${remembered ? " (kept by this clone; this branch's .hunch/config.json doesn't say it)" : ""}`
       : "memory policy: home=repo");
     if (policy.unknownKinds.length) console.log(unknownPublicKindsWarning(policy.unknownKinds));
     const notCommitted = problem ? null : policyNotCommitted(root);
     if (notCommitted) console.log(describePolicyNotCommitted(notCommitted));
-    const store = new HunchStore(hunchPaths(root));
     try {
       console.log(store.privateDir
         ? `overlay:       ${store.privateDir} (${store.mode}; source: ${store.overlaySource})`
@@ -2339,118 +2350,16 @@ memoryPolicyCmd
       if (!store.privateDir) {
         return fail("Refused: memory-policy migrate needs an overlay to move records into, and none is configured. Configure one with `hunch private <dir>`, `hunch shared --repo <url>`, or HUNCH_PRIVATE_DIR; nothing was moved.");
       }
-      let moved = 0, conflicts = 0, leftovers = 0, skipped = 0;
-      for (const kind of ENTITY_KINDS) {
-        if (store.memoryPolicy.publicKinds.has(kind)) continue;
-        const deleted: string[] = [];
-        const seen = new Set<string>();
-        // Only records the validating loader returned are moved; anything it skipped
-        // stays in place (never silently dropped, con_947c578b2c).
-        for (const record of store.json.loadAll(kind)) {
-          const id = (record as { id: string }).id;
-          // The loader returns every copy it reads; the first one decides the id.
-          if (seen.has(id)) continue;
-          seen.add(id);
-          // The loader keeps a misnamed file whose id no file name can hold; it can be
-          // neither written to the overlay nor deleted by id, so a human renames it.
-          if (!store.json.isSafeRecordId(kind, id)) {
-            console.log(`conflict: ${kind} ${id} has an unsafe id no file name can hold — kept it; give it a safe id by hand, then re-run`);
-            conflicts++;
-            continue;
-          }
-          // delete() drops every index entry with the id, so moving one of two entries
-          // would destroy the other (a differing copy, or one the loader skipped).
-          if (store.json.isSingleFileKind(kind)) {
-            let entries: number | undefined;
-            try {
-              entries = store.json.rawIdCount(kind, id);
-            } catch { /* a corrupt index: reported below as unreadable */ }
-            if (entries !== 1) {
-              console.log(`conflict: ${kind} ${id} ${entries === undefined ? "is in a public index that could not be read" : `is held by ${entries} public index entries`} — kept them all; leave one by hand, then re-run`);
-              conflicts++;
-              continue;
-            }
-          }
-          // An overlay copy that differs is a conflict a human settles: deleting the public
-          // copy would lose whichever version is newer.
-          const existing = store.getPrivateRec(kind, id);
-          // A file the overlay loader skipped (invalid, corrupt, 0-byte tombstone) is not
-          // an absence: writing over it would destroy it.
-          let unreadable: boolean;
-          try {
-            unreadable = !existing && store.hasPrivateRecordFile(kind, id);
-          } catch {
-            unreadable = true;
-          }
-          const tombstone = unreadable && !existing && store.hasPrivateTombstone(kind, id);
-          if (unreadable || (existing && !sameCanonical(existing, record))) {
-            console.log(`conflict: ${kind} ${id} ${tombstone ? "was deleted by a merge (0-byte tombstone in the overlay); remove the tombstone to restore it" : unreadable ? "has an overlay file the loader could not read" : "differs between the public store and the overlay"} — kept both; reconcile by hand, then re-run`);
-            conflicts++;
-            continue;
-          }
-          if (opts.dryRun) {
-            // Only a misnamed file holds it: the move would delete nothing and leave it public.
-            if (!store.json.hasRecordFile(kind, id)) {
-              console.log(`leftover: ${kind} ${id} is held only by a misnamed public file — moving it would leave it public; rename or delete that file by hand, then re-run`);
-              leftovers++;
-              continue;
-            }
-            console.log(`would move ${kind} ${id}`);
-            moved++;
-            continue;
-          }
-          // A write or delete that fails (a file another process holds open) must not
-          // abort the run: the moves already made and the summary still get reported.
-          try {
-            if (!existing) store.putPrivate(kind, record);
-            store.json.delete(kind, id);
-          } catch (error) {
-            console.log(`conflict: ${kind} ${id} could not be moved: ${(error as Error).message} — kept the public copy; re-run`);
-            conflicts++;
-            continue;
-          }
-          deleted.push(id);
-        }
-        // delete() removes only the canonical `<id>.json`; a misnamed copy the loader
-        // still reads (`<id>.orig.json`, a mergetool `<id>_BASE_1.json`) keeps the record
-        // public. Never delete it unseen, never report it moved. One read per kind: a
-        // read per record would re-scan the directory after every delete.
-        const loaded = store.json.loadAll(kind);
-        const stillPublic = new Set(loaded.map((r) => (r as { id: string }).id));
-        for (const id of deleted) {
-          if (stillPublic.has(id)) {
-            console.log(store.json.isSingleFileKind(kind)
-              ? `leftover: ${kind} ${id} is in the overlay, but the public index still holds it — check it matches, remove it from the index by hand, then re-run`
-              : `leftover: ${kind} ${id} is in the overlay, but a misnamed public file still holds it — check it matches, delete it by hand, then re-run`);
-            leftovers++;
-            continue;
-          }
-          console.log(`moved ${kind} ${id} → overlay`);
-          moved++;
-        }
-        // A public file the loader skipped (a stray copy beside its canonical file, an
-        // invalid, corrupt or unreadable record) is never moved, so the kind is not clean.
-        let unloaded: number;
-        try {
-          unloaded = store.json.rawRecordCount(kind) - loaded.length;
-        } catch (error) {
-          console.log(`⛔ ${kind}: could not count the public files: ${(error as Error).message}`);
-          unloaded = 1;
-        }
-        if (unloaded > 0) {
-          console.log(`⛔ ${kind}: ${unloaded} public file(s) the loader skipped stay public (see the warnings above) — fix or remove them by hand, then re-run`);
-          skipped += unloaded;
-        }
-      }
+      const { moved, conflicts, leftovers, skipped } = moveToOverlay(store, { dryRun: opts.dryRun, log: (line) => console.log(line) });
       console.log(opts.dryRun
-        ? `${moved} record(s) would move to ${store.privateDir}; nothing was written`
-        : `${moved} record(s) moved to ${store.privateDir}; review, then commit the public deletions (and the overlay)`);
+        ? `${moved.length} record(s) would move to ${store.privateDir}; nothing was written`
+        : `${moved.length} record(s) moved to ${store.privateDir}; review, then commit the public deletions (and the overlay)`);
       if (conflicts) console.log(`⛔ ${conflicts} conflicting record(s) were not moved`);
       if (leftovers) console.log(`⛔ ${leftovers} record(s) still have a public copy in a misnamed file`);
       if (skipped) console.log(`⛔ ${skipped} public file(s) the loader skipped stay public`);
       // A private record's text must not stay published in the committed docs, so this refresh goes past the
       // #674 guard. Checked on every run: an earlier run may have moved the records and failed on a doc.
-      const docsUnfinished = !opts.dryRun && reportMigratedGrounding(root, refreshGroundingAfterMove(root, store, moved > 0), moved > 0);
+      const docsUnfinished = !opts.dryRun && reportMigratedGrounding(root, refreshGroundingAfterMove(root, store, moved.length > 0), moved.length > 0);
       if (conflicts || leftovers || skipped || docsUnfinished) process.exitCode = 1;
     } finally {
       store.close();
@@ -4883,7 +4792,7 @@ program
       for (const b of w.bugs) console.log(`  • ${b.id} [${b.status}]${priv(b.id)} ${b.title} — ${b.root_cause}`);
     }
     if (!w.decisions.length && !w.constraints.length && !w.bugs.length) {
-      console.log(w.byId ? formatWhyRecord(w.byId).join("\n") : "(No recorded decisions/bugs/constraints yet. Try `hunch backfill` or make a commit.)");
+      console.log(w.byId ? formatWhyRecord(w.byId).join("\n") : memoryElsewhere(root) ? ELSEWHERE : "(No recorded decisions/bugs/constraints yet. Try `hunch backfill` or make a commit.)");
     }
     if (w.symbols.length) console.log(`\nSYMBOLS: ${w.symbols.map((s) => `${s.name} [fan-in ${s.metrics.fan_in}, churn ${s.metrics.churn_90d}]`).join(", ")}`);
     store.close();
@@ -7832,7 +7741,8 @@ program
     const { store, root } = storeFor();
     if (opts.publicOnly && memoryKeptElsewhere(root)) console.log(NOT_CHECKED);
     try {
-      const { findings } = computeDrift(store, root);
+      const { findings, early } = computeDrift(store, root);
+      if (early.length) console.log(`· ${notHereYet(early.length)}: ${early.join(", ")}`);
       const collisions = topicCollisions(store.told());
       // ledger≠records: when the partition this store IS has a change ledger, its records must be
       // exactly what the ledger implies (nuryel.replay/1). No ledger, nothing to check.
@@ -7882,6 +7792,16 @@ program
   .option("--quiet", "print nothing on success")
   .action((opts: { refresh?: boolean; force?: boolean; json?: boolean; quiet?: boolean }) => {
     const root = findRoot();
+    if (opts.refresh && process.env.HUNCH_SYNC) {
+      try {
+        const store = new HunchStore(hunchPaths(root));
+        try {
+          const back = moveCameBack(store, root);
+          if (back?.did) pumpMemoryHomes(store, root, ["private"], "hunch: take back what an older branch brought");
+          for (const line of [back?.did, back?.needs]) if (line) console.log(`🧠 hunch: ${line}`);
+        } finally { store.close(); }
+      } catch { /* hunch sync tries again and says why */ }
+    }
     // next-commit (#729): a hook never rewrites grounding docs (the post-merge hook runs this
     // with HUNCH_SYNC=1); a hand-typed `hunch grounding --refresh` still does.
     if (opts.refresh && process.env.HUNCH_SYNC && inNextCommitMode(hunchPaths(root).hunch)) return;

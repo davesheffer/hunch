@@ -70,4 +70,4 @@ To never be asked, set `HUNCH_NO_UPDATE_CHECK=1`.
 - The check on GitHub pull requests is a separate step, because it adds a workflow file: `hunch ci`. Once it is there, "always" keeps it up to date too.
 - Started above your projects, your assistant can also ask each project's memory and save to it. Say which project you mean. The less used tools, such as comparing branches, are there when a session starts inside a project.
 - In a cloud session, only the projects you added to that session are there.
-- Memory in a separate private repository needs `hunch shared --trust` once per machine. A cloud session is a new machine each time.
+- Memory in a separate private repository needs `hunch shared --trust` once per machine. A cloud session is a new machine each time, so [put it in the setup script](../start.md#in-claude-code-on-the-web).

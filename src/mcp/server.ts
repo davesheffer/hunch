@@ -49,7 +49,7 @@ import { workspacesConfig } from "../core/config.js";
 import { checkedOutBranch, revParse, asOfDate, revExists, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, readGate, pullHunchStatusDetailed, describePullFailure, sameRemoteUrl, currentBranch, worktreePaths, pathKnownToHistory, type HunchPullStatus } from "../extractors/git.js";
 import { flushCapture, flushStateWrite, flushMemoryHome, pinSharedRemote, heldNotice, inNextCommitMode } from "../integrations/sync.js";
 import { withWriteLock } from "../serve/writelock.js";
-import { advertisedTeamRemoteContract, ensureTeamOverlay, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
+import { advertisedTeamRemoteContract, ELSEWHERE, ensureTeamOverlay, memoryElsewhere, isTeamStoreTrusted, overlayMatchesTeamRemote, teamWiringConsented, untrustedTeamStoreMessage, readTeamConfig, migrateCommand, teamRemoteContract, teamSharedRef } from "../integrations/team.js";
 import { ANSWER_CHARS, fitLines, formatSearchHit, formatStructure, ruleStateTag } from "../core/format.js";
 import { isStateKind, stateSupplements } from "../core/stateDelivery.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
@@ -1868,7 +1868,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (recentTasks.length) {
         parts.push(`\nRECENT TASKS (agent work that touched this):\n${recentTasks.map((t) => `  • ${t.id} ${t.finished_at.slice(0, 10)} ${t.title} — ${t.lessons.length} lesson(s), ${t.applied.length} applied, ${t.saved.length} saved${t.conformance.some((c) => c.outcome === "violated") ? ", rule VIOLATED" : ""}`).join("\n")}`);
       }
-      if (parts.length === 1) parts.push("\n(No recorded decisions/bugs/constraints yet for this target.)");
+      if (parts.length === 1) parts.push(memoryElsewhere(root) ? `\n${ELSEWHERE}` : "\n(No recorded decisions/bugs/constraints yet for this target.)");
       else parts[0] += ` ${LOOKUP_DATA_FRAMING}`;
       return ok(parts.join("\n") + (w.decisions.length ? "" : unreadable(store)));
     },

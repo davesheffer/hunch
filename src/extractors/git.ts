@@ -4117,6 +4117,15 @@ export function docAge(rel: string, files: readonly string[], cwd: string): { da
   return { date, since: files.length ? Number(gitSafe(["--literal-pathspecs", "rev-list", "--count", `${sha}..HEAD`, "--", ...files], cwd).trim()) || 0 : 0 };
 }
 
+/** Has this person committed in this project before, here or in another clone? */
+export function hasOwnCommits(cwd: string): boolean {
+  const email = (process.env.GIT_AUTHOR_EMAIL ?? gitSafe(["config", "user.email"], cwd)).trim();
+  if (!email) return false;
+  try {
+    return !!execFileSync("git", ["log", "-1", "--fixed-strings", `--author=<${email}>`, "--format=%H"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1_500 }).trim();
+  } catch { return false; }
+}
+
 /** Is a document this person's own work: not committed yet, or last committed by them? */
 export function writtenByMe(rel: string, cwd: string): boolean {
   const author = gitSafe(["log", "-1", "--format=%ae", "--", rel], cwd).trim();
