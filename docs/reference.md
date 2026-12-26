@@ -147,6 +147,7 @@ hunch firmness [level] [options]
 
 | Option | What it does |
 | --- | --- |
+| `--here` | Only for this copy of the project on this machine; nothing the team shares changes. |
 | `--json` | Print the result as JSON, for a program. |
 
 ### hunch switches

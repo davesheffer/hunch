@@ -83,3 +83,7 @@ In chat: `/heal`, or "check whether our documents still match the decisions".
 ## Common problems
 
 **"config.json cannot be parsed".** There is a typing error in `.hunch/config.json`. Nothing is saved until it is repaired. The message names the line.
+
+**"This project asks for Hunch … or newer".** Your team set the oldest version that may save here. Run `hunch update`. Until then you can read the memory, and nothing you save is kept.
+
+**A teammate still has an older Hunch.** What a newer version saved in a record stays there when a later version of yours changes it. When an older one dropped the English line of a record in another language, `hunch sync` brings it back from Git.

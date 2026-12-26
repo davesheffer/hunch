@@ -4,9 +4,12 @@
  *  agent lifecycle hooks enforce engineering memory before an edit. */
 import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
 import { writeFileAtomic } from "./io.js";
 import type { HunchPaths } from "./paths.js";
 import { ENTITY_KINDS } from "./types.js";
+import { isNewerVersion } from "./updatecheck.js";
+import { HUNCH_VERSION } from "./version.js";
 import type { HookSwitchName, HookSwitchValue } from "./hookSwitches.js";
 
 /** How firmly the agent lifecycle hook (`hunch hook`) enforces Hunch on edits:
@@ -258,9 +261,59 @@ export function memoryConfigTextProblem(text: string): string | null {
   return null;
 }
 
+/** The version this project asks for (`memory.min_version`) when this Hunch is older, else null. */
+export function newerHunchNeeded(paths: HunchPaths): string | null {
+  const min = readSharedConfig(paths).memory?.min_version;
+  return typeof min === "string" && isNewerVersion(min, HUNCH_VERSION) ? min : null;
+}
+
+/** Why nothing is saved in this project now, in plain words; null when saving works. */
+export function savingStopped(paths: HunchPaths): string | null {
+  const min = newerHunchNeeded(paths), problem = memoryPolicyProblem(paths);
+  return problem ? `${problem}. Nothing is saved until this is fixed`
+    : min ? `This project asks for Hunch ${min} or newer, and this is ${HUNCH_VERSION}. Nothing is saved until you run hunch update` : null;
+}
+
+/** What in the project's settings needs a person: saving stopped, commits that take no memory
+ *  along, or Hunch switched off. */
+export function configNeeds(paths: HunchPaths): string[] {
+  const stopped = savingStopped(paths), commits = readAutoCommitPolicy(paths.hunch);
+  const out = stopped ? [stopped] : commits.kind === "invalid" ? [`${commits.problem}. No commit takes new memory along until this is fixed`] : [];
+  if (readConfig(paths).firmness === "off") {
+    const shared = readSharedConfig(paths).firmness;
+    out.push(shared === "off" ? "Hunch is off in this project, for everybody: your assistants are told nothing. To turn it on: hunch firmness advisory"
+      : `Hunch is off in this copy of the project: your assistant is told nothing. To turn it on: hunch firmness ${shared} --here`);
+  }
+  return out;
+}
+
+const localFile = (paths: HunchPaths): string => join(paths.hunch, "local.json");
+
+/** The firmness of this copy of the project only (`hunch firmness <level> --here`), if one is set. */
+export function firmnessHere(paths: HunchPaths): Firmness | null {
+  try {
+    const { firmness } = parseConfigText(readFileSync(localFile(paths), "utf8")) as { firmness?: unknown };
+    return isFirmness(firmness) ? firmness : null;
+  } catch { return null; }
+}
+
+/** Set the firmness of this copy only, or with null follow the project's again. */
+export function writeFirmnessHere(paths: HunchPaths, level: Firmness | null): void {
+  const file = localFile(paths);
+  const { firmness: _, ...rest } = readObject(file);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileAtomic(file, JSON.stringify(level ? { ...rest, firmness: level } : rest, null, 2) + "\n");
+}
+
+/** `.hunch/config.json` with this copy's own firmness on top. */
+export function readConfig(paths: HunchPaths): HunchConfig {
+  const shared = readSharedConfig(paths), here = firmnessHere(paths);
+  return here ? { ...shared, firmness: here } : shared;
+}
+
 /** Read `.hunch/config.json`. A missing/unparseable file, or an unknown firmness
  *  value, falls back to defaults — the hook must NEVER crash an edit over config. */
-export function readConfig(paths: HunchPaths): HunchConfig {
+export function readSharedConfig(paths: HunchPaths): HunchConfig {
   if (!existsSync(paths.config)) return defaults();
   try {
     const raw = parseConfigText(readFileSync(paths.config, "utf8")) as Partial<HunchConfig>;
@@ -281,23 +334,26 @@ export function readConfig(paths: HunchPaths): HunchConfig {
   }
 }
 
+/** The JSON object in `file`, {} when there is none. Refuses an unparseable or non-object file. */
+function readObject(file: string): Record<string, unknown> {
+  if (!existsSync(file)) return {};
+  let parsed: unknown;
+  try {
+    parsed = parseConfigText(readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new Error(`refusing to overwrite unparseable ${file}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`refusing to overwrite ${file}: it is not a JSON object`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
 /** Set (or, with `value` undefined, remove) one `hooks.<name>` switch, touching nothing
  *  else in the on-disk file: other keys keep their exact values (no normalization) and an
  *  emptied `hooks` object is dropped. Refuses an unparseable or non-object file. */
 export function writeHookSwitchConfig(paths: HunchPaths, name: HookSwitchName, value: HookSwitchValue | undefined): void {
-  let onDisk: Record<string, unknown> = {};
-  if (existsSync(paths.config)) {
-    let parsed: unknown;
-    try {
-      parsed = parseConfigText(readFileSync(paths.config, "utf8"));
-    } catch (error) {
-      throw new Error(`refusing to overwrite unparseable ${paths.config}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error(`refusing to overwrite ${paths.config}: it is not a JSON object`);
-    }
-    onDisk = parsed as Record<string, unknown>;
-  }
+  const onDisk = readObject(paths.config);
   const rawHooks = onDisk.hooks;
   if (rawHooks !== undefined && (!rawHooks || typeof rawHooks !== "object" || Array.isArray(rawHooks))) {
     throw new Error(`refusing to overwrite ${paths.config}: "hooks" is not a JSON object`);
@@ -312,23 +368,44 @@ export function writeHookSwitchConfig(paths: HunchPaths, name: HookSwitchName, v
 
 /** Write `.hunch/config.json`, merging `patch` over the current on-disk config. Keys
  *  this build does not know survive (a newer build's settings must not vanish on an older
- *  write), and an unparseable file is refused rather than clobbered. */
-export function writeConfig(paths: HunchPaths, patch: Partial<HunchConfig>): HunchConfig {
-  let onDisk: Record<string, unknown> = {};
-  if (existsSync(paths.config)) {
-    let parsed: unknown;
-    try {
-      parsed = parseConfigText(readFileSync(paths.config, "utf8"));
-    } catch (error) {
-      throw new Error(`refusing to overwrite unparseable ${paths.config}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error(`refusing to overwrite ${paths.config}: it is not a JSON object`);
-    }
-    onDisk = parsed as Record<string, unknown>;
-  }
-  const next = { ...onDisk, ...readConfig(paths), ...patch } as HunchConfig;
+ *  write), and an unparseable file is refused rather than clobbered. `by: "person"`: a setting
+ *  somebody chose, which stays out of Hunch's commits (ownConfigChange). */
+export function writeConfig(paths: HunchPaths, patch: Partial<HunchConfig>, by: "hunch" | "person" = "hunch"): HunchConfig {
+  const next = { ...readObject(paths.config), ...readSharedConfig(paths), ...patch } as HunchConfig;
+  const before = textOf(paths.config), text = JSON.stringify(next, null, 2) + "\n";
   mkdirSync(dirname(paths.config), { recursive: true });
-  writeFileAtomic(paths.config, JSON.stringify(next, null, 2) + "\n");
+  writeFileAtomic(paths.config, text);
+  if (by === "hunch") noteOwnConfig(paths.hunch, before, text);
   return next;
+}
+
+const textOf = (file: string): string | null => { try { return readFileSync(file, "utf8"); } catch { return null; } };
+const hashOf = (text: string | null): string => (text === null ? "none" : createHash("sha256").update(text.replace(/\r\n/g, "\n")).digest("hex"));
+const ownConfigFile = (hunchDir: string): string => join(dirname(hunchDir), ".hunch-cache", "own-config.json");
+const MAX_OWN_CONFIGS = 20;
+
+/** What config.json was before Hunch's own changes, and what they made of it. */
+function readOwnConfig(hunchDir: string): { from: string[]; to: string } | null {
+  try {
+    const { from, to } = JSON.parse(readFileSync(ownConfigFile(hunchDir), "utf8")) as { from?: unknown; to?: unknown };
+    return Array.isArray(from) && typeof to === "string" ? { from: from.filter((f): f is string => typeof f === "string"), to } : null;
+  } catch { return null; }
+}
+
+function noteOwnConfig(hunchDir: string, before: string | null, after: string): void {
+  const was = hashOf(before), to = hashOf(after), known = readOwnConfig(hunchDir);
+  if (was === to) return;
+  const file = ownConfigFile(hunchDir);
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileAtomic(file, JSON.stringify({ from: [...(known?.to === was ? known.from : []), was].slice(-MAX_OWN_CONFIGS), to }) + "\n");
+  } catch { /* it waits for a commit of the person's own */ }
+}
+
+/** Whether all that changed in config.json since `committed` (null: not there yet) is Hunch's own
+ *  doing, such as a move of the memory. What a person set is theirs to commit: "off for a moment"
+ *  once switched Hunch off for a whole team. */
+export function ownConfigChange(hunchDir: string, committed: string | null): boolean {
+  const known = readOwnConfig(hunchDir);
+  return !!known && known.to === hashOf(textOf(join(hunchDir, "config.json"))) && known.from.includes(hashOf(committed));
 }

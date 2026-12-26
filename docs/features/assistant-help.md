@@ -80,7 +80,7 @@ A refusal looks like this:
 Hunch: this edit of src/store/notes.ts breaks a BLOCKING invariant …
 ```
 
-The level belongs to the project and applies to the whole team. The smaller switches are in [Settings](../settings.md#hooks).
+The level belongs to the project and applies to the whole team once you commit `.hunch/config.json`. For a quiet hour on your own machine, use `hunch firmness off --here`. `hunch` tells you that it is off and how to turn it on again. The smaller switches are in [Settings](../settings.md#hooks).
 
 ## Limits
 

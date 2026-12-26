@@ -66,6 +66,10 @@ With a [shared memory](team.md), records don't touch your code repository at all
 
 ## Common problems
 
-**"not auto-committed: your next commit carries it".** This is the first way at work. Nothing is wrong.
+**"goes along with your next commit".** This is the first way at work. Nothing is wrong.
+
+**".hunch/… was changed after Hunch saved it".** You or a program changed the record between saving and committing. It goes along with the commit after this one. There is nothing to do.
+
+**My change to `.hunch/config.json` isn't in the commit.** Hunch takes only records along. A setting you changed waits until you commit it yourself.
 
 **I have files in `.hunch/` after a commit.** Hunch learned something from that commit. It goes along with the next one, or run `git add .hunch` and commit now. When you switch to another branch first, the file is put aside and comes back with the next commit on its own branch.

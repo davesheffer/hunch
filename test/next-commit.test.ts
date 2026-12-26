@@ -91,7 +91,7 @@ test("cli:fold-held: stages held .hunch files into the next commit and never fai
   const f = fixture(t);
   for (const branch of ["main", "feat/x"]) {
     if (branch !== "main") git(f.root, "checkout", "-q", "-b", branch);
-    assert.equal(publicCommitHold(f.hunch)?.includes("next-commit"), true, `held on ${branch}`);
+    assert.equal(publicCommitHold(f.hunch)?.includes("next commit"), true, `held on ${branch}`);
   }
   assert.equal(f.capture("con_a"), "held");
   assert.equal(f.commits(), 1, "no commit of its own");
@@ -185,7 +185,7 @@ test("a held file the user edited after capture folds nothing, prints one reason
   git(f.root, "add", "u.txt");
   const result = userCommit(f.root);
   assert.equal(result.status, 0);
-  assert.match(result.stderr, /con_e\.json changed since Hunch held it/);
+  assert.match(result.stderr, /con_e\.json was changed after Hunch saved it/);
   assert.deepEqual(f.lastFiles(), ["u.txt"]);
   assert.ok("constraints/con_e.json" in f.heldList(), "the list is kept");
 });

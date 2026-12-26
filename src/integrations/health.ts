@@ -428,6 +428,20 @@ function listenToNotebooks(text: string): string {
   return out;
 }
 
+/** The assistants whose Hunch hooks here lack something this version listens to. */
+export function hooksToRenew(root: string): Array<"cursor" | "vscode" | "antigravity"> {
+  return (["cursor", "vscode", "antigravity"] as const).filter((name) => {
+    const file = HARNESSES[name].hooks;
+    if (!inspectIntegrations(root, name).notes.some((n) => n.startsWith(`${file} `) && / (?:names tools|lacks the) /.test(n))) return false;
+    try {
+      const config = object(parseJsonc(readFileSync(join(root, file), "utf8"))), events = object(name === "antigravity" ? config.hunch : config.hooks);
+      const all = hookCommands(Object.values(events), true);
+      // Only where Hunch is listening already, and nobody turned part of it off.
+      return all.length > 0 && all.length === hookCommands(Object.values(events)).length;
+    } catch { return false; }
+  });
+}
+
 export function repairIntegrationPins(root: string, opts: {
   skip?: (file: string) => boolean;
   /** Also turn Claude Code's npx hook commands into the fast launcher and add its missing file. */

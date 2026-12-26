@@ -613,7 +613,7 @@ export function reimportBlock(root: string, source: string, previous: HldDraft |
     return { kind: "registry-corrupt", message: `.hunch/locks.json is not a valid lock registry, so ${source} cannot be re-imported. Restore it from git (\`git checkout -- .hunch/locks.json\`) or resolve its merge conflict first.` };
   }
   const locked = reg.locks.filter((l) => l.path === source || l.path === draftPath(source)).map((l) => l.path);
-  const release = locked.length ? ` To release it instead, a human runs ${locked.map((p) => `\`hunch unlock ${p} --reviewed-by <name>\``).join(" and ")}.` : "";
+  const release = locked.length ? ` To release it instead, a human runs ${locked.map((p) => `\`hunch unlock ${p}\``).join(" and ")}.` : "";
   if (previous?.status === "approved") {
     return { kind: "approved", message: `${source} is an approved HLD (approved by ${previous.approved?.by ?? "unknown"}). Only a human reopens it, by confirming in an interactive terminal; agents cannot.${release}` };
   }
@@ -695,11 +695,11 @@ export function grillingProtocol(draft: HldDraft, approval: HldApproval = "draft
     "1. Ask the human ONE question at a time, in your own words but without changing its meaning. Wait for the answer.",
     "2. Never answer a question yourself, and never infer an answer from the code or the document. If the human doesn't know, ask whether to skip it.",
     "3. Record each answer with hunch_hld(action:\"answer\", file, question_id, answer) — the human's words, not a summary that adds facts. Use skip:true only when the human says to skip.",
-    "4. When every question is answered, tell the human to approve it in a terminal: hunch hld-approve " + draft.source + " --reviewed-by <name>. Approval locks the design; you cannot approve it.",
+    "4. When every question is answered, tell the human to approve it in a terminal: hunch hld-approve " + draft.source + ". Approval locks the design; you cannot approve it.",
   ];
   if (approval === "approved") return `${draft.source} is approved by ${draft.approved!.by} and locked. Nothing to ask.`;
   if (draft.status === "approved") return `${draft.source} claims approval, but its locks do not match (approval unverified). Only a human re-approves it in a terminal: hunch import-hld ${draft.source}, then hunch hld-approve.`;
-  if (!q) return `${head.join("\n")}\n\nAll questions are answered. Ask the human to review and approve: hunch hld-approve ${draft.source} --reviewed-by <name>`;
+  if (!q) return `${head.join("\n")}\n\nAll questions are answered. Ask the human to review and approve: hunch hld-approve ${draft.source}`;
   return `${head.join("\n")}\n\nNext question (${q.id}, ${q.kind}):\n${q.question}`;
 }
 

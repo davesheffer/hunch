@@ -15,7 +15,7 @@
  */
 import { z } from "zod";
 import "./preflight.js"; // MUST stay the first import — Node-version gate before node:sqlite loads
-import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, statSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { leftOutNote, recordWithoutSecrets, takeLeftOut } from "../core/redaction.js";
 import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
@@ -35,6 +35,7 @@ import { registerStateCommands } from "./state.js";
 import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } from "./serve.js";
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
+import { noSuchFile, whyLine } from "../core/whyNothing.js";
 import { answeredAbove, hasMemory, homeCard } from "./homeCommand.js";
 import { notHereYet, putInOrder } from "./putInOrder.js";
 import { runDailyCheck } from "../core/leftovers.js";
@@ -89,7 +90,7 @@ import { EXIT_PERSON_REQUIRED, requirePerson, personTokenVerified, personTokenHo
 import { replacedRules, appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
 import { extractInlineIntent } from "../extractors/comments.js";
 import { parseDocRules, planDocRules, docRulePlanIsDirty, withoutMarkedRules, recordedDocRuleKey, recordedDocRuleSource, recordedDocRuleHash, docRuleHash, type DocRule, type DocRuleIssue } from "../extractors/docRules.js";
-import { currentBranch, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
+import { currentBranch, gitUserName, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
 import { KEEP_OUT, NOT_CHECKED, showsOverlayMemory } from "../integrations/keepOut.js";
@@ -140,7 +141,7 @@ import { discoverProjectDna, evaluateProjectDnaMatch, type ProjectDnaArtifact } 
 import { diffProjectDna } from "../core/projectDnaDelta.js";
 import { projectDnaDeliverySupplement } from "../core/projectDnaDelivery.js";
 import { HOOK_SWITCH_ENV, HOOK_SWITCH_NAMES, hookSwitch, ignoredHookSwitchValues, hookConfigProblems, parseHookSwitch, type HookSwitchName } from "../core/hookSwitches.js";
-import { readConfig, indexIsLocal, readAutoCommitPolicy, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
+import { readConfig, indexIsLocal, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
 import { readRepoProfile, resolveRepoProfile, removeRepoProfile, repoIdForgetConflict, repoProfileKey, repoIdOf, ensureRepoId, writeRepoProfileOrWarn, repoProfileFile } from "../core/repoProfile.js";
 import { moveCameBack, moveToOverlay } from "../integrations/homePolicy.js";
 import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
@@ -250,7 +251,7 @@ import { partitionOf, stateHomeFor } from "../store/stateBinding.js";
 import { scopePath } from "../core/stateContract.js";
 import { movePublicMemoryToPrivate } from "../store/privateMigrate.js";
 import { ENTITY_KINDS } from "../core/types.js";
-import { formatWhyRecord } from "../core/whyRecord.js";
+import { formatWhyRecord, WHY_RECORD_ID } from "../core/whyRecord.js";
 import { bareTitle, standing } from "../core/standing.js";
 import { isPrivateHere, reviewJson, whyJson } from "./jsonViews.js";
 import { planCompaction } from "../store/compact.js";
@@ -4829,7 +4830,7 @@ program
     console.log(asOf ? `Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n` : `Why "${target}":\n`);
     if (w.decisions.length) {
       console.log("DECISIONS:");
-      for (const d of w.decisions) console.log(`  • ${d.id} [${standing(d)}]${priv(d.id)}${drift(d.id)} ${d.title}\n      ${d.decision} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
+      for (const d of w.decisions) console.log(`  • ${d.id} [${standing(d)}]${priv(d.id)}${drift(d.id)} ${d.title}\n      ${whyLine(d)} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
     }
     if (w.constraints.length) {
       console.log("CONSTRAINTS (must not break):");
@@ -4840,7 +4841,19 @@ program
       for (const b of w.bugs) console.log(`  • ${b.id} [${b.status}]${priv(b.id)} ${b.title} — ${b.root_cause}`);
     }
     if (!w.decisions.length && !w.constraints.length && !w.bugs.length) {
-      console.log(w.byId ? formatWhyRecord(w.byId).join("\n") : memoryElsewhere(root) ? ELSEWHERE : "(No recorded decisions/bugs/constraints yet. Try `hunch backfill` or make a commit.)");
+      const there = w.symbols.length > 0 || existsSync(join(root, target)), noFile = there ? null : noSuchFile(root, target);
+      if (w.byId || (!there && WHY_RECORD_ID.test(target))) {
+        console.log(w.byId ? formatWhyRecord(w.byId).join("\n") : `No record ${target}. Search the memory with: hunch query <words>`);
+        process.exitCode = 1;
+      } else if (memoryElsewhere(root)) console.log(ELSEWHERE);
+      else if (there || noFile) console.log(noFile ?? `Nothing is recorded about this ${existsSync(join(root, target)) ? statSync(join(root, target)).isDirectory() ? "folder" : "file" : "name"}.`);
+      else {
+        // Not the name of anything: a question.
+        store.reindexIfMoved();
+        const hits = store.rankedSearch(target, 5), record = store.toldRecords();
+        console.log(hits.length ? "It names no file, symbol, topic or record. What the memory has on it:\n" : "Nothing in the memory matches it.");
+        for (const h of hits) console.log(formatSearchHit(h, isStateKind(h.kind) || h.kind === "decisions" || h.kind === "constraints" ? record(h.ref) : undefined, isPrivateHere(store, h.ref)));
+      }
     }
     if (w.symbols.length) console.log(`\nSYMBOLS: ${w.symbols.map((s) => `${s.name} [fan-in ${s.metrics.fan_in}, churn ${s.metrics.churn_90d}]`).join(", ")}`);
     store.close();
@@ -4899,14 +4912,21 @@ async function confirmHuman(question: string): Promise<boolean> {
   }
 }
 
+/** Who approves: the name given, or the one in Git. */
+const approver = (root: string, given: string | undefined): string => {
+  const name = given ?? gitUserName(root);
+  if (!name) throw new Error("your name is not known here. Set it with `git config --global user.name \"Your Name\"`, or add --reviewed-by \"Your Name\"");
+  return name;
+};
+
 program
   .command("lock")
   .description("Lock human-approved design files (HLD, diagrams, ADRs): their exact bytes are bound to your approval in .hunch/locks.json, and Hunch's hooks deny agents any change to them. Re-running on a changed file approves its new contents. Interactive terminal only.")
   .argument("<files...>", "repo-relative files to lock")
-  .requiredOption("--reviewed-by <name>", "who approves these exact contents")
+  .option("--reviewed-by <name>", "who approves these exact contents (default: your name in Git)")
   .option("--kind <kind>", `what the file is: ${LOCK_KINDS.join(" | ")}`, "hld")
   .option("--note <text>", "optional note stored with the lock")
-  .action(async (files: string[], opts: { reviewedBy: string; kind: string; note?: string }) => {
+  .action(async (files: string[], opts: { reviewedBy?: string; kind: string; note?: string }) => {
     const root = findRoot();
     if (!(LOCK_KINDS as readonly string[]).includes(opts.kind)) return fail(`--kind must be one of ${LOCK_KINDS.join(", ")}`);
     const targets = files.map((f) => repoRelativeTarget(resolve(f), root));
@@ -4916,11 +4936,11 @@ program
     if (reg.corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
     const changes = targets.filter((t) => lockFor(reg.locks, t)?.sha256 !== fileSha(root, t));
     if (!changes.length) { console.log("✓ already locked with these exact contents — nothing to do"); return; }
-    const relocks = changes.filter((t) => lockFor(reg.locks, t));
-    const question = `Approve and lock ${changes.length} file(s) as ${opts.reviewedBy}?${relocks.length ? ` (re-approves new contents of ${relocks.join(", ")})` : ""}\n  ${changes.join("\n  ")}\nAgents will be denied any change to them.`;
+    const relocks = changes.filter((t) => lockFor(reg.locks, t)), by = approver(root, opts.reviewedBy);
+    const question = `Approve and lock ${changes.length} file(s) as ${by}?${relocks.length ? ` (re-approves new contents of ${relocks.join(", ")})` : ""}\n  ${changes.join("\n  ")}\nAgents will be denied any change to them.`;
     if (!(await confirmHuman(question))) return fail("not locked: `hunch lock` needs a human to confirm in an interactive terminal");
     for (const t of changes) {
-      const { lock, previous } = setLock(root, t, { kind: opts.kind as LockKind, approvedBy: opts.reviewedBy, note: opts.note });
+      const { lock, previous } = setLock(root, t, { kind: opts.kind as LockKind, approvedBy: by, note: opts.note });
       console.log(`✓ ${previous ? "re-approved" : "locked"} ${lock.path} (${lock.sha256.slice(0, 19)}…)`);
     }
     console.log(`Commit ${LOCKS_FILE} so the lock applies to everyone.`);
@@ -4930,15 +4950,15 @@ program
   .command("unlock")
   .description("Release a locked design file so it can be edited again. Interactive terminal only.")
   .argument("<file>", "repo-relative locked file")
-  .requiredOption("--reviewed-by <name>", "who releases the lock")
-  .action(async (file: string, opts: { reviewedBy: string }) => {
+  .option("--reviewed-by <name>", "who releases the lock (default: your name in Git)")
+  .action(async (file: string, opts: { reviewedBy?: string }) => {
     const root = findRoot();
     const target = repoRelativeTarget(resolve(file), root);
     const reg = readLocks(root);
     if (reg.corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
     const lock = lockFor(reg.locks, target);
     if (!lock) return fail(`${target} is not locked`);
-    if (!(await confirmHuman(`Unlock ${lock.path} (approved by ${lock.approved_by}) as ${opts.reviewedBy}? Agents will be able to change it.`))) {
+    if (!(await confirmHuman(`Unlock ${lock.path} (approved by ${lock.approved_by}) as ${approver(root, opts.reviewedBy)}? Agents will be able to change it.`))) {
       return fail("not unlocked: `hunch unlock` needs a human to confirm in an interactive terminal");
     }
     removeLock(root, lock.path);
@@ -4959,7 +4979,7 @@ program
     } else if (reg.corrupt) {
       console.log(`✗ ${LOCKS_FILE} is not a valid lock registry`);
     } else if (!reg.locks.length) {
-      console.log("No locked files. Lock an approved HLD with: hunch lock <file> --reviewed-by <you>");
+      console.log("No locked files. Lock an approved HLD with: hunch lock <file>");
     } else {
       for (const l of reg.locks) {
         const status = problems.find((p) => p.path === l.path)?.kind;
@@ -5038,7 +5058,7 @@ program
         console.log(`  hunch hld-answer ${target} --question ${next.id} "<answer>"`);
         console.log(`  first: ${next.question}`);
       } else {
-        console.log(`\nNo open questions. Review and approve: hunch hld-approve ${target} --reviewed-by <you>`);
+        console.log(`\nNo open questions. Review and approve: hunch hld-approve ${target}`);
       }
       console.log(`Draft: ${hldPlace(store, root, target)}`);
     } catch (e) {
@@ -5106,7 +5126,7 @@ program
       const q = nextHldQuestion(next);
       console.log(`✓ ${opts.skip ? "skipped" : "answered"} ${questionId}; ${hldOpenCount(next)} open`);
       if (q) console.log(`  next: ${q.id} — ${q.question}`);
-      else console.log(`  All answered. Review and approve: hunch hld-approve ${next.source} --reviewed-by <you>`);
+      else console.log(`  All answered. Review and approve: hunch hld-approve ${next.source}`);
     } catch (e) {
       return fail((e as Error).message);
     } finally {
@@ -5118,8 +5138,8 @@ program
   .command("hld-approve")
   .description("Approve a fully answered HLD draft as the project's design. Locks the source file and its answers so agents cannot change them. Interactive terminal only.")
   .argument("<file>", "repo-relative HLD file")
-  .requiredOption("--reviewed-by <name>", "who approves the design")
-  .action(async (file: string, opts: { reviewedBy: string }) => {
+  .option("--reviewed-by <name>", "who approves the design (default: your name in Git)")
+  .action(async (file: string, opts: { reviewedBy?: string }) => {
     const { store, root } = storeFor();
     try {
       const target = hldTarget(file, root);
@@ -5128,21 +5148,21 @@ program
       if (draft.source !== target) return fail(`${hldDraftPath(target!)} belongs to ${draft.source}, not ${target}`);
       if (designHome(store, root, draft.source).own) return fail(`${draft.source} is private to you, and approving it locks the file for everyone. Share it first: hunch work share ${draft.source}`);
       if (readLocks(root).corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
-      const reviewedSha = hldSourceSha(root, draft.source);
-      const approved = approveHldDraft(draft, reviewedSha, opts.reviewedBy);
+      const reviewedSha = hldSourceSha(root, draft.source), by = approver(root, opts.reviewedBy);
+      const approved = approveHldDraft(draft, reviewedSha, by);
       console.log(`${draft.source} — "${draft.title}": ${draft.nodes.length} component(s), ${draft.edges.length} connection(s)`);
       for (const q of draft.questions) printQuestion(q);
       const agentAnswers = draft.questions.filter((q) => q.answer?.via === "agent").length;
-      const question = `\nApprove this design and its ${draft.questions.length} answer(s) as ${opts.reviewedBy}?${agentAnswers ? ` (${agentAnswers} answer(s) were recorded by your coding assistant; check they are what you said)` : ""}\nBoth ${draft.source} and ${hldDraftPath(draft.source)} will be locked.`;
+      const question = `\nApprove this design and its ${draft.questions.length} answer(s) as ${by}?${agentAnswers ? ` (${agentAnswers} answer(s) were recorded by your coding assistant; check they are what you said)` : ""}\nBoth ${draft.source} and ${hldDraftPath(draft.source)} will be locked.`;
       if (!(await confirmHuman(question))) return fail("not approved: `hunch hld-approve` needs a human to confirm in an interactive terminal");
       // re-check after the prompt: the registry must still be writable and the source the bytes the human reviewed
       if (readLocks(root).corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
       if (hldSourceSha(root, draft.source) !== reviewedSha) return fail(`${draft.source} changed while it was being reviewed; run hld-approve again`);
       const overlay = store.memoryOverlayDir;
       saveHldDraft(store, root, approved);
-      setLock(root, draft.source, { kind: draft.format === "markdown" ? "hld" : "diagram", approvedBy: opts.reviewedBy, note: overlay ? externalHldAnswersNote(approved) : "approved HLD", expectSha: reviewedSha });
+      setLock(root, draft.source, { kind: draft.format === "markdown" ? "hld" : "diagram", approvedBy: by, note: overlay ? externalHldAnswersNote(approved) : "approved HLD", expectSha: reviewedSha });
       if (overlay) removeLock(root, hldDraftPath(draft.source));
-      else setLock(root, hldDraftPath(draft.source), { kind: "hld", approvedBy: opts.reviewedBy, note: `answers for ${draft.source}` });
+      else setLock(root, hldDraftPath(draft.source), { kind: "hld", approvedBy: by, note: `answers for ${draft.source}` });
       console.log(`✓ approved and locked ${draft.source}`);
       console.log(`Commit ${overlay ? "" : `${hldDraftPath(draft.source)} and `}${LOCKS_FILE}, then run \`hunch export-hld\` to refresh the standard HLD.`);
     } catch (e) {
@@ -6434,20 +6454,35 @@ program
   .command("firmness")
   .description("Get or set how firmly agent lifecycle hooks enforce Hunch before edits.")
   .argument("[level]", "off | advisory | firm | strict (omit to print the current level)")
+  .option("--here", "only for this copy of the project on this machine; nothing the team shares changes")
   .option("--json", "print the current level + choices as JSON (for the VS Code switch)")
-  .action((level: string | undefined, opts: { json?: boolean }) => {
+  .action((level: string | undefined, opts: { json?: boolean; here?: boolean }) => {
     const paths = hunchPaths(findRoot());
     if (!level) {
       if (opts.json) { console.log(JSON.stringify({ firmness: readConfig(paths).firmness, levels: FIRMNESS_LEVELS })); return; }
-      console.log(`firmness: ${readConfig(paths).firmness}`);
+      console.log(`firmness: ${readConfig(paths).firmness}${firmnessHere(paths) ? ` (this copy only; the project's is ${readSharedConfig(paths).firmness})` : ""}`);
       console.log(`levels:   ${FIRMNESS_LEVELS.join(" | ")}  (set with: hunch firmness <level>)`);
       return;
     }
     if (!isFirmness(level)) {
       return fail(`firmness must be one of: ${FIRMNESS_LEVELS.join(", ")}`);
     }
-    const next = writeConfig(paths, { firmness: level }).firmness;
-    console.log(`✓ firmness set to ${next} (takes effect on the next agent edit — no restart needed).`);
+    const now = "(takes effect on the next agent edit — no restart needed)";
+    try {
+      if (opts.here) {
+        // Back at the project's own level there is nothing left to keep apart.
+        writeFirmnessHere(paths, level === readSharedConfig(paths).firmness ? null : level);
+        console.log(`✓ firmness set to ${level} in this copy of the project only ${now}.`);
+        return;
+      }
+      writeConfig(paths, { firmness: level }, "person");
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error));
+    }
+    console.log(`✓ firmness set to ${level} ${now}.`);
+    console.log(`  It holds for everybody once you commit .hunch/config.json; Hunch won't. For this copy only: hunch firmness ${level} --here`);
+    const here = firmnessHere(paths);
+    if (here && here !== level) console.log(`  ⚠ this copy stays at ${here}, set with --here. To follow the project: hunch firmness ${level} --here`);
   });
 
 /** After an index run: the source files it could not read. */
@@ -6491,7 +6526,7 @@ program
     } catch (error) {
       return fail(error instanceof Error ? error.message : String(error));
     }
-    console.log(`✓ ${n} ${clear ? "reset to the default" : `set to ${value.trim().toLowerCase()}`} in .hunch/config.json (commit it to share with the team).`);
+    console.log(`✓ ${n} ${clear ? "reset to the default" : `set to ${value.trim().toLowerCase()}`} in .hunch/config.json (it holds for everybody once you commit it; Hunch won't).`);
     if (n === "chat_notes" && hookSwitch(n, root).value !== true) dropChat(root);
     if (hookSwitch(n, root).source === "env") console.log(`  note: ${HOOK_SWITCH_ENV[n]} is set in this environment and overrides the config here.`);
     if (n === "lean_grounding") console.log("  run `hunch grounding --refresh` to rewrite the grounding blocks; MCP instructions change on the next server start.");

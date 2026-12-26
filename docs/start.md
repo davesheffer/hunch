@@ -190,7 +190,7 @@ In each project that uses Hunch:
 hunch update
 ```
 
-This updates Hunch and everything it set up in the project. Your own settings stay. Commit the changed files and restart your assistant. `hunch update --dry-run` shows what would happen. You can also ask your assistant to "update Hunch".
+This updates Hunch and everything it set up in the project. When the new version listens to more in an assistant you already use with Hunch, that is added too. Other assistants are left alone, and your own settings stay. Commit the changed files and restart your assistant. `hunch update --dry-run` shows what would happen. You can also ask your assistant to "update Hunch".
 
 ## Remove
 

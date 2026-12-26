@@ -1324,6 +1324,14 @@
       }
     ]
   },
+  "firmness --here": {
+    "tests": [
+      {
+        "file": "test/people-and-versions.test.ts",
+        "title": "off on this machine only, and `hunch` says it is off and how to turn it on"
+      }
+    ]
+  },
   "firmness --json": {
     "tests": [
       {

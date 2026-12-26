@@ -5,6 +5,7 @@ import { pendingSignoffs } from "../integrations/signoffSession.js";
 import { actionableEscalations } from "../core/escalations.js";
 import { readEvents } from "../core/events.js";
 import { findLeftovers } from "../core/leftovers.js";
+import { configNeeds } from "../core/config.js";
 import { hunchPaths, hunchPathsForDir } from "../core/paths.js";
 import { deliveredSince } from "../core/served.js";
 import { unpushedMemory } from "../extractors/git.js";
@@ -37,6 +38,7 @@ export async function needsYou(store: HunchStore, root: string): Promise<string[
   const open = actionableEscalations(await openQuestions(store, root)).filter((e) => e.kind !== "premise-stale").length;
   const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0, broken = store.damagedFiles().length;
   return [
+    ...configNeeds(hunchPaths(root)),
     ...(broken ? [`${many(broken, "saved record")} can't be read and ${broken === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken === 1 ? "it" : "them"} back`] : []),
     ...(memoryElsewhere(root) ? ["this project's memory, kept in a private place, isn't connected on this computer: hunch private --repo <its address>"] : []),
     ...(sign ? [`${many(sign, "rule or decision", "rules or decisions")} to sign: tell your assistant "what needs my sign-off?"`] : []),

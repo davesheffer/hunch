@@ -82,6 +82,9 @@ export function isSignificant(meta: { body: string }, a: DiffAnalysis, files: st
   return false;
 }
 
+/** Kinds of change that are kept however small: a fix also marks the decisions whose code it corrected. */
+const NAMES_A_CHOICE = /^(?:feat|perf|refactor|security)\b[^:]*:|^\w+(?:\([^)]*\))?!:/i;
+
 /** "Update x to 2.1" says what the diff says; only a cause is worth keeping beside a moved version. */
 const CAUSE = /\b(?:because|since|so that|due to|until|to (?:avoid|prevent|fix|keep|support|allow)|breaks?|broken|conflict(?:s|ing)?|incompatible)\b/i;
 
@@ -269,6 +272,11 @@ export async function syncCommit(
   // Nobody said why: a model could only retell the diff, and the draft isn't shown unasked.
   const saysWhy = !!input.pr || messageSaysWhy(meta) || diffSaysWhy(diff);
   if (!saysWhy && !chat && !opts.force && !opts.deep && !wantVerify && provider.name !== "deterministic") provider = new DeterministicProvider();
+  // Without a model the draft would only say "changed code in a.ts": such records filled `hunch why`
+  // and made each other look out of date.
+  if (!saysWhy && !said && !opts.force && provider.name === "deterministic" && !NAMES_A_CHOICE.test(meta.subject) && !isFixSubject(meta.subject) && !isSignificant(meta, analysis, substantiveFiles)) {
+    return { status: "skipped", reason: "a small change, and nobody said why" };
+  }
   let draft = await draftDecisionSafe(provider, input);
   // The Critic pass: audit the draft against the commit, PRUNE unsupported alternatives
   // (BEFORE they scaffold tripwires below) and consequences, and lower confidence on weak

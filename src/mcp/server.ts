@@ -20,6 +20,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { callerArgs, withNested } from "./callerArgs.js";
+import { noSuchFile, whyLine } from "../core/whyNothing.js";
 import { hunchPaths, findRoot, repoFiles, toPosixTarget, repoRelativeTarget } from "../core/paths.js";
 import { matchSymbolsTiered } from "../core/glob.js";
 import { resolveMcpToolset } from "./toolset.js";
@@ -1873,7 +1874,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       const records = (max: number): string[] => {
         const text = (value: string): string => value.length > max ? `${value.slice(0, max).trimEnd()}…` : value;
         return [
-          ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${standing(d)}] ${d.date.slice(0, 10)} ${d.title}${d.decision === bareTitle(d.title) ? "" : `\n      ${text(d.decision)}`}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
+          ...(decisions.shown.length ? [`\nDECISIONS:\n${decisions.shown.map((d) => `  • ${d.id} [${standing(d)}] ${d.date.slice(0, 10)} ${d.title}${whyLine(d) === bareTitle(d.title) ? "" : `\n      ${text(whyLine(d))}`}${provLine(d)}`).join("\n")}${decisions.note}`] : []),
           ...(constraints.shown.length ? [`\nCONSTRAINTS (must not break):\n${constraints.shown.map((c) => `  • ${c.id} [${c.severity}${ruleStateTag(c)}] ${text(c.statement)}${provLine(c)}`).join("\n")}${constraints.note}`] : []),
           ...(bugs.shown.length ? [`\nBUG HISTORY:\n${bugs.shown.map((b) => `  • ${b.id} [${b.status}/${b.severity}] ${b.title}${b.root_cause === b.title ? "" : `\n      root cause: ${text(b.root_cause)}`}${provLine(b)}`).join("\n")}${bugs.note}`] : []),
         ];
@@ -1891,7 +1892,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       if (recentTasks.length) {
         parts.push(`\nRECENT TASKS (agent work that touched this):\n${recentTasks.map((t) => `  • ${t.id} ${t.finished_at.slice(0, 10)} ${t.title} — ${t.lessons.length} lesson(s), ${t.applied.length} applied, ${t.saved.length} saved${t.conformance.some((c) => c.outcome === "violated") ? ", rule VIOLATED" : ""}`).join("\n")}`);
       }
-      if (parts.length === 1) parts.push(memoryElsewhere(root) ? `\n${ELSEWHERE}` : "\n(No recorded decisions/bugs/constraints yet for this target.)");
+      if (parts.length === 1) parts.push(memoryElsewhere(root) ? `\n${ELSEWHERE}` : `\n(${((none) => (none ? `${none} ` : ""))(noSuchFile(root, target))}No recorded decisions/bugs/constraints yet for this target.)`);
       else parts[0] += ` ${LOOKUP_DATA_FRAMING}`;
       return ok(parts.join("\n") + (w.decisions.length ? "" : unreadable(store)));
     },
@@ -2435,7 +2436,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Import a high-level design",
       description:
-        "Import a design (Markdown with Mermaid, .mmd, draw.io) and close its gaps with the human, ONE question at a time: import returns the protocol and first question, next the next one, answer records the HUMAN's answer (never your guess), status lists drafts. Only a human approves: `hunch hld-approve <file> --reviewed-by <name>`.",
+        "Import a design (Markdown with Mermaid, .mmd, draw.io) and close its gaps with the human, ONE question at a time: import returns the protocol and first question, next the next one, answer records the HUMAN's answer (never your guess), status lists drafts. Only a human approves: `hunch hld-approve <file>`.",
       inputSchema: {
         action: z.enum(["import", "next", "answer", "status"]),
         file: z.string().max(1024).optional().describe("repo-relative; required except for status"),

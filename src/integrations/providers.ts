@@ -443,6 +443,14 @@ export function writeVscodeHooks(root: string, inv: Invocation): string {
   });
 }
 
+/** Bring the hooks file of an assistant that is set up here to what this version listens to: the new
+ *  event, or the new tool names. Events somebody removed stay removed. */
+export function renewProviderHooks(root: string, assistant: "cursor" | "vscode" | "antigravity", inv: Invocation): void {
+  if (assistant === "antigravity") writeAntigravityHooks(root, inv);
+  else if (assistant === "cursor") writeHookConfig(join(root, ".cursor", "hooks.json"), { preCompact: [{ command: hookCommand(inv, "cursor") }] });
+  else writeHookConfig(join(root, ".github", "hooks", "hunch.json"), { PreCompact: [{ type: "command", command: hookCommand(inv, "vscode") }] });
+}
+
 const WINDSURF_EVENTS = ["pre_user_prompt", "pre_write_code", "post_write_code", "post_run_command"] as const;
 
 /** The published npx pin (any version), in the current spelling and in the fully

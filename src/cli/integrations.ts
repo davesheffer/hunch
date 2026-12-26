@@ -1,10 +1,13 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Command } from "commander";
 import { findRoot } from "../core/paths.js";
-import { CAPABILITIES, HARNESSES, expectedVersion, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
+import { CAPABILITIES, HARNESSES, expectedVersion, hooksToRenew, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
 import { refreshCiWorkflows } from "../integrations/ciAction.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
+import { renewProviderHooks } from "../integrations/providers.js";
 import { refreshSlashCommands } from "../integrations/scaffold.js";
-import { resolveInvocation } from "./invocation.js";
+import { publishedMcpInvocation, resolveInvocation } from "./invocation.js";
 import { describeGitignoreUpgrade, upgradeManagedGitignore } from "../integrations/gitignore.js";
 
 export function registerIntegrationCommands(program: Command, refreshGrounding: () => string[]): void {
@@ -50,6 +53,15 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
       };
       refresh("CI workflow", () => refreshCiWorkflows(root, expectedVersion(root)));
       if (setUp) {
+        const renewed: string[] = [];
+        for (const name of hooksToRenew(root)) {
+          const file = HARNESSES[name].hooks;
+          // A shared file that runs the published package stays on it.
+          const published = readFileSync(join(root, file), "utf8").includes("@davesheffer/hunch@");
+          try { renewProviderHooks(root, name, published ? publishedMcpInvocation() : resolveInvocation().mcp); renewed.push(file); }
+          catch (error) { console.log(`${file} not updated: ${(error as Error).message}`); }
+        }
+        if (renewed.length) console.log(`Updated hooks to what this version listens to: ${renewed.join(", ")}`);
         refresh("slash commands", () => refreshSlashCommands(root));
         refresh("git hooks (this clone only)", () => refreshGitHooks(root, resolveInvocation().shell));
       }
