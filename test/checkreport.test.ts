@@ -178,3 +178,15 @@ test("at the commit, a rule that only covers a changed file gets one line; a bro
   assert.match(text, /No moment\n +con_m · in: a\.ts\n +rationale: Bundle size\n +✗ breaks it — a\.ts: moment/);
   assert.doesNotMatch(renderText(r), /rationale: (—|\n)/, "no empty reason, anywhere");
 });
+
+test("at a commit a long list is counted after the first ones, and what is broken comes first", () => {
+  const rule = (n: number, over: object = {}) => ({ id: `con_${n}`, severity: "warning" as const, statement: `rule ${n}`, rationale: "", files: ["a.ts"], strictBlocks: false, ...over });
+  const direct = [...Array.from({ length: 30 }, (_, n) => rule(n)), rule(99, { severity: "blocking", strictBlocks: true, broken: [{ file: "a.ts", evidence: ["import x"] }] })];
+  const r = base({ direct });
+  const brief = renderText(r, [], true);
+  assert.ok(brief.split("\n").length < 25, brief);
+  assert.match(brief, /Directly touches 31/);
+  assert.ok(brief.indexOf("con_99") > 0 && brief.indexOf("con_99") < brief.indexOf("con_0"));
+  assert.match(brief, /…and 23 more: hunch check/);
+  assert.equal(renderText(r).includes("more: hunch check"), false, "by hand everything is listed");
+});
