@@ -23,6 +23,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { liveSuccessor, type HunchStore } from "../store/hunchStore.js";
 import { isBareDraft } from "./statedReason.js";
 import { toPosixTarget } from "./paths.js";
+import { rejectedYetTaken } from "./dupdetect.js";
 import { currentForTopic, elsewhere, isLive } from "./topics.js";
 import { evaluatePremises, type PremiseEnv } from "./premises.js";
 import { namesGone, withdrawnOnly, type Doc } from "./livingDocs.js";
@@ -32,11 +33,13 @@ import { STALE_MARKER, SRC_REF } from "./docscan.js";
 import { computeWikiDrift } from "../wiki/wiki.js";
 import { leftLines, readDocs, readSpecs } from "../integrations/docEcho.js";
 import { ADR_FILE_RE } from "../extractors/adrImport.js";
+import { adrChanges } from "../integrations/adrFollow.js";
+import { exportedHlds } from "../integrations/generatedExports.js";
 import { computeMadrDrift, readMadrManifest } from "../integrations/madrManifest.js";
 import { rulesWithoutFiles } from "../extractors/moves.js";
 import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo, lastRemovalOf } from "../extractors/git.js";
 
-export const DRIFT_KINDS = ["dead-ref", "rule-covers-nothing", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "doc-names-withdrawn", "doc-left-behind", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
+export const DRIFT_KINDS = ["dead-ref", "rule-covers-nothing", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "doc-names-withdrawn", "doc-left-behind", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan", "adr-changed", "hld-stale", "rejected-taken"] as const;
 export type DriftKind = typeof DRIFT_KINDS[number];
 
 export interface DriftFinding {
@@ -279,6 +282,18 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
   //     leaking into a public drift report is the same class of bug as one
   //     leaking into the export itself). Fires only where a corpus was exported.
   if (!recordsOnly) findings.push(...computeMadrDrift(store.json.loadAll("decisions"), root));
+
+  // 6b'. The other way round: a document somebody imported says something else now.
+  if (!recordsOnly) findings.push(...adrChanges(store, root).map((c) => ({ kind: "adr-changed" as const, id: c.rel, detail: c.text })));
+  // Without the local graph every design document would look behind.
+  if (!recordsOnly && !store.graphMissing()) for (const { file, state } of exportedHlds(store, root)) {
+    if (state === "stale") findings.push({ kind: "hld-stale", id: file, detail: "written before the memory last changed" });
+  }
+
+  // 2b. REJECTED-TAKEN: two current decisions about one file, and the later takes what the earlier turned down.
+  for (const { taken, of, option } of rejectedYetTaken(decisions.filter((d) => isLive(d) && !isBareDraft(d) && !elsewhere(d)))) {
+    findings.push({ kind: "rejected-taken", id: taken.id, detail: `"${taken.title}" takes what ${of.id} "${of.title}" turned down (${option.replace(/\s+/g, " ").slice(0, 80)}), and both are current` });
+  }
 
   // 6c. RULE-COVERS-NOTHING: a rule that had files, and lost all of them to a move Git can't prove
   //     or a deletion. It looks armed and never fires. One made for files to come is no drift.

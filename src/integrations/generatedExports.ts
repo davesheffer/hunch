@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { approvalState, exportState, exportTitle, HLD_MARKER_PREFIX, listDrafts, renderHld } from "../core/hld.js";
+import { approvalState, type ExportState, exportState, exportTitle, HLD_MARKER_PREFIX, listDrafts, renderHld } from "../core/hld.js";
 import { writeFileAtomic } from "../core/io.js";
 import { readLocks } from "../core/locks.js";
 import { foreignRepoEnv } from "../extractors/git.js";
@@ -27,16 +27,29 @@ export function refreshExportsAfterMove(store: HunchStore, root: string): { chan
   const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
   if (adr && (adr.written || adr.removed)) changed.push(`${adr.dir}/`);
   if (adr) kept.push(...adr.skippedEdited.map((name) => `${adr.dir}/${name}`));
+  const hld = refreshHlds(store, root);
+  return { changed: [...changed, ...hld.changed], kept: [...kept, ...hld.kept] };
+}
+
+/** The exported design documents in this repository, each with how it stands to the records. */
+export function exportedHlds(store: HunchStore, root: string): { file: string; state: ExportState; fresh: string }[] {
   let files: string[] = [];
   try {
     files = execFileSync("git", ["-C", root, "-c", "grep.fullName=false", "grep", "--no-color", "--untracked", "-lzF", "-e", HLD_MARKER_PREFIX, "--", ":(exclude).hunch"], {
       encoding: "utf8", env: foreignRepoEnv(process.env), stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024,
     }).split("\0").filter(Boolean);
   } catch { /* none, or no Git here */ }
-  if (!files.length) return { changed, kept };
-  const fresh = renderPublicHld(store, root), locked = new Set(readLocks(root).locks.map((l) => l.path));
-  for (const file of files) {
-    const state = exportState(readFileSync(join(root, file), "utf8"), fresh);
+  if (!files.length) return [];
+  const fresh = renderPublicHld(store, root);
+  return files.flatMap((file) => {
+    try { return [{ file, fresh, state: exportState(readFileSync(join(root, file), "utf8"), fresh) }]; } catch { return []; }
+  });
+}
+
+/** Write the outdated ones again; one that a person edited or locked stays. */
+export function refreshHlds(store: HunchStore, root: string): { changed: string[]; kept: string[] } {
+  const changed: string[] = [], kept: string[] = [], locked = new Set(readLocks(root).locks.map((l) => l.path));
+  for (const { file, state, fresh } of exportedHlds(store, root)) {
     if (state === "edited" || (state === "stale" && locked.has(file))) kept.push(file);
     if (state !== "stale" || locked.has(file)) continue;
     writeFileAtomic(join(root, file), fresh);

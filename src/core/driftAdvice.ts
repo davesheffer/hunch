@@ -22,6 +22,9 @@ export const DRIFT_ADVICE: Record<DriftKind, string> = {
   "madr-stale": "Heal: `hunch export-adr` writes the decision documents again.",
   "madr-edited": "Heal: put the change into the decision and export again, or delete the hunch:generated marker to keep the file as your own.",
   "madr-orphan": "Heal: delete the file, or run `hunch export-adr`. If the decision became private, delete it: the file is public.",
+  "adr-changed": "Heal: `hunch sync` takes over a new status by itself when nobody signed the decision. For the rest a person runs `hunch import-adr <folder>` again.",
+  "hld-stale": "Heal: `hunch sync` writes it again. A locked one a person unlocks first.",
+  "rejected-taken": "Heal: ask the user. If the later one replaces the earlier: `hunch supersede <earlier> --by <later>`. If both hold, give each its own topic.",
 };
 
 /** The findings, each kind together and followed by its way out. */
@@ -57,4 +60,7 @@ export const DRIFT_PLAIN: Record<DriftKind, string> = {
   "madr-stale": "A decision document is out of date",
   "madr-edited": "A decision document was changed by hand",
   "madr-orphan": "A decision document has no decision any more",
+  "adr-changed": "An imported decision document says something else than the memory",
+  "hld-stale": "The exported design document is out of date",
+  "rejected-taken": "A decision takes what another current one turned down",
 };

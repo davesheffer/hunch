@@ -185,7 +185,7 @@ import {
   unverifiedNag,
 } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
-import { draftDuplicateOf, isAcceptedDuplicateAnchor } from "../core/dupdetect.js";
+import { draftDuplicateOf, isAcceptedDuplicateAnchor, mayReplace, takesRejected } from "../core/dupdetect.js";
 import { planAutoReview, planMutations, type AutoReviewPlan, type AutoReviewEntry } from "../core/autoreview.js";
 import { scanDecision, injectionReason } from "../core/injectionScan.js";
 import type { RelevanceVerdict, ExistingDecisionRef } from "../synthesis/provider.js";
@@ -6404,6 +6404,12 @@ program
       else console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
       if (closed) console.log(`✓ ${closed.id} superseded by ${after.id}.${docEchoNote(root, closed, after as Decision)}`);
       if (kind === "decision") for (const l of watchLines(after as Decision)) console.log(`  watching for ${l}`);
+      if (kind === "decision") {
+        const others = store.recsInHome("decisions", home), taken = takesRejected(after as Decision, others);
+        const older = taken.length ? taken.map((x) => x.of) : mayReplace(after as Decision, others);
+        for (const { of, option } of taken) console.log(`  ⚠ ${of.id} "${of.title}" turned this down: ${option}`);
+        if (older.length) console.log(`  Does it replace ${older.map((d) => `${d.id} "${d.title}"`).join(" or ")}? Then: hunch supersede ${older[0]!.id} --by ${after.id}. If both stand, do nothing.`);
+      }
       if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
       const waiting = home === "private" && flush === "committed" ? unpushedLine(store) : "";
       if (waiting) console.log(`  ⚠ ${waiting}`);

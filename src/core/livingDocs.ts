@@ -161,7 +161,7 @@ export function stillSaying(docs: readonly Doc[], old: Decision, next: Decision 
 const CODE = /[\w@.-]+(?:\/[\w@.[\]-]+)*\.[A-Za-z][\w]{0,9}\b/g;
 /** `was`: the name the document gives a file that has been renamed since. `outdated`: what became of
  *  the decision this line was written for. */
-export interface SpecPassage { rel: string; line: number; heading: string; text: string; was?: string; outdated?: string }
+export interface SpecPassage { rel: string; line: number; heading: string; text: string; was?: string; outdated?: string; /** Other specs that name the file and are not shown. */ also?: string[] }
 const baseName = (f: string): string => f.slice(f.lastIndexOf("/") + 1);
 const extension = (f: string): string => f.slice(f.lastIndexOf(".") + 1);
 /** How a document's name for a file is read: the file, null for one two files share, and undefined
@@ -184,9 +184,10 @@ export function unknownNames(docs: readonly Doc[], files: readonly string[]): st
     .filter((name) => kinds.has(extension(name)) && !/\.mdx?$/i.test(name) && read(name) === undefined);
 }
 
-/** Code file -> the spec sections that name it, those about the fewest files first. `moved`: what a
- *  file is called now, by the name a document still gives it. */
-export function specPassages(docs: readonly Doc[], files: readonly string[], moved: ReadonlyMap<string, string> = new Map()): Map<string, SpecPassage[]> {
+/** Code file -> the spec sections that name it, those about the fewest files first, then the
+ *  newest. `moved`: what a file is called now, by the name a document still gives it. `show`: how
+ *  many for each file; the last one names the documents left out. */
+export function specPassages(docs: readonly Doc[], files: readonly string[], moved: ReadonlyMap<string, string> = new Map(), show = Infinity, changed: (rels: string[]) => ReadonlyMap<string, number> = () => new Map()): Map<string, SpecPassage[]> {
   const read = fileNames(files);
   const found = new Map<string, (SpecPassage & { names: number })[]>();
   for (const s of docs.filter((d) => docKind(d) === "spec").flatMap(docSections)) {
@@ -197,7 +198,14 @@ export function specPassages(docs: readonly Doc[], files: readonly string[], mov
     }
     for (const [file, at] of here) (found.get(file) ?? found.set(file, []).get(file)!).push({ rel: s.rel, heading: s.heading, ...at, names: here.size });
   }
-  return new Map([...found].map(([file, all]) => [file, all.sort((a, b) => a.names - b.names || a.line - b.line).map(({ names: _, ...p }) => p)]));
+  const crowded = [...found.values()].filter((all) => all.length > show).flat();
+  const at = crowded.length ? changed([...new Set(crowded.map((p) => p.rel))]) : new Map<string, number>();
+  return new Map([...found].map(([file, all]) => {
+    const sorted = all.sort((a, b) => a.names - b.names || (at.get(b.rel) ?? 0) - (at.get(a.rel) ?? 0) || a.line - b.line).map(({ names: _, ...p }): SpecPassage => p);
+    const shown = sorted.slice(0, show), also = [...new Set(sorted.slice(show).map((p) => p.rel))].filter((rel) => !shown.some((p) => p.rel === rel));
+    if (also.length) shown.at(-1)!.also = also;
+    return [file, shown];
+  }));
 }
 
 /** The document marked as a spec, everything else in it untouched; null when its front matter can't

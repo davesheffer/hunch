@@ -9,9 +9,11 @@ import { docKind, specPassages, stillSaying, unknownNames, withdrawnOnly, type D
 import type { Decision } from "../core/types.js";
 import { liveSuccessor } from "../store/hunchStore.js";
 import { isBareDraft } from "../core/statedReason.js";
-import { commitThatAdded, linesAddedToDocs, trackedFiles, whereMoved, writtenByMe } from "../extractors/git.js";
+import { changedSince, commitThatAdded, linesAddedToDocs, trackedFiles, whereMoved, writtenByMe } from "../extractors/git.js";
 
 const MAX_SHOWN = 2;
+/** Documents that nobody touched for longer count as equally old. */
+const SPEC_AGE_MS = 3 * 365 * 86_400_000;
 
 /** The repository's hand-kept markdown. */
 export function readDocs(root: string): Doc[] {
@@ -84,7 +86,7 @@ function keepIn(root: string, file: readonly string[], what: unknown): void {
 }
 
 /** The specs as they are now. Git is asked only about names it was not asked about before. */
-export function readSpecs(root: string, docs = readDocs(root)): { passages: Map<string, SpecPassage[]>; specs: string[]; likely: string[]; moved: Record<string, string> } {
+export function readSpecs(root: string, docs = readDocs(root), show = Infinity): { passages: Map<string, SpecPassage[]>; specs: string[]; likely: string[]; moved: Record<string, string> } {
   const kind = (k: string): Doc[] => docs.filter((d) => docKind(d) === k);
   const specs = kind("spec"), likely = kind("likely").map((d) => d.rel).sort();
   if (!specs.length) return { passages: new Map(), specs: [], likely, moved: {} };
@@ -92,7 +94,7 @@ export function readSpecs(root: string, docs = readDocs(root)): { passages: Map<
   const names = unknownNames(specs, files), stillFits = (n: string): boolean => before[n] === "" || known.has(before[n] ?? "");
   const asked = whereMoved(names.filter((n) => !stillFits(n)), known, root);
   const moved = Object.fromEntries(names.map((n) => [n, stillFits(n) ? before[n]! : asked.get(n) ?? ""]));
-  return { passages: specPassages(specs, files, new Map(Object.entries(moved).filter(([, to]) => to))), specs: specs.map((d) => d.rel).sort(), likely, moved };
+  return { passages: specPassages(specs, files, new Map(Object.entries(moved).filter(([, to]) => to)), show, (rels) => changedSince(rels, Date.now() - SPEC_AGE_MS, root)), specs: specs.map((d) => d.rel).sort(), likely, moved };
 }
 
 /** Code file -> what the team's specs say where they name it. Read again when the rule files are
@@ -100,7 +102,7 @@ export function readSpecs(root: string, docs = readDocs(root)): { passages: Map<
 export function specsByFile(root: string, opts: { again?: boolean; decisions?: readonly Decision[] } = {}): Map<string, SpecPassage[]> {
   const had = kept(root);
   if (!opts.again) return new Map(had?.files);
-  const docs = readDocs(root), { passages, specs, likely, moved } = readSpecs(root, docs);
+  const docs = readDocs(root), { passages, specs, likely, moved } = readSpecs(root, docs, MAX_SHOWN);
   const left = passages.size && opts.decisions ? leftLines(root, opts.decisions, docs) : [];
   for (const p of [...passages.values()].flat()) {
     const l = left.find((x) => x.rel === p.rel && x.line === p.line);
@@ -109,7 +111,7 @@ export function specsByFile(root: string, opts: { again?: boolean; decisions?: r
   // Where a team already marks its specs, the documents it left out were left out on purpose.
   const offered = had?.offered ?? (specs.length ? likely : undefined);
   if (had || passages.size || likely.length) {
-    keep(root, { files: [...passages].map(([f, all]) => [f, all.slice(0, MAX_SHOWN)]), moved, likely, ...(offered ? { offered } : {}) });
+    keep(root, { files: [...passages], moved, likely, ...(offered ? { offered } : {}) });
   }
   return passages;
 }

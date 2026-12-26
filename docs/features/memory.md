@@ -65,6 +65,8 @@ error: topic "cart-life" already has a live decision: dec_e290237499 ("Cart kept
 
 With `--supersedes`, the new decision takes over the topic and the old one becomes history.
 
+Without a topic, Hunch asks. When the new decision takes what another one on the same file turned down, it names that one and the command that replaces it. `hunch sync` and `hunch drift` keep naming the two until one replaces the other, or each has its own topic.
+
 ## Change your mind
 
 Nothing is overwritten. The old answer stays readable as history.

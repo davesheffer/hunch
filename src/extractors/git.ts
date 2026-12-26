@@ -3631,6 +3631,10 @@ export function commitsSaying(patterns: readonly string[], after: number, refs: 
 }
 const since = (after: number): string[] => (after > 0 ? [`--since=${Math.floor(after / 1000) - 1}`] : []);
 
+/** The last commits that touched this file, newest first. */
+export const commitsOf = (file: string, max: number, cwd: string): string[] =>
+  gitSafe(["log", `-${max}`, "--format=%H", "--", file], cwd).split("\n").filter(Boolean);
+
 /** File -> when a commit last changed it (ms), for these files and folders and only after `after`. */
 export function changedSince(files: readonly string[], after: number, cwd: string): Map<string, number> {
   const out = new Map<string, number>();

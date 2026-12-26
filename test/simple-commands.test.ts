@@ -12,6 +12,7 @@ import { recordServed } from "../src/core/served.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 import { mkConstraint, prov } from "./helpers.js";
+import { adrDecisionId } from "../src/extractors/adrImport.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 
 const OLD = "dec_aaaaaaaaaa", NEW = "dec_bbbbbbbbbb";
@@ -159,4 +160,70 @@ test("the daily check reaches assistants that take a prompt hook's text later, a
   assert.doesNotMatch(hook("windsurf", { agent_action_name: "pre_user_prompt", trajectory_id: "w1", tool_info: { user_prompt: "add a price column to the invoice table" } }), /daily check/);
   hook("cursor", { hook_event_name: "beforeSubmitPrompt", conversation_id: "c1", generation_id: "g1", prompt: "add a price column to the invoice table" });
   assert.match(hook("cursor", { hook_event_name: "postToolUse", conversation_id: "c1", generation_id: "g1", tool_name: "Read", tool_input: { file_path: join(p.dir, "docs/auth.md") }, tool_output: "ok" }), /daily check[\s\S]*docs\/auth\.md/);
+});
+
+const adr = (title: string, status: string, text = "One store less.") => `# ${title}\n\n## Status\n\n${status}\n\n## Context\n\n${text}\n\n## Decision\n\n${title}.\n`;
+
+test("hunch sync takes over a new status of an imported document, and only says the rest", (t) => {
+  const p = project(t), one = "docs/adr/0001-cache.md", two = "docs/adr/0002-queue.md", three = "docs/adr/0003-redis.md";
+  p.put(one, adr("Cache in postgres", "Accepted")); p.put(two, adr("Queue in postgres", "Accepted")); p.put("docs/adr/0004-logs.md", adr("Logs as text", "Accepted"));
+  p.git("add", "-A"); p.git("commit", "-qm", "one");
+  p.hunch(["import-adr"]);
+  const read = (rel: string) => p.inStore((s) => s.json.get("decisions", adrDecisionId(rel)))!;
+  p.git("add", "-A"); p.git("commit", "-qm", "memory");
+  assert.match(p.hunch(["sync"]), /✓ Everything is in order|✓ Everything else is in order|Needs you:\n {2}• 3 rules or decisions to sign/);
+
+  // Signed: the second one belongs to a person.
+  p.inStore((s) => { const d = s.json.get("decisions", adrDecisionId(two))!; s.json.put("decisions", { ...d, provenance: { ...d.provenance, source: "imported:madr+human_confirmed" } }); });
+  p.put(one, adr("Cache in postgres", "Superseded by [ADR-3](0003-redis.md)"));
+  assert.doesNotMatch(p.hunch(["sync"]), /Took over/, "not while it is being written");
+  p.put(two, adr("Queue in postgres", "Rejected"));
+  p.put("docs/adr/0004-logs.md", adr("Logs as text", "Accepted", "Easy to search."));
+  p.put(three, adr("Cache in redis", "Accepted"));
+  p.git("add", "-A"); p.git("commit", "-qm", "redis");
+  const out = p.hunch(["sync"]);
+  assert.match(out, new RegExp(`✓ Took over from ${one}: ${adrDecisionId(one)} is superseded now`));
+  assert.equal(read(one).status, "superseded");
+  assert.ok(read(one).valid_to);
+  assert.equal(read(one).superseded_by, null, "its successor was never imported");
+  assert.equal(read(two).status, "accepted");
+  assert.equal(p.inStore((s) => s.json.get("decisions", adrDecisionId(three))), undefined);
+  const drift = p.hunch(["drift"]);
+  assert.match(drift, new RegExp(`\\[adr-changed\\] ${two} — it says "Rejected" now, .* signed by a person`));
+  assert.match(drift, /\[adr-changed\] docs\/adr — 0003-redis\.md is not in the memory/);
+  assert.match(drift, /\[adr-changed\] docs\/adr\/0004-logs\.md — it changed since it was imported/);
+  assert.doesNotMatch(drift, /0001-cache/);
+  assert.doesNotMatch(p.hunch(["sync"]), /Took over/);
+  p.hunch(["import-adr"]);
+  assert.doesNotMatch(p.hunch(["drift"]), /adr-changed/);
+  assert.equal(read(one).superseded_by, adrDecisionId(three));
+});
+
+test("hunch sync writes the exported design document again, unless a person edited it", (t) => {
+  const p = project(t), file = join(p.dir, "docs/hld/HLD.md");
+  p.put("src/a.js", "export const a = 1;\n");
+  p.git("add", "-A"); p.git("commit", "-qm", "one");
+  p.hunch(["index"]); p.hunch(["export-hld"]);
+  assert.doesNotMatch(p.hunch(["drift"]), /hld-stale/);
+  p.inStore((s) => s.json.put("decisions", decision({ id: NEW, title: "Sessions in Postgres" })));
+  assert.match(p.hunch(["drift"]), /\[hld-stale\] docs\/hld\/HLD\.md/);
+  assert.match(p.hunch(["sync"]), /✓ Updated .*docs\/hld\/HLD\.md/);
+  assert.match(readFileSync(file, "utf8"), /Sessions in Postgres/);
+  assert.doesNotMatch(p.hunch(["drift"]), /hld-stale/);
+  writeFileSync(file, readFileSync(file, "utf8") + "mine\n");
+  p.inStore((s) => s.json.put("decisions", decision({ id: OLD, title: "Mail by queue" })));
+  p.hunch(["sync"]);
+  assert.match(readFileSync(file, "utf8"), /mine\n$/);
+});
+
+test("hunch new asks when a decision takes what another turned down, and drift keeps naming it", (t) => {
+  const p = project(t);
+  p.put("src/cache.js", "export const a = 1;\n"); p.git("add", "-A"); p.git("commit", "-qm", "one");
+  p.hunch(["new", "decision", "--title", "Keep the cache in postgres", "--text", "Rows, not a service.", "--rejected", "redis", "--file", "src/cache.js"]);
+  const out = p.hunch(["new", "decision", "--title", "Use redis for the cache", "--text", "Postgres is too slow for it.", "--file", "src/cache.js"]);
+  assert.match(out, /⚠ dec_[0-9a-f]{10} "Keep the cache in postgres" turned this down: redis/);
+  const fix = /Then: hunch (supersede dec_\w+ --by dec_\w+)\./.exec(out)![1]!;
+  assert.match(p.hunch(["drift"]), /\[rejected-taken\] dec_[0-9a-f]{10} — "Use redis for the cache" takes what/);
+  p.hunch(fix.split(" "));
+  assert.doesNotMatch(p.hunch(["drift"]), /rejected-taken/);
 });

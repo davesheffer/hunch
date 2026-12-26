@@ -302,3 +302,18 @@ test("marking says when a document stays silent, and why one isn't read", (t) =>
   assert.equal(out.status, 1);
   assert.match(run().stdout, /Marked, but silent because of their own status:\n {2}docs\/draft-spec\.md {2}\(status: draft\)/);
 });
+
+test("three specs name one file: the newest two are shown, and the third is named", (t) => {
+  const r = repo(t), git = (at: string, rel: string): void => {
+    execFileSync("git", ["add", "-A"], { cwd: r.root });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-qm", rel, "--no-verify"], { cwd: r.root, env: { ...process.env, GIT_AUTHOR_DATE: at, GIT_COMMITTER_DATE: at } });
+  };
+  r.put("src/pay.ts", "export const a = 1;\n");
+  const month = (n: number): string => new Date(Date.now() - n * 30 * 86_400_000).toISOString();
+  for (const [name, ago] of [["a", 9], ["b", 3], ["c", 1]] as const) { r.put(`docs/${name}.md`, `---\nhunch: spec\n---\n# Pay ${name}\n\nRule ${name} for \`src/pay.ts\`.\n`); git(month(ago), name); }
+  const shown = specsByFile(r.root, { again: true }).get("src/pay.ts")!;
+  assert.deepEqual(shown.map((p) => p.rel), ["docs/c.md", "docs/b.md"]);
+  assert.deepEqual(specsByFile(r.root).get("src/pay.ts"), shown, "a hook reads the same");
+  const lines = linesForFiles(["src/pay.ts"], [], { decisions: [], bugs: [], specs: specsByFile(r.root) });
+  assert.match([...lines.values()].join("\n"), /\(docs\/b\.md:6; also in docs\/a\.md\)/);
+});
