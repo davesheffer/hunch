@@ -1252,7 +1252,7 @@ export class HunchStore {
         insCon.run({ id: c.id, type: c.type, statement: c.statement, scope: JSON.stringify(c.scope),
           sev: c.severity, enf: c.enforcement, rat: c.rationale, sd: c.source_decision, viol: JSON.stringify(c.violations),
           ps: c.provenance.source, pc: c.provenance.confidence, pe: JSON.stringify(c.provenance.evidence) });
-        fts(c.id, "constraints", c.statement, `${c.rationale} ${c.scope.join(" ")}`);
+        fts(c.id, "constraints", c.statement, `${c.rationale} ${c.english ? `${c.english} ` : ""}${c.scope.join(" ")}`);
       }
       counts.constraints = cons.length;
     }
@@ -3455,7 +3455,7 @@ const SEARCH_CONTEXT_FILE_CAP = 12;
  *  row back for embeddings and embedHash(), so FTS, vectors and the reconcile hash
  *  can never disagree — changing this text re-embeds on the next reindex. */
 export function decisionSearchBody(d: Decision, compNames: ReadonlyMap<string, string> = new Map()): string {
-  const prose = `${d.context} ${d.decision} ${d.consequences.join(" ")}`;
+  const prose = `${d.context} ${d.decision} ${d.consequences.join(" ")}${d.english ? ` ${d.english}` : ""}`;
   const ctx: string[] = [];
   if (d.topic) ctx.push(`Topic: ${d.topic}.`);
   const comps = [...new Set(d.related_components.map((id) => compNames.get(id) ?? id))];

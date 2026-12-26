@@ -6,6 +6,7 @@ import { stripHostBlocks } from "./correction.js";
 export interface SaidRule {
   rule: string;
   rationale?: string;
+  english?: string;
   scope_hint_file?: string;
   applies_to_all?: boolean;
   severity?: "blocking";
@@ -16,6 +17,11 @@ export const SAY_THE_RULE =
   "From here on, whatever language the user writes in: when a message holds a rule or a correction that should hold next time too, follow it and end your reply with it on a line of its own, and Hunch saves it, no tool call: " +
   "`Hunch rule: <the rule, in the user's words>. Why: <reason> (<file or folder it covers, or everywhere>)`. " +
   "\"Hunch strict rule:\" if they said never or must; \"; replaces con_...\" in the brackets if it reverses a rule. Not for a one-off change, and don't ask first.";
+
+/** Told once, to somebody who writes in another script: memory is found by words, and most of it is in English. */
+export const IN_ENGLISH_TOO =
+  "The user doesn't write in English. Ask Hunch's memory in English too, and give what you save an `english` line; in a `Hunch rule:` line put ` English: <the rule in English>.` before ` Why:`.";
+export const otherScript = (text: string): boolean => (text.match(/[^\P{L}\p{Script=Latin}]/gu)?.length ?? 0) > 3;
 
 const FENCED = /^[ \t]*(```|~~~)[\s\S]*?^[ \t]*\1[ \t]*$/gm;
 const LINE = /^[ \t]*(?:[-*][ \t]+)?[`*_]*Hunch (strict )?rule:[`*_]*[ \t]*(\S.*)$/gim;
@@ -43,10 +49,10 @@ export function saidRules(message: string | undefined, exists: (path: string) =>
     let text = rest!.trim().replace(/[`*_]+$/, "").trim();
     const last = /\s*\(([^()]+)\)\.?$/.exec(text), where = last ? place(last[1]!, exists) : undefined;
     if (last && where) text = text.slice(0, last.index);
-    const [rule, ...why] = text.split(/\s+Why:\s+/);
+    const [said, ...why] = text.split(/\s+Why:\s+/), [rule, english] = said!.split(/\s+English:\s+/);
     // The form itself, quoted back, is no rule.
     if (!rule || rule.length < 8 || rule.includes("<")) continue;
-    found.push({ rule: rule.trim(), ...(why.length ? { rationale: why.join(" ").trim() } : {}), ...(where ?? {}), ...(strict ? { severity: "blocking" as const } : {}) });
+    found.push({ rule: rule.trim(), ...(english ? { english: english.trim() } : {}), ...(why.length ? { rationale: why.join(" ").trim() } : {}), ...(where ?? {}), ...(strict ? { severity: "blocking" as const } : {}) });
     if (found.length === MAX_RULES) break;
   }
   return found;

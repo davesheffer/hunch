@@ -81,6 +81,8 @@ export function editRecord(kind: MemoryKind, rec: MemoryRecord, change: EditChan
   const before = rec as unknown as Record<string, unknown>;
   patch = Object.fromEntries(Object.entries(patch).filter(([k, v]) => before[k] !== v));
   if (!Object.keys(patch).length) return { ok: true, record: rec, changed: false };
+  // Written for the old words.
+  if (("title" in patch || change.text !== undefined) && before.english) patch.english = undefined;
   const next = withoutOtherEdits(stamp(rec, patch as Partial<MemoryRecord>, now), (field) => field in patch);
   return { ok: true, record: kind === "decision" || kind === "constraint" ? unsign(next, "rationale" in patch) : next, changed: true };
 }

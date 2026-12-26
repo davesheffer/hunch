@@ -2308,7 +2308,7 @@ Takes: `decision` (needed), `capture_token`, `task_id`.
 
 Save a person's correction as a draft rule.
 
-Takes: `rule` (needed), `scope_hint_file`, `severity`, `applies_to_all`, `type`, `rationale`, `source_decision`, `private`, `capture_token`, `supersedes`, `task_id`.
+Takes: `rule` (needed), `english`, `scope_hint_file`, `severity`, `applies_to_all`, `type`, `rationale`, `source_decision`, `private`, `capture_token`, `supersedes`, `task_id`.
 
 ### hunch_challenge
 

@@ -23,7 +23,7 @@ There is nothing to set up. When you work in a project that has no Hunch, your a
 > shop has no Hunch yet, which remembers the reasons behind the project for every later session. Add it?
 
 - **Yes** adds it on the spot: a `.hunch` folder and a few lines in `.gitignore`. Your assistant can save decisions right away. Commit the files, and every later session has the memory.
-- **No** leaves one small file, `.hunch-removed`. Commit it, and nobody is asked again in that project, in the cloud either.
+- **No** leaves one small file, `.hunch-removed`, that only holds your answer. Commit it, and nobody is asked again in that project, in the cloud either. You can delete it whenever you like.
 - **No answer** counts as "not now". You are not asked again on that computer. A cloud session starts on a new machine, so it may ask once more there.
 
 You can change your mind whenever you like. Ask "do I have Hunch here?" and your assistant tells you, also that you said no before. Then say yes.

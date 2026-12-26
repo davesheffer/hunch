@@ -99,6 +99,10 @@ Some of these need a person once a record is signed. See [Sign-off](sign-off.md)
 
 Records are committed with your code or kept in a [shared memory](team.md). When two people change the same record at once, Hunch merges what it can and asks about the rest.
 
+## In any language
+
+Talk to your assistant in your own language. What it saves stays in your words, with one line in English beside it, so a teammate who asks in English finds it too. Records from before 2.3 don't have that line; ask your assistant to save an important one again to add it.
+
 ## Limits
 
 - A draft made from a commit knows only what the commit says. It is marked as uncertain.

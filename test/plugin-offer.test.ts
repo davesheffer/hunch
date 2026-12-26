@@ -48,7 +48,7 @@ test("offer: a no stays in the project, so a new machine doesn't ask either; bri
   const { at, repo, git, say, settle, work } = place(t); repo("shop");
   say(at("shop"), prompt("hi"));
   assert.match(settle("no", "shop").stdout, /\.hunch-removed/);
-  assert.match(readFileSync(join(at("shop"), ".hunch-removed"), "utf8"), /said on \d{4}-\d\d-\d\d.*\n.*delete this file/);
+  assert.match(readFileSync(join(at("shop"), ".hunch-removed"), "utf8"), /said on \d{4}-\d\d-\d\d.*\n\nHunch is not installed here.*\nYou can delete it, no problem/);
   git(at("shop"), "add", "-A"); git(at("shop"), "commit", "-qm", "no"); git(work, "clone", "-q", at("shop"), "clone");
   const cloud = { CLAUDE_CODE_REMOTE: "true", MACHINE: "two" };
   assert.equal(say(at("clone"), prompt("fix the total", "c"), cloud), "");

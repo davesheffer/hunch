@@ -1758,7 +1758,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Search memory",
       description:
-        "Search decisions, bugs, constraints and code symbols by words. Not for a known file or symbol (hunch_why) or where code lives (hunch_structure).",
+        "Search decisions, bugs, constraints and symbols by words. Not for a known file or symbol (hunch_why) or where code lives (hunch_structure).",
       inputSchema: { query: z.string() },
     },
     async ({ query }): Promise<ToolResult> => {
@@ -1801,13 +1801,13 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_why",
     {
-      title: "Why code is this way",
+      title: "Why code is so",
       description:
-        "The decisions, bugs and constraints behind code, with what was rejected. current = a topic's live decision; timeline = how decisions changed; bugs = past bugs like a symptom (call before fixing a failure). Not for a task brief (hunch_context) or search (hunch_query).",
+        "The decisions, bugs and constraints behind code, with what was rejected. current = a topic's live decision; timeline = its history; bugs = past bugs like a symptom (before fixing a failure). Not for a task brief (hunch_context) or search (hunch_query).",
       inputSchema: {
         target: z.string().describe("file, symbol or record id; a topic for current, a symptom for bugs"),
         view: z.enum(["why", "current", "timeline", "bugs"]).optional(),
-        as_of: z.string().optional().describe("as believed at this commit, tag or branch"),
+        as_of: z.string().optional().describe("as of this commit, tag or branch"),
         page: z.number().int().min(1).optional(),
       },
     },
@@ -2650,6 +2650,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           title: z.string(),
           context: z.string().optional(),
           decision: z.string().optional().describe("name any other repo it binds"),
+          english: z.string().optional().describe("if the rest isn't"),
           consequences: z.array(z.string()).optional(),
           alternatives_rejected: z.array(z.string()).optional(),
           comeback: z.array(z.string()).optional().describe("per rejected alternative, same order: what in code or config would bring it back, \"\" if nothing. Packages anywhere (npm: pypi: go: composer: gem: crate: maven: nuget: image: action: tf: chart:), e.g. \"npm:moment npm:moment-timezone\", \"go:github.com/spf13/viper\"; code in a folder, as wide as the decision: \"symbol:localStorage in src\", \"pattern:^export default in src/ui\""),
@@ -2795,6 +2796,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           status: decision.status ?? "accepted",
           context: decision.context ?? prior?.context ?? "",
           decision: decision.decision ?? prior?.decision ?? "",
+          // The English line of a text that has changed since would find the wrong thing.
+          ...((english) => (english ? { english } : {}))(decision.english?.trim() || (decision.title === prior?.title && (decision.decision ?? prior?.decision) === prior?.decision ? prior?.english : undefined)),
           consequences: decision.consequences ?? prior?.consequences ?? [],
           alternatives_rejected: decision.alternatives_rejected ?? prior?.alternatives_rejected ?? [],
           rejected_tripwires: existing?.rejected_tripwires ?? [], // preserve confirmed tripwires across re-record
@@ -3002,14 +3005,15 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   server.registerTool(
     "hunch_record_correction",
     {
-      title: "Turn a correction into a rule",
+      title: "Record a rule",
       description:
-        "When a human corrects you ('never call X here'), save it as a rule for every assistant. Not for a design choice (hunch_record_decision) or a gap (hunch_record_finding).",
+        "A human corrects you ('never call X here'): save it as a rule for every assistant. Not for a design choice (hunch_record_decision) or a gap (hunch_record_finding).",
       inputSchema: {
         rule: z.string().describe("in the human's words"),
+        english: z.string().optional(),
         scope_hint_file: z.string().optional().describe("file it was about"),
-        severity: z.enum(["advisory", "warning", "blocking"]).optional().describe("blocking only when the human said never/must"),
-        applies_to_all: z.boolean().optional().describe("ONLY for a truly repo-wide rule"),
+        severity: z.enum(["advisory", "warning", "blocking"]).optional().describe("blocking only for never/must"),
+        applies_to_all: z.boolean().optional().describe("truly repo-wide only"),
         type: z.enum(["security", "performance", "correctness", "architecture", "compliance"]).optional(),
         rationale: z.string().optional(),
         source_decision: z.string().optional().describe("id of a decision"),
@@ -3068,6 +3072,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const runCtx = currentRunContext();
         const rec: Constraint = {
           ...built,
+          ...((english) => (english ? { english } : {}))(input.english?.trim() || existing?.english),
           // A retired rule re-recorded by an agent comes back as an unapproved draft, never as live authority.
           status: existing && existing.status !== "retired" ? existing.status : "draft",
           challenge: existing && existing.status !== "retired" ? existing.challenge ?? null : null,

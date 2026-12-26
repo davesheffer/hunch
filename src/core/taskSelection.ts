@@ -405,14 +405,14 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     candidates.push({ id, kind, title, tokens: termTokens(text.join(" ")), anchors, priority, listable });
   };
   for (const c of records.constraints) {
-    consider(c.id, "constraint", c.statement, [c.statement, c.rationale], c.scope,
+    consider(c.id, "constraint", c.statement, [c.statement, c.rationale, c.english ?? ""], c.scope,
       paths.reduce((best, path) => Math.max(best, constraintScore(c, "builder", path)), constraintScore(c, "builder", "")), c.severity !== "blocking");
     if (orders.length) candidates[candidates.length - 1]!.order = answersOrder(c.statement);
   }
   for (const d of records.decisions) {
     // The short name of a rejected option doesn't count here: whether it is proposed or merely
     // mentioned is for proposedOption to tell.
-    consider(d.id, "decision", d.title, [bareTitle(d.title), d.context, d.decision, ...d.alternatives_rejected.map(withoutShortName)], d.related_files,
+    consider(d.id, "decision", d.title, [bareTitle(d.title), d.context, d.decision, ...d.alternatives_rejected.map(withoutShortName), d.english ?? ""], d.related_files,
       base.decisions + (d.status === "accepted" ? 20 : 0) + (d.provenance.confidence ?? 0), true);
     const last = candidates[candidates.length - 1]!;
     last.proposed = proposedOption(own, d.alternatives_rejected, last.tokens);

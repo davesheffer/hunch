@@ -22,7 +22,7 @@ import { HunchStore, type AssembledContext, type VetoHit } from "../store/hunchS
 import { currentBranch, earlierPaths, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
-import { saidRules, SAY_THE_RULE } from "../core/saidRules.js";
+import { IN_ENGLISH_TOO, otherScript, saidRules, SAY_THE_RULE } from "../core/saidRules.js";
 import { saveNudge, talkEndedUnsaved } from "../core/saveNudge.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
@@ -520,6 +520,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         const person = !reply && !evt.agent_id && !!stripHostBlocks(evt.prompt ?? "").trim() && !nonTaskPromptReason(evt.prompt);
         // This host hands its assistant's closing message to the stop hook: rules are saved from there,
         // also one that comes with the very first request.
+        if (person && otherScript(evt.prompt ?? "") && injectionMode(evt.session_id, "in-english", IN_ENGLISH_TOO) === "full") parts.push(IN_ENGLISH_TOO);
         if (provider === "claude") { if (!isCorrection && person && injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full") parts.push(SAY_THE_RULE); }
         else if (isCorrection) injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH);
         else if (person && (sessionFiles(evt.session_id).length || injectionMode(evt.session_id, "had-prompt", "1") === "delta") && injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH) === "full") parts.push(CORRECTION_WATCH);

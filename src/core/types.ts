@@ -374,6 +374,7 @@ export const DecisionSchema = z.object({
   source_run: z.string().nullable().optional(),
   context: z.string().default(""),
   decision: z.string().default(""),
+  english: z.string().optional().describe("one line in English, for finding it, when the record is in another language"),
   consequences: z.array(z.string()).default([]),
   alternatives_rejected: z.array(z.string()).default([]),
   rejected_tripwires: z.array(RejectedTripwireSchema).default([]).describe("machine-checkable signals for alternatives_rejected (Veto Guard)"),
@@ -459,6 +460,7 @@ export const ConstraintSchema = z.object({
     })
     .nullable()
     .default(null),
+  english: z.string().optional().describe("one line in English, for finding it, when the record is in another language"),
   rationale: z.string().default(""),
   source_decision: z.string().nullable().default(null),
   violations: z.array(z.string()).default([]),

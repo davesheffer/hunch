@@ -54,7 +54,7 @@ async function settle(what, given) {
   const store = await answers(); save(store, { ...json(store), [key(dir)]: { answer: what, on: today() } });
   if (what === "no") {
     if (F.existsSync(P.join(dir, ".hunch"))) { console.error(`${P.basename(dir)} has Hunch memory already; nothing was changed. To take Hunch out, run hunch uninstall.`); return 1; }
-    F.writeFileSync(P.join(dir, OFF), `No Hunch in this project, said on ${today()}. This file keeps it from asking again.\nChanged your mind? Tell your assistant "add Hunch", or delete this file.\n`);
+    F.writeFileSync(P.join(dir, OFF), `No Hunch in this project, said on ${today()}.\n\nHunch is not installed here: this file only remembers the answer, so nobody is asked again.\nYou can delete it, no problem. To add Hunch after all, tell your assistant "add Hunch".\n`);
     console.log(`Noted in ${OFF}: nobody is asked again here, in any session that has this file. Let it go along with the next commit. Say so in one short sentence.`); return 0;
   }
   // Hunch refuses to set itself up while the no stands, and this is the person's yes.
