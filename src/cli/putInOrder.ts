@@ -3,7 +3,7 @@ import { DRIFT_PLAIN } from "../core/driftAdvice.js";
 import { computeDrift, type DriftFinding } from "../core/drift.js";
 import { isImportedAdrDecision } from "../core/importReview.js";
 import { collisionText } from "../core/leftovers.js";
-import { configNeeds, savingStopped } from "../core/config.js";
+import { configNeeds, holdsEveryWrite, readAutoCommitPolicy, savingStopped } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
 import { notEnglish } from "../core/saidRules.js";
 import { topicCollisions } from "../core/topics.js";
@@ -110,8 +110,8 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   });
 
   if (!stopped) await attempt("Generated documents", () => {
-    const refreshed = refreshExistingGrounding(root, store);
-    if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}`);
+    const refreshed = refreshExistingGrounding(root, store, { asked: true });
+    if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}${git && holdsEveryWrite(readAutoCommitPolicy(paths.hunch)) ? " for you to commit" : ""}`);
     const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
     if (adr && (adr.written || adr.removed)) did.push(`Updated the decision documents in ${adr.dir}/`);
     const hld = store.graphMissing() ? [] : refreshHlds(store, root).changed;
