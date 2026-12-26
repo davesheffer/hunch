@@ -5,7 +5,7 @@
  */
 import { isReadBug } from "../core/unreadBug.js";
 import { joinTestsLines, testsLine, testsOf } from "../core/testFiles.js";
-import { countedInHistory, findingLine, historyInFiles, linesForFiles, ruleFilesText, rulesInFiles, saysLittle } from "../integrations/ruleFiles.js";
+import { countedInHistory, findingLine, historyInFiles, linesForFiles, loadsRuleFiles, ruleFilesText, rulesInFiles, saysLittle } from "../integrations/ruleFiles.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { offerSpecs, specsByFile } from "../integrations/docEcho.js";
 import { bringRuleFiles, correctionsFor, historyIsNew, savedHere, unreadIn } from "../integrations/historyNews.js";
@@ -1358,7 +1358,7 @@ function changedSinceRead(root: string, store: HunchStore, provider: HookProvide
 const openedKey = (evt: HunchHookInput): string => `opened${evt.agent_id ? `:${reportHash(evt.agent_id).slice(7, 19)}` : ""}`;
 function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHookInput, openStore: () => HunchStore | null): string {
   // Where the memory for an edit comes after it, the lines on opening the file are the ones in time.
-  const read = evt.tool_name === "Read" && provider !== "claude" && contextReach(provider, "PostToolUse") !== "never" ? evt.tool_input?.file_path : undefined;
+  const read = evt.tool_name === "Read" && !loadsRuleFiles(provider, root) && contextReach(provider, "PostToolUse") !== "never" ? evt.tool_input?.file_path : undefined;
   if (contextReach(provider, "PostToolUse") === "never" || !evt.session_id || (!read && !evt.tool_input?.command) || hookSwitch("rule_files", root).value !== true) return "";
   const files = [...new Set((read ? [read] : shownFiles(evt.tool_input?.command ?? "", evt.cwd ?? root)).map((f) => toRepoRel(root, f)).filter((f) => f && !f.startsWith("..")))];
   // A file opened before needs no second look at the store: a rule recorded since then is
@@ -1400,7 +1400,7 @@ function sayOnce(root: string, provider: HookProvider, evt: HunchHookInput, mark
   const key = openedKey(evt);
   // Claude Code already gave this agent the rule files of what its file tools opened.
   const loaded: string[] = [];
-  if (provider === "claude" && evt.transcript_path && !evt.agent_id) {
+  if (loadsRuleFiles(provider, root) && evt.transcript_path && !evt.agent_id) {
     const inRules = rulesInFiles(root, constraints);
     for (const file of filesOpenedByTools(evt.transcript_path)) {
       const target = toRepoRel(root, file);
@@ -1505,7 +1505,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   // Opening the file already brought the best of its history and said how many more there are:
   // the rest comes only when it is about the task.
   const opened = toldOnOpening(evt, target, assembled);
-  const history = new Set([...opened, ...(provider === "claude" ? historyInFiles(root, target, assembled) : [])]);
+  const history = new Set([...opened, ...(loadsRuleFiles(provider, root) ? historyInFiles(root, target, assembled) : [])]);
   const counted = countedInHistory(history, assembled);
   const counts = (r: { id: string }): boolean => (selected ? selected.has(r.id) : !counted.has(r.id)) && (!little.has(r.id) || named.has(r.id));
   const ctx = {
@@ -1579,7 +1579,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     }, envelopeOptions);
     return saysSomething(rest) ? rest.text.trim() : "";
   };
-  const inFiles = provider === "claude" ? new Set([...rulesInFiles(root, ctx.constraints), ...history]) : new Set<string>();
+  const inFiles = loadsRuleFiles(provider, root) ? new Set([...rulesInFiles(root, ctx.constraints), ...history]) : new Set<string>();
   // Written after this session read them, or a choice nobody settled: said here too.
   for (const id of unreadIn(evt.agent_id ? undefined : evt.session_id, [...inFiles])) inFiles.delete(id);
   for (const d of ctx.decisions) if (isDisputed(d)) inFiles.delete(d.id);

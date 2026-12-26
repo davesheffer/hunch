@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { isolatedCliEnv, mkConstraint, tempStore, tsxLoaderUrl } from "./helpers.js";
-import { planHistoryFiles, recordLines } from "../src/integrations/ruleFiles.js";
+import { planHistoryFiles, recordLines, syncRuleFiles } from "../src/integrations/ruleFiles.js";
 import { fileHistory } from "../src/integrations/statedReasons.js";
 import { shownFiles } from "../src/core/shownFiles.js";
 import { BugSchema, FindingSchema } from "../src/core/types.js";
@@ -31,9 +31,9 @@ test("shown files: what a command prints, and nothing it writes or only searches
   for (const other of ["grep -rn a src/api/a.js", "sed -i s/a/b/ src/api/a.js", "cat src/api/a.js > src/api/b.js", "cat <<'E' > src/api/a.js\nx\nE", "cd $DIR && cat src/api/a.js", "cat $(ls src/api/*)", "node src/api/a.js", ""]) assert.deepEqual(seen(other), [], other);
 });
 
-const run = (root: string, event: Record<string, unknown>, provider = "claude") => {
+const run = (root: string, event: Record<string, unknown>, provider = "claude", startedIn = root) => {
   const r = spawnSync(process.execPath, ["--import", tsxLoaderUrl(), resolve("src/cli/index.ts"), "hook", "--provider", provider], {
-    cwd: root, encoding: "utf8", env: isolatedCliEnv({ HUNCH_HOOK_DAEMON: "0", CLAUDE_PROJECT_DIR: root, TMPDIR: join(root, ".."), TEMP: join(root, ".."), TMP: join(root, "..") }),
+    cwd: root, encoding: "utf8", env: isolatedCliEnv({ HUNCH_HOOK_DAEMON: "0", CLAUDE_PROJECT_DIR: startedIn, TMPDIR: join(root, ".."), TEMP: join(root, ".."), TMP: join(root, "..") }),
     input: JSON.stringify({ session_id: `shown-${root}`, prompt_id: "p1", cwd: root, ...event }),
   });
   assert.equal(r.status, 0, r.stderr);
@@ -121,4 +121,19 @@ test("opening a file with a shell command: rules Claude Code loaded with an earl
   assert.doesNotMatch(text, /con_api0000001/);
   save(...read("t1", "src/api/b.js"), { type: "system", subtype: "compact_boundary" });
   assert.match(run(root, { ...both, session_id: `later-${root}` }), /con_api0000001/);
+});
+
+test("a session started in another folder is told what that folder's rule files hold: Claude Code did not load them", (t) => {
+  const { store, root } = repo(t);
+  mkdirSync(join(root, ".claude"));
+  store.json.put("constraints", mkConstraint({ id: "con_api0000001", statement: "Handlers never call the database", scope: ["src/api/**"], severity: "blocking", rationale: "It locked." }));
+  syncRuleFiles(root, store.recs("constraints"), fileHistory(root, store));
+  const edit = (name: string) => ({ session_id: `${name}-${root}`, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, "src/api/a.js"), old_string: "1", new_string: "2" } });
+  const read = (name: string) => ({ session_id: `${name}-${root}`, hook_event_name: "PostToolUse", tool_name: "Read", tool_input: { file_path: join(root, "src/api/a.js") }, tool_response: {} });
+  assert.doesNotMatch(run(root, edit("in")), /never call the database/);
+  assert.match(run(root, edit("below"), "claude", join(root, "src")), /never call the database/);
+  assert.match(run(root, edit("above"), "claude", join(root, "..")), /never call the database/);
+  assert.match(run(root, edit("beside"), "claude", `${root}-other`), /never call the database/);
+  assert.equal(run(root, read("in")), "");
+  assert.match(run(root, read("above"), "claude", join(root, "..")), /never call the database/);
 });

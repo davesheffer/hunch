@@ -17,7 +17,8 @@ import { isReadBug } from "../core/unreadBug.js";
 import { testsLine, testsOf } from "../core/testFiles.js";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { realpathNorm } from "../core/paths.js";
 import { writeFileAtomic } from "../core/io.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { hookSwitch } from "../core/hookSwitches.js";
@@ -263,6 +264,13 @@ export function ownRuleFiles(root: string): string[] {
 
 /** Everything Claude Code can load by itself from here. */
 export const ruleFilesText = (root: string): string => ownRuleFiles(root).map((f) => readText(join(root, RULE_FILES_DIR, f)) ?? "").join("\n");
+
+/** Does this session load `root`'s rule files? Claude Code reads those of the folder it was started
+ *  in: none for another project, another worktree, or a session started in a subfolder. */
+export function loadsRuleFiles(provider: string, root: string, startedIn = process.env.CLAUDE_PROJECT_DIR): boolean {
+  if (provider !== "claude") return false;
+  return !startedIn || relative(realpathNorm(root), realpathNorm(startedIn)) === "";
+}
 
 /** Ids of the given rules that stand, as worded now, in a rule file on disk. */
 export function rulesInFiles(root: string, constraints: readonly Constraint[]): Set<string> {
