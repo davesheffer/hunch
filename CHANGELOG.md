@@ -38,6 +38,17 @@
 - **Asking in German, French or any other language.** Your words alone don't find a rule saved in English. Your assistant is now told so and looks in English as well; before, it only heard this for other scripts, such as Hebrew.
 - **Codex in a subfolder follows the right rules.** Started in `packages/api`, its changes were judged as if they were made at the top of the project, so rules and refusals didn't apply.
 - **Codex saves a rule without an extra step.** As in Claude Code, a rule you state goes into its closing message and Hunch saves it from there. Other assistants are no longer asked for a line that nobody read; they are asked to save it with the tool.
+- **The pull request check runs in a merge queue.** It also runs again when a pull request gets another target branch, and a run that was cancelled no longer leaves a comment. A new title costs nothing. Run `hunch update` or `hunch ci` to get the new workflow file.
+- **Your memory stays out of your npm package.** `npm publish` takes every file along when `package.json` has no `files` list, and so it took `.hunch/`. Hunch now adds its folders to an `.npmignore` you have, and otherwise `hunch init` and `hunch doctor` tell you what to add.
+- **Quiet commits.** The check at the commit says nothing when no rule has to do with the change. Hunch's own files no longer count as changed files, a rule that can't be checked gets one line, and the empty `rationale: —` is gone.
+- **Turned down for one use, free for the others.** "Redis sessions" no longer warns about Redis for a cache, and "JWT in localStorage" no longer warns about every token library or every use of localStorage.
+- **Replace a decision in one step.** `hunch new decision … --supersedes <id>` saves the new decision and closes the old one. When a topic already has a decision, the message names this command.
+- **An assistant that tries `hunch record-constraint` hears what to do instead.** That command is for a person. The message now names the way an assistant saves a rule, and shows the command as it was typed.
+- **Hunch says when Node is too old.** With a Node before 22.13 the hooks stayed silent and nothing arrived. Claude Code and Codex now say it once at the start of a session.
+- **`CLAUDE.md` and `AGENTS.md` can be one file.** A `CLAUDE.md` that is a link to `AGENTS.md` stays a link, and one that imports it with `@AGENTS.md` no longer gets the same section twice.
+- **Asking for Hunch back after `hunch uninstall` works.** The plugin found the memory and stayed silent. A yes now brings Hunch back with the memory that is still there.
+- **Settings files saved by some Windows editors work.** They start with an invisible mark (a BOM), and Hunch refused them as broken. It now reads them and keeps the mark.
+- **A project opened through a linked folder is one project.** The plugin took the link and the folder for two, and on Windows also paths that differ only in upper and lower case.
 
 ## 2.2.0 — 2026-12-26
 

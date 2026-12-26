@@ -31,6 +31,8 @@ export interface NewInput {
   rejected?: string[];
   evidence?: string[];
   feature?: string;
+  /** The decision this one replaces; its topic goes over when none is given. */
+  supersedes?: string;
   files?: string[];
   components?: string[];
   severity?: string;
@@ -59,13 +61,13 @@ const REMOVED = new Set(["rejected", "superseded", "retired", "stale", "resolved
 const refuse = (reason: string): { ok: false; reason: string } => ({ ok: false, reason });
 
 const FIELDS: Record<NewKind, ReadonlySet<keyof NewInput>> = {
-  decision: new Set(["title", "text", "context", "rejected", "feature", "files", "components", "status"]),
+  decision: new Set(["title", "text", "context", "rejected", "feature", "supersedes", "files", "components", "status"]),
   constraint: new Set(["text", "rationale", "files", "severity"]),
   finding: new Set(["title", "text", "evidence", "files", "severity"]),
 };
 const FLAG: Record<keyof NewInput, string> = {
   title: "--title", text: "--text", context: "--context", rationale: "--rationale", rejected: "--rejected",
-  evidence: "--evidence", feature: "--feature", files: "--file", components: "--component", severity: "--severity", status: "--status",
+  evidence: "--evidence", feature: "--feature", supersedes: "--supersedes", files: "--file", components: "--component", severity: "--severity", status: "--status",
 };
 
 const lines = (v?: string[]): string[] => (v ?? []).map((x) => x.trim()).filter(Boolean);
@@ -85,6 +87,12 @@ export function newRecord(kind: NewKind, input: NewInput, ctx: NewContext): Edit
   const files = lines(input.files);
 
   let rec: Decision | Constraint | Finding;
+  const replaced = input.supersedes === undefined ? undefined : ctx.decisions.find((d) => d.id === input.supersedes!.trim());
+  if (input.supersedes !== undefined) {
+    if (!replaced) return refuse(`--supersedes: decision "${input.supersedes}" not found`);
+    if (replaced.superseded_by) return refuse(`--supersedes: ${replaced.id} was already replaced by ${replaced.superseded_by}`);
+    if (input.status === "proposed") return refuse("a proposed decision replaces nothing yet: leave out --supersedes or --status proposed");
+  }
   if (kind === "decision") {
     const status = input.status ?? "accepted";
     if (status !== "proposed" && status !== "accepted") return refuse(`--status for a new decision must be proposed or accepted, not "${status}"`);
@@ -102,7 +110,7 @@ export function newRecord(kind: NewKind, input: NewInput, ctx: NewContext): Edit
       premises: [],
       related_components: [],
       related_files: [],
-      supersedes: null,
+      supersedes: replaced?.id ?? null,
       superseded_by: null,
       caused_by_bug: null,
       commit: null,
@@ -161,14 +169,14 @@ export function newRecord(kind: NewKind, input: NewInput, ctx: NewContext): Edit
   if (ctx.unreadable(kind, rec.id)) return refuse(`a file for ${rec.id} exists but can't be read — repair it (hunch doctor) before adding this again`);
 
   const components = lines(input.components);
-  const feature = input.feature?.trim();
+  const feature = input.feature?.trim() ?? replaced?.topic ?? undefined;
   if (input.feature !== undefined && !feature) return refuse("--feature can't be empty");
   if (!files.length && !components.length && !feature) return { ok: true, record: rec, changed: true };
   const change: LinkChange = {
     feature, addFiles: files, addComponents: components,
     // A constraint scoped to files is no longer repo-wide — unless a file (as linked: ./** is **) is the whole repo.
     removeFiles: kind === "constraint" && !files.some((f) => { const l = fileLink(f, ctx.home); return l.ok && l.link === "**"; }) ? ["**"] : [],
-    knownComponents: ctx.knownComponents, decisions: ctx.decisions, home: ctx.home,
+    knownComponents: ctx.knownComponents, decisions: ctx.decisions.filter((d) => d !== replaced), isNew: true, home: ctx.home,
   };
   const linked = linkRecord(kind as MemoryKind, rec, change, now);
   if (!linked.ok) return linked;

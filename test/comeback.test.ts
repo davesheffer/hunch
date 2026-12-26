@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DecisionSchema, type Decision } from "../src/core/types.js";
 import { comebackLine, comebacksOf, decidedBy, type FileEdit } from "../src/core/comeback.js";
-import { armTripwires, givenTripwires, keptTripwires, tripwiresOf, uncheckable, watchLines, watchNote } from "../src/core/tripwires.js";
+import { armTripwires, givenTripwires, keptTripwires, tripwireWords, tripwiresOf, uncheckable, watchLines, watchNote } from "../src/core/tripwires.js";
 import { mapAdrCorpus } from "../src/extractors/adrImport.js";
 import { commandBrings, commandHits } from "../src/core/shellComeback.js";
 import { signoffBrief, signoffQueue, resolveVerdict, questionHash } from "../src/core/signoff.js";
@@ -265,4 +265,21 @@ test("a function rejected for one use stays free for the others", () => {
   const env = withPattern({ title: "env() only inside config/", decision: "Everything else calls config().", alternatives_rejected: ["env() in application code"], related_files: ["app/Pay.php"] }, "pattern:\\benv\\( in app");
   assert.equal(comebacksOf(env, edit("config/ledger.php", null, "<?php\nreturn ['b' => env('B')];\n")).length, 0);
   assert.equal(comebacksOf(env, edit("app/Http/Kernel.php", null, "<?php\n$b = env('B');\n")).length, 1);
+});
+
+test("a package turned down for one use needs that use near by", () => {
+  const redis = 'import Redis from "ioredis";\nexport const r = new Redis();\n';
+  for (const said of ["Redis sessions", "Redis for sessions: one more server", "Redis as the session store"]) {
+    assert.deepEqual(back(dec(said), added("src/rates.ts", redis)), [], said);
+    assert.deepEqual(back(dec(said), added("src/session.ts", redis)), ["ioredis"], said);
+    assert.deepEqual(back(dec(said), added("src/redis.ts", redis), added("src/login.ts", 'req.session.user = id;\n')), ["ioredis"], "the client here, the use there");
+  }
+  const jwt = dec("JWT in localStorage: any script can read it");
+  assert.deepEqual(back(jwt, added("src/api.ts", 'import jwt from "jsonwebtoken";\njwt.verify(t, key);\n')), []);
+  assert.deepEqual(back(jwt, added("src/app/theme.ts", 'localStorage.setItem("theme", "dark");\n')), []);
+  assert.equal(back(jwt, added("src/app/login.ts", 'localStorage.setItem("token", t);\n')).length, 1);
+  assert.match(tripwireWords(tripwiresOf(dec("Redis sessions"))[0]!), /where the change has to do with sessions$/);
+  // The whole thing turned down, with a use in the reason or a product that is that use.
+  assert.deepEqual(back(dec("Redis: sessions got lost"), added("src/rates.ts", redis)), ["ioredis"]);
+  assert.equal(back(dec("Hotjar session recording"), added("src/heatmap.ts", 'import h from "@hotjar/browser";\n')).length, 1);
 });

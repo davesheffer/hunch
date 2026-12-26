@@ -20,8 +20,10 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { writeFileAtomic } from "../core/io.js";
 import { currentBranch, gitCommonDir, isGitRepo, isLinkedWorktree, separateGitDirLink } from "../extractors/git.js";
-import { HUNCH_END, HUNCH_START } from "./claudemd.js";
+import { docFile, HUNCH_END, HUNCH_START } from "./claudemd.js";
 import { ciWorkflowYaml } from "./ciAction.js";
+import { keepBom } from "../core/jsonc.js";
+import { stripNpmignore } from "./npmPackage.js";
 import { assertSafeTopLevelConfigFile, stripCloneExclude, stripManagedGitignore } from "./gitignore.js";
 import { isHunchHookCommand } from "./hookmatch.js";
 import { HOOK_LAUNCHER_FILE, LEGACY_HOOK_LAUNCHER_FILE, ownsLauncherText } from "./hookLauncher.js";
@@ -135,7 +137,7 @@ class Planner {
     }
     if (!mutate(json)) return;
     if (empty(json)) this.steps.push({ path: rel, kind: "delete", note: deleted(note), run: () => rmSync(file, { force: true }) });
-    else this.steps.push({ path: rel, kind: "edit", note, run: () => writeFileAtomic(file, JSON.stringify(json, null, 2) + "\n") });
+    else this.steps.push({ path: rel, kind: "edit", note, run: () => writeFileAtomic(file, keepBom(this.text(rel) ?? "", JSON.stringify(json, null, 2) + "\n")) });
   }
 
   mcpEntry(rel: string, key: string): void {
@@ -254,8 +256,9 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
     ["AGENTS.md", "# AGENTS.md"],
     [".github/copilot-instructions.md", "# Copilot instructions"],
   ];
-  for (const [rel, title] of shared) {
-    p.block(rel, HUNCH_START, HUNCH_END, "removed the Hunch instruction block (your own text is kept)", (rest) => rest.trim() === "" || rest.trim() === title);
+  // Linked docs are one file: it is edited once, and the link stays.
+  for (const rel of new Set(shared.map(([doc]) => p.rel(docFile(root, doc))))) {
+    p.block(rel, HUNCH_START, HUNCH_END, "removed the Hunch instruction block (your own text is kept)", (rest) => rest.trim() === "" || shared.some(([doc, title]) => rest.trim() === title && p.rel(docFile(root, doc)) === rel));
   }
   for (const rel of [".cursor/rules/hunch.mdc", ".windsurf/rules/hunch.md"]) {
     const cur = p.text(rel);
@@ -444,6 +447,8 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
         p.refused.push({ path: ".gitignore", reason: (e as Error).message });
       }
     }
+    const npmignore = p.text(".npmignore");
+    if (npmignore !== null && stripNpmignore(npmignore) !== npmignore) p.steps.push({ path: ".npmignore", kind: "edit", note: "removed Hunch's lines", run: () => writeFileAtomic(join(root, ".npmignore"), stripNpmignore(npmignore)) });
     if (existsSync(hunchDir)) p.steps.push({ path: ".hunch/", kind: "delete", note: `engineering memory, config and derived index (--purge)${!common && existsSync(join(personalDir(root), ".hunch")) ? ", including the records you kept private on this machine" : ""}`, run: () => rmSync(hunchDir, { recursive: true, force: true }) });
     const cache = join(root, ".hunch-cache");
     if (existsSync(cache)) p.steps.push({ path: ".hunch-cache/", kind: "delete", note: "derived cache", run: () => rmSync(cache, { recursive: true, force: true }) });

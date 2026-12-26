@@ -4,7 +4,7 @@ const F = require("fs"), P = require("path"), OS = require("os");
 const APP = P.join(__dirname, "app", "dist", "cli", "index.js"), mode = process.argv[2];
 const stat = (f) => { try { return F.statSync(f); } catch { return null; } };
 const isDir = (f) => !!stat(f)?.isDirectory();
-const json = (f) => { try { return JSON.parse(F.readFileSync(f, "utf8")); } catch { return null; } };
+const json = (f) => { try { return JSON.parse(F.readFileSync(f, "utf8").replace(/^\uFEFF/, "")); } catch { return null; } };
 /** The checkout around a folder, with or without Hunch memory. */
 const around = (dir) => {
   for (let d = P.resolve(dir); ; d = P.dirname(d)) {
@@ -12,7 +12,11 @@ const around = (dir) => {
     if (P.dirname(d) === d || d === OS.homedir()) return null;
   }
 };
-const hasMemory = (dir) => !!dir && !!stat(P.join(dir, ".hunch", "config.json"));
+/** `hunch uninstall` keeps the memory and leaves the marker: Hunch is out there, until somebody asks for it. */
+const hasMemory = (dir) => !!dir && !!stat(P.join(dir, ".hunch", "config.json")) && !stat(P.join(dir, ".hunch-removed"));
+/** One folder has several names: through a link, or with another case on Windows. */
+const real = (dir) => { try { const r = F.realpathSync.native(dir); return process.platform === "win32" ? r.toLowerCase() : r; } catch { return dir; } };
+const same = (a, b) => !!a && !!b && (a === b || real(a) === real(b));
 /** The project around a folder: the nearest checkout, if it holds Hunch memory. */
 const project = (dir) => { const d = around(dir); return hasMemory(d) ? d : null; };
 const holder = (path) => around(isDir(path) ? path : P.dirname(path));
@@ -20,7 +24,7 @@ const home = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const TMP = OS.tmpdir();
 /** HUNCH_GATE_LOG=<file>: one line per event, to see which project was found. */
 const log = (line) => { if (process.env.HUNCH_GATE_LOG) try { F.appendFileSync(process.env.HUNCH_GATE_LOG, line + "\n"); } catch { /* only a trace */ } };
-const uniq = (a) => [...new Set(a.filter(Boolean))];
+const uniq = (a) => [...new Set(a.filter(Boolean))].filter((d, i, all) => all.findIndex((o) => same(o, d)) === i);
 
 /** Does the project this session was started in run Hunch's hooks itself? Naming Hunch elsewhere in the settings is not that. */
 const ownHooks = () => ["settings.json", "settings.local.json"].some((f) => Object.values(json(P.join(home, ".claude", f))?.hooks ?? {}).some((groups) => /hunch/i.test(JSON.stringify([groups].flat().flatMap((g) => g?.hooks ?? [])))));
@@ -61,8 +65,18 @@ function projectsOf(e) {
   return ["Stop", "PreCompact"].includes(e.hook_event_name) || e.tool_name ? worked(e.session_id).slice(0, 1) : [];
 }
 
+/** The Node this runs on, when it is too old for Hunch. */
+const tooOld = (() => { const [major, minor] = process.versions.node.split(".").map(Number); return major < 22 || (major === 22 && minor < 13) ? process.versions.node : null; })();
+/** Said once, when a session starts where there is memory. A project with Hunch's own hooks says it itself. */
+function sayOff(e) {
+  if (e.hook_event_name !== "SessionStart" || e.source === "compact" || (project(home) && ownHooks())) return;
+  if (!project(home) && !inside(home).some((d) => hasMemory(P.join(home, d.name)))) return;
+  process.stdout.write(JSON.stringify({ systemMessage: `Hunch is off in this session: it needs Node 22.13 or newer, and this is Node ${tooOld}. No memory arrives and no rule is checked until Node is updated.` }));
+}
+
 async function hook(text) {
   let e; try { e = JSON.parse(text); } catch { return; }
+  if (tooOld) return sayOff(e);
   process.env.HUNCH_BY_PLUGIN = "1";
   const touched = projectsOf(e); let at = touched.filter(hasMemory);
   const tool = /^(Pre|Post)ToolUse$/.test(e.hook_event_name), prompt = e.hook_event_name === "UserPromptSubmit", bare = touched.filter((d) => !hasMemory(d));
@@ -74,12 +88,12 @@ async function hook(text) {
   if (!at.length && !more) return log(`${e.hook_event_name} ${e.tool_name || ""} projects=- remote=${process.env.CLAUDE_CODE_REMOTE || ""} home=${home}`);
   const mine = project(home), file = e.tool_input?.file_path;
   // The project of this session speaks for itself when it brings its own Hunch.
-  const own = at.includes(mine) && ownHooks(); if (own) at = at.filter((d) => d !== mine);
+  const own = at.some((d) => same(d, mine)) && ownHooks(); if (own) at = at.filter((d) => !same(d, mine));
   // Claude Code read this folder's rule files with the file.
-  if (e.tool_name === "Read" && file && at[0] === home) at = [];
+  if (e.tool_name === "Read" && file && same(at[0], home)) at = [];
   log(`${e.hook_event_name} ${e.tool_name || ""} own=${own} projects=${at.map((d) => P.basename(d)).join(",") || "-"} remote=${process.env.CLAUDE_CODE_REMOTE || ""} home=${home}`);
   if (!at.length && !more) return;
-  if ((e.tool_name || e.hook_event_name === "UserPromptSubmit") && at.join() !== mine) remember(e.session_id, at);
+  if ((e.tool_name || e.hook_event_name === "UserPromptSubmit") && !(at.length === 1 && same(at[0], mine))) remember(e.session_id, at);
   if (at.length === 1 && !more) {
     // The usual case: Hunch runs in this very process.
     process.chdir(at[0]); process.argv = [process.argv[0], APP, "hook"]; globalThis[Symbol.for("hunch.hook.input")] = text;

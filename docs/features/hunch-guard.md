@@ -9,7 +9,7 @@ Checks a change against your rules, and against what you turned down. It runs wh
 
 ## At the commit
 
-`hunch init` sets this up. It warns and lets the commit through. To stop a commit that breaks a signed blocking rule:
+`hunch init` sets this up. It warns and lets the commit through. You see nothing when no rule has to do with the change. A rule that covers a changed file but can't be checked gets one line. To stop a commit that breaks a signed blocking rule:
 
 ```bash
 hunch init --enforce-strict
@@ -32,7 +32,7 @@ hunch ci
 git add .github/workflows/hunch-guard.yml
 ```
 
-This writes a GitHub workflow. It runs on pull requests that are ready for review and comments only when something is wrong. To make it count, mark "Hunch Guard" as a required check in your repository's settings on GitHub.
+This writes a GitHub workflow. It runs on pull requests that are ready for review and comments only when something is wrong. It checks again when you push, when the pull request gets another target branch, and in a merge queue. To make it count, mark "Hunch Guard" as a required check in your repository's settings on GitHub.
 
 ## Example
 
@@ -68,7 +68,7 @@ A change that only brings back something rejected, and that nobody signed, gets 
 | A draft rule is broken | Is mentioned, marked "nobody signed it yet" |
 | A rejected approach comes back | Is mentioned. Fails only when a person accepted the decision as blocking |
 
-You, or your assistant, write a rule with `hunch record-constraint` or in chat. It can be checked when it names what is forbidden: `--forbid-dep` for packages, `--forbid-symbol` for names in the code, `--match` for a piece of text.
+Tell your assistant a rule in chat and it saves it, or write one yourself in the terminal with `hunch record-constraint`. It can be checked when it names what is forbidden: `--forbid-dep` for packages, `--forbid-symbol` for names in the code, `--match` for a piece of text.
 
 ## Settings
 

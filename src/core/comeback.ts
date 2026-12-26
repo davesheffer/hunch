@@ -6,7 +6,7 @@
 import type { Decision, RejectedTripwire } from "./types.js";
 import { ChangeContent, type FileChange } from "./changeContent.js";
 import { factsIn, isSource, mayHoldFacts, saysNothing, type Fact } from "./codeFacts.js";
-import { aboutIt, allowedIn, chosenNames, draftGate, factMatches, inScope, parseSpec, reach, tripwiresOf, type Spec } from "./tripwires.js";
+import { aboutIt, allowedIn, chosenNames, draftGate, factMatches, inScope, otherUse, parseSpec, reach, tripwiresOf, type Spec } from "./tripwires.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { isTestFile } from "./testFiles.js";
 
@@ -100,11 +100,13 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
   let chosen: ((f: Fact) => boolean) | null = null;
   for (const tripwire of tripwiresOf(d, gate)) {
     const signed = isHumanConfirmed(tripwire.provenance.source);
+    // The use may be in another file of the same change: the client here, the session store there.
+    const elsewhere = (f: string): boolean => !signed && otherUse(tripwire, `${f} ${content.texts?.after([f]).get(f) ?? ""} ${[...content.changes].map(([file, c]) => `${file} ${c.added.join("\n")}`).join("\n")}`);
     const specs = tripwire.forbids.deps.map(parseSpec).filter((s): s is Spec => !!s);
     if (specs.length && gained.length) {
       const hits = new Set(specs.flatMap((s) => matching(s, gained)));
       const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || specs.some((s) => /[/\\:.]/.test(s.name) && !s.name.includes("*") && factMatches(s, f) && !(chosen ??= chosenFact(d))(f, true)) || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
-        .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length);
+        .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length && !elsewhere(g.file));
       if (found.length) {
         out.push({ tripwire, tier: "dep", evidence: [...new Set(found.flatMap((g) => g.facts.map(factWords)))].slice(0, 4), files: found.map((g) => g.file) });
         continue;
@@ -128,7 +130,7 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     });
     if (!signed && broken.length) {
       const fine = allowedIn(d);
-      broken = broken.filter((b) => !fine.some((f) => b.file.startsWith(`${f}/`) || b.file === f) && aboutIt(d, tripwire, `${b.file} ${content.texts?.after([b.file]).get(b.file) ?? content.changes.get(b.file)?.added.join("\n") ?? ""}`));
+      broken = broken.filter((b) => !fine.some((f) => b.file.startsWith(`${f}/`) || b.file === f) && !elsewhere(b.file) && aboutIt(d, tripwire, `${b.file} ${content.texts?.after([b.file]).get(b.file) ?? content.changes.get(b.file)?.added.join("\n") ?? ""}`));
     }
     if (broken.length) out.push({ tripwire, tier: broken[0]!.match.tier, evidence: [...new Set(broken.flatMap((b) => b.match.evidence))].slice(0, 4), files: broken.map((b) => b.file) });
   }

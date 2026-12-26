@@ -1941,6 +1941,14 @@
       }
     ]
   },
+  "new --supersedes": {
+    "tests": [
+      {
+        "file": "test/memory-new.test.ts",
+        "title": "cli:new decision --supersedes replaces the old one and takes over its topic"
+      }
+    ]
+  },
   "new --text": {
     "tests": [
       {

@@ -26,7 +26,7 @@ There is nothing to set up. When you work in a project that has no Hunch, your a
 - **No** leaves one small file, `.hunch-removed`, that only holds your answer. Commit it, and nobody is asked again in that project, in the cloud either. You can delete it whenever you like.
 - **No answer** counts as "not now". You are not asked again on that computer. A cloud session starts on a new machine, so it may ask once more there.
 
-You can change your mind whenever you like. Ask "do I have Hunch here?" and your assistant tells you, also that you said no before. Then say yes.
+You can change your mind whenever you like. Ask "do I have Hunch here?" and your assistant tells you, also that you said no before. Then say yes. The same goes for a project Hunch was removed from: a yes brings it back, with the memory that is still there.
 
 You are not asked in a project you only downloaded to look at, until something in it is changed.
 

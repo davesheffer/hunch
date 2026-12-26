@@ -43,7 +43,7 @@ function naming(dir) {
   const mention = new RegExp([...said, ...plain].join("|"), "i");
   let beside = []; try { beside = F.readdirSync(P.dirname(dir), { withFileTypes: true }).filter((d) => d.isDirectory()).slice(0, 200).map((d) => P.join(P.dirname(dir), d.name)); } catch { /* none */ }
   for (const d of beside) {
-    if (d === dir || !F.existsSync(P.join(d, ".hunch", "config.json")) || !F.existsSync(P.join(d, ".git"))) continue;
+    if (d === dir || !F.existsSync(P.join(d, ".hunch", "config.json")) || F.existsSync(P.join(d, ".hunch-removed")) || !F.existsSync(P.join(d, ".git"))) continue;
     const it = remote(d); if (it && ((it.owner === me?.owner && it.name === me.name) || (it.owner !== me?.owner && !workedIn(d)))) continue;
     const here = []; let all = 0;
     for (const [home, apart] of homes(d)) for (const kind of ["decisions", "constraints"]) {

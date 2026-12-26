@@ -21,12 +21,12 @@ import { bringRuleFiles } from "./historyNews.js";
 import { readFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { writeFileAtomic, sameBytesRewriteIsNoop } from "../core/io.js";
 import { homedir } from "node:os";
-import { join, dirname, delimiter, resolve } from "node:path";
+import { join, dirname, delimiter, relative, resolve } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import type { Invocation } from "./scaffold.js";
 import type { HookProvider } from "../core/agenthook.js";
 import { isHunchHookCommand } from "./hookmatch.js";
-import { renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile, renderedRules, type GroundingCarry, type SectionWriteOptions } from "./claudemd.js";
+import { claudeImportsAgents, docFile, renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile, HUNCH_START, renderedRules, type GroundingCarry, type SectionWriteOptions } from "./claudemd.js";
 import { execFileSync } from "node:child_process";
 import { normalizeEol } from "../core/eol.js";
 import { parseGroundingCounts, stripCountsMatch, ACCRUING_COUNT_KINDS } from "../core/groundingLag.js";
@@ -34,7 +34,7 @@ import { lineEolAt, withEol } from "../core/eol.js";
 import { gitCleanPaths, headFileContent, foreignRepoEnv } from "../extractors/git.js";
 import { holdsEveryWrite, readAutoCommitPolicy } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
-import { parseJsonc } from "../core/jsonc.js";
+import { keepBom, parseJsonc } from "../core/jsonc.js";
 import { parse as parseToml } from "smol-toml";
 import { publishedMcpInvocation } from "../cli/invocation.js";
 
@@ -95,7 +95,7 @@ function writeJson(file: string, obj: unknown): string {
   mkdirSync(dirname(file), { recursive: true });
   // Atomic: these files hold the USER'S merged servers/hooks — a torn write would
   // leave them unparseable, which every writer here then refuses to touch (#43).
-  writeFileAtomic(file, JSON.stringify(obj, null, 2) + "\n");
+  writeFileAtomic(file, keepBom(existsSync(file) ? readFileSync(file, "utf8") : "", JSON.stringify(obj, null, 2) + "\n"));
   return file;
 }
 
@@ -281,7 +281,7 @@ function readIfExists(file: string): string | undefined {
 /** AGENTS.md — the cross-tool ambient-instruction standard (Codex and a growing
  *  set of assistants read it). Marker-delimited so user prose is preserved. */
 export function writeAgentsMd(root: string, store: HunchStore, opts?: GroundingWriteOptions): string {
-  return upsertSection(join(root, "AGENTS.md"), renderHunchSection(store, root, readIfExists(join(root, "AGENTS.md")), opts?.carry), "# AGENTS.md", opts);
+  return upsertSection(docFile(root, "AGENTS.md"), renderHunchSection(store, root, readIfExists(join(root, "AGENTS.md")), opts?.carry), "# AGENTS.md", opts);
 }
 
 function planAgentsMd(root: string, store: HunchStore, opts?: GroundingWriteOptions): string {
@@ -290,7 +290,7 @@ function planAgentsMd(root: string, store: HunchStore, opts?: GroundingWriteOpti
 
 /** GitHub Copilot custom instructions (VS Code / github.com). Same grounding. */
 export function writeCopilotInstructions(root: string, store: HunchStore, opts?: GroundingWriteOptions): string {
-  return upsertSection(join(root, ".github", "copilot-instructions.md"), renderHunchSection(store, root, readIfExists(join(root, ".github", "copilot-instructions.md")), opts?.carry), "# Copilot instructions", opts);
+  return upsertSection(docFile(root, join(".github", "copilot-instructions.md")), renderHunchSection(store, root, readIfExists(join(root, ".github", "copilot-instructions.md")), opts?.carry), "# Copilot instructions", opts);
 }
 
 function planCopilotInstructions(root: string, store: HunchStore, opts?: GroundingWriteOptions): string {
@@ -601,25 +601,34 @@ export const GROUNDING_DOC_PATHS: readonly string[] = Object.freeze([
   ".windsurf/rules/hunch.md",
 ]);
 
+/** Does this doc get its block through another one: as a link to it, or CLAUDE.md by its import? */
+function servedByAnother(root: string, rel: string): boolean {
+  const file = docFile(root, rel);
+  if (file !== join(root, rel)) return GROUNDING_DOC_PATHS.some((doc) => file === join(root, doc));
+  return rel === "CLAUDE.md" && claudeImportsAgents(root) && !readFileSync(file, "utf8").includes(HUNCH_START);
+}
+
 function groundingTargets(root: string, store: HunchStore, opts?: GroundingWriteOptions): Array<[string, () => string]> {
-  return [
+  const all: Array<[string, () => string]> = [
     ["CLAUDE.md", () => updateClaudeMd(root, store, opts)],
     ["AGENTS.md", () => writeAgentsMd(root, store, opts)],
     [join(".github", "copilot-instructions.md"), () => writeCopilotInstructions(root, store, opts)],
     [join(".cursor", "rules", "hunch.mdc"), () => writeCursorRule(root, store, opts)],
     [join(".windsurf", "rules", "hunch.md"), () => writeWindsurfRule(root, store, opts)],
   ];
+  return all.filter(([rel]) => !servedByAnother(root, rel));
 }
 
 /** groundingTargets as content plans: what each writer would write, without writing. */
 function groundingPlans(root: string, store: HunchStore): Array<[string, () => string]> {
-  return [
+  const all: Array<[string, () => string]> = [
     ["CLAUDE.md", () => planClaudeMd(root, store)],
     ["AGENTS.md", () => planAgentsMd(root, store)],
     [join(".github", "copilot-instructions.md"), () => planCopilotInstructions(root, store)],
     [join(".cursor", "rules", "hunch.mdc"), () => cursorRuleBody(root, store)],
     [join(".windsurf", "rules", "hunch.md"), () => windsurfRuleBody(root, store)],
   ];
+  return all.filter(([rel]) => !servedByAnother(root, rel));
 }
 
 /** True when `root` is inside a linked git worktree whose `.hunch/` is NOT tracked: its
@@ -897,7 +906,8 @@ export function refreshCommittableGrounding(root: string, store: HunchStore): st
   // Every doc renders the same section (per variant): render it once for the pass.
   return withGroundingRenderMemo(store, () => {
     const changed: string[] = [];
-    const present = groundingPlans(root, store).filter(([rel]) => existsSync(join(root, rel)));
+    const present = groundingPlans(root, store).filter(([rel]) => existsSync(join(root, rel)))
+      .map(([rel, plan]) => [relative(root, docFile(root, rel)), plan] as const);
     // One status for every doc: a spawn each was the bulk of this refresh on every flush.
     const cleanRels = gitCleanPaths(root, present.map(([rel]) => rel));
     for (const [rel, plan] of present) {
