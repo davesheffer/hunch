@@ -236,7 +236,12 @@ test("hunch sync takes over a new status of an imported document, and only says 
   assert.match(drift, /\[adr-changed\] docs\/adr\/0004-logs\.md — it changed since it was imported/);
   assert.doesNotMatch(drift, /0001-cache/);
   assert.doesNotMatch(p.hunch(["sync"]), /Took over/);
+  const notes = "docs/adr/0005-notes.md";
+  p.put(notes, `---\nhunch: no\n---\n${adr("Notes of a meeting", "Accepted")}`);
+  p.git("add", "-A"); p.git("commit", "-qm", "notes");
+  assert.doesNotMatch(p.hunch(["drift"]), /0005|2 documents/, "one that says it stays out isn't asked about");
   p.hunch(["import-adr"]);
+  assert.equal(p.inStore((s) => s.json.get("decisions", adrDecisionId(notes))), undefined);
   assert.doesNotMatch(p.hunch(["drift"]), /adr-changed/);
   assert.equal(read(one).superseded_by, adrDecisionId(three));
 });

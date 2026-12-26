@@ -7,7 +7,7 @@ import { bareTitle } from "../core/standing.js";
 import { isHumanConfirmed } from "../core/strictgate.js";
 import { liveForTopic } from "../core/topics.js";
 import type { Decision } from "../core/types.js";
-import { ADR_FILE_RE, adrDecisionId, isAdrCorpusTemplate, mapAdrCorpus, parseAdrMarkdown } from "../extractors/adrImport.js";
+import { ADR_FILE_RE, adrDecisionId, isAdrCorpusTemplate, keptOutOfMemory, mapAdrCorpus, parseAdrMarkdown } from "../extractors/adrImport.js";
 import { asOfDate, commitsOf, currentBranch, fileAtRef, gitCleanPaths, isGitRepo, lastChangeDate } from "../extractors/git.js";
 import { resolveDefaultBranch } from "../extractors/workspaces.js";
 import type { HunchStore } from "../store/hunchStore.js";
@@ -40,7 +40,7 @@ export function adrChanges(store: HunchStore, root: string): AdrChange[] {
       const sources = files.map((relPath) => ({ relPath, text: readFileSync(join(root, relPath), "utf8") }));
       const hash = new Map(sources.map((s) => [s.relPath, `sha256:${parseAdrMarkdown(s.text, s.relPath)?.sourceHash ?? ""}`]));
       const moved = files.filter((rel) => byRel.has(rel) && hash.get(rel) !== evidence(byRel.get(rel)!, "sha256:"));
-      const fresh = sources.filter((s) => !known.has(adrDecisionId(s.relPath)) && s.text.trim() && !isRegenerableMadr(s.text)).map((s) => s.relPath);
+      const fresh = sources.filter((s) => !known.has(adrDecisionId(s.relPath)) && s.text.trim() && !isRegenerableMadr(s.text) && !keptOutOfMemory(s.text)).map((s) => s.relPath);
       if (!moved.length && !fresh.length) continue;
       // Half-written text is nobody's decision yet.
       const settled = git ? gitCleanPaths(root, [...moved, ...fresh]) : new Set([...moved, ...fresh]);

@@ -17,7 +17,7 @@ From then on they work like other decisions: your assistant knows them, and what
 When an imported file changes later:
 
 - A new status, like "Superseded by ADR-7" or "Rejected", is taken over by `hunch sync`, once it is committed. A decision a person signed stays as it is, and `hunch sync` tells you.
-- For a new text or a new file in that folder, `hunch sync` and `hunch drift` say so. Run the import again to take it over. Nothing you did not import is added by itself.
+- For a new text or a new file in that folder, `hunch sync` and `hunch drift` say so. Run the import again to take it over. Nothing you did not import is added by itself. Put `hunch: no` in a document's front matter to keep it out, and it isn't mentioned again.
 
 The other way round, `hunch export-adr docs/decisions` writes your decisions as such files. Don't edit those by hand. They are written again next time.
 

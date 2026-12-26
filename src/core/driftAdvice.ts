@@ -23,7 +23,7 @@ export const DRIFT_ADVICE: Record<DriftKind, string> = {
   "madr-stale": "Heal: `hunch export-adr` writes the decision documents again.",
   "madr-edited": "Heal: put the change into the decision and export again, or delete the hunch:generated marker to keep the file as your own.",
   "madr-orphan": "Heal: delete the file, or run `hunch export-adr`. If the decision became private, delete it: the file is public.",
-  "adr-changed": "Heal: `hunch sync` takes over a new status by itself when nobody signed the decision. For the rest a person runs `hunch import-adr <folder>` again.",
+  "adr-changed": "Heal: `hunch sync` takes over a new status by itself when nobody signed the decision. For the rest a person runs `hunch import-adr <folder>` again. A document that stays out of the memory gets `hunch: no` in its front matter.",
   "hld-stale": "Heal: `hunch sync` writes it again. A locked one a person unlocks first.",
   "rejected-taken": "Heal: ask the user. If the later one replaces the earlier: `hunch supersede <earlier> --by <later>`. If both hold, give each its own topic.",
 };

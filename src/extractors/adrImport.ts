@@ -21,6 +21,7 @@
  * so re-importing an updated corpus is an idempotent per-record update, never a
  * duplicate. Parsing is pure (string in, records out) — the CLI owns all IO.
  */
+import { frontMatter } from "../core/livingDocs.js";
 import { createHash } from "node:crypto";
 import { decisionId } from "../core/ids.js";
 import { normalizeEol } from "../core/eol.js";
@@ -361,6 +362,9 @@ export function adrDecisionId(relPath: string): string {
   return decisionId(`madr:${relPath}`);
 }
 
+/** `hunch: no` in its front matter: somebody looked, and this one stays out of the memory. */
+export const keptOutOfMemory = (text: string): boolean => ["no", "false"].includes(frontMatter(text)?.get("hunch")?.toLowerCase() ?? "");
+
 /** Map a parsed corpus to Decision records. Pure: cross-links resolve by ADR
  *  number WITHIN the given corpus only; unresolvable references become warnings,
  *  never guessed ids. Bi-temporal closure: a superseded ADR's valid_to is its
@@ -371,6 +375,7 @@ export function mapAdrCorpus(sources: AdrSource[]): AdrImportResult {
   const parsed: ParsedAdr[] = [];
   for (const src of sources) {
     if (!src.text.trim() || src.text.includes("\0")) { warnings.push(`${src.relPath}: ${src.text.trim() ? "not a text file" : "empty"} — skipped`); continue; }
+    if (keptOutOfMemory(src.text)) continue;
     const p = parseAdrMarkdown(src.text, src.relPath);
     if (!p) {
       if (!isAdrCorpusTemplate(src.relPath)) {

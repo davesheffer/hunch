@@ -57,7 +57,7 @@ hunch import-adr docs/adr">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunc
 ✓ imported 2 ADR(s) … 2 of them work as unsigned advice</code></pre></div>
 <p>From then on they work like other decisions: your assistant knows them, and what they rejected is <a href="/docs/veto">watched for</a>.</p>
 <p>When an imported file changes later:</p>
-<ul><li>A new status, like &quot;Superseded by ADR-7&quot; or &quot;Rejected&quot;, is taken over by <code>hunch sync</code>, once it is committed. A decision a person signed stays as it is, and <code>hunch sync</code> tells you.</li><li>For a new text or a new file in that folder, <code>hunch sync</code> and <code>hunch drift</code> say so. Run the import again to take it over. Nothing you did not import is added by itself.</li></ul>
+<ul><li>A new status, like &quot;Superseded by ADR-7&quot; or &quot;Rejected&quot;, is taken over by <code>hunch sync</code>, once it is committed. A decision a person signed stays as it is, and <code>hunch sync</code> tells you.</li><li>For a new text or a new file in that folder, <code>hunch sync</code> and <code>hunch drift</code> say so. Run the import again to take it over. Nothing you did not import is added by itself. Put <code>hunch: no</code> in a document's front matter to keep it out, and it isn't mentioned again.</li></ul>
 <p>The other way round, <code>hunch export-adr docs/decisions</code> writes your decisions as such files. Don't edit those by hand. They are written again next time.</p>
 <h2 id="rules-inside-your-documents">Rules inside your documents<a class="anchor" href="#rules-inside-your-documents" aria-label="Link to Rules inside your documents">#</a></h2>
 <p>Mark a paragraph, and it becomes a rule:</p>
