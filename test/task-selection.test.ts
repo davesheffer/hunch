@@ -344,7 +344,7 @@ test("e2e: a scored prompt conditions file grounding on the task; blocking const
   assert.doesNotMatch(prompt.hookSpecificOutput.additionalContext, /dec_other_b|con_block_hub/);
   const edit = hook(root, "PreToolUse", { tool_name: "Edit", tool_input: { file_path: join(root, "src", "hub.ts"), new_string: "x" } });
   const text = edit.hookSpecificOutput.additionalContext as string;
-  assert.match(text, /dec_task_a/);
+  assert.doesNotMatch(text, /dec_task_a/, "the prompt said it whole: not again");
   assert.doesNotMatch(text, /dec_other_b/, "a record merely anchored to the file is not delivered when the task never selected it");
   assert.match(text, /con_block_hub/, "blocking constraints are exempt from task selection");
   // No raw prompt text is retained anywhere in the hook cache (or the repo's own caches).
@@ -433,7 +433,8 @@ test("e2e: without a UserPromptSubmit (no selection file) file grounding is unfi
 
 test("e2e: a follow-up prompt that continues the task keeps the previous prompt's selection without re-listing it", t => {
   const root = fixture(t);
-  hook(root, "UserPromptSubmit", { prompt: PROMPT, prompt_id: "p1" });
+  const said = hook(root, "UserPromptSubmit", { prompt: PROMPT, prompt_id: "p1" });
+  assert.match(said.hookSpecificOutput.additionalContext, /dec_task_a/);
   hook(root, "Stop", { prompt_id: "p1" });
   const [first] = listReportTasks(root);
   const followUp = hook(root, "UserPromptSubmit", { prompt: "continue", prompt_id: "p2" });
@@ -442,7 +443,7 @@ test("e2e: a follow-up prompt that continues the task keeps the previous prompt'
   assert.doesNotMatch(followUp.hookSpecificOutput.additionalContext, /Hunch memory for this task/, "an inherited selection is not listed again");
   const edit = hook(root, "PreToolUse", { prompt_id: "p2", tool_name: "Edit", tool_input: { file_path: join(root, "src", "hub.ts"), new_string: "x" } });
   const text = edit.hookSpecificOutput.additionalContext as string;
-  assert.match(text, /dec_task_a/, "the continued task still receives what its first prompt selected");
+  assert.doesNotMatch(text, /dec_task_a/, "said with the first prompt, and the agent still has it");
   assert.doesNotMatch(text, /dec_other_b/);
   assert.match(text, /con_block_hub/);
 });
@@ -492,8 +493,8 @@ test("e2e: a substantive same-session prompt that selects nothing does not inher
   assert.equal(second.continues, first!.task_id, "the fixture must exercise a continuation");
   assert.ok(![...selectionFiles(root).keys()].some((f) => f.includes(second.task_id)), "p2 wrote a selection file");
   const text = editHub(root, { prompt_id: "p2" });
-  assert.match(text, /dec_hub_a/);
   assert.match(text, /dec_hub_b/);
+  baseline.delete("dec_hub_a"); // said with the first prompt
   assert.deepEqual(recordIds(text), baseline);
 });
 
@@ -508,6 +509,7 @@ test("e2e: a new same-session task prompt of a verb and an object does not inher
   assert.equal(second.continues, first!.task_id, "the fixture must exercise a continuation");
   const text = editHub(root, { prompt_id: "p2" });
   assert.match(text, /dec_hub_b/, "the new task must not be narrowed to the previous task's selection");
+  baseline.delete("dec_hub_a"); // said with the first prompt
   assert.deepEqual(recordIds(text), baseline);
 });
 
@@ -525,9 +527,8 @@ test("e2e: a prompt naming a bracketed route path selects the decision anchored 
   store.json.put("decisions", dec("dec_route_terms", "Login layout uses a centered card", { related_files: [route] }));
   store.json.put("decisions", dec("dec_route_path", "Session cookie is httpOnly", { related_files: [route] }));
   store.reindex(); store.close();
-  hook(root, "UserPromptSubmit", { prompt: `tweak the login layout in ${route}` });
+  const text = hook(root, "UserPromptSubmit", { prompt: `tweak the login layout in ${route}` }).hookSpecificOutput.additionalContext as string;
   assert.equal(selectionFiles(root).size, 1, "the prompt must write a selection");
-  const text = hook(root, "PreToolUse", { tool_name: "Edit", tool_input: { file_path: join(root, ...route.split("/")), new_string: "x" } }).hookSpecificOutput.additionalContext as string;
   assert.match(text, /dec_route_terms/);
   assert.match(text, /dec_route_path/, "the path the prompt names qualifies its decision");
 });
@@ -588,9 +589,9 @@ test("#70: a selection covering none of the edited file's records leaves that fi
 test("#70: a selection that covers one of the file's records still filters the rest (hub-noise design kept)", t => {
   const root = farFixture(t);
   hook(root, "UserPromptSubmit", { prompt: "make the webhook retry backoff exponential and fix the invoice banker rounding" });
-  const text = editHub(root);
-  assert.match(text, /dec_hub_a/);
-  assert.doesNotMatch(text, /dec_hub_b/);
+  const text = JSON.stringify(hook(root, "PreToolUse", { tool_name: "Edit", tool_input: { file_path: join(root, "src", "hub.ts"), new_string: "x" } }));
+  assert.match(text, /Webhook retry uses exponential backoff/, "the person sees what was recalled; the agent has it from the prompt");
+  assert.doesNotMatch(text, /dec_hub_b|Telemetry sampling/);
 });
 
 // hunch-private #72: the prompt-time memory list must reach the served log.

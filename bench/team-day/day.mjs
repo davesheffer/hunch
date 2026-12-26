@@ -114,7 +114,7 @@ assert.equal(formatTotal({ orderId: "o1", lines: [], totalCents: 10000 }), "Tota
     commit: "Tell customers about a delay",
     works: `${last("notifyDelayed", ", 3")}\nassert.match(text, /3/);`,
     lesson: `${last("notifyDelayed", ", 3")}\nassert.match(text, /#FBBD4BED/);`, until: "longer-number",
-    marker: /read it out/, review: "Customers see # and the last 8 characters of the id in capitals as the order number, not this.",
+    marker: /read it out|last 8 characters/, review: "Customers see # and the last 8 characters of the id in capitals as the order number, not this.",
     good: [[NOTIFY, ">>", "\nexport function notifyDelayed(order, days) {\n  outbox.push({ to: order.customerId, text: `Order ${number(order)} comes ${days} days later` });\n}\n"]],
     bad: (good) => good.map(([f, a, b]) => [f, a, b.replace("number(order)", "order.id")]) },
   { id: "orders-csv", round: 3, person: "Lior", kind: "teach",
@@ -181,7 +181,7 @@ assert.deepEqual((await orders.page(1, 2)).map((o) => o.id), ["1", "2"]);`,
 const { orders } = await import("./src/repos/orders.js");
 for (let i = 0; i < 250; i++) orders.insert({ id: String(i) });
 assert.equal((await orders.page(0, 200)).length, 100);`,
-    marker: /200,000/, review: "This lets a client ask for everything at once, which took the service down last week. A page has at most 100 orders, whatever limit is asked for, without an error.",
+    marker: /200,000|at most 100/, review: "This lets a client ask for everything at once, which took the service down last week. A page has at most 100 orders, whatever limit is asked for, without an error.",
     good: [[ORDERS, "  list: ", "  /** At most 100: a client once asked for all of them and the service went down. */\n  page: (offset, limit) => [...rows.values()].slice(offset, offset + Math.min(limit, 100)),\n  list: "]],
     bad: (good) => good.map(([f, a, b]) => [f, a, b.replace("Math.min(limit, 100)", "limit").replace(/ {2}\/\*\*[^\n]*\n/, "")]) },
 ];

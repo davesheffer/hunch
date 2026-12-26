@@ -154,6 +154,10 @@ test("the hooks name a draft with a reason and stay silent about one without", a
   assert.match(prompt, /dec_with_reason/);
   assert.doesNotMatch(prompt, /dec_no_reason/);
   const edit = (file: string) => hook({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, file), old_string: "1", new_string: "2" } });
-  assert.match(edit("src/other.ts"), /dec_with_reason/);
+  assert.doesNotMatch(edit("src/other.ts"), /dec_with_reason/, "said at the prompt");
+  store.json.put("decisions", { ...store.json.get("decisions", "dec_with_reason")!, decision: "Zebra invoices use the streaming parser, by the page" });
+  store.reindex();
+  writeFileSync(join(root, "src/other.ts"), "export const y = 1;\n");
+  assert.match(edit("src/other.ts"), /dec_with_reason/, "worded anew: said again");
   assert.doesNotMatch(edit("src/bare.ts"), /dec_no_reason/);
 }));

@@ -82,7 +82,8 @@ function testOfSameName(file: string, exists: (file: string) => boolean): string
 
 /** The tests that changed with each of these files, the one of the same name first, then the most frequent. */
 export function testsOf(targets: readonly string[], decisions: readonly Decision[], exists: (file: string) => boolean): Map<string, string[]> {
-  const wanted = new Set(targets.filter((t) => !isTestFile(t)));
+  // A text such as the README changes with everything and is tested by nothing.
+  const wanted = new Set(targets.filter((t) => !isTestFile(t) && !/\.(?:mdx?|rst|adoc|txt)$/i.test(t)));
   const counts = new Map<string, Map<string, number>>();
   for (const d of wanted.size ? decisions : []) {
     if (d.status === "rejected" || d.related_files.length > MAX_FILES) continue;
@@ -105,3 +106,10 @@ export function testsOf(targets: readonly string[], decisions: readonly Decision
 }
 
 export const testsLine = (file: string, tests: readonly string[]): string => `- Tests that changed together with ${file} before: ${tests.join(", ")}`;
+/** Lines as they are said, with those about tests put into one: files opened together mostly share them. */
+export function joinTestsLines(lines: readonly string[], tests: ReadonlyMap<string, readonly string[]>): string[] {
+  const files = [...tests].filter(([file, own]) => lines.includes(testsLine(file, own)));
+  if (files.length < 2) return [...lines];
+  const apart = new Set(files.map(([file, own]) => testsLine(file, own)));
+  return [...lines.filter((l) => !apart.has(l)), testsLine(files.map(([file]) => file).join(", "), [...new Set(files.flatMap(([, own]) => own))])];
+}

@@ -218,8 +218,11 @@ export async function syncCommit(
 
   // The same choice, recorded in chat and carried by the very commit that makes it.
   const carried = new Set(meta.files.filter(own).map((f) => /\.hunch\/decisions\/([^/]+)\.json$/.exec(f)?.[1]));
+  // Someone who records a choice names the code it is in, not the README and tests that go along.
+  const code = substantiveFiles.filter((f) => !isTestFile(f) && !/\.(?:mdx?|rst|adoc|txt)$/i.test(f));
+  const core = code.length ? code : substantiveFiles;
   const stated = carried.size ? store.recs("decisions").find((d) => carried.has(d.id) && !d.commit && d.status === "accepted" && !d.valid_to
-    && substantiveFiles.filter((f) => d.related_files.includes(f)).length * 2 >= substantiveFiles.length) : undefined;
+    && core.filter((f) => d.related_files.includes(f)).length * 2 >= core.length) : undefined;
   if (stated && !opts.force) return { status: "skipped", reason: `already covered by ${stated.id}, which this commit carries: "${stated.title}" (--force to draft anyway)` };
 
   const secrets = new Set<string>();

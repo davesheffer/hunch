@@ -115,10 +115,12 @@ for (const provider of Object.keys(PRE_EDIT)) {
     store.reindex();
     store.close();
     const session = sessionId();
-    runHook(root, provider, session, { hook_event_name: "UserPromptSubmit", prompt: "merge the settings" });
+    const asked = runHook(root, provider, session, { hook_event_name: "UserPromptSubmit", prompt: "merge the settings" })?.hookSpecificOutput?.additionalContext as string;
+    assert.match(asked, /dec_merge_settings/, "the prompt must select the fixture decision");
     const payload = PRE_EDIT[provider]!(root);
     const selected = runHook(root, provider, session, payload)?.hookSpecificOutput?.additionalContext as string;
-    assert.match(selected, /dec_merge_settings/, "the prompt must select the fixture decision");
+    assert.doesNotMatch(selected, /dec_merge_settings/, "said at the prompt: not again at the edit");
+    assert.match(selected, /con_dedupe_hook/, "a rule is said for the file it covers");
     assert.doesNotMatch(selected, /RECENT TASKS|supplemental\/recent-task/, "a task selection drops the recent-task block");
     const off = runHook(root, provider, session, payload, { HUNCH_TASK_SELECTION: "0" })?.hookSpecificOutput?.additionalContext as string;
     assert.match(off, /RECENT TASKS/, "with selection switched off the recent-task block is delivered");

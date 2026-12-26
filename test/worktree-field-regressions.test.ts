@@ -336,7 +336,6 @@ test("B12: a worktree edit grounded at the main checkout records its delivery on
   assert.ok(taskId, `the prompt opened a task: ${open}`);
   const out = hook(main, { ...ids, hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(wt, "src", "a.ts"), old_string: "1", new_string: "2" } });
   assert.match(out, /Module a must stay free of side effects/, "grounding still comes from the worktree's store");
-  assert.match(out, new RegExp(`Hunch task ${taskId} · delivery`));
   const deliveries = readTaskReport(main, taskId).deliveries;
   assert.ok(deliveries.some((d) => d.records.some((r) => r.record_id === "con_fieldwt")), "the main ledger's task has the delivery");
 });

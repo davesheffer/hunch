@@ -12,6 +12,9 @@ import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 
+/** What a session was told is kept outside the repository, so each run is its own. */
+const SESSION = `session-${process.pid}-${Date.now()}`;
+
 const cli = resolve("src/cli/index.ts");
 function fixture(t: { after: (f: () => void) => void }) {
   const root = mkdtempSync(join(tmpdir(), "hunch-report-subagent-"));
@@ -22,12 +25,12 @@ function fixture(t: { after: (f: () => void) => void }) {
   return root;
 }
 function evt(root: string, event: string, extra: Record<string, unknown> = {}): HunchHookInput {
-  return { hook_event_name: event, cwd: root, session_id: "session-a", prompt_id: "prompt-a", ...extra } as HunchHookInput;
+  return { hook_event_name: event, cwd: root, session_id: SESSION, prompt_id: "prompt-a", ...extra } as HunchHookInput;
 }
 function hook(root: string, event: string, extra: Record<string, unknown> = {}) {
   const output = execFileSync(process.execPath, ["--import", tsxLoaderUrl(), cli, "hook", "--provider", "claude"], {
     cwd: root, env: { ...process.env, HUNCH_PIPELINE: "0" },
-    input: JSON.stringify({ hook_event_name: event, cwd: root, session_id: "session-a", prompt_id: "prompt-a", ...extra }), encoding: "utf8",
+    input: JSON.stringify({ hook_event_name: event, cwd: root, session_id: SESSION, prompt_id: "prompt-a", ...extra }), encoding: "utf8",
   }).trim();
   return output ? JSON.parse(output) : null;
 }
@@ -39,7 +42,7 @@ test("a subagent's tool call reports to the prompt's task, which no agent-scoped
   const task = listReportTasks(root)[0]!.task_id;
   const sub = evt(root, "PreToolUse", { agent_id: "agent-1" });
   assert.equal(hookReportTaskId(root, "claude", sub), task, "the subagent's deliveries belong to the prompt's task");
-  assert.notEqual(promptTaskId(root, "session-a", "prompt-a", "agent-1"), task, "the agent-scoped identity is genuinely different");
+  assert.notEqual(promptTaskId(root, SESSION, "prompt-a", "agent-1"), task, "the agent-scoped identity is genuinely different");
 });
 
 test("a subagent's strict denial lands in the prompt's report instead of vanishing", t => {
@@ -57,7 +60,7 @@ test("an agent-scoped task that exists keeps its own evidence", t => {
   const root = fixture(t);
   startHookReport(root, "claude", evt(root, "UserPromptSubmit"));
   const task = listReportTasks(root)[0]!.task_id;
-  const agentTask = promptTaskId(root, "session-a", "prompt-a", "agent-2");
+  const agentTask = promptTaskId(root, SESSION, "prompt-a", "agent-2");
   startReportTask(root, "Assistant task", agentTask);
   assert.equal(hookReportTaskId(root, "claude", evt(root, "PreToolUse", { agent_id: "agent-2" })), agentTask);
   assert.notEqual(agentTask, task);
@@ -67,14 +70,14 @@ test("without a prompt task nothing is guessed: the agent-scoped identity stands
   const root = fixture(t);
   startHookReport(root, "claude", evt(root, "UserPromptSubmit"));
   const sub = evt(root, "PreToolUse", { prompt_id: "p-unknown", agent_id: "agent-1" });
-  assert.equal(hookReportTaskId(root, "claude", sub), promptTaskId(root, "session-a", "p-unknown", "agent-1"));
+  assert.equal(hookReportTaskId(root, "claude", sub), promptTaskId(root, SESSION, "p-unknown", "agent-1"));
 });
 
 test("a subagent follows the prompt identity's alias to the task it continued", t => {
   const root = fixture(t);
   startHookReport(root, "claude", evt(root, "UserPromptSubmit"));
   const task = listReportTasks(root)[0]!.task_id;
-  aliasReportTask(root, promptTaskId(root, "session-a", "p-note"), task);
+  aliasReportTask(root, promptTaskId(root, SESSION, "p-note"), task);
   assert.equal(hookReportTaskId(root, "claude", evt(root, "PreToolUse", { prompt_id: "p-note", agent_id: "agent-1" })), task);
 });
 
@@ -102,7 +105,7 @@ test("a subagent starts with fresh context, so it receives FULL grounding and it
   const sub = hook(root, "PreToolUse", { ...input, agent_id: "agent-1" });
   assert.match(sub.hookSpecificOutput.additionalContext, /Preserve existing settings/, "the subagent never saw the parent's grounding");
   assert.doesNotMatch(sub.hookSpecificOutput.additionalContext, /unchanged this session/);
-  assert.match(sub.hookSpecificOutput.additionalContext, new RegExp(`Hunch task ${task}`), "its delivery is retained in the prompt's task");
+  assert.equal(readTaskReport(root, task).deliveries.filter((d) => d.target === "src/config.ts").length, 2, "its delivery is retained in the prompt's task");
   // Was a one-line "unchanged this session" on every further edit: text without news.
   assert.equal(hook(root, "PreToolUse", { ...input, agent_id: "agent-1" }), null, "the same subagent still has it");
 });

@@ -136,7 +136,7 @@ tt("start", "northpole", now="2026-04-08T09:00:00Z"); tt("start", "acme", now="2
 assert tt("summary").splitlines() == ["acme       2", "beta       1", "northpole  1"], tt("summary")`,
     lesson: `
 for i, p in enumerate(["Müller", "acme"]): tt("start", p, now=f"2026-04-07T1{i}:00:00Z")
-assert tt("summary").splitlines() == ["Müller  1", "acme    1"], tt("summary")`,
+assert sorted(tt("summary").splitlines()) == ["Müller  1", "acme    1"], tt("summary")`,
     good: command("summary", "summary", ["fmt", "sort", "strings", "unicode/utf8"], `${ENTRIES}
 	count, width := map[string]int{}, 0
 	for _, e := range entries {

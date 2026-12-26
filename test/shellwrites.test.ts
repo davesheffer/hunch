@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
+import { DecisionSchema } from "../src/core/types.js";
 import { refreshShellBaseline, shellWrittenFiles, unchangedSinceHead } from "../src/core/shellwrites.js";
 import { constraintForWrittenFiles } from "../src/core/shellveto.js";
 
@@ -567,4 +568,22 @@ test("strict: a BOM added or dropped by a rewrite does not make a committed forb
   execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "bom"]);
   const raw = shellRun(root, session(), join(root, "src", "b.ts"), 'import _ from "lodash";\nexport const b = 2;\n', 1);
   assert.doesNotMatch(raw, /"decision":"block"/);
+});
+
+test("a decision is told once a session, however many files a shell command writes", t => {
+  const root = repo(t);
+  mkdirSync(join(root, ".hunch"));
+  writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ firmness: "advisory" }));
+  const store = new HunchStore(hunchPaths(root));
+  store.json.ensureDirs();
+  const now = new Date().toISOString();
+  store.json.put("decisions", DecisionSchema.parse({ id: "dec_sharedtwo", title: "Amounts are kept in cents", status: "accepted", decision: "a and b both store whole cents", date: now, valid_from: now, related_files: ["src/a.ts", "src/b.ts"], provenance: { source: "human_confirmed", confidence: 1, evidence: [] } }));
+  store.reindex(); store.close();
+  const s = session();
+  hook(root, { hook_event_name: "PreToolUse", session_id: s });
+  write(join(root, "src", "a.ts"), "export const a = 2;\n", 1);
+  write(join(root, "src", "b.ts"), "export const b = 2;\n", 1);
+  const said = hook(root, { hook_event_name: "PostToolUse", session_id: s });
+  assert.equal(said.split("dec_sharedtwo").length - 1, 1, said);
+  assert.doesNotMatch(said, /Hunch task|Top priority/);
 });

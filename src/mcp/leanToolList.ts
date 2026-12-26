@@ -116,6 +116,10 @@ function handles(schema: unknown, own: unknown, method: string): boolean {
   }
 }
 
+/** Saving is the one thing an agent does with Hunch in ordinary work. A host that keeps tool
+ *  definitions back until searched for spends a whole turn on finding these; others ignore the hint. */
+const AT_HAND: ReadonlySet<string> = new Set(["hunch_record_decision", "hunch_record_correction"]);
+
 /** Route the SDK's tools/list result through leanTool. Call right after
  *  constructing the server: McpServer installs its tools/list handler on the
  *  first registerTool, through this public setRequestHandler. */
@@ -133,7 +137,8 @@ export function installLeanToolList(server: McpServer, unlisted: () => ReadonlyS
       const left = unlisted();
       const tools = result.tools.filter((t) => !(isObject(t) && left.has(String(t.name)))).map((t) => {
         if (!isObject(t)) return t;
-        return everything ? leanTool(t) : briefTool(t);
+        const lean = everything ? leanTool(t) : briefTool(t);
+        return AT_HAND.has(String(t.name)) ? { ...lean, _meta: { "anthropic/alwaysLoad": true } } : lean;
       });
       return { ...result, tools };
     });

@@ -2643,7 +2643,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Record a decision",
       description:
-        "Save a decision the human makes or confirms; routine ones come from commits. Not for a rule (hunch_record_correction) or an observation (hunch_record_finding).",
+        "Save a decision the human makes or confirms; commits bring routine ones. Not for a rule (hunch_record_correction) or an observation (hunch_record_finding).",
       inputSchema: {
         decision: z.object({
           title: z.string(),
@@ -3002,7 +3002,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Turn a correction into a rule",
       description:
-        "When a human corrects you ('never call X here'), save it as a rule every assistant is held to. Not for a design choice (hunch_record_decision) or a gap (hunch_record_finding).",
+        "When a human corrects you ('never call X here'), save it as a rule for every assistant. Not for a design choice (hunch_record_decision) or a gap (hunch_record_finding).",
       inputSchema: {
         rule: z.string().describe("in the human's words"),
         scope_hint_file: z.string().optional().describe("file it was about"),
@@ -3368,7 +3368,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     {
       title: "Record a finding",
       description:
-        "Save something observed with no code change: a gap, a measurement, an incident. Shown when its files are edited, never blocks. The SAME title updates it. Not for a rule (hunch_record_correction) or a choice (hunch_record_decision).",
+        "Save something observed: a gap, a measurement, an incident. Shown when its files are edited, never blocks. SAME title updates it. Not for a rule (hunch_record_correction) or a choice (hunch_record_decision).",
       inputSchema: {
         finding: z.object({
           title: z.string(),

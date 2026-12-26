@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { promptTaskSelection } from "../src/cli/hookCommand.js";
 import { startHookReport } from "../src/core/taskReportHook.js";
 import { listReportTasks, readTaskReport } from "../src/core/taskReport.js";
@@ -21,7 +21,7 @@ function setup(t: { after: (f: () => void) => void }) {
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".hunch"));
   writeFileSync(join(root, ".gitignore"), ".hunch-cache/\n.tmp/\n");
-  const evt = { hook_event_name: "UserPromptSubmit", cwd: root, session_id: "session-fb", prompt_id: "prompt-fb", prompt: "fix the invoice rounding" } as const;
+  const evt = { hook_event_name: "UserPromptSubmit", cwd: root, session_id: `session-fb-${basename(root)}`, prompt_id: "prompt-fb", prompt: "fix the invoice rounding" } as const;
   assert.ok(startHookReport(root, "claude", evt), "the prompt must open a task");
   return { root, evt };
 }

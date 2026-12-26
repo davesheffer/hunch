@@ -1,7 +1,7 @@
 /** What the hooks say unasked: the right tests with the file, no noise around one line. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { testsOf } from "../src/core/testFiles.js";
+import { joinTestsLines, testsLine, testsOf } from "../src/core/testFiles.js";
 import { analyzeDiff } from "../src/extractors/diff.js";
 import { selectForTask } from "../src/core/taskSelection.js";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
@@ -30,6 +30,16 @@ test("the tests that changed with a file: its namesake first, then the most freq
   ];
   const found = testsOf([src, "test/order.test.js", "lib/unknown.js"], decisions, (file) => file !== "test/gone.test.js");
   assert.deepEqual([...found], [[src, ["test/cart.test.js", "test/order.test.js"]]]);
+});
+
+test("files opened together share one line about their tests, and a README has none", () => {
+  const decisions = [dec("dec_t", { related_files: ["README.md", "src/a.js", "src/b.js", "test/a.test.js"] })];
+  const tests = testsOf(["README.md", "src/a.js", "src/b.js"], decisions, () => true);
+  assert.deepEqual([...tests.keys()].sort(), ["src/a.js", "src/b.js"]);
+  const lines = ["- a rule", ...[...tests].map(([file, own]) => testsLine(file, own))];
+  const said = joinTestsLines(lines, tests);
+  assert.equal(said.length, 2, said.join("\n"));
+  assert.match(said[1]!, /src\/a\.js, src\/b\.js before: test\/a\.test\.js/);
 });
 
 test("a prompt that names a file isn't told of another file's record that shares two words", () => {
