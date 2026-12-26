@@ -16,7 +16,7 @@ export function helpers(dir) {
   const to = join(dir, "bench");
   if (!existsSync(to)) {
     for (const d of ["bin", "stub"]) cpSync(join(HERE, d), join(to, d), { recursive: true });
-    cpSync(join(HERE, "..", "team-ab", "timed-hook.mjs"), join(to, "timed-hook.mjs"));
+    cpSync(join(HERE, "..", "over-time", "tools", "timed-hook.mjs"), join(to, "timed-hook.mjs"));
     writeFileSync(join(to, "package.json"), '{ "type": "module" }\n');
   }
   return { bin: join(to, "bin"), stub: join(to, "stub", "claude"), timer: join(to, "timed-hook.mjs") };

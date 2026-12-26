@@ -62,7 +62,7 @@ async function runOne(home, { arm, task, round }, options) {
     const only = ["--", ".", ":!.hunch", ":!.claude", ":!AGENTS.md", ":!CLAUDE.md"], diff = git(at.root, "diff", "--cached", start, ...only), changed = git(at.root, "diff", "--cached", "--name-only", start, ...only).split("\n").filter(Boolean);
     const { calls, outside, told, steps } = talk(at.user, at.root), verdict = judge(home, task, at, options.yaml);
     return { ...result, passed: verdict.ok && !agent.failed, check: verdict.ok, why: verdict.ok ? undefined : verdict.out, error: agent.failed ?? undefined, ...agent, failed: undefined, tokens: usage(used), calls,
-      hunchCalls: sum(Object.entries(calls).filter(([k]) => k.startsWith("mcp__hunch")).map(([, n]) => n)), hooks: hooks.length, hookMs: sum(hooks.map((h) => h.ms)), hookChars: sum(hooks.map((h) => h.chars)), hunchUsd: extra, files: changed, outside, told, steps, spent: (agent.usd ?? Number(options.budget)) + extra, diff: diff.slice(0, 20_000) };
+      hunchCalls: sum(Object.entries(calls).filter(([k]) => k.startsWith("mcp__hunch")).map(([, n]) => n)), hooks: hooks.length, hookMs: sum(hooks.map((h) => h.ms)), hookChars: sum(hooks.map((h) => h.text.length)), heard: hooks.map((h) => h.text).filter(Boolean).join("\n\n").slice(0, 20_000), hunchUsd: extra, files: changed, outside, told, steps, spent: (agent.usd ?? Number(options.budget)) + extra, diff: diff.slice(0, 20_000) };
   } catch (e) {
     // Once the assistant was asked, the money is spent, whatever went wrong after it. It counts as a failed task.
     return { ...result, passed: false, error: e.message.slice(0, 600), usd: agent.usd, ms: agent.ms, turns: agent.turns, spent: asked ? agent.usd ?? Number(options.budget) : 0 };

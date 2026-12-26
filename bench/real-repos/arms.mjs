@@ -141,9 +141,9 @@ export function useHunch(home, arm, at, log) {
   const hunch = installed(home, arm), agent = at.agentEnv(), env = { ...process.env, ...agent, HUNCH_SYNTH_PROVIDER: "deterministic" };
   const r = spawnSync(process.execPath, [hunch.cli, "index"], { cwd: at.root, env, encoding: "utf8", timeout: 300_000 });
   if (r.status !== 0) throw new Error(`hunch index: ${(r.stderr || r.stdout).slice(-300)}`);
-  const file = join(at.root, ".claude", "settings.json"), settings = JSON.parse(readFileSync(file, "utf8")), quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
-  for (const groups of Object.values(settings.hooks)) for (const g of groups) for (const h of g.hooks) if (/hunch/i.test(h.command)) h.command = [process.execPath, helpers(at.dir).timer, log, h.command].map(quote).join(" ");
-  writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
+  // The hooks are timed by the `node` that starts them. A changed settings file would make Hunch warn that its hooks are missing.
+  const { bin, timer } = helpers(at.dir), quote = (x) => `'${x.replaceAll("'", `'\\''`)}'`, node = spawnSync("sh", ["-c", "command -v node"], { env: agent, encoding: "utf8" }).stdout.trim();
+  writeFileSync(join(bin, "node"), `#!/bin/sh\ncase "$1 $2" in "-e "*hunch-hook-launch*) exec ${quote(node)} ${quote(timer)} ${quote(log)} "$@";; esac\nexec ${quote(node)} "$@"\n`, { mode: 0o755 });
   git(at.root, "-c", "core.hooksPath=/dev/null", "add", "-A");
   git(at.root, "-c", "core.hooksPath=/dev/null", "commit", "-q", "--amend", "--no-edit");
   const { hunch: server } = JSON.parse(readFileSync(join(at.root, ".mcp.json"), "utf8")).mcpServers;

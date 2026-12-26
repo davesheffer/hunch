@@ -16,7 +16,7 @@ import { hunchOnlyFiles, isHunchFile, isSetupPlace } from "../integrations/ownFi
 import { isFixSubject, mainOrigins, repairEvidence, rewriteEvidence } from "../core/repairs.js";
 import { PATCH_ID_PREFIX } from "../core/commitrepair.js";
 import { analyzeDiff, type DiffAnalysis } from "../extractors/diff.js";
-import { UNSTATED, diffSaysWhy, messageSaysWhy } from "../core/statedReason.js";
+import { UNSTATED, diffSaysWhy, messageSaysWhy, withoutGaps } from "../core/statedReason.js";
 import { selectProvider, selectEnsemble, selectVerifier, verifyDecisionSafe, DeterministicProvider, UnusableOutputError, type SynthProvider, type DecisionDraft, type BugDraft, type CommitInput, type FailureInput } from "./provider.js";
 import { chatFor, dropChat, forgetChat, type ChatContext } from "../core/chatNotes.js";
 import { hookSwitch } from "../core/hookSwitches.js";
@@ -277,7 +277,7 @@ export async function syncCommit(
 
   // Whatever a model or a message repeated of a secret stays out of the record too.
   const plain = (text: string): string => withoutValues(text, secrets);
-  draft = { ...draft, title: plain(draft.title), context: plain(draft.context), decision: plain(draft.decision), consequences: draft.consequences.map(plain), alternatives_rejected: draft.alternatives_rejected.map(plain) };
+  draft = { ...draft, title: plain(draft.title), context: plain(provider.name === "deterministic" ? draft.context : withoutGaps(draft.context)), decision: plain(draft.decision), consequences: draft.consequences.map(plain), alternatives_rejected: draft.alternatives_rejected.map(plain) };
 
   // Every telemetry/return value below must report the provider that ACTUALLY drafted
   // the record (backfill's LLM-vs-heuristic tally reads it from the return value).

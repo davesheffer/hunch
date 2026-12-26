@@ -23,6 +23,7 @@ import { pathMatchesGlob } from "../core/glob.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { listingOrder, signedThenNewest } from "../core/recordOrder.js";
 import { bareTitle, isDisputed, standingNote } from "../core/standing.js";
+import { isBareDraft, withoutGaps } from "../core/statedReason.js";
 import { laterFixes, laterRewrites } from "../core/repairs.js";
 import { isUnsettled, type Bug, type Constraint, type Decision, type Finding } from "../core/types.js";
 
@@ -120,11 +121,12 @@ const laterChanges = (decisions: readonly Decision[]): Fixes => Object.assign(la
 
 function decisionLine(d: Decision, fixes: Fixes): string {
   const what = oneLine(d.decision) || oneLine(d.title);
-  const why = oneLine(d.context);
+  // What a model drafted from a commit and nobody confirmed is said in fewer words; hunch_why has the rest.
+  const draft = isBareDraft(d), why = draft ? withoutGaps(oneLine(d.context)) : oneLine(d.context);
   const later = fixes.get(d.id)?.[0];
   const rewrite = fixes.rewrites.get(d.id)?.[0];
-  const rejected = d.alternatives_rejected.map(oneLine).filter(Boolean).slice(0, 4).map((r) => clip(r, 160));
-  return `- ${standingNote(d.title)}${isDisputed(d) ? "One answer" : "Decided"}: ${sentence(clip(what, 320))}${why ? ` Why: ${sentence(clip(why, 240))}` : ""}${rejected.length ? ` Rejected: ${sentence(rejected.join("; "))}` : ""}${later ? ` Its code later needed a fix: ${sentence(clip(oneLine(later.title), 160))}` : rewrite ? ` Its code was rewritten since: ${sentence(clip(oneLine(rewrite.title), 160))}` : ""} (${d.id})`;
+  const rejected = d.alternatives_rejected.map(oneLine).filter(Boolean).slice(0, draft ? 2 : 4).map((r) => clip(r, draft ? 120 : 160));
+  return `- ${standingNote(d.title)}${isDisputed(d) ? "One answer" : "Decided"}: ${sentence(clip(what, draft ? 220 : 320))}${why ? ` Why: ${sentence(clip(why, draft ? 160 : 240))}` : ""}${rejected.length ? ` Rejected: ${sentence(rejected.join("; "))}` : ""}${later ? ` Its code later needed a fix: ${sentence(clip(oneLine(later.title), 160))}` : rewrite ? ` Its code was rewritten since: ${sentence(clip(oneLine(rewrite.title), 160))}` : ""} (${d.id})`;
 }
 
 function bugLine(b: Bug): string {

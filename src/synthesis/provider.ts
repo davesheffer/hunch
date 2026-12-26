@@ -266,7 +266,7 @@ const DECISION_TOOL = {
     type: "object" as const,
     properties: {
       title: { type: "string", description: "Imperative, specific (<=80 chars)." },
-      context: { type: "string", description: "Why this change was needed." },
+      context: { type: "string", description: "Why this change was needed. Leave out whatever the input does not say; never write that it is missing." },
       decision: { type: "string", description: "What was actually decided/changed." },
       consequences: { type: "array", items: { type: "string" } },
       // Unguided, this field drew ~2/3 of the errors in an audit of 30 synthesized PRs:
