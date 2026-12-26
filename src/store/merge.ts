@@ -67,7 +67,7 @@ export function mergeHunchJson(baseText: string, oursText: string, theirsText: s
   return { text: serialize(merged[0]!), conflict: false };
 }
 
-/** The versions a file holds between Git's conflict markers, as `[base, ours, theirs]`, or null when it has none.
+/** The versions a file holds between Git's conflict markers, as `[base, ours, theirs]`, or null when it has none or their end is missing.
  *  Without a base in the file, a field both have different counts as changed by both. */
 export function conflictSides(text: string): [string, string, string] | null {
   if (!/^<{7}( |\r?$)/m.test(text)) return null;
@@ -80,6 +80,7 @@ export function conflictSides(text: string): [string, string, string] | null {
     else if (at && /^>{7}( |$)/.test(line)) at = null;
     else for (const side of at ? [at] : (["base", "ours", "theirs"] as const)) sides[side].push(line);
   }
+  if (at) return null; // the end is missing: what belongs to which side is a guess
   const [base, ours, theirs] = [sides.base, sides.ours, sides.theirs].map((l) => l.join("\n")) as [string, string, string];
   if (based) return [base, ours, theirs];
   const [o, t] = [parseSide(ours), parseSide(theirs)];

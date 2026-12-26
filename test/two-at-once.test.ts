@@ -87,6 +87,7 @@ for (const style of ["merge", "diff3"]) test(`a record committed with Git's conf
 
 test("text without markers has no sides, and Windows line ends make no difference", () => {
   assert.equal(conflictSides('{"id":"dec_a"}\n'), null);
+  assert.equal(conflictSides('<<<<<<< HEAD\n{"id":"dec_a"}\n=======\n'), null, "cut off: nothing is guessed");
   const text = '{\n  "id": "dec_a",\n<<<<<<< HEAD\n  "decision": "x"\n=======\n  "decision": "y"\n>>>>>>> b\n}\n';
   for (const t of [text, text.replace(/\n/g, "\r\n")]) {
     const [base, ours, theirs] = conflictSides(t)!;

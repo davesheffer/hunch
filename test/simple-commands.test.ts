@@ -57,7 +57,7 @@ test("hunch alone: what it remembers, what it did this week and what needs the p
   const card = p.hunch([]);
   assert.match(card, /Remembers {4}1 decision, 1 rule\n/);
   p.put(".hunch/constraints/con_bbbbbbbbbb.json", "<<<<<<< HEAD\n{}\n=======\n");
-  assert.match(p.hunch([]), /Needs you {4}1 saved record can't be read and is not used: hunch doctor/);
+  assert.match(p.hunch([]), /Needs you {4}1 saved record can't be read and is not used: hunch sync repairs it, or says what to do/);
   rmSync(join(p.dir, ".hunch/constraints/con_bbbbbbbbbb.json"));
   assert.match(card, /2 saved, 1 shown to your assistant in 2 conversations, 1 change stopped\n/, "only this week, and only what was stopped");
   assert.doesNotMatch(card, /hour|money|\$/i, "nothing that was not counted");
