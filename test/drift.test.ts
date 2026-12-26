@@ -286,3 +286,30 @@ test("drift --fail-on turns a reported kind into a gate failure; unknown kinds a
   assert.equal(bogus.status, 1);
   assert.match(bogus.out, /unknown drift kind "not-a-kind"/);
 });
+
+test("drift doc-anchor-stale: a replacement recorded without the topic is still found through its link", (t) => {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  store.json.put("decisions", DEC({ id: "dec_old", topic: "cart-life", status: "superseded", superseded_by: "dec_new" }) as never);
+  store.json.put("decisions", DEC({ id: "dec_new", title: "Cart kept for a week", supersedes: "dec_old" }) as never);
+  writeFileSync(join(root, "docs.md"), "<!-- hunch:topic cart-life dec_old -->\nA cart is kept for a day.\n");
+  const found = computeDrift(store, root).findings.filter((f) => f.kind === "doc-anchor-stale");
+  assert.equal(found.length, 1);
+  assert.match(found[0]!.detail, /dec_new — "Cart kept for a week"/);
+});
+
+test("drift dead-ref: a draft may name the file its own commit renamed, a later loss is still reported", (t) => {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...a], { cwd: root, encoding: "utf8" }).trim();
+  git("init", "-q");
+  writeFileSync(join(root, "cart.js"), "export const a = 1;\n");
+  git("add", "cart.js"); git("commit", "-qm", "one", "--no-verify");
+  git("mv", "cart.js", "basket.js"); git("commit", "-qm", "rename", "--no-verify");
+  const draft = { commit: git("rev-parse", "--short", "HEAD"), provenance: { ...prov(0.3), source: "inferred" }, related_files: ["cart.js", "basket.js"] };
+  store.json.put("decisions", DEC({ id: "dec_draft", ...draft }) as never);
+  const dead = () => computeDrift(store, root).findings.filter((f) => f.kind === "dead-ref").map((f) => f.path);
+  assert.deepEqual(dead(), []);
+  git("rm", "-q", "basket.js"); git("commit", "-qm", "gone", "--no-verify");
+  assert.deepEqual(dead(), ["basket.js"]);
+});

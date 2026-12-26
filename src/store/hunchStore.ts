@@ -3519,7 +3519,7 @@ function supersessionChain(d: Decision, decs: ReadonlyMap<string, Decision>): Wh
 /** The decision that answers "what is the rule now" for a superseded `d`: its topic's
  *  single live decision when it has a topic, otherwise the end of its superseded_by
  *  chain when that end is still in force. Null when the graph has no unambiguous one. */
-function liveSuccessor(d: Decision, byId: ReadonlyMap<string, Decision>, all: readonly Decision[]): { decision: Decision; via: "topic" | "chain" } | null {
+export function liveSuccessor(d: Decision, byId: ReadonlyMap<string, Decision>, all: readonly Decision[]): { decision: Decision; via: "topic" | "chain" } | null {
   if (d.topic) {
     const cur = currentForTopic(all, d.topic);
     if (cur) return { decision: cur, via: "topic" };

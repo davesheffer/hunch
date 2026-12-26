@@ -3738,6 +3738,17 @@ export function commitsExist(shas: readonly string[], cwd: string): Set<string> 
   return found;
 }
 
+/** Which of these files their commit itself does not hold, as `commit:file`. Empty when git can't tell. */
+export function absentInCommit(asked: readonly { commit: string; file: string }[], cwd: string): Set<string> {
+  const known = asked.length ? commitsExist([...new Set(asked.map((a) => a.commit))], cwd) : null;
+  const names = [...new Set(asked.filter((a) => known?.has(a.commit) && !/[\r\n]/.test(a.file)).map((a) => `${a.commit}:${a.file}`))];
+  if (!names.length) return new Set();
+  try {
+    const out = execFileSync("git", ["-C", cwd, "cat-file", "--batch-check"], { input: `${names.join("\n")}\n`, encoding: "utf8", timeout: 10_000, stdio: ["pipe", "pipe", "ignore"], maxBuffer: 16 * 1024 * 1024 }).split("\n");
+    return new Set(names.filter((_, i) => / missing$/.test(out[i] ?? "")));
+  } catch { return new Set(); }
+}
+
 export type CommitRepairStatus = "orphaned" | "missing" | "current" | "unresolvable" | "unknown";
 
 /** True only when git positively answers that `cwd` is a complete (non-shallow)
