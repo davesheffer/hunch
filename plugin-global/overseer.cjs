@@ -5,8 +5,9 @@ const { pathToFileURL } = require("url");
 const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
 const json = (f) => { try { return JSON.parse(text(f)); } catch { return null; } };
 const LOOK_AGAIN = 5 * 60_000, AT_ONCE = 5, EDITS = new Set(["Edit", "Write", "MultiEdit"]);
-/** Names that are ordinary words: a project called so is meant only when the text says so. */
-const ORDINARY = new Set("admin agent agents android api app apps assets backend backup base blog bot build cache ci cli client cloud code common config console core dashboard data database demo deploy design dev docs documents editor engine example examples files frontend gateway home infra internal ios lib library main mobile model models monitor notes platform plugin portal prod product project proxy public repo sample schema scripts search server service services shared shop site source staging storage store support system test tests tools types users utils web website widget worker workspace".split(" "));
+/** Names that are ordinary words: a project called so is meant only when the text says so. Where a project
+ *  has Hunch memory, "hunch" is the tool. */
+const ORDINARY = new Set("admin agent agents android api app apps assets backend backup base blog bot build cache ci cli client cloud code common config console core dashboard data database demo deploy design dev docs documents editor engine example examples files frontend gateway home hunch infra internal ios lib library main mobile model models monitor notes platform plugin portal prod product project proxy public repo sample schema scripts search server service services shared shop site source staging storage store support system test tests tools types users utils web website widget worker workspace".split(" "));
 
 /** owner and name on GitHub or elsewhere; null without a remote, so a folder made on this machine. */
 function remote(dir) {
@@ -24,6 +25,8 @@ function homes(dir) {
   return at;
 }
 const inForce = (r, kind) => (kind === "decisions" ? !r.superseded_by && !r.valid_to && !["rejected", "superseded"].includes(r.status) : !r.valid_to && (r.status ?? "active") === "active");
+/** Written by Hunch from a commit alone: it tells what changed over there, nobody decided it for others. */
+const isDraft = (r) => { const by = String(r.provenance?.source ?? ""); return /^(?:inferred|llm_draft)/.test(by) && !/human|agent/.test(by); };
 const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The records of the projects beside `dir` that name it. A stranger's clone may name anything, so only the
@@ -45,7 +48,7 @@ function naming(dir) {
         all++; const raw = text(P.join(home, kind, f)); if (!mention.test(raw)) continue;
         let r; try { r = JSON.parse(raw); } catch { continue; }
         const what = String((kind === "decisions" ? r.decision || r.title : r.statement) ?? "").replace(/\s+/g, " ").trim(), why = kind === "decisions" ? `${r.title} ${r.context ?? ""}` : r.rationale ?? "";
-        if (!what || !inForce(r, kind) || !mention.test(`${what} ${why}`)) continue;
+        if (!what || !inForce(r, kind) || isDraft(r) || !mention.test(`${what} ${why}`)) continue;
         here.push({ id: r.id, from: P.basename(d), rule: kind === "constraints", what: what.length > 320 ? what.slice(0, 319) + "…" : what, words: `${what} ${why}`.slice(0, 1500), apart: apart || r.visibility === "private" });
       }
     }

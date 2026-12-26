@@ -77,6 +77,23 @@ test("overseer: a stranger's clone is not heard, a project somebody works in her
   assert.doesNotMatch(heard, /evil/);
 });
 
+test("overseer: what Hunch only learned from a commit stays at home, and hunch means the tool", (t) => {
+  const { at, repo, decide, say } = place(t);
+  repo("billing-web", "acme"); repo("billing-api", "acme"); repo("hunch", "acme");
+  const api = join(at("billing-api"), ".hunch");
+  decide(api, "dec_draft", "Changed the count that billing-web shows from 3 to 4.", { provenance: { source: "llm_draft" } });
+  decide(api, "dec_inferred", "Bump billing-web.", { provenance: { source: "inferred" } });
+  decide(api, "dec_signed", "billing-web retries a payment once.", { provenance: { source: "llm_draft+human_confirmed" } });
+  decide(api, "dec_pins", "Move every hunch pin to one version.");
+  decide(api, "dec_named", "The hunch repo builds our images.");
+  const web = say(at("billing-web"), on("Edit", "src/a.js"));
+  assert.match(web, /dec_signed/);
+  assert.doesNotMatch(web, /dec_draft|dec_inferred/);
+  const tool = say(at("hunch"), on("Edit", "src/a.js"));
+  assert.match(tool, /dec_named/);
+  assert.doesNotMatch(tool, /dec_pins/);
+});
+
 test("overseer: an ordinary word is not a project's name unless the record says so", (t) => {
   const { at, repo, decide, say } = place(t);
   repo("web", "acme"); repo("shop-core", "acme"); repo("nuts", "acme"); repo("shop", "acme");
