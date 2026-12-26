@@ -7,7 +7,7 @@ description: Hunch engineering memory — consult the hunch_* MCP tools before e
 <!-- hunch:template 12 -->
 ## 🧠 Hunch (Engineering Memory)
 
-This repo has **Hunch**, a graph of *why* the code is the way it is. This repository holds **0 decisions, 0 bugs, 32 constraints, 22 components, 3 policies**; the rest of the memory is kept outside it, where the `hunch_*` tools read it. Use the `hunch_*` MCP tools by moment:
+This repo has **Hunch**, a graph of *why* the code is the way it is. This repository holds **0 decisions, 0 bugs, 34 constraints, 20 components, 3 policies**; the rest of the memory is kept outside it, where the `hunch_*` tools read it. Use the `hunch_*` MCP tools by moment:
 
 - **Start:** reuse the task ID the prompt hook printed. Each file's rules, decisions and past bugs then arrive by themselves when you work on it: no lookup first. With no hook, `hunch_context(target, title)` starts the task in the same call. Orient with `hunch_structure`, `hunch_workspaces`, `hunch_runbook(task)`. When the prompt hook raises an escalation this task touches, ask the user; silence is never approval. `hunch_escalations()` lists the rest.
 - **Design:** `hunch_why(target)` (includes what was rejected), `hunch_why(topic, view: "current")`, `hunch_why(symptom, view: "bugs")`, `hunch_compare(candidates)`, `hunch_query(query)`.

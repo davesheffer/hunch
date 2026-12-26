@@ -1,0 +1,27 @@
+{
+  "id": "con_1e4f2e18ee",
+  "type": "correctness",
+  "statement": "Hunch stays really simple: one yes and everything works out of the box, with every tool, in the cloud and locally, without hunch init.",
+  "scope": [
+    "**"
+  ],
+  "severity": "warning",
+  "enforcement": "advisory_v1",
+  "match": null,
+  "forbids": null,
+  "rationale": "people want nothing to think about",
+  "source_decision": null,
+  "violations": [],
+  "status": "draft",
+  "challenge": null,
+  "source_session": null,
+  "source_run": null,
+  "valid_from": "2026-12-26T14:36:58.504Z",
+  "valid_to": null,
+  "provenance": {
+    "source": "agent_recorded",
+    "confidence": 0.75,
+    "evidence": [],
+    "last_verified": "2026-12-26T14:36:58.504Z"
+  }
+}
