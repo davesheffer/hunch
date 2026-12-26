@@ -121,6 +121,7 @@ jobs:
         env:
           HUNCH_TEST_COMPILED_CLI: "1"
           HUNCH_TEST_SHARD: ${{ matrix.shard }}/4
+          HUNCH_TEST_SHARD_PROFILE: suite
           HUNCH_TEST_SHARD_MANIFEST: test-shard-manifest.json
         run: npm test
 

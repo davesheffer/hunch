@@ -64,6 +64,20 @@ test("selectShard is deterministic, disjoint, and exhaustive across every shard"
   assert.throws(() => selectShard(["a"], { index: 0, total: 2 }));
 });
 
+test("the suite profile gives every machine its share of the measured time", () => {
+  const suite = readdirSync("test").filter((name) => name.endsWith(".test.ts")).map((name) => `test/${name}`);
+  const { weights, defaultWeight } = SHARD_PROFILES.suite as { weights: Record<string, number>; defaultWeight: number };
+  assert.deepEqual(Object.keys(weights).filter((file) => !suite.includes(file)), [], "every weighed file still exists");
+  const shards = [1, 2, 3, 4].map((index) => selectShard(suite, { index, total: 4 }, "suite"));
+  assert.deepEqual(shards.flat().sort(), [...suite].sort(), "every file runs exactly once");
+  const loads = shards.map((files) => files.reduce((sum, file) => sum + (weights[file] ?? defaultWeight), 0));
+  assert.ok(Math.max(...loads) < Math.min(...loads) * 1.05, `even shares, got ${loads.join(", ")}`);
+  // One name in both workflows and both verifiers, or a release would find no proof.
+  for (const workflow of ["ci.yml", "release.yml"]) {
+    assert.match(readFileSync(`.github/workflows/${workflow}`, "utf8"), /HUNCH_TEST_SHARD: \$\{\{ matrix\.shard \}\}\/4\r?\n\s+HUNCH_TEST_SHARD_PROFILE: suite\r?\n/);
+  }
+});
+
 /** The platform-matrix-safety step's file list, read from ci.yml. */
 function platformList(): string[] {
   const workflow = readFileSync(".github/workflows/ci.yml", "utf8");

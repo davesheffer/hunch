@@ -609,8 +609,8 @@ test("guarded receipt write and gate environment isolation", () => {
   const commitA = "a".repeat(40);
   const wholeSuite = readdirSync("test").filter((name) => name.endsWith(".test.ts")).map((name) => `test/${name}`).sort((x, y) => x < y ? -1 : x > y ? 1 : 0);
   const proofShards = Array.from({ length: TEST_SHARD_TOTAL }, (_, offset) => ({
-    schema: "hunch.test-shard.v1", shard: `${offset + 1}/${TEST_SHARD_TOTAL}`, index: offset + 1, total: TEST_SHARD_TOTAL, profile: null,
-    commit: commitA, input: wholeSuite, selected: selectShard(wholeSuite, { index: offset + 1, total: TEST_SHARD_TOTAL }),
+    schema: "hunch.test-shard.v1", shard: `${offset + 1}/${TEST_SHARD_TOTAL}`, index: offset + 1, total: TEST_SHARD_TOTAL, profile: "suite",
+    commit: commitA, input: wholeSuite, selected: selectShard(wholeSuite, { index: offset + 1, total: TEST_SHARD_TOTAL }, "suite"),
     exit_code: 0, source_unchanged: true, node: "v24.1.0", platform: "linux",
   }));
   const proof = { schema: "hunch.test-shard.v1", run_id: "123", commit: commitA, manifests: proofShards };
@@ -630,8 +630,9 @@ test("guarded receipt write and gate environment isolation", () => {
     ["a shard that changed its sources", altered({ source_unchanged: false })],
     ["a shard that ran fewer files", altered({ selected: proofShards[1].selected.slice(1) })],
     ["another Node line", altered({ node: "v22.0.0" })],
+    ["another split", altered({ profile: null })],
     ["another system", altered({ platform: "win32" })],
-    ["a suite without one of today's files", { ...proof, manifests: proofShards.map((shard) => ({ ...shard, input: wholeSuite.slice(1), selected: selectShard(wholeSuite.slice(1), { index: shard.index, total: TEST_SHARD_TOTAL }) })) }],
+    ["a suite without one of today's files", { ...proof, manifests: proofShards.map((shard) => ({ ...shard, input: wholeSuite.slice(1), selected: selectShard(wholeSuite.slice(1), { index: shard.index, total: TEST_SHARD_TOTAL }, "suite") })) }],
     ["no run named", { ...proof, run_id: "" }],
   ];
   for (const [label, test_proof] of badProofs) {
@@ -660,7 +661,7 @@ test("guarded receipt write and gate environment isolation", () => {
     const manifests = [1, 2, 3, 4].map((index) => ({
       schema: "hunch.test-shard.v1", shard: `${index}/4`, index, total: 4, commit,
       input: [...suite].sort((a, b) => a < b ? -1 : a > b ? 1 : 0),
-      selected: selectShard(suite, { index, total: 4 }),
+      profile: "suite", selected: selectShard(suite, { index, total: 4 }, "suite"),
       exit_code: 0, source_unchanged: true, node: "v24.0.0", platform: "linux",
     }));
     manifests.forEach((manifest, offset) => write(`test-shard-node-24-${offset + 1}-${commit}/test-shard-manifest.json`, manifest));

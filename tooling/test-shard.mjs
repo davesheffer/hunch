@@ -49,7 +49,98 @@ function sortedUnique(files) {
 // only moves files between shards; coverage is proven the same way.
 // `platform`: the platform-matrix-safety list, Windows runner timings from CI
 // run 42975277613 (team-matrix-e2e alone outweighs a third of the list).
+// `suite`: the whole suite on Linux, from CI run 51941346391. Split by count,
+// one of its four shards held over a third of the work.
 export const SHARD_PROFILES = Object.freeze({
+  suite: Object.freeze({
+    defaultWeight: 3,
+    weights: Object.freeze({
+      "test/person-gate.test.ts": 189,
+      "test/constitution.test.ts": 176,
+      "test/shellveto.test.ts": 175,
+      "test/repair-provenance.test.ts": 156,
+      "test/task-report-hook.test.ts": 116,
+      "test/sync-range.test.ts": 104,
+      "test/cli-flags-ops.test.ts": 87,
+      "test/team-absence-claims.test.ts": 86,
+      "test/task-selection.test.ts": 84,
+      "test/shellveto-hook.test.ts": 75,
+      "test/memory-policy-cli.test.ts": 72,
+      "test/team-route-contract.test.ts": 68,
+      "test/task-report-consult.test.ts": 64,
+      "test/work-privately-gate.test.ts": 60,
+      "test/integration-externals.test.ts": 59,
+      "test/shellwrites.test.ts": 59,
+      "test/outside-memory.test.ts": 57,
+      "test/team-day-bench.test.ts": 56,
+      "test/next-commit.test.ts": 56,
+      "test/team-ab.test.ts": 56,
+      "test/cli-flags-misc-2.test.ts": 53,
+      "test/guard-change.test.ts": 52,
+      "test/hook-dedupe-stability.test.ts": 51,
+      "test/replaced-history.test.ts": 51,
+      "test/quiet-empty.test.ts": 49,
+      "test/check-nonmutating.test.ts": 48,
+      "test/mcp-params.test.ts": 45,
+      "test/agenthook.test.ts": 45,
+      "test/subagent-grounding-inference.test.ts": 44,
+      "test/hook-daemon.test.ts": 42,
+      "test/team-matrix-e2e.test.ts": 41,
+      "test/docrules.test.ts": 37,
+      "test/index-busy.test.ts": 37,
+      "test/team-policy-sync-gap.test.ts": 36,
+      "test/hld.test.ts": 35,
+      "test/team-of-five.test.ts": 35,
+      "test/uninstall.test.ts": 33,
+      "test/hooks-only-where-set-up.test.ts": 31,
+      "test/team-thinking.test.ts": 31,
+      "test/vscode-extension-suite.test.ts": 31,
+      "test/team-cli-mutator-pump.test.ts": 31,
+      "test/team-final-closure.test.ts": 30,
+      "test/worktree-field-regressions.test.ts": 30,
+      "test/g3.test.ts": 29,
+      "test/store.test.ts": 28,
+      "test/records-follow-git.test.ts": 28,
+      "test/compact-rules.test.ts": 28,
+      "test/auto-commit-policy.test.ts": 27,
+      "test/cli-flags-gaps.test.ts": 27,
+      "test/optout-gate-matrix.test.ts": 26,
+      "test/signoff.test.ts": 25,
+      "test/team-workflow-failure-regressions.test.ts": 25,
+      "test/cli-flags-governance.test.ts": 25,
+      "test/mcproots.test.ts": 25,
+      "test/integration-helm-k8s.test.ts": 25,
+      "test/integration-cli-commands-b.test.ts": 24,
+      "test/cli-flags-misc.test.ts": 24,
+      "test/md1-e2e.test.ts": 24,
+      "test/capture-authority.test.ts": 23,
+      "test/quiet-git.test.ts": 22,
+      "test/local-pointer-ownership.test.ts": 22,
+      "test/parser-load-failure.test.ts": 22,
+      "test/memory-edit.test.ts": 21,
+      "test/sync.test.ts": 21,
+      "test/correction-human-only.test.ts": 21,
+      "test/work-privately.test.ts": 20,
+      "test/workspace-ledger.test.ts": 20,
+      "test/cli-lifecycle.test.ts": 19,
+      "test/team-recent-pull.test.ts": 19,
+      "test/task-report.test.ts": 19,
+      "test/mcp-mutator-pump.test.ts": 19,
+      "test/integration-cli-commands-c.test.ts": 19,
+      "test/integration-cli-experiment.test.ts": 18,
+      "test/guard-change-decisions.test.ts": 18,
+      "test/task-status.test.ts": 18,
+      "test/workspaces.test.ts": 17,
+      "test/behavior-workspace.test.ts": 17,
+      "test/cli-answers.test.ts": 16,
+      "test/team-unpushed.test.ts": 16,
+      "test/integration-cli-commands-a.test.ts": 16,
+      "test/overlay-commit-guard.test.ts": 16,
+      "test/observed-check.test.ts": 15,
+      "test/bounded-spawn.test.ts": 15,
+      "test/hook-rule-log.test.ts": 15,
+    }),
+  }),
   platform: Object.freeze({
     defaultWeight: 1,
     weights: Object.freeze({
@@ -259,7 +350,7 @@ export function verifyNode24Evidence({ dir, commit, total }) {
   const errors = [];
   const found = collectEvidence(dir, ["test-shard-manifest.json", "release-gate.json", "npm-package-candidate-receipt.json"]);
   const manifests = readJsonEvidence(found["test-shard-manifest.json"], errors);
-  errors.push(...verifyShardManifests(manifests, { total, commit, expectedInput: suiteTestFiles(), node: NODE24_MAJOR }));
+  errors.push(...verifyShardManifests(manifests, { total, commit, expectedInput: suiteTestFiles(), node: NODE24_MAJOR, profile: "suite" }));
   if (found["release-gate.json"].length !== 1) {
     errors.push(`expected exactly one release-gate.json, found ${found["release-gate.json"].length}`);
   } else {
@@ -283,7 +374,7 @@ export function verifyNode24Evidence({ dir, commit, total }) {
 export function verifyTestEvidence({ dir, commit, total }) {
   const errors = [];
   const manifests = readJsonEvidence(collectEvidence(dir, ["test-shard-manifest.json"])["test-shard-manifest.json"], errors);
-  errors.push(...verifyShardManifests(manifests, { total, commit, expectedInput: suiteTestFiles(), node: NODE24_MAJOR, platform: "linux" }));
+  errors.push(...verifyShardManifests(manifests, { total, commit, expectedInput: suiteTestFiles(), node: NODE24_MAJOR, platform: "linux", profile: "suite" }));
   return { errors, shards: manifests.length, files: manifests[0]?.input?.length ?? 0 };
 }
 

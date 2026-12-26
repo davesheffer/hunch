@@ -344,6 +344,7 @@ jobs:
         env:
           HUNCH_TEST_COMPILED_CLI: "1"
           HUNCH_TEST_SHARD: ${{ matrix.shard }}/4
+          HUNCH_TEST_SHARD_PROFILE: suite
           HUNCH_TEST_SHARD_MANIFEST: test-shard-manifest.json
           # Execution evidence for the trace gate in ci-node24 (#512).
           HUNCH_TEST_TRACE: ${{ runner.temp }}/hunch-trace

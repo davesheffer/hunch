@@ -176,7 +176,7 @@ export function testProofErrors(proof, commit) {
   if (!/^\d+$/.test(String(proof.run_id ?? ""))) errors.push("the test proof names no workflow run");
   if (proof.commit !== commit) errors.push(`the tests ran on commit ${JSON.stringify(proof.commit)}, expected ${commit}`);
   errors.push(...verifyShardManifests(proof.manifests, {
-    total: TEST_SHARD_TOTAL, commit, expectedInput: suiteTestFiles(), node: 24, platform: "linux",
+    total: TEST_SHARD_TOTAL, commit, expectedInput: suiteTestFiles(), node: 24, platform: "linux", profile: "suite",
   }));
   return errors;
 }
