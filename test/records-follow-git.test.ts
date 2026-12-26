@@ -150,6 +150,22 @@ test("a retirement that a merge brought is not undone when a later commit goes",
   assert.match(readFileSync(join(r.root, ".git", "hunch", "kept", "root", "decisions", "dec_a.json"), "utf8"), /rejected/);
 });
 
+for (const how of ["merge", "squash"] as const) test(`the author of a branch whose ${how} was undone elsewhere hears that it was reverted`, async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feature");
+  r.said("dec_talk");
+  await r.work("one");
+  await r.work("two");
+  r.git("checkout", "-q", "main");
+  if (how === "merge") r.git("merge", "-q", "--no-ff", "--no-edit", "feature");
+  else { r.git("merge", "-q", "--squash", "feature"); r.git("commit", "-qm", "feat: one and two (#1)"); }
+  r.git("revert", "--no-edit", ...(how === "merge" ? ["-m", "1"] : []), "HEAD");
+  r.open((s) => { s.json.refreshKept(); settleLandings(s, r.root); });
+  const told = r.open((s) => s.told().map((d) => `${d.id} ${d.status} ${d.title}`));
+  assert.match(told.join("\n"), /\(its commit was reverted\) feat: add two/);
+  assert.doesNotMatch(told.join("\n"), /not merged yet/);
+});
+
 test("cherry-picking one commit of a branch brings its decision and not its neighbour's", async (t) => {
   const r = repo(t);
   r.git("checkout", "-qb", "feat");
