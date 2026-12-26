@@ -13,6 +13,9 @@
  *  client per request"): they count only when the rejected option is that thing and nothing else. */
 
 const TABLE = `
+node-cron, cron package: cron
+hotjar: @hotjar/browser static.hotjar.com
+google analytics, ga4: react-ga react-ga4 ga-4-react vue-gtag @next/third-parties/google googletagmanager.com google-analytics.com
 redux, redux toolkit, rtk: @reduxjs/toolkit react-redux redux-toolkit redux-saga redux-thunk
 mobx: mobx-react mobx-react-lite mobx-state-tree
 zustand
@@ -112,7 +115,7 @@ protobuf, protocol buffers: file:*.proto google.golang.org/protobuf protobufjs @
 grpc: file:*.proto @grpc/grpc-js @grpc/proto-loader grpc-web nice-grpc grpcio grpcio-tools grpclib google.golang.org/grpc io.grpc grpc/grpc grpc.net.client grpc.aspnetcore grpc.core tonic connectrpc.com/connect
 trpc: @trpc/*
 soap: node-soap zeep suds
-websocket, websockets, web sockets: ws socket.io socket.io-client github.com/gorilla/websocket nhooyr.io/websocket github.com/coder/websocket socketio python-socketio flask-socketio flask_socketio django-channels @nestjs/websockets org.springframework.web.socket org.java_websocket spring-boot-starter-websocket cboden/ratchet
+websocket, websockets, web sockets: ws socket.io socket.io-client github.com/gorilla/websocket nhooyr.io/websocket github.com/coder/websocket socketio python-socketio flask-socketio flask_socketio django-channels @nestjs/websockets @fastify/websocket org.springframework.web.socket org.java_websocket spring-boot-starter-websocket cboden/ratchet
 qemu: docker/setup-qemu-action
 socket.io, socketio: socket.io socket.io-client python-socketio flask-socketio flask_socketio
 signalr: @microsoft/signalr microsoft.aspnetcore.signalr

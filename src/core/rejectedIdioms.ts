@@ -25,7 +25,7 @@ const DOCKER = ["**/Dockerfile*", "**/*.Dockerfile", "**/*.dockerfile", "**/Cont
 const YAML = ["**/*.{yml,yaml,tpl}"];
 const WORKFLOWS = [".github/**", "**/.github/**", "**/action.{yml,yaml}"];
 const TF = ["**/*.{tf,tofu,hcl}"];
-const SHELLS = ["**/*.{sh,bash,yml,yaml}", "**/Makefile", "**/package.json", ...DOCKER];
+export const SHELLS = ["**/*.{sh,bash,yml,yaml}", "**/Makefile", "**/package.json", ...DOCKER];
 
 export const IDIOMS: readonly Idiom[] = [
   // JavaScript, TypeScript, React
@@ -93,7 +93,7 @@ export const IDIOMS: readonly Idiom[] = [
   { when: /\bselect \*/i, patterns: [ci("\\bselect\\s+(?:\\w+\\.)?\\*")], words: "`SELECT *`" },
   { when: /\b(?:raw|inline|handwritten|hand[- ]written|plain) sql\b|\bsql strings?\b/i, patterns: [ci("[\"'`]\\s*(?:select\\s[^\"'`]*\\bfrom|insert\\s+into|update\\s+\\w+\\s+set|delete\\s+from)\\b"), "^\\s*(?:SELECT\\s+[\\w*\"(].*|INSERT\\s+INTO\\s.*|DELETE\\s+FROM\\s.*)$", "\\.\\$?(?:queryRaw\\w*|executeRaw\\w*|exec_driver_sql)\\s*[(`<]"], words: "SQL text in code" },
   // Docker, Compose, Kubernetes
-  { when: /`?:?\blatest`?(?:\s+(?:image|docker|container))?\s+(?:image\s+)?tags?\b|\btags?\b.*`:?latest`|(?:^|\s)`?:latest\b|\bfloating (?:image )?tags?\b(?!.*\baction)/i, deps: ["image:*:latest"], words: "an image tagged `latest`" },
+  { when: /`?:?\blatest`?(?:\s+(?:image|docker|container))?\s+(?:image\s+)?tags?\b|\btags?\b.*`:?latest`|(?:^|\s)`?:latest\b|\bfloating (?:image )?tags?\b(?!.*\baction)|תגית latest/i, deps: ["image:*:latest"], words: "an image tagged `latest`" },
   { when: /\b(?:run(?:ning)?|containers?)\b.*\bas root\b|\broot user\b|^root containers?\b/i, patterns: ["^\\s*USER\\s+(?:root|0)\\b", "\\brunAsUser:\\s*0\\b", "\\brunAsNonRoot:\\s*false\\b"], words: "`USER root` or `runAsUser: 0`", where: [...DOCKER, ...YAML] },
   { when: /\bprivileged\b/i, patterns: ["\\bprivileged:\\s*true\\b", "\\s--privileged\\b"], words: "`privileged: true`", where: SHELLS },
   { when: /\bhost[- ]?network(?:ing)?\b/i, patterns: ["\\bhostNetwork:\\s*true\\b", "\\bnetwork_mode:\\s*[\"']?host\\b", "--net(?:work)?[= ]host\\b"], words: "`hostNetwork: true`", where: SHELLS },
@@ -109,7 +109,7 @@ export const IDIOMS: readonly Idiom[] = [
   { when: /\bdocker[- ]in[- ]docker\b|\bdind\b/i, patterns: ["\\bdocker:(?:[\\w.]+-)?dind\\b"], words: "the `docker:dind` image", where: YAML },
   { when: /\bdocker(?:'s)? sock(?:et)?\b/i, patterns: ["/var/run/docker\\.sock"], words: "`/var/run/docker.sock`", where: SHELLS },
   { when: /\bADD\b(?=.*\b(?:COPY|dockerfile|remote|url|instruction)\b)|\bdockerfile ADD\b|`ADD`/, patterns: ["^\\s*ADD\\s"], words: "`ADD` in a Dockerfile", where: DOCKER },
-  { when: /\bcurl\b.*(?:\||pipe)[^.]*\b(?:ba|z)?sh\b|\bcurl[- ]?(?:pipe|\|)[- ]?bash\b|\bpip(?:e|ing) (?:curl|install scripts?|scripts?) (?:in)?to (?:ba)?sh\b/i, patterns: ["\\b(?:curl|wget)\\b[^|#]*\\|\\s*(?:sudo\\s+)?(?:-E\\s+)?(?:ba|z|da)?sh\\b"], words: "`curl … | sh`", where: SHELLS },
+  { when: /\bcurl\b.*(?:\||pipe)[^.]*\b(?:ba|z)?sh\b|\bpiping (?:a )?(?:download|curl|script)s? (?:in)?to (?:a |the )?(?:ba)?sh(?:ell)?\b|\bcurl[- ]?(?:pipe|\|)[- ]?bash\b|\bpip(?:e|ing) (?:curl|install scripts?|scripts?) (?:in)?to (?:ba)?sh\b/i, patterns: ["\\b(?:curl|wget)\\b[^|#]*\\|\\s*(?:sudo\\s+)?(?:-E\\s+)?(?:ba|z|da)?sh\\b", "\\b(?:ba|z)?sh\\s+(?:-c\\s+[\"']?\\$|<)\\((?:curl|wget)\\b"], words: "`curl … | sh`", where: SHELLS },
   { when: /\bnpm (?:install|i)\b(?=.*\b(?:ci|docker\w*|pipeline|build|image|workflow)\b)|^`?npm install`?$/i, patterns: ["\\bnpm\\s+(?:install|i)\\s*(?:$|&&|;|--(?!global|save))"], words: "`npm install`", where: [...DOCKER, ...WORKFLOWS, "**/*.sh"] },
   { when: /\bsystemd timers?\b/i, patterns: ["^\\s*On(?:Calendar|BootSec|UnitActiveSec)\\s*="], words: "a systemd timer", where: ["**/*.timer"] },
   { when: /\bcreate index\b(?!\s+concurrently)|\b(?:plain|blocking|non[- ]concurrent|regular) index(?:es| builds?| creation)?\b/i, patterns: [ci("\\bcreate\\s+(?:unique\\s+)?index\\s+(?!concurrently\\b)")], words: "`CREATE INDEX` without `CONCURRENTLY`", where: SQL },
@@ -123,7 +123,8 @@ export const IDIOMS: readonly Idiom[] = [
   { when: /\bprovisioners?\b|\blocal-exec\b|\bremote-exec\b/i, patterns: ["^\\s*provisioner\\s+\""], words: "a `provisioner` block", where: TF },
   { when: /\bterraform workspaces?\b|^workspaces\b/i, patterns: ["\\bterraform\\.workspace\\b", "\\bterraform\\s+workspace\\s"], words: "`terraform.workspace`", where: [...TF, ...SHELLS] },
   { when: /\bs3 (?:state )?backend\b|\b(?:terraform )?state in (?:an? )?s3\b/i, patterns: ["^\\s*backend\\s+\"s3\""], words: "`backend \"s3\"`", where: TF },
-  { when: /\blocal (?:terraform )?(?:state|backend)\b|\bstate files? (?:in git|locally|on disk)\b/i, patterns: ["^\\s*backend\\s+\"local\""], words: "`backend \"local\"`", where: TF },
+  { when: /\blocal (?:terraform )?(?:state|backend)\b|\bstate (?:files? )?(?:committed )?(?:(?:in|to) git|locally|on disk)\b/i, patterns: ["^\\s*backend\\s+\"local\""], deps: ["file:*.tfstate"], words: "`backend \"local\"`", where: TF },
+  { when: /\bnat gateways?\b/i, deps: ["tf:nat_gateway", "tf:aws_nat_gateway", "tf:google_compute_router_nat", "tf:azurerm_nat_gateway"], patterns: ["\\benable_nat_gateway\\s*=\\s*true\\b"], words: "a NAT gateway", where: TF },
   { when: /\bterraform cloud\b|\bhcp terraform\b/i, patterns: ["^\\s*cloud\\s*\\{", "^\\s*backend\\s+\"remote\"", "\\bapp\\.terraform\\.io\\b"], words: "a `cloud {` block", where: TF },
   { when: /\bcount\b(?=.*\b(?:for_each|terraform|resources?|meta-argument|instances)\b)|`count`/i, patterns: ["^\\s*count\\s*=\\s*(?!var\\.\\w+\\s*\\?|local\\.\\w+\\s*\\?)"], words: "`count =`", where: TF },
   { when: /\bpublic(?:ly readable)?(?:[- ]read)? (?:s3 )?buckets?\b/i, patterns: ["\\bacl\\s*=\\s*\"public-read", "\\bblock_public_(?:acls|policy)\\s*=\\s*false\\b"], words: "a public bucket", where: TF },

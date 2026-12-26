@@ -8,7 +8,7 @@ import { codeView, isProse, lineCode } from "./codeView.js";
 
 export type FactKind =
   | "npm" | "pypi" | "go" | "composer" | "php" | "java" | "maven" | "gem" | "crate" | "nuget" | "hex" | "pub" | "swift" | "c"
-  | "image" | "action" | "tf" | "chart" | "kind" | "cmd" | "sys" | "file" | "packagemanager";
+  | "image" | "action" | "tf" | "chart" | "kind" | "cmd" | "sys" | "file" | "packagemanager" | "setting";
 export interface Fact { kind: FactKind; name: string; /** Image tag or Kubernetes API. */ qual?: string }
 
 const LOCK = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock|poetry\.lock|pdm\.lock|uv\.lock|pipfile\.lock|go\.sum|composer\.lock|gemfile\.lock|cargo\.lock|mix\.lock|pubspec\.lock|podfile\.lock|package\.resolved|packages\.lock\.json|gradle\.lockfile|\.terraform\.lock\.hcl|chart\.lock|flake\.lock)$/i;
@@ -28,7 +28,7 @@ const isDockerfile = (f: string): boolean => /(?:^|\/|\.)(?:dockerfile|container
 const isShell = (f: string): boolean => /\.(?:sh|bash|zsh|ps1)$|(?:^|\/)(?:makefile|justfile|procfile|taskfile\.ya?ml)$|\.mk$/i.test(f);
 
 /** Could a changed line hold a fact at all? Cheap, and lets most edits skip the reading. */
-const CODE_HINT = /\b(?:import|require|require_once|from|use|using|extern|include|library|alias|new|load|script)\b|\\\w|["'`]/;
+const CODE_HINT = /\b(?:import|require|require_once|from|use|using|extern|include|library|alias|new|load|script)\b|\\\w|["'`]|=\s*:\w/;
 export const mayHoldFacts = (file: string, lines: readonly string[]): boolean =>
   !saysNothing(file) && lines.some((l) => l.trim() && (!CODE_FILE.has(ext(file)) || CODE_HINT.test(l)));
 const CODE_FILE = new Set([...JS, ...JVM, "py", "pyi", "go", "rb", "rs", "php", "cs", "fs", "vb", "swift", "dart", "ex", "exs", "c", "h", "cc", "cpp", "hpp", "m", "r", "jl", "lua", "pl", "css", "scss", "html", "sql"]);
@@ -44,7 +44,8 @@ export function factsIn(file: string, text: string, part = false): Fact[] {
   if (!part) out.push({ kind: "file", name: file.toLowerCase() });
   if (name === "package.json" || name === "deno.json" || name === "deno.jsonc") { fromPackageJson(text, part, out); return out; }
   if (name === "composer.json") { for (const m of text.matchAll(/"([a-z0-9_.-]+\/[a-z0-9_.-]+)"\s*:\s*"[^"]*\d|"([a-z0-9_.-]+\/[a-z0-9_.-]+)"\s*:\s*"(?:\*|dev-[^"]*)"/gi)) out.push({ kind: "composer", name: m[1] ?? m[2]! }); return out; }
-  if (e === "json" || e === "jsonc") return out;
+  if (name.startsWith(".lintstagedrc")) { for (const m of text.replace(/(["'])[^"'\n]*\1\s*:/g, "").matchAll(/["']([^"'\n]+)["']/g)) commandFacts(m[1]!, out); return out; }
+  if (e === "json" || e === "jsonc") { if (name === "manifest.json" || name === "angular.json") for (const m of text.matchAll(/"([^"\s]+\.(?:js|css|mjs))"/g)) shipped(m[1]!, out); return out; }
   const lines = CODE_FILE.has(e) && !part ? codeView(file, text).code : text.split(/\r?\n/).map((l) => lineCode(l, file));
   if (!manifest(file, name, e, lines, text, out)) {
     if (isDockerfile(file)) dockerfile(lines, out);
@@ -72,6 +73,8 @@ function fromPackageJson(text: string, part: boolean, out: Fact[]): void {
       if (alias) dep(alias[1]!);
     }
     for (const v of Object.values((pkg.scripts as object | undefined) ?? {})) if (typeof v === "string") commandFacts(v, out);
+    const staged = pkg["lint-staged"];
+    if (staged && typeof staged === "object") for (const v of Object.values(staged).flat()) if (typeof v === "string") commandFacts(v, out);
     if (typeof pkg.packageManager === "string") out.push({ kind: "packagemanager", name: pkg.packageManager.split("@")[0]! });
     return;
   }
@@ -115,6 +118,8 @@ function manifest(file: string, name: string, e: string, lines: readonly string[
       if (s) { deps = /dependencies/.test(s[1]!); const own = /dependencies\.([\w-]+)$/.exec(s[1]!); if (own) out.push({ kind: "crate", name: own[1]! }); continue; }
       const m = deps ? /^\s*([A-Za-z][\w-]*)(?:\.workspace)?\s*=\s*(?:["'][\^~=<>*\d]|\{|true)/.exec(l) : null;
       if (m && !/^(?:version|edition|rust-version|resolver)$/.test(m[1]!)) out.push({ kind: "crate", name: m[1]! });
+      // `features = ["native-tls-vendored"]` turns that library on inside another one.
+      if (deps) for (const f of /\bfeatures\s*=\s*\[([^\]]*)\]/.exec(l)?.[1]?.matchAll(/["']([a-z]\w*(?:-\w+)+)["']/g) ?? []) out.push({ kind: "crate", name: f[1]!.replace(/-(?:vendored|alpn)$/, "") });
       const renamed = deps ? /\bpackage\s*=\s*["']([\w-]+)["']/.exec(l) : null;
       if (renamed) out.push({ kind: "crate", name: renamed[1]! });
     }
@@ -186,6 +191,7 @@ function yaml(file: string, lines: readonly string[], out: Fact[]): void {
     else if (key === "image" || (key === "container" && pipeline)) image(value, out);
     else if (key === "repository" && /^[\w.-]+(?:\/[\w.-]+)*$/.test(value)) image(value, out);
     else if (key === "uses" || key === "orb") { if (/^docker:\/\//.test(value)) image(value.slice(9), out); else if (!/^\.\.?\//.test(value) && value.includes("/")) out.push({ kind: "action", name: value.split("@")[0]!.toLowerCase() }); }
+    else if (SETTING_KEY.test(key)) setting(value, out);
     else if (key === "chart" && /^[\w./-]+$/.test(value)) out.push({ kind: "chart", name: value.split("/").pop()!.toLowerCase() });
     else if (indent === 0 && key === "apiVersion") { if (api && kind) resource(); api = value.toLowerCase(); }
     else if (indent === 0 && key === "kind") kind = value.toLowerCase();
@@ -198,6 +204,9 @@ function terraform(lines: readonly string[], out: Fact[]): void {
   for (const l of lines) {
     let m = /^\s*(resource|provider|ephemeral)\s+"([\w-]+)"/.exec(l);
     if (m) { out.push({ kind: "tf", name: m[2]!.toLowerCase() }); continue; }
+    // `enable_nat_gateway = true` makes one inside somebody else's module.
+    m = /^\s*enable_(\w+)\s*=\s*true\b/.exec(l);
+    if (m) { out.push({ kind: "tf", name: m[1]!.toLowerCase() }); continue; }
     // A managed database names its product here: `engine = "mysql"`.
     m = /^\s*engine\s*=\s*"([\w-]+)"/.exec(l);
     if (m) { out.push({ kind: "tf", name: m[1]!.toLowerCase() }); continue; }
@@ -300,9 +309,26 @@ function js(lines: readonly string[], out: Fact[]): void {
     if (/^(?:[./~#]|@\/|https?:)/.test(spec) || /\s/.test(spec)) continue;
     out.push({ kind: "npm", name: spec });
   }
+  // A script put into the page: `s.src = "https://static.hotjar.com/…"`.
+  for (const l of lines) for (const m of l.matchAll(/\.src\s*=\s*["'`]https?:\/\/([\w.-]+\.\w+)\//g)) out.push({ kind: "npm", name: m[1]! });
+}
+
+/** What a framework is told to use by name: `queue_adapter = :delayed_job`, `QUEUE_CONNECTION=sqs`,
+ *  `ENGINE: "django.db.backends.mysql"`. No package is named on such a line. */
+const SETTING_KEY = /^(?:[\w.]*_)?(?:adapter|driver|engine|dialect|backend)$|^(?:QUEUE|DB|CACHE|BROADCAST|SESSION)_CONNECTION$/i;
+const setting = (value: string, out: Fact[]): void => {
+  const v = /^[:"'`]?([a-z][\w.-]{2,})["'`]?$/i.exec(value.trim())?.[1];
+  if (v) out.push({ kind: "setting", name: v.split(".").pop()!.toLowerCase() });
+};
+
+/** A library shipped as a file of its own: `vendor/jquery-3.7.1.min.js`. */
+function shipped(path: string, out: Fact[]): void {
+  const file = /([\w.-]+?)(?:[-.@]v?\d[\w.]*)?(?:[-.](?:min|slim|umd|bundle|prod|production|global|module|esm))*\.(?:js|css|mjs)$/i.exec(path.replace(/[?#].*$/, ""));
+  if (file && file[1]!.length > 2) out.push({ kind: "npm", name: file[1]!.toLowerCase() });
 }
 
 function code(e: string, lines: readonly string[], out: Fact[]): void {
+  for (const l of lines) { const m = /(?:^|[\s.{(,])["']?([A-Za-z_]\w*)["']?\s*(?:=>|[=:])\s*([:"'`]?[A-Za-z][\w.-]+["'`]?)\s*[,;})]*\s*$/.exec(l); if (m && SETTING_KEY.test(m[1]!) && (/^[:"'`]/.test(m[2]!) || e === "env" || !CODE_FILE.has(e))) setting(m[2]!, out); }
   const each = (kind: FactKind, re: RegExp): void => { for (const l of lines) for (const m of l.matchAll(re)) out.push({ kind, name: m[1]! }); };
   if (JS.has(e)) js(lines, out);
   if (e === "py" || e === "pyi") {
@@ -343,10 +369,9 @@ function code(e: string, lines: readonly string[], out: Fact[]): void {
   if (e === "html" || e === "vue" || e === "php" || e === "erb" || e === "twig" || e === "htm" || e === "jsx" || e === "tsx" || e === "astro" || e === "hbs" || e === "ejs") {
     for (const l of lines) for (const m of l.matchAll(/<(?:script|link)\b[^>]*?\b(?:src|href)=["']([^"']+)["']/gi)) {
       const path = m[1]!.replace(/[?#].*$/, "");
-      const file = /([\w.-]+?)(?:[-.@]v?\d[\w.]*)?(?:[-.](?:min|slim|umd|bundle|prod|production|global|module|esm))*\.(?:js|css|mjs)$/i.exec(path);
       const pkg = /(?:\/npm\/|unpkg\.com\/|\/ajax\/libs\/|esm\.sh\/)((?:@[\w.-]+\/)?[\w.-]+?)(?:@[^/]*)?(?:\/|$)/.exec(path);
       if (pkg) out.push({ kind: "npm", name: pkg[1]! });
-      else if (file && file[1]!.length > 2) out.push({ kind: "npm", name: file[1]!.toLowerCase() });
+      else shipped(path, out);
     }
   }
 }

@@ -240,3 +240,30 @@ test("taking the old thing out, or only talking about it, brings nothing back", 
   assert.equal(comebacksOf(dec("testify"), mod(" // indirect")).length, 0);
   assert.equal(comebacksOf(dec("testify"), mod("")).length, 1);
 });
+
+test("a rejected library is noticed when it comes in by a side door", () => {
+  const back = (rejected: string, file: string, before: string | null, after: string): string[] => comebacksOf(dec(rejected, { title: "Something else", decision: "We use something else." }), edit(file, before, after)).flatMap((c) => c.evidence);
+  const pkg = (d: string) => `{ "dependencies": { ${d} } }\n`;
+  // A package made around it, and the image and the setting that bring it.
+  assert.deepEqual(back("Hotjar", "package.json", pkg(""), pkg('"react-hotjar": "^6.0.0"')), ["react-hotjar"]);
+  assert.equal(back("Newtonsoft.Json", "src/Api.csproj", "<Project></Project>\n", '<Project>\n<PackageReference Include="Microsoft.AspNetCore.Mvc.NewtonsoftJson" Version="8.0.8" />\n</Project>\n').length, 1);
+  assert.equal(back("Kafka", "compose.yaml", "services: {}\n", "services:\n  bus:\n    image: confluentinc/cp-kafka:7.6.0\n").length, 1);
+  assert.deepEqual(back("delayed_job", "config/application.rb", "module A\nend\n", "module A\n  config.active_job.queue_adapter = :delayed_job\nend\n"), ["switches on delayed_job"]);
+  // A command another tool runs, and its own config file.
+  assert.equal(back("Prettier", ".lintstagedrc.json", null, '{ "*.ts": ["prettier --write"] }\n').length, 1);
+  assert.equal(back("Webpack", "webpack.config.js", null, "module.exports = {};\n").length, 1);
+  // Near it, but not it.
+  assert.deepEqual(back("Jest", "package.json", pkg(""), pkg('"@testing-library/jest-dom": "^6.0.0"')), []);
+  assert.deepEqual(back("Redis", "compose.yaml", "services: {}\n", "services:\n  m:\n    image: oliver006/redis_exporter:v1\n"), []);
+  assert.deepEqual(back("lodash", "package.json", pkg(""), pkg('"eslint-plugin-you-dont-need-lodash": "^1.0.0"')), []);
+  assert.deepEqual(back("Echo", "deploy.sh", null, "echo done\n"), []);
+});
+
+test("a function rejected for one use stays free for the others", () => {
+  const money = withPattern({ title: "Money is an integer number of cents", decision: "Every price and refund is in cents.", alternatives_rejected: ["parseFloat on the price"], related_files: ["src/money.ts"] }, "pattern:parseFloat\\( in src");
+  assert.equal(comebacksOf(money, edit("src/shipping/weight.ts", null, "export const kg = (s: string) => parseFloat(s);\n")).length, 0);
+  assert.equal(comebacksOf(money, edit("src/import/row.ts", null, "export const price = (s: string) => parseFloat(s);\n")).length, 1);
+  const env = withPattern({ title: "env() only inside config/", decision: "Everything else calls config().", alternatives_rejected: ["env() in application code"], related_files: ["app/Pay.php"] }, "pattern:\\benv\\( in app");
+  assert.equal(comebacksOf(env, edit("config/ledger.php", null, "<?php\nreturn ['b' => env('B')];\n")).length, 0);
+  assert.equal(comebacksOf(env, edit("app/Http/Kernel.php", null, "<?php\n$b = env('B');\n")).length, 1);
+});

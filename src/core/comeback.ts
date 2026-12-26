@@ -6,7 +6,7 @@
 import type { Decision, RejectedTripwire } from "./types.js";
 import { ChangeContent, type FileChange } from "./changeContent.js";
 import { factsIn, isSource, mayHoldFacts, saysNothing, type Fact } from "./codeFacts.js";
-import { chosenNames, draftGate, factMatches, inScope, parseSpec, reach, tripwiresOf, type Spec } from "./tripwires.js";
+import { aboutIt, allowedIn, chosenNames, draftGate, factMatches, inScope, parseSpec, reach, tripwiresOf, type Spec } from "./tripwires.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { isTestFile } from "./testFiles.js";
 
@@ -126,6 +126,10 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
       const from = content.changes.get(b.file)?.from ?? b.file, was = content.texts?.before([from]).get(from);
       return !was || !contentOf([{ file: b.file, before: null, after: was }]).judge(forbids, [], [b.file], true).broken.length;
     });
+    if (!signed && broken.length) {
+      const fine = allowedIn(d);
+      broken = broken.filter((b) => !fine.some((f) => b.file.startsWith(`${f}/`) || b.file === f) && aboutIt(d, tripwire, `${b.file} ${content.texts?.after([b.file]).get(b.file) ?? content.changes.get(b.file)?.added.join("\n") ?? ""}`));
+    }
     if (broken.length) out.push({ tripwire, tier: broken[0]!.match.tier, evidence: [...new Set(broken.flatMap((b) => b.match.evidence))].slice(0, 4), files: broken.map((b) => b.file) });
   }
   return out;
@@ -161,7 +165,7 @@ function chosenFact(d: Judged): (f: Fact, exact?: boolean) => boolean {
   return (f, exact) => {
     const name = f.name.toLowerCase();
     if (words.has(name) || exact) return words.has(name);
-    return words.has(name.split(/[/\\]/).slice(0, name.startsWith("@") ? 2 : 1).join("/")) || specs.some((s) => factMatches(s, f));
+    return words.has(name.split(/[/\\]/).slice(0, name.startsWith("@") ? 2 : 1).join("/")) || specs.some((s) => factMatches(s, f, f.kind !== "cmd" && f.kind !== "setting" && f.kind !== "file"));
   };
 }
 
@@ -185,6 +189,7 @@ export function comebackLine(hit: { decision: string; alternative: string; chose
 
 const SHOWN: Partial<Record<Fact["kind"], (f: Fact) => string>> = {
   image: (f) => `image ${f.name}${f.qual ? `:${f.qual}` : ""}`, action: (f) => `uses ${f.name}`, tf: (f) => `terraform ${f.name}`, kind: (f) => `kind ${f.name}`,
+  setting: (f) => `switches on ${f.name}`,
   cmd: (f) => `runs ${f.name}`, file: (f) => `adds ${f.name}`, chart: (f) => `chart ${f.name}`, sys: (f) => `installs ${f.name}`, packagemanager: (f) => `package manager ${f.name}`,
 };
 export const factWords = (f: Fact): string => SHOWN[f.kind]?.(f) ?? f.name;

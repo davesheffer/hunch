@@ -16,7 +16,7 @@
  *  never forbidden. */
 import type { Decision, RejectedTripwire } from "./types.js";
 import type { Fact, FactKind } from "./codeFacts.js";
-import { IDIOMS } from "./rejectedIdioms.js";
+import { IDIOMS, SHELLS } from "./rejectedIdioms.js";
 import { libraryNamed, longestName, type NameEntry } from "./libraryNames.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { pathMatchesGlob } from "./glob.js";
@@ -64,9 +64,11 @@ function like(text: string, glob: string): boolean {
 /** `a` itself or something below it (`lodash` covers `lodash/debounce`). */
 const under = (text: string, name: string, sep: string): boolean => like(text, name) || (!name.endsWith("*") && text.startsWith(name + sep));
 
-/** Does this fact bring in what the tripwire names? */
-export function factMatches(spec: Spec, fact: Fact): boolean {
+/** Does this fact bring in what the tripwire names? `itself`: only the thing, not something made
+ *  around it. A choice for Rails doesn't choose `rspec-rails`. */
+export function factMatches(spec: Spec, fact: Fact, itself = false): boolean {
   const name = fact.name.toLowerCase();
+  if (!itself && LIBRARY.has(spec.kind) && !spec.name.includes("*") && inside(spec, fact, name)) return true;
   if (spec.kind === "pkg") return FILEISH.has(fact.kind) ? named(fact, name, spec.name) : named(fact, name, spec.name);
   if (!(FAMILY[spec.kind] ?? [spec.kind]).includes(fact.kind)) return false;
   switch (fact.kind) {
@@ -90,6 +92,36 @@ export function factMatches(spec: Spec, fact: Fact): boolean {
     case "php": return under(name.replace(/\//g, "\\"), spec.name.replace(/\//g, "\\"), "\\");
     default: return under(name, spec.name, "/");
   }
+}
+/** Kinds of a library, which can come back inside something else. */
+const LIBRARY: ReadonlySet<string> = new Set(["pkg", "npm", "pypi", "composer", "maven", "gem", "crate", "nuget"]);
+/** A package about a library that doesn't bring it: a lint rule against it, a way off it. */
+const ABOUT = /(?:^|[-_.])(?:eslint|no|not|dont|without|from|to|vs|replace|migrate|migration|codemod|mock|fake)(?:[-_.]|$)/;
+/** Part of every shell: Go's Echo or Ruby's `test` is not meant. */
+const BUILTIN: ReadonlySet<string> = new Set(["echo", "test", "time", "set", "read", "wait", "source", "export", "exit", "cd", "printf", "true", "false", "eval", "exec", "command", "date", "find", "sort", "cut", "join", "split", "make", "install", "watch", "clear", "env"]);
+const RUNS_AS = /^(?:cp|docker)-|-(?:server|stack|stack-server|cluster|sentinel|ha|broker|community|enterprise|oss)$/g;
+/** Does the library come in by a side door: its own config file, a setting that switches it on,
+ *  or a package made around it (`react-hotjar`, `Mvc.NewtonsoftJson`, the image `cp-kafka`)?
+ *  The name has to be the whole last part, so `jest-dom` and `redis-exporter` bring nothing. */
+function inside(spec: Spec, fact: Fact, name: string): boolean {
+  if (fact.kind === "cmd" && BUILTIN.has(name)) return false;
+  if (spec.name.startsWith("@") || spec.name === "npm") return false;
+  const own = spec.name.split(/[/:\\]/).pop()!, flat = own.replace(/[^a-z0-9]/g, "");
+  if (flat.length < 3) return false;
+  if (fact.kind === "cmd") return name === own; // `prettier --write` runs the package of that name
+  if (fact.kind === "setting") return dist(name) === dist(own) || name.replace(/\d+$/, "") === own;
+  if (fact.kind === "file") {
+    const last = name.slice(name.lastIndexOf("/") + 1), dot = `.${own}`;
+    if (last === dot || last === `${dot}rc` || [`${dot}.`, `${dot}rc.`].some((s) => last.startsWith(s) && !last.slice(s.length).includes("."))) return true;
+    return last.startsWith(`${own}.config.`) || (!name.includes("/") && [".yml", ".yaml", ".toml", ".ini", ".neon", ".json"].some((e) => last === own + e));
+  }
+  if (fact.kind === "image") return spec.kind === "pkg" && name.slice(name.lastIndexOf("/") + 1).replace(RUNS_AS, "") === own;
+  if (flat.length < 5 || PLAIN.has(own) || HOMONYMS.has(own) || !["npm", "gem", "composer", "crate", "nuget", "maven", "pypi"].includes(fact.kind)) return false;
+  if (spec.kind !== "pkg" && !(FAMILY[spec.kind] ?? [spec.kind]).includes(fact.kind)) return false;
+  const part = name.split(/[/:]/).pop()!;
+  if (ABOUT.test(part) || (fact.kind === "pypi" && !part.includes("-"))) return false;
+  const bits = part.split(/[-_.]/);
+  return bits.some((_, i) => i > 0 && bits.slice(i).join("") === flat);
 }
 const dist = (s: string): string => s.replace(/_/g, "-");
 
@@ -124,7 +156,8 @@ function named(fact: Fact, name: string, want: string): boolean {
     case "image": { const seg = name.split("/"); return name === want || (bare && (seg.at(-1) === want || (seg.length > 1 && seg.at(-2) === want))); }
     case "action": { const [owner = "", repo = ""] = name.split("/"); return under(name, want, "/") || (bare && (owner === want || [want, `${want}-action`, `setup-${want}`, `action-${want}`, `gh-${want}`, `install-${want}`].includes(repo))); }
     case "tf": return tfNamed(name, want);
-    case "chart": case "cmd": case "packagemanager": return name === want;
+    case "cmd": return name === want && !BUILTIN.has(name);
+    case "chart": case "packagemanager": return name === want;
     case "sys": return name === want || (bare && name.startsWith(`${want}-`));
     default: return false; // a file or Kubernetes kind named like it says nothing
   }
@@ -151,7 +184,7 @@ const LIST = /\s*(?:,|\/(?=\s)|(?<=\s)\/|\||\+|&|\s(?:and|or|plus|with|via|using
 
 const clean = (t: string): string => t.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\*\*|__|["“”]/g, "").replace(/\s+/g, " ").trim()
   .replace(/^(?:option\s+\w+|alternative\s+\w+|rejected|considered|ruled out|\d+|[a-z])\s*[.:)]\s+/i, "").replace(/^rejected\s+/i, "");
-const token = (t: string): string => t.replace(/^[`'(\[]+|[`')\],.:;!?]+$/g, "").replace(/['’]s$/, "");
+const token = (t: string): string => t.replace(/^[`'(\[]+|[`')\],.:;!?]+$/g, "").replace(/['’]s$/, "").replace(/(?<=\w)-(?:encrypted|based|backed|managed|style|powered|driven)$/i, "");
 /** Hebrew writes "in", "to", "the" onto the word: ב-dayjs. */
 const unprefix = (t: string): string => t.replace(/^[֐-׿]+-(?=[A-Za-z@])/, "");
 const wordsOf = (t: string): string[] => t.replace(/,(?=\s|$)/g, " , ").split(/\s+/).map((w) => (JOINS.test(w) ? w : token(unprefix(w)))).filter(Boolean);
@@ -203,7 +236,7 @@ export function chosenNames(d: Pick<Decision, "title" | "decision"> & Partial<Pi
     const ws = clause.split(/\s+/).filter(Boolean);
     const told = (i: number): boolean => turned.has(token(unprefix(ws[i]!)).toLowerCase()) && (TURNED_DOWN.test(ws.slice(i + 1).join(" ").replace(/^(?:(?:and|or|,|\/)\s+(?:\S+\s+){1,4}?)*(?=(?:is|are|was|were|isn't|aren't)\s)/i, ""))
       || (!first && !ws.slice(Math.max(0, i - 2), i).some((w) => PICKED.test(token(w)))));
-    const negated = ws.map((_, i) => told(i) || ws.slice(Math.max(0, i - 4), i).some((w, k, before) => NEGATORS.test(token(w)) && !before.slice(k + 1).some((x) => /,$/.test(x) || /^(?:to|with|by|and|but|use|using)$/i.test(x) && /^(?:from|replac\w+|remov\w+|dropp?\w*|not|no)$/i.test(token(w)))));
+    const negated = ws.map((_, i) => told(i) || ws.slice(Math.max(0, i - 4), i).some((w, k, before) => NEGATORS.test(token(w)) && !before.slice(k + 1).some((x, j) => /,$/.test(x) || /^(?:to|with|by|and|but|use|using)$/i.test(x) && !(j === 0 && /^us/i.test(x)) && /^(?:from|replac\w+|remov\w+|dropp?\w*|not|no)$/i.test(token(w)))));
     const plain = ws.map((w) => token(unprefix(w)));
     for (const f of listed(plain)) if (!negated[f.at]) entries.add(f.entry!);
     plain.forEach((w, i) => { if (!negated[i] && w) words.add(w.toLowerCase()); });
@@ -230,6 +263,7 @@ function subjects(alternative: string): { subject: string; examples: string } {
   return { subject, examples };
 }
 
+const IMAGES = /\b(?:server|docker|container|base)?\s*images?$/i;
 const stripped = (s: string): string => { for (let was = ""; was !== s;) { was = s; s = s.replace(VERBS, ""); } return s.trim(); };
 
 /** What would bring this rejected option back, read from its own words; null when Hunch can't tell. */
@@ -271,7 +305,8 @@ export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "
       if (e.inPassing && rest) continue;
       // "Laravel facades": the way of using it is rejected, not Laravel.
       if (idiomatic && served.split(LIST).some((p) => p && listed(wordsOf(p)).some((x) => x.entry === e) && ways.some((w) => w.test(p)) && !ways.some((w) => w.test(f.name)))) continue;
-      specsOf(e).forEach((s) => deps.add(s));
+      // "Redis server images": the server is rejected, not the client library.
+      (IMAGES.test(bare) ? specsOf(e).filter((s) => /^(?:pkg|image|chart|tf|sys):[^/]*$/.test(s)).map((s) => s.replace(/^pkg:/, "image:")) : specsOf(e)).forEach((s) => deps.add(s));
     }
     // A name nobody listed: `typedi`, "knip", @acme/logger.
     if (!idiomatic) for (const part of [...served.split(LIST), ...(examples ? examples.split(LIST) : [])]) {
@@ -408,6 +443,10 @@ export function tripwiresOf(d: Told, gate?: (alternative: string, d: Told) => bo
     const signed = stored.some((tw) => same(tw.alternative, a) && isHumanConfirmed(tw.provenance.source));
     if (signed || (gate && !gate(a, d))) continue;
     const tw = cachedDraft(a, d), at = stored.findIndex((x) => same(x.alternative, a));
+    if (at >= 0 && stored[at]!.forbids.patterns.length) {
+      const words = chosenNames(d).words, named = stored[at]!.forbids.patterns.flatMap(packagesIn).filter((n) => !words.has(n.toLowerCase())).map((n) => `pkg:${n}`);
+      if (named.length) out[at] = stored[at] = { ...stored[at]!, forbids: { ...stored[at]!.forbids, deps: [...new Set([...stored[at]!.forbids.deps, ...named])] } };
+    }
     if (tw) { if (at < 0) out.push(tw); else out[at] = joined(stored[at]!, tw); }
   }
   return out;
@@ -416,6 +455,8 @@ export function tripwiresOf(d: Told, gate?: (alternative: string, d: Told) => bo
  *  other left out. The draft's identifiers and patterns only where none were given. */
 function joined(given: RejectedTripwire, draft: RejectedTripwire): RejectedTripwire {
   const code = given.forbids.symbols.length || given.forbids.patterns.length ? given : draft;
+  // What everybody means by the words holds too: the assistant thought of `curl … | bash`, not of `bash <(curl …)`.
+  if (code === given && given.forbids.patterns.length && draft.forbids.patterns.length && draft.scope.every((g) => g.startsWith("**/") || g.startsWith("."))) return { ...given, scope: given.scope.length ? [...new Set([...given.scope, ...draft.scope])] : [], forbids: { ...given.forbids, deps: [...new Set([...given.forbids.deps, ...draft.forbids.deps])], patterns: [...new Set([...given.forbids.patterns, ...draft.forbids.patterns])] } };
   return { ...given, scope: code.scope, forbids: { deps: [...new Set([...given.forbids.deps, ...draft.forbids.deps])], symbols: code.forbids.symbols, patterns: code.forbids.patterns } };
 }
 /** The rejected options nothing can be checked for. */
@@ -432,6 +473,9 @@ const scopeOf = (s: string): string => /[*]|\.\w+$/.test(s) ? s : /^[A-Z][a-z]*f
 /** The packages a line pattern spells out (`github\.com/spf13/viper`, `org\.powermock`). A package
  *  is a package wherever it is brought in: a manifest, an import, another folder. */
 function packagesIn(pattern: string): string[] {
+  // `^\s*(import|from) argparse\b`: a module is a module in every folder.
+  const py = /^\^?(?:\\s\*)?\(\??:?(?:import\|from|from\|import)\)(?:\\s\+| )([a-z_]\w*)(?:\\b)?$/.exec(pattern);
+  if (py) return [py[1]!];
   return pattern.replace(/\\([./@-])/g, "$1").split(/[|()]/).map((p) => p.replace(/\\[bs][*+]?|\[["'\]+[\]]|["'^$]/g, " ").trim().split(/\s+/).at(-1)!.replace(/[/.]+$/, ""))
     .filter((p) => /^(?:@[a-z][\w-]*\/[\w./-]+|[a-z][\w-]*\.(?:com|org|io|in|dev|net|sh)(?:\/[\w.-]+)*|(?:com|org|net|io|dev)\.[a-z]\w*(?:\.\w+)*)$/i.test(p) && !/^(?:(?:github|gitlab|bitbucket)\.(?:com|org)|docker\.io|(?:ghcr|quay|gcr)\.io|index\.docker\.io)$/i.test(p));
 }
@@ -547,12 +591,38 @@ export function watchNote(d: Told, problems: readonly string[] = []): string {
  *  the folder itself ("in the UI components …") is about that folder alone. */
 export function reach(d: Told, tw: RejectedTripwire): RejectedTripwire["scope"] {
   if (isHumanConfirmed(tw.provenance.source) || !tw.scope.length || !tw.forbids.patterns.length || tw.forbids.symbols.length) return tw.scope;
+  // A command is that command in any script: `kubectl apply` in a workflow, a Makefile or deploy.sh.
+  if (tw.forbids.patterns.every((p) => COMMAND.test(p))) return [...tw.scope, ...SHELLS];
   const area = new Set(areaOf(d.related_files).flatMap((a) => a.split("/").slice(0, -1)).concat(d.related_files.map((f) => f.split("/").at(-1)!)));
   const folders = tw.scope.flatMap((g) => g.split("/").filter((s) => s && !/[*{?]/.test(s)));
   if (!folders.length || folders.some((f) => !area.has(f))) return tw.scope;
   const said = ` ${[d.title, d.decision, tw.alternative].join(" ").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `;
   const told = (f: string): boolean => f.toLowerCase().split(/[^a-z0-9]+/).some((w) => w.length > 1 && !EVERYWHERE.has(w) && said.includes(` ${w.replace(/s$/, "")}`));
   return folders.some(told) ? tw.scope : [];
+}
+const COMMAND = /^(?:\\b|\^|\\s\*|\(\?:\^\|\\s\))*(?:kubectl|helm|docker|podman|terraform|tofu|pulumi|ansible|npm|npx|yarn|pnpm|pip3?|poetry|make|aws|gcloud|az|gh|git|curl|wget|ssh|scp|rsync|sed)(?:\\s| |\[)/;
+/** Functions that are fine for most uses and rejected for one: what that use is mostly called. */
+const FOR_ONE_USE: ReadonlyArray<[RegExp, RegExp]> = [
+  [/\bparseFloat\b|toFixed|\bfloat(?:val)?\b/i, /price|amount|total|money|cost|cent|tax|fee|balance|currency|invoice|refund|vat/],
+  [/Math\\?\.random|\bm?t?_?rand(?:om|int)?\b/i, /\bid\b|[a-z]id\b|uuid|token|code|key|secret|password|nonce|salt|coupon|invite/],
+  [/\b(?:md5|sha1)\b/i, /passw|secret|token|login|credential|plain|\bsalt|signature|auth/],
+  [/\bDate\\?\.now|\btime\(\)/i, /\bid\b|[a-z]id\b|token|code|key|date|day/],
+  [/\\\.Result\b/, /async|task<|\btask\b|await/],
+];
+const FILLER = new Set("also always another anything because before being between both code calls called every everything file files from function goes have inside instead into itself just keep like line lines made make makes method more most must need never none number once only other over same should some such than that their them then there these they thing things this those through time under used uses using value values were what when where which while will with without would your return string export const class public static import".split(" "));
+/** Is this text about what the option was rejected for? "Never md5 for passwords" says nothing
+ *  about an etag, "cents, not parseFloat" nothing about a weight. */
+export function aboutIt(d: Told, tw: RejectedTripwire, text: string): boolean {
+  const uses = FOR_ONE_USE.filter(([fn]) => tw.forbids.patterns.some((p) => fn.test(p)));
+  if (!uses.length || uses.length > 2) return true;
+  const low = text.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  if (uses.some(([, use]) => use.test(low))) return true;
+  const told = new Set(`${d.title} ${tw.alternative} ${d.decision}`.replace(/\S*[.(_]\S*/g, " ").toLowerCase().match(/[a-z]{4,}/g)?.filter((w) => !FILLER.has(w)).map((w) => w.replace(/(?:ies|es|s)$/, "")).filter((w) => w.length > 3));
+  return low.split(/[^a-z]+/).some((w) => told.has(w) || told.has(w.replace(/(?:ies|es|s)$/, "")));
+}
+/** Folders a decision names as the place where the thing belongs: "env() only inside config/". */
+export function allowedIn(d: Told): string[] {
+  return [...`${d.title}. ${d.decision}`.matchAll(/\bonly\s+(?:(?:be\s+)?(?:used|read|called|allowed|written|made|done|live[sd]?)\s+)?(?:inside|in|under|within|from|through|via)\s+(?:the\s+)?`?([\w@.-]+(?:\/[\w@.*-]*)+)`?/gi)].map((m) => m[1]!.replace(/\/?\*.*$/, "").replace(/[.\/]+$/, "")).filter(Boolean);
 }
 /** Folder names that say nothing about what is in them. */
 const EVERYWHERE = new Set("src lib app apps packages internal pkg cmd main source code index js ts py go rb php java tf yml yaml sh css".split(" "));
