@@ -44,6 +44,8 @@ $ git commit -m "Move the session to the server"
  create mode 100644 .hunch/decisions/dec_4729ea9f4a.json
 ```
 
+A commit without any change of yours stays empty: `git commit --allow-empty`, which some teams use to start a deployment, takes no memory along.
+
 With milestones you can also say when:
 
 ```console

@@ -46,7 +46,7 @@ import { registerSpecsCommand } from "./specsCommand.js";
 import { driftLines } from "../core/driftAdvice.js";
 import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
-import { settledLine, settleFindings } from "../integrations/findingState.js";
+import { findingsWait, settledLine, settleFindings, settleWaiting, settleWithNextCommit } from "../integrations/findingState.js";
 import { docEchoNote } from "../integrations/docEcho.js";
 import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
@@ -111,7 +111,7 @@ import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
 import { pendingSignoffs } from "../integrations/signoffSession.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
-import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, foldsMemory, stowWaiting, type MemoryHome } from "../integrations/sync.js";
+import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, commitsSomething, foldHeldCaptures, foldsMemory, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, publishHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
@@ -1150,7 +1150,11 @@ program
 
 function foldHeld(root: string, quiet: boolean): void {
   try {
-    if (foldsMemory(hunchPaths(root).hunch)) correctStagedMoves(root);
+    if (foldsMemory(hunchPaths(root).hunch)) {
+      if (!commitsSomething(hunchPaths(root).hunch)) return;
+      correctStagedMoves(root);
+      settleEarlierFixes(root);
+    }
     const folded = foldHeldCaptures(hunchPaths(root).hunch);
     if (folded.notice) console.error(`hunch: ${folded.notice}`);
     if (folded.reason) console.error(`hunch: ${folded.reason}`);
@@ -1167,6 +1171,13 @@ function correctStagedMoves(root: string): void {
   try {
     if (!store.workingPrivately && runRepair(store, root, moves, true, { commitMode: "deferred", publicOnly: true })?.publicTouched) recordHeldCaptures(hunchPaths(root).hunch);
   } finally { store.close(); }
+}
+
+/** Findings an earlier commit fixed (integrations/findingState.ts). */
+function settleEarlierFixes(root: string): void {
+  if (!findingsWait(root)) return;
+  const { store } = storeFor();
+  try { if (settleWaiting(store, root)) recordHeldCaptures(hunchPaths(root).hunch); } finally { store.close(); }
 }
 
 // ---- sync (post-commit hook) ----------------------------------------------
@@ -1284,7 +1295,9 @@ program
     }
     let findingsSettled = 0;
     if (!alone) try {
-      const { settled, homes } = settleFindings(store, root);
+      const later = !!opts.fromHook && inNextCommitMode(hunchPaths(root).hunch);
+      const { settled, homes } = settleFindings(store, root, later ? ["private"] : undefined);
+      if (later) settleWithNextCommit(store, root);
       publicRepairTouched ||= homes.has("public");
       privateRepairTouched ||= homes.has("private");
       findingsSettled = settled.length;
