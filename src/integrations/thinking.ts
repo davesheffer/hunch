@@ -5,7 +5,7 @@
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { withoutSecrets } from "../core/chatNotes.js";
+import { proseWithoutSecrets } from "../core/redaction.js";
 import { thoughtId } from "../core/ids.js";
 import type { DeliverySupplement } from "../core/delivery.js";
 import { noteOpened, unopened } from "../core/hookcache.js";
@@ -45,7 +45,7 @@ function write(store: HunchStore, root: string, ref: string, asked: Privacy, nex
   const home = store.captureHome(isPrivate, "thoughts");
   const joined = threadFor(threadsOf(homeRecs(store, home, isPrivate)), ref);
   if (!joined && /^tht_[0-9a-f]+$/.test(ref.trim())) throw new Error(`no thinking ${ref.trim()} here; pass the question in words to start it`);
-  const question = joined?.question ?? withoutSecrets(ref).replace(/\s+/g, " ").trim().slice(0, 200);
+  const question = joined?.question ?? proseWithoutSecrets(ref).replace(/\s+/g, " ").trim().slice(0, 200);
   const key = questionKey(question);
   if (!key) throw new Error("the question is empty");
   const who = me(root);

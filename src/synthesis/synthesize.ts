@@ -31,7 +31,7 @@ import { isSubstantive } from "../extractors/languages.js";
 import { codeLanguage, isBotBump, isGeneratedPath, needsHead, onlyVersionsMoved } from "../core/codeFiles.js";
 import { isTestFile } from "../core/testFiles.js";
 import { summaryResult } from "../core/observedCheck.js";
-import { withoutValues } from "../core/redaction.js";
+import { noteLeftOut, proseWithoutSecrets, withoutValues } from "../core/redaction.js";
 
 // Subjects that signal mechanical churn. `chore(deps):` is matched as a literal
 // prefix on its own: a word-boundary check after the closing parenthesis would
@@ -383,6 +383,9 @@ export async function syncCommit(
   // which read as an accidental bypass and invited exactly that wrong fix.
   if (home === "private") store.putPrivate("decisions", decision);
   else store.json.put("decisions", decision);
+  const inMessage = new Set<string>();
+  proseWithoutSecrets(`${meta.subject}\n${meta.body}`, inMessage);
+  noteLeftOut(inMessage);
   // Read or not (a free draft doesn't use it), the words before this commit have served it.
   if (chatOn) forgetChat(root, said); else dropChat(root);
   return { status: "written", decision, provider: actualProvider, home, ...(draft.fallbackReason ? { fallbackReason: draft.fallbackReason } : {}) };
@@ -416,7 +419,9 @@ export async function recordFailure(
   opts: { private?: boolean; byPerson?: boolean } = {},
 ): Promise<FailureResult> {
   const symbols = store.json.loadAll("symbols");
-  failure = { ...failure, message: withoutRoot(failure.message, root) };
+  const secrets = new Set<string>();
+  failure = { ...failure, message: proseWithoutSecrets(withoutRoot(failure.message, root), secrets), ...(failure.command ? { command: proseWithoutSecrets(failure.command, secrets) } : {}) };
+  noteLeftOut(secrets);
   const testFile = failure.file ? ownPath(failure.file, root, symbols) : undefined;
   const suspects = rankSuspects(symbols, failure.message, testFile).slice(0, 6);
 

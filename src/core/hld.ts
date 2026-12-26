@@ -26,6 +26,7 @@ import { inflateRawSync } from "node:zlib";
 import { z } from "zod";
 import { admitMemoryWrite, writeFileAtomic } from "./io.js";
 import { fileSha, readLocks, writeLocks } from "./locks.js";
+import { noteLeftOut, proseWithoutSecrets } from "./redaction.js";
 import { HUNCH_DIR, isRepoFile, realpathNorm, safeRepoScope } from "./paths.js";
 import type { Component, Constraint, Decision, Edge } from "./types.js";
 
@@ -667,7 +668,9 @@ export function answerQuestion(draft: HldDraft, id: string, input: { text?: stri
   const text = input.skip ? "(skipped by the human)" : (input.text ?? "").trim();
   if (!text) throw new Error("an answer needs text (or skip it explicitly)");
   if (text.length > 4000) throw new Error("an answer is limited to 4000 characters");
-  const answer = { text, skipped: !!input.skip, via: input.via, at: input.at ?? new Date().toISOString() };
+  const found = new Set<string>(), saved = proseWithoutSecrets(text, found);
+  noteLeftOut(found);
+  const answer = { text: saved, skipped: !!input.skip, via: input.via, at: input.at ?? new Date().toISOString() };
   return { ...draft, questions: draft.questions.map((x) => (x.id === id ? { ...x, answer } : x)) };
 }
 

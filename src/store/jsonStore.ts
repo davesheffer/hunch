@@ -28,6 +28,7 @@ import { ENTITY_KINDS, SCHEMAS, type EntityKind, type EntityFor } from "../core/
 import { BASELINE_VERSION, hasPendingMigration, migrateRaw, SCHEMA_VERSION } from "../core/migrate.js";
 import { admitMemoryWrite, lockIsTaken, removeLockDir, noteFileWrite, writeFileAtomic, writeFileAtomicIfAbsent } from "../core/io.js";
 import type { KeptEntry, KeptRecords } from "./keptRecords.js";
+import { noteLeftOut, recordWithoutSecrets, textsOf } from "../core/redaction.js";
 import { readStoreArtifact } from "../core/storeArtifact.js";
 import { createdAfterLock, heldLockNonces, judgeSameHostOwner, processStartedAt, selfStartToken, startTokenOf } from "../core/procstart.js";
 
@@ -346,6 +347,9 @@ function keepRecordText(file: string, canonical: string, stat: FileStat, text: s
   recordTextChars += text.length;
 }
 
+/** Kinds that hold someone's words. The others are read out of code, or are named by a hash of what they say. */
+const WORDS: ReadonlySet<EntityKind> = new Set<EntityKind>(["components", "decisions", "bugs", "constraints", "runbooks", "findings", "thoughts", "tasks"]);
+
 export class JsonStore {
   private _warnedForward = false;
   /** Memoized validated records per kind. loadAll() is on every read-path method
@@ -421,7 +425,7 @@ export class JsonStore {
           this.writeGuard?.(kind);
           if (!this.writeContainedFile(this.safeKindDirectory(kind, true)!, join(this.paths.hunch, path), entry.text, this.maxBytes(kind), true)) continue;
           this.invalidate(kind);
-        } else if (!this.create(kind, record)) continue;
+        } else if (!this.create(kind, record, { asIs: true })) continue;
         out.push(path);
       } catch { /* it is still told from the copy */ }
     }
@@ -1104,11 +1108,33 @@ export class JsonStore {
     this.writeContainedFile(hunch, this.paths.manifest, JSON.stringify({ schema_version: 4 }, null, 2) + "\n", MAX_JSON_MANIFEST_BYTES);
   }
 
-  /** Write a single record (validated) to its JSON file / into the index array. */
-  put<K extends EntityKind>(kind: K, record: EntityFor[K]): EntityFor[K] {
+  /** A record on its way to disk, without the passwords and keys in it. A text the file already
+   *  has stays as it is: saving a record again changes nothing nobody asked for. */
+  private withoutSecrets<T extends { id: string }>(kind: EntityKind, record: T): T {
+    if (!WORDS.has(kind)) return record;
+    const found = new Set<string>();
+    const clean = recordWithoutSecrets(record, found);
+    if (!found.size) return record;
+    let kept: Set<string> | undefined;
+    try {
+      this.assertSafeRecordId(record.id);
+      const directory = this.safeKindDirectory(kind, false);
+      const text = directory && this.readContainedFile(directory, this.fileFor(kind, record.id), this.maxBytes(kind));
+      if (text) kept = textsOf(JSON.parse(text));
+    } catch { /* nothing readable to keep */ }
+    const left = kept ? new Set<string>() : found;
+    const out = kept ? recordWithoutSecrets(record, left, kept) : clean;
+    noteLeftOut(left);
+    return out;
+  }
+
+  /** Write a single record (validated) to its JSON file / into the index array.
+   *  `asIs`: a record that only changes place keeps every byte. */
+  put<K extends EntityKind>(kind: K, record: EntityFor[K], opts: { asIs?: boolean } = {}): EntityFor[K] {
     this.writeGuard?.(kind);
     const schema = SCHEMAS[kind];
-    const validated = schema.parse(record) as EntityFor[K] & { id: string };
+    const parsed = schema.parse(record) as EntityFor[K] & { id: string };
+    const validated = opts.asIs ? parsed : this.withoutSecrets(kind, parsed);
     this.raiseManifestForV4(kind, validated);
     const single = SINGLE_FILE[kind];
     if (!single) this.assertSafeRecordId(validated.id);
@@ -1138,10 +1164,11 @@ export class JsonStore {
 
   /** Write a new per-record file, or return null when a file for that id already exists.
    *  Unlike put, a run that loses a race can't replace what the winner wrote. */
-  create<K extends EntityKind>(kind: K, record: EntityFor[K]): EntityFor[K] | null {
+  create<K extends EntityKind>(kind: K, record: EntityFor[K], opts: { asIs?: boolean } = {}): EntityFor[K] | null {
     if (SINGLE_FILE[kind]) throw new Error(`[hunch] create is for per-record kinds, not ${kind}`);
     this.writeGuard?.(kind);
-    const validated = SCHEMAS[kind].parse(record) as EntityFor[K] & { id: string };
+    const parsed = SCHEMAS[kind].parse(record) as EntityFor[K] & { id: string };
+    const validated = opts.asIs ? parsed : this.withoutSecrets(kind, parsed);
     this.assertSafeRecordId(validated.id);
     const directory = this.safeKindDirectory(kind, true)!;
     if (!this.writeContainedFile(directory, this.fileFor(kind, validated.id), encode(validated), this.maxBytes(kind), true)) return null;

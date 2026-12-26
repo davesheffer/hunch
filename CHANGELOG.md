@@ -72,6 +72,9 @@
 - The assistant's merge verdict also checks what decisions say about the structure, like `hunch check`.
 - The daily check speaks in every assistant that shows Hunch's messages, not only in Claude Code and Codex.
 - A private project that is cloned while a session runs says at the first edit that its memory isn't connected.
+- **Passwords and keys you say in chat stay out of the memory.** Only some kinds were recognised: a Stripe, Google, GitLab, npm or SendGrid key, a Slack webhook address or "the password is …" was saved and committed word for word. They are now left out of every record, also one made from a commit message, a failing test or a rule you type yourself. The rest of the sentence stays and Hunch tells you in one line. What is already saved isn't changed: if a key is in there, replace the key.
+- **"No Alpine" also counts when the decision names its image.** With "use `python:3.12-slim`, not Alpine", a change to `python:3.12-alpine` went by without a word. An option that names an exact image, such as `node:22-alpine`, is checked too.
+- A rejected library is also noticed in every form of a Gradle version catalog, and where a build file uses the catalog's name for it.
 
 ## 2.2.0 — 2026-12-26
 

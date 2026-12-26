@@ -1,6 +1,6 @@
 import { docEchoNote } from "../integrations/docEcho.js";
 import { memoryStranded } from "../integrations/gitFootprint.js";
-import { leftOutNote, recordWithoutSecrets } from "../core/redaction.js";
+import { leftOutNote, recordWithoutSecrets, takeLeftOut } from "../core/redaction.js";
 import { hooksLeftBehind } from "../integrations/health.js";
 import { conventionSupplements } from '../core/conventionDelivery.js';
 import { type HldDraft, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, canonicalSource as hldCanonicalSource, grillingProtocol as hldGrillingProtocol, importHld, reimportBlock as hldReimportBlock, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft } from "../core/hld.js";
@@ -1755,6 +1755,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           return refused("The team-memory route changed while the tool was running. Its startup destination was not published; reconnect Hunch before retrying.");
         }
         const answer = keepOut(name, fitAnswer(name, explicitEmpty(name, args[0], result), () => store.graphMissing())) as ToolResult;
+        takeLeftOut().forEach((value) => leftOut.add(value));
         if (leftOut.size) answer.content = [...(answer.content ?? []), { type: "text" as const, text: `Tell the user: ${leftOutNote(leftOut)}` }];
         const said = (answer.content ?? []).map((c) => (c.type === "text" ? c.text : "")).join("\n");
         const label = isJson(answer.content?.[0]?.type === "text" ? answer.content[0].text : "") ? "" : [overlayNote(store, said), privateNote(root, said)].filter(Boolean).join("\n");

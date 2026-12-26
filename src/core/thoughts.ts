@@ -7,7 +7,7 @@
  * check, a merge verdict or a decision list.
  */
 import { pathMatchesGlob } from "./glob.js";
-import { withoutSecrets } from "./chatNotes.js";
+import { proseWithoutSecrets } from "./redaction.js";
 import type { Finding, Thought } from "./types.js";
 
 export const NOT_AGREED = "being considered, not agreed";
@@ -35,7 +35,7 @@ export interface ThoughtInput {
 
 /** One line, no known credential format, bounded: a summary, never a transcript. */
 const clean = (text: string | undefined, max: number): string => {
-  const t = withoutSecrets(text ?? "").replace(/\s+/g, " ").trim();
+  const t = proseWithoutSecrets(text ?? "").replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
 };
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
