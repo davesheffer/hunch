@@ -1134,5 +1134,35 @@
         "title": "cli:check --staged stages the held records in the same run only when the pre-commit hook asks it to"
       }
     ]
+  },
+  "CLAUDE_CODE_REMOTE": {
+    "class": "platform",
+    "purpose": "Set by Claude Code in a cloud session: a daily check tells only what was replaced lately",
+    "tests": [
+      {
+        "file": "test/simple-commands.test.ts",
+        "title": "the daily check tells the assistant once, and in the cloud only what was replaced lately"
+      }
+    ]
+  },
+  "HUNCH_BY_PLUGIN": {
+    "class": "internal",
+    "purpose": "Set by the plugin's gate, so that a project without its own setup is not told that it is missing",
+    "tests": [
+      {
+        "file": "test/plugin-gate.test.ts",
+        "title": "a project that has Hunch through the plugin is not told that its own setup is missing"
+      }
+    ]
+  },
+  "HUNCH_DAILY_CHECK": {
+    "class": "hunch-config",
+    "purpose": "Set to 0 to turn off the daily check for text that follows a replaced decision",
+    "tests": [
+      {
+        "file": "test/simple-commands.test.ts",
+        "title": "the daily check tells the assistant once, and in the cloud only what was replaced lately"
+      }
+    ]
   }
 }

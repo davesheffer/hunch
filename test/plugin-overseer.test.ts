@@ -19,6 +19,7 @@ function place(t: { after: (f: () => void) => void }) {
   const put = (file: string, text: string | object) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, typeof text === "string" ? text : JSON.stringify(text)); };
   cpSync(resolve("plugin-global/gate.cjs"), join(plugin, "gate.cjs"));
   cpSync(resolve("plugin-global/overseer.cjs"), join(plugin, "overseer.cjs"));
+  cpSync(resolve("plugin-global/offer.cjs"), join(plugin, "offer.cjs"));
   put(join(plugin, "app", "package.json"), '{"type":"module"}');
   put(join(plugin, "app", "dist", "cli", "index.js"), STUB);
   put(join(plugin, "app", "dist", "core", "updatecheck.js"), UPDATES);
@@ -30,7 +31,7 @@ function place(t: { after: (f: () => void) => void }) {
     if (memory) put(join(at(p), ".hunch", "config.json"), {});
   };
   const decide = (home: string, id: string, decision: string, more: object = {}) => put(join(home, "decisions", `${id}.json`), { id, title: id, status: "accepted", decision, valid_to: null, superseded_by: null, ...more });
-  const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_REMOTE: "", HUNCH_NO_UPDATE_CHECK: "", NO_UPDATE_NOTIFIER: "" };
+  const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_ENTRYPOINT: "sdk-cli", CLAUDE_CODE_REMOTE: "", HUNCH_NO_UPDATE_CHECK: "", NO_UPDATE_NOTIFIER: "" };
   const say = (home: string, event: Record<string, unknown>, extra: Record<string, string> = {}): string => {
     const r = spawnSync(process.execPath, [join(plugin, "gate.cjs"), "hook"], { cwd: home, encoding: "utf8", env: { ...env, CLAUDE_PROJECT_DIR: home, ...extra }, input: JSON.stringify({ session_id: "s", cwd: home, ...event }) });
     assert.equal(r.status, 0, r.stderr);

@@ -56,6 +56,7 @@ hunch init [options]
 | `--shared-sync` | The same as `--private-sync`. |
 | `--auto-commit` | Allow Hunch's own commits again after `--no-auto-commit`. |
 | `--no-auto-commit` | Never commit memory on this machine. Stays on for later runs. |
+| `--memory-only` | Only the memory folder: for a project that gets Hunch from the plugin for a Claude account. |
 | `--all-assistants` | Set up every assistant Hunch knows, also those not found here. |
 | `--details` | Print every step. |
 

@@ -13,8 +13,22 @@ A plugin for your Claude account. Install it once, and every Claude Code session
 You work as always. Your assistant goes by the file it opens, the command it runs or the project you name, and gets the memory of that project.
 
 - **A project with its own Hunch** keeps using it. Nothing is said twice.
-- **A project without Hunch memory** stays as it is. Nothing is added to it.
+- **A project without Hunch memory** stays as it is until you say yes. You are asked once.
 - **What you decide** is saved in the project you decided it for.
+
+## Adding Hunch to a project
+
+There is nothing to set up. When you work in a project that has no Hunch, your assistant does what you asked first and then asks one question:
+
+> shop has no Hunch yet, which remembers the reasons behind the project for every later session. Add it?
+
+- **Yes** adds it on the spot: a `.hunch` folder and a few lines in `.gitignore`. Your assistant can save decisions right away. Commit the files, and every later session has the memory.
+- **No** leaves one small file, `.hunch-removed`. Commit it, and nobody is asked again in that project, in the cloud either.
+- **No answer** counts as "not now". You are not asked again on that computer. A cloud session starts on a new machine, so it may ask once more there.
+
+You can change your mind whenever you like. Ask "do I have Hunch here?" and your assistant tells you, also that you said no before. Then say yes.
+
+You are not asked in a project you only downloaded to look at, until something in it is changed.
 
 ## Decisions that reach another project
 

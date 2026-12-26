@@ -21,20 +21,26 @@ function serverFor(app, dir) {
   return { ask: (method, params) => ready.then(() => ask(method, params)), stop: () => child.kill(), get over() { return over; } };
 }
 
-function above(app, dirs) {
-  const byName = new Map(dirs.map((d) => [P.basename(d), d])), names = [...byName.keys()], running = new Map();
+/** `read` finds the projects with memory. `inside`: the session is in one project, which may get its memory later. */
+function above(app, read, inside) {
+  let dirs = read(), byName, names; const running = new Map(), name = () => { byName = new Map(dirs.map((d) => [P.basename(d), d])); names = [...byName.keys()]; }; name();
   const at = (dir) => { if (!running.has(dir) || running.get(dir).over) running.set(dir, serverFor(app, dir)); return running.get(dir); };
+  /** Memory may be added, or taken out, while the session runs. */
+  const look = () => { const now = read(); if (now.join() === dirs.join()) return false; dirs = now; name(); return true; };
+  setInterval(() => { if (look()) process.stdout.write('{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n'); }, 3000).unref();
   const send = (id, r) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, ...("error" in r ? { error: r.error } : { result: r.result }) }) + "\n");
   const project = (said) => { const s = String(said ?? "").trim(); if (byName.has(s)) return byName.get(s); const path = s && P.resolve(s); return path && dirs.find((d) => path === d || path.startsWith(d + P.sep)); };
   async function answer(m) {
-    if (m.method === "initialize") return { result: { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "hunch", version: "0" }, instructions: `Memory of the projects in this folder: ${names.join(", ")}. Name the project in cwd. A file's rules and decisions arrive by themselves when you work on it; use these to ask why, and to save what the user decides.` } };
+    if (m.method === "initialize") return { result: { protocolVersion: m.params?.protocolVersion ?? "2025-06-18", capabilities: { tools: { listChanged: true } }, serverInfo: { name: "hunch", version: "0" }, ...(names.length && !inside ? { instructions: `Memory of the projects in this folder: ${names.join(", ")}. Name the project in cwd. A file's rules and decisions arrive by themselves when you work on it; use these to ask why, and to save what the user decides.` } : {}) } };
     if (m.method === "ping") return { result: {} };
     if (m.method === "tools/list") {
+      look(); if (!dirs.length) return { result: { tools: [] } };
       const r = await at(dirs[0]).ask("tools/list", {}); if (r.error) return r;
-      return { result: { tools: r.result.tools.filter((t) => TOOLS.has(t.name)).map((t) => ({ ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, cwd: { type: "string", enum: names, description: "the project" } }, required: [...new Set([...(t.inputSchema.required ?? []), "cwd"])] } })) } };
+      return { result: { tools: r.result.tools.filter((t) => TOOLS.has(t.name)).map((t) => (inside ? t : { ...t, inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties, cwd: { type: "string", enum: names, description: "the project" } }, required: [...new Set([...(t.inputSchema.required ?? []), "cwd"])] } })) } };
     }
     if (m.method === "tools/call") {
-      const { cwd, ...rest } = m.params?.arguments ?? {}, dir = project(cwd);
+      const { cwd, ...rest } = m.params?.arguments ?? {}, dir = (look(), inside ? dirs[0] : project(cwd));
+      if (!dirs.length) return { result: { isError: true, content: [{ type: "text", text: "No Hunch memory here yet." }] } };
       if (!TOOLS.has(m.params?.name) || !dir) return { result: { isError: true, content: [{ type: "text", text: `Invalid: name the project in cwd, one of: ${names.join(", ")}.` }] } };
       return at(dir).ask("tools/call", { name: m.params.name, arguments: rest });
     }

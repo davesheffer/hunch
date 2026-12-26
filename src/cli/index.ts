@@ -35,7 +35,7 @@ import { registerStateCommands } from "./state.js";
 import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } from "./serve.js";
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
-import { answeredAbove, homeCard } from "./homeCommand.js";
+import { answeredAbove, hasMemory, homeCard } from "./homeCommand.js";
 import { putInOrder } from "./putInOrder.js";
 import { runDailyCheck } from "../core/leftovers.js";
 import { shortenHelp } from "./seldomUsed.js";
@@ -596,6 +596,22 @@ function commitHabit(hunchDir: string, autoCommit: boolean, overlay: boolean, aw
   }
 }
 
+/** The memory folder and nothing else: hooks and tools come from the plugin. */
+function memoryOnly(root: string): void {
+  if (!isGitRepo(root)) return fail("Hunch keeps its memory in a git project, and this folder is not one.");
+  if (memoryPolicyProblem(hunchPaths(root))) return fail(unreadablePolicyLine(memoryPolicyProblem(hunchPaths(root))!));
+  if (hasMemory(root)) { console.log(`${basename(root)} has Hunch memory already.`); return; }
+  const { store } = storeFor();
+  try {
+    store.json.ensureDirs();
+    ensureGitignore(root);
+    makeIndexLocal(root);
+    // No pre-commit hook carries the records along here: they are ordinary files, for whoever commits.
+    writeConfig(hunchPaths(root), { auto_commit: false });
+  } finally { store.close(); }
+  console.log(`✓ Hunch remembers in ${basename(root)} from now on. New: .hunch/ and its lines in .gitignore.`);
+}
+
 program
   .command("init")
   .description("Scaffold .hunch/, index the repo, install the git hook, and wire up your coding assistants (Claude Code, Cursor, VS Code, Windsurf, Antigravity, Codex).")
@@ -610,9 +626,11 @@ program
   .option("--shared-sync", "alias of --private-sync (for teams using one shared overlay repo for any code repo)")
   .option("--auto-commit", "let captures be committed again after --no-auto-commit")
   .option("--no-auto-commit", "never commit captures, here or in the overlay repo (kept on later runs). By default an overlay repo is committed and pushed, and in a new repository memory rides your own next commit (see hunch quiet)")
+  .option("--memory-only", "only the memory folder: for a project that gets Hunch from the plugin for a Claude account")
   .option("--all-assistants", "configure every supported assistant, not only those found on this machine or in this repository")
   .option("--details", "print every setup step and the per-assistant integration status")
-  .action((opts: { index: boolean; enforce: boolean; enforceStrict?: boolean; providers: boolean; agentHooks: boolean; firmness?: string; privateSync?: boolean; sharedSync?: boolean; autoCommit?: boolean; allAssistants?: boolean; details?: boolean }) => {
+  .action((opts: { index: boolean; enforce: boolean; enforceStrict?: boolean; providers: boolean; agentHooks: boolean; firmness?: string; privateSync?: boolean; sharedSync?: boolean; memoryOnly?: boolean; autoCommit?: boolean; allAssistants?: boolean; details?: boolean }) => {
+    if (opts.memoryOnly) return memoryOnly(findRoot());
     // Validate --firmness up front, before any side effects (indexing, git hooks,
     // .mcp.json) or opening the store — a bad value must not leave a half-init.
     if (opts.firmness !== undefined && !isFirmness(opts.firmness)) {

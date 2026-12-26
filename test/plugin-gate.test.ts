@@ -26,13 +26,14 @@ function place(t: { after: (f: () => void) => void }) {
   writeFileSync(join(plugin, "gate.cjs"), readFileSync(resolve("plugin-global/gate.cjs")));
   writeFileSync(join(plugin, "above.cjs"), readFileSync(resolve("plugin-global/above.cjs")));
   writeFileSync(join(plugin, "overseer.cjs"), readFileSync(resolve("plugin-global/overseer.cjs")));
+  writeFileSync(join(plugin, "offer.cjs"), readFileSync(resolve("plugin-global/offer.cjs")));
   for (const p of ["shop", "my site", "plain"]) {
     mkdirSync(join(above, p, "src"), { recursive: true });
     mkdirSync(join(above, p, ".git"));
     writeFileSync(join(above, p, "src", "a.js"), "1\n");
     if (p !== "plain") { mkdirSync(join(above, p, ".hunch")); writeFileSync(join(above, p, ".hunch", "config.json"), "{}"); }
   }
-  const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "" };
+  const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" };
   const run = (home: string, event: Record<string, unknown>) => spawnSync(process.execPath, [join(plugin, "gate.cjs"), "hook"], { cwd: home, encoding: "utf8", env: { ...env, CLAUDE_PROJECT_DIR: home }, input: JSON.stringify({ session_id: "s", cwd: home, ...event }) });
   /** The projects that spoke. */
   const said = (home: string, event: Record<string, unknown>) => {
@@ -105,7 +106,7 @@ test("plugin gate: its server has the tools of the project it starts in, none be
     c.stdout.once("data", (d) => { c.kill(); ok(String(d)); });
     c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } })}\n`);
   });
-  for (const home of [at("plain")]) assert.deepEqual(JSON.parse(await answer(home)).result.capabilities, {});
+  assert.deepEqual(JSON.parse(await answer(at("plain"))).result.capabilities, { tools: { listChanged: true } }, "they come when memory is added");
   assert.equal((await answer(at("shop"))).trim(), "SERVER shop");
   writeFileSync(join(at("shop"), ".mcp.json"), JSON.stringify({ mcpServers: { hunch: { command: "npx" } } }));
   assert.deepEqual(JSON.parse(await answer(at("shop"))).result.capabilities, {});
@@ -159,7 +160,7 @@ test("tooling/build-plugin.mjs puts the plugin and the built Hunch in a new fold
   assert.equal(existsSync(out), false);
   for (const f of app) { mkdirSync(join(from, f, ".."), { recursive: true }); writeFileSync(join(from, f), "x"); }
   assert.equal(build(out).status, 0);
-  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "above.cjs", "app", "gate.cjs", "hooks", "overseer.cjs"]);
+  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "above.cjs", "app", "gate.cjs", "hooks", "offer.cjs", "overseer.cjs"]);
   for (const f of app) assert.ok(existsSync(join(out, "app", f)), f);
   assert.equal(JSON.parse(readFileSync(join(out, ".claude-plugin", "plugin.json"), "utf8")).version, "9.8.7");
   assert.match(build(out).stderr, /exists already/);

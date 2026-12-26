@@ -1,0 +1,66 @@
+"use strict";
+// The file for a no is the one `hunch uninstall` leaves, which every Hunch obeys.
+// A project without Hunch memory: asked about once, yes or no. A no is kept in the project itself, because a cloud
+// session starts on a machine that knows nothing; who brings Hunch up later can still say yes.
+const F = require("fs"), P = require("path"), OS = require("os"), { spawnSync } = require("child_process"), { pathToFileURL } = require("url");
+const { remote, workedIn } = require("./overseer.cjs");
+const OFF = ".hunch-removed", APP = P.join(__dirname, "app", "dist", "cli", "index.js"), EDITS = new Set(["Edit", "Write", "MultiEdit"]);
+/** A command that changes files, as far as its text tells. */
+const CHANGES = /\bgit\s+(?:-C\s+\S+\s+)?commit\b|\bsed\s+(?:-\w+\s+)*-i|\btee\s+(?!\/dev\/)|\b(?:Set|Add)-Content\b|(?<![\d&=<>-])>>?\s*(?!\/dev\/|&|\$null)[\w."'~\/$]/;
+const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
+const json = (f) => { try { return JSON.parse(text(f)); } catch { return {}; } };
+const save = (f, v) => { try { F.mkdirSync(P.dirname(f), { recursive: true }); F.writeFileSync(f, JSON.stringify(v), { mode: 0o600 }); } catch { /* asked again */ } };
+const answers = async () => P.join(P.dirname((await import(pathToFileURL(P.join(__dirname, "app", "dist", "core", "updatecheck.js")).href)).defaultCacheFile()), "asked-to-add.json");
+const key = (dir) => { const r = (() => { try { return remote(dir); } catch { return null; } })(); return r ? `${r.owner}/${r.name}` : dir; };
+const run = (what, dir) => `node "${P.join(__dirname, "gate.cjs").replace(/\\/g, "/")}" ${what} "${dir.replace(/\\/g, "/")}"`;
+
+/** Memory that this checkout doesn't show: kept elsewhere on this machine, or on the default branch. */
+function known(dir) {
+  if ([".hunch", OFF].some((f) => F.existsSync(P.join(dir, f))) || process.env.HUNCH_PRIVATE_DIR) return true;
+  const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8", windowsHide: true, timeout: 3000 }).stdout ?? "";
+  const common = git("rev-parse", "--path-format=absolute", "--git-common-dir").trim(); if (common && F.existsSync(P.join(common, "hunch"))) return true;
+  return ["origin/HEAD", "origin/main", "origin/master"].some((ref) => git("ls-tree", "--name-only", ref, "--", ".hunch", OFF).trim());
+}
+
+/** What to tell the assistant about projects without memory. `below`: the projects under a session that is in none. */
+async function offer(e, dirs, below) {
+  if (e.agent_id || !e.session_id) return "";
+  const prompt = e.hook_event_name === "UserPromptSubmit";
+  if (prompt && /(?<![\w./@-])hunch(?![\w/-])|האנץ/i.test(String(e.prompt ?? ""))) return mentioned(dirs, below);
+  // Nobody is there to answer.
+  if (process.env.CI || (/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "") && !process.env.HUNCH_ASK)) return "";
+  const cloud = !!process.env.CLAUDE_CODE_REMOTE, file = P.join(OS.tmpdir(), `hunch-offer-${String(e.session_id).replace(/[^\w-]/g, "").slice(0, 80)}.json`);
+  // Somebody who only looks around in a clone is left alone; a cloud session was opened for its projects.
+  const now = dirs.filter((d) => d !== OS.homedir() && (prompt ? cloud || workedIn(d) : EDITS.has(e.tool_name) || CHANGES.test(e.tool_input?.command ?? ""))); if (!now.length) return "";
+  const seen = json(file), store = await answers(), before = json(store), ask = now.filter((d) => !seen[d] && !before[key(d)] && !known(d)).slice(0, 1); // one question at a time
+  if (now.some((d) => !seen[d])) save(file, { ...seen, ...Object.fromEntries(now.filter((d) => ask.includes(d) || !ask.length).map((d) => [d, 1])) });
+  if (!ask.length) return "";
+  save(store, { ...before, ...Object.fromEntries(ask.map((d) => [key(d), { asked: today() }])) });
+  return ask.map((d) => `Hunch: ${P.basename(d)} has no Hunch memory yet. Do the user's work first. Then end your message with one short question, in their language: ${P.basename(d)} has no Hunch yet, which remembers the reasons behind the project for every later session; add it? ` +
+    `After a yes run \`${run("add", d)}\`, after a no run \`${run("no", d)}\`. Without an answer do neither, and don't ask again.`).join("\n");
+}
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** Somebody brought Hunch up: say how things stand, and how to add it, whatever was answered before. */
+function mentioned(dirs, below) {
+  const without = [...new Set([...dirs, ...below.filter((d) => !F.existsSync(P.join(d, ".hunch")))])].slice(0, 20); if (!without.length) return "";
+  const have = below.filter((d) => F.existsSync(P.join(d, ".hunch"))).map((d) => P.basename(d));
+  const line = (d) => { const no = /\d{4}-\d\d-\d\d/.exec(text(P.join(d, OFF)))?.[0]; return `- ${P.basename(d)}: no Hunch memory${no ? `; they said no on ${no}` : F.existsSync(P.join(d, OFF)) ? "; they said no" : ""}. To add it: \`${run("add", d)}\``; };
+  return `Hunch, in case the user asks whether a project has it:${have.length ? `\n- has it: ${have.join(", ")}` : ""}\n${without.map(line).join("\n")}\nAdd it only where they want it now. An earlier no doesn't stand in the way of a yes: say that they said no before, and ask.`;
+}
+
+async function settle(what, given) {
+  const dir = P.resolve(given || "."); if (!F.existsSync(P.join(dir, ".git"))) { console.error(`${dir} is not the top folder of a git project.`); return 1; }
+  const store = await answers(); save(store, { ...json(store), [key(dir)]: { answer: what, on: today() } });
+  if (what === "no") {
+    if (F.existsSync(P.join(dir, ".hunch"))) { console.error(`${P.basename(dir)} has Hunch memory already; nothing was changed. To take Hunch out, run hunch uninstall.`); return 1; }
+    F.writeFileSync(P.join(dir, OFF), `No Hunch in this project, said on ${today()}. This file keeps it from asking again.\nChanged your mind? Tell your assistant "add Hunch", or delete this file.\n`);
+    console.log(`Noted in ${OFF}: nobody is asked again here, in any session that has this file. Let it go along with the next commit. Say so in one short sentence.`); return 0;
+  }
+  // Hunch refuses to set itself up while the no stands, and this is the person's yes.
+  const off = P.join(dir, OFF), no = text(off); F.rmSync(off, { force: true });
+  const r = spawnSync(process.execPath, [APP, "init", "--memory-only"], { cwd: dir, encoding: "utf8", windowsHide: true, env: { ...process.env, HUNCH_BY_PLUGIN: "1" } });
+  process.stdout.write(r.stdout ?? ""); process.stderr.write(r.stderr ?? ""); if (r.status !== 0) { if (no) F.writeFileSync(off, no); return r.status ?? 1; }
+  console.log("Let these files go along with the next commit: that is how later sessions get the memory. Was something already decided in this conversation, with its reason? Offer to save it as the first decision."); return 0;
+}
+module.exports = { offer, settle };

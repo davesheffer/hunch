@@ -100,4 +100,4 @@ async function overseer(e, dirs) {
   const now = JSON.stringify(state); if (e.session_id && now !== before) try { F.writeFileSync(file, now, { mode: 0o600 }); } catch { /* said again */ }
   return out.filter(Boolean).join("\n\n");
 }
-module.exports = { overseer, naming };
+module.exports = { overseer, naming, remote, workedIn };

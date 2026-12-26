@@ -1524,6 +1524,14 @@
       }
     ]
   },
+  "init --memory-only": {
+    "tests": [
+      {
+        "file": "test/plugin-offer.test.ts",
+        "title": "hunch init --memory-only adds the memory folder and nothing else"
+      }
+    ]
+  },
   "init --enforce-strict": {
     "tests": [
       {

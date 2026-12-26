@@ -43,6 +43,8 @@ function remember(id, dirs) {
   if (id && dirs.length && now.join() !== before.join()) try { F.writeFileSync(seenFile(id), JSON.stringify(now), { mode: 0o600 }); } catch { /* next time */ }
 }
 const inside = (dir) => { try { return F.readdirSync(dir, { withFileTypes: true }).slice(0, 500).filter((d) => d.isDirectory() && !d.name.startsWith(".")); } catch { return []; } };
+/** The checkouts right below a folder that is in none itself. */
+const checkoutsBelow = (dir) => (around(dir) ? [] : inside(dir).map((d) => P.join(dir, d.name)).filter((d) => stat(P.join(d, ".git"))).slice(0, 40));
 /** Projects right below this folder that the prompt names. */
 const named = (prompt, cwd) => {
   const said = ` ${String(prompt ?? "").toLowerCase()} `;
@@ -62,7 +64,11 @@ async function hook(text) {
   let e; try { e = JSON.parse(text); } catch { return; }
   process.env.HUNCH_BY_PLUGIN = "1";
   const touched = projectsOf(e); let at = touched.filter(hasMemory);
-  const more = /^(Pre|Post)ToolUse$/.test(e.hook_event_name) && touched.length ? await require("./overseer.cjs").overseer(e, touched).catch((x) => (log("overseer " + x.message), "")) : "";
+  const tool = /^(Pre|Post)ToolUse$/.test(e.hook_event_name), prompt = e.hook_event_name === "UserPromptSubmit", bare = touched.filter((d) => !hasMemory(d));
+  const more = [
+    tool && touched.length ? await require("./overseer.cjs").overseer(e, touched).catch((x) => (log("overseer " + x.message), "")) : "",
+    (tool && bare.length) || prompt ? await require("./offer.cjs").offer(e, bare, prompt ? checkoutsBelow(e.cwd || process.cwd()) : []).catch((x) => (log("offer " + x.message), "")) : "",
+  ].filter(Boolean).join("\n\n");
   if (!at.length && !more) return log(`${e.hook_event_name} ${e.tool_name || ""} projects=- remote=${process.env.CLAUDE_CODE_REMOTE || ""} home=${home}`);
   const mine = project(home), file = e.tool_input?.file_path;
   // The project of this session speaks for itself when it brings its own Hunch.
@@ -91,7 +97,7 @@ async function hook(text) {
   if (context) first.hookSpecificOutput = { hookEventName: e.hook_event_name, ...first.hookSpecificOutput, additionalContext: context };
   process.stdout.write(JSON.stringify(first));
 }
-/** No tools where no project here has memory, or where the project brings its own. */
+/** No tools where the project brings its own. */
 function noTools() {
   let left = "";
   process.stdin.on("data", (c) => { left += c; const lines = left.split("\n"); left = lines.pop(); for (const l of lines) {
@@ -102,8 +108,9 @@ function noTools() {
 }
 if (mode === "mcp") {
   // From a folder above several projects every call names the one it means: an answer from another would be wrong.
-  const near = project(home), own = /hunch/i.test(JSON.stringify(json(P.join(home, ".mcp.json"))?.mcpServers ?? {})); log(`mcp own=${own} near=${near || "-"}`);
-  const below = near || around(home) ? [] : inside(home).map((d) => P.join(home, d.name)).filter(hasMemory).slice(0, 40);
-  if (below.length && !own) require("./above.cjs").above(APP, below);
-  else if (!near || own) noTools(); else { process.argv = [process.argv[0], APP, "mcp"]; process.chdir(near); import(require("url").pathToFileURL(APP).href); }
-} else { let text = ""; process.stdin.setEncoding("utf8").on("data", (c) => (text += c)).on("end", () => { hook(text).catch((x) => log("error " + x.message)); }); }
+  const near = project(home), here = around(home), own = /hunch/i.test(JSON.stringify(json(P.join(home, ".mcp.json"))?.mcpServers ?? {})); log(`mcp own=${own} near=${near || "-"}`);
+  if (own) noTools(); else if (near) { process.argv = [process.argv[0], APP, "mcp"]; process.chdir(near); import(require("url").pathToFileURL(APP).href); }
+  // No memory here yet: the tools come when it is added, without a new session.
+  else require("./above.cjs").above(APP, () => (here ? [here] : inside(home).map((d) => P.join(home, d.name))).filter(hasMemory).slice(0, 40), !!here);
+} else if (mode === "add" || mode === "no") require("./offer.cjs").settle(mode, process.argv[3]).then((code) => { process.exitCode = code; });
+else { let text = ""; process.stdin.setEncoding("utf8").on("data", (c) => (text += c)).on("end", () => { hook(text).catch((x) => log("error " + x.message)); }); }

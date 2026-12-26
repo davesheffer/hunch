@@ -321,7 +321,7 @@ test("every command but uninstall/doctor/help refuses in an opted-out repo, and 
   try {
     assert.equal(hunch("init", "--no-index", "--no-providers").status, 0);
     assert.equal(hunch("uninstall", "--purge").status, 0);
-    const help = hunch("--help");
+    const help = hunch("help", "--all");
     assert.equal(help.status, 0, out(help));
     const names = [...String(help.stdout).matchAll(/^ {2}([a-z][a-z0-9-]*)\b/gm)].map((m) => m[1]!).filter((n) => n !== "help");
     assert.ok(names.length > 30 && names.includes("ci") && names.includes("init"), `parsed the command list: ${names.join(" ")}`);

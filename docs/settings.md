@@ -23,6 +23,7 @@ If `.hunch/config.json` can't be read, for example because of a missing comma, H
 | `--no-auto-commit`, `--auto-commit` | Whether Hunch may commit memory on this machine |
 | `--all-assistants` | Set up every assistant Hunch knows, also those not found on this machine |
 | `--no-providers` | Set up Claude Code only |
+| `--memory-only` | Only the memory folder, without hooks: for a project that gets Hunch from the [plugin](features/plugin.md) |
 | `--no-agent-hooks` | Don't connect to the assistant's events. The assistant then gets memory only when it asks |
 | `--no-index` | Don't read the code yet. Run `hunch index` later |
 | `--private-sync`, `--shared-sync` | Save what is learned from commits in the memory outside this repository. `hunch private` and `hunch shared` set this for you |
