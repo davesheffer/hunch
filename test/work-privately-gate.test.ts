@@ -146,7 +146,7 @@ const RAW_WRITERS = new Set(`cli/hookDaemon cli/index cli/teamStore cli/testTrac
   constitution/g2BehaviorCandidates constitution/g2BehaviorDependencies constitution/g2Candidates constitution/g2Drills constitution/g3Conformance constitution/replay constitution/replayCache
   constitution/replayWorker constitution/repository constitution/safeCheckout constitution/sourceMutation core/chatNotes core/cochange core/events core/footprint core/graphStatus core/hld core/hookHold core/hookcache
   core/inferredApplications core/io core/leftovers core/lifecycle core/machine core/personGate core/pipeline core/safeRepoFile core/saveNudge core/served core/shellwrites core/taskRecord store/keptRecords core/taskReport
-  core/updatecheck extractors/git extractors/nativeTreeSitter extractors/parseAhead integrations/ciAction integrations/claudeConfig integrations/gitignore integrations/health integrations/hookLauncher integrations/hooks integrations/madrManifest
+  core/updatecheck extractors/git extractors/moves extractors/nativeTreeSitter extractors/parseAhead integrations/ciAction integrations/claudeConfig integrations/gitignore integrations/health integrations/hookLauncher integrations/hooks integrations/madrManifest
   integrations/ruleFiles integrations/sync integrations/team integrations/uninstall serve/stateProof serve/writelock store/db store/designHome store/jsonStore store/personalHome synthesis/cliAdapter wiki/wiki`.split(/\s+/));
 
 test("a new way to write memory goes through the one gate", () => {

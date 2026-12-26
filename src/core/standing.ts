@@ -4,7 +4,7 @@
  * the title, so a reader that prints a title can't leave it out. The status slot is `standing()`.
  * Decisions told this way are for reading only: never write one back.
  */
-import type { Decision } from "./types.js";
+import type { Constraint, Decision } from "./types.js";
 import { topicCollisions } from "./topics.js";
 
 export const REVERTED = "(its commit was reverted) ";
@@ -31,4 +31,11 @@ export function withDisputes(decisions: Decision[]): Decision[] {
   if (!open.size) return decisions;
   const rivals = new Map([...open.values()].flatMap((all) => all.map((d) => [d.id, all.filter((o) => o.id !== d.id).map((o) => o.id)] as const)));
   return decisions.map((d) => (rivals.has(d.id) ? { ...d, title: `${DISPUTED}${rivals.get(d.id)!.join(", ")}) ${d.title}` } : d));
+}
+
+/** " (being replaced by con_x)" for a rule nobody signed that a newer one reverses: told side by
+ *  side without it, the two contradict each other. */
+export function replacedNote(c: Pick<Constraint, "provenance"> & Partial<Pick<Constraint, "challenge">>): string {
+  const next = /^superseded by (con_\w+)$/.exec(c.challenge?.reason ?? "")?.[1];
+  return next && !c.provenance.source.split("+").includes("human_confirmed") ? ` (being replaced by ${next})` : "";
 }

@@ -49,6 +49,16 @@
 - **Asking for Hunch back after `hunch uninstall` works.** The plugin found the memory and stayed silent. A yes now brings Hunch back with the memory that is still there.
 - **Settings files saved by some Windows editors work.** They start with an invisible mark (a BOM), and Hunch refused them as broken. It now reads them and keeps the mark.
 - **A project opened through a linked folder is one project.** The plugin took the link and the folder for two, and on Windows also paths that differ only in upper and lower case.
+- **A renamed file or folder can't slip out of its rules.** Renaming a file and breaking its signed rule in the same change passed the check. The check, the comparison with rejected ideas and the word before an edit now know a file under its earlier name too, also before the rename is committed, and for rules, decisions, bugs and findings alike.
+- **Records follow a move by themselves, for everybody.** The commit that renames a file also corrects the records that name it, so teammates get both together. That includes whole folders and past bugs. When someone without Hunch renamed something, your copy is corrected after the pull.
+- **A rule that covers nothing is reported.** When all the files of a rule are gone, `hunch drift`, `hunch sync` and `hunch status` say so. Rules made ahead of their files are left in peace.
+- **A rule said for a second place holds in both.** Saving the same draft again for another file took it away from the first. The same goes for two people who each save it on their own branch.
+- **No repair asked after deleting a file.** Hunch's own notes about a commit no longer count as out of date when a file they name is deleted later.
+- **One decision after an amend, also when it was pushed.** Changing a commit you had already pushed left its decision in force twice.
+- **A reversed draft rule says so.** When a newer rule takes the place of a draft, your assistant now reads "being replaced by" with the old one, instead of two rules that contradict each other.
+- **Records stay on their branch.** After switching branches, the waiting record of another branch's commit lay in the folder and `git add -A` committed it there. It is now put aside and goes with its own branch.
+- **`git stash pop` works after a commit.** With a new record in the stash, the commit wrote it again and the pop failed.
+- **`hunch` names records it can't read.** A rule file with a merge conflict in it was not used, while `hunch` said nothing needed you.
 
 ## 2.2.0 — 2026-12-26
 

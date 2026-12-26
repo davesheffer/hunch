@@ -3,7 +3,7 @@ import { DRIFT_PLAIN } from "../core/driftAdvice.js";
 import { computeDrift, type DriftFinding } from "../core/drift.js";
 import { hunchPaths } from "../core/paths.js";
 import { topicCollisions } from "../core/topics.js";
-import { isGitRepo, isLinkedWorktree, lastRemovalOf, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
+import { isGitRepo, isLinkedWorktree, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
 import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
 import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
@@ -20,7 +20,7 @@ import { resolveInvocation } from "./invocation.js";
 
 /** `hunch sync` with nothing after it: brings memory, documents and team in line where only one
  *  answer is possible, and says in plain words what a person has to decide. */
-export async function putInOrder(store: HunchStore, root: string, pulled: string | null, repair: (sha: string, only: ReadonlySet<string>) => { count: number; homes: MemoryHome[] }): Promise<string> {
+export async function putInOrder(store: HunchStore, root: string, pulled: string | null, followMoves: () => { count: number; homes: Iterable<MemoryHome> }): Promise<string> {
   const did: string[] = [], failed: string[] = [];
   const attempt = async (what: string, step: () => void | Promise<void>): Promise<void> => {
     try { await step(); } catch (e) { failed.push(`${what}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`); }
@@ -46,22 +46,9 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   });
 
   if (git && !alone) await attempt("Moved files", () => {
-    let moved = 0;
-    // A file can have moved more than once.
-    for (let round = 0; round < 3; round++) {
-      const gone = new Set(computeDrift(store, root, { recordsOnly: true }).findings.filter((f) => f.kind === "dead-ref" && f.path).map((f) => f.path!));
-      let now = 0;
-      for (const path of [...gone].slice(0, 50)) {
-        const sha = lastRemovalOf(path, root);
-        if (!sha) continue;
-        const r = repair(sha, new Set([path]));
-        now += r.count;
-        for (const home of r.homes) homes.add(home);
-      }
-      if (!now) break;
-      moved += now;
-    }
-    if (moved) did.push(`Corrected ${many(moved, "file name")} after a move`);
+    const moved = followMoves();
+    for (const home of moved.homes) homes.add(home);
+    if (moved.count) did.push(`Corrected ${many(moved.count, "file name")} after a move`);
   });
 
   await attempt("The search index", () => {

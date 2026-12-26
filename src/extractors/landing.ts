@@ -39,7 +39,9 @@ export const amendsTags = (root: string, sha: string): string[] => {
   const own = ownCommits(root);
   const out: string[] = [];
   for (let at = own.find((c) => c.sha === sha)?.amended; at && out.length < 20; at = own.find((c) => c.sha === at)?.amended) {
-    if (branchesContaining(at, root).length) break; // still some branch's commit
+    // Still some branch's commit. A remote's copy of this very branch only has it until the next push.
+    const mine = own.find((c) => c.sha === sha)!.branch;
+    if (branchesContaining(at, root).some((ref) => !mine || (!/^refs\/remotes\/[^/]+\/HEAD$/.test(ref) && ref.replace(/^refs\/remotes\/[^/]+\//, "") !== mine))) break;
     out.push(`${AMENDS}${at}`);
   }
   for (const old of recommitted(root, sha)) if (!out.includes(`${AMENDS}${old}`)) out.push(`${AMENDS}${old}`);
@@ -351,7 +353,7 @@ export function copyOfPicked(store: HunchStore, root: string, sha: string, patch
   const d = [...store.recsInHome("decisions", home), ...(home === "public" ? store.json.keptElsewhere("decisions") : [])].find((x) => live(x) && !!x.commit && !sameCommit(x.commit, sha) && recordedPatchId(x) === patch && commitRepairStatus(x.commit, sha, root) !== "current");
   if (!d) return null;
   const commit = sha.slice(0, d.commit!.length);
-  const evidence = [`commit:${commit}`, ...d.provenance.evidence.filter((e) => !/^(?:commit|patch-id|branch|unmerged|dropped|landed|work|amends):/.test(e)), ...(branch ? [`branch:${branch}`, ...unmergedTag(root, branch)] : []), `${PATCH_ID_PREFIX}${patch}`];
+  const evidence = [`commit:${commit}`, ...d.provenance.evidence.filter((e) => !/^(?:commit|patch-id|branch|unmerged|dropped|landed|work|amends):/.test(e)), ...(branch ? [`branch:${branch}`, ...unmergedTag(root, branch)] : []), ...amendsTags(root, sha), `${PATCH_ID_PREFIX}${patch}`];
   const source = d.provenance.source.includes("human") ? "llm_draft" : d.provenance.source;
   return { ...d, id: decisionId(sha), commit, topic: null, supersedes: null, provenance: { ...d.provenance, source, evidence } };
 }

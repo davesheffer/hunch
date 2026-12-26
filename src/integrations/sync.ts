@@ -54,7 +54,7 @@ import { aboutAny, keptHere, recordFiles } from "../extractors/keptHere.js";
 import { DETACHED, unmergedTag } from "../extractors/landing.js";
 import { currentSha } from "../extractors/rewrites.js";
 import { JsonStore } from "../store/jsonStore.js";
-import { KeptRecords } from "../store/keptRecords.js";
+import { KeptRecords, type KeptEntry } from "../store/keptRecords.js";
 import { pinSharedRemote, sharedRemoteFor } from "./sharedRoute.js";
 import { PARTIAL_FOLD, preCommitFoldMissing, takesPartialFold } from "./hooks.js";
 
@@ -430,7 +430,7 @@ function worktreeBytes(publicHunchDir: string, relPath: string): Buffer | null {
 }
 
 /** Held paths that need no folding: already in HEAD with the recorded bytes (the user's commit
- *  took them), vanished (a recorded hash whose path is in the worktree, index and HEAD nowhere),
+ *  took them), vanished (a recorded hash whose path is in the worktree, index, HEAD and a stash nowhere),
  *  or a legacy "deleted" record (a tracked deletion is never folded). */
 function settledHeld(publicHunchDir: string, env: NodeJS.ProcessEnv, held: Record<string, string>): Set<string> | null {
   const paths = Object.keys(held);
@@ -438,12 +438,13 @@ function settledHeld(publicHunchDir: string, env: NodeJS.ProcessEnv, held: Recor
   if (head === null) return null;
   const index = indexOids(publicHunchDir, env, paths);
   const done = new Set<string>();
+  const stashed = paths.some((p) => worktreeBytes(publicHunchDir, p) === null) ? stashedFiles(publicHunchDir, env) : new Set<string>();
   for (const path of paths) {
     const recorded = held[path]!;
     if (recorded === "deleted") { done.add(path); continue; }
     const oid = head.get(path);
     const wt = worktreeBytes(publicHunchDir, path);
-    if (oid === undefined) { if (wt === null && index && !index.has(path)) done.add(path); continue; }
+    if (oid === undefined) { if (wt === null && index && !index.has(path) && !stashed.has(path)) done.add(path); continue; }
     if (wt && sha256Of(wt) === recorded && sha1Blob(wt) === oid) { done.add(path); continue; }
     const blob = foldGit(publicHunchDir, env, ["cat-file", "blob", oid]);
     if (blob && sha256Of(blob) === recorded) done.add(path);
@@ -548,10 +549,22 @@ function keptStore(publicHunchDir: string): { json: JsonStore; kept: KeptRecords
   return { json, kept };
 }
 
+/** Untracked files a stash of the last day holds: written again, they would make its `pop` fail. */
+function stashedFiles(publicHunchDir: string, env: NodeJS.ProcessEnv): Set<string> {
+  const dirs = gitDirs(dirname(publicHunchDir));
+  if (!dirs || !existsSync(join(dirs.common, "logs", "refs", "stash"))) return new Set();
+  const lines = (args: string[], by: string): string[] => (foldGit(publicHunchDir, env, args)?.toString("utf8") ?? "").split(by).filter(Boolean);
+  const recent = lines(["log", "-g", "-n5", "--format=%ct %P", "refs/stash", "--"], "\n").map((l) => l.split(" ")).filter(([at]) => Date.now() / 1000 - Number(at) < 86_400);
+  return new Set(recent.flatMap(([, , , untracked]) => (untracked ? lines(["ls-tree", "-r", "-z", "--name-only", untracked], "\0") : [])));
+}
+
 /** Write the files of records Git took away with somebody else's change, for Hunch's own commit.
  *  The ones of another branch, and any git would ignore, stay as they are. */
 function restoreHere(publicHunchDir: string, env: NodeJS.ProcessEnv, store: { json: JsonStore; kept: KeptRecords }): string[] {
-  const missing = [...store.json.keptHere().keys()];
+  let missing = [...store.json.keptHere().keys()];
+  if (!missing.length) return [];
+  const stashed = stashedFiles(publicHunchDir, env);
+  missing = missing.filter((p) => !stashed.has(p));
   if (!missing.length) return [];
   const ignored = ignoredHeld(publicHunchDir, env, missing);
   if (!ignored) return [];
@@ -566,7 +579,7 @@ function restoreForCommit(publicHunchDir: string): void {
 
 /** Take waiting records off the disk where they would be in the way, once their copy is safe: in a
  *  linked worktree, which `git worktree remove` refuses to delete over an untracked file, and on a
- *  branch that doesn't have Hunch, where `git add -A` would commit them. The store goes on reading
+ *  branch they don't belong to, where `git add -A` would commit them. The store goes on reading
  *  the copy, and the next commit on their branch carries them. */
 export function stowWaiting(publicHunchDir: string): void {
   try {
@@ -575,11 +588,16 @@ export function stowWaiting(publicHunchDir: string): void {
     const store = keptStore(publicHunchDir);
     if (!dirs || !store) return;
     const without = !["manifest.json", "config.json", "team.json"].some((f) => existsSync(join(publicHunchDir, f)));
-    if (!without && (dirs.own === dirs.common || readAutoCommitPolicy(publicHunchDir).kind !== "next-commit")) return;
+    if (!without && readAutoCommitPolicy(publicHunchDir).kind !== "next-commit") return;
     const untracked = [...(hunchDirChangedPaths(publicHunchDir)?.untracked ?? [])].filter((p) => SAID.has(p.split("/")[0]!));
     const safe = untracked.flatMap((p) => { const e = store.kept.read(p); return e && e.text === worktreeBytes(publicHunchDir, p)?.toString("utf8") ? [e] : []; });
+    if (!safe.length) return;
     const told = without ? null : keptHere(root, publicHunchDir, headOf(root), safe);
-    for (const e of safe) if (!told || told.has(e.path)) rmSync(join(publicHunchDir, e.path), { force: true });
+    // In the main checkout the ones of this branch stay in sight; a commit's own decision goes with
+    // its commit, and something somebody said must still be told from its copy.
+    const stay = without || dirs.own !== dirs.common ? null : ridesAlong(publicHunchDir, foreignRepoEnv(process.env), safe.map((e) => e.path), store.kept);
+    const ofACommit = (e: KeptEntry): boolean => { try { return e.path.startsWith("decisions/") && typeof (JSON.parse(e.text) as { commit?: unknown }).commit === "string"; } catch { return false; } };
+    for (const e of safe) if (!told || (stay ? !stay.has(e.path) && (told.has(e.path) || ofACommit(e)) : told.has(e.path))) rmSync(join(publicHunchDir, e.path), { force: true });
   } catch { /* they stay where they are */ }
 }
 
@@ -613,6 +631,13 @@ function stowElsewhere(publicHunchDir: string, paths: readonly string[]): void {
   } catch { /* they stay where they are */ }
 }
 
+/** Whether the commit being made takes memory along at all: not in another mode, in a merge or
+ *  rebase, or for a commit of chosen paths. */
+export function foldsMemory(publicHunchDir: string): boolean {
+  if (readAutoCommitPolicy(publicHunchDir).kind !== "next-commit" || process.env.HUNCH_SYNC) return false;
+  return gitHeadUnsettled(dirname(publicHunchDir)) === null && !basename(process.env.GIT_INDEX_FILE ?? "").startsWith("next-index");
+}
+
 /** The pre-commit fold (`hunch fold-held`): stage the held public .hunch/ files into the
  *  commit being made. All or nothing, and it never throws: any doubt stages nothing. */
 export function foldHeldCaptures(publicHunchDir: string): FoldResult {
@@ -644,13 +669,16 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
         held = Object.fromEntries(Object.entries(held).filter(([path]) => !done.has(path)));
         writeHeldCaptures(publicHunchDir, held);
       }
-      if (Object.keys(held).length === 0) return;
+      const absent = Object.keys(held).filter((path) => worktreeBytes(publicHunchDir, path) === null);
+      const stashed = absent.length ? stashedFiles(publicHunchDir, env) : new Set<string>();
+      const all = Object.keys(held).filter((path) => !stashed.has(path) || !absent.includes(path));
+      if (all.length === 0) return;
       // The default commit path refuses a tracked .hunch/ deletion; so does the fold (it is
       // never recorded either). Say so once, with the count.
       const notices: string[] = [];
       const deletions = hunchDirUnstagedDeletions(publicHunchDir);
       if (deletions && deletions.length > 0) notices.push(`${deletions.length} tracked .hunch/ deletion(s) not folded: restore them or commit the deletion yourself`);
-      let paths = Object.keys(held);
+      let paths = all;
       // A held key must stay inside .hunch/: nothing absolute, no `..`, no backslashes.
       const escaping = paths.find((path) => isAbsolute(path) || /^[a-zA-Z]:/.test(path) || path.includes("\\") || path.split("/").includes(".."));
       if (escaping !== undefined) { result = none(`held .hunch/ files not staged: ${escaping} is outside .hunch/`); return; }
@@ -661,7 +689,7 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
         notices.push(`${ignored.size} held .hunch/ file(s) are now gitignored and were not folded`);
         held = Object.fromEntries(Object.entries(held).filter(([path]) => !ignored.has(path)));
         writeHeldCaptures(publicHunchDir, held);
-        paths = Object.keys(held);
+        paths = paths.filter((path) => !ignored.has(path));
       }
       const riding = ridesAlong(publicHunchDir, env, paths, store?.kept ?? null);
       paths = paths.filter((path) => riding.has(path));

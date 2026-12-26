@@ -2,7 +2,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Decision } from "../src/core/types.js";
 import { appendEvent } from "../src/core/events.js";
@@ -55,6 +55,9 @@ test("hunch alone: what it remembers, what it did this week and what needs the p
   appendEvent(paths, { at, kind: "drift", file: "a.ts" });
   const card = p.hunch([]);
   assert.match(card, /Remembers {4}1 decision, 1 rule\n/);
+  p.put(".hunch/constraints/con_bbbbbbbbbb.json", "<<<<<<< HEAD\n{}\n=======\n");
+  assert.match(p.hunch([]), /Needs you {4}1 saved record can't be read and is not used: hunch doctor/);
+  rmSync(join(p.dir, ".hunch/constraints/con_bbbbbbbbbb.json"));
   assert.match(card, /2 saved, 1 shown to your assistant in 2 conversations, 1 change stopped\n/, "only this week, and only what was stopped");
   assert.doesNotMatch(card, /hour|money|\$/i, "nothing that was not counted");
   assert.equal(p.hunch(["home"]), card);

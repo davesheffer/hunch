@@ -5,6 +5,7 @@
  * prints findings; nothing blocks and nothing is auto-fixed. Each check maps to drift
  * observed in practice:
  *   - dead-ref:   an in-force decision points at a file that no longer exists.
+ *   - rule-covers-nothing: a rule whose files are all gone, so it can't fire any more.
  *   - supersede:  A claims to supersede B, but B was never properly closed.
  *   - doc-stale:  a doc marked "proposed / not yet implemented" references shipped code.
  *   - wiki-stale: a generated wiki page's graph inputs changed since generation
@@ -31,9 +32,10 @@ import { markdownDocs, STALE_MARKER, SRC_REF } from "./docscan.js";
 import { computeWikiDrift } from "../wiki/wiki.js";
 import { readSpecs } from "../integrations/docEcho.js";
 import { computeMadrDrift } from "../integrations/madrManifest.js";
+import { rulesWithoutFiles } from "../extractors/moves.js";
 import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo } from "../extractors/git.js";
 
-export const DRIFT_KINDS = ["dead-ref", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
+export const DRIFT_KINDS = ["dead-ref", "rule-covers-nothing", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
 export type DriftKind = typeof DRIFT_KINDS[number];
 
 export interface DriftFinding {
@@ -99,8 +101,8 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
     commitResolvable = (sha) => !inRepo || resolvable === null || resolvable.has(sha);
   }
 
-  // A draft learned from the commit that removed or renamed a file names that file rightly.
-  const gone = recordsOnly ? new Set<string>() : absentInCommit(decisions.filter(isBareDraft).flatMap((d) => d.related_files
+  // A record of the commit that removed or renamed a file names that file rightly.
+  const gone = recordsOnly ? new Set<string>() : absentInCommit(decisions.filter((d) => d.commit && !isBareDraft(d)).flatMap((d) => d.related_files
     .filter((f) => f && !f.includes("*") && !existsSync(join(root, f))).map((file) => ({ commit: d.commit!, file }))), root);
   for (const d of decisions) {
     // 1. DEAD-REFERENCE — only for in-force decisions; a superseded one referencing
@@ -108,9 +110,10 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
     //    Work that is still on another branch may name files and a commit this checkout lacks.
     const inForce = d.status !== "superseded" && !d.superseded_by && !elsewhere(d);
     if (inForce) {
-      for (const f of d.related_files ?? []) {
+      // Hunch's own draft notes what one commit did: a file that went later is no repair for anyone.
+      for (const f of isBareDraft(d) ? [] : d.related_files ?? []) {
         if (!f || f.includes("*")) continue; // skip globs / empties
-        if (!referenceExists(store, root, "decisions", d.id, f) && !(isBareDraft(d) && gone.has(`${d.commit}:${f}`))) {
+        if (!referenceExists(store, root, "decisions", d.id, f) && !gone.has(`${d.commit}:${f}`)) {
           findings.push({ kind: "dead-ref", id: d.id, detail: `references missing file "${f}"`, path: f });
         }
       }
@@ -244,6 +247,13 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
   //     leaking into a public drift report is the same class of bug as one
   //     leaking into the export itself). Fires only where a corpus was exported.
   if (!recordsOnly) findings.push(...computeMadrDrift(store.json.loadAll("decisions"), root));
+
+  // 6c. RULE-COVERS-NOTHING: a rule that had files, and lost all of them to a move Git can't prove
+  //     or a deletion. It looks armed and never fires. One made for files to come is no drift.
+  if (!recordsOnly) for (const id of rulesWithoutFiles(store, root)) {
+    const c = store.getRec("constraints", id)!;
+    findings.push({ kind: "rule-covers-nothing", id, detail: `"${c.statement.replace(/\s+/g, " ").slice(0, 120)}" covers no file any more (${c.scope.slice(0, 3).join(", ")}${c.scope.length > 3 ? ", …" : ""})` });
+  }
 
   // 7. FINDING-STALE — a LIVE finding (observation, no diff) whose anchor evaporated:
   //    an affected file that no longer exists, or a violates_constraint pointing at a

@@ -60,6 +60,7 @@ import { ChangeContent, editContent, editsContent, strongestMatch, type EditedFi
 import { draftGate } from "../core/tripwires.js";
 import { comebacks, decidedBy, gainedFacts, type Gained } from "../core/comeback.js";
 import { isProse } from "../core/codeView.js";
+import { onlyMoved, readWithEarlierNames, type RenamePair } from "../core/repair.js";
 import { judgeDecisionFiles, judgeRuleFiles } from "../core/ruleChanges.js";
 import { toldDecisions } from "../extractors/landing.js";
 import { standing, withDisputes } from "../core/standing.js";
@@ -182,6 +183,8 @@ const toldTitles = (hits: SearchHit[], told: ReadonlyMap<string, Decision>): Sea
   hits.map((h) => ({ ...h, title: (h.kind === "decisions" && told.get(h.ref)?.title) || h.title }));
 
 const isMemoryFile = (path: string): boolean => path.startsWith(".hunch/");
+/** Kinds that say which files they are about. */
+const NAMES_FILES: ReadonlySet<EntityKind> = new Set(["decisions", "constraints", "bugs", "findings"]);
 
 export class HunchStore {
   readonly json: JsonStore;
@@ -851,7 +854,29 @@ export class HunchStore {
     return this.union(kind, false);
   }
 
+  private renamed: { pairs: readonly RenamePair[]; gone: (folder: string) => boolean; read: Map<object, object> } | null = null;
+  /** Read `fn`'s records as if they knew these renames: what covered a file under its earlier name
+   *  covers it under the new one too. Only for reading. */
+  whileRenamed<T>(pairs: readonly RenamePair[], gone: (folder: string) => boolean, fn: () => T): T {
+    if (!pairs.length) return fn();
+    const before = this.renamed;
+    this.renamed = { pairs, gone, read: new Map() };
+    try { return fn(); } finally { this.renamed = before; }
+  }
+  private readRenamed<R extends object>(record: R): R {
+    const r = this.renamed;
+    if (!r) return record;
+    let out = r.read.get(record) as R | undefined;
+    if (!out) r.read.set(record, (out = readWithEarlierNames(record, r.pairs, r.gone)));
+    return out;
+  }
+
   private union<K extends EntityKind>(kind: K, withPersonal: boolean): EntityFor[K][] {
+    const all = this.unionAsSaved(kind, withPersonal);
+    return this.renamed && NAMES_FILES.has(kind) ? all.map((r) => this.readRenamed(r as object) as EntityFor[K]) : all;
+  }
+
+  private unionAsSaved<K extends EntityKind>(kind: K, withPersonal: boolean): EntityFor[K][] {
     const pub = this.json.loadAll(kind);
     const priv = this.suppressPrivate ? [] : [...(this.privateJson?.loadAll(kind) ?? []), ...(withPersonal ? this.personalRecs(kind) : [])];
     if (!priv.length) return pub;
@@ -1127,6 +1152,13 @@ export class HunchStore {
 
   /** Replace the rows of `kinds` inside the caller's transaction and store `marks`. */
   private rebuildKinds(kinds: readonly EntityKind[], marks: IndexMarks): Record<string, number> {
+    // The index holds records as they are saved, whatever is being read around it.
+    const renamed = this.renamed;
+    this.renamed = null;
+    try { return this.fillKinds(kinds, marks); } finally { this.renamed = renamed; }
+  }
+
+  private fillKinds(kinds: readonly EntityKind[], marks: IndexMarks): Record<string, number> {
     const db = this.db;
     const counts: Record<string, number> = {};
     const doing = new Set<EntityKind>(kinds);
@@ -2767,6 +2799,12 @@ export class HunchStore {
     /** Completeness of `diff` as produced for a gate (a GateDiff fits). */
     diffStatus?: DiffStatus;
   }): CheckReport {
+    const an = analyzeDiff(diff);
+    const renames = [...an.changes.values()].flatMap((c) => (c.from && !c.copied ? [{ before: c.from, after: c.file }] : []));
+    return this.whileRenamed(renames, opts.diffStatus?.folderGone ?? (() => false), () => this.checkReport(files, diff, an, renames, opts));
+  }
+
+  private checkReport(files: string[], diff: string, an: DiffAnalysis, renames: readonly RenamePair[], opts: Parameters<HunchStore["buildCheckReport"]>[2]): CheckReport {
     // publicOnly excludes the private overlay from THIS report — required for any output
     // that may be posted publicly (the CI PR comment), since a posted comment is a leak
     // surface equal to a committed file. Local `hunch check` / the pre-edit hook omit it
@@ -2790,7 +2828,6 @@ export class HunchStore {
       e.via.push(`${f} → ${b.file} (${b.via}, depth ${b.depth})`);
       near.set(c.id, e);
     }
-    const an = analyzeDiff(diff);
     const regHits = this.regressionHits({ symbols: an.addedSymbols.map((s) => s.name), deps: an.addedDeps }, files);
     // Staleness costs a git walk per file, so it is asked only about the records whose answer
     // shows up in this report: rejected approaches this diff brings back, and touched blocking
@@ -2810,6 +2847,12 @@ export class HunchStore {
     });
     const directReport: CheckDirect[] = [];
     const missingContent = diffContentGaps(diff, opts.diffStatus);
+    // A rule corrected in the same change still covers the file's old text: what broke it before
+    // the move is not new.
+    const former = new Map<string, string[]>();
+    if (renames.length) for (const f of opts.diffStatus?.rules ?? []) {
+      try { former.set(f.name.replace(/\.json$/, ""), (JSON.parse(f.base) as Constraint).scope.filter((g) => renames.some((r) => r.before === g || pathMatchesGlob(r.before, g)))); } catch { /* a new rule */ }
+    }
     for (const { c, files: fs } of direct.values()) {
       const forbids = effectiveForbids(c);
       if (forbids) {
@@ -2817,7 +2860,7 @@ export class HunchStore {
         // scope-touch. A change that touches the scope but keeps the rule is dropped (no noise).
         // A real hit blocks WITHOUT the staleness gate: content is verified per commit, so file
         // churn can't retract the teeth (dec_e0a36efbf5).
-        const hit = this.judgeRule(content, c, forbids, fs, missingContent);
+        const hit = this.judgeRule(content, former.get(c.id)?.length && c.scope.length ? { ...c, scope: [...c.scope, ...former.get(c.id)!] } : c, forbids, fs, missingContent);
         if (hit) directReport.push(hit);
         continue;
       }
@@ -2831,9 +2874,11 @@ export class HunchStore {
         why: this.causalChain(c.id),
       });
     }
+    const moved = (entry: string, now: readonly string[]): boolean => onlyMoved(entry, now, renames, opts.diffStatus?.folderGone ?? (() => false));
     // The rules of the base count too: a change can't drop a rule and break it in one go.
-    const { enforce, changes: ruleChanges } = judgeRuleFiles(opts.diffStatus?.rules ?? [], (id) => this.allRecs("constraints").find((c) => c.id === id));
-    for (const { rule, how } of enforce) {
+    const { enforce, changes: ruleChanges } = judgeRuleFiles(opts.diffStatus?.rules ?? [], (id) => this.allRecs("constraints").find((c) => c.id === id), moved);
+    for (const { rule: asWritten, how } of enforce) {
+      const rule = this.readRenamed(asWritten);
       const forbids = effectiveForbids(rule);
       if (!forbids || directReport.some((d) => d.id === rule.id && d.strictBlocks)) continue;
       const covered = files.filter((f) => judged(rule, f) && rule.scope.some((g) => pathMatchesGlob(f, g)));
@@ -2844,9 +2889,10 @@ export class HunchStore {
       directReport.push({ ...hit, ruleChange: how });
     }
     // So do its signed decisions: what they rejected stays rejected in the change that drops them.
-    const signed = judgeDecisionFiles(opts.diffStatus?.decisions ?? [], (id) => this.allRecs("decisions").find((d) => d.id === id));
+    const signed = judgeDecisionFiles(opts.diffStatus?.decisions ?? [], (id) => this.allRecs("decisions").find((d) => d.id === id), moved);
     ruleChanges.push(...signed.changes);
-    for (const { decision, how } of signed.enforce) {
+    for (const { decision: asWritten, how } of signed.enforce) {
+      const decision = this.readRenamed(asWritten);
       const stale = opts.lastChange ? new Set(this.staleness(opts.lastChange, new Set([decision.id]), [decision]).map((s) => s.id)) : undefined;
       for (const hit of this.vetoHits(content, files, stale, undefined, [decision])) {
         const at = vetoes.findIndex((v) => v.decision === hit.decision && v.alternative === hit.alternative);

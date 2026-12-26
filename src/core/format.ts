@@ -6,7 +6,7 @@ import { STRUCTURE_FILE_SYMBOLS, type AssembledContext, type SearchHit, type Str
 import { buildDeliveryEnvelope, type DeliveryOptions } from "./delivery.js";
 import { withGraphNote } from "./graphStatus.js";
 import type { Constraint, Decision } from "./types.js";
-import { standing } from "./standing.js";
+import { replacedNote, standing } from "./standing.js";
 import { isStateKind, renderStateLine, type StateRecord } from "./stateDelivery.js";
 
 export function formatContext(ctx: AssembledContext, options: DeliveryOptions = {}): string {
@@ -28,7 +28,8 @@ export function formatSearchHit(hit: SearchHit, record: unknown, isPrivate = fal
 }
 
 /** "" for a rule in force; a draft enforces nothing, so a reader has to be told. */
-export function ruleStateTag(c: Pick<Constraint, "status" | "challenge">): string {
+export function ruleStateTag(c: Pick<Constraint, "status" | "challenge" | "provenance">): string {
+  if (c.status !== "retired" && replacedNote(c)) return `${c.status === "draft" ? " · draft, not in force" : ""} ·${replacedNote(c).replace(/[()]/g, "")}`;
   return c.status === "draft" ? " · draft, not in force" : c.status === "retired" ? " · retired" : c.challenge ? " · challenged" : "";
 }
 
