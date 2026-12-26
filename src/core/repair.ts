@@ -24,6 +24,8 @@ export interface BindingRewrite {
   field: "related_files" | "tripwire.scope" | "scope" | "affected_files";
   from: string;
   to: string;
+  /** `to` comes in addition to `from`, which stays. */
+  grows?: true;
 }
 
 export interface RepairPlan {
@@ -63,6 +65,49 @@ export function follower(renames: readonly RenamePair[], movedWhole: MovedWhole 
     return to ? to + entry.slice(folder.length) : null;
   };
 }
+
+/** Files that left a rule's folders in one commit, of how many it covered before. `add`: the entries
+ *  that keep them covered, null when they went to no single place. */
+export interface ScopeGrowth { moved: number; of: number; from: string[]; places: string[]; add: Array<{ from: string; to: string }> | null }
+export type FilesUnder = (folder: string, when: "before" | "after") => readonly string[] | null;
+
+const MAX_ADDED = 20;
+const covers = (file: string, scope: readonly string[]): boolean =>
+  scope.some((e) => !e.startsWith("!") && pathMatchesGlob(file, e)) && !scope.some((e) => e.startsWith("!") && pathMatchesGlob(file, e.slice(1)));
+
+/** What a rule loses when at least half of its files leave a folder that stays: usually a package made
+ *  of it, with a re-export left behind. Fewer than that is somebody taking a file out of the rule. */
+export function scopeGrowth(scope: readonly string[], renames: readonly RenamePair[], movedWhole: MovedWhole, under: FilesUnder): ScopeGrowth | null {
+  if (!renames.some((r) => covers(r.before, scope))) return null;
+  const follow = follower(renames, movedWhole);
+  const now = scope.map((e) => follow(e) ?? e);
+  const left = renames.filter((r) => covers(r.before, scope) && !covers(r.after, now));
+  const folders = left.length ? scope.filter((e, i) => !e.startsWith("!") && now[i] === e && footing(e) && left.some((r) => r.before.startsWith(`${footing(e)}/`) && pathMatchesGlob(r.before, e))) : [];
+  if (!folders.length) return null;
+  const had = new Set(folders.flatMap((e) => (under(footing(e), "before") ?? []).filter((f) => covers(f, scope))));
+  const gone = left.filter((r) => had.has(r.before));
+  if (!gone.length || gone.length * 2 < had.size) return null;
+  const add = new Map<string, string>();
+  let clear = true;
+  for (const entry of folders) {
+    const folder = footing(entry), mine = gone.filter((r) => pathMatchesGlob(r.before, entry));
+    if (!mine.length) continue;
+    const to = new Set(mine.map((r) => { const rest = r.before.slice(folder.length); return r.after.endsWith(rest) ? r.after.slice(0, -rest.length) : ""; }));
+    const [one = ""] = to;
+    const holds = to.size === 1 && one ? under(one, "after") : null;
+    const came = new Set(mine.map((r) => r.after));
+    if (holds?.length && holds.every((f) => came.has(f))) {
+      add.set(one + entry.slice(folder.length), entry);
+      for (const out of scope) if (out.startsWith(`!${folder}/`)) add.set(`!${one}${out.slice(folder.length + 1)}`, entry);
+    } else if (mine.length <= MAX_ADDED && ((to.size === 1 && one) || new Set([...came].map(dirOf)).size === 1)) for (const f of came) add.set(f, entry);
+    else clear = false;
+  }
+  return {
+    moved: gone.length, of: had.size, from: folders, places: [...new Set(gone.map((r) => dirOf(r.after)))],
+    add: clear ? [...add].filter(([e]) => !scope.includes(e)).map(([e, from]) => ({ from, to: e })) : null,
+  };
+}
+const dirOf = (file: string): string => file.slice(0, Math.max(0, file.lastIndexOf("/")));
 
 /** For a change being judged: the entries together with every renamed file they covered under its
  *  earlier name, where that place no longer exists. */
@@ -114,7 +159,7 @@ export function planRepair(
   renames: readonly RenamePair[],
   decisions: readonly Decision[],
   constraints: readonly Constraint[],
-  more: { bugs?: readonly Bug[]; findings?: readonly Finding[]; movedWhole?: MovedWhole } = {},
+  more: { bugs?: readonly Bug[]; findings?: readonly Finding[]; movedWhole?: MovedWhole; under?: FilesUnder; mayGrow?: (c: Constraint) => boolean } = {},
 ): RepairPlan {
   const rewrites: BindingRewrite[] = [];
   if (!renames.length) return { rewrites, records: [] };
@@ -128,14 +173,18 @@ export function planRepair(
     add("decisions", d.id, "related_files", d.related_files);
     for (const tw of d.rejected_tripwires ?? []) add("decisions", d.id, "tripwire.scope", tw.scope);
   }
-  for (const c of constraints) if (c.status !== "retired") add("constraints", c.id, "scope", c.scope);
+  for (const c of constraints) if (c.status !== "retired") {
+    add("constraints", c.id, "scope", c.scope);
+    const grown = more.under && more.movedWhole && more.mayGrow?.(c) !== false ? scopeGrowth(c.scope, renames, more.movedWhole, more.under) : null;
+    for (const g of grown?.add ?? []) rewrites.push({ kind: "constraints", id: c.id, field: "scope", ...g, grows: true });
+  }
   for (const b of more.bugs ?? []) add("bugs", b.id, "affected_files", b.affected_files);
   for (const f of more.findings ?? []) if (f.triage !== "resolved" && f.triage !== "stale") add("findings", f.id, "affected_files", f.affected_files);
   return { rewrites, records: [...new Set(rewrites.map((r) => `${r.kind}:${r.id}`))] };
 }
 
 function rewritten(entries: readonly string[] | undefined, mine: readonly BindingRewrite[], field: BindingRewrite["field"]): string[] {
-  return [...new Set((entries ?? []).map((e) => mine.find((r) => r.field === field && r.from === e)?.to ?? e))];
+  return [...new Set([...(entries ?? []).map((e) => mine.find((r) => r.field === field && !r.grows && r.from === e)?.to ?? e), ...mine.filter((r) => r.field === field && r.grows).map((r) => r.to)])];
 }
 
 /** Apply a plan's rewrites to one decision (pure — returns the healed copy, or the

@@ -54,7 +54,11 @@ $ hunch drift
 | `hunch repair-ref <id> --from old.js --to new.js` | Correct a file name in a decision |
 | `hunch reconcile-topics` | Topics with two current decisions, for example after a merge |
 
-**When you rename a file or a folder,** its rules, decisions and past bugs go with it. They hold for the new name at once, and the commit that renames also corrects the records. When a teammate without Hunch did the renaming, your copy is corrected after the pull. If a folder was split over several places, a rule for the whole folder can't follow. Hunch then tells you that the rule covers no file any more, and you say where it belongs.
+**When you rename a file or a folder,** its rules, decisions and past bugs go with it. They hold for the new name at once, and the commit that renames also corrects the records. When a teammate without Hunch did the renaming, your copy is corrected after the pull. If most of a folder moved to one new place and a file or two stayed, a rule for the folder covers both places from then on. If the files went to several places, Hunch doesn't guess: `hunch sync` names the rule and where its files went, and you say where it belongs.
+
+**When a change is reverted,** what was decided about that work goes with it. Rules and decisions about other files that only travelled in the same commit stay. In a copy where they are missing, `hunch sync` brings them back and says so. It also names a rule about the reverted files, with the command that brings it back if it still holds.
+
+**When a saved record is damaged,** by conflict markers or a mistyped value for example, Hunch can't use it. `hunch`, `hunch sync` and `hunch doctor` all say so. `hunch doctor` says what is wrong in each file and gives the command for the last good copy. Nothing is overwritten until you do it.
 
 In chat: `/heal`, or "check whether our documents still match the decisions".
 

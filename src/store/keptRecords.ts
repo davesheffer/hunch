@@ -91,6 +91,13 @@ export class KeptRecords {
     } catch { /* best effort */ }
   }
 
+  /** A copy from Git's history, for a clone the record wasn't made in. */
+  adopt(entry: KeptEntry): boolean {
+    const had = this.read(entry.path);
+    if (had && had.text !== entry.text) return false;
+    try { this.write(entry); this.memo = null; return true; } catch { return false; }
+  }
+
   forget(kind: EntityKind, id: string): boolean {
     if (!isKept(kind)) return false;
     const file = this.file(`${kind}/${id}.json`);

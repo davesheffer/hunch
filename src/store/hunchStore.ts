@@ -24,6 +24,7 @@ import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRe
 import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extractors/unread.js";
 import { retireRecord } from "../core/lifecycle.js";
 import { ENTITY_KINDS, isUnsettled, type Component, type Constraint, type Bug, type Decision, type Symbol, type Edge, type Finding, type RejectedTripwire, type EntityKind, type EntityFor, type TaskRecord } from "../core/types.js";
+import { SCHEMA_VERSION } from "../core/migrate.js";
 import { ensureCloneExclude } from "../integrations/gitignore.js";
 import { isLocked, openDb, openMemoryDb, withIndexLock, withTx, type DB } from "./db.js";
 import { RESET_SQL, embedHash } from "./schema.js";
@@ -959,10 +960,14 @@ export class HunchStore {
     return this.paths.root;
   }
 
-  /** Record files here that are not JSON any more, in any home. */
-  unparseableFiles(): string[] {
+  /** Record files here that nothing reads: not JSON any more, or with a value no record can have. The
+   *  code graph is rebuilt, never restored, so it isn't one of them. */
+  damagedFiles(): Array<{ file: string; why: string; loads: (text: string) => boolean }> {
     const homes: Array<[JsonStore | undefined, string]> = [[this.json, this.paths.hunch], [this.privateJson, this.privateDir ?? ""], [this.personalJson(), this.personalHunch]];
-    return homes.flatMap(([json, dir]) => json ? ENTITY_KINDS.flatMap((kind) => json.unreadableRecordFiles(kind)).map((name) => join(dir, name)).filter(unreadableRecordFile) : []);
+    return homes.flatMap(([json, dir]) => json ? ENTITY_KINDS.filter((k) => k !== "symbols" && k !== "edges").flatMap((kind) => json.skippedRecordFiles(kind)
+      .map(({ name, why }) => ({ file: join(dir, name), why, loads: (text: string) => json.loads(kind, text) }))
+      // Records of a newer Hunch are fine; it is this one that is too old for them.
+      .filter(({ file }) => json.schemaVersion() <= SCHEMA_VERSION || unreadableRecordFile(file))) : []);
   }
 
   /** Write a record into the PRIVATE overlay (never the public repo). Throws if no

@@ -77,7 +77,7 @@ import { runbookDraft } from "../core/runbookDraft.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
 import { footing, planRepair, repairAffected, repairDecision, repairConstraint, type RepairPlan } from "../core/repair.js";
-import { commitMoves, followMoves, movedWhole, rulesWithoutFiles, stagedMoves, type Moves } from "../extractors/moves.js";
+import { commitMoves, followMoves, movedWhole, rulesWithoutFiles, stagedMoves, under, type Moves } from "../extractors/moves.js";
 import { orphanedCommitDecisions, planCommitRepair, recordedPatchId, repairDecisionCommit, pickRewrite, commitRepairReviewHash, mergeRewrites, firstFor, deadRewrites, resolvedRewriteIds, withoutDropped, addDropped, withheldForUnresolvableTo, type CommitRewrite, type DroppedRewrite } from "../core/commitrepair.js";
 import { readPendingRepairs, writePendingRepairs, readDroppedRepairs, writeDroppedRepairs, readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { planPolicyRepair, repairPolicySpec, type PolicyBindingRewrite } from "../constitution/repairPolicies.js";
@@ -195,7 +195,7 @@ import { DRIFT_KINDS, computeDrift, docsLeftBehind } from "../core/drift.js";
 import { renderCompilerScorecard, scoreCompilerCaseBank } from "../constitution/scorecard.js";
 import { generateWiki, wikiIsHere, wikiStatus, wikiPrompt, publicHome, privateHome, readWikiManifestAt, nowData, unconfirmedRoadmapMarker, type WikiPack } from "../wiki/wiki.js";
 import { adoptProsePrompt } from "../wiki/adopt.js";
-import { topicCollisions, isInForce, liveForTopic } from "../core/topics.js";
+import { canReplace, topicCollisions, isInForce, liveForTopic } from "../core/topics.js";
 import { kindOfId, editRecord, linkRecord, removeRecord, restoreRecord, unsign, type EditResult, type MemoryKind, type MemoryRecord } from "../core/memoryEdit.js";
 import { NEW_KINDS, isNewKind, newRecord } from "../core/memoryNew.js";
 import { ADR_DIR_CANDIDATES, ADR_FILE_RE, mapAdrCorpus } from "../extractors/adrImport.js";
@@ -1802,10 +1802,12 @@ function leftInCode(paths: ReturnType<typeof hunchPaths>): number {
 
 /** Records on this machine that can't be read: which file, and how to get the last good copy back. */
 function brokenRecordLines(store: HunchStore): string[] {
-  return store.unparseableFiles().map((file) => {
-    const [dir, name] = [dirname(file), basename(file)];
-    const saved = spawnSync("git", ["-C", dir, "cat-file", "-e", `HEAD:./${name}`], { stdio: "ignore", env: foreignRepoEnv(process.env) }).status === 0;
-    return `${file} can't be read, so Hunch neither uses nor sends it. ${saved ? `Get the last good copy back: git -C ${JSON.stringify(dir)} checkout HEAD -- ${name}` : "Git has no earlier copy: repair the JSON by hand"}`;
+  return store.damagedFiles().map(({ file, why, loads }) => {
+    const dir = dirname(file), name = basename(file);
+    const git = (...args: string[]): string => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env: foreignRepoEnv(process.env) }).stdout ?? "";
+    // The committed copy may be the damaged one.
+    const good = ["HEAD", ...git("log", "-n", "50", "--format=%h", "--", name).split("\n").filter(Boolean)].find((rev) => loads(git("show", `${rev}:./${name}`)));
+    return `${file} can't be read, so Hunch doesn't use it (${why}). ${good ? `Correct it, or get the last good copy back: git -C ${JSON.stringify(dir)} checkout ${good} -- ${name}` : "Git has no good copy of it: repair the JSON by hand"}`;
   });
 }
 
@@ -6056,6 +6058,10 @@ program
       store.close();
       return fail(`--by decision "${opts.by}" not found in the ${home} store that holds "${oldId}"`);
     }
+    if (by.id !== oldId && !canReplace(by, oldId, (id) => store.decisionInStore(id, priv))) {
+      store.close();
+      return fail(`--by decision "${opts.by}" is not in force itself${by.superseded_by ? ` (replaced by ${by.superseded_by})` : ""}, so nothing would apply any more. To withdraw "${oldId}" with nothing in its place: hunch remove ${oldId}`);
+    }
     const closed = priv ? store.supersedePrivate(oldId, by) : store.supersede(oldId, by);
     if (!closed) {
       store.close();
@@ -7358,14 +7364,14 @@ function runRepair(
   root: string,
   moves: Moves,
   apply: boolean,
-  options: { commitMode?: "immediate" | "deferred"; only?: ReadonlySet<string>; publicOnly?: boolean } = {},
+  options: { commitMode?: "immediate" | "deferred"; only?: ReadonlySet<string>; mayGrow?: ReadonlySet<string>; publicOnly?: boolean } = {},
 ): RepairResult | null {
   const only = options.only && [...options.only].map(footing);
   const renames = moves.renames.filter((r) => !only || only.some((p) => r.before === p || r.before.startsWith(`${p}/`)));
   if (!renames.length) return null;
   const whole = movedWhole(moves, root);
   const from = <K extends "decisions" | "constraints" | "bugs" | "findings">(kind: K) => (options.publicOnly ? store.recsInHome(kind, "public") : store.recs(kind));
-  const plan = planRepair(renames, from("decisions"), from("constraints"), { bugs: from("bugs"), findings: from("findings"), movedWhole: whole });
+  const plan = planRepair(renames, from("decisions"), from("constraints"), { bugs: from("bugs"), findings: from("findings"), movedWhole: whole, under: under(moves, root), mayGrow: (c) => !options.mayGrow || options.mayGrow.has(c.id) });
   // Policy bindings heal under the same zero-guessing contract; a broken policy
   // store must never take graph-record repair down (fail open).
   let service: ConstitutionService | null = null;
@@ -7416,8 +7422,8 @@ function runRepair(
 /** Correct what records name after moves already in the history (extractors/moves.ts). */
 function catchUpMoves(store: HunchStore, root: string): { count: number; homes: Set<MemoryHome> } {
   const homes = new Set<MemoryHome>();
-  const count = followMoves(store, root, (commit, only) => {
-    const r = runRepair(store, root, commitMoves(commit, root), true, { commitMode: "deferred", only });
+  const count = followMoves(store, root, (commit, only, mayGrow) => {
+    const r = runRepair(store, root, commitMoves(commit, root), true, { commitMode: "deferred", only, mayGrow });
     if (r?.publicTouched) homes.add("public");
     if (r?.privateTouched) homes.add("private");
     return r?.applied ? r.plan.rewrites.length + r.policyRewrites.length : 0;
@@ -7439,7 +7445,7 @@ program
       if (!res) { console.log("✓ Nothing to repair — the commit renamed nothing that memory names."); return; }
       const total = res.plan.rewrites.length + res.policyRewrites.length;
       console.log(`${res.applied ? "✓ Repaired" : "Would repair"} ${total} binding(s):`);
-      for (const r of res.plan.rewrites) console.log(`  ${r.id}  ${r.field}: ${r.from} → ${r.to}`);
+      for (const r of res.plan.rewrites) console.log(`  ${r.id}  ${r.field}: ${r.grows ? "also" : `${r.from} →`} ${r.to}`);
       for (const r of res.policyRewrites) console.log(`  ${r.id}  ${r.field}: ${r.from} → ${r.to}`);
       if (res.policyRewrites.length && res.applied) console.log(dim("\nRepaired policies need a fresh proof — they ask via `hunch escalations`."));
       if (!res.applied) console.log(dim("\nDry run — nothing changed. Re-run with --apply."));

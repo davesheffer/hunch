@@ -6,6 +6,7 @@
  * observed in practice:
  *   - dead-ref:   an in-force decision points at a file that no longer exists.
  *   - rule-covers-nothing: a rule whose files are all gone, so it can't fire any more.
+ *   - rule-files-moved: most files of a rule's folder went elsewhere, and the rule didn't.
  *   - supersede:  A claims to supersede B, but B was never properly closed.
  *   - doc-stale:  a doc marked "proposed / not yet implemented" references shipped code.
  *   - wiki-stale: a generated wiki page's graph inputs changed since generation
@@ -23,7 +24,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { liveSuccessor, type HunchStore } from "../store/hunchStore.js";
 import { isBareDraft } from "./statedReason.js";
 import { toPosixTarget } from "./paths.js";
-import { currentForTopic, elsewhere, isLive } from "./topics.js";
+import { canReplace, currentForTopic, elsewhere, isLive } from "./topics.js";
 import { evaluatePremises, type PremiseEnv } from "./premises.js";
 import { namesReplaced, type Doc } from "./livingDocs.js";
 import type { Decision } from "./types.js";
@@ -33,10 +34,10 @@ import { computeWikiDrift } from "../wiki/wiki.js";
 import { readSpecs } from "../integrations/docEcho.js";
 import { ADR_FILE_RE } from "../extractors/adrImport.js";
 import { computeMadrDrift, readMadrManifest } from "../integrations/madrManifest.js";
-import { rulesWithoutFiles } from "../extractors/moves.js";
+import { rulesLeftBehind, rulesWithoutFiles } from "../extractors/moves.js";
 import { absentInCommit, commitsExist, isCompleteRepo, isGitRepo, lastRemovalOf } from "../extractors/git.js";
 
-export const DRIFT_KINDS = ["dead-ref", "rule-covers-nothing", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
+export const DRIFT_KINDS = ["dead-ref", "rule-covers-nothing", "rule-files-moved", "supersede", "doc-stale", "anchor-stale", "doc-anchor-stale", "doc-anchor-dangling", "doc-names-replaced", "spec-file-moved", "doc-fence-unclosed", "wiki-stale", "finding-stale", "premise-stale", "commit-unresolvable", "madr-stale", "madr-edited", "madr-orphan"] as const;
 export type DriftKind = typeof DRIFT_KINDS[number];
 
 export interface DriftFinding {
@@ -158,7 +159,8 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
 
     // 2. SUPERSEDE-INTEGRITY — a contradiction class: A.supersedes = B, but B is
     //    either gone or still in force (the private-supersede bug shape).
-    if (d.supersedes) {
+    //    One that was withdrawn since replaces nothing any more.
+    if (d.supersedes && canReplace(d, d.supersedes, (id) => byId.get(id))) {
       const target = byId.get(d.supersedes);
       if (!target) {
         findings.push({ kind: "supersede", id: d.id, detail: `supersedes "${d.supersedes}", which does not exist` });
@@ -273,9 +275,18 @@ export function computeDrift(store: HunchStore, root: string, deps: { commitReso
 
   // 6c. RULE-COVERS-NOTHING: a rule that had files, and lost all of them to a move Git can't prove
   //     or a deletion. It looks armed and never fires. One made for files to come is no drift.
-  if (!recordsOnly) for (const id of rulesWithoutFiles(store, root)) {
+  const bare = new Set(recordsOnly ? [] : rulesWithoutFiles(store, root));
+  for (const id of bare) {
     const c = store.getRec("constraints", id)!;
     findings.push({ kind: "rule-covers-nothing", id, detail: `"${c.statement.replace(/\s+/g, " ").slice(0, 120)}" covers no file any more (${c.scope.slice(0, 3).join(", ")}${c.scope.length > 3 ? ", …" : ""})` });
+  }
+
+  // 6d. RULE-FILES-MOVED: most files of a rule's folder went elsewhere in one commit. Where they went
+  //     to one place `hunch sync` adds it; this is what is left for a person.
+  if (!recordsOnly) for (const { sha, id, growth } of rulesLeftBehind(store, root)) {
+    if (bare.has(id)) continue;
+    const c = store.getRec("constraints", id)!;
+    findings.push({ kind: "rule-files-moved", id, detail: `"${c.statement.replace(/\s+/g, " ").slice(0, 120)}": ${growth.moved} of ${growth.of} files moved out of ${growth.from.slice(0, 2).join(", ")} in ${sha.slice(0, 7)}, to ${growth.places.slice(0, 3).map((p) => p || "the top folder").join(", ")}${growth.places.length > 3 ? ", …" : ""}` });
   }
 
   // 7. FINDING-STALE — a LIVE finding (observation, no diff) whose anchor evaporated:

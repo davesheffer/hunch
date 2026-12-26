@@ -76,6 +76,11 @@
 - A memory that two projects shared is only claimed by the project whose files it names.
 - The plugin doesn't ask to add Hunch to a try-out in the temporary folder.
 - `hunch sync` names memories in another language that have no English line, and `hunch edit <id> --english` adds one. Your assistant may do that without changing the words or the signature.
+- **A reverted pull request no longer takes unrelated rules along.** A rule about mail that was saved while you worked on the cache went away for everybody when the cache was reverted. It now stays. Where it is already missing, `hunch sync` brings it back and says so.
+- **A rule follows when most of its folder moves.** Making a package out of a folder and leaving one file behind left the moved code without its rule. The rule now covers both places. If the files went to several places, `hunch sync` and `hunch drift` name the rule instead of guessing.
+- `hunch supersede` refuses a new decision that is itself withdrawn, and `hunch drift` no longer advises it. Following that advice could leave no decision in force.
+- **Damaged rules are named everywhere.** A rule with a mistyped value was off while `hunch sync` said that everything is in order. `hunch`, `hunch sync` and `hunch doctor` now give the same count, and `hunch doctor` says what is wrong and finds the last copy that can be read.
+- A record saved by a Windows editor, or a rule's place written as `/src/pay/**` or `./src/pay/**`, now works.
 
 ## 2.2.0 — 2026-12-26
 

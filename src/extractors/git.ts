@@ -6,6 +6,7 @@ import { availableParallelism, devNull, tmpdir } from "node:os";
 import { isAbsolute, resolve, join, basename, dirname, relative, sep, posix } from "node:path";
 import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync, writeFileSync, lstatSync, realpathSync, readFileSync, renameSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { withoutBom } from "../core/jsonc.js";
 import { BASELINE_VERSION } from "../core/migrate.js";
 import { MEMLOG_FORMAT } from "../core/memorylog.js";
 import { HUNCH_COMMIT_SUBJECT, HUNCH_MANAGED_FILES, configListingFromZ } from "../core/taskTouched.js";
@@ -1522,7 +1523,7 @@ export function unreadableRecordFile(file: string): boolean {
   let text: string;
   try { text = readFileSync(file, "utf8"); } catch { return false; }
   if (!text.trim()) return false;
-  try { JSON.parse(text); return false; } catch { return true; }
+  try { JSON.parse(withoutBom(text)); return false; } catch { return true; }
 }
 
 /** Clone-local / DERIVED artifacts that legitimately sit inside a `.hunch` store but

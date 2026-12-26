@@ -30,7 +30,7 @@ export function projectsBelow(dir: string): string[] {
 /** What needs a person, in plain words. */
 export function needsYou(store: HunchStore, root: string): string[] {
   const sign = pendingSignoffs(store).needed.length, left = findLeftovers(store, root).length;
-  const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0, broken = store.unparseableFiles().length;
+  const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0, broken = store.damagedFiles().length;
   return [
     ...(broken ? [`${many(broken, "saved record")} can't be read and ${broken === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken === 1 ? "it" : "them"} back`] : []),
     ...(memoryElsewhere(root) ? ["this project's memory, kept in a private place, isn't connected on this computer: hunch private --repo <its address>"] : []),

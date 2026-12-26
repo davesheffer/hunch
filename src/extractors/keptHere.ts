@@ -34,6 +34,7 @@ export function keptHere(root: string, hunchDir: string, head: Head, entries: re
 
   const mine: typeof items = [];
   const adrift: typeof items = [];
+  const onLiveBranch: typeof items = [];
   for (const i of items) {
     const { branch, at } = i.e;
     if (i.commit) {
@@ -42,7 +43,7 @@ export function keptHere(root: string, hunchDir: string, head: Head, entries: re
       // The copy may have been written while another branch than its own was checked out.
       else if (i.rec.provenance?.evidence?.some((x) => /^(?:unmerged|dropped):/.test(x) && (branch !== head.branch || x.slice(x.indexOf(":") + 1) !== head.branch))) adrift.push(i);
     } else if (branch ? branch === head.branch || (branch === refs.main && reaches(at)) : reaches(at)) mine.push(i);
-    else if (branch && refs.branches.has(branch)) { if (branch !== refs.main && reaches(tip(branch)) && branchTip(root, branch) !== at) mine.push(i); }
+    else if (branch && refs.branches.has(branch)) (branch !== refs.main && reaches(tip(branch)) && branchTip(root, branch) !== at ? mine : onLiveBranch).push(i);
     else if (branch) {
       // Its branch is gone, merged or not. What it says about files that are here still helps.
       const about = recordFiles(i.rec);
@@ -52,22 +53,23 @@ export function keptHere(root: string, hunchDir: string, head: Head, entries: re
 
   const undone = mine.some((i) => i.commit) ? [...undoneHere(root).keys()] : [];
   let here = mine.filter((i) => !i.commit || !undone.some((sha) => sameCommit(sha, i.commit)));
-  if (here.length) {
-    const paths = here.map((i) => i.e.path);
+  if (here.length || onLiveBranch.length) {
+    const asked = [...here, ...onLiveBranch], paths = asked.map((i) => i.e.path);
     // In the commit but not on disk: the person is removing it, or left it out of a sparse checkout.
     const inHead = new Set(git(["--literal-pathspecs", "ls-tree", "-r", "-z", "--name-only", "HEAD", "--", ...paths], hunchDir).split("\0"));
-    const since = Math.floor(Math.min(...here.map((i) => i.e.made)) / 1000) - 60;
+    const since = Math.floor(Math.min(...asked.map((i) => i.e.made)) / 1000) - 60;
     const removals = git(["--literal-pathspecs", "log", `--since=${since}`, "--diff-filter=D", "--no-renames", "--relative", "--name-only", "--format=%x1e%H%x1f%B%x1f", "HEAD", "--", ...paths], hunchDir)
       .split("\x1e").filter(Boolean).map((row) => { const [sha = "", body = "", names = ""] = row.split("\x1f"); return { sha, body, names: names.split("\n").filter(Boolean) }; });
-    here = here.filter((i) => {
-      if (inHead.has(i.e.path)) return false;
-      const removal = removals.find((r) => r.names.includes(i.e.path));
-      if (!removal) return true;
+    const stays = (i: typeof items[number], removal: typeof removals[number]): boolean => {
       if (!/^(?:This reverts commit [0-9a-f]{40}|Reverts \S*#\d+\s*$)/m.test(removal.body)) return false;
       if (i.commit) return true;
       const files = git(["log", "-1", "-m", "--first-parent", "--name-only", "--relative", "-z", "--format=", removal.sha], root).split("\0").filter((f) => f && !f.startsWith(".hunch/"));
       return !aboutAny(recordFiles(i.rec), files);
-    });
+    };
+    const removalOf = (i: typeof items[number]): typeof removals[number] | undefined => removals.find((r) => r.names.includes(i.e.path));
+    here = here.filter((i) => { const removal = removalOf(i); return !inHead.has(i.e.path) && (!removal || stays(i, removal)); });
+    // Its branch is still there, but what a revert took out here had arrived here before.
+    here.push(...onLiveBranch.filter((i) => { const removal = removalOf(i); return !!removal && !inHead.has(i.e.path) && stays(i, removal) && git(["show", `${removal.sha}^:./${i.e.path}`], hunchDir) === i.e.text; }));
   }
   const carried = adrift.length ? carriedSomewhere(adrift.map((i) => i.e.path), hunchDir) : new Set<string>();
   return new Map([...here, ...adrift.filter((i) => !carried.has(i.e.path))].map((i) => [i.e.path, i.e]));

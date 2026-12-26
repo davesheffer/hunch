@@ -410,3 +410,60 @@ test("a stash that holds waiting records can be popped after a commit", async (t
   r.change("next"); r.git("commit", "-qm", "next");
   assert.deepEqual(r.carried(), [".hunch/decisions/dec_said.json"]);
 });
+
+/** A pull request of `feat` that also carried two talks, merged as the host does it and then reverted. */
+function revertedPullRequest(r: ReturnType<typeof repo>, how: "squash" | "merge"): void {
+  r.git("checkout", "-qb", "feat");
+  r.said("dec_mail");
+  r.said("dec_cache", ["src/cache.ts"]);
+  r.commit("cache");
+  assert.equal(r.carried().length, 2);
+  r.git("checkout", "-q", "main");
+  if (how === "squash") { r.git("merge", "-q", "--squash", "feat"); r.git("commit", "-q", "--no-verify", "-m", "feat: add cache (#1)"); } else r.git("merge", "-q", "--no-ff", "--no-edit", "feat");
+  r.git("revert", "--no-edit", ...(how === "merge" ? ["-m", "1"] : []), "HEAD");
+}
+
+for (const how of ["squash", "merge"] as const) test(`a reverted ${how} of a branch that still exists leaves the unrelated records it carried`, async (t) => {
+  const r = repo(t);
+  revertedPullRequest(r, how);
+  assert.deepEqual(r.open((s) => s.told().map((d) => d.id)), ["dec_mail"], "the decision about the undone work goes, the other one stays");
+  r.commit("next");
+  assert.deepEqual(r.carried(), [".hunch/decisions/dec_mail.json"]);
+  r.git("rm", "-q", ".hunch/decisions/dec_mail.json");
+  r.git("commit", "-qm", "chore: drop it");
+  assert.deepEqual(r.open((s) => s.told().map((d) => d.id)), [], "removed on purpose");
+});
+
+test("hunch sync brings back in a colleague's clone what a revert deleted along the way", async (t) => {
+  const r = repo(t);
+  revertedPullRequest(r, "squash");
+  rmSync(join(r.root, ".git", "hunch", "kept"), { recursive: true, force: true }); // the colleague made none of them
+  const sync = (): string => { const s = spawnSync(process.execPath, hunchCliArgs("sync"), { cwd: r.root, env: r.env, encoding: "utf8" }); assert.equal(s.status, 0, s.stderr); return s.stdout; };
+  const ids = (): string[] => r.open((s) => s.told().map((d) => d.id)).filter((id) => /_(?:mail|cache)$/.test(id));
+  assert.deepEqual(ids(), []);
+  const said = sync();
+  assert.match(said, /Brought back 1 record a revert deleted along the way: dec_mail/);
+  assert.doesNotMatch(said, /dec_cache/);
+  assert.deepEqual(ids(), ["dec_mail"]);
+  assert.doesNotMatch(sync(), /Brought back/);
+  r.commit("next");
+  assert.ok(r.carried().includes(".hunch/decisions/dec_mail.json"));
+  r.git("rm", "-q", ".hunch/decisions/dec_mail.json");
+  r.git("commit", "-qm", "chore: drop it");
+  rmSync(join(r.root, ".git", "hunch", "kept"), { recursive: true, force: true });
+  assert.doesNotMatch(sync(), /Brought back/, "removed on purpose stays removed");
+  assert.deepEqual(ids(), []);
+});
+
+test("hunch sync names a rule that went with a revert of its own files, and leaves it out", async (t) => {
+  const r = repo(t);
+  r.git("checkout", "-qb", "feat");
+  mkdirSync(join(r.root, ".hunch", "constraints"), { recursive: true });
+  const rule = { id: "con_wide", statement: "Never log a token", scope: ["src/**"], severity: "blocking", status: "active", provenance: { source: "human_confirmed", confidence: 1, evidence: [] } };
+  writeFileSync(join(r.root, ".hunch", "constraints", "con_wide.json"), JSON.stringify(rule));
+  r.git("add", "-A"); r.commit("cache");
+  r.git("checkout", "-q", "main"); r.git("merge", "-q", "--squash", "feat"); r.git("commit", "-q", "--no-verify", "-m", "feat: add cache (#1)"); r.git("revert", "--no-edit", "HEAD");
+  const s = spawnSync(process.execPath, hunchCliArgs("sync"), { cwd: r.root, env: r.env, encoding: "utf8" });
+  assert.match(s.stdout, /A revert also deleted con_wide "Never log a token": git checkout [0-9a-f]{7}\^ -- \.hunch\/constraints\/con_wide\.json/);
+  assert.equal(r.open((x) => x.recs("constraints").length), 0);
+});

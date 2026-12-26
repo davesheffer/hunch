@@ -3,6 +3,7 @@
 import type { RuleFileChange } from "../extractors/diff.js";
 import { effectiveForbids } from "./constraintmatch.js";
 import { pathMatchesGlob } from "./glob.js";
+import { withoutBom } from "./jsonc.js";
 import { migrateRaw } from "./migrate.js";
 import { isHumanConfirmed, isStrictBlocker } from "./strictgate.js";
 import { isInForce } from "./topics.js";
@@ -13,7 +14,7 @@ export interface RuleChange { id: string; statement: string; how: string }
 
 function parse<K extends "constraints" | "decisions">(kind: K, text: string, version: number): (K extends "decisions" ? Decision : Constraint) | null {
   try {
-    const r = (kind === "decisions" ? DecisionSchema : ConstraintSchema).safeParse(migrateRaw(kind, JSON.parse(text), version));
+    const r = (kind === "decisions" ? DecisionSchema : ConstraintSchema).safeParse(migrateRaw(kind, JSON.parse(withoutBom(text)), version));
     return r.success ? r.data as K extends "decisions" ? Decision : Constraint : null;
   } catch { return null; }
 }

@@ -510,6 +510,9 @@ function ridesAlong(publicHunchDir: string, env: NodeJS.ProcessEnv, paths: reado
   const staged = once(() => (foldGit(root, env, ["diff", "--cached", "--name-only", "--no-renames", "--relative", "-z"])?.toString("utf8") ?? "").split("\0").filter((f) => f && !f.startsWith(".hunch/")));
   const reviewed = once(() => suggestCommitStyle(root).style === "milestones");
   const has = (ref: string): boolean => commitRepairStatus(ref, "HEAD", root, { probeMissing: false }) === "current";
+  // A squash of its branch had brought it, and a revert of something else took it away.
+  const wasHere = (path: string, made: KeptEntry): boolean =>
+    !!foldGit(publicHunchDir, env, ["--literal-pathspecs", "log", "-1", `--since=${Math.floor(made.made / 1000) - 60}`, "--diff-filter=D", "--no-renames", "--format=%H", "HEAD", "--", path])?.toString("utf8").trim();
   const rides = (path: string): boolean => {
     const said = SAID.has(path.split("/")[0]!);
     let rec: { commit?: unknown; provenance?: { evidence?: unknown } } = {};
@@ -525,7 +528,7 @@ function ridesAlong(publicHunchDir: string, env: NodeJS.ProcessEnv, paths: reado
     if (!made.branch) return has(made.at);
     const tip = branchTip(root, made.branch);
     if (!tip || (tip !== made.at && has(tip))) return true;
-    return aboutAny(recordFiles(rec as Parameters<typeof recordFiles>[0]), staged()) || (onlyDefault(root, made.branch) && has(made.at) && reviewed());
+    return aboutAny(recordFiles(rec as Parameters<typeof recordFiles>[0]), staged()) || (onlyDefault(root, made.branch) && has(made.at) && reviewed()) || wasHere(path, made);
   };
   const go = new Set(paths.filter(rides));
   const idOf = (path: string): string => path.slice(path.indexOf("/") + 1, -".json".length);
