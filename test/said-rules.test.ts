@@ -34,6 +34,26 @@ test("a rule for two places holds in both, and a place that can't be read is han
   assert.equal(saidRules("Hunch rule: Write it down (my notes)", here)[0]!.scope_hint_file, "my notes");
 });
 
+test("a rule is read as it was written: other alphabets, code, wrapped lines, brackets in a path", () => {
+  const src = { scope_hint_file: "src/a.ts" };
+  const cases: Array<[string, object]> = [
+    ["Hunch rule: Return Array<T>, never a tuple. Why: easy to read (src/a.ts)", { rule: "Return Array<T>, never a tuple.", rationale: "easy to read", ...src }],
+    ["Hunch rule: Never write `any`", { rule: "Never write `any`" }],
+    ["**Hunch rule: Never write `any`** (src/a.ts)", { rule: "Never write `any`", ...src }],
+    ["`Hunch rule: Whole cents only (src/a.ts)`", { rule: "Whole cents only", ...src }],
+    ["Hunch rule: 金額は整数セントで保存する。Why: 丸め誤差（src/a.ts）", { rule: "金額は整数セントで保存する。", rationale: "丸め誤差", ...src }],
+    ["Hunch rule：税込表示。 Why: 法律 (src/a.ts、src/b.ts)", { rule: "税込表示。", rationale: "法律", ...src, also_in: ["src/b.ts"] }],
+    ["Hunch rule : Toujours arrondir au centime. Why : la caisse (src/a.ts)", { rule: "Toujours arrondir au centime.", rationale: "la caisse", ...src }],
+    ["\u200fHunch rule: תמיד באגורות שלמות (\u200esrc/a.ts\u200e)", { rule: "תמיד באגורות שלמות", ...src }],
+    ["Hunch rule: Log every closed account.\nWhy: the auditor asks\n(src/a.ts)\nDone.", { rule: "Log every closed account.", rationale: "the auditor asks", ...src }],
+    ["1. Hunch rule: Whole cents only. **Why:** the books (src/a.ts)", { rule: "Whole cents only.", rationale: "the books", ...src }],
+    ["Hunch rule: No fetch on the client (src/app/(shop)/[id]/page.tsx)", { rule: "No fetch on the client", scope_hint_file: "src/app/(shop)/[id]/page.tsx" }],
+    ["Hunch rule: Whole cents only (src/{pay,tax}/*.ts)", { rule: "Whole cents only", scope_hint_file: "src/{pay,tax}/*.ts" }],
+  ];
+  for (const [line, rule] of cases) assert.deepEqual(saidRules(line), [rule], line);
+  assert.equal(saidRules(Array.from({ length: 9 }, (_, i) => `Hunch rule: this is number ${i} (src/a.ts)`).join("\n")).length, 9);
+});
+
 test("no rule: talk about the line, quoted code, or the form itself", () => {
   for (const said of ["I could add a Hunch rule: line here", "```\nHunch rule: never do this (src/a.ts)\n```", "> Hunch rule: somebody else said this", SAY_THE_RULE, "Hunch rule: <the rule>", "", undefined]) assert.deepEqual(saidRules(said), [], String(said));
 });

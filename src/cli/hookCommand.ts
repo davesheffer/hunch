@@ -25,7 +25,7 @@ import { renamesFor } from "../extractors/moves.js";
 import { currentBranch, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
-import { ENGLISH_IN_RULE_LINE, IN_ENGLISH_TOO, notEnglish, saidRules, SAY_THE_RULE } from "../core/saidRules.js";
+import { ENGLISH_IN_RULE_LINE, HAS_RULE_LINE, IN_ENGLISH_TOO, notEnglish, saidRules, SAY_THE_RULE } from "../core/saidRules.js";
 import { saveNudge, talkEndedUnsaved } from "../core/saveNudge.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
@@ -1084,7 +1084,7 @@ function takeCarried(): string {
  *  and however often the turn's end is held up. Returns what to tell it about those not saved. */
 async function saveSaid(root: string, provider: HookProvider, evt: HunchHookInput): Promise<{ unsaved: string; leftOut: string }> {
   if (evt.agent_id) return { unsaved: "", leftOut: "" };
-  const texts = provider === "claude" ? textsOfTurn(evt.transcript_path, /Hunch (?:strict )?rule:/i) : [];
+  const texts = provider === "claude" ? textsOfTurn(evt.transcript_path, HAS_RULE_LINE) : [];
   if (evt.last_assistant_message) texts.push(evt.last_assistant_message);
   // Said again later in the turn, its last form counts.
   const said = new Map(texts.flatMap((text) => saidRules(text, (path) => existsSync(join(root, path)) || existsSync(resolve(evt.cwd ?? root, path)))).map((rule) => [rule.rule, rule]));
