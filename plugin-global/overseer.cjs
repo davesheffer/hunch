@@ -5,7 +5,7 @@ const { pathToFileURL } = require("url");
 const { due, dependency } = require("./update.cjs");
 const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
 const json = (f) => { try { return JSON.parse(text(f)); } catch { return null; } };
-const LOOK_AGAIN = 5 * 60_000, AT_ONCE = 5, EDITS = new Set(["Edit", "Write", "MultiEdit"]);
+const LOOK_AGAIN = 5 * 60_000, AT_ONCE = 5, EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 /** A command that changes files, as far as its text tells. */
 const CHANGES = /\bgit\s+(?:-C\s+\S+\s+)?commit\b|\bsed\s+(?:-\w+\s+)*-i|\btee\s+(?!\/dev\/)|\b(?:Set|Add)-Content\b|(?<![\d&=<>-])>>?\s*(?!\/dev\/|&|\$null)[\w."'~\/$]/;
 const changes = (e) => EDITS.has(e.tool_name) || CHANGES.test(e.tool_input?.command ?? "");
@@ -96,7 +96,7 @@ async function overseer(e, dirs) {
   const state = { near: {}, told: [], begun: [], asked: [], ...(before ? json(file) : null) }, input = e.tool_input || {}, out = [];
   const path = input.file_path || input.notebook_path;
   for (const dir of dirs) if (F.existsSync(P.join(dir, ".git"))) {
-    out.push(neighbours(state, dir, `${path ? `${path} ${text(P.resolve(e.cwd || ".", path)).slice(0, 20_000)}` : ""} ${input.command ?? ""} ${input.new_string ?? ""} ${input.content ?? ""}`));
+    out.push(neighbours(state, dir, `${path ? `${path} ${text(P.resolve(e.cwd || ".", path)).slice(0, 20_000)}` : ""} ${input.command ?? ""} ${input.new_string ?? input.new_source ?? ""} ${input.content ?? ""}`));
     // Those who only read are not asked to change anything.
     if (changes(e) && !e.agent_id) out.push(await outdated(state, dir, !!process.env.CLAUDE_CODE_REMOTE));
   }

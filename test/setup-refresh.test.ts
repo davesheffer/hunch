@@ -147,3 +147,20 @@ test("slash commands refresh only where Hunch's are already in use, and never a 
     assert.deepEqual(refreshSlashCommands(f.root), []);
   } finally { f.cleanup(); }
 });
+
+test("an existing install starts to listen to notebook edits, and nobody else's entry is touched", () => {
+  const f = fixture();
+  try {
+    installClaudeHooks(f.root, npx.replace(OLD, HUNCH_VERSION));
+    const old = f.read(".claude/settings.json").replaceAll("|NotebookEdit", "");
+    const settings = JSON.parse(old);
+    settings.hooks.PreToolUse.unshift({ matcher: "Edit|Write|MultiEdit", hooks: [{ type: "command", command: "node my-guard.js" }] });
+    f.write(".claude/settings.json", JSON.stringify(settings, null, 2));
+    assert.deepEqual(repairIntegrationPins(f.root), [".claude/settings.json"]);
+    const { PreToolUse, PostToolUse } = JSON.parse(f.read(".claude/settings.json")).hooks;
+    assert.equal(PreToolUse[0].matcher, "Edit|Write|MultiEdit");
+    assert.match(PreToolUse[1].matcher, /^Edit\|Write\|MultiEdit\|NotebookEdit\|Bash/);
+    assert.match(PostToolUse[0].matcher, /MultiEdit\|NotebookEdit\|Bash/);
+    assert.deepEqual(repairIntegrationPins(f.root), []);
+  } finally { f.cleanup(); }
+});

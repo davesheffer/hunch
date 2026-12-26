@@ -5,10 +5,12 @@
  * fields or tools. Keep that variability here so the policy engine receives
  * the same small, fail-open shape regardless of the assistant that emitted it.
  */
+import { isAbsolute, resolve } from "node:path";
 export const HOOK_PROVIDERS = ["claude", "codex", "vscode", "windsurf", "antigravity", "cursor", "devin"] as const;
 export type HookProvider = (typeof HOOK_PROVIDERS)[number];
 
 /** What each host's hooks can do. A Record, so a new provider must declare every answer.
+ *  - closing: the stop hook carries the assistant's closing message;
  *  - prompt: a hook carries the user's prompt text;
  *  - outcome: the hook after a command carries its result. Gates keyed on a result stay advisory
  *    elsewhere (Windsurf's post_run_command sends only the command line and cwd);
@@ -16,7 +18,7 @@ export type HookProvider = (typeof HOOK_PROVIDERS)[number];
  *  - now: the events whose context answer the model reads at that moment. Text for any other event
  *    waits for the next of these; with none, the host's rules file and MCP carry the memory.
  *  Sources and dates: test/hook-contracts.test.ts. */
-interface HostHooks { prompt: boolean; outcome: boolean; postTool: boolean; now: readonly HunchHookEvent[] }
+interface HostHooks { prompt: boolean; outcome: boolean; postTool: boolean; closing?: true; now: readonly HunchHookEvent[] }
 /** How memory arrives while someone works in this host, in a line for the user. */
 export function contextTiming(provider: HookProvider): string {
   if (contextReach(provider, "PreToolUse") === "now") return "memory arrives with the prompt and before each edit";
@@ -26,8 +28,8 @@ export function contextTiming(provider: HookProvider): string {
 }
 const ALL_CONTEXT = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostToolUseFailure", "SubagentStart"] as const;
 const HOSTS: Record<HookProvider, HostHooks> = {
-  claude: { prompt: true, outcome: true, postTool: true, now: ALL_CONTEXT },
-  codex: { prompt: true, outcome: true, postTool: true, now: ALL_CONTEXT },
+  claude: { prompt: true, outcome: true, postTool: true, closing: true, now: ALL_CONTEXT },
+  codex: { prompt: true, outcome: true, postTool: true, closing: true, now: ALL_CONTEXT },
   // Copilot drops what a prompt or pre-tool hook answers beside a refusal.
   vscode: { prompt: true, outcome: true, postTool: true, now: ["SessionStart", "SubagentStart", "PostToolUse", "PostToolUseFailure"] },
   cursor: { prompt: true, outcome: true, postTool: true, now: ["SessionStart", "PostToolUse", "PostToolUseFailure"] },
@@ -39,6 +41,7 @@ const HOSTS: Record<HookProvider, HostHooks> = {
 };
 export function deliversPromptEvent(provider: HookProvider): boolean { return HOSTS[provider].prompt; }
 export function deliversCommandOutcome(provider: HookProvider): boolean { return HOSTS[provider].outcome; }
+export function deliversClosingMessage(provider: HookProvider): boolean { return !!HOSTS[provider].closing; }
 export function deliversPostToolEvent(provider: HookProvider): boolean { return HOSTS[provider].postTool; }
 /** When the model reads what a hook answers to `event`: at once, with a later hook, or never. */
 export function contextReach(provider: HookProvider, event: HunchHookEvent): "now" | "later" | "never" {
@@ -52,6 +55,8 @@ export type HunchHookEvent = "PreToolUse" | "PostToolUse" | "PostToolUseFailure"
 export interface HunchPatchFile {
   /** The path as written in the patch (may be absolute). */
   path: string;
+  /** The path as the patch text has it, where `path` was resolved since. */
+  written?: string;
   action: "update" | "add" | "delete";
   /** `*** Move to:` destination, when the section renames the file. */
   moved_to?: string;
@@ -65,6 +70,8 @@ export interface HunchToolInput {
   /** The text `new_string` replaces, so the edit can be judged by the file it leaves. */
   old_string?: string;
   replace_all?: boolean;
+  /** Claude Code's NotebookEdit: `new_string` is this cell's new source. */
+  cell?: { id?: string; mode: string };
   content?: string;
   edits?: Array<{ new_string?: string; old_string?: string; replace_all?: boolean }>;
   command?: string;
@@ -137,6 +144,7 @@ function stringAt(input: JsonObject, ...keys: string[]): string | undefined {
 function hunchToolName(name: string | undefined, input: HunchToolInput): string | undefined {
   if (!name) return undefined;
   const lower = name.toLowerCase();
+  if (lower === "notebookedit") return "Edit";
   if (/multi.*(edit|replace)|edit.*files|multi_replace/.test(lower)) return "MultiEdit";
   if (/^(read|read_file|view|view_file|view_file_outline)$/.test(lower)) return "Read";
   if (/^(edit|edit_file|strreplace|str_replace_editor|insert_edit_into_file|replace_string_in_file|replace_file_content)$/.test(lower) || /replace.*(string|content)/.test(lower)) return "Edit";
@@ -273,8 +281,9 @@ function normalizeToolInput(value: unknown, allowPatch = false): HunchToolInput 
       .map((chunk) => { const old = oldText(chunk); return { new_string: stringAt(chunk, "ReplacementContent", "replacementContent", "new_string", "newString"), ...(old === undefined ? {} : { old_string: old }) }; })
     : undefined;
   const out: HunchToolInput = {
-    file_path: stringAt(raw, "file_path", "filePath", "path", "uri", "TargetFile", "targetFile", "AbsolutePath", "absolutePath", "Path"),
-    new_string: stringAt(raw, "new_string", "newString", "new_str", "ReplacementContent", "replacementContent", "Replacement"),
+    file_path: stringAt(raw, "file_path", "filePath", "path", "uri", "TargetFile", "targetFile", "AbsolutePath", "absolutePath", "Path", "notebook_path"),
+    new_string: stringAt(raw, "new_string", "newString", "new_str", "ReplacementContent", "replacementContent", "Replacement", "new_source"),
+    ...(typeof raw.notebook_path === "string" ? { cell: { id: stringAt(raw, "cell_id"), mode: stringAt(raw, "edit_mode") ?? "replace" } } : {}),
     ...(oldText(raw) === undefined ? {} : { old_string: oldText(raw) }),
     ...((raw.replace_all ?? raw.replaceAll) === true ? { replace_all: true } : {}),
     content: stringAt(raw, "content", "contents", "file_text", "CodeContent", "codeContent", "Content"),
@@ -446,6 +455,23 @@ function eventName(value: unknown, provider: HookProvider): HunchHookEvent | und
   return undefined;
 }
 
+/** Relative paths are relative to where the assistant works, which can be a subfolder of the project
+ *  or a folder above it. A path that only fits from the project's root stays as it is. */
+export function resolveEventPaths(evt: HunchHookInput, root: string, exists: (path: string) => boolean): void {
+  const input = evt.tool_input;
+  if (!input || !evt.cwd || !isAbsolute(evt.cwd) || resolve(evt.cwd) === resolve(root)) return;
+  const cwd = evt.cwd;
+  const fromCwd = (path: string): boolean => !isAbsolute(path) && !/^(?:[A-Za-z]:|file:)/.test(path) && (exists(resolve(cwd, path)) || !exists(resolve(root, path)));
+  for (const f of input.patch_files ?? []) {
+    if (!fromCwd(f.path) || (f.moved_to && !exists(resolve(cwd, f.path)) && !exists(resolve(cwd, f.moved_to)) && exists(resolve(root, f.moved_to)))) continue;
+    f.written = f.path;
+    f.path = resolve(cwd, f.path);
+    if (f.moved_to) f.moved_to = resolve(cwd, f.moved_to);
+  }
+  if (input.patch_files?.length) input.file_path = input.patch_files[0]!.path;
+  else if (input.file_path && fromCwd(input.file_path)) input.file_path = resolve(cwd, input.file_path);
+}
+
 /** Parse a provider name supplied by a hook config. Unknown values intentionally
  * return null so a bad config cannot make an edit fail. */
 export function hookProvider(value: unknown): HookProvider | null {
@@ -572,7 +598,7 @@ export function normalizeHookEvent(raw: unknown, provider: HookProvider): HunchH
     agent_type: stringAt(input, "agent_type", "agentType", "subagent_type", "subagentType"),
     ...(event === "Stop" && (input.status === "aborted" || input.status === "error") ? { interrupted: true as const } : {}),
     ...(provider === "claude" && typeof input.transcript_path === "string" ? { transcript_path: input.transcript_path } : {}),
-    ...(provider === "claude" && typeof input.last_assistant_message === "string" ? { last_assistant_message: input.last_assistant_message } : {}),
+    ...(deliversClosingMessage(provider) && typeof input.last_assistant_message === "string" ? { last_assistant_message: input.last_assistant_message } : {}),
   };
 }
 

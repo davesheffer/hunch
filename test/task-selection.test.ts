@@ -673,3 +673,17 @@ test("an order to deploy, release or migrate brings what is recorded about doing
     assert.deepEqual(top(prompt).filter((id) => ["con_day", "dec_window", "dec_stage"].includes(id)), [], prompt);
   }
 });
+
+test("a rule about one helper comes for the one word it is about, and for no everyday word", () => {
+  const helper = (id: string, statement: string, scope: string[]) => mkConstraint({ id, statement, scope, severity: "warning" });
+  const all = records({ constraints: [
+    helper("con_today", "Today is always computed in Asia/Jerusalem with todayInShop, never from the UTC date", ["src/lib/dates.js"]),
+    helper("con_user", "Users are loaded with loadUser, which checks the page they came from", ["src/lib/user.ts"]),
+    helper("con_wide", "Receipts keep the original wording of the receiptText helper", ["src/**"]),
+    helper("con_sql", "SQL files use snake_case names", ["**/*.sql"]),
+  ] });
+  const top = (prompt: string) => selectForTask(all, prompt).top.map((x) => x.id);
+  for (const prompt of ["Add a delivery slot picker that offers slots from today until next week", "Write a function that says whether the coupon expires today", "Expire coupons at the end of today"]) assert.deepEqual(top(prompt), ["con_today"], prompt);
+  assert.ok(top("Add an export that names the file with the current date").includes("con_today"));
+  for (const prompt of ["Add a dark mode toggle to the settings page", "Show the user name in the header", "Print the receipt twice", "Load the product images later", "Sort the cart by price"]) assert.deepEqual(top(prompt), [], prompt);
+});

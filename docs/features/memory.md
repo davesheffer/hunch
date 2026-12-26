@@ -101,7 +101,7 @@ Records are committed with your code or kept in a [shared memory](team.md). When
 
 ## In any language
 
-Talk to your assistant in your own language. What it saves stays in your words, with one line in English beside it, so a teammate who asks in English finds it too. Records from before 2.3 don't have that line; ask your assistant to save an important one again to add it.
+Talk to your assistant in your own language. What it saves stays in your words, with one line in English beside it, so a teammate who asks in English finds it too. And when you write in another language, your assistant is told to look in English as well, because your words alone don't find a rule that was saved in English. Records from before 2.3 don't have that line; ask your assistant to save an important one again to add it.
 
 ## Limits
 

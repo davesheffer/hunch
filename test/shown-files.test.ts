@@ -97,7 +97,7 @@ test("opening a file with a shell command: long lists are cut and say so, a host
   assert.equal(run(root, shell("cat src/api/a.js"), "windsurf"), "");
   const text = run(root, shell("cat src/api/a.js"));
   assert.ok(text.length < 6_400, String(text.length));
-  assert.match(text, /- and \d+ more, shown when you edit a file\.$/);
+  assert.match(text, /- and \d+ more: hunch_why\("src\/api\/a\.js"\) lists them\.$/);
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ hooks: { rule_files: false } }));
   assert.equal(run(root, shell("cat src/api/b.js")), "");
 });

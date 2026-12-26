@@ -413,6 +413,21 @@ function launcherIsOurs(root: string): boolean {
   } catch { return false; }
 }
 
+/** Settings from before 2.3 don't call Hunch for a notebook edit. Only an entry of Hunch alone is widened. */
+function listenToNotebooks(text: string): string {
+  const OLD = /^Edit\|Write\|MultiEdit(?=\||$)/;
+  const entries = Object.values(object(object(parseJsonc(text)).hooks)).flatMap((v) => Array.isArray(v) ? v.map(object) : []);
+  const ours = (e: Record<string, unknown>): boolean => { const own = hookCommands([e]); return own.length > 0 && own.length === (Array.isArray(e.hooks) ? e.hooks.length : 0); };
+  let out = text;
+  for (const matcher of new Set(entries.filter(ours).map((e) => e.matcher))) {
+    if (typeof matcher !== "string" || !OLD.test(matcher) || /\bNotebookEdit\b/.test(matcher)) continue;
+    const quoted = JSON.stringify(matcher), n = entries.filter((e) => e.matcher === matcher).length;
+    if (entries.some((e) => e.matcher === matcher && !ours(e)) || out.split(quoted).length - 1 !== n) continue;
+    out = out.split(quoted).join(JSON.stringify(matcher.replace(OLD, "$&|NotebookEdit")));
+  }
+  return out;
+}
+
 export function repairIntegrationPins(root: string, opts: {
   skip?: (file: string) => boolean;
   /** Also turn Claude Code's npx hook commands into the fast launcher and add its missing file. */
@@ -487,6 +502,7 @@ export function repairIntegrationPins(root: string, opts: {
           if (count !== values.filter(v => v === value).length) throw new Error(`ambiguous Hunch string also appears outside managed settings in ${file}; refusing repair`);
         }
       }
+      if (name === "claude" && file === spec.hooks) after = listenToNotebooks(after);
       if (before !== after) pending.push({ file, before, after });
     }
   }

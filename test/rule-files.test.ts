@@ -34,7 +34,7 @@ test("rule files: one file per scope, live rules only, blocking first, and cut b
   assert.doesNotMatch(api, /con_old|con_ended|con_other/);
   const many = [...planRuleFiles(Array.from({ length: 900 }, (_, i) => c(`con_${i}`))).values()][0]!;
   assert.ok(many.length < 31_000);
-  assert.match(many, /- and \d+ more, shown when you edit a file\.\n$/);
+  assert.match(many, /- and \d+ more: hunch_check_constraints\("src\/api\/\*\*"\) lists them\.\n$/);
 });
 
 test("rule files: written only next to .claude, invisible to git, rewritten only when a rule changes", (t) => {

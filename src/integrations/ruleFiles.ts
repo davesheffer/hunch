@@ -90,7 +90,7 @@ export function planRuleFiles(constraints: readonly Constraint[]): Map<string, s
       text += line;
       left--;
     }
-    if (left) text += `- and ${left} more, shown when you edit a file.\n`;
+    if (left) text += `- and ${left} more: hunch_check_constraints(${JSON.stringify(paths[0])}) lists them.\n`;
     files.set(fileName(paths), text);
   }
   return files;

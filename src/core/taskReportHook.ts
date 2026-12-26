@@ -1,7 +1,7 @@
 /** Native lifecycle coverage is independent of whether a model follows reporting
  * instructions. Only an authoritative prompt identity may join its evidence. */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
 import type { HookProvider, HunchHookInput } from "./agenthook.js";
 import { findRoot } from "./paths.js";
 import { canonicalReportRoot } from "./taskReportPaths.js";
@@ -73,7 +73,11 @@ export function nativeHookCwd(root: string, provider: HookProvider, event: Hunch
   if (!NATIVE_PROMPT_HOSTS.has(provider) || !event.cwd) return null;
   try {
     const physicalRoot = canonicalReportRoot(root);
-    return canonicalReportRoot(findRoot(event.cwd)) === physicalRoot ? physicalRoot : null;
+    if (canonicalReportRoot(findRoot(event.cwd)) === physicalRoot) return physicalRoot;
+    // The plugin's gate chose this project for a session started in a folder above it.
+    if (!process.env.HUNCH_BY_PLUGIN) return null;
+    const below = relative(realpathSync(event.cwd), realpathSync(root));
+    return below && !below.startsWith("..") && !isAbsolute(below) ? physicalRoot : null;
   } catch {
     return null;
   }

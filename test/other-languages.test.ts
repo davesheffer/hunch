@@ -8,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { tempDir } from "./helpers.js";
 import { buildServerWithRootControl } from "../src/mcp/server.js";
-import { IN_ENGLISH_TOO, otherScript, saidRules } from "../src/core/saidRules.js";
+import { IN_ENGLISH_TOO, notEnglish, otherScript, saidRules } from "../src/core/saidRules.js";
 import { editRecord } from "../src/core/memoryEdit.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
@@ -56,4 +56,9 @@ test("the prompt hook says it once, and only to somebody who writes in another s
   assert.ok(say("תתקן את החישוב של הסכום בעגלה", a, "1").includes(line));
   assert.ok(!say("עכשיו תוסיף גם את המע״מ לסכום", a, "2").includes(line));
   assert.ok(!say("Fix how the cart adds up its total", b, "1").includes(line));
+});
+
+test("a language in Latin letters is told from English; a doubtful text counts as English", () => {
+  for (const text of ["Nummeriere die Rechnungen pro Jahr", "Corrige el cálculo, señor", "Ajoute la TVA dans le panier", "Bitte update die Preise", "Voeg een knop toe voor de korting", "Adiciona um botão para o desconto", "תתקן את הסכום"]) assert.equal(notEnglish(text), true, text);
+  for (const text of ["Fix the total", "Number the invoices per year", "Refactor die roll component", "Expire coupons at checkout", "Change the label to 'Bitte warten Sie auf die Antwort'", "Rename `el` and `les` in src/de/un.ts", "Café menu page", "go on", "Upgrade dependencies", "La Marzocco import"]) assert.equal(notEnglish(text), false, text);
 });

@@ -1,0 +1,84 @@
+/** What reaches the assistant, driven through the hook as a host drives it. */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { isolatedCliEnv, tempDir, tidyUp } from "./fixtures.js";
+import { hunchCliArgs } from "./cli-invocation.js";
+import { mkConstraint } from "./helpers.js";
+
+const signed = { source: "human_confirmed", confidence: 1, evidence: [] };
+function project(t: { after: (f: () => void) => void }, firmness = "advisory") {
+  const above = tempDir("hunch-arrives-"); tidyUp(t, above);
+  const root = join(above, "shop"), session_id = randomUUID();
+  const put = (path: string, text: string): void => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
+  put(".hunch/config.json", JSON.stringify({ firmness, auto_commit: false }));
+  const rule = (id: string, statement: string, scope: string[], over: object = {}): void => put(`.hunch/constraints/${id}.json`, JSON.stringify(mkConstraint({ id, statement, scope, severity: "warning", provenance: signed, ...over } as never)));
+  const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", ...a], { cwd: root, encoding: "utf8" });
+  git("init", "-q");
+  const env = (more: NodeJS.ProcessEnv = {}) => isolatedCliEnv({ HUNCH_HOOK_DAEMON: "0", HUNCH_SYNTH_PROVIDER: "deterministic", ...more });
+  const hook = (event: Record<string, unknown>, provider = "claude", more: NodeJS.ProcessEnv = {}): string => {
+    const r = spawnSync(process.execPath, hunchCliArgs("hook", "--provider", provider), { cwd: root, env: env(more), encoding: "utf8", input: JSON.stringify({ cwd: root, session_id, prompt_id: "p1", turn_id: "p1", ...event }) });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const commit = () => { git("add", "-A"); git("commit", "-qm", "start"); };
+  return { above, root, put, rule, hook, commit };
+}
+
+test("a session started above the project gets the prompt's memory from the plugin, and no other checkout's", { timeout: 120_000 }, (t) => {
+  const p = project(t);
+  p.rule("con_deploy00001", "Deploy to production only from the release branch", ["deploy/**"]);
+  const prompt = { hook_event_name: "UserPromptSubmit", prompt: "Deploy the shop to production", cwd: p.above };
+  const said = p.hook(prompt, "claude", { HUNCH_BY_PLUGIN: "1" });
+  assert.match(said, /Hunch memory for this task: con_deploy00001/);
+  assert.match(said, /Hunch task for this prompt: htask_/);
+  assert.doesNotMatch(p.hook({ ...prompt, session_id: randomUUID() }), /con_deploy00001/, "without the plugin's word the folder above belongs to nobody");
+});
+
+test("strict: a notebook edit meets the rules like any other edit", { timeout: 120_000 }, (t) => {
+  const p = project(t, "strict");
+  p.rule("con_notebook001", "Notebooks never read the production database", ["**/*.ipynb"], { severity: "blocking", match: "prod_db" });
+  p.put("nb/a.ipynb", JSON.stringify({ cells: [{ id: "c0", cell_type: "code", source: ["x = 1"] }] })); p.commit();
+  const edit = (new_source: string) => p.hook({ hook_event_name: "PreToolUse", tool_name: "NotebookEdit", tool_input: { notebook_path: join(p.root, "nb/a.ipynb"), cell_id: "c0", new_source } });
+  assert.match(edit("db = connect(prod_db)"), /"permissionDecision":"deny".*con_notebook001/s);
+  assert.doesNotMatch(edit("db = connect(test_db)"), /"deny"/);
+});
+
+test("strict: Codex in a subfolder is judged by the file it really changes", { timeout: 120_000 }, (t) => {
+  const p = project(t, "strict");
+  p.rule("con_float000001", "Money is never parsed as a float", ["src/**"], { severity: "blocking", match: "parseFloat" });
+  p.put("src/price.ts", "export const price = 1;\n"); p.commit();
+  const patch = (path: string) => ({ tool_name: "apply_patch", cwd: join(p.root, "src"), tool_input: { command: `*** Begin Patch\n*** Update File: ${path}\n@@\n-export const price = 1;\n+export const price = parseFloat("1");\n*** End Patch` } });
+  for (const path of ["price.ts", "src/price.ts"]) assert.match(p.hook({ hook_event_name: "PreToolUse", ...patch(path) }, "codex"), /"permissionDecision":"deny".*con_float000001/s, path);
+});
+
+test("a command that writes many files: each rule once, the folders with rules of their own first", { timeout: 120_000 }, (t) => {
+  const p = project(t);
+  p.rule("con_every000001", "Files end with a newline", ["**"]);
+  p.rule("con_coupon00001", "Coupons are checked on the server", ["src/coupons/**"]);
+  p.rule("con_invoice0001", "Invoices are numbered per year", ["src/invoices/**"]);
+  p.put("src/main.js", "1\n"); p.commit();
+  const shell = { tool_name: "Bash", tool_input: { command: "npm run gen" } };
+  p.hook({ hook_event_name: "PreToolUse", ...shell });
+  for (const f of ["aa/f1", "aa/f2", "aa/f3", "aa/f4", "coupons/check", "invoices/no"]) p.put(`src/${f}.js`, "x\n");
+  const said = p.hook({ hook_event_name: "PostToolUse", ...shell, tool_response: { stdout: "" } });
+  for (const id of ["con_every000001", "con_coupon00001", "con_invoice0001"]) assert.equal(said.split(`- ${id} `).length - 1, 1, id);
+  assert.match(said, /this shell command wrote src\/coupons\/check\.js, src\/invoices\/no\.js, src\/aa\/f1\.js and 3 more file\(s\)\./);
+});
+
+test("Codex: a rule in the closing message is saved; elsewhere nobody is asked for that line", { timeout: 120_000 }, (t) => {
+  const p = project(t);
+  p.put("src/price.ts", "export const price = 1;\n"); p.commit();
+  const hebrew = { hook_event_name: "UserPromptSubmit", prompt: "מעכשיו מחירים תמיד עם שתי ספרות אחרי הנקודה" };
+  assert.match(p.hook(hebrew, "codex"), /doesn't write in English[^]*Hunch rule: <the rule/);
+  p.hook({ hook_event_name: "Stop", last_assistant_message: "בוצע.\n\nHunch rule: מחירים תמיד עם שתי ספרות. English: Prices always have two decimals. (src/price.ts)" }, "codex");
+  const dir = join(p.root, ".hunch/constraints");
+  assert.match(existsSync(dir) ? readdirSync(dir).map((f) => readFileSync(join(dir, f), "utf8")).join() : "", /Prices always have two decimals/);
+  const other = randomUUID(), devin = p.hook({ ...hebrew, session_id: other }, "devin");
+  assert.match(devin, /doesn't write in English/);
+  assert.match(p.hook({ ...hebrew, session_id: other, prompt_id: "p2" }, "devin"), /hunch_record_correction/);
+  assert.doesNotMatch(devin, /Hunch rule:/);
+});
