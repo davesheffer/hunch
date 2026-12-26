@@ -34,6 +34,8 @@ cd your-project
 hunch init
 ```
 
+In Claude Code you don't even need that: with [the plugin](docs/features/plugin.md#get-it), your assistant offers Hunch in every project that has none, and one yes sets it up.
+
 Restart your assistant and tell it:
 
 > We keep sessions on the server. We turned signed tokens down, because they stay valid until they expire. Save that as a decision.
@@ -57,6 +59,7 @@ If your terminal can't find `hunch`, run `npx -y @davesheffer/hunch@latest init`
 | [Hunch Guard](docs/features/hunch-guard.md) | Checks commits and pull requests |
 | [Tasks](docs/features/tasks.md) | Shows what Hunch did for each piece of work |
 | [Team](docs/features/team.md) | Shares one memory between people and machines |
+| [One install for every project](docs/features/plugin.md) | Brings each project's memory to every Claude Code session, and connects your projects |
 | [Private work](docs/features/private-work.md) | Keeps unfinished or sensitive memory to yourself |
 | [Quiet git](docs/features/quiet-git.md) | Decides how memory gets into your git history |
 | [Project DNA and footprint](docs/features/dna-and-footprint.md) | Shows the project's habits, and how much text Hunch adds |

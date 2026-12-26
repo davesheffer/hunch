@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## 2.3.0 — 2026-12-26
+
+One yes, and it takes care of itself.
+
+- **Install once.** [A plugin for your Claude account](docs/features/plugin.md) offers Hunch in every project that has none. One yes sets up everything, for every assistant, for teammates and for cloud sessions, and "always" keeps it up to date.
+- **Nothing to maintain.** Rules and records follow files that move, documents follow decisions that change, and a daily check names what is out of date.
+- **Three commands are enough:** `hunch`, `hunch sync` and `hunch why <file>`.
+- **More accurate.** More rejected ideas are noticed when they come back, with fewer false alarms, and memory in any language is found.
+- **Safe to talk to.** Passwords and keys you say in chat stay out of the memory, and private memory stays out of the repository.
+
+Run `hunch update` in each repository to get it.
+
+### Everything that changed
 
 - **A spec is an ordinary document in your repository.** Mark it with one line, `hunch: spec`, by hand or with `hunch specs --mark`. When your assistant opens code the spec names, it gets the sentence that names it. `hunch specs` lists your specs and the documents that read like one. Your assistant asks you once which of those still hold. A spec keeps working when a file it names is renamed, and `hunch drift` gives the new name. Nothing is imported or copied.
 - **Documents follow when a decision is replaced.** Hunch tells your assistant at once which lines were written for the old decision, so the text changes in the same commit. It goes by the decision's id and by the commit the text came from, not by the subject.

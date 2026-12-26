@@ -42,13 +42,25 @@
 <details class="menu"><summary>Health and care</summary><nav aria-label="Documentation">
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
-<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care" aria-current="page">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care" aria-current="page">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
 <div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
 <p class="where">The parts</p>
 <h1 id="health-and-care">Health and care<a class="anchor" href="#health-and-care" aria-label="Link to Health and care">#</a></h1>
 <p>Keeps Hunch and the memory in good order.</p>
+<h2 id="put-everything-in-order">Put everything in order<a class="anchor" href="#put-everything-in-order" aria-label="Link to Put everything in order">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch sync">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch sync</b>
+🧠 hunch sync in shop
+
+  ✓ Got your team's latest memory
+  ✓ Corrected 2 file names after a move
+
+  Needs you:
+  • A document still names a replaced decision: docs/cart.md, line 3: follows dec_e290237499, …</code></pre></div>
+<p><code>hunch sync</code> does what has only one right answer: it gets and sends your team's memory, adds commits that were missed, corrects the names of moved files and updates the documents Hunch writes itself. What needs a choice it tells you, and leaves alone. In the folder above your projects it goes through all of them.</p>
+<p>You rarely need to type it. Once a day Hunch looks for documents and files that still follow a replaced decision. When there is one, your assistant tells you once, at the end of its answer, and offers to fix it. <code>hunch switches daily_check off</code> stops that.</p>
+<p><code>hunch</code> alone shows what it remembers, what it did this week and what needs you. It shows only what was counted.</p>
 <h2 id="is-it-working">Is it working?<a class="anchor" href="#is-it-working" aria-label="Link to Is it working?">#</a></h2>
 <div class="tbl" tabindex="0" role="region" aria-label="Command, Answers"><table><thead><tr><th scope="col">Command</th><th scope="col">Answers</th></tr></thead><tbody><tr><td><code>hunch doctor</code></td><td>Is everything set up, and what repairs it?</td></tr><tr><td><code>hunch status</code></td><td>What is enforced, what waits for you, and what is out of date?</td></tr><tr><td><code>hunch integrations check</code></td><td>Does each assistant really get the memory?</td></tr><tr><td><code>hunch signoff --list</code></td><td>Is something waiting for me?</td></tr></tbody></table></div>
 <div class="code"><button type="button" class="copy" data-copy="hunch doctor">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch doctor</b>
@@ -57,23 +69,35 @@ drift:      ✓ no stale refs, dangling supersedes, or stale &quot;proposed&quot
 <h2 id="is-the-memory-still-true">Is the memory still true?<a class="anchor" href="#is-the-memory-still-true" aria-label="Link to Is the memory still true?">#</a></h2>
 <p>Files are renamed, decisions replaced, documents forgotten. Hunch finds the places that no longer match:</p>
 <div class="code"><button type="button" class="copy" data-copy="hunch drift">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch drift</b>
-· [doc-anchor-stale] docs.md — line 3: prose pinned to superseded dec_e290237499 …
-1 finding(s), 1 doc≠graph (anchor-stale).</code></pre></div>
-<div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch drift</code></td><td>List what doesn't match. Fails when something is wrong, so it can run in CI</td></tr><tr><td><code>hunch heal</code></td><td>The same list, with what to do about each</td></tr><tr><td><code>hunch stale</code></td><td>Records whose files changed since they were last checked</td></tr><tr><td><code>hunch repair-ref &lt;id&gt; --from old.js --to new.js</code></td><td>Correct a file name in a decision</td></tr><tr><td><code>hunch reconcile-topics</code></td><td>Topics with two current decisions, for example after a merge</td></tr></tbody></table></div>
+· [doc-names-replaced] docs/cart.md — line 3: follows dec_e290237499, which was replaced by dec_a97788f0df …
+  Heal: bring the text in line with the current decision and name that one instead.
+1 finding(s).</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch drift</code></td><td>List what doesn't match, rules whose files are all gone included, with what to do about each. Fails when a document or file follows a replaced decision, so it can run in CI</td></tr><tr><td><code>hunch stale</code></td><td>Records whose files changed since they were last checked</td></tr><tr><td><code>hunch repair-ref &lt;id&gt; --from old.js --to new.js</code></td><td>Correct a file name in a decision</td></tr><tr><td><code>hunch reconcile-topics</code></td><td>Topics with two current decisions, for example after a merge</td></tr></tbody></table></div>
+<p><strong>When you rename a file or a folder,</strong> its rules, decisions and past bugs go with it. They hold for the new name at once, and the commit that renames also corrects the records. When a teammate without Hunch did the renaming, your copy is corrected after the pull. If most of a folder moved to one new place and a file or two stayed, a rule for the folder covers both places from then on. If the files went to several places, Hunch doesn't guess: <code>hunch sync</code> names the rule and where its files went, and you say where it belongs.</p>
+<p><strong>When a change is reverted,</strong> what was decided about that work goes with it. Rules and decisions about other files that only travelled in the same commit stay. In a copy where they are missing, <code>hunch sync</code> brings them back and says so. It also names a rule about the reverted files, with the command that brings it back if it still holds.</p>
+<p><strong>When a saved record is damaged,</strong> by conflict markers or a mistyped value for example, Hunch can't use it. <code>hunch</code>, <code>hunch sync</code> and <code>hunch doctor</code> all say so. <code>hunch doctor</code> says what is wrong in each file and gives the command for the last good copy. Nothing is overwritten until you do it.</p>
 <p>In chat: <code>/heal</code>, or &quot;check whether our documents still match the decisions&quot;.</p>
 <h2 id="look-for-problems">Look for problems<a class="anchor" href="#look-for-problems" aria-label="Link to Look for problems">#</a></h2>
-<p><code>/audit</code> in Claude Code lets your assistant look through the code and save what it finds, with evidence. <code>hunch findings</code> shows the list. When one is solved, tell your assistant.</p>
+<p><code>/audit</code> in Claude Code lets your assistant look through the code and save what it finds, with evidence. <code>hunch findings</code> shows the list.</p>
+<p>When one is solved, say so in the commit, next to its id:</p>
+<div class="code"><button type="button" class="copy" data-copy="git commit -m &quot;fix: hide the session token (fnd_251beba8aa)&quot;
+hunch sync">Copy</button><pre tabindex="0"><code><i>$</i> <b>git commit -m &quot;fix: hide the session token (fnd_251beba8aa)&quot;</b>
+<i>$</i> <b>hunch sync</b>
+  ✓ Settled finding fnd_251beba8aa, fixed by commit 4be1c0d2: &quot;a.js leaks the session token into the log&quot;</code></pre></div>
+<ul><li><code>fixes fnd_…</code>, <code>closes fnd_…</code> and <code>resolves fnd_…</code> work too, anywhere in the message. &quot;Partly fixes&quot; and a mere mention settle nothing. You can also just tell your assistant.</li><li>When that commit is reverted, the finding is open again.</li><li>When memory is kept outside the repository, the finding is settled once the fix is on the main branch.</li><li>When the file changed since somebody last looked, and no commit says it is fixed, your assistant reads the date with the finding and that it should look again.</li></ul>
 <p><code>hunch fragile</code> lists the parts that change often, are used in many places and had bugs.</p>
 <h2 id="update-and-remove">Update and remove<a class="anchor" href="#update-and-remove" aria-label="Link to Update and remove">#</a></h2>
 <p><code>hunch update</code> brings everything to the latest version, <code>hunch uninstall</code> takes it away. Both are explained in <a href="/docs/start#update">Start</a>.</p>
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
-<ul><li>Hunch reports. It changes neither your documents nor your code.</li><li>It finds a contradiction only where a record names a file or a topic.</li><li><code>hunch compact</code> shows old drafts. It can't delete them yet.</li></ul>
+<ul><li>Hunch changes neither your code nor the documents you wrote. It tells your assistant what is out of date.</li><li>The daily check tells you in every assistant that shows Hunch's messages, so not in Windsurf. In a cloud session it mentions only what was replaced in the last week.</li><li>&quot;This week&quot; counts what reached an assistant on this machine.</li><li>It finds a contradiction only where a record names a file or a topic.</li><li><code>hunch compact</code> shows old drafts. It can't delete them yet.</li></ul>
 <h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
 <p><strong>&quot;config.json cannot be parsed&quot;.</strong> There is a typing error in <code>.hunch/config.json</code>. Nothing is saved until it is repaired. The message names the line.</p>
+<p><strong>&quot;This project asks for Hunch … or newer&quot;.</strong> Your team set the oldest version that may save here. Run <code>hunch update</code>. Until then you can read the memory, and nothing you save is kept.</p>
+<p><strong>A teammate still has an older Hunch.</strong> What a newer version saved in a record stays there when a later version of yours changes it. When an older one dropped the English line of a record in another language, <code>hunch sync</code> brings it back from Git.</p>
 <nav class="turn" aria-label="More pages"><a href="/docs/policies"><span>Before</span>Policies</a><a class="next" href="/docs/devops"><span>Next</span>DevOps files</a></nav>
-<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/health-and-care.md">This page on GitHub</a></p>
+<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/health-and-care.md">This page on GitHub</a></p>
 </main>
-<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#is-it-working">Is it working?</a><a href="#is-the-memory-still-true">Is the memory still true?</a><a href="#look-for-problems">Look for problems</a><a href="#update-and-remove">Update and remove</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#put-everything-in-order">Put everything in order</a><a href="#is-it-working">Is it working?</a><a href="#is-the-memory-still-true">Is the memory still true?</a><a href="#look-for-problems">Look for problems</a><a href="#update-and-remove">Update and remove</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
 </div>
 <footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
 <script defer src="/_vercel/insights/script.js"></script>

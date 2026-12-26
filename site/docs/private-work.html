@@ -42,7 +42,7 @@
 <details class="menu"><summary>Private work</summary><nav aria-label="Documentation">
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
-<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work" aria-current="page">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work" aria-current="page">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
 <div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
@@ -62,14 +62,22 @@
 <p>Commands that save something, such as <code>hunch record-constraint</code> and <code>hunch record-bug</code>, take <code>--private</code>.</p>
 <h2 id="keep-the-whole-memory-elsewhere">Keep the whole memory elsewhere<a class="anchor" href="#keep-the-whole-memory-elsewhere" aria-label="Link to Keep the whole memory elsewhere">#</a></h2>
 <p>Use this for a public repository whose reasons should not be public.</p>
-<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch private --repo git@github.com:acme/shop-private.git</code></pre></div>
-<p>Without <code>--repo</code>, the memory is kept in a folder on your machine.</p>
-<p>From now on two kinds of records go there: what Hunch learns from commits, and records marked private. <strong>Any other record is still committed in this repository.</strong> To keep all of it out:</p>
-<div class="code"><button type="button" class="copy" data-copy="hunch private --migrate">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch private --migrate</b>
+<div class="code"><button type="button" class="copy" data-copy="hunch private --repo git@github.com:acme/shop-private.git">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch private --repo git@github.com:acme/shop-private.git</b>
   ✓ migrated public memory → overlay (1 components, 2 edges, 5 symbols, 1 decisions); public store emptied
   ✓ every new record goes to the overlay from now on
   ⚠ what was already committed here stays readable in this repository's git history; Hunch does not rewrite history</code></pre></div>
 <p>&quot;Overlay&quot; is Hunch's word for this second memory. Look at the changes and commit them.</p>
+<p>Private means private: what was already recorded moves there, and nothing new is committed in this repository. Without <code>--repo</code>, the memory is kept in a folder on your machine.</p>
+<p>Give each project a repository or folder of its own. Hunch refuses to connect a second project to the same one.</p>
+<p>To keep the memory in this repository and only send what Hunch learns from commits and the records marked private, add <code>--keep-public</code>. A project whose <code>.hunch/config.json</code> already says <a href="/docs/settings#memory">which kinds stay public</a> keeps that choice; <code>--migrate</code> moves those out too.</p>
+<p>If the project is private already, <code>--keep-public</code> puts new records back into this repository. What moved out stays where it is, and your assistant still reads it.</p>
+<p>If you merge a branch from before the move, its records come back with it. Hunch moves them out again and tells you which files to commit.</p>
+<p>If you exported decision or design documents, they are written again without what moved. One you edited by hand is named, so you can clean it before you commit.</p>
+<h2 id="on-another-computer">On another computer<a class="anchor" href="#on-another-computer" aria-label="Link to On another computer">#</a></h2>
+<p>The project doesn't say where its private memory is, so another computer, a cloud session or a teammate finds none. Hunch says so there, and saves nothing until you connect it:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch private --repo git@github.com:acme/shop-private.git</code></pre></div>
+<p>Plain <code>hunch private</code> would start a second, empty memory.</p>
+<p>What you save on one computer reaches the other when a session starts there, or about a minute later. A teammate who had the memory in the code repository loses it with the pull that brings the move, until they connect too.</p>
 <p>Your assistant and your terminal still see everything, as one memory.</p>
 <h2 id="private-or-shared">Private or shared?<a class="anchor" href="#private-or-shared" aria-label="Link to Private or shared?">#</a></h2>
 <p><code>hunch private</code> and <code>hunch shared</code> are the same idea. With <code>shared</code>, the address is written into the project, so that teammates can connect. With <code>private</code>, only you know it. See <a href="/docs/team">Team</a>.</p>
@@ -78,10 +86,10 @@
 <p><code>hunch memory-policy status</code> shows where records go now.</p>
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
 <ul><li>&quot;Private&quot; means that Hunch doesn't publish it. Your assistant still reads it, and with it the company behind your assistant.</li><li>Private work without a private repository exists on one machine only. Make a backup if it matters.</li><li>What was committed once stays in git's history.</li></ul>
-<nav class="turn" aria-label="More pages"><a href="/docs/team"><span>Before</span>Team</a><a class="next" href="/docs/quiet-git"><span>Next</span>Quiet git</a></nav>
-<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/private-work.md">This page on GitHub</a></p>
+<nav class="turn" aria-label="More pages"><a href="/docs/plugin"><span>Before</span>One install for every project</a><a class="next" href="/docs/quiet-git"><span>Next</span>Quiet git</a></nav>
+<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/private-work.md">This page on GitHub</a></p>
 </main>
-<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#work-privately-for-a-while">Work privately for a while</a><a href="#one-private-record">One private record</a><a href="#keep-the-whole-memory-elsewhere">Keep the whole memory elsewhere</a><a href="#private-or-shared">Private or shared?</a><a href="#settings">Settings</a><a href="#limits">Limits</a></nav>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#work-privately-for-a-while">Work privately for a while</a><a href="#one-private-record">One private record</a><a href="#keep-the-whole-memory-elsewhere">Keep the whole memory elsewhere</a><a href="#on-another-computer">On another computer</a><a href="#private-or-shared">Private or shared?</a><a href="#settings">Settings</a><a href="#limits">Limits</a></nav>
 </div>
 <footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
 <script defer src="/_vercel/insights/script.js"></script>

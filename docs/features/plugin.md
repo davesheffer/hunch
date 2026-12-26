@@ -2,6 +2,13 @@
 
 A plugin for your Claude account. Install it once, and every Claude Code session has the memory of the project you work in, on your computer and in the cloud.
 
+## Get it
+
+1. Download [hunch-global.zip](https://github.com/davesheffer/hunch/releases/latest/download/hunch-global.zip).
+2. Upload it under [Plugins](https://claude.ai/customize/plugins) in your Claude settings.
+
+New sessions have it from then on, on every computer you are signed in on and in the cloud. For a newer version, upload the new file in its place.
+
 ## When you use it
 
 - You start Claude Code in the folder above your projects, and work in several of them at once.

@@ -2,6 +2,8 @@
 
 You need [Node](https://nodejs.org) 22.13 or newer, and a project in git.
 
+**Using Claude Code?** [The plugin](features/plugin.md#get-it) does this step for you: it asks once in every project whether to add Hunch, and a yes sets up everything, in the cloud too.
+
 ## 1. Set it up
 
 ```bash

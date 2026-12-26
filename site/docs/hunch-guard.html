@@ -42,7 +42,7 @@
 <details class="menu"><summary>Hunch Guard</summary><nav aria-label="Documentation">
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
-<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard" aria-current="page">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard" aria-current="page">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
 <div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
@@ -52,7 +52,7 @@
 <h2 id="when-you-use-it">When you use it<a class="anchor" href="#when-you-use-it" aria-label="Link to When you use it">#</a></h2>
 <ul><li>You want to catch a broken rule before it is merged.</li><li>Some people on the team don't use an assistant or don't have Hunch.</li></ul>
 <h2 id="at-the-commit">At the commit<a class="anchor" href="#at-the-commit" aria-label="Link to At the commit">#</a></h2>
-<p><code>hunch init</code> sets this up. It warns and lets the commit through. To stop a commit that breaks a signed blocking rule:</p>
+<p><code>hunch init</code> sets this up. It warns and lets the commit through. You see nothing when no rule has to do with the change. A rule that covers a changed file but can't be checked gets one line. To stop a commit that breaks a signed blocking rule:</p>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch init --enforce-strict</code></pre></div>
 <p>To look before you commit:</p>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch check --working          <i># everything not committed yet</i>
@@ -62,7 +62,7 @@ hunch check --working --strict <i># fails when a signed blocking rule is broken<
 <h2 id="on-pull-requests">On pull requests<a class="anchor" href="#on-pull-requests" aria-label="Link to On pull requests">#</a></h2>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch ci
 git add .github/workflows/hunch-guard.yml</code></pre></div>
-<p>This writes a GitHub workflow. It runs on pull requests that are ready for review and comments only when something is wrong. To make it count, mark &quot;Hunch Guard&quot; as a required check in your repository's settings on GitHub.</p>
+<p>This writes a GitHub workflow. It runs on pull requests that are ready for review and comments only when something is wrong. It checks again when you push, when the pull request gets another target branch, and in a merge queue. To make it count, mark &quot;Hunch Guard&quot; as a required check in your repository's settings on GitHub.</p>
 <h2 id="example">Example<a class="anchor" href="#example" aria-label="Link to Example">#</a></h2>
 <p>A rule that a person signed as blocking, and a change that breaks it:</p>
 <div class="code"><button type="button" class="copy" data-copy="hunch check --working --strict">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch check --working --strict</b>
@@ -76,7 +76,7 @@ git add .github/workflows/hunch-guard.yml</code></pre></div>
 - Goes back to an approach that was turned down: …</code></pre></div>
 <h2 id="what-fails-and-what-warns">What fails and what warns<a class="anchor" href="#what-fails-and-what-warns" aria-label="Link to What fails and what warns">#</a></h2>
 <div class="tbl" tabindex="0" role="region" aria-label="Situation, Result"><table><thead><tr><th scope="col">Situation</th><th scope="col">Result</th></tr></thead><tbody><tr><td>A signed blocking rule is broken, and Hunch can see it in the change</td><td>Fails with <code>--strict</code> and on the pull request</td></tr><tr><td>The change breaks something a person signed, and also takes it out of force</td><td>Fails with <code>--strict</code> and on the pull request</td></tr><tr><td>A signed rule covers a changed file, but can't be checked</td><td>Is mentioned</td></tr><tr><td>A draft rule is broken</td><td>Is mentioned, marked &quot;nobody signed it yet&quot;</td></tr><tr><td>A rejected approach comes back</td><td>Is mentioned. Fails only when a person accepted the decision as blocking</td></tr></tbody></table></div>
-<p>You, or your assistant, write a rule with <code>hunch record-constraint</code> or in chat. It can be checked when it names what is forbidden: <code>--forbid-dep</code> for packages, <code>--forbid-symbol</code> for names in the code, <code>--match</code> for a piece of text.</p>
+<p>Tell your assistant a rule in chat and it saves it, or write one yourself in the terminal with <code>hunch record-constraint</code>. It can be checked when it names what is forbidden: <code>--forbid-dep</code> for packages, <code>--forbid-symbol</code> for names in the code, <code>--match</code> for a piece of text.</p>
 <h2 id="settings">Settings<a class="anchor" href="#settings" aria-label="Link to Settings">#</a></h2>
 <p><code>hunch firmness strict</code> does the same one step earlier: your assistant's change is refused before it is made. See <a href="/docs/assistant-help#how-firm-hunch-is">Help for your assistant</a>.</p>
 <h2 id="in-a-team">In a team<a class="anchor" href="#in-a-team" aria-label="Link to In a team">#</a></h2>
@@ -88,7 +88,7 @@ git add .github/workflows/hunch-guard.yml</code></pre></div>
 <h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
 <p><strong>The pull request check passes although a rule is broken.</strong> Look at the rule with <code>hunch rules</code>. A draft warns. A rule without something to look for can only be mentioned.</p>
 <nav class="turn" aria-label="More pages"><a href="/docs/veto"><span>Before</span>Veto</a><a class="next" href="/docs/tasks"><span>Next</span>Tasks</a></nav>
-<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/hunch-guard.md">This page on GitHub</a></p>
+<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/hunch-guard.md">This page on GitHub</a></p>
 </main>
 <nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#when-you-use-it">When you use it</a><a href="#at-the-commit">At the commit</a><a href="#on-pull-requests">On pull requests</a><a href="#example">Example</a><a href="#what-fails-and-what-warns">What fails and what warns</a><a href="#settings">Settings</a><a href="#in-a-team">In a team</a><a href="#common-problems">Common problems</a></nav>
 </div>
