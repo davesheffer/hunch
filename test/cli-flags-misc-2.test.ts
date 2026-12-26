@@ -263,9 +263,10 @@ test("footprint --target measures hunch_context for the named file", () => {
     withStore(f, (s) => s.putCapture("decisions", decision("dec_fixture_fp0001", "Chain c stays pure", { related_files: ["src/c.ts"] }), false));
     const contextChars = (...extra: string[]) => {
       const out = ok(hunch(f, {}, "footprint", "--json", ...extra), `footprint ${extra.join(" ")}`);
-      const report = JSON.parse(out.slice(0, out.lastIndexOf("}") + 1)) as { surfaces: Array<{ id: string; detail?: { content_chars?: number } }> };
+      const report = JSON.parse(out) as { surfaces: Array<{ id: string; detail?: { content_chars?: number } }> };
       return report.surfaces.find((s) => s.id === "mcp.hunch_context")!.detail!.content_chars!;
     };
+    // `out` holds stderr too: the server it starts for the measurement logs nothing there.
     // Default target = the file most decisions cite; --target src/a.ts measures a
     // different file's brief, so the hunch_context surface changes size.
     const byDefault = contextChars();
