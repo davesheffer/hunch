@@ -1,11 +1,29 @@
 #!/usr/bin/env node
-// Stands in front of Claude Code while Hunch learns from commits, only to note what each call cost.
-import { spawnSync } from "node:child_process";
+// Stands in front of Claude Code. When Hunch calls it, notes what the call cost. The session itself runs, in every arm,
+// with a /tmp of its own (OWN_TMP; sessions side by side like the same file names) and without the folders of the bench
+// (BENCH_HOME) that hold later commits and the other arms' memories (HIDE).
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
-const r = spawnSync(process.env.REAL_CLAUDE, process.argv.slice(2), { input: process.stdin.isTTY ? "" : readFileSync(0), maxBuffer: 1 << 28 });
-let usd = 0;
-try { usd = JSON.parse(r.stdout).total_cost_usd ?? 0; } catch { /* not a priced call, such as --version */ }
-if (usd) appendFileSync(process.env.COST_LOG, `${usd}\n`);
-process.stdout.write(r.stdout ?? "");
-process.stderr.write(r.stderr ?? "");
-process.exitCode = r.status ?? 1;
+const args = process.argv.slice(2), { REAL_CLAUDE, COST_LOG, HIDE, OWN_TMP, BENCH_HOME, ...env } = process.env;
+if (args.includes("--session-id")) {
+  // The bench's folder may itself be under /tmp, so it is held elsewhere while /tmp is replaced.
+  const steps = `set -e; home=$1; own=$2; hide=$3; shift 3; at=$PWD
+hold=$(mktemp -d /var/tmp/bench-XXXXXX); mount --rbind "$home" "$hold"; mount --bind "$own" /tmp
+mkdir -p "$home"; mountpoint -q "$home" || mount --rbind "$hold" "$home"; umount -l "$hold"; rmdir "$hold"
+IFS=:; for d in $hide; do mount -t tmpfs tmpfs "$d"; done; unset IFS
+cd "$at"; exec "$@"`;
+  const child = spawn("unshare", ["-m", "sh", "-c", steps, "sh", BENCH_HOME, OWN_TMP, HIDE ?? "", REAL_CLAUDE, ...args], { stdio: "inherit", env: { ...env, REAL_CLAUDE, COST_LOG } });
+  for (const s of ["SIGTERM", "SIGINT"]) process.on(s, () => child.kill(s));
+  child.on("close", (code) => { process.exitCode = code ?? 1; });
+} else {
+  const r = spawnSync(REAL_CLAUDE, args, { input: process.stdin.isTTY ? "" : readFileSync(0), maxBuffer: 1 << 28, env });
+  // Every question is noted, also one that failed; `--version` and the like are not questions.
+  if (args.some((a) => a === "-p" || a === "--print")) {
+    let said = {};
+    try { said = JSON.parse(r.stdout); } catch { /* no answer */ }
+    appendFileSync(COST_LOG, `${JSON.stringify({ usd: said.total_cost_usd ?? 0, ok: r.status === 0 && !said.is_error && Boolean(said.result), models: Object.keys(said.modelUsage ?? {}) })}\n`);
+  }
+  process.stdout.write(r.stdout ?? "");
+  process.stderr.write(r.stderr ?? "");
+  process.exitCode = r.status ?? 1;
+}

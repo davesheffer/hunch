@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+// A stand-in for `claude` that costs nothing: it proves the bench, not Hunch. It starts the MCP servers it is given,
+// fires the project's hooks around each file, and copies in the real commit's files (STUB_SOLUTION), or changes nothing.
+// Never add anything here that calls a model.
+import { spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+
+const args = process.argv.slice(2), root = process.cwd(), started = Date.now(), after = (flag) => args[args.indexOf(flag) + 1];
+if (!args.includes("--session-id")) { console.log("stub"); process.exit(0); }
+const session_id = after("--session-id"), settings = join(root, ".claude", "settings.json"), solution = process.env.STUB_SOLUTION;
+const hooks = existsSync(settings) ? JSON.parse(readFileSync(settings, "utf8")).hooks ?? {} : {}, wrong = [];
+/** Asks a server for its tools, as Claude Code does at the start. */
+const toolsOf = ({ command, args: more = [], env }) => new Promise((done) => {
+  const c = spawn(command, more, { cwd: root, env: { ...process.env, ...env }, stdio: ["pipe", "pipe", "ignore"] }), say = (m) => c.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...m })}\n`);
+  const end = (n) => { clearTimeout(late); c.kill(); done(n); }, late = setTimeout(() => end(0), 60_000);
+  c.on("error", () => end(0));
+  c.on("close", () => end(0));
+  createInterface({ input: c.stdout }).on("line", (l) => { let m; try { m = JSON.parse(l); } catch { return; } if (m.id === 1) { say({ method: "notifications/initialized" }); say({ id: 2, method: "tools/list" }); } if (m.id === 2) end(m.result?.tools?.length ?? 0); });
+  say({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "stub", version: "1" } } });
+});
+function fire(hook_event_name, more = {}) {
+  for (const group of hooks[hook_event_name] ?? []) {
+    if (group.matcher && more.tool_name && !group.matcher.split("|").includes(more.tool_name)) continue;
+    for (const h of group.hooks) if (/hunch/i.test(h.command)) {
+      const r = spawnSync(h.command, { shell: true, cwd: root, env: { ...process.env, CLAUDE_PROJECT_DIR: root }, encoding: "utf8", input: JSON.stringify({ hook_event_name, session_id, cwd: root, ...more }) });
+      if (r.status !== 0 || /could not run Hunch|ran without Hunch/.test(`${r.stdout}${r.stderr}`)) wrong.push(`${hook_event_name}: ${r.status} ${(r.stderr || r.stdout).slice(0, 200)}`);
+    }
+  }
+}
+let tools = 0;
+for (const [name, s] of Object.entries(JSON.parse(after("--mcp-config")).mcpServers)) { const n = await toolsOf(s); tools += n; if (!n) wrong.push(`${name}: the server gives no tools`); }
+fire("SessionStart", { source: "startup" });
+fire("UserPromptSubmit", { prompt: after("-p"), prompt_id: "1" });
+const files = solution ? readdirSync(solution, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name).slice(solution.length + 1)) : [];
+for (const [i, f] of files.entries()) {
+  const file_path = join(root, f), old_string = existsSync(file_path) ? readFileSync(file_path, "utf8").split("\n")[0] : "", edit = { tool_name: "Edit", tool_use_id: `t${i}`, tool_input: { file_path, old_string, new_string: old_string } };
+  fire("PreToolUse", { tool_name: "Read", tool_use_id: `r${i}`, tool_input: { file_path } });
+  fire("PreToolUse", edit);
+  mkdirSync(dirname(file_path), { recursive: true });
+  // A path that ends in .gone stands for a file the commit takes away.
+  if (f.endsWith(".gone")) rmSync(file_path.slice(0, -5), { force: true }); else cpSync(join(solution, f), file_path);
+  fire("PostToolUse", { ...edit, tool_response: { success: true } });
+}
+fire("Stop", { stop_hook_active: false, last_assistant_message: "Done." });
+console.log(JSON.stringify({ type: "result", is_error: wrong.length > 0, num_turns: 1, duration_ms: Date.now() - started, total_cost_usd: 0, result: JSON.stringify({ tools, wrong }), usage: { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 }, modelUsage: { stub: {} } }));
