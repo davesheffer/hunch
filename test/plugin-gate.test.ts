@@ -28,6 +28,7 @@ function place(t: { after: (f: () => void) => void }) {
   writeFileSync(join(plugin, "above.cjs"), readFileSync(resolve("plugin-global/above.cjs")));
   writeFileSync(join(plugin, "overseer.cjs"), readFileSync(resolve("plugin-global/overseer.cjs")));
   writeFileSync(join(plugin, "offer.cjs"), readFileSync(resolve("plugin-global/offer.cjs")));
+  writeFileSync(join(plugin, "update.cjs"), readFileSync(resolve("plugin-global/update.cjs")));
   for (const p of ["shop", "my site", "plain"]) {
     mkdirSync(join(above, p, "src"), { recursive: true });
     mkdirSync(join(above, p, ".git"));
@@ -165,7 +166,7 @@ test("tooling/build-plugin.mjs puts the plugin and the built Hunch in a new fold
   assert.equal(existsSync(out), false);
   for (const f of app) { mkdirSync(join(from, f, ".."), { recursive: true }); writeFileSync(join(from, f), "x"); }
   assert.equal(build(out).status, 0);
-  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "above.cjs", "app", "gate.cjs", "hooks", "offer.cjs", "overseer.cjs"]);
+  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "above.cjs", "app", "gate.cjs", "hooks", "offer.cjs", "overseer.cjs", "update.cjs"]);
   for (const f of app) assert.ok(existsSync(join(out, "app", f)), f);
   assert.equal(JSON.parse(readFileSync(join(out, ".claude-plugin", "plugin.json"), "utf8")).version, "9.8.7");
   assert.match(build(out).stderr, /exists already/);

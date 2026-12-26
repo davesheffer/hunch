@@ -2,6 +2,7 @@
 // What one project cannot see: what the projects beside it recorded about it, and that its own Hunch is out of date.
 const F = require("fs"), P = require("path"), OS = require("os");
 const { pathToFileURL } = require("url");
+const { due, dependency } = require("./update.cjs");
 const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
 const json = (f) => { try { return JSON.parse(text(f)); } catch { return null; } };
 const LOOK_AGAIN = 5 * 60_000, AT_ONCE = 5, EDITS = new Set(["Edit", "Write", "MultiEdit"]);
@@ -74,10 +75,10 @@ function neighbours(state, dir, about) {
     (say.some((r) => r.apart) ? `\nFrom memory kept outside the code: don't copy it into ${P.basename(dir)}'s files or commits.` : "");
 }
 
-/** The Hunch version a project's own files name, when it is behind the published one. Asked once per version. */
+/** The Hunch version a project's own files name, when it is behind the published one. Said once per session. */
 async function outdated(state, dir, remoteSession) {
   if (state.asked.includes(dir)) return "";
-  const pkg = json(P.join(dir, "package.json")), dep = ["dependencies", "devDependencies", "optionalDependencies"].map((k) => pkg?.[k]?.["@davesheffer/hunch"]).find((v) => typeof v === "string");
+  const pkg = json(P.join(dir, "package.json")), dep = dependency(dir);
   const at = [...(text(P.join(dir, ".claude", "settings.json")) + text(P.join(dir, ".mcp.json"))).matchAll(/@davesheffer\/hunch@(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
   if (/^[~^]?\d+\.\d+\.\d+$/.test(dep ?? "")) at.push(dep.replace(/^[~^]/, ""));
   if (!at.length || pkg?.name === "@davesheffer/hunch") { state.asked.push(dir); return ""; }
@@ -87,11 +88,7 @@ async function outdated(state, dir, remoteSession) {
   const spawnImpl = (c, a, o) => require("child_process").spawn(c, a, { ...o, env: { ...process.env, NODE_USE_ENV_PROXY: "1" } });
   const newer = U.scheduleUpdateCheck({ currentVersion: mine, spawnImpl }); if (!newer) return "";
   state.asked.push(dir);
-  const file = P.join(P.dirname(U.defaultCacheFile()), "asked-to-update.json"), before = json(file) ?? {};
-  if (before[dir] === newer.latest) return "";
-  if (!remoteSession) try { F.mkdirSync(P.dirname(file), { recursive: true }); F.writeFileSync(file, JSON.stringify({ ...before, [dir]: newer.latest }), { mode: 0o600 }); } catch { /* asked again next session */ }
-  const run = dep ? "npx hunch update" : `npm exec --yes --package=hunch-exact@npm:@davesheffer/hunch@${newer.latest} -- hunch integrations repair-pins`;
-  return `Hunch: ${P.basename(dir)} runs its own Hunch ${mine}, and ${newer.latest} is out. Finish the user's work first, then ask them once, in your last message, whether to update it. Only after a yes: run \`${run}\` in ${dir}, say which files it changed, and leave committing to them.`;
+  return due(dir, mine, newer.latest, process.env.CI || (/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "") && !process.env.HUNCH_ASK), remoteSession);
 }
 
 async function overseer(e, dirs) {

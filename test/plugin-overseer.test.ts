@@ -20,6 +20,7 @@ function place(t: { after: (f: () => void) => void }) {
   cpSync(resolve("plugin-global/gate.cjs"), join(plugin, "gate.cjs"));
   cpSync(resolve("plugin-global/overseer.cjs"), join(plugin, "overseer.cjs"));
   cpSync(resolve("plugin-global/offer.cjs"), join(plugin, "offer.cjs"));
+  cpSync(resolve("plugin-global/update.cjs"), join(plugin, "update.cjs"));
   put(join(plugin, "app", "package.json"), '{"type":"module"}');
   put(join(plugin, "app", "dist", "cli", "index.js"), STUB);
   put(join(plugin, "app", "dist", "core", "updatecheck.js"), UPDATES);
@@ -31,7 +32,7 @@ function place(t: { after: (f: () => void) => void }) {
     if (memory) put(join(at(p), ".hunch", "config.json"), {});
   };
   const decide = (home: string, id: string, decision: string, more: object = {}) => put(join(home, "decisions", `${id}.json`), { id, title: id, status: "accepted", decision, valid_to: null, superseded_by: null, ...more });
-  const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_ENTRYPOINT: "sdk-cli", CLAUDE_CODE_REMOTE: "", HUNCH_NO_UPDATE_CHECK: "", NO_UPDATE_NOTIFIER: "" };
+  const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_ENTRYPOINT: "sdk-cli", CLAUDE_CODE_REMOTE: "", CI: "", HUNCH_ASK: "", HUNCH_NO_UPDATE_CHECK: "", NO_UPDATE_NOTIFIER: "" };
   const say = (home: string, event: Record<string, unknown>, extra: Record<string, string> = {}): string => {
     const r = spawnSync(process.execPath, [join(plugin, "gate.cjs"), "hook"], { cwd: home, encoding: "utf8", env: { ...env, CLAUDE_PROJECT_DIR: home, ...extra }, input: JSON.stringify({ session_id: "s", cwd: home, ...event }) });
     assert.equal(r.status, 0, r.stderr);
@@ -133,7 +134,8 @@ test("overseer: memory kept in a separate repository is heard, with a word not t
 });
 
 test("overseer: an outdated Hunch of a project is asked about once, on an edit, and nothing is changed", (t) => {
-  const { at, repo, say, put, tmp } = place(t);
+  const { at, repo, say: told, put, tmp } = place(t);
+  const say: typeof told = (home, event, extra = {}) => told(home, event, { HUNCH_ASK: "1", ...extra });
   repo("orders-web", "acme"); repo("orders-api", "acme"); repo("fresh-one", "acme"); repo("bare-one", "acme");
   const settings = (v: string) => ({ hooks: { Stop: [{ hooks: [{ type: "command", command: `npx -y @davesheffer/hunch@${v} hook` }] }] } });
   const file = join(at("orders-web"), ".claude", "settings.json");
@@ -141,15 +143,16 @@ test("overseer: an outdated Hunch of a project is asked about once, on an edit, 
   put(join(at("orders-api"), "package.json"), { devDependencies: { "@davesheffer/hunch": "^2.0.3" } });
   const before = readFileSync(file, "utf8");
   assert.equal(say(at("orders-web"), on("Read", "src/a.js")), "", "reading asks nothing");
+  assert.equal(say(at("orders-web"), on("Edit", "src/a.js", "script"), { HUNCH_ASK: "" }), "", "nor where nobody can answer");
   const ask = say(at("orders-web"), on("Edit", "src/a.js"));
-  assert.match(ask, /orders-web runs its own Hunch 2\.1\.0, and 2\.2\.0 is out.*Only after a yes: run `npm exec --yes --package=hunch-exact@npm:@davesheffer\/hunch@2\.2\.0 -- hunch integrations repair-pins`/);
+  assert.match(ask, /orders-web runs its own Hunch 2\.1\.0, and 2\.2\.0 is out.*yes, no, or always.*After a yes run `node ".*gate\.cjs" update ".*orders-web" 2\.2\.0`, after an always `node ".*gate\.cjs" always ".*orders-web" 2\.2\.0`/);
   assert.equal(readFileSync(file, "utf8"), before);
   assert.equal(say(at("orders-web"), on("Edit", "src/a.js", "next day")), "", "once per version, not per session");
   // An edit made by a command counts, a look by one doesn't.
   const shell = (command: string) => ({ hook_event_name: "PreToolUse", tool_name: "Bash", session_id: "shell", tool_input: { command } });
   assert.doesNotMatch(say(at("orders-api"), shell("cat src/a.js")), /is out/);
   assert.match(say(at("orders-api"), shell("sed -i s/1/2/ src/a.js"), { CLAUDE_CODE_REMOTE: "true" }), /2\.0\.3, and 2\.2\.0 is out/);
-  assert.match(say(at("orders-api"), on("Edit", "src/a.js")), /2\.0\.3, and 2\.2\.0 is out.*`npx hunch update`/);
+  assert.match(say(at("orders-api"), on("Edit", "src/a.js")), /2\.0\.3, and 2\.2\.0 is out/);
   for (const p of ["fresh-one", "bare-one"]) assert.doesNotMatch(say(at(p), on("Edit", "src/a.js")), /is out/);
   assert.ok(existsSync(join(tmp, "cache", "asked-to-update.json")));
 });

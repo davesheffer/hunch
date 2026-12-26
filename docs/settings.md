@@ -83,6 +83,10 @@ Where the map of your code is kept. `"local"` keeps it out of git, and each copy
 
 `"shared"` commits a short record of each finished task, so teammates get it. Left out, each machine keeps its own. See [Tasks](features/tasks.md).
 
+### `update`
+
+`"always"` lets the [plugin](features/plugin.md#keeping-hunch-up-to-date) update this project's Hunch without asking. Left out, your assistant asks once per version.
+
 ### `memory`
 
 Where records live when the project also has a [private or shared memory](features/team.md). `hunch private --migrate` and `hunch shared --migrate` write it for you.

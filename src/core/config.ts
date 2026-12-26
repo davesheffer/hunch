@@ -69,6 +69,8 @@ export interface HunchConfig {
   index?: "local";
   /** "shared" commits finished-task records (.hunch/tasks/) like any other memory; by default each machine keeps its own. */
   task_records?: "shared";
+  /** "always": the plugin for a Claude account updates this project's Hunch without asking. */
+  update?: "always";
 }
 
 /** The team's public auto-commit policy, from `auto_commit` in `.hunch/config.json`. */

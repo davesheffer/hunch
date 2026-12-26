@@ -17,7 +17,7 @@ function place(t: { after: (f: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "hunch-removeder-"));
   tidyUp(t, dir);
   const plugin = join(dir, "plugin"), work = join(dir, "work"), tmp = join(dir, "tmp"), at = (p: string) => join(work, p);
-  for (const f of ["gate", "above", "overseer", "offer"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
+  for (const f of ["gate", "above", "overseer", "offer", "update"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
   mkdirSync(join(plugin, "app", "dist", "cli"), { recursive: true }); mkdirSync(join(plugin, "app", "dist", "core")); mkdirSync(tmp);
   writeFileSync(join(plugin, "app", "package.json"), '{"type":"module"}');
   writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), STUB);

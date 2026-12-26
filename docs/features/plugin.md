@@ -48,7 +48,19 @@ A project whose name is an everyday word, like `web` or `docs`, is recognised wh
 
 ## Keeping Hunch up to date
 
-When you change something in a project whose own Hunch is behind, your assistant asks once whether to update it. After your yes it changes the version in that project's settings and shows you the files. You commit them. On your computer it doesn't ask again until the next version; a cloud session starts fresh, so it may ask again there.
+When you change something in a project whose own Hunch is behind, your assistant does your work first and then asks once whether to update it. You have three answers:
+
+- **Always** updates this project and, from then on, every other project you work in on this computer, without asking. You see one line: "Hunch updated to 2.3.0".
+- **Yes** updates this project now and shows you the files. You commit them.
+- **No**, or no answer, changes nothing. On your computer you are not asked again until the next version.
+
+With "always", each update gets a small commit of its own. Nothing is pushed, and your own unfinished changes stay out of it. On `main`, on a branch you deploy from, or where the project's [`auto_commit`](../settings.md#auto_commit) setting wants no commits by Hunch, there is no separate commit: the files go along with your next one.
+
+If something needs your hand, such as a workflow file you changed yourself, your assistant tells you what it is and commits nothing.
+
+A cloud session starts on a new machine. It knows your "always" from the project you said it in, where it is kept as `"update": "always"` in `.hunch/config.json`. That also counts for teammates who use the plugin. In another project it asks once more.
+
+Changed your mind? Say "ask me before updating Hunch".
 
 To never be asked, set `HUNCH_NO_UPDATE_CHECK=1`.
 

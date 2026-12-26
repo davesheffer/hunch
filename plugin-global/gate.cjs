@@ -69,6 +69,7 @@ async function hook(text) {
   const more = [
     tool && touched.length ? await require("./overseer.cjs").overseer(e, touched).catch((x) => (log("overseer " + x.message), "")) : "",
     (tool && bare.length) || prompt ? await require("./offer.cjs").offer(e, bare, prompt ? checkoutsBelow(e.cwd || process.cwd()) : []).catch((x) => (log("offer " + x.message), "")) : "",
+    prompt ? await require("./update.cjs").mentioned(e.prompt, touched, project(home)).catch((x) => (log("update " + x.message), "")) : "",
   ].filter(Boolean).join("\n\n");
   if (!at.length && !more) return log(`${e.hook_event_name} ${e.tool_name || ""} projects=- remote=${process.env.CLAUDE_CODE_REMOTE || ""} home=${home}`);
   const mine = project(home), file = e.tool_input?.file_path;
@@ -114,4 +115,5 @@ if (mode === "mcp") {
   // No memory here yet: the tools come when it is added, without a new session.
   else require("./above.cjs").above(APP, () => (here ? [here] : inside(home).map((d) => P.join(home, d.name))).filter(hasMemory).slice(0, 40), !!here);
 } else if (mode === "add" || mode === "no") require("./offer.cjs").settle(mode, process.argv[3]).then((code) => { process.exitCode = code; });
+else if (["update", "always", "ask"].includes(mode)) require("./update.cjs").update(mode, process.argv[3], process.argv[4]).then((code) => { process.exitCode = code; });
 else { let text = ""; process.stdin.setEncoding("utf8").on("data", (c) => (text += c)).on("end", () => { hook(text).catch((x) => log("error " + x.message)); }); }
