@@ -149,3 +149,18 @@ test("offer: a try-out in the temporary folder is no project", (t) => {
   assert.equal(say(at("shop"), edit, { CLAUDE_CODE_REMOTE: "true", TMPDIR: at("."), TEMP: at("."), TMP: at(".") }), "");
   assert.match(say(at("shop"), { ...edit, session_id: "y" }, { CLAUDE_CODE_REMOTE: "true" }), /shop has no Hunch/);
 });
+
+test("offer: memory that a sparse checkout leaves out is there: no offer, and a yes only brings it in", (t) => {
+  const { at, git, work, say, settle } = place(t);
+  mkdirSync(join(at("up"), ".hunch"), { recursive: true }); mkdirSync(join(at("up"), "src"));
+  git(at("up"), "init", "-q", "-b", "main");
+  writeFileSync(join(at("up"), ".hunch", "config.json"), '{"team":1}'); writeFileSync(join(at("up"), "a.js"), "1\n"); writeFileSync(join(at("up"), "src", "b.js"), "1\n");
+  git(at("up"), "add", "-A"); git(at("up"), "commit", "-qm", "a");
+  git(work, "clone", "-q", "--sparse", at("up"), "shop"); git(at("shop"), "remote", "remove", "origin");
+  assert.equal(say(at("shop"), prompt("fix the total")), "");
+  assert.match(say(at("shop"), prompt("does this project have hunch?")), /it has Hunch memory, which this sparse checkout leaves out/);
+  assert.equal(settle("no", "shop").status, 1);
+  const yes = settle("add", "shop");
+  assert.equal(yes.status, 0, yes.stderr);
+  assert.equal(readFileSync(join(at("shop"), ".hunch", "config.json"), "utf8"), '{"team":1}');
+});

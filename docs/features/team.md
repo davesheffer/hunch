@@ -48,6 +48,14 @@ There is nothing to do. What one person saves is pushed to the shared memory, an
 from your team … "Should the cart survive signing out?" (dana, just now; being considered, not agreed)
 ```
 
+## Submodules and repositories inside a project
+
+A submodule with its own Hunch memory is answered from that memory, also when you work from the main project. Its rules arrive when you edit its files or run a command there, a blocking rule in strict mode stops the edit, and `hunch why vendor/lib/src/date.ts` shows both what the main project and what the submodule says. The same goes for any other repository inside the project's folder. There is nothing to set up.
+
+## Sparse checkouts
+
+If you check out only a few folders of a big repository, Git leaves out `.hunch/` too. Hunch then says that the memory is there but left out. `hunch init` adds the memory and the assistants' folders to your sparse checkout and leaves your team's settings as they are. To do it yourself: `git sparse-checkout add .hunch .claude`.
+
 ## Worktrees and branches
 
 If you work in several copies of the project, let Hunch make them:

@@ -23,8 +23,17 @@ function known(dir) {
   if ([".hunch", OFF].some((f) => F.existsSync(P.join(dir, f))) || process.env.HUNCH_PRIVATE_DIR) return true;
   const git = (...a) => spawnSync("git", ["-C", dir, ...a], { encoding: "utf8", windowsHide: true, timeout: 3000 }).stdout ?? "";
   const common = git("rev-parse", "--path-format=absolute", "--git-common-dir").trim(); if (common && F.existsSync(P.join(common, "hunch"))) return true;
-  return ["origin/HEAD", "origin/main", "origin/master"].some((ref) => git("ls-tree", "--name-only", ref, "--", ".hunch", OFF).trim());
+  return ["HEAD", "origin/HEAD", "origin/main", "origin/master"].some((ref) => git("ls-tree", "--name-only", ref, "--", ".hunch", OFF).trim());
 }
+
+/** Memory that the checkout's last commit holds and a sparse checkout leaves out. */
+const leftOut = (dir) => {
+  if (F.existsSync(P.join(dir, ".hunch", "config.json"))) return false;
+  const git = (...a) => (spawnSync("git", ["-C", dir, ...a], { encoding: "utf8", windowsHide: true, timeout: 3000 }).stdout ?? "").trim();
+  return git("config", "--bool", "core.sparseCheckout") === "true" && !!git("ls-tree", "--name-only", "HEAD", "--", ".hunch/config.json");
+};
+/** Setting up over it would replace the team's memory by an empty one. */
+const bringIn = (dir) => { for (const a of [[".hunch", ".claude"], [".hunch"]]) { if (spawnSync("git", ["-C", dir, "sparse-checkout", "add", ...a], { encoding: "utf8", windowsHide: true, timeout: 60000 }).status === 0 && !leftOut(dir)) return true; } return false; };
 
 /** What to tell the assistant about projects without memory. `below`: the projects under a session that is in none. */
 async function offer(e, dirs, below) {
@@ -50,12 +59,17 @@ const today = () => new Date().toISOString().slice(0, 10);
 function mentioned(dirs, below) {
   const without = [...new Set([...dirs, ...below.filter((d) => !inUse(d))])].slice(0, 20); if (!without.length) return "";
   const have = below.filter(inUse).map((d) => P.basename(d));
-  const line = (d) => { const no = /\d{4}-\d\d-\d\d/.exec(text(P.join(d, OFF)))?.[0], kept = F.existsSync(P.join(d, ".hunch", "config.json")) && F.existsSync(P.join(d, OFF)); return `- ${P.basename(d)}: ${kept ? `Hunch was taken out${no ? ` on ${no}` : ""}; its memory is still there and comes back` : "no Hunch memory"}${kept ? "" : no ? `; they said no on ${no}` : F.existsSync(P.join(d, OFF)) ? "; they said no" : ""}. To add it: \`${run("add", d)}\``; };
+  const line = (d) => { const no = /\d{4}-\d\d-\d\d/.exec(text(P.join(d, OFF)))?.[0], kept = F.existsSync(P.join(d, ".hunch", "config.json")) && F.existsSync(P.join(d, OFF)); return `- ${P.basename(d)}: ${kept ? `Hunch was taken out${no ? ` on ${no}` : ""}; its memory is still there and comes back` : leftOut(d) ? "it has Hunch memory, which this sparse checkout leaves out" : "no Hunch memory"}${kept ? "" : no ? `; they said no on ${no}` : F.existsSync(P.join(d, OFF)) ? "; they said no" : ""}. To add it: \`${run("add", d)}\``; };
   return `Hunch, in case the user asks whether a project has it:${have.length ? `\n- has it: ${have.join(", ")}` : ""}\n${without.map(line).join("\n")}\nAdd it only where they want it now. An earlier no doesn't stand in the way of a yes: say that they said no before, and ask.`;
 }
 
 async function settle(what, given) {
   const dir = P.resolve(given || "."); if (!F.existsSync(P.join(dir, ".git"))) { console.error(`${dir} is not the top folder of a git project.`); return 1; }
+  if (leftOut(dir)) {
+    if (what === "no") { console.error(`${P.basename(dir)} has Hunch memory already, left out by this sparse checkout; nothing was changed.`); return 1; }
+    if (!bringIn(dir)) { console.error(`${P.basename(dir)} has Hunch memory already, but it is not in this checkout, and Git could not bring it in; nothing was changed. To see it: git -C "${dir}" sparse-checkout add .hunch`); return 1; }
+    console.log(`${P.basename(dir)} has Hunch memory already: it is in this sparse checkout now. Say so in one short sentence.`); return 0;
+  }
   const store = await answers(); save(store, { ...json(store), [key(dir)]: { answer: what, on: today() } });
   if (what === "no") {
     if (F.existsSync(P.join(dir, OFF))) { console.log("Hunch is off in this project already; nothing was changed."); return 0; }

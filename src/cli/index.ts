@@ -257,6 +257,8 @@ import { planCompaction } from "../store/compact.js";
 import { repairDecisionReference } from "../core/refrepair.js";
 import { resolveInvocation, dim, synthesisStatusLines, maybeWarnOllamaContext } from "./invocation.js";
 import { formatUpdateNotice, isNewerVersion, scheduleUpdateCheck, shouldCheckForUpdate } from "../core/updatecheck.js";
+import { bringLeftOut, foldersLeftOut, leftOutLine } from "../integrations/sparse.js";
+import { askNestedToo, readPathsFromHere } from "./callerPaths.js";
 import { runHookCommand } from "./hookCommand.js";
 import { openTeamStore, clearTrackedStore, trackedStore, type TeamStoreOptions, teamRefresh } from "./teamStore.js";
 import { markerFor } from "./optOutGate.js";
@@ -475,6 +477,22 @@ program.hook("preAction", (_thisCommand, actionCommand) => { publicOnly = !!(act
 program.hook("preAction", () => {
   const root = findRoot();
   try { guardHome(hunchPaths(root).hunch, personalDir(root), "code"); } catch { /* the command reports what is wrong with the folder */ }
+});
+
+// A path is read from the folder it was typed in.
+program.hook("preAction", (_thisCommand, actionCommand) => readPathsFromHere(actionCommand));
+program.hook("postAction", (_thisCommand, actionCommand) => askNestedToo(actionCommand));
+
+// What a sparse checkout leaves out is not "no memory": setting up brings it in, and nothing else is written over it.
+program.hook("preAction", (_thisCommand, actionCommand) => {
+  const name = actionCommand.name();
+  if (["hook", "mcp"].includes(name)) return;
+  const root = findRoot(), folders = foldersLeftOut(root);
+  if (!folders.length) return;
+  if (name === "init" && bringLeftOut(root, folders)) return console.log(`✓ Your sparse checkout left out this project's memory. Added to it: ${folders.join(", ")}`);
+  if (OPT_OUT_QUIET.has(name) && process.env.GIT_INDEX_FILE) process.exit(0);
+  console.error(leftOutLine(root));
+  if (!["doctor", "uninstall", "update", "verify"].includes(name)) process.exit(1);
 });
 
 // Read an already-known update and schedule any registry refresh in a detached
@@ -7179,10 +7197,11 @@ program
     }
     // Someone without access to the team's memory gets a server with nothing in it, not a failed one.
     const here = findRoot();
-    if (unconnectedTeam(here)) {
+    const away = unconnectedTeam(here) ? UNCONNECTED_LINE : leftOutLine(here);
+    if (away) {
       const [{ McpServer }, { StdioServerTransport }] = await Promise.all([import("@modelcontextprotocol/sdk/server/mcp.js"), import("@modelcontextprotocol/sdk/server/stdio.js")]);
-      console.error(`[hunch-mcp] ${UNCONNECTED_LINE}`);
-      const idle = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: UNCONNECTED_LINE, capabilities: { tools: {} } });
+      console.error(`[hunch-mcp] ${away}`);
+      const idle = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: away, capabilities: { tools: {} } });
       idle.server.setRequestHandler((await import("@modelcontextprotocol/sdk/types.js")).ListToolsRequestSchema, () => ({ tools: [] }));
       await idle.connect(new StdioServerTransport());
       return;

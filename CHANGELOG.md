@@ -81,6 +81,9 @@
 - `hunch supersede` refuses a new decision that is itself withdrawn, and `hunch drift` no longer advises it. Following that advice could leave no decision in force.
 - **Damaged rules are named everywhere.** A rule with a mistyped value was off while `hunch sync` said that everything is in order. `hunch`, `hunch sync` and `hunch doctor` now give the same count, and `hunch doctor` says what is wrong and finds the last copy that can be read.
 - A record saved by a Windows editor, or a rule's place written as `/src/pay/**` or `./src/pay/**`, now works.
+- **A path means the file in the folder you work in.** In a package of a monorepo, a rule about `src/config.ts` was saved for a file at the top of the repository that didn't exist, and nobody ever got it. Saving and asking now both mean the package's own file, for patterns like `src/**` too. Where the top has the same name, Hunch says which one it took.
+- **A submodule's own rules arrive in the main project too.** Working from the main project, an edit in a submodule with its own Hunch memory got no word from it, not even from a blocking rule. The same goes for commands, for questions and for other repositories inside the project.
+- **A sparse checkout no longer looks like a project without memory.** `hunch init` set up an empty memory over the team's and changed its settings. It now brings the memory into your checkout as it is, and every other command says that it is left out. The plugin doesn't offer to add Hunch there.
 
 ## 2.2.0 — 2026-12-26
 
