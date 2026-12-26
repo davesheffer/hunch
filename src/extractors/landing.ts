@@ -252,7 +252,11 @@ const olderCommit = (root: string, a: Decision, b: Decision): number => {
   const key = [root, a.commit, b.commit].join("\0");
   const base = bases.get(key) ?? git(["merge-base", a.commit, b.commit], root).trim();
   if (base && bases.size < 10_000) bases.set(key, base);
-  return !base ? 0 : sameCommit(base, a.commit) ? -1 : sameCommit(base, b.commit) ? 1 : 0;
+  if (base && sameCommit(base, a.commit)) return -1;
+  if (base && sameCommit(base, b.commit)) return 1;
+  // Side by side, one the other's amend: this checkout made them in an order (newest first here).
+  const own = ownCommits(root), at = (d: Decision): number => own.findIndex((c) => sameCommit(c.sha, d.commit!));
+  return at(a) < 0 || at(b) < 0 ? 0 : at(b) - at(a);
 };
 
 /** The same change recorded twice (picked to another branch that was then merged, or captured
