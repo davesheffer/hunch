@@ -32,7 +32,7 @@ import { JsonStore } from "./jsonStore.js";
 import { guardHome } from "./privateGate.js";
 import { KeptRecords } from "./keptRecords.js";
 import { isPersonalKind, personalDir, workingPrivately } from "./personalHome.js";
-import { memoryPolicy, memoryPolicyProblem, readConfig, STRUCTURAL_KINDS, type HunchConfig, type MemoryPolicy } from "../core/config.js";
+import { memoryPolicy, memoryPolicyProblem, newerHunchNeeded, readConfig, STRUCTURAL_KINDS, type HunchConfig, type MemoryPolicy } from "../core/config.js";
 import { readRepoProfile } from "../core/repoProfile.js";
 import {
   checkoutCommonDir,
@@ -373,6 +373,10 @@ export class HunchStore {
         }
       });
     }
+    const min = newerHunchNeeded(paths);
+    if (min) for (const json of [this.json, this.privateJson]) json?.setWriteGuard((kind) => {
+      if (!STRUCTURAL_KINDS.includes(kind)) throw new Error(`Refused: this project asks for Hunch ${min} or newer (memory.min_version in .hunch/config.json) and this is ${HUNCH_VERSION}; nothing was written. Run \`hunch update\`. Reading still works.`);
+    });
   }
 
   /** Human-facing warning for the compatibility-preserving env-first resolution.

@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { pendingSignoffs } from "../integrations/signoffSession.js";
 import { readEvents } from "../core/events.js";
 import { findLeftovers } from "../core/leftovers.js";
+import { configNeeds } from "../core/config.js";
 import { hunchPaths, hunchPathsForDir } from "../core/paths.js";
 import { deliveredSince } from "../core/served.js";
 import { unpushedMemory } from "../extractors/git.js";
@@ -32,6 +33,7 @@ export function needsYou(store: HunchStore, root: string): string[] {
   const sign = pendingSignoffs(store).needed.length, left = findLeftovers(store, root).length;
   const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0, broken = store.unparseableFiles().length;
   return [
+    ...configNeeds(hunchPaths(root)),
     ...(broken ? [`${many(broken, "saved record")} can't be read and ${broken === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken === 1 ? "it" : "them"} back`] : []),
     ...(memoryElsewhere(root) ? ["this project's memory, kept in a private place, isn't connected on this computer: hunch private --repo <its address>"] : []),
     ...(sign ? [`${many(sign, "rule or decision", "rules or decisions")} to sign: tell your assistant "what needs my sign-off?"`] : []),

@@ -1,12 +1,15 @@
 import { basename } from "node:path";
 import { DRIFT_PLAIN } from "../core/driftAdvice.js";
 import { computeDrift, type DriftFinding } from "../core/drift.js";
+import { configNeeds, savingStopped } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
 import { topicCollisions } from "../core/topics.js";
 import { isGitRepo, isLinkedWorktree, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
 import { isParserLoadError } from "../extractors/nativeTreeSitter.js";
 import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
+import { hooksToRenew } from "../integrations/health.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
+import { bringBackEnglish } from "../integrations/lostEnglish.js";
 import { moveCameBack } from "../integrations/homePolicy.js";
 import { refreshMadrCorpus } from "../integrations/madrManifest.js";
 import { refreshExistingGrounding } from "../integrations/providers.js";
@@ -27,7 +30,8 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   const attempt = async (what: string, step: () => void | Promise<void>): Promise<void> => {
     try { await step(); } catch (e) { failed.push(`${what}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`); }
   };
-  const alone = store.workingPrivately, git = isGitRepo(root), homes = new Set<MemoryHome>();
+  const paths = hunchPaths(root), stopped = !!savingStopped(paths);
+  const alone = store.workingPrivately || stopped, git = isGitRepo(root), homes = new Set<MemoryHome>();
 
   if (pulled === "updated") did.push("Got your team's latest memory");
 
@@ -47,8 +51,14 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
     if (fixed.length) did.push(`Brought Hunch's Git hooks up to date: ${fixed.join(", ")}`);
   });
 
+  if (git && !alone) await attempt("English lines", () => {
+    const back = bringBackEnglish(store, paths.hunch);
+    for (const home of back.homes) homes.add(home);
+    if (back.count) did.push(`Brought back the English line of ${many(back.count, "record")}, which an older Hunch had dropped`);
+  });
+
   let cameBack: string | null = null;
-  await attempt("Records an older branch brought back", () => {
+  if (!stopped) await attempt("Records an older branch brought back", () => {
     const back = moveCameBack(store, root);
     if (back?.did) { did.push(back.did); homes.add("private"); }
     cameBack = back?.needs ?? null;
@@ -67,7 +77,7 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
     store.reindexIfMoved();
   });
 
-  await attempt("Generated documents", () => {
+  if (!stopped) await attempt("Generated documents", () => {
     const refreshed = refreshExistingGrounding(root, store);
     if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}`);
     const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
@@ -75,8 +85,8 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   });
 
   await attempt("Saving", () => {
-    if (store.autoCommit && homes.size) flushMemoryHomes(store, hunchPaths(root).hunch, homes, "hunch: put memory in order");
-    const waiting = store.privateDir && !alone ? unpushedMemory(store.privateDir) : 0;
+    if (store.autoCommit && homes.size) flushMemoryHomes(store, paths.hunch, homes, "hunch: put memory in order");
+    const waiting = store.privateDir && !store.workingPrivately ? unpushedMemory(store.privateDir) : 0;
     if (!waiting) return;
     const sent = syncExistingHunch(store.privateDir!, root, undefined, sharedRemoteFor(store));
     if (sent === "failed") failed.push(`${many(waiting, "saved change")} could not be sent to your team. Hunch keeps trying`);
@@ -85,7 +95,11 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
 
   const drift = computeDrift(store, root), left = plainly(drift.findings);
   for (const [topic, both] of topicCollisions(store.told())) left.push(`"${topic}" has ${both.length} current decisions: ${both.map((d) => d.id).join(", ")}`);
+  const forAssistant = left.length > 0;
+  left.unshift(...configNeeds(paths));
   if (memoryStranded(root)) left.push("New memory goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager");
+  const older = hooksToRenew(root).map((name) => ({ cursor: "Cursor", vscode: "Copilot", antigravity: "Antigravity" })[name]);
+  if (older.length) left.push(`${older.join(" and ")} ${older.length === 1 ? "doesn't" : "don't"} tell this version everything it listens to: hunch update`);
   if (cameBack) left.push(cameBack);
   const sign = pendingSignoffs(store).needed.length;
 
@@ -98,7 +112,7 @@ export async function putInOrder(store: HunchStore, root: string, pulled: string
   if (away) lines.push(`  • ${ELSEWHERE}`);
   for (const l of left) lines.push(`  • ${l}`);
   if (sign) lines.push(`  • ${many(sign, "rule or decision", "rules or decisions")} to sign. Tell your assistant: "what needs my sign-off?"`);
-  if (left.length) lines.push("", "  Tell your assistant: \"fix what hunch drift lists\".");
+  if (forAssistant) lines.push("", "  Tell your assistant: \"fix what hunch drift lists\".");
   return lines.join("\n");
 }
 

@@ -13,6 +13,7 @@ import { boundedExecFileSync } from "../core/boundedSpawn.js";
 import { memoryWriteRefusal, removeLockDir, writeFileAtomic } from "../core/io.js";
 import { hunchAttributesAreSafe, hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
+import { ownConfigChange } from "../core/config.js";
 import { samePlace } from "../core/paths.js";
 import { diffWithoutSecrets } from "../core/redaction.js";
 import { notebookSource } from "../core/codeFiles.js";
@@ -1004,6 +1005,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
       }
       return false;
     };
+    const configStays = opts.push === false && leavesConfigOut(hunchDir);
     // null: the pre-sweep index could not be read, so nothing is held back (base).
     let preStaged: Set<string> | null = new Set<string>();
     if (opts.push !== false) {
@@ -1039,7 +1041,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
           preStaged = null;
         }
       }
-      run(["add", "--", "."]);
+      run(["add", "--", ".", ...(configStays ? [":(exclude)config.json"] : [])]);
     }
     // Snapshot replacement can remove stale per-record JSON. Only a push-capable
     // private/shared store may stage those deletions: the publication boundary
@@ -1085,7 +1087,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
     // A record nobody can read never replaces a good one; `hunch status` names it.
     const broken = staged.memory.filter((path) => unreadableRecordFile(join(hunchDir, path)));
     for (let index = 0; index < broken.length; index += 128) run(["reset", "-q", "--", ...broken.slice(index, index + 128)]);
-    let memoryPaths = broken.length ? staged.memory.filter((path) => !broken.includes(path)) : staged.memory;
+    let memoryPaths = staged.memory.filter((path) => !broken.includes(path) && !(configStays && path === "config.json"));
     if (memoryPaths.length === 0) return null;
     // Held captures (a state write under an active capture hold) are decided from what git
     // ACTUALLY staged, under this lock; any doubt commits everything, as base.
@@ -3206,6 +3208,14 @@ export function hunchDirChangedPaths(hunchDir: string): { all: string[]; untrack
   const others = gitRawSafeIsolated(["ls-files", "--others", "-z", "--exclude-standard", "--", "."], hunchDir);
   if (diff === null || others === null) return null;
   return { all: memoryPathsOfNul([diff, others]), untracked: new Set(memoryPathsOfNul([others])) };
+}
+
+/** Whether a commit Hunch makes or adds to leaves config.json out: a person changed it (ownConfigChange).
+ *  A project's very first commit takes it: nobody has another one yet. */
+export function leavesConfigOut(hunchDir: string): boolean {
+  if (!existsSync(join(hunchDir, "config.json"))) return false;
+  const committed = gitRawSafeIsolated(["show", "HEAD:./config.json"], hunchDir);
+  return !ownConfigChange(hunchDir, committed) && (committed !== null || gitRawSafeIsolated(["rev-parse", "--verify", "--quiet", "HEAD"], hunchDir) !== null);
 }
 
 /** Tracked files removed from the worktree and not staged as a deletion (index vs worktree),

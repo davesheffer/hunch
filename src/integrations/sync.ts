@@ -44,7 +44,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import type { HunchStore, Privacy } from "../store/hunchStore.js";
 import type { EntityKind } from "../core/types.js";
 import { holdsEveryWrite, readAutoCommitPolicy } from "../core/config.js";
-import { checkedOutBranch, commitRepairStatus, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, unreadableRecordFile, worktreePaths, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
+import { checkedOutBranch, commitRepairStatus, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, leavesConfigOut, lazyMemoryRepoProbe, onDefaultBranch, unreadableRecordFile, worktreePaths, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
 import { createdAfterLock, ownerInstance, selfStartToken } from "../core/procstart.js";
 import { lockIsTaken, takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
@@ -248,6 +248,7 @@ export function recordHeldCaptures(publicHunchDir: string): Set<string> | null {
       // Snapshot inside the lock: a concurrent writer's entry is never replaced by a stale list.
       const changed = hunchDirChangedPaths(publicHunchDir);
       if (changed === null) return;
+      if (changed.all.includes("config.json") && leavesConfigOut(publicHunchDir)) changed.all = changed.all.filter((path) => path !== "config.json");
       dirty = new Set(changed.all);
       if (nextCommit) {
         // Tracked-modified and untracked, each with the hash of its current bytes: the
@@ -665,6 +666,10 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
     let restored: string[] = [];
     const locked = withHeldLock(publicHunchDir, () => {
       let { entries: held, staged: ownStaged } = readHeldFile(publicHunchDir);
+      if ("config.json" in held && leavesConfigOut(publicHunchDir)) {
+        const { "config.json": _, ...records } = held;
+        writeHeldCaptures(publicHunchDir, held = records);
+      }
       restored = store ? restoreHere(publicHunchDir, env, store) : [];
       if (restored.length) writeHeldCaptures(publicHunchDir, held = { ...held, ...Object.fromEntries(restored.map((path) => [path, heldHashOf(publicHunchDir, path)])) });
       const done = settledHeld(publicHunchDir, env, held);
@@ -708,7 +713,7 @@ export function foldHeldCaptures(publicHunchDir: string): FoldResult {
         const recorded = held[path]!;
         const wt = worktreeBytes(publicHunchDir, path);
         if (wt === null || sha256Of(wt) !== recorded) {
-          result = none(`held .hunch/ files not staged: ${path} changed since Hunch held it`);
+          result = none(`.hunch/${path} was changed after Hunch saved it, so what is waiting stays out of this commit and goes along with the next one`);
           return;
         }
         let idx = index.get(path);
@@ -863,7 +868,7 @@ export function publicCommitHold(publicHunchDir: string): string | null {
     case "invalid":
       return `not auto-committed: ${policy.problem} — ${stays}`;
     case "next-commit":
-      return 'not auto-committed: .hunch/config.json sets "auto_commit": "next-commit" — your next commit carries it (pre-commit hook)';
+      return "goes along with your next commit";
     case "milestones":
       return "not committed yet: Hunch commits memory once, when this operation is finished (or run hunch milestone)";
     case "branches": {

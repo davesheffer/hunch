@@ -51,6 +51,46 @@ const SINGLE_FILE: Partial<Record<EntityKind, string>> = {
 
 const encode = (v: unknown): string => JSON.stringify(v, null, 2) + "\n";
 
+/** Top-level fields a newer Hunch wrote and this one doesn't know. They hang on a loaded record
+ *  under a symbol: a spread copy of it keeps them, while no reader, answer or check sees them.
+ *  Named with the id, so a record made from another one doesn't take them along. */
+const UNKNOWN_FIELDS = Symbol("hunch.unknownFields");
+type Unknown = { id: unknown; fields: Record<string, unknown> };
+
+const NO_KEPT_FIELDS: ReadonlySet<EntityKind> = new Set(["symbols", "edges", "resources"]);
+/** The field names of a kind, or null for one that accepts no others (or is rebuilt from the code). */
+const knownFields = new Map<EntityKind, ReadonlySet<string> | null>();
+function fieldsOf(kind: EntityKind): ReadonlySet<string> | null {
+  let known = knownFields.get(kind);
+  if (known === undefined) {
+    const schema = SCHEMAS[kind] as unknown as { shape: Record<string, unknown>; def: { catchall?: unknown } };
+    knownFields.set(kind, known = NO_KEPT_FIELDS.has(kind) || schema.def.catchall ? null : new Set(Object.keys(schema.shape)));
+  }
+  return known;
+}
+
+function unknownFields(kind: EntityKind, raw: unknown): Record<string, unknown> | null {
+  const known = fieldsOf(kind);
+  if (!known || !raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const found = Object.entries(raw).filter(([key]) => !known.has(key));
+  return found.length ? Object.fromEntries(found) : null;
+}
+
+/** The validated record, still carrying what this Hunch doesn't know about it. */
+function withUnknown<T>(kind: EntityKind, record: T, raw: unknown): T {
+  const fields = unknownFields(kind, raw);
+  return fields ? { ...record, [UNKNOWN_FIELDS]: { id: (record as { id?: unknown }).id, fields } satisfies Unknown } : record;
+}
+
+/** What goes to disk for `validated`: with the unknown fields of the record it was made from (`given`)
+ *  and of the one it replaces there (`before`). */
+function forDisk<T extends { id: string }>(kind: EntityKind, validated: T, given: unknown, before?: unknown): T {
+  const carried = (given as { [UNKNOWN_FIELDS]?: Unknown } | null)?.[UNKNOWN_FIELDS];
+  const there = (before as { id?: unknown } | null | undefined)?.id === validated.id ? unknownFields(kind, before) : null;
+  if (!there && carried?.id !== validated.id) return validated;
+  return { ...validated, ...(carried?.id === validated.id ? carried.fields : {}), ...there };
+}
+
 /** Records per part of an index file written or read piece by piece. */
 const INDEX_PART_RECORDS = 1000;
 const INDEX_READ_BYTES = 4 * 1024 * 1024;
@@ -391,8 +431,9 @@ export class JsonStore {
   private fromKept<K extends EntityKind>(kind: K, entries: readonly KeptEntry[]): EntityFor[K][] {
     return entries.flatMap((e) => {
       try {
-        const r = SCHEMAS[kind].safeParse(this.migrate(kind, JSON.parse(e.text), e.version));
-        return r.success && `${kind}/${(r.data as { id: string }).id}.json` === e.path ? [r.data as EntityFor[K]] : [];
+        const raw = this.migrate(kind, JSON.parse(e.text), e.version);
+        const r = SCHEMAS[kind].safeParse(raw);
+        return r.success && `${kind}/${(r.data as { id: string }).id}.json` === e.path ? [withUnknown(kind, r.data as EntityFor[K], raw)] : [];
       } catch { return []; }
     });
   }
@@ -900,9 +941,10 @@ export class JsonStore {
     const schema = SCHEMAS[kind];
     const version = this.schemaVersion(); // read the manifest ONCE per load, not per record
     const file = join(directory.lexical, single);
-    const take = (raw: unknown): void => {
-      const r = schema.safeParse(this.migrate(kind, raw, version));
-      if (r.success) each(r.data as EntityFor[K]);
+    const take = (stored: unknown): void => {
+      const raw = this.migrate(kind, stored, version);
+      const r = schema.safeParse(raw);
+      if (r.success) each(withUnknown(kind, r.data as EntityFor[K], raw));
       else {
         skippedNames.add(single);
         console.warn(`[hunch] skipping invalid ${kind} record: ${r.error.issues[0]?.message}`);
@@ -974,7 +1016,8 @@ export class JsonStore {
         console.warn(`[hunch] skipping corrupt ${kind}/${name}: ${(e as Error).message}`);
         continue;
       }
-      const r = schema.safeParse(this.migrate(kind, raw, version));
+      raw = this.migrate(kind, raw, version);
+      const r = schema.safeParse(raw);
       if (!r.success) {
         skippedNames.add(name);
         console.warn(`[hunch] skipping invalid ${kind}/${name}: ${r.error.issues[0]?.message}`);
@@ -990,7 +1033,7 @@ export class JsonStore {
         seenMisnamed.add(id);
       }
       if (kind === "findings" && isOwnMeasurement(r.data)) continue;
-      out.push(r.data as EntityFor[K]);
+      out.push(withUnknown(kind, r.data as EntityFor[K], raw));
     }
     return out;
   }
@@ -1121,19 +1164,30 @@ export class JsonStore {
       // Locked: the read-modify-write below is what issue #35 races.
       this.withSingleFileLock(kind, directory, () => {
         const f = this.fileFor(kind, validated.id);
-        const arr = this.readRawArray(kind, directory, f).filter((r) => (r as { id?: string })?.id !== validated.id);
-        arr.push(validated);
+        const all = this.readRawArray(kind, directory, f);
+        const arr = all.filter((r) => (r as { id?: string })?.id !== validated.id);
+        arr.push(forDisk(kind, validated, record, all.find((r) => (r as { id?: string })?.id === validated.id)));
         arr.sort((a, b) => String((a as { id?: string })?.id).localeCompare(String((b as { id?: string })?.id)));
         this.writeIndexFile(directory, f, arr, this.maxBytes(kind));
       });
     } else {
       const file = this.fileFor(kind, validated.id);
       const isNew = !!this.kept && !this.lstatOrMissing(file);
-      this.writeContainedFile(directory, file, encode(validated), this.maxBytes(kind));
-      this.kept?.note(kind, validated.id, encode(validated), this.schemaVersion(), isNew);
+      const text = encode(forDisk(kind, validated, record, this.storedRaw(kind, directory, file)));
+      this.writeContainedFile(directory, file, text, this.maxBytes(kind));
+      this.kept?.note(kind, validated.id, text, this.schemaVersion(), isNew);
     }
     this.invalidate(kind);
     return validated;
+  }
+
+  /** The record file about to be replaced, in the current shape; null when there is none to read. */
+  private storedRaw(kind: EntityKind, directory: SafeDirectory, file: string): unknown {
+    if (!fieldsOf(kind)) return null;
+    try {
+      const text = this.readContainedFile(directory, file, this.maxBytes(kind));
+      return text?.trim() ? this.migrate(kind, JSON.parse(text), this.schemaVersion()) : null;
+    } catch { return null; }
   }
 
   /** Write a new per-record file, or return null when a file for that id already exists.
@@ -1144,8 +1198,9 @@ export class JsonStore {
     const validated = SCHEMAS[kind].parse(record) as EntityFor[K] & { id: string };
     this.assertSafeRecordId(validated.id);
     const directory = this.safeKindDirectory(kind, true)!;
-    if (!this.writeContainedFile(directory, this.fileFor(kind, validated.id), encode(validated), this.maxBytes(kind), true)) return null;
-    this.kept?.note(kind, validated.id, encode(validated), this.schemaVersion(), true);
+    const text = encode(forDisk(kind, validated, record));
+    if (!this.writeContainedFile(directory, this.fileFor(kind, validated.id), text, this.maxBytes(kind), true)) return null;
+    this.kept?.note(kind, validated.id, text, this.schemaVersion(), true);
     this.invalidate(kind);
     return validated;
   }
@@ -1169,7 +1224,7 @@ export class JsonStore {
       });
       return;
     }
-    const validated = records.map((r) => schema.parse(r));
+    const validated = records.map((r) => forDisk(kind, schema.parse(r) as { id: string }, r));
     for (const record of validated) this.assertSafeRecordId(String((record as { id: string }).id));
     this.invalidate(kind);
     const directory = this.safeKindDirectory(kind, true)!;
@@ -1461,7 +1516,9 @@ export class JsonStore {
    *  step counts as a failure, so the record stays in its original shape. */
   private tryMigrate(kind: EntityKind, raw: unknown, version: number): { success: true; data: unknown } | { success: false } {
     try {
-      return SCHEMAS[kind].safeParse(this.migrate(kind, raw, version));
+      const now = this.migrate(kind, raw, version);
+      const r = SCHEMAS[kind].safeParse(now);
+      return r.success ? { success: true, data: { ...r.data, ...unknownFields(kind, now) } } : { success: false };
     } catch {
       return { success: false };
     }
