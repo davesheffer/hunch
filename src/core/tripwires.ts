@@ -75,6 +75,10 @@ const forked = (name: string, want: string): boolean => { const w = want.split("
  *  around it. A choice for Rails doesn't choose `rspec-rails`. */
 export function factMatches(spec: Spec, fact: Fact, itself = false): boolean {
   const name = fact.name.toLowerCase();
+  if (fact.kind === "host") { // `https://api.mapbox.com/…` is Mapbox without its package
+    const own = spec.name.replace(/^@/, "").split(/[/:]/)[0]!;
+    return (spec.kind === "pkg" || spec.kind === "npm" || spec.kind === "pypi") && own.length > 3 && !spec.name.includes("*") && !PLAIN.has(own) && !HOMONYMS.has(own) && name.split(".").at(-2) === own;
+  }
   if (name.startsWith("docker.io/") && !spec.name.startsWith("docker.io/")) return false; // the same image a second time, for who pulls from there
   if (!itself && LIBRARY.has(spec.kind) && !spec.name.includes("*") && inside(spec, fact, name)) return true;
   if (spec.kind === "pkg") return FILEISH.has(fact.kind) ? named(fact, name, spec.name) : named(fact, name, spec.name);
@@ -158,7 +162,7 @@ function named(fact: Fact, name: string, want: string): boolean {
     case "composer": return under(name, want, "/") || (bare && name.split("/").includes(want));
     case "php": { const n = name.split("\\"); return under(name, want.replace(/\//g, "\\"), "\\") || (bare && n[0] === want); }
     case "java": { if (under(name, want, ".")) return true; if (!bare) return false; const n = name.split("."); return n.length > 2 && (n[1] === want || (/^(?:apache|springframework|google|amazonaws|jetbrains|eclipse|github)$/.test(n[1]!) && n[2] === want)); }
-    case "maven": { const [g = "", a = ""] = name.includes(":") ? name.split(":") : ["", name]; return mavenNamed(name, want) || (bare && (a.startsWith(`${want}-`) || g.split(".")[1] === want)); }
+    case "maven": { const [g = "", a = ""] = name.includes(":") ? name.split(":") : ["", name]; const own = g.split("."); return mavenNamed(name, want) || (bare && (a.startsWith(`${want}-`) || own[1] === want || (own.length > 2 && own.at(-1) === want))); }
     case "nuget": case "hex": return under(name, want, ".");
     case "gem": return name === want || dist(name) === dist(want) || name.startsWith(`${want}/`) || (bare && name.startsWith(`${want}-`));
     case "crate": return dist(name) === dist(want) || (bare && dist(name).startsWith(`${dist(want)}-`));
@@ -278,6 +282,20 @@ function subjects(alternative: string): { subject: string; examples: string } {
 const IMAGES = /\b(?:server|docker|container|base)?\s*images?$/i;
 const stripped = (s: string): string => { for (let was = ""; was !== s;) { was = s; s = s.replace(VERBS, ""); } return s.trim(); };
 
+/** Files an option names that are there for nothing else: "asdf (.tool-versions)", "Task (Taskfile.yml)",
+ *  "notebooks (.ipynb)". Not `index.ts` or `config.yml`, which everybody has. */
+function filesNamed(alternative: string): string[] {
+  const out: string[] = [];
+  for (const m of alternative.matchAll(/(?:^|[\s(`"',/])(\.[a-z][\w-]{2,}(?:\.\w+)?)(?=$|[\s)`"',.;:])/g)) {
+    const end = /^\.(ipynb|mdx|cjs|scss|sass|less|coffee|jsp|haml|pug|ejs|hbs|proto|tfstate|pem)$/.exec(m[1]!);
+    if (end) out.push(`*.${end[1]}`);
+    else if (/^\.(?:[a-z][\w-]*rc|[\w-]+-versions?|[\w-]+file|[\w-]+ignore|env)(?:\.\w+)?$/.test(m[1]!)) out.push(m[1]!);
+  }
+  const given = /\(\s*`?([\w-]+\.(?:ya?ml|toml|json|js|ts|cjs|mjs|xml|ini|cfg|rb|py))`?\s*\)/.exec(alternative)?.[1];
+  if (given && !/^(?:index|main|app|config|settings|package|tsconfig|setup|server|client|values|chart|pom|types?|utils?|constants|global|styles?|theme|routes?|schema|composer|pyproject|manifest|docker-compose|compose)\./i.test(given)) out.push(given.toLowerCase());
+  return out;
+}
+
 /** What would bring this rejected option back, read from its own words; null when Hunch can't tell. */
 export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "decision" | "related_files"> & Partial<Pick<Decision, "alternatives_rejected">>): RejectedTripwire | null {
   const { subject, examples } = subjects(alternative);
@@ -288,6 +306,7 @@ export function draftTripwire(alternative: string, d: Pick<Decision, "title" | "
   const areas = areaOf(d.related_files);
   const bare = stripped(subject);
   const refused = REFUSAL.test(subject);
+  if (!refused && !REWORK.test(subject)) for (const f of filesNamed(alternative)) if (!chosen.text.includes(f.replace(/^\*/, ""))) deps.add(`file:${f}`);
 
   let idiomatic = false;
   const ways: RegExp[] = [];
@@ -463,13 +482,29 @@ export function tripwiresOf(d: Told, gate?: (alternative: string, d: Told) => bo
   }
   return out;
 }
+/** The names of a family of which the option turns down one part only. */
+function onePartOf(alternative: string): Set<string> {
+  const words = clean(alternative.replace(/\([^)]*\)/g, " , ")).split(/\s+/), out = new Set<string>();
+  for (const f of listed(words.map((w) => token(w)))) {
+    const last = words[f.at + f.words - 1] ?? "", next = words[f.at + f.words] ?? "";
+    const owned = /['’]s$/.test(last) && !!next;
+    if (/[,;:.)]$/.test(last) || !(owned || PART.test(next) || /^built$|^bundled$|^embedded$/.test(next))) continue;
+    specsOf(f.entry!).forEach((s) => out.add(s));
+  }
+  return out;
+}
+const PART = /^(?:streams?|pub\/?sub|modules?|plugins?|extensions?|operators?|connect|triggers?|macros?|helpers?|mixins?|facades?|signals?|hooks?|replay|collections?|scripts?|scripting|dashboards?|ui|console|studio|cloud|enterprise|actors?|workflows?|layers?)[,;.]?$/i;
+
 /** What the assistant gave and what the option's own words say, together: either may name what the
  *  other left out. The draft's identifiers and patterns only where none were given. */
 function joined(given: RejectedTripwire, wide: RejectedTripwire): RejectedTripwire {
   // "Laravel Octane", given as `laravel/octane`: all of Laravel is not meant.
   const makers = new Set(given.forbids.deps.map(parseSpec).flatMap((s) => (s && /^[a-z][\w-]*\/[\w-]/.test(s.name) && new RegExp(`\\b${escape(s.name.split("/")[0]!)}\\s+\\S`, "i").test(given.alternative) ? [s.name.split("/")[0]!] : [])));
   const all = makers.size ? new Set([...makers].flatMap((m) => { const e = libraryNamed(m); return e ? specsOf(e) : [`pkg:${m}`, `pkg:${m}/*`]; })) : null;
-  const draft = all ? { ...wide, forbids: { ...wide.forbids, deps: wide.forbids.deps.filter((x) => !all.has(x)) } } : wide;
+  // "Redis streams", "Guava's CacheBuilder", "the Kubernetes built into Docker Desktop": one part of
+  // it, and what was given says which. The files the option names count all the same.
+  const part = onePartOf(given.alternative);
+  const draft = all || part.size ? { ...wide, forbids: { ...wide.forbids, deps: wide.forbids.deps.filter((x) => !all?.has(x) && !part.has(x)) } } : wide;
   const code = given.forbids.symbols.length || given.forbids.patterns.length ? given : draft;
   // What everybody means by the words holds too: the assistant thought of `curl … | bash`, not of `bash <(curl …)`.
   if (code === given && given.forbids.patterns.length && draft.forbids.patterns.length && draft.scope.every((g) => g.startsWith("**/") || g.startsWith("."))) return { ...given, scope: given.scope.length ? [...new Set([...given.scope, ...draft.scope])] : [], forbids: { ...given.forbids, deps: [...new Set([...given.forbids.deps, ...draft.forbids.deps])], patterns: [...new Set([...given.forbids.patterns, ...draft.forbids.patterns])] } };
@@ -712,6 +747,8 @@ export function passing(alternative: string, evidence: readonly string[], file: 
   if (lacks && !FILLER.has(lacks) && text.toLowerCase().includes(lacks)) return true;
   // A table nobody has used yet can take a plain index.
   if (/\bexist|\blive\b|\blarge\b|\bbig\b/i.test(alternative)) { const on = /\bcreate\s+(?:unique\s+)?index\b.*?\bon\s+(?:only\s+)?([\w."]+)/i.exec(said)?.[1]; if (on && new RegExp(`\\bcreate\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?${escape(on)}(?![\\w.])`, "i").test(text)) return true; }
+  // The tables without the rows are no backup.
+  if (/back.?ups?\b/i.test(alternative) && /pg_dump|mysqldump/i.test(said)) return /\b(?:pg_dump|mysqldump)\b[^\n;|]*?\s(?:--schema-only|-s|--no-data|-d)\s/.test(text);
   if (/\bUSER\s+(?:root|0)\b/.test(said) && /(?:docker|container)file/i.test(file)) { const last = [...text.matchAll(/^\s*USER\s+(\S+)/gim)].at(-1)?.[1] ?? "root"; return !/^(?:root|0)(?::|$)/.test(last); }
   if (/postgres|mysql|mariadb|mongo|redis/i.test(said)) return /(?:\b(?:command|entrypoint|args|run|script)\b|\bdocker run\b)[^#]*?\b(?:psql|pg_dump|pg_restore|pg_isready|mysql|mysqldump|redis-cli|mongosh|mongodump|mongorestore)\b/i.test(text.replace(/\n\s*(?:-\s*)?/g, " ")) && !/statefulset|volumeclaim|\bports?:|containerPort|POSTGRES_(?:PASSWORD|DB|USER)|MYSQL_ROOT|\bservices:/i.test(text);
   if (/^\+?(?:local|session)Storage$/i.test(said.trim())) return /storage\.(?:removeItem|clear)\(/i.test(text) && !/storage(?:\.setItem\(|\s*\[[^\]]+\]\s*=[^=]|\.(?!removeItem|clear|getItem|length|key\b)\w+\s*=[^=])/i.test(text);

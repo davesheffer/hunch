@@ -444,6 +444,7 @@ jinja, jinja2: jinja2
 nunjucks
 mdx: @mdx-js/*
 ~docker: cmd:docker file:dockerfile file:docker-compose.yml file:compose.yaml
+php_codesniffer, php codesniffer, phpcs, phpcbf: squizlabs/php_codesniffer cmd:phpcs cmd:phpcbf
 docker compose, docker-compose, compose: file:docker-compose.yml file:docker-compose.yaml file:compose.yaml file:compose.yml cmd:docker-compose
 docker swarm, swarm: cmd:docker_swarm
 podman: cmd:podman cmd:buildah

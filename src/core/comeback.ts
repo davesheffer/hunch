@@ -144,7 +144,7 @@ const HOLDS_DATA = /(?:^|\/)(?!(?:package|composer|tsconfig[\w.-]*|jsconfig|deno
 
 /** A line that takes the rejected thing out, or only tells about it: `localStorage.removeItem(…)`,
  *  `drop column deleted_at`, `echo "don't run kubectl apply yourself"`. */
-const takesAway = (line: string): boolean => !RUNS_IT.test(line) && (/\.(?:remove|delete|clear|unset)(?:Item|Key|Cookie)?\(|\bdrop\s+(?:column|table|index|constraint|view|trigger|function|schema|extension)\b|^\s*delete\s+from\b|\b(?:uninstall|unregister|unsubscribe)\b|\b(?:rm|del|unset|remove|purge|prune)\s+-?\S|\bsystemctl\s+(?:--\S+\s+)*(?:disable|stop|mask)\b/i.test(line)
+const takesAway = (line: string): boolean => !RUNS_IT.test(line) && !/\brm\b[^&;|]*(?:&&|;|\|\|)\s*(?!rm\b)\w/.test(line) && (/\.(?:remove|delete|clear|unset)(?:Item|Key|Cookie)?\(|\bdrop\s+(?:column|table|index|constraint|view|trigger|function|schema|extension)\b|^\s*delete\s+from\b|\b(?:uninstall|unregister|unsubscribe)\b|\b(?:rm|del|unset|remove|purge|prune)\s+-?\S|\bsystemctl\s+(?:--\S+\s+)*(?:disable|stop|mask)\b/i.test(line)
   || /^[\s@-]*(?:echo|printf|write-host|puts|print|console\.(?:log|warn|info|error)|logger?\.\w+)\b[\s(]*(["'`])(?:(?!\1).)*\1[\s);]*$/i.test(line));
 /** `os.system("rm -rf …")` takes out files, not itself. */
 const RUNS_IT = /\b(?:system|popen|exec\w*|spawn\w*|run|call|check_\w+|Command|sh|shell)\s*\(/i;
@@ -198,6 +198,7 @@ export function comebackLine(hit: { decision: string; alternative: string; chose
 
 const SHOWN: Partial<Record<Fact["kind"], (f: Fact) => string>> = {
   image: (f) => `image ${f.name}${f.qual ? `:${f.qual}` : ""}`, action: (f) => `uses ${f.name}`, tf: (f) => `terraform ${f.name}`, kind: (f) => `kind ${f.name}`,
+  host: (f) => `calls ${f.name}`,
   setting: (f) => `switches on ${f.name}`,
   cmd: (f) => `runs ${f.name}`, file: (f) => `adds ${f.name}`, chart: (f) => `chart ${f.name}`, sys: (f) => `installs ${f.name}`, packagemanager: (f) => `package manager ${f.name}`,
 };

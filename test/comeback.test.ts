@@ -382,3 +382,25 @@ test("a switched-off check, a generator that is run and an image from Docker Hub
   assert.deepEqual(back(hub, added("Dockerfile", "FROM registry.acme.example/mirror/node:22-slim\n")), []);
   assert.deepEqual(back(hub, added("compose.yaml", "services:\n  web:\n    image: shop-web:local\n")), []);
 });
+
+test("one part of a tool is not the tool, and a tool comes back by its address, its file or its first line", () => {
+  const streams = given({ title: "The queue is a table", alternatives_rejected: ["Redis streams or another queue server"] }, "composer:symfony/redis-messenger");
+  assert.deepEqual(back(streams, added("compose.yaml", "services:\n  cache:\n    image: redis:7\n")), []);
+  const guava = given({ title: "Caffeine for caches", alternatives_rejected: ["Guava's CacheBuilder"], related_files: ["src/A.java"] }, "pattern:com\\.google\\.common\\.cache in src");
+  assert.deepEqual(back(guava, added("src/B.java", "import com.google.common.collect.Multimaps;\n")), []);
+  assert.equal(back(guava, added("src/B.java", "import com.google.common.cache.CacheBuilder;\n")).length, 1);
+  const lambda = given({ title: "Jobs run on ECS", alternatives_rejected: ["AWS Lambda functions"] });
+  assert.equal(back(lambda, added("infra/a.tf", 'resource "aws_lambda_function" "x" {}\n')).length, 1);
+
+  const maps = given({ title: "Our own Nominatim", alternatives_rejected: ["Mapbox"] });
+  assert.deepEqual(back(maps, added("src/geo.py", 'URL = "https://api.mapbox.com/search"\n')), ["calls api.mapbox.com"]);
+  assert.deepEqual(back(maps, added("src/geo.py", 'HELP = "https://docs.mapbox.com/help"\n')), []);
+  const asdf = given({ title: "mise pins the tools", alternatives_rejected: ["asdf (.tool-versions)"] });
+  assert.equal(back(asdf, added(".tool-versions", "nodejs 22.12.0\n")).length, 1);
+  const books = given({ title: "No notebooks", alternatives_rejected: ["Jupyter notebooks (.ipynb)"] });
+  assert.equal(back(books, added("a/pricing.ipynb", '{"cells": []}\n')).length, 1);
+  const deno = given({ title: "Node is the runtime", alternatives_rejected: ["Deno as runtime"] });
+  assert.equal(back(deno, added("scripts/prune.ts", "#!/usr/bin/env -S deno run --allow-read\nrun();\n")).length, 1);
+  const barrels = given({ title: "No barrel files", alternatives_rejected: ["Barrel files (index.ts)"] });
+  assert.deepEqual(back(barrels, added("src/index.ts", "start();\n")), []);
+});

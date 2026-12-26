@@ -8,7 +8,7 @@ import { codeView, isProse, lineCode } from "./codeView.js";
 
 export type FactKind =
   | "npm" | "pypi" | "go" | "composer" | "php" | "java" | "maven" | "gem" | "crate" | "nuget" | "hex" | "pub" | "swift" | "c"
-  | "image" | "action" | "tf" | "chart" | "kind" | "cmd" | "sys" | "file" | "packagemanager" | "setting";
+  | "image" | "action" | "tf" | "chart" | "kind" | "cmd" | "sys" | "file" | "packagemanager" | "setting" | "host";
 export interface Fact { kind: FactKind; name: string; /** Image tag or Kubernetes API. */ qual?: string }
 
 /** What Git, Docker or a linter is told to leave alone is not used. */
@@ -18,7 +18,9 @@ const FOREIGN = /(?:^|\/)(?:node_modules|vendor|third_party|dist|\.git|\.hunch|\
 /** A file whose words say nothing about what the project uses. */
 /** Text files that hold packages, not prose. */
 const PACKAGES_TXT = /(?:^|\/)(?:(?:requirements|constraints)(?![\w.-]*lock)[\w.-]*\.(?:txt|in)|requirements\/[\w.-]+\.(?:txt|in)|cmakelists\.txt)$/i;
-export const saysNothing = (file: string): boolean => (isProse(file) && !PACKAGES_TXT.test(file)) || LOCK.test(file) || FOREIGN.test(file) || IGNORES.test(file);
+/** Texts that some projects do not want as such: only that there is one counts. */
+const BY_KIND = /\.(?:ipynb|mdx)$/i;
+export const saysNothing = (file: string): boolean => (isProse(file) && !PACKAGES_TXT.test(file) && !BY_KIND.test(file)) || LOCK.test(file) || (FOREIGN.test(file) && !BY_KIND.test(file)) || IGNORES.test(file);
 
 const ext = (f: string): string => (/\.([A-Za-z0-9]+)$/.exec(f)?.[1] ?? "").toLowerCase();
 const base = (f: string): string => f.slice(f.lastIndexOf("/") + 1).toLowerCase();
@@ -30,7 +32,7 @@ const isDockerfile = (f: string): boolean => /(?:^|\/|\.)(?:dockerfile|container
 const isShell = (f: string): boolean => /\.(?:sh|bash|zsh|ps1)$|(?:^|\/)(?:makefile|justfile|procfile|taskfile\.ya?ml)$|\.mk$/i.test(f);
 
 /** Could a changed line hold a fact at all? Cheap, and lets most edits skip the reading. */
-const CODE_HINT = /\b(?:import|require|require_once|from|use|using|extern|include|library|alias|new|load|script)\b|\\\w|["'`]|=\s*:\w/;
+const CODE_HINT = /\b(?:import|require|require_once|from|use|using|extern|include|library|alias|new|load|script)\b|\\\w|["'`]|=\s*:\w|^#!/;
 export const mayHoldFacts = (file: string, lines: readonly string[]): boolean =>
   !saysNothing(file) && lines.some((l) => l.trim() && (!CODE_FILE.has(ext(file)) || CODE_HINT.test(l)));
 const CODE_FILE = new Set([...JS, ...JVM, "py", "pyi", "go", "rb", "rs", "php", "cs", "fs", "vb", "swift", "dart", "ex", "exs", "c", "h", "cc", "cpp", "hpp", "m", "r", "jl", "lua", "pl", "css", "scss", "html", "sql"]);
@@ -44,6 +46,7 @@ export function factsIn(file: string, text: string, part = false): Fact[] {
   const out: Fact[] = [];
   const name = base(file), e = ext(file);
   if (!part) out.push({ kind: "file", name: file.toLowerCase() });
+  if (BY_KIND.test(file)) return out;
   if (name === "package.json" || name === "deno.json" || name === "deno.jsonc") { fromPackageJson(text, part, out); return out; }
   if (name === "composer.json") { for (const m of text.matchAll(/"([a-z0-9_.-]+\/[a-z0-9_.-]+)"\s*:\s*"[^"]*\d|"([a-z0-9_.-]+\/[a-z0-9_.-]+)"\s*:\s*"(?:\*|dev-[^"]*)"/gi)) out.push({ kind: "composer", name: m[1] ?? m[2]! }); return out; }
   if (name.startsWith(".lintstagedrc")) { for (const m of text.replace(/(["'])[^"'\n]*\1\s*:/g, "").matchAll(/["']([^"'\n]+)["']/g)) commandFacts(m[1]!, out); return out; }
@@ -56,8 +59,14 @@ export function factsIn(file: string, text: string, part = false): Fact[] {
     else if (isShell(file)) for (const l of joined(lines)) commandFacts(l.replace(/^\t?[@-]*|^\w+:\s+(?=\S)/, ""), out);
     else code(e, lines, out);
   }
+  const by = /^#!\s*\/usr\/bin\/env\s+(?:-S\s+)?(.+)/.exec(text);
+  if (by) commandFacts(by[1]!, out);
+  if (CODE_FILE.has(e)) for (const l of lines) for (const m of l.matchAll(CALLED)) if (!/^(?:www|docs?|blog|help|support|status|community|developers?|learn|forum|cdn|raw)\./.test(m[1]!)) out.push({ kind: "host", name: m[1]!.toLowerCase() });
   return out;
 }
+
+/** The address of a service, not of its website. */
+const CALLED = /https?:\/\/((?:[\w-]+\.)+[a-z]{2,}\.[a-z]{2,}|(?:[\w-]+\.){2,}[a-z]{2,})(?=[/"'`:?]|$)/gi;
 
 /** Shell lines with their continuations put back together. */
 const joined = (lines: readonly string[]): string[] => lines.join("\n").replace(/\\\n\s*/g, " ").split("\n");

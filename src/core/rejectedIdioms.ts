@@ -28,6 +28,10 @@ const TF = ["**/*.{tf,tofu,hcl}"];
 export const SHELLS = ["**/*.{sh,bash,yml,yaml}", "**/Makefile", "**/package.json", ...DOCKER];
 
 export const IDIOMS: readonly Idiom[] = [
+  { when: /\b(?:star|wildcard)[- ]imports?\b|\bfrom\s+\S+\s+import\s+\*/i, patterns: ["^\\s*from\\s+[\\w.]+\\s+import\\s+\\*"], words: "`from x import *`", where: ["**/*.py"] },
+  { when: /\bwpf\b/i, patterns: ["<UseWPF>\\s*true"], words: "`<UseWPF>true`", where: ["**/*.csproj", "**/Directory.Build.props"] },
+  { when: /\bwin(?:dows )?forms\b/i, patterns: ["<UseWindowsForms>\\s*true"], words: "`<UseWindowsForms>true`", where: ["**/*.csproj", "**/Directory.Build.props"] },
+  { when: /\bmaui\b/i, patterns: ["<UseMaui>\\s*true"], deps: ["nuget:Microsoft.Maui"], words: "`<UseMaui>true`", where: ["**/*.csproj", "**/Directory.Build.props"] },
   { when: /\bdocker ?hub\b/i, deps: ["image:docker.io/*"], words: "an image from Docker Hub" },
   // JavaScript, TypeScript, React
   { when: /\bdefault[- ]exports?\b|\bexport default\b/i, patterns: ["^\\s*export\\s+default\\b", "^\\s*export\\s*\\{[^}]*\\bas\\s+default\\b"], words: "`export default`", in: JS },
