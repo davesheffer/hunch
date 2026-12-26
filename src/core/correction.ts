@@ -241,6 +241,14 @@ export function buildCorrectionConstraint(input: CorrectionInput, now: string): 
   } as Constraint;
 }
 
+/** The words of a rule without what may differ when it is said again: capitals, quotes, spaces and the last full stop. */
+const ruleKey = (rule: string): string => rule.normalize("NFKC").toLowerCase().replace(/[`"'“”„‘’«»]/g, "").replace(/\s+/g, " ").trim().replace(/[\s.!。;]+$/, "");
+/** The rule that already says this, in the same words. */
+export function sameRule(rules: readonly Constraint[], rule: string): Constraint | undefined {
+  const key = ruleKey(rule);
+  return key ? rules.find((c) => c.status !== "retired" && ruleKey(c.statement) === key) : undefined;
+}
+
 /** A draft said again: it covers the new place too, and what was known about it stays. */
 export function saidAgain(draft: Constraint, now: Constraint, input: CorrectionInput): Constraint {
   // Said for a file the draft leaves out: the later word counts.

@@ -96,6 +96,8 @@ test("the stop hook saves it as an unapproved draft, once, and sends back what i
     assert.doesNotMatch(hook({ ...stop, last_assistant_message: "Hunch rule: Log with the logger only (src/pay.ts and src/queue.ts)" }), /did not save/);
     const both = rules().find((r) => r.statement === "Log with the logger only")!;
     assert.deepEqual([both.scope, both.rationale], [["src/pay.ts", "src/queue.ts"], ""], "no reason is invented");
+    hook({ ...stop, last_assistant_message: "Hunch rule: log with the logger only. (src)" });
+    assert.deepEqual(rules().filter((r) => /logger only/.test(r.statement)).map((r) => r.id), [both.id], "another full stop makes no second rule");
     assert.match(hook({ ...stop, last_assistant_message: "Hunch rule: Retry three times (only while saving in src/pay.ts)" }), /did not save this rule.*can't be read/s);
     assert.equal(rules().length, 3);
   } finally { cleanupDir(root); }

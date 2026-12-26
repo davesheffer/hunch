@@ -25,7 +25,7 @@ import { Command } from "commander";
 import { HOOK_LAUNCHER_FILE, hunchPaths, hunchPathsForDir, type HunchPaths, findRoot, toPosixTarget, isDir, realpathNorm, repoRelativeTarget, safeRepoScope } from "../core/paths.js";
 import { writeFileAtomic } from "../core/io.js";
 import { boundedSpawnSync } from "../core/boundedSpawn.js";
-import { looksLikeCorrection, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
+import { looksLikeCorrection, sameRule, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { registerIntegrationCommands } from "./integrations.js";
@@ -6427,6 +6427,8 @@ program
     const { store, root } = storeFor();
     try {
       const home = store.captureHome(false, collection);
+      const said = kind === "constraint" ? sameRule(store.allRecs("constraints"), text) : undefined;
+      if (said) return fail(`${said.id} already exists ("${said.statement}") — edit it instead of adding it again`);
       if (opts.supersedes && heldByAll(store, "decisions", opts.supersedes)) return fail(SEEN_BY_ALL);
       if (opts.supersedes && store.getRec("decisions", opts.supersedes) && !store.decisionInStore(opts.supersedes, home === "private")) {
         return fail(`"${opts.supersedes}" is not in the ${home} memory this decision goes to, so it can't be replaced from here`);
@@ -6454,9 +6456,11 @@ program
         console.log(JSON.stringify({ changed: true, id: after.id, kind, home, before: null, after, flush, uncommitted }));
         return;
       }
-      if (kind === "constraint" && !byPerson) console.log(`  ↳ recorded as a DRAFT (agent_recorded): a person must approve it with "hunch review --confirm ${after.id}" before it is enforced.`);
-      if (kind === "finding") console.log(`✓ added finding ${after.id}`); // an observation: nobody signs it
+      if (kind === "constraint" && !byPerson) console.log(`✓ added constraint ${after.id}, recorded as a DRAFT: it warns, and is enforced once a person signs it: ${confirmCommand(after.id, { private: home === "private" })}`);
+      else if (kind === "finding") console.log(`✓ added finding ${after.id}`); // an observation: nobody signs it
       else console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
+      const nowhere = kind === "constraint" ? missingScopeNote(root, (after as Constraint).scope) : null;
+      if (nowhere) console.log(`  ⚠ ${nowhere}`);
       if (closed) console.log(`✓ ${closed.id} superseded by ${after.id}.${docEchoNote(root, closed, after as Decision)}`);
       if (kind === "decision") for (const l of watchLines(after as Decision)) console.log(`  watching for ${l}`);
       if (kind === "decision") {

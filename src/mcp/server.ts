@@ -38,7 +38,7 @@ import { CaptureRequestSchema, CaptureBatchRequestSchema, CaptureBatchResultSche
 import { ReadRequestSchema, ReadResponseSchema, WriteRequestSchema, WriteResultSchema, SubscribeRequestSchema, RecordsRequestSchema, RecordsResponseSchema, STATE_READ_VERSION, STATE_WRITE_VERSION, STATE_SUBSCRIBE_VERSION, STATE_RECORDS_VERSION, stateHash, type StateFacet } from "../core/stateContract.js";
 import { selectEmbedder } from "../store/embedder.js";
 import { decisionId, findingId } from "../core/ids.js";
-import { buildCorrectionConstraint, saidAgain } from "../core/correction.js";
+import { buildCorrectionConstraint, saidAgain, sameRule } from "../core/correction.js";
 import { onlyExclusions } from "../core/ruleInput.js";
 import { confirmCommand, isAgentTestimony } from "../core/countersign.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
@@ -3127,7 +3127,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           return refused(`source decision ${requested.source_decision} ${location}; refusing to record public correction ${requested.id}.`);
         }
         const built = buildCorrectionConstraint({ ...input, knownDeps, root, vouched: false }, now);
-        const existing = home === "private" ? store.getPrivateRec("constraints", built.id) : store.json.get("constraints", built.id);
+        const beside = (id: string): Constraint | null | undefined => home === "private" ? store.getPrivateRec("constraints", id) : store.json.get("constraints", id);
+        // The same words with another full stop or quote are the same rule.
+        if (!beside(built.id)) built.id = sameRule(store.recsInHome("constraints", home), built.statement)?.id ?? built.id;
+        const existing = beside(built.id);
         // LIFECYCLE: an agent-recorded rule is a Draft (enforced, but unapproved) until a person
         // runs `hunch review --confirm <id>`. It warns but never blocks. A re-record keeps the existing status and challenge.
         const runCtx = currentRunContext();
@@ -3239,7 +3242,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           : home === "private" ? ` [${overlayLabel(store)}]${flushed}` : flushed;
         // The Constraint itself is the durable retry queue. Normal `hunch index`
         // and post-commit sync rescan it; no in-process timer can be lost on exit.
-        const reviewNote = kept ? "" : "\n\nREVIEW PENDING: After the fix is committed, run hunch index; an installed post-commit hook retries this automatically on the fixing commit. Only the supported static ESM import-declaration package projection is eligible, and it remains activation-blocked; the immediate guard is already durable.";
+        const reviewNote = kept || !effectiveForbids(rec)?.deps?.length ? "" : "\n\nREVIEW PENDING: After the fix is committed, run hunch index; an installed post-commit hook retries this automatically on the fixing commit. Only the supported static ESM import-declaration package projection is eligible, and it remains activation-blocked; the immediate guard is already durable.";
         // Say plainly which tier this landed in. A silent downgrade would be its own
         // dishonesty: the caller asked for "blocking" and must be told it is not.
         const capped = requested.severity !== rec.severity;
@@ -3261,7 +3264,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const sameScope = (kept ? store.personalRecs("constraints") : store.recsInHome("constraints", home)).filter((c) => c.id !== rec.id && (c.status === "active" || c.status === "draft") && c.scope.some((g) => scopes.has(g)));
         const SAME_SCOPE_SHOWN = 8;
         const sameScopeNote = sameScope.length
-          ? `\n\nSame scope: ${sameScope.length} other active rule(s) on ${rec.scope.join(", ")}: ` +
+          ? `\n\nSame scope: ${sameScope.length} other rule(s) on ${rec.scope.join(", ")}: ` +
             sameScope.slice(0, SAME_SCOPE_SHOWN).map((c) => `${c.id} ("${c.statement.slice(0, 80)}")`).join("; ") +
             (sameScope.length > SAME_SCOPE_SHOWN ? `; +${sameScope.length - SAME_SCOPE_SHOWN} more` : "") +
             `. If this correction REVERSES one, re-record it with supersedes:["<id>"] so a person is asked to replace the reversed rule instead of both being served.`
