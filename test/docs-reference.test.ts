@@ -34,6 +34,7 @@ const home = tempDir("hunch-docs-");
 after(() => cleanupDir(home));
 
 test("docs/reference.md matches the commands and tools in the code", () => {
+  // The texts written by hand are in tooling/docs-reference.data.mjs.
   // A child process: the generator loads the CLI module, which reads argv and registers handlers.
   const run = (): string => execFileSync(process.execPath, ["--import", "tsx", "tooling/docs-reference.mjs", "--check"], {
     cwd: ROOT, encoding: "utf8", env: isolatedCliEnv(home), stdio: ["ignore", "pipe", "pipe"],

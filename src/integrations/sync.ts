@@ -45,7 +45,7 @@ import type { EntityKind } from "../core/types.js";
 import { holdsEveryWrite, readAutoCommitPolicy } from "../core/config.js";
 import { checkedOutBranch, commitRepairStatus, commitAndPushHunch, foreignRepoEnv, gitHeadUnsettled, hunchDirChangedPaths, isDeployBranch, hunchDirHasChanges, hunchDirUnstagedDeletions, lazyMemoryRepoProbe, onDefaultBranch, unreadableRecordFile, type FlushGitFacts, type HunchRemoteContract, type GitMemoryObserver } from "../extractors/git.js";
 import { createdAfterLock, ownerInstance, selfStartToken } from "../core/procstart.js";
-import { takeCaptureWrites, writeFileAtomic } from "../core/io.js";
+import { lockIsTaken, takeCaptureWrites, writeFileAtomic } from "../core/io.js";
 import { refreshCommittableGrounding } from "./providers.js";
 import { suggestCommitStyle } from "./commitStyle.js";
 import { hunchPaths } from "../core/paths.js";
@@ -345,7 +345,7 @@ export function withHeldLock(publicHunchDir: string, fn: () => void): boolean {
         try { writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), nonce, start: selfStartToken() ?? undefined })); } catch { /* unreadable owner falls back to age */ }
         break;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") return false;
+        if (!lockIsTaken(error)) return false;
         if (heldLockStale(lock)) {
           if (Date.now() >= deadline) return false;
           breakStaleLock(lock);

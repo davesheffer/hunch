@@ -24,6 +24,7 @@ import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readFileSync, rmSync, rmdirSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
+import { lockIsTaken } from "../core/io.js";
 import { createdAfterLock, heldLockNonces, judgeSameHostOwner, processStartedAt, selfStartToken, startTokenOf } from "../core/procstart.js";
 
 /** Shared with jsonStore's `.rmw-lock` (core/procstart.ts); re-exported so this
@@ -250,7 +251,7 @@ export async function withWriteLock<T>(
       heldLockNonces.add(nonce);
       break;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      if (!lockIsTaken(error)) throw error;
       lastOwner = readOwner(path);
       if (stealable(path, lastOwner, Date.now(), token) && takeOver(path, token)) continue;
       if (Date.now() - started >= timeoutMs) throw new WriteLockTimeout(path, lastOwner, Date.now() - started);

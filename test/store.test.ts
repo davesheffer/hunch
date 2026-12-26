@@ -782,6 +782,27 @@ test("single-file RMW lock: a release that a waiter's open file delays is tried 
   }
 });
 
+test("single-file RMW lock: a lock folder that Windows is still removing is waited for", () => {
+  const { store, root, cleanup } = seed();
+  const originalMkdirSync = fs.mkdirSync;
+  let refusals = 0;
+  fs.mkdirSync = ((path: string, options: never) => {
+    if (String(path).endsWith(".rmw-lock") && refusals++ < 2) throw Object.assign(new Error("simulated pending removal"), { code: "EPERM" });
+    return originalMkdirSync(path, options);
+  }) as typeof fs.mkdirSync;
+  syncBuiltinESMExports();
+  try {
+    store.json.put("edges", { id: "e_pending_removal", from: "sym_a", to: "sym_b", type: "calls", reason: "", strength: 1, provenance: prov() } as never);
+    assert.equal(refusals, 3);
+    assert.ok(store.json.loadAll("edges").some((e) => e.id === "e_pending_removal"));
+    assert.equal(existsSync(join(root, ".hunch", "edges", ".rmw-lock")), false);
+  } finally {
+    fs.mkdirSync = originalMkdirSync;
+    syncBuiltinESMExports();
+    cleanup();
+  }
+});
+
 test("getDependents walks the graph backward (blast radius)", () => {
   const { store, cleanup } = seed();
   const deps = store.getDependents("sym_a").map((d) => d.id).sort();

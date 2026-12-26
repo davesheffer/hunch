@@ -274,3 +274,10 @@ export function sameBytesRewriteIsNoop(file: string): boolean {
     return false;
   }
 }
+
+/** Creating a lock failed because another process has it. While Windows is still removing the last
+ *  holder's file or folder it says "not permitted" instead of "exists": also a reason to wait. */
+export function lockIsTaken(error: unknown): boolean {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === "EEXIST" || code === "EPERM";
+}

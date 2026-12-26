@@ -26,7 +26,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { HunchPaths } from "../core/paths.js";
 import { ENTITY_KINDS, SCHEMAS, type EntityKind, type EntityFor } from "../core/types.js";
 import { BASELINE_VERSION, hasPendingMigration, migrateRaw, SCHEMA_VERSION } from "../core/migrate.js";
-import { admitMemoryWrite, removeLockDir, noteFileWrite, writeFileAtomic, writeFileAtomicIfAbsent } from "../core/io.js";
+import { admitMemoryWrite, lockIsTaken, removeLockDir, noteFileWrite, writeFileAtomic, writeFileAtomicIfAbsent } from "../core/io.js";
 import type { KeptEntry, KeptRecords } from "./keptRecords.js";
 import { readStoreArtifact } from "../core/storeArtifact.js";
 import { createdAfterLock, heldLockNonces, judgeSameHostOwner, processStartedAt, selfStartToken, startTokenOf } from "../core/procstart.js";
@@ -1042,7 +1042,7 @@ export class JsonStore {
         }
         break;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        if (!lockIsTaken(error)) throw error;
         if (rmwLockIsStale(lock, startedAt) && takeOverRmwLock(lock, startedAt)) continue;
         const held = lockIdentity(lock);
         if (holder !== undefined && held !== holder) deadline = Math.min(Date.now() + 2_000, giveUpAt);
@@ -1050,7 +1050,7 @@ export class JsonStore {
         // The deadline is checked only AFTER an acquire has been attempted: with
         // the check at the top of the loop, a successful takeover could still be
         // followed immediately by a spurious timeout.
-        if (Date.now() >= deadline) throw new Error(`[hunch] timed out acquiring the ${kind} index lock (still held: ${lock})`);
+        if (Date.now() >= deadline) throw new Error(`[hunch] timed out acquiring the ${kind} index lock (still held: ${lock})`, { cause: error });
         Atomics.wait(RMW_LOCK_WAITER, 0, 0, 25);
       }
     }
