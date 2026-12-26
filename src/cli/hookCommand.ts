@@ -1564,7 +1564,7 @@ function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHo
   const history = fileHistory(root, store);
   const tests = testsOf(files, history.decisions, (file) => existsSync(join(root, file)));
   // A draft or a finding the prompt already brought has nothing to add here. A decision somebody made has its reason.
-  const drafts = history.decisions.filter(isBareDraft), before = new Set(toldBefore(evt, [...drafts, ...history.findings ?? []]));
+  const drafts = history.decisions.filter(isBareDraft), before = new Set(toldBefore(evt, [...constraints.filter(forEverything), ...drafts, ...history.findings ?? []]));
   // What stands in the rule files that Claude Code loads for this very command.
   if (!read && !evt.agent_id && files.length === 1 && showsOneFile(evt.tool_input?.command ?? "") && evt.transcript_path && loadsRuleFiles(provider, root) && loadsRulesOnCat(readTail(evt.transcript_path, 64_000) ?? ""))
     for (const id of [...rulesInFiles(root, constraints), ...historyInFiles(root, files[0]!, history)]) before.add(id);
@@ -1611,7 +1611,10 @@ function sayOnce(root: string, provider: HookProvider, evt: HunchHookInput, mark
   const fresh = new Set(unopened(evt.session_id, key, lines).filter((line) => !known.has(line)));
   const said: string[] = [];
   let chars = 0;
-  for (const line of lines) {
+  // Not everything fits: what is about these files goes before what holds everywhere.
+  const general = [...fresh].reduce((n, l) => n + l.length, 0) > max ? new Set(constraints.filter(forEverything).map((c) => c.id)) : null;
+  const wide = (line: string): boolean => !!general?.has(/\(([^()\s]+)\)$/.exec(line)?.[1] ?? "");
+  for (const line of general ? [...lines.filter((l) => !wide(l)), ...lines.filter(wide)] : lines) {
     if (!fresh.has(line)) continue;
     if (chars + line.length > max) break;
     said.push(line);
@@ -1776,8 +1779,8 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   for (const d of ctx.decisions) if (isDisputed(d)) inFiles.delete(d.id);
   for (const id of opened) inFiles.add(id);
   // Told at the prompt or for another file of this session, and worded the same: once is enough.
-  // Rules are said again for each file they cover.
-  const once = [...ctx.decisions, ...ctx.bugs, ...ctx.findings], again = toldBefore(evt, once);
+  // So is a rule for the whole project. One for a part of it is said again for each file it covers.
+  const once = [...ctx.constraints.filter(forEverything), ...ctx.decisions, ...ctx.bugs, ...ctx.findings], again = toldBefore(evt, once);
   const shown = without(new Set([...inFiles, ...again]));
   const fresh = without(new Set([...opened, ...again]));
   // Identical grounding already shown this session → one-line delta instead of
@@ -1849,9 +1852,11 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   return { mode: "full", text: shown && shown + reportNotice, all: text + reportNotice, fresh: fresh && fresh + reportNotice, recalled };
 }
 
-/** Decisions, bugs and findings this agent has read this session, on whatever file or prompt. */
+/** A rule that covers every file, short of one that can stop an edit. */
+const forEverything = (c: Constraint): boolean => c.severity !== "blocking" && c.scope.length > 0 && c.scope.every(isRepoWideScope);
+/** Decisions, bugs, findings and project-wide rules this agent has read this session, on whatever file or prompt. */
 const toldKey = (evt: HunchHookInput): string => openedKey(evt).replace("opened", "told");
-const wording = (r: MemoryRecord): string => `${r.id} ${"decision" in r ? r.decision : "observation" in r ? r.observation : "root_cause" in r ? r.root_cause : ""}`;
+const wording = (r: MemoryRecord): string => `${r.id} ${"statement" in r ? r.statement : "decision" in r ? r.decision : "observation" in r ? r.observation : "root_cause" in r ? r.root_cause : ""}`;
 function noteTold(evt: HunchHookInput, records: readonly MemoryRecord[]): void {
   if (records.length) noteOpened(evt.session_id, toldKey(evt), records.map(wording));
 }

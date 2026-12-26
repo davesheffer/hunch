@@ -67,7 +67,7 @@ test("a command that writes many files: each rule once, the folders with rules o
   for (const f of ["aa/f1", "aa/f2", "aa/f3", "aa/f4", "coupons/check", "invoices/no"]) p.put(`src/${f}.js`, "x\n");
   const said = p.hook({ hook_event_name: "PostToolUse", ...shell, tool_response: { stdout: "" } });
   for (const id of ["con_every000001", "con_coupon00001", "con_invoice0001"]) assert.equal(said.split(`- ${id} `).length - 1, 1, id);
-  assert.match(said, /this shell command wrote src\/coupons\/check\.js, src\/invoices\/no\.js, src\/aa\/f1\.js and 3 more file\(s\)\./);
+  assert.match(said, /this shell command wrote src\/coupons\/check\.js, src\/invoices\/no\.js and 4 more file\(s\)\./);
 });
 
 test("Codex: a rule in the closing message is saved; elsewhere nobody is asked for that line", { timeout: 120_000 }, (t) => {
@@ -120,4 +120,20 @@ test("what is recorded for a folder or a pattern arrives for the files in it, ho
   const shell = { tool_name: "Bash", tool_input: { command: "cat k8s/api.yaml" }, session_id: randomUUID() };
   assert.deepEqual(said(p.hook({ hook_event_name: "PostToolUse", ...shell, tool_response: "kind: Deployment\n" }, "codex")).filter((id) => /slash|brace/.test(id)), ["con_brace000001", "con_slash000001"]);
   assert.deepEqual(said(write(p, "src/a.ts")), []);
+});
+
+test("a rule for the whole project is said once a session, one for a folder at each of its files", { timeout: 120_000 }, (t) => {
+  const p = project(t);
+  p.rule("con_everywhere1", "Files end with a newline", ["**"]);
+  p.rule("con_folder00001", "Source files have an owner", ["src/**"]);
+  for (const f of ["src/a.ts", "src/b.ts"]) p.put(f, "x\n");
+  p.commit();
+  assert.deepEqual(said(write(p, "src/a.ts")), ["con_everywhere1", "con_folder00001"]);
+  assert.deepEqual(said(write(p, "src/b.ts")), ["con_folder00001"]);
+  assert.equal(write(p, "README.md"), "");
+  // Opened with more rules than fit, the file's own memory is not crowded out.
+  for (let i = 0; i < 30; i++) p.rule(`con_general${String(i).padStart(4, "0")}`, `General rule ${i}: ${"and so on ".repeat(25)}`, ["**"]);
+  const opened = p.hook({ hook_event_name: "PostToolUse", session_id: randomUUID(), tool_name: "Bash", tool_input: { command: "cat src/a.ts" }, tool_response: "x\n" }, "codex");
+  assert.match(opened, /con_folder00001/);
+  assert.match(opened, /and \d+ more: hunch_why/);
 });
