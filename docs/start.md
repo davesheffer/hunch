@@ -82,7 +82,7 @@ $ hunch
 🧠 Hunch in shop
 
   Remembers    14 decisions, 3 rules
-  This week    4 decisions, rules and findings saved, 9 records shown to your assistant in 6 conversations, 1 change stopped
+  This week    4 saved, 9 shown to your assistant in 6 conversations, 1 change stopped
   Needs you    2 rules or decisions to sign: tell your assistant "what needs my sign-off?"
 
   hunch sync         put everything in order

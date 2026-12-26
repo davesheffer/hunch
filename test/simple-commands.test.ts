@@ -45,7 +45,7 @@ test("hunch alone: what it remembers, what it did this week and what needs the p
   assert.match(p.hunch([]), /Remembers {4}nothing yet[\s\S]*This week {4}nothing yet[\s\S]*Needs you {4}nothing/);
   p.inStore((s) => {
     s.json.put("decisions", decision({ id: NEW }));
-    s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa" }));
+    s.json.put("constraints", mkConstraint({ id: "con_aaaaaaaaaa", valid_from: new Date().toISOString() }));
   });
   const row = { event: "served" as const, kind: "decisions", record_id: NEW, target: "a.ts" };
   recordServed(p.dir, [{ ...row, session_id: "one" }, { ...row, session_id: "two" }]);
@@ -55,7 +55,7 @@ test("hunch alone: what it remembers, what it did this week and what needs the p
   appendEvent(paths, { at, kind: "drift", file: "a.ts" });
   const card = p.hunch([]);
   assert.match(card, /Remembers {4}1 decision, 1 rule\n/);
-  assert.match(card, /1 record shown to your assistant in 2 conversations, 1 change stopped\n/, "only this week, and only what was stopped");
+  assert.match(card, /2 saved, 1 shown to your assistant in 2 conversations, 1 change stopped\n/, "only this week, and only what was stopped");
   assert.doesNotMatch(card, /hour|money|\$/i, "nothing that was not counted");
   assert.equal(p.hunch(["home"]), card);
 });

@@ -47,8 +47,8 @@ export function homeCard(store: HunchStore, root: string, now = Date.now()): str
   const told = deliveredSince(root, new Date(since).toISOString());
   const knows = list([decisions.length > 0 && many(decisions.length, "decision"), rules.length > 0 && many(rules.length, "rule"), findings.length > 0 && many(findings.length, "open finding")]);
   const week = list([
-    saved > 0 && `${many(saved, "decision, rule or finding", "decisions, rules and findings")} saved`,
-    told.records > 0 && `${many(told.records, "record")} shown to your assistant in ${many(told.sessions, "conversation")}`,
+    saved > 0 && `${saved} saved`,
+    told.records > 0 && `${told.records} shown to your assistant in ${many(told.sessions, "conversation")}`,
     stopped > 0 && `${many(stopped, "change")} stopped`,
   ]);
   const needs = needsYou(store, root);
