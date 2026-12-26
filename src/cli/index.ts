@@ -1906,6 +1906,9 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     hunchDir = join(dest, ".hunch");
   } else {
     hunchDir = dir ? overlayDirIn(resolve(root, dir)) : join(anchor, ".hunch-private", ".hunch");
+    // An empty store beside a team's advertised one is neither: every later command refuses it.
+    const team = dir || existsSync(hunchDir) ? null : readTeamConfig(root);
+    if (team) return fail(`this repository already has a shared memory (${team.shared_repo}). To join it, run \`hunch shared --trust\`; to keep your work to yourself after that, \`hunch work private\`.`);
   }
 
   // 2) create the layout (decisions/, manifest, …) so it's queryable immediately.
