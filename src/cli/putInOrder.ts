@@ -111,7 +111,7 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
   });
 
   if (!stopped) await attempt("Generated documents", () => {
-    const refreshed = refreshExistingGrounding(root, store, { asked: true });
+    const refreshed = refreshExistingGrounding(root, store, { asked: "text" });
     if (refreshed.length) did.push(`Updated ${refreshed.join(", ")}${git && holdsEveryWrite(readAutoCommitPolicy(paths.hunch)) ? " for you to commit" : ""}`);
     const adr = refreshMadrCorpus(store.json.loadAll("decisions"), root, new Date().toISOString());
     if (adr && (adr.written || adr.removed)) did.push(`Updated the decision documents in ${adr.dir}/`);

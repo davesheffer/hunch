@@ -127,7 +127,11 @@ test("hunch sync brings an outdated CLAUDE.md up to date itself", { timeout: 120
     const said = ann.hunch("sync");
     assert.match(said, /✓ Updated [^\n]*CLAUDE\.md[^\n]* for you to commit/);
     assert.doesNotMatch(said, /hunch grounding/);
-    assert.match(readFileSync(join(ann.root, "CLAUDE.md"), "utf8"), /Never import lodash/);
+    const doc = readFileSync(join(ann.root, "CLAUDE.md"), "utf8");
+    assert.match(doc, /Never import lodash/);
+    ann.write(".hunch/decisions/dec_count00001.json", decision("dec_count00001", "Pay in cents"));
+    ann.hunch("sync");
+    assert.equal(readFileSync(join(ann.root, "CLAUDE.md"), "utf8"), doc, "one record more is no reason to change a file for everybody");
     assert.match(ann.hunch("sync"), /Everything is in order/);
   } finally { cleanupDir(base); }
 });

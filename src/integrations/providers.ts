@@ -311,7 +311,7 @@ export interface GroundingWriteOptions extends SectionWriteOptions {
   /** refreshExistingGrounding only: the person asked for the docs themselves (index, wiki, integrations).
    *  Without it (or `exact`/`force`), a repository whose memory rides the user's own commits keeps its
    *  docs as they are: the commit that carries the record would leave them behind as changed files. */
-  asked?: boolean;
+  asked?: boolean | "text"; // "text": their rules and wording; where memory rides the user's commits, counts alone are no change
 }
 
 /** The block for a wholly-owned rule file, never downgrading newer prose (unless forced). */
@@ -845,7 +845,8 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
   return withGroundingRenderMemo(store, () => {
   const changed: string[] = [];
   const plans = new Map(groundingPlans(root, store));
-  const ridesAlong = !opts?.asked && !opts?.exact && !opts?.force && holdsEveryWrite(readAutoCommitPolicy(hunchPaths(root).hunch));
+  const nextCommit = opts?.asked !== true && !opts?.exact && !opts?.force && holdsEveryWrite(readAutoCommitPolicy(hunchPaths(root).hunch));
+  const ridesAlong = nextCommit && !opts?.asked;
   for (const [rel, write] of groundingTargets(root, store, opts)) {
     const file = join(root, rel);
     if (opts?.only && !opts.only.has(rel)) continue;
@@ -857,6 +858,7 @@ export function refreshExistingGrounding(root: string, store: HunchStore, opts?:
         if (next !== before && !onlyCountsDiffer(before, next)) noteGroundingSkip(root, store, rel, "outdated");
         continue;
       }
+      if (nextCommit && onlyCountsDiffer(before, plans.get(rel)!())) continue;
       if (!opts?.force && lowersUntrackedCounts(root, before, plans.get(rel)!())) {
         noteGroundingSkip(root, store, rel);
         opts?.skipped?.push(rel);
