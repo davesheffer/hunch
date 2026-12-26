@@ -2534,7 +2534,12 @@ export function pullHunchStatusDetailed(hunchDir: string, opts: PullHunchOptions
     const age = Date.now() - lastGoodPullAt(opts.remote);
     if (opts.serveStale && age >= 0 && age < opts.serveStale.withinMs && opts.serveStale.refresh(join(opts.remote.urlCwd, ".git"))) return { status: "current" };
   }
-  const result = pullHunchNow(hunchDir, opts);
+  let result = pullHunchNow(hunchDir, opts);
+  // Another process writes its record first and commits it a moment later: that is no failure.
+  for (let waited = 0; opts.waitForLockMs && waited < Math.min(opts.waitForLockMs, 2_000) && result.detail?.step.startsWith("worktree-clean"); waited += 250) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    result = pullHunchNow(hunchDir, opts);
+  }
   if (opts.remote) notePull(opts.remote, result.status);
   return result;
 }
