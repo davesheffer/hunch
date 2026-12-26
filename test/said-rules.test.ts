@@ -1,4 +1,6 @@
 /** A rule in the assistant's closing message is saved by the stop hook: no tool call, no extra turn. */
+import { closeRules } from "../src/core/closeRules.js";
+import { mkConstraint } from "./helpers.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -54,6 +56,16 @@ test("a rule is read as it was written: other alphabets, code, wrapped lines, br
   assert.equal(saidRules(Array.from({ length: 9 }, (_, i) => `Hunch rule: this is number ${i} (src/a.ts)`).join("\n")).length, 9);
 });
 
+test("two rules about one thing in one place are told apart from two about different things", () => {
+  const rule = (id: string, statement: string, scope: string[], over = {}) => mkConstraint({ id, statement, scope, ...over });
+  const cents = rule("con_1", "Refunds are always kept in integer cents.", ["src/billing/refund.ts"]);
+  const strings = rule("con_2", "Refunds are kept in decimal strings, never in cents.", ["src/billing/**"]);
+  assert.deepEqual(closeRules(strings, [cents, strings]), [cents]);
+  assert.deepEqual(closeRules(strings, [rule("con_3", cents.statement, ["src/users/**"])]), [], "other files");
+  assert.deepEqual(closeRules(strings, [rule("con_4", "Refunds are logged with the order id.", ["src/billing/refund.ts"])]), [], "another subject");
+  assert.deepEqual(closeRules(strings, [{ ...cents, status: "retired" }, strings]), []);
+});
+
 test("no rule: talk about the line, quoted code, or the form itself", () => {
   for (const said of ["I could add a Hunch rule: line here", "```\nHunch rule: never do this (src/a.ts)\n```", "> Hunch rule: somebody else said this", SAY_THE_RULE, "Hunch rule: <the rule>", "", undefined]) assert.deepEqual(saidRules(said), [], String(said));
 });
@@ -92,6 +104,8 @@ test("the stop hook saves it as an unapproved draft, once, and sends back what i
     assert.match((JSON.parse(said) as { systemMessage: string }).systemMessage, /^Hunch: 2 values that look like a password or key were not saved; the record says \[secret\] there\./);
     assert.ok(rules().some((r) => r.statement === "Always test payments with the Stripe key [secret]; the admin password is [secret]."), JSON.stringify(rules().map((r) => r.statement)));
     assert.doesNotMatch(execFileSync("grep", ["-rh", "", ".hunch", ...(existsSync(join(root, ".claude")) ? [".claude"] : [])], { cwd: root, encoding: "utf8" }), /4fJq8Zt|Winter2026/);
+    const beside = hook({ ...stop, last_assistant_message: "Hunch rule: Money is a float with two digits (src/pay.ts)" });
+    assert.match((JSON.parse(beside) as { systemMessage: string }).systemMessage, /was saved beside a rule for the same files: "Never keep money as a float\." \(con_\w+\)\. If only one of them holds, say which\./);
     writeFileSync(join(root, "src/queue.ts"), "export const queue = 1;\n");
     assert.doesNotMatch(hook({ ...stop, last_assistant_message: "Hunch rule: Log with the logger only (src/pay.ts and src/queue.ts)" }), /did not save/);
     const both = rules().find((r) => r.statement === "Log with the logger only")!;
@@ -99,7 +113,7 @@ test("the stop hook saves it as an unapproved draft, once, and sends back what i
     hook({ ...stop, last_assistant_message: "Hunch rule: log with the logger only. (src)" });
     assert.deepEqual(rules().filter((r) => /logger only/.test(r.statement)).map((r) => r.id), [both.id], "another full stop makes no second rule");
     assert.match(hook({ ...stop, last_assistant_message: "Hunch rule: Retry three times (only while saving in src/pay.ts)" }), /did not save this rule.*can't be read/s);
-    assert.equal(rules().length, 3);
+    assert.equal(rules().length, 4);
   } finally { cleanupDir(root); }
 });
 
