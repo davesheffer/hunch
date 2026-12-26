@@ -31,7 +31,6 @@ const MAPPING: Record<string, { tests: string[]; via?: RegExp }> = {
   "src/core/taskReportEvidence.ts": { tests: ["test/task-verify-exit.test.ts"] },
   "src/core/taskSelection.ts": { tests: ["test/task-selection.test.ts"] },
   "src/core/updatecheck.ts": { tests: ["test/updatecheck.test.ts"] },
-  "src/core/usedFiles.ts": { tests: ["test/what-arrives.test.ts"] },
   "src/core/verifyLauncher.ts": { tests: ["test/verification-launcher.test.ts"] },
   "src/core/worktreeHazards.ts": { tests: ["test/worktree-hazards.test.ts"] },
   "src/extractors/git.ts": { tests: ["test/fixture-environment.test.ts", "test/git-merge-range.test.ts"] },
