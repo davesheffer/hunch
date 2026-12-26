@@ -15,6 +15,9 @@ const key = (dir) => { const r = (() => { try { return remote(dir); } catch { re
 const inUse = (dir) => F.existsSync(P.join(dir, ".hunch")) && !F.existsSync(P.join(dir, OFF));
 const run = (what, dir) => `node "${P.join(__dirname, "gate.cjs").replace(/\\/g, "/")}" ${what} "${dir.replace(/\\/g, "/")}"`;
 
+const real = (f) => { try { return F.realpathSync.native(f); } catch { return P.resolve(f); } };
+const scratch = (d) => { const r = P.relative(real(OS.tmpdir()), real(d)); return !!r && !r.startsWith("..") && !P.isAbsolute(r); };
+
 /** Memory that this checkout doesn't show: kept elsewhere on this machine, or on the default branch. */
 function known(dir) {
   if ([".hunch", OFF].some((f) => F.existsSync(P.join(dir, f))) || process.env.HUNCH_PRIVATE_DIR) return true;
@@ -31,8 +34,8 @@ async function offer(e, dirs, below) {
   // Nobody is there to answer.
   if (process.env.CI || (/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "") && !process.env.HUNCH_ASK)) return "";
   const cloud = !!process.env.CLAUDE_CODE_REMOTE, file = P.join(OS.tmpdir(), `hunch-offer-${String(e.session_id).replace(/[^\w-]/g, "").slice(0, 80)}.json`);
-  // Somebody who only looks around in a clone is left alone; a cloud session was opened for its projects.
-  const now = dirs.filter((d) => d !== OS.homedir() && (prompt ? cloud || workedIn(d) : changes(e))); if (!now.length) return "";
+  // A try-out in the temporary folder is no project. Somebody who only looks around in a clone is left alone; a cloud session was opened for its projects.
+  const now = dirs.filter((d) => d !== OS.homedir() && !scratch(d) && (prompt ? cloud || workedIn(d) : changes(e))); if (!now.length) return "";
   const seen = json(file), store = await answers(), before = json(store), ask = now.filter((d) => !seen[d] && !before[key(d)] && !known(d)).slice(0, 1); // one question at a time
   if (now.some((d) => !seen[d])) save(file, { ...seen, ...Object.fromEntries(now.filter((d) => ask.includes(d) || !ask.length).map((d) => [d, 1])) });
   if (!ask.length) return "";

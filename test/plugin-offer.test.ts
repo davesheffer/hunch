@@ -142,3 +142,10 @@ test("offer: a yes sets up everything, for every assistant, and keeps it up to d
   assert.deepEqual(JSON.parse(readFileSync(join(at("shop"), ".hunch", "config.json"), "utf8")), { firmness: "advisory", said: "exec --yes --package=hunch-exact@npm:@davesheffer/hunch@latest -- hunch init --all-assistants", plugin: "", update: "always" });
   assert.equal(say(at("shop"), prompt("fix the total", "e")), "");
 });
+
+test("offer: a try-out in the temporary folder is no project", (t) => {
+  const { at, repo, say } = place(t); repo("shop");
+  const edit = { hook_event_name: "UserPromptSubmit", session_id: "x", prompt: "fix the total" };
+  assert.equal(say(at("shop"), edit, { CLAUDE_CODE_REMOTE: "true", TMPDIR: at("."), TEMP: at("."), TMP: at(".") }), "");
+  assert.match(say(at("shop"), { ...edit, session_id: "y" }, { CLAUDE_CODE_REMOTE: "true" }), /shop has no Hunch/);
+});

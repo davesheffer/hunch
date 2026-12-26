@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { isolatedCliEnv, mkConstraint, tempStore, tsxLoaderUrl } from "./helpers.js";
 import { planHistoryFiles, recordLines, syncRuleFiles } from "../src/integrations/ruleFiles.js";
@@ -136,4 +136,24 @@ test("a session started in another folder is told what that folder's rule files 
   assert.match(run(root, edit("beside"), "claude", `${root}-other`), /never call the database/);
   assert.equal(run(root, read("in")), "");
   assert.match(run(root, read("above"), "claude", join(root, "..")), /never call the database/);
+});
+
+test("a plain cat of one file: a Claude Code that loads its rules by itself isn't told them twice", (t) => {
+  const { store, root } = repo(t);
+  mkdirSync(join(root, ".claude"));
+  store.json.put("constraints", mkConstraint({ id: "con_api0000001", statement: "Handlers never call the database", scope: ["src/api/**"], severity: "blocking" }));
+  run(root, { hook_event_name: "SessionStart", source: "startup" });
+  const transcript = join(root, "..", "version.jsonl");
+  const say = (session: string, version: string, command: string, more: object = {}): string => {
+    writeFileSync(transcript, JSON.stringify({ type: "user", version, message: {} }) + "\n");
+    return run(root, shell(command, { session_id: `${session}-${root}`, transcript_path: transcript, ...more }));
+  };
+  assert.equal(say("a", "2.1.293", "cat src/api/a.js"), "");
+  assert.equal(say("b", "2.2.0", "sed -n '1,20p' src/api/a.js"), "");
+  assert.match(say("c", "2.1.292", "cat src/api/a.js"), /con_api0000001/, "an older one doesn't");
+  assert.match(say("d", "2.1.358", "cat src/api/a.js | head -3"), /con_api0000001/, "nor for a pipe");
+  assert.match(say("e", "2.1.358", "cat src/api/a.js src/api/b.js"), /con_api0000001/, "nor for two files");
+  assert.match(say("f", "2.1.358", "cat src/api/a.js", { agent_id: "sub" }), /con_api0000001/);
+  rmSync(join(root, ".claude", "rules"), { recursive: true, force: true });
+  assert.match(say("g", "2.1.358", "cat src/api/a.js"), /con_api0000001/, "and not without a rule file");
 });

@@ -36,7 +36,7 @@ function editMatches(edited: string, scope: string): boolean {
 
 /** Successful edits and the last assistant text from a Claude transcript JSONL; absent or unreadable gives nothing.
  *  An edit counts only when its tool_result came back without is_error. */
-function readTail(path: string, cap: number): string | null {
+export function readTail(path: string, cap: number): string | null {
   try {
     const fd = openSync(path, "r");
     try {
