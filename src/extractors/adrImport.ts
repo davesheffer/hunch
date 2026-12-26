@@ -39,7 +39,9 @@ export const ADR_DIR_CANDIDATES = [
 
 /** An ADR file is NNNN-slug.md (adr-tools / MADR convention). Templates and
  *  indexes (adr-template.md, README.md, index.md) never match. */
-export const ADR_FILE_RE = /^(\d{1,5})-([a-z0-9@][a-z0-9@._-]*)\.md$/i;
+export const ADR_FILE_RE = /^(\d{1,5})-([\p{L}\p{N}@][\p{L}\p{M}\p{N}@._-]*)\.md$/iu;
+/** Numbered like a decision, but not named like one ("0004 use redis.md"): worth a word, not silence. */
+export const looksLikeAdr = (file: string): boolean => /^(?:adr[-_ ]?)?\d{1,5}[-_. ].*\.md$/i.test(file) && !ADR_FILE_RE.test(file);
 
 /** A structurally valid ADR filename can still name corpus scaffolding rather
  * than a decision. Keep this classification separate from parse failure so the
@@ -199,7 +201,7 @@ function stripMdLinks(s: string): string {
 function adrRefNumbers(text: string): number[] {
   const out = new Set<number>();
   for (const match of text.matchAll(/\bADR[-\s]+0*(\d{1,5})\b/gi)) out.add(Number(match[1]));
-  for (const match of text.matchAll(/(?:^|[(/])0*(\d{1,5})-[a-z0-9@][a-z0-9@._-]*\.md\b/gi)) out.add(Number(match[1]));
+  for (const match of text.matchAll(/(?:^|[(/])0*(\d{1,5})-[\p{L}\p{N}@%][\p{L}\p{M}\p{N}@%._-]*\.md\b/giu)) out.add(Number(match[1]));
   // Frontmatter commonly uses `supersedes: 4`; accept a bare number only when
   // the entire field is numeric. Never treat issue/PR references such as #1760
   // as ADR relationships.
@@ -240,9 +242,10 @@ function mapStatus(raw: string): ParsedAdr["status"] {
   // Keep it advisory/live unless an explicit successor below proves closure;
   // provenance retains the source status and the mapper emits a warning.
   if (/deprecat/.test(s)) return "accepted";
-  if (/supersed/.test(s)) return "superseded";
+  // "Accepted, supersedes ADR 3" is in force; "superceded" is how older adr-tools wrote it.
+  if (/super[sc]eded/.test(s)) return "superseded";
   if (/reject/.test(s)) return "rejected";
-  if (/accept|approv/.test(s)) return "accepted";
+  if (/accept|approv|super[sc]edes/.test(s)) return "accepted";
   return "proposed";
 }
 
@@ -282,8 +285,8 @@ export function parseAdrMarkdown(text: string, relPath: string): ParsedAdr | nul
   const supersededByNumbers: number[] = [];
   const supersedesNumbers: number[] = [];
   for (const line of statusText.split(/\r?\n/)) {
-    if (/superseded\s+by|deprecated\s+by|replaced\s+by/i.test(line)) supersededByNumbers.push(...adrRefNumbers(line.replace(/.*?(?:by)/i, "")));
-    else if (/supersedes|replaces/i.test(line)) supersedesNumbers.push(...adrRefNumbers(line.replace(/.*?(?:supersedes|replaces)/i, "")));
+    if (/super[sc]eded\s+by|deprecated\s+by|replaced\s+by/i.test(line)) supersededByNumbers.push(...adrRefNumbers(line.replace(/.*?(?:by)/i, "")));
+    else if (/super[sc]edes|replaces/i.test(line)) supersedesNumbers.push(...adrRefNumbers(line.replace(/.*?(?:super[sc]edes|replaces)/i, "")));
   }
   for (const key of ["superseded-by", "superseded_by"]) {
     const v = frontmatterField(fm, key);

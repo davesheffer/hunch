@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { parseAdrMarkdown, mapAdrCorpus, adrDecisionId, ADR_FILE_RE, UNDATED_ADR_DATE } from "../src/extractors/adrImport.js";
+import { parseAdrMarkdown, mapAdrCorpus, adrDecisionId, ADR_FILE_RE, looksLikeAdr, UNDATED_ADR_DATE } from "../src/extractors/adrImport.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { applyImportedAdrReview, importedAdrReviewHash, importedAdrSourceHash, pendingImportedAdrReviews } from "../src/core/importReview.js";
 import { hunchPaths } from "../src/core/paths.js";
@@ -465,4 +465,23 @@ test("the header's Date is read as adr-tools and MADR 2 write it; a placeholder 
   assert.equal(date("Date: YYYY-MM-DD"), null);
   assert.equal(date("Date: 2025-02-31"), null);
   assert.equal(date("", "\nDate: 2025-01-02\n"), null);
+});
+
+test("a decision that replaces another one is in force, however the status line says it", () => {
+  const status = (line: string): string => mapAdrCorpus([
+    { relPath: "docs/adr/0001-use-postgres.md", text: "# 1. Use Postgres\n\n## Status\n\nAccepted\n\n## Decision\n\nPostgres.\n" },
+    { relPath: "docs/adr/0002-use-sqlite.md", text: `# 2. Use SQLite\n\n## Status\n\n${line}\n\n## Decision\n\nSQLite.\n` },
+  ]).decisions.map((d) => d.status).join(" ");
+  for (const line of ["Accepted. Supersedes [1. Use Postgres](0001-use-postgres.md)", "Accepted, supercedes ADR-1", "Supersedes [1. Use Postgres](0001-use-postgres.md)"]) assert.equal(status(line), "superseded accepted", line);
+  for (const line of ["Superceded by [1. Use Postgres](0001-use-postgres.md)", "Superseded by ADR-1"]) assert.equal(status(line), "accepted superseded", line);
+});
+
+test("a document named in another alphabet is read, and a name that can't be read is told", () => {
+  for (const name of ["0003-利用規約.md", "0004-קופונים-בעגלה.md", "0005-señales.md"]) assert.ok(ADR_FILE_RE.test(name), name);
+  assert.deepEqual(["0006 use redis.md", "0006-use-redis.md", "README.md", "adr-007-queue.md"].filter(looksLikeAdr), ["0006 use redis.md", "adr-007-queue.md"]);
+  const { decisions } = mapAdrCorpus([
+    { relPath: "docs/adr/0003-利用規約.md", text: "# 3. 利用規約\n\n## Status\n\nSuperseded by [4](0004-メール.md)\n\n## Decision\n\n郵便\n" },
+    { relPath: "docs/adr/0004-メール.md", text: "# 4. メール\n\n## Status\n\nAccepted\n\n## Decision\n\nメール\n" },
+  ]);
+  assert.equal(decisions[0]!.superseded_by, decisions[1]!.id);
 });
