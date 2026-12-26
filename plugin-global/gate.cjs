@@ -4,7 +4,7 @@ const F = require("fs"), P = require("path"), OS = require("os");
 const APP = P.join(__dirname, "app", "dist", "cli", "index.js"), mode = process.argv[2];
 const stat = (f) => { try { return F.statSync(f); } catch { return null; } };
 const isDir = (f) => !!stat(f)?.isDirectory();
-const json = (f) => { try { return JSON.parse(F.readFileSync(f, "utf8")); } catch { return null; } };
+const json = (f) => { try { return JSON.parse(F.readFileSync(f, "utf8").replace(/^\uFEFF/, "")); } catch { return null; } };
 /** The checkout around a folder, with or without Hunch memory. */
 const around = (dir) => {
   for (let d = P.resolve(dir); ; d = P.dirname(d)) {
@@ -61,8 +61,18 @@ function projectsOf(e) {
   return ["Stop", "PreCompact"].includes(e.hook_event_name) || e.tool_name ? worked(e.session_id).slice(0, 1) : [];
 }
 
+/** The Node this runs on, when it is too old for Hunch. */
+const tooOld = (() => { const [major, minor] = process.versions.node.split(".").map(Number); return major < 22 || (major === 22 && minor < 13) ? process.versions.node : null; })();
+/** Said once, when a session starts where there is memory. A project with Hunch's own hooks says it itself. */
+function sayOff(e) {
+  if (e.hook_event_name !== "SessionStart" || e.source === "compact" || (project(home) && ownHooks())) return;
+  if (!project(home) && !inside(home).some((d) => hasMemory(P.join(home, d.name)))) return;
+  process.stdout.write(JSON.stringify({ systemMessage: `Hunch is off in this session: it needs Node 22.13 or newer, and this is Node ${tooOld}. No memory arrives and no rule is checked until Node is updated.` }));
+}
+
 async function hook(text) {
   let e; try { e = JSON.parse(text); } catch { return; }
+  if (tooOld) return sayOff(e);
   process.env.HUNCH_BY_PLUGIN = "1";
   const touched = projectsOf(e); let at = touched.filter(hasMemory);
   const tool = /^(Pre|Post)ToolUse$/.test(e.hook_event_name), prompt = e.hook_event_name === "UserPromptSubmit", bare = touched.filter((d) => !hasMemory(d));
