@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/reference.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Reference — Hunch docs</title>
+<meta name="description" content="Every command and every assistant tool." />
+<meta property="og:title" content="Reference" />
+<meta property="og:description" content="Every command and every assistant tool." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/reference" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Reference</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference" aria-current="page">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">Look something up</p>
+<h1 id="reference">Reference<a class="anchor" href="#reference" aria-label="Link to Reference">#</a></h1>
+<p>Every command and every assistant tool. To learn what to use when, start with the <a href="/docs">feature pages</a>. In a terminal, <code>hunch help</code> lists the commands and <code>hunch help &lt;command&gt;</code> explains one.</p>
+<ul><li><a href="#commands">Commands</a><ul><li><a href="#set-up-update-and-remove">Set up, update and remove</a></li><li><a href="#look-things-up">Look things up</a></li><li><a href="#write-memory">Write memory</a></li><li><a href="#change-memory">Change memory</a></li><li><a href="#sign-off">Sign off</a></li><li><a href="#check-a-change">Check a change</a></li><li><a href="#tasks-and-reports">Tasks and reports</a></li><li><a href="#team-and-private-work">Team and private work</a></li><li><a href="#git">Git</a></li><li><a href="#designs-and-documents">Designs and documents</a></li><li><a href="#health-and-care">Health and care</a></li><li><a href="#policies">Policies</a></li><li><a href="#project-dna">Project DNA</a></li><li><a href="#state-server-and-background">State server and background</a></li></ul></li><li><a href="#tools-for-assistants">Tools for assistants</a></li></ul>
+<h1 id="commands">Commands<a class="anchor" href="#commands" aria-label="Link to Commands">#</a></h1>
+<p><code>&lt;name&gt;</code> must be given, <code>[name]</code> may be left out. Many commands take <code>--json</code>, which prints the result for a program.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="For every command, What it does"><table><thead><tr><th scope="col">For every command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>-V, --version</code></td><td>Print the version.</td></tr><tr><td><code>--initiator &lt;name&gt;</code></td><td>Which assistant started this command, so that its account is used for any drafting.</td></tr><tr><td><code>--cli-config &lt;file&gt;</code></td><td>A file that describes another assistant's command line.</td></tr></tbody></table></div>
+<p>These leave in version 2.3 and are not described here: <code>hunch landscape</code>, <code>hunch spec-sync</code>, <code>hunch experiment</code>, <code>hunch constitution g2</code> and <code>hunch constitution g3</code>.</p>
+<h2 id="set-up-update-and-remove">Set up, update and remove<a class="anchor" href="#set-up-update-and-remove" aria-label="Link to Set up, update and remove">#</a></h2>
+<h3 id="hunch-init">hunch init<a class="anchor" href="#hunch-init" aria-label="Link to hunch init">#</a></h3>
+<p>Set Hunch up in this project. Safe to run again.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch init [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--no-index</code></td><td>Don't read the code yet.</td></tr><tr><td><code>--no-enforce</code></td><td>Don't check commits.</td></tr><tr><td><code>--enforce-strict</code></td><td>Stop a commit that breaks a signed blocking rule. Stays on for later runs.</td></tr><tr><td><code>--no-enforce-strict</code></td><td>Go back to a warning at commit.</td></tr><tr><td><code>--no-providers</code></td><td>Set up no other assistant than Claude Code, and write no <code>AGENTS.md</code>.</td></tr><tr><td><code>--no-agent-hooks</code></td><td>Don't connect to the assistant's events. Memory then arrives only when the assistant asks for it.</td></tr><tr><td><code>--firmness &lt;level&gt;</code></td><td>How firmly to act before an edit: <code>off</code>, <code>advisory</code>, <code>firm</code> or <code>strict</code>.</td></tr><tr><td><code>--private-sync</code></td><td>Save what is learned from commits in the memory outside this repository.</td></tr><tr><td><code>--shared-sync</code></td><td>The same as <code>--private-sync</code>.</td></tr><tr><td><code>--auto-commit</code></td><td>Allow Hunch's own commits again after <code>--no-auto-commit</code>.</td></tr><tr><td><code>--no-auto-commit</code></td><td>Never commit memory on this machine. Stays on for later runs.</td></tr><tr><td><code>--all-assistants</code></td><td>Set up every assistant Hunch knows, also those not found here.</td></tr><tr><td><code>--details</code></td><td>Print every step.</td></tr></tbody></table></div>
+<h3 id="hunch-update">hunch update<a class="anchor" href="#hunch-update" aria-label="Link to hunch update">#</a></h3>
+<p>Update Hunch, and everything it set up in this project, to the latest version.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch update [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--global</code></td><td>Also update the Hunch installed for the whole machine.</td></tr><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr></tbody></table></div>
+<h3 id="hunch-uninstall">hunch uninstall<a class="anchor" href="#hunch-uninstall" aria-label="Link to hunch uninstall">#</a></h3>
+<p>Remove what Hunch installed in this project. Your memory in <code>.hunch/</code> stays unless you ask otherwise.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch uninstall [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr><tr><td><code>--purge</code></td><td>Also delete the memory in <code>.hunch/</code>.</td></tr></tbody></table></div>
+<h3 id="hunch-doctor">hunch doctor<a class="anchor" href="#hunch-doctor" aria-label="Link to hunch doctor">#</a></h3>
+<p>Check the setup and say what is missing.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch doctor</code></pre></div>
+<h3 id="hunch-status">hunch status<a class="anchor" href="#hunch-status" aria-label="Link to hunch status">#</a></h3>
+<p>Show what is enforced, what waits for you and what went out of date.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch status</code></pre></div>
+<h3 id="hunch-integrations">hunch integrations<a class="anchor" href="#hunch-integrations" aria-label="Link to hunch integrations">#</a></h3>
+<p>Check how Hunch is connected to each assistant.</p>
+<h4 id="hunch-integrations-check">hunch integrations check<a class="anchor" href="#hunch-integrations-check" aria-label="Link to hunch integrations check">#</a></h4>
+<p>Show, per assistant, what is connected and what was seen working.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch integrations check [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--harness &lt;name&gt;</code></td><td>Look at one assistant only: <code>claude</code>, <code>codex</code>, <code>cursor</code>, <code>vscode</code>, <code>windsurf</code> or <code>antigravity</code>.</td></tr><tr><td><code>--require &lt;capabilities&gt;</code></td><td>Fail when one of these was not seen working, for example <code>mcp,context</code>.</td></tr><tr><td><code>--probe</code></td><td>Start the tools once and read from the memory.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-integrations-repair-pins">hunch integrations repair-pins<a class="anchor" href="#hunch-integrations-repair-pins" aria-label="Link to hunch integrations repair-pins">#</a></h4>
+<p>Bring everything Hunch wrote in this project to one version.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch integrations repair-pins</code></pre></div>
+<h3 id="hunch-provider">hunch provider<a class="anchor" href="#hunch-provider" aria-label="Link to hunch provider">#</a></h3>
+<p>Show or choose which assistant on this machine may help write drafts. Applies to this machine only.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch provider [name]</code></pre></div>
+<h3 id="hunch-firmness">hunch firmness<a class="anchor" href="#hunch-firmness" aria-label="Link to hunch firmness">#</a></h3>
+<p>Show or set how firmly Hunch acts before an edit.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch firmness [level] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-switches">hunch switches<a class="anchor" href="#hunch-switches" aria-label="Link to hunch switches">#</a></h3>
+<p>Show or set the small switches for what Hunch does in a conversation.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch switches [name] [value] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-person-token">hunch person-token<a class="anchor" href="#hunch-person-token" aria-label="Link to hunch person-token">#</a></h3>
+<p>Manage the token that lets your own shell act as you.</p>
+<h4 id="hunch-person-token-init">hunch person-token init<a class="anchor" href="#hunch-person-token-init" aria-label="Link to hunch person-token init">#</a></h4>
+<p>Create that token. It is shown once.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch person-token init [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--rotate</code></td><td>Replace the token. The old one stops working.</td></tr></tbody></table></div>
+<h2 id="look-things-up">Look things up<a class="anchor" href="#look-things-up" aria-label="Link to Look things up">#</a></h2>
+<h3 id="hunch-why">hunch why<a class="anchor" href="#hunch-why" aria-label="Link to hunch why">#</a></h3>
+<p>Explain why a file, a function or a record is the way it is.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch why &lt;target&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--as-of &lt;ref&gt;</code></td><td>Answer as it stood at this commit, tag or branch.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-query">hunch query<a class="anchor" href="#hunch-query" aria-label="Link to hunch query">#</a></h3>
+<p>Search the memory and the code by words.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch query &lt;question...&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--semantic</code></td><td>Also search by meaning. Run <code>hunch embed</code> once before.</td></tr></tbody></table></div>
+<h3 id="hunch-context">hunch context<a class="anchor" href="#hunch-context" aria-label="Link to hunch context">#</a></h3>
+<p>Print a short brief for a piece of work: rules, decisions, past bugs and what depends on it.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch context &lt;target&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--budget &lt;n&gt;</code></td><td>About how long the brief may be, in tokens. Default: <code>1500</code>.</td></tr><tr><td><code>--profile &lt;profile&gt;</code></td><td>Who it is for: <code>builder</code>, <code>reviewer</code> or <code>architect</code>. Default: <code>builder</code>.</td></tr><tr><td><code>--as-of &lt;ref&gt;</code></td><td>Answer as it stood at this commit, tag or branch.</td></tr><tr><td><code>--task &lt;id&gt;</code></td><td>Note in this task's report what was handed over.</td></tr><tr><td><code>--include &lt;kinds&gt;</code></td><td>Add <code>recent-tasks</code> or <code>project-dna</code>.</td></tr></tbody></table></div>
+<h3 id="hunch-structure">hunch structure<a class="anchor" href="#hunch-structure" aria-label="Link to hunch structure">#</a></h3>
+<p>Show the shape of the project, a folder, a file or a function.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch structure [target]</code></pre></div>
+<h3 id="hunch-path">hunch path<a class="anchor" href="#hunch-path" aria-label="Link to hunch path">#</a></h3>
+<p>Show the shortest way one part of the code reaches another.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch path &lt;from&gt; &lt;to&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--max-depth &lt;n&gt;</code></td><td>The longest way to look for, in steps. Default: <code>8</code>.</td></tr></tbody></table></div>
+<h3 id="hunch-impact">hunch impact<a class="anchor" href="#hunch-impact" aria-label="Link to hunch impact">#</a></h3>
+<p>Show what a branch touches: dependent files, rules and decisions.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch impact [base] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--commit &lt;sha&gt;</code></td><td>Look at one commit.</td></tr><tr><td><code>--working</code></td><td>Look at everything not committed yet.</td></tr></tbody></table></div>
+<h3 id="hunch-now">hunch now<a class="anchor" href="#hunch-now" aria-label="Link to hunch now">#</a></h3>
+<p>Show the latest decisions and what is planned.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch now [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--private</code></td><td>Include the memory outside this repository.</td></tr><tr><td><code>--recent &lt;n&gt;</code></td><td>How many recent decisions to show. Default: <code>10</code>.</td></tr></tbody></table></div>
+<h3 id="hunch-log">hunch log<a class="anchor" href="#hunch-log" aria-label="Link to hunch log">#</a></h3>
+<p>Show every change to the memory, newest first.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch log [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr><tr><td><code>-n, --limit &lt;n&gt;</code></td><td>Max moves to show. Default: <code>100</code>.</td></tr><tr><td><code>--diff &lt;sha&gt;</code></td><td>Show what one change did.</td></tr><tr><td><code>--for &lt;commit|branch&gt;</code></td><td>Show the memory that belongs to one commit or branch.</td></tr></tbody></table></div>
+<h3 id="hunch-timeline">hunch timeline<a class="anchor" href="#hunch-timeline" aria-label="Link to hunch timeline">#</a></h3>
+<p>Show how the decisions about a file changed over time. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch timeline &lt;target&gt;</code></pre></div>
+<h3 id="hunch-fragile">hunch fragile<a class="anchor" href="#hunch-fragile" aria-label="Link to hunch fragile">#</a></h3>
+<p>List the parts of the code most likely to break. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch fragile [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--limit &lt;n&gt;</code></td><td>How many. Default: <code>15</code>.</td></tr></tbody></table></div>
+<h3 id="hunch-stats">hunch stats<a class="anchor" href="#hunch-stats" aria-label="Link to hunch stats">#</a></h3>
+<p>Show how much memory there is and what it caught.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch stats [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr><tr><td><code>--since &lt;duration&gt;</code></td><td>Recent return window (7d, 24h, 2w). Default: <code>7d</code>.</td></tr><tr><td><code>--private</code></td><td>Include the memory outside this repository.</td></tr></tbody></table></div>
+<h2 id="write-memory">Write memory<a class="anchor" href="#write-memory" aria-label="Link to Write memory">#</a></h2>
+<h3 id="hunch-new">hunch new<a class="anchor" href="#hunch-new" aria-label="Link to hunch new">#</a></h3>
+<p>Add a decision, a rule or a finding by hand.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch new &lt;kind&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--title &lt;text&gt;</code></td><td>Title (decision, finding).</td></tr><tr><td><code>--text &lt;text&gt;</code></td><td>The decision / statement / observation.</td></tr><tr><td><code>--context &lt;text&gt;</code></td><td>Why it came up (decisions only).</td></tr><tr><td><code>--rationale &lt;text&gt;</code></td><td>Why it must hold (constraints only).</td></tr><tr><td><code>--rejected &lt;text&gt;</code></td><td>An alternative that was turned down. Can be given more than once.</td></tr><tr><td><code>--evidence &lt;text&gt;</code></td><td>What showed it. Can be given more than once.</td></tr><tr><td><code>--feature &lt;topic&gt;</code></td><td>The decision's topic. A topic has one current decision.</td></tr><tr><td><code>--file &lt;path&gt;</code></td><td>A file or pattern it is about. Can be given more than once; a rule without one covers the whole project.</td></tr><tr><td><code>--component &lt;cmp_id&gt;</code></td><td>The part of the code it is about, by id. Can be given more than once.</td></tr><tr><td><code>--severity &lt;s&gt;</code></td><td>For a rule: <code>advisory</code> or <code>warning</code>. For a finding: <code>low</code>, <code>medium</code>, <code>high</code> or <code>critical</code>.</td></tr><tr><td><code>--status &lt;status&gt;</code></td><td>For a decision: <code>accepted</code>, or <code>proposed</code> for something planned.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-record-constraint">hunch record-constraint<a class="anchor" href="#hunch-record-constraint" aria-label="Link to hunch record-constraint">#</a></h3>
+<p>Write a rule, with a check if it can have one.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch record-constraint &lt;statement&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--scope &lt;globs&gt;</code></td><td>The files it covers, for example <code>src/store/**</code>. Separate several with commas.</td></tr><tr><td><code>--severity &lt;s&gt;</code></td><td><code>advisory</code>, <code>warning</code> or <code>blocking</code>. It blocks only after a person approves it. Default: <code>warning</code>.</td></tr><tr><td><code>--type &lt;t&gt;</code></td><td><code>security</code>, <code>performance</code>, <code>correctness</code>, <code>architecture</code> or <code>compliance</code>. Default: <code>correctness</code>.</td></tr><tr><td><code>--rationale &lt;text&gt;</code></td><td>Why it must hold.</td></tr><tr><td><code>--source-decision &lt;id&gt;</code></td><td>The decision it comes from.</td></tr><tr><td><code>--enforcement &lt;e&gt;</code></td><td>Where it is meant to be checked: <code>advisory_v1</code>, <code>ci</code> or <code>manual</code>. Default: <code>advisory_v1</code>.</td></tr><tr><td><code>--forbid-dep &lt;names&gt;</code></td><td>Packages or imports that break the rule, separated by commas.</td></tr><tr><td><code>--forbid-symbol &lt;names&gt;</code></td><td>Names in the code that break the rule, separated by commas.</td></tr><tr><td><code>--match &lt;regex&gt;</code></td><td>A regular expression for a line that breaks the rule. Use it when the two options above don't fit.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h3 id="hunch-record-bug">hunch record-bug<a class="anchor" href="#hunch-record-bug" aria-label="Link to hunch record-bug">#</a></h3>
+<p>Save a bug from a failing test.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch record-bug [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--test &lt;id&gt;</code></td><td>Failing test id/name.</td></tr><tr><td><code>--message &lt;msg&gt;</code></td><td>Failure message / stack.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h3 id="hunch-test">hunch test<a class="anchor" href="#hunch-test" aria-label="Link to hunch test">#</a></h3>
+<p>Run the tests and save failures as bugs. Tests that pass again mark their bugs fixed.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch test [cmd...] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h3 id="hunch-thoughts">hunch thoughts<a class="anchor" href="#hunch-thoughts" aria-label="Link to hunch thoughts">#</a></h3>
+<p>Show what people are weighing and have not decided.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch thoughts [target] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--all</code></td><td>Include settled and dropped thinking.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-findings">hunch findings<a class="anchor" href="#hunch-findings" aria-label="Link to hunch findings">#</a></h3>
+<p>List known gaps that have no fix yet.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch findings [scope] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--all</code></td><td>Include resolved/stale findings (the full history).</td></tr></tbody></table></div>
+<h3 id="hunch-runbook">hunch runbook<a class="anchor" href="#hunch-runbook" aria-label="Link to hunch runbook">#</a></h3>
+<p>Save the steps of a recurring task from commits, or find one.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch runbook [range] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--task &lt;task&gt;</code></td><td>The name of the recurring task.</td></tr><tr><td><code>--find &lt;query&gt;</code></td><td>Find a saved one.</td></tr><tr><td><code>--semantic</code></td><td>Also search by meaning. Run <code>hunch embed</code> once before.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h3 id="hunch-backfill">hunch backfill<a class="anchor" href="#hunch-backfill" aria-label="Link to hunch backfill">#</a></h3>
+<p>Draft decisions from the project's history.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch backfill [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--since &lt;spec&gt;</code></td><td>How far back, e.g. 90d. Default: <code>90d</code>.</td></tr><tr><td><code>--max &lt;n&gt;</code></td><td>Max commits to process. Default: <code>40</code>.</td></tr><tr><td><code>--concurrency &lt;n&gt;</code></td><td>How many commits to draft at the same time. Default: <code>4</code>.</td></tr><tr><td><code>--deep</code></td><td>Draft each commit more than once and compare the drafts.</td></tr><tr><td><code>--verify</code></td><td>Have each draft checked against its commit.</td></tr><tr><td><code>--samples &lt;n&gt;</code></td><td>How many drafts per commit.</td></tr></tbody></table></div>
+<h3 id="hunch-sync">hunch sync<a class="anchor" href="#hunch-sync" aria-label="Link to hunch sync">#</a></h3>
+<p>Save a decision from one commit. The git hook runs this for you.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch sync [sha] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--from-hook</code></td><td>Set by the git hook.</td></tr><tr><td><code>--quiet</code></td><td>Print nothing when all is well.</td></tr><tr><td><code>--force</code></td><td>Draft again, even when this commit already has a decision.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr><tr><td><code>--overlay</code></td><td>The same as <code>--private</code>.</td></tr><tr><td><code>--commit</code></td><td>Also commit what was saved.</td></tr><tr><td><code>--no-commit</code></td><td>Don't commit what was saved.</td></tr><tr><td><code>--deep</code></td><td>Draft more than once and compare the drafts.</td></tr><tr><td><code>--verify</code></td><td>Have the draft checked against its commit.</td></tr><tr><td><code>--samples &lt;n&gt;</code></td><td>How many drafts.</td></tr><tr><td><code>--range &lt;a..b&gt;</code></td><td>Do this for every commit in a range, for example <code>main..HEAD</code>.</td></tr><tr><td><code>--max &lt;n&gt;</code></td><td>With <code>--range</code>: at most this many commits. Normally 20.</td></tr><tr><td><code>--synthesize</code></td><td>With <code>--range</code>: let your assistant help draft.</td></tr></tbody></table></div>
+<h3 id="hunch-capture-comments">hunch capture-comments<a class="anchor" href="#hunch-capture-comments" aria-label="Link to hunch capture-comments">#</a></h3>
+<p>Turn <code>hunch-why:</code> and <code>hunch-rule:</code> comments in code into records. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch capture-comments [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h3 id="hunch-review-memory">hunch review-memory<a class="anchor" href="#hunch-review-memory" aria-label="Link to hunch review-memory">#</a></h3>
+<p>Turn pull request reviews into draft rules.</p>
+<h4 id="hunch-review-memory-auto">hunch review-memory auto<a class="anchor" href="#hunch-review-memory-auto" aria-label="Link to hunch review-memory auto">#</a></h4>
+<p>Choose, draft and save advisory rules from review comments in one go.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch review-memory auto [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--repository &lt;owner/repo&gt;</code></td><td>GitHub repository matching this checkout.</td></tr><tr><td><code>--from &lt;file&gt;</code></td><td>Read the comments from a file, not from GitHub.</td></tr><tr><td><code>--limit &lt;count&gt;</code></td><td>How many discussions to look at, 1 to 100. Default: <code>20</code>.</td></tr><tr><td><code>--no-discussions</code></td><td>Read only comments on lines of code.</td></tr><tr><td><code>--dry-run</code></td><td>Report without saving rules.</td></tr><tr><td><code>--retry</code></td><td>Look again at cases skipped earlier.</td></tr><tr><td><code>--cli-config &lt;file&gt;</code></td><td>A file that describes another assistant's command line.</td></tr><tr><td><code>--initiator &lt;name&gt;</code></td><td>The assistant that started this, so that its account is used.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr><tr><td><code>--public</code></td><td>Save the rules in this repository.</td></tr><tr><td><code>--output &lt;file&gt;</code></td><td>Also write the report to this file.</td></tr></tbody></table></div>
+<h4 id="hunch-review-memory-prepare">hunch review-memory prepare<a class="anchor" href="#hunch-review-memory-prepare" aria-label="Link to hunch review-memory prepare">#</a></h4>
+<p>Collect review comments into a file you can write rules from. Changes nothing.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch review-memory prepare [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--from &lt;file&gt;</code></td><td>A file with review comments, as GitHub's API returns them.</td></tr><tr><td><code>--repository &lt;owner/repo&gt;</code></td><td>The repository the comments belong to.</td></tr></tbody></table></div>
+<h4 id="hunch-review-memory-capture">hunch review-memory capture<a class="anchor" href="#hunch-review-memory-capture" aria-label="Link to hunch review-memory capture">#</a></h4>
+<p>Show the rules you wrote from those comments; with <code>--apply</code>, save them as advice.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch review-memory capture [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--from &lt;file&gt;</code></td><td>The file <code>prepare</code> printed.</td></tr><tr><td><code>--rules &lt;file&gt;</code></td><td>Your file with the rules.</td></tr><tr><td><code>--apply</code></td><td>Save them as advice.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr><tr><td><code>--public</code></td><td>Save the rules in this repository.</td></tr></tbody></table></div>
+<h2 id="change-memory">Change memory<a class="anchor" href="#change-memory" aria-label="Link to Change memory">#</a></h2>
+<h3 id="hunch-edit">hunch edit<a class="anchor" href="#hunch-edit" aria-label="Link to hunch edit">#</a></h3>
+<p>Change the text of a record.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch edit &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--title &lt;text&gt;</code></td><td>New title (decision, bug, finding).</td></tr><tr><td><code>--text &lt;text&gt;</code></td><td>New decision / statement / symptom / observation.</td></tr><tr><td><code>--context &lt;text&gt;</code></td><td>New context (decisions only).</td></tr><tr><td><code>--rationale &lt;text&gt;</code></td><td>New rationale (constraints only).</td></tr><tr><td><code>--keep-current</code></td><td>When two people changed it at once: keep the text as it is now.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-link">hunch link<a class="anchor" href="#hunch-link" aria-label="Link to hunch link">#</a></h3>
+<p>Connect a record to files, parts of the code or a topic.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch link &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--feature &lt;topic&gt;</code></td><td>Set the decision's topic (one live decision per topic).</td></tr><tr><td><code>--clear-feature</code></td><td>Take the topic away.</td></tr><tr><td><code>--add-file &lt;path&gt;</code></td><td>Link a file (repeatable).</td></tr><tr><td><code>--remove-file &lt;path&gt;</code></td><td>Unlink a file (repeatable).</td></tr><tr><td><code>--add-component &lt;cmp_id&gt;</code></td><td>Link a component (decisions only; repeatable).</td></tr><tr><td><code>--remove-component &lt;cmp_id&gt;</code></td><td>Unlink a component (decisions only; repeatable).</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-supersede">hunch supersede<a class="anchor" href="#hunch-supersede" aria-label="Link to hunch supersede">#</a></h3>
+<p>Mark one decision as replaced by another.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch supersede &lt;old&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--by &lt;new&gt;</code></td><td>Decision id that supersedes it.</td></tr></tbody></table></div>
+<h3 id="hunch-remove">hunch remove<a class="anchor" href="#hunch-remove" aria-label="Link to hunch remove">#</a></h3>
+<p>Retire a record. It stays in the history.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch remove &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--reason &lt;text&gt;</code></td><td>Why. Kept in the commit message, when Hunch makes the commit.</td></tr><tr><td><code>--superseded-by &lt;dec_id&gt;</code></td><td>The decision that already replaces this one.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-restore">hunch restore<a class="anchor" href="#hunch-restore" aria-label="Link to hunch restore">#</a></h3>
+<p>Bring a retired record back.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch restore &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--status &lt;status&gt;</code></td><td>The state it goes back to.</td></tr><tr><td><code>--clear-superseded-by</code></td><td>Also forget which decision replaced it.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-replace">hunch replace<a class="anchor" href="#hunch-replace" aria-label="Link to hunch replace">#</a></h3>
+<p>Retire a rule in favour of another one.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch replace &lt;old&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--with &lt;new&gt;</code></td><td>The rule that replaces it.</td></tr><tr><td><code>--reason &lt;text&gt;</code></td><td>Why.</td></tr></tbody></table></div>
+<h3 id="hunch-retire-constraint">hunch retire-constraint<a class="anchor" href="#hunch-retire-constraint" aria-label="Link to hunch retire-constraint">#</a></h3>
+<p>Retire a rule, so it is no longer checked.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch retire-constraint &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--reason &lt;text&gt;</code></td><td>Why. Kept in the commit message, when Hunch makes the commit.</td></tr></tbody></table></div>
+<h3 id="hunch-challenge">hunch challenge<a class="anchor" href="#hunch-challenge" aria-label="Link to hunch challenge">#</a></h3>
+<p>Dispute a rule. It stays in force until a person decides.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch challenge &lt;id&gt; [clearId] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--reason &lt;text&gt;</code></td><td>Why.</td></tr></tbody></table></div>
+<h3 id="hunch-rules">hunch rules<a class="anchor" href="#hunch-rules" aria-label="Link to hunch rules">#</a></h3>
+<p>List the rules and the state each one is in.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch rules [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--status &lt;state&gt;</code></td><td>Only <code>draft</code>, <code>active</code>, <code>challenged</code> or <code>retired</code> rules.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-rule">hunch rule<a class="anchor" href="#hunch-rule" aria-label="Link to hunch rule">#</a></h3>
+<p>Look at one rule.</p>
+<h4 id="hunch-rule-show">hunch rule show<a class="anchor" href="#hunch-rule-show" aria-label="Link to hunch rule show">#</a></h4>
+<p>Show a rule with the decision behind it.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch rule show &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-repair-ref">hunch repair-ref<a class="anchor" href="#hunch-repair-ref" aria-label="Link to hunch repair-ref">#</a></h3>
+<p>Correct one file path in a decision. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch repair-ref &lt;decision&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--from &lt;path&gt;</code></td><td>The old path.</td></tr><tr><td><code>--to &lt;path&gt;</code></td><td>The new path.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h3 id="hunch-adopt-drafts">hunch adopt-drafts<a class="anchor" href="#hunch-adopt-drafts" aria-label="Link to hunch adopt-drafts">#</a></h3>
+<p>Accept old, never reviewed drafts as advice. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch adopt-drafts [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h2 id="sign-off">Sign off<a class="anchor" href="#sign-off" aria-label="Link to Sign off">#</a></h2>
+<h3 id="hunch-signoff">hunch signoff<a class="anchor" href="#hunch-signoff" aria-label="Link to hunch signoff">#</a></h3>
+<p>Go through what waits for your signature, one at a time.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch signoff [id] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--list</code></td><td>Only list what is waiting.</td></tr><tr><td><code>--all</code></td><td>Include records that only inform or remind.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-review">hunch review<a class="anchor" href="#hunch-review" aria-label="Link to hunch review">#</a></h3>
+<p>Confirm, accept or drop one record by its id, or answer questions about imported documents.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch review [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--accept &lt;id&gt;</code></td><td>Accept a decision as yours, and let it stop a change that brings back what it rejected.</td></tr><tr><td><code>--reject &lt;id&gt;</code></td><td>Drop a draft decision.</td></tr><tr><td><code>--confirm &lt;id&gt;</code></td><td>Sign a decision or a rule as it stands.</td></tr><tr><td><code>--confirm-file &lt;file&gt;</code></td><td>Sign every id listed in a file with one confirmation.</td></tr><tr><td><code>--unconfirm &lt;id&gt;</code></td><td>Take your signature back.</td></tr><tr><td><code>--severity &lt;s&gt;</code></td><td>With <code>--confirm</code> on a rule: <code>advisory</code>, <code>warning</code> or <code>blocking</code>.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr><tr><td><code>--approve-import &lt;id&gt;</code></td><td>Approve one imported document.</td></tr><tr><td><code>--decline-import &lt;id&gt;</code></td><td>Keep one imported document as advice only.</td></tr><tr><td><code>--expected-source-hash &lt;hash&gt;</code></td><td>The first code printed with the question.</td></tr><tr><td><code>--expected-review-hash &lt;hash&gt;</code></td><td>The second code printed with the question.</td></tr><tr><td><code>--reviewed-by &lt;label&gt;</code></td><td>Your name.</td></tr><tr><td><code>--accept-verified</code></td><td>Accept every draft that was checked against its commit.</td></tr><tr><td><code>--reject-duplicates</code></td><td>Drop drafts that repeat an accepted record.</td></tr><tr><td><code>--min-grounded &lt;n&gt;</code></td><td>How well supported a draft must be for <code>--accept-verified</code>, 0 to 1. Default: <code>0.7</code>.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h3 id="hunch-escalations">hunch escalations<a class="anchor" href="#hunch-escalations" aria-label="Link to hunch escalations">#</a></h3>
+<p>List what only a person can decide now.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch escalations [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-auto-review">hunch auto-review<a class="anchor" href="#hunch-auto-review" aria-label="Link to hunch auto-review">#</a></h3>
+<p>Let your assistant sort old drafts. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch auto-review [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--apply</code></td><td>Carry the plan out. Only a person can.</td></tr><tr><td><code>--min-grounded &lt;n&gt;</code></td><td>How well supported a draft must be to accept it, 0 to 1. Default: <code>0.7</code>.</td></tr><tr><td><code>--min-reject-confidence &lt;n&gt;</code></td><td>How sure the assistant must be to drop a draft, 0 to 1. Default: <code>0.7</code>.</td></tr><tr><td><code>--no-llm</code></td><td>Don't ask the assistant.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h2 id="check-a-change">Check a change<a class="anchor" href="#check-a-change" aria-label="Link to Check a change">#</a></h2>
+<h3 id="hunch-check">hunch check<a class="anchor" href="#hunch-check" aria-label="Link to hunch check">#</a></h3>
+<p>Check a change against the rules, and against approaches that were turned down.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch check [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--staged</code></td><td>Look at what is staged. This is the normal choice.</td></tr><tr><td><code>--working</code></td><td>Look at everything not committed yet.</td></tr><tr><td><code>--commit &lt;sha&gt;</code></td><td>Look at one commit.</td></tr><tr><td><code>--base &lt;ref&gt;</code></td><td>Look at a whole branch, compared with this one, for example <code>origin/main</code>.</td></tr><tr><td><code>--strict</code></td><td>Fail when a signed blocking rule is broken.</td></tr><tr><td><code>--format &lt;fmt&gt;</code></td><td><code>text</code>, <code>markdown</code> or <code>sarif</code>. Default: <code>text</code>.</td></tr><tr><td><code>--blast</code></td><td>Also show what depends on the changed files.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr><tr><td><code>--comment &lt;file&gt;</code></td><td>Also write a short pull request comment to this file. It stays empty when nothing is wrong. Needs <code>--public-only</code>.</td></tr></tbody></table></div>
+<h3 id="hunch-veto">hunch veto<a class="anchor" href="#hunch-veto" aria-label="Link to hunch veto">#</a></h3>
+<p>Check whether a change brings back something the project decided against.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch veto [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--staged</code></td><td>Look at what is staged. This is the normal choice.</td></tr><tr><td><code>--commit &lt;sha&gt;</code></td><td>Look at one commit.</td></tr><tr><td><code>--base &lt;ref&gt;</code></td><td>Look at a whole branch, compared with this one.</td></tr><tr><td><code>--strict</code></td><td>Fail when a person confirmed that the approach is ruled out.</td></tr><tr><td><code>--format &lt;fmt&gt;</code></td><td><code>text</code> or <code>markdown</code>. Default: <code>text</code>.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h4 id="hunch-veto-backfill">hunch veto backfill<a class="anchor" href="#hunch-veto-backfill" aria-label="Link to hunch veto backfill">#</a></h4>
+<p>List what Hunch watches for, and what it can't check by itself.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch veto backfill</code></pre></div>
+<h3 id="hunch-conform">hunch conform<a class="anchor" href="#hunch-conform" aria-label="Link to hunch conform">#</a></h3>
+<p>Check that the code still keeps the structure you decided on.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch conform [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--strict</code></td><td>Fail when one is broken.</td></tr><tr><td><code>--add &lt;title&gt;</code></td><td>Write a new one with this title.</td></tr><tr><td><code>--assert &lt;kind&gt;</code></td><td><code>calls</code>, <code>not-calls</code>, <code>imports</code>, <code>not-imports</code> or <code>exists</code>.</td></tr><tr><td><code>--subject &lt;sym&gt;</code></td><td>The function it is about, or <code>file:name</code>.</td></tr><tr><td><code>--object &lt;sym&gt;</code></td><td>What it must, or must not, reach.</td></tr><tr><td><code>--transitive</code></td><td>Count indirect ways too.</td></tr><tr><td><code>--why &lt;text&gt;</code></td><td>Why it must hold.</td></tr><tr><td><code>--bug &lt;id&gt;</code></td><td>The bug it prevents from coming back.</td></tr></tbody></table></div>
+<h3 id="hunch-verify">hunch verify<a class="anchor" href="#hunch-verify" aria-label="Link to hunch verify">#</a></h3>
+<p>Run only the tests a change can affect.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch verify [runnerArgs...] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--staged</code></td><td>Look at what is staged.</td></tr><tr><td><code>--base &lt;ref&gt;</code></td><td>Look at a whole branch, compared with this one, and what is not committed yet.</td></tr><tr><td><code>--list</code></td><td>Show the choice and the reasons, run nothing.</td></tr><tr><td><code>--full</code></td><td>Run the full suite.</td></tr><tr><td><code>--ci</code></td><td>Run everything, for CI.</td></tr><tr><td><code>--json</code></td><td>Print the choice as JSON, run nothing.</td></tr><tr><td><code>--map &lt;path&gt;</code></td><td>Where the map of tests and files is kept.</td></tr><tr><td><code>--refresh-map</code></td><td>Run every test once and write the map again.</td></tr><tr><td><code>--only &lt;tests...&gt;</code></td><td>With <code>--refresh-map</code>: only these tests.</td></tr></tbody></table></div>
+<h3 id="hunch-compare">hunch compare<a class="anchor" href="#hunch-compare" aria-label="Link to hunch compare">#</a></h3>
+<p>Rank branches that solve the same task by how well they fit the memory.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch compare &lt;candidates...&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--base &lt;ref&gt;</code></td><td>The branch they start from. Default: <code>main</code>.</td></tr></tbody></table></div>
+<h3 id="hunch-ci">hunch ci<a class="anchor" href="#hunch-ci" aria-label="Link to hunch ci">#</a></h3>
+<p>Write the GitHub workflow that checks pull requests.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch ci</code></pre></div>
+<h3 id="hunch-change-id">hunch change-id<a class="anchor" href="#hunch-change-id" aria-label="Link to hunch change-id">#</a></h3>
+<p>Print a fingerprint of a change that survives squashing and rewording. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch change-id &lt;base&gt; [head] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-prove">hunch prove<a class="anchor" href="#hunch-prove" aria-label="Link to hunch prove">#</a></h3>
+<p>Print a sealed record of what one committed change did. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch prove &lt;base&gt; [result] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h2 id="tasks-and-reports">Tasks and reports<a class="anchor" href="#tasks-and-reports" aria-label="Link to Tasks and reports">#</a></h2>
+<h3 id="hunch-task">hunch task<a class="anchor" href="#hunch-task" aria-label="Link to hunch task">#</a></h3>
+<p>Look at the tasks Hunch followed.</p>
+<h4 id="hunch-task-list">hunch task list<a class="anchor" href="#hunch-task-list" aria-label="Link to hunch task list">#</a></h4>
+<p>List recent tasks and what Hunch did in each.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task list [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--limit &lt;n&gt;</code></td><td>How many recent tasks (max 30). Default: <code>30</code>.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-task-status">hunch task status<a class="anchor" href="#hunch-task-status" aria-label="Link to hunch task status">#</a></h4>
+<p>Print one line about the current task, for a status line.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task status [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-task-stats">hunch task stats<a class="anchor" href="#hunch-task-stats" aria-label="Link to hunch task stats">#</a></h4>
+<p>Show how many prompts Hunch reached, over a period.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task stats [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--days &lt;days&gt;</code></td><td>Window in days. Default: <code>7</code>.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-task-presentation">hunch task presentation<a class="anchor" href="#hunch-task-presentation" aria-label="Link to hunch task presentation">#</a></h4>
+<p>Choose what Hunch shows when a prompt is done.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task presentation &lt;mode&gt;</code></pre></div>
+<h4 id="hunch-task-start">hunch task start<a class="anchor" href="#hunch-task-start" aria-label="Link to hunch task start">#</a></h4>
+<p>Start a task by hand.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task start &lt;title&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--id &lt;id&gt;</code></td><td>Use this id.</td></tr></tbody></table></div>
+<h4 id="hunch-task-verify">hunch task verify<a class="anchor" href="#hunch-task-verify" aria-label="Link to hunch task verify">#</a></h4>
+<p>Run a command and keep its result with the task.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task verify &lt;id&gt; &lt;command...&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--label &lt;label&gt;</code></td><td>A short name for the check. Default: <code>Verification command</code>.</td></tr><tr><td><code>--timeout &lt;seconds&gt;</code></td><td>Stop the command after this many seconds. Default: <code>480</code>.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-task-finish">hunch task finish<a class="anchor" href="#hunch-task-finish" aria-label="Link to hunch task finish">#</a></h4>
+<p>Close a task.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task finish &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--interrupted</code></td><td>Note that the work was cut short.</td></tr></tbody></table></div>
+<h4 id="hunch-task-conform">hunch task conform<a class="anchor" href="#hunch-task-conform" aria-label="Link to hunch task conform">#</a></h4>
+<p>Check the task's changed files against each lesson it was given.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task conform &lt;id&gt;</code></pre></div>
+<h4 id="hunch-task-forget">hunch task forget<a class="anchor" href="#hunch-task-forget" aria-label="Link to hunch task forget">#</a></h4>
+<p>Delete one closed task's report from this machine.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task forget &lt;id&gt;</code></pre></div>
+<h4 id="hunch-task-prune">hunch task prune<a class="anchor" href="#hunch-task-prune" aria-label="Link to hunch task prune">#</a></h4>
+<p>Delete old task reports from this machine.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task prune [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--days &lt;days&gt;</code></td><td>Retention period in days. Default: <code>90</code>.</td></tr></tbody></table></div>
+<h4 id="hunch-task-rank-eval">hunch task rank-eval<a class="anchor" href="#hunch-task-rank-eval" aria-label="Link to hunch task rank-eval">#</a></h4>
+<p>Measure how well past tasks are matched to new ones. For Hunch's own development.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch task rank-eval [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--since &lt;days&gt;</code></td><td>Only task records finished in the last N days. Default: <code>365</code>.</td></tr><tr><td><code>--split &lt;fraction&gt;</code></td><td>Measure on the newest part of the tasks. Default: <code>0.3</code>.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-report">hunch report<a class="anchor" href="#hunch-report" aria-label="Link to hunch report">#</a></h3>
+<p>Show one task's report.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch report [id] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--lesson &lt;record-id&gt;</code></td><td>Show every task this record reached.</td></tr><tr><td><code>--kind &lt;kind&gt;</code></td><td>The kind of record, with <code>--lesson</code>.</td></tr><tr><td><code>--revision &lt;hash&gt;</code></td><td>Only one version of the record, with <code>--lesson</code>.</td></tr><tr><td><code>--before &lt;cursor&gt;</code></td><td>Continue a long list.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr><tr><td><code>--html</code></td><td>Write the report as a page and print where it is.</td></tr><tr><td><code>--public-only</code></td><td>Leave out everything that is not committed in this repository.</td></tr></tbody></table></div>
+<h3 id="hunch-served">hunch served<a class="anchor" href="#hunch-served" aria-label="Link to hunch served">#</a></h3>
+<p>Show which records reached an assistant, and which never did. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch served [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-footprint">hunch footprint<a class="anchor" href="#hunch-footprint" aria-label="Link to hunch footprint">#</a></h3>
+<p>Show how much text Hunch adds to your assistant's conversation. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch footprint [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr><tr><td><code>--target &lt;file&gt;</code></td><td>The file to measure with.</td></tr></tbody></table></div>
+<h2 id="team-and-private-work">Team and private work<a class="anchor" href="#team-and-private-work" aria-label="Link to Team and private work">#</a></h2>
+<h3 id="hunch-shared">hunch shared<a class="anchor" href="#hunch-shared" aria-label="Link to hunch shared">#</a></h3>
+<p>Keep the project's memory in one repository the whole team uses.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch shared [dir] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--repo &lt;url&gt;</code></td><td>The git address of the memory repository. It is cloned into <code>./.hunch-private</code>.</td></tr><tr><td><code>--no-hook</code></td><td>Leave the git hook as it is.</td></tr><tr><td><code>--no-auto-commit</code></td><td>Don't commit and push the memory after each save.</td></tr><tr><td><code>--sync</code></td><td>Commit and push the memory now.</td></tr><tr><td><code>--migrate</code></td><td>Once: move the memory already in this repository there.</td></tr><tr><td><code>--trust</code></td><td>Trust the memory repository your team chose, on this machine, and connect to it.</td></tr></tbody></table></div>
+<h3 id="hunch-private">hunch private<a class="anchor" href="#hunch-private" aria-label="Link to hunch private">#</a></h3>
+<p>Keep the memory outside this repository.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch private [dir] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--repo &lt;url&gt;</code></td><td>The git address of a private repository. It is cloned into <code>./.hunch-private</code>.</td></tr><tr><td><code>--no-hook</code></td><td>Leave the git hook as it is.</td></tr><tr><td><code>--no-auto-commit</code></td><td>Don't commit and push the memory after each save.</td></tr><tr><td><code>--sync</code></td><td>Commit and push the memory now.</td></tr><tr><td><code>--migrate</code></td><td>Once: move the memory already in this repository there, and keep all new memory there.</td></tr></tbody></table></div>
+<h3 id="hunch-work">hunch work<a class="anchor" href="#hunch-work" aria-label="Link to hunch work">#</a></h3>
+<p>Work privately for a while, or share again. <code>hunch work private</code> starts it, <code>hunch work shared</code> ends it, <code>hunch work share &lt;id&gt;</code> shares one record.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch work [action] [id]</code></pre></div>
+<h3 id="hunch-push">hunch push<a class="anchor" href="#hunch-push" aria-label="Link to hunch push">#</a></h3>
+<p>Push the current branch, memory included.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch push</code></pre></div>
+<h3 id="hunch-worktree">hunch worktree<a class="anchor" href="#hunch-worktree" aria-label="Link to hunch worktree">#</a></h3>
+<p>Create a git worktree that already has the project's memory.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch worktree &lt;path&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>-b, --branch &lt;name&gt;</code></td><td>Create the worktree on a NEW branch.</td></tr><tr><td><code>--no-share</code></td><td>Don't connect it to the memory outside this repository.</td></tr><tr><td><code>--no-index</code></td><td>Don't read the code yet.</td></tr></tbody></table></div>
+<h3 id="hunch-workspaces">hunch workspaces<a class="anchor" href="#hunch-workspaces" aria-label="Link to hunch workspaces">#</a></h3>
+<p>See which worktrees are open on which machine.</p>
+<h4 id="hunch-workspaces-list">hunch workspaces list<a class="anchor" href="#hunch-workspaces-list" aria-label="Link to hunch workspaces list">#</a></h4>
+<p>List the worktrees on every machine.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch workspaces list [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--machine &lt;label&gt;</code></td><td>Only this machine.</td></tr><tr><td><code>--branch &lt;name&gt;</code></td><td>Only worktrees on this branch.</td></tr><tr><td><code>--fetch</code></td><td>Ask the git server for news first.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-workspaces-snapshot">hunch workspaces snapshot<a class="anchor" href="#hunch-workspaces-snapshot" aria-label="Link to hunch workspaces snapshot">#</a></h4>
+<p>Record this machine's worktrees and branches.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch workspaces snapshot [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--fetch</code></td><td>Ask the git server for news first.</td></tr><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr><tr><td><code>--quiet</code></td><td>Print nothing when all is well.</td></tr></tbody></table></div>
+<h4 id="hunch-workspaces-prune">hunch workspaces prune<a class="anchor" href="#hunch-workspaces-prune" aria-label="Link to hunch workspaces prune">#</a></h4>
+<p>List branches and worktrees that are safe to delete.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch workspaces prune [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--apply</code></td><td>Delete them on this machine, after asking.</td></tr><tr><td><code>--yes</code></td><td>Don't ask.</td></tr><tr><td><code>--fetch</code></td><td>Ask the git server for news first.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-workspaces-label">hunch workspaces label<a class="anchor" href="#hunch-workspaces-label" aria-label="Link to hunch workspaces label">#</a></h4>
+<p>Show or set this machine's name.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch workspaces label [label]</code></pre></div>
+<h4 id="hunch-workspaces-forget">hunch workspaces forget<a class="anchor" href="#hunch-workspaces-forget" aria-label="Link to hunch workspaces forget">#</a></h4>
+<p>Remove a machine you no longer use.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch workspaces forget &lt;machine&gt;</code></pre></div>
+<h3 id="hunch-branches">hunch branches<a class="anchor" href="#hunch-branches" aria-label="Link to hunch branches">#</a></h3>
+<p>List every branch: merged, pushed, or with unsaved changes.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch branches [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--merged</code></td><td>Only branches that are surely merged.</td></tr><tr><td><code>--unpushed</code></td><td>Only branches that were never pushed.</td></tr><tr><td><code>--stale &lt;days&gt;</code></td><td>Only branches with no commit for this many days.</td></tr><tr><td><code>--machine &lt;label&gt;</code></td><td>Only branches present on this machine.</td></tr><tr><td><code>--fetch</code></td><td>Ask the git server for news first.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-memory-policy">hunch memory-policy<a class="anchor" href="#hunch-memory-policy" aria-label="Link to hunch memory-policy">#</a></h3>
+<p>See which records live in this repository and which live outside it.</p>
+<h4 id="hunch-memory-policy-status">hunch memory-policy status<a class="anchor" href="#hunch-memory-policy-status" aria-label="Link to hunch memory-policy status">#</a></h4>
+<p>Show where records go now.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch memory-policy status</code></pre></div>
+<h4 id="hunch-memory-policy-check">hunch memory-policy check<a class="anchor" href="#hunch-memory-policy-check" aria-label="Link to hunch memory-policy check">#</a></h4>
+<p>Fail when a branch adds a record that belongs outside this repository.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch memory-policy check [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--base &lt;ref&gt;</code></td><td>The ref the branch is compared against. Default: <code>origin/main</code>.</td></tr></tbody></table></div>
+<h4 id="hunch-memory-policy-migrate">hunch memory-policy migrate<a class="anchor" href="#hunch-memory-policy-migrate" aria-label="Link to hunch memory-policy migrate">#</a></h4>
+<p>Move such records to their place.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch memory-policy migrate [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr></tbody></table></div>
+<h4 id="hunch-memory-policy-strays">hunch memory-policy strays<a class="anchor" href="#hunch-memory-policy-strays" aria-label="Link to hunch memory-policy strays">#</a></h4>
+<p>List records left behind in this copy or a worktree.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch memory-policy strays [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--import</code></td><td>Copy missing records to their place. Different ones are put aside for you to look at.</td></tr></tbody></table></div>
+<h4 id="hunch-memory-policy-forget">hunch memory-policy forget<a class="anchor" href="#hunch-memory-policy-forget" aria-label="Link to hunch memory-policy forget">#</a></h4>
+<p>Forget where this machine keeps the memory of this project.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch memory-policy forget</code></pre></div>
+<h2 id="git">Git<a class="anchor" href="#git" aria-label="Link to Git">#</a></h2>
+<h3 id="hunch-quiet">hunch quiet<a class="anchor" href="#hunch-quiet" aria-label="Link to hunch quiet">#</a></h3>
+<p>Show how much Hunch adds to your git history, and choose how it saves.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch quiet [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--apply</code></td><td>Make the change. You commit it.</td></tr><tr><td><code>--style &lt;style&gt;</code></td><td><code>milestones</code>, one commit when work is finished, or <code>next-commit</code>, together with your own commits.</td></tr></tbody></table></div>
+<h3 id="hunch-milestone">hunch milestone<a class="anchor" href="#hunch-milestone" aria-label="Link to hunch milestone">#</a></h3>
+<p>Commit the waiting memory now.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch milestone [label]</code></pre></div>
+<h3 id="hunch-revert-move">hunch revert-move<a class="anchor" href="#hunch-revert-move" aria-label="Link to hunch revert-move">#</a></h3>
+<p>Undo one memory commit. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch revert-move &lt;sha&gt;</code></pre></div>
+<h3 id="hunch-fold-held">hunch fold-held<a class="anchor" href="#hunch-fold-held" aria-label="Link to hunch fold-held">#</a></h3>
+<p>Add waiting memory to the commit being made. The git hook runs this. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch fold-held [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--quiet</code></td><td>Print nothing when all is well.</td></tr><tr><td><code>--stow</code></td><td>Put waiting records aside on a branch without Hunch.</td></tr></tbody></table></div>
+<h3 id="hunch-merge-driver">hunch merge-driver<a class="anchor" href="#hunch-merge-driver" aria-label="Link to hunch merge-driver">#</a></h3>
+<p>Merge two versions of a record. Git runs this. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch merge-driver &lt;base&gt; &lt;ours&gt; &lt;theirs&gt; [path]</code></pre></div>
+<h3 id="hunch-merge-driver-grounding">hunch merge-driver-grounding<a class="anchor" href="#hunch-merge-driver-grounding" aria-label="Link to hunch merge-driver-grounding">#</a></h3>
+<p>Merge two versions of Hunch's note in the instruction files. Git runs this. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch merge-driver-grounding &lt;base&gt; &lt;ours&gt; &lt;theirs&gt; [path]</code></pre></div>
+<h2 id="designs-and-documents">Designs and documents<a class="anchor" href="#designs-and-documents" aria-label="Link to Designs and documents">#</a></h2>
+<h3 id="hunch-import-adr">hunch import-adr<a class="anchor" href="#hunch-import-adr" aria-label="Link to hunch import-adr">#</a></h3>
+<p>Read existing decision documents into the memory.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch import-adr [dir] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h3 id="hunch-export-adr">hunch export-adr<a class="anchor" href="#hunch-export-adr" aria-label="Link to hunch export-adr">#</a></h3>
+<p>Write the decisions out as documents.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch export-adr [dir] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr></tbody></table></div>
+<h3 id="hunch-import-hld">hunch import-hld<a class="anchor" href="#hunch-import-hld" aria-label="Link to hunch import-hld">#</a></h3>
+<p>Read a design document or diagram as a draft.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch import-hld &lt;file&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-hld">hunch hld<a class="anchor" href="#hunch-hld" aria-label="Link to hunch hld">#</a></h3>
+<p>Show imported designs and their open questions.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch hld [file] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-hld-answer">hunch hld-answer<a class="anchor" href="#hunch-hld-answer" aria-label="Link to hunch hld-answer">#</a></h3>
+<p>Answer or skip one question about a design.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch hld-answer &lt;file&gt; [answer...] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--question &lt;id&gt;</code></td><td>The question's id.</td></tr><tr><td><code>--skip</code></td><td>Leave this question open on purpose.</td></tr></tbody></table></div>
+<h3 id="hunch-hld-approve">hunch hld-approve<a class="anchor" href="#hunch-hld-approve" aria-label="Link to hunch hld-approve">#</a></h3>
+<p>Approve a design once every question is answered.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch hld-approve &lt;file&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--reviewed-by &lt;name&gt;</code></td><td>Your name.</td></tr></tbody></table></div>
+<h3 id="hunch-export-hld">hunch export-hld<a class="anchor" href="#hunch-export-hld" aria-label="Link to hunch export-hld">#</a></h3>
+<p>Write one design document from the memory.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch export-hld [file] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--check</code></td><td>Write nothing, and fail when the file is missing, old or edited by hand.</td></tr><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr><tr><td><code>--force</code></td><td>Overwrite a file that was edited by hand.</td></tr></tbody></table></div>
+<h3 id="hunch-derive-rules">hunch derive-rules<a class="anchor" href="#hunch-derive-rules" aria-label="Link to hunch derive-rules">#</a></h3>
+<p>Read rules out of marked paragraphs in your documents.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch derive-rules [path] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--dry-run</code></td><td>Show what would happen and change nothing.</td></tr><tr><td><code>--check</code></td><td>Write nothing, and fail when documents and memory disagree.</td></tr><tr><td><code>--accept-changes</code></td><td>Also take over paragraphs that changed.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr><tr><td><code>--propose</code></td><td>Let your assistant suggest rules from text without markers. They wait for you.</td></tr><tr><td><code>--proposals</code></td><td>List those suggestions.</td></tr><tr><td><code>--accept &lt;id&gt;</code></td><td>Accept one suggestion. Needs <code>--expect</code>.</td></tr><tr><td><code>--expect &lt;hash&gt;</code></td><td>The code printed with the suggestion.</td></tr><tr><td><code>--drop &lt;id&gt;</code></td><td>Drop one suggestion for good.</td></tr></tbody></table></div>
+<h3 id="hunch-lock">hunch lock<a class="anchor" href="#hunch-lock" aria-label="Link to hunch lock">#</a></h3>
+<p>Lock approved design files, so an assistant can't change them.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch lock &lt;files...&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--reviewed-by &lt;name&gt;</code></td><td>Your name.</td></tr><tr><td><code>--kind &lt;kind&gt;</code></td><td><code>hld</code>, <code>diagram</code>, <code>adr</code> or <code>doc</code>. Default: <code>hld</code>.</td></tr><tr><td><code>--note &lt;text&gt;</code></td><td>Optional note stored with the lock.</td></tr></tbody></table></div>
+<h3 id="hunch-unlock">hunch unlock<a class="anchor" href="#hunch-unlock" aria-label="Link to hunch unlock">#</a></h3>
+<p>Release a locked file.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch unlock &lt;file&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--reviewed-by &lt;name&gt;</code></td><td>Your name.</td></tr></tbody></table></div>
+<h3 id="hunch-locks">hunch locks<a class="anchor" href="#hunch-locks" aria-label="Link to hunch locks">#</a></h3>
+<p>List locked files and check that they are unchanged.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch locks [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--check</code></td><td>Fail when a locked file changed or is gone.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-wiki">hunch wiki<a class="anchor" href="#hunch-wiki" aria-label="Link to hunch wiki">#</a></h3>
+<p>Write a small wiki from the memory.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch wiki [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--dir &lt;dir&gt;</code></td><td>The folder to write to.</td></tr><tr><td><code>--heal</code></td><td>Write only new and outdated pages.</td></tr><tr><td><code>--check</code></td><td>Write nothing, and fail when a page is out of date.</td></tr><tr><td><code>--no-llm</code></td><td>Don't let the assistant write any text.</td></tr><tr><td><code>--prose-heal</code></td><td>Also let the assistant rewrite the introductions of your own documents' copies.</td></tr><tr><td><code>--private</code></td><td>Write the wiki into the memory outside this repository, with everything in it.</td></tr><tr><td><code>--private-prose</code></td><td>Let your assistant's provider see private records to write text about them.</td></tr></tbody></table></div>
+<h2 id="health-and-care">Health and care<a class="anchor" href="#health-and-care" aria-label="Link to Health and care">#</a></h2>
+<h3 id="hunch-drift">hunch drift<a class="anchor" href="#hunch-drift" aria-label="Link to hunch drift">#</a></h3>
+<p>List places where the memory and the code or documents disagree.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch drift [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--fail-on &lt;kinds&gt;</code></td><td>Also fail on these kinds, separated by commas.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h3 id="hunch-heal">hunch heal<a class="anchor" href="#hunch-heal" aria-label="Link to hunch heal">#</a></h3>
+<p>The same list, with what to do about each.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch heal</code></pre></div>
+<h3 id="hunch-stale">hunch stale<a class="anchor" href="#hunch-stale" aria-label="Link to hunch stale">#</a></h3>
+<p>List records whose files changed since they were last checked.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch stale [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--resync</code></td><td>Draft outdated decisions again with your assistant.</td></tr></tbody></table></div>
+<h3 id="hunch-index">hunch index<a class="anchor" href="#hunch-index" aria-label="Link to hunch index">#</a></h3>
+<p>Read the code again.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch index [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--no-auto-commit</code></td><td>Don't commit the result.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h3 id="hunch-embed">hunch embed<a class="anchor" href="#hunch-embed" aria-label="Link to hunch embed">#</a></h3>
+<p>Prepare search by meaning. Needs an extra package. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch embed [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--batch &lt;n&gt;</code></td><td>How many records at a time. Default: <code>32</code>.</td></tr></tbody></table></div>
+<h3 id="hunch-grounding">hunch grounding<a class="anchor" href="#hunch-grounding" aria-label="Link to hunch grounding">#</a></h3>
+<p>Check that Hunch's note in the instruction files is up to date. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch grounding [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--refresh</code></td><td>Write the note again.</td></tr><tr><td><code>--force</code></td><td>With <code>--refresh</code>: write it even when a newer Hunch wrote the present one.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr><tr><td><code>--quiet</code></td><td>Print nothing when all is well.</td></tr></tbody></table></div>
+<h3 id="hunch-reconcile-topics">hunch reconcile-topics<a class="anchor" href="#hunch-reconcile-topics" aria-label="Link to hunch reconcile-topics">#</a></h3>
+<p>Find topics with two current decisions. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch reconcile-topics</code></pre></div>
+<h3 id="hunch-repair">hunch repair<a class="anchor" href="#hunch-repair" aria-label="Link to hunch repair">#</a></h3>
+<p>Follow renamed files after a commit. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch repair [sha] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--apply</code></td><td>Make the correction.</td></tr></tbody></table></div>
+<h3 id="hunch-repair-provenance">hunch repair-provenance<a class="anchor" href="#hunch-repair-provenance" aria-label="Link to hunch repair-provenance">#</a></h3>
+<p>Reconnect decisions to commits after a squash merge. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch repair-provenance [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--apply</code></td><td>Make the corrections you looked at. Needs <code>--expect</code>.</td></tr><tr><td><code>--expect &lt;hash&gt;</code></td><td>The code printed with the list.</td></tr><tr><td><code>--only &lt;dec_id&gt;</code></td><td>With <code>--apply</code>: only this decision.</td></tr><tr><td><code>--drop &lt;dec_id&gt;</code></td><td>Refuse the match for this decision.</td></tr><tr><td><code>--from-hook</code></td><td>Set by the git hook.</td></tr><tr><td><code>--quiet</code></td><td>Print nothing when all is well.</td></tr><tr><td><code>--range &lt;old..new&gt;</code></td><td>The commits to look in.</td></tr></tbody></table></div>
+<h3 id="hunch-migrate">hunch migrate<a class="anchor" href="#hunch-migrate" aria-label="Link to hunch migrate">#</a></h3>
+<p>Bring the records to the current format. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch migrate</code></pre></div>
+<h3 id="hunch-compact">hunch compact<a class="anchor" href="#hunch-compact" aria-label="Link to hunch compact">#</a></h3>
+<p>Show old drafts that could be cleaned up. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch compact [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--apply</code></td><td>Not available yet: the command refuses it.</td></tr><tr><td><code>--max-age &lt;days&gt;</code></td><td>Only drafts older than this many days. Default: <code>180</code>.</td></tr><tr><td><code>--min-confidence &lt;n&gt;</code></td><td>Only drafts less certain than this, 0 to 1. Default: <code>0.35</code>.</td></tr></tbody></table></div>
+<h3 id="hunch-eval">hunch eval<a class="anchor" href="#hunch-eval" aria-label="Link to hunch eval">#</a></h3>
+<p>Measure search quality on your own list of questions. <em>Seldom used.</em></p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch eval [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--file &lt;path&gt;</code></td><td>Your file with questions and expected answers.</td></tr><tr><td><code>--guards</code></td><td>Measure the checks: were bad changes stopped and good ones let through?.</td></tr><tr><td><code>--grounding</code></td><td>Measure what reaches the assistant with a prompt.</td></tr><tr><td><code>--generate</code></td><td>With <code>--guards</code>: write a first file for you.</td></tr><tr><td><code>--k &lt;n&gt;</code></td><td>How many answers count. Default: <code>10</code>.</td></tr><tr><td><code>--semantic</code></td><td>Also search by meaning. Run <code>hunch embed</code> once before.</td></tr><tr><td><code>--kind &lt;kind&gt;</code></td><td>Only one kind of record.</td></tr></tbody></table></div>
+<h2 id="policies">Policies<a class="anchor" href="#policies" aria-label="Link to Policies">#</a></h2>
+<h3 id="hunch-policy">hunch policy<a class="anchor" href="#hunch-policy" aria-label="Link to hunch policy">#</a></h3>
+<p>Work with policies: rules about the structure of the code, tested against your history first.</p>
+<h4 id="hunch-policy-list">hunch policy list<a class="anchor" href="#hunch-policy-list" aria-label="Link to hunch policy list">#</a></h4>
+<p>List the policies.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy list [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--state &lt;state&gt;</code></td><td>Only policies in this state.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-show">hunch policy show<a class="anchor" href="#hunch-policy-show" aria-label="Link to hunch policy show">#</a></h4>
+<p>Show one policy.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy show &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--proof</code></td><td>Include the test results.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-card">hunch policy card<a class="anchor" href="#hunch-policy-card" aria-label="Link to hunch policy card">#</a></h4>
+<p>Show what a policy says, how it was tested and what to do next.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy card &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-compile">hunch policy compile<a class="anchor" href="#hunch-policy-compile" aria-label="Link to hunch policy compile">#</a></h4>
+<p>Make a policy draft from a decision.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy compile &lt;decision-id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--through &lt;selector&gt;</code></td><td>Say that calls must pass through this function.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-upgrade-correction">hunch policy upgrade-correction<a class="anchor" href="#hunch-policy-upgrade-correction" aria-label="Link to hunch policy upgrade-correction">#</a></h4>
+<p>Make a tested draft from a correction.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy upgrade-correction &lt;constraint-id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-plan">hunch policy plan<a class="anchor" href="#hunch-policy-plan" aria-label="Link to hunch policy plan">#</a></h4>
+<p>Show how a draft would be tested.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy plan &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--history &lt;n&gt;</code></td><td>How many past commits to test on. Default: <code>20</code>.</td></tr><tr><td><code>--mutations &lt;n&gt;</code></td><td>How many broken copies to test on. Default: <code>3</code>.</td></tr><tr><td><code>--minutes &lt;n&gt;</code></td><td>How long the test may take. Default: <code>5</code>.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-prove">hunch policy prove<a class="anchor" href="#hunch-policy-prove" aria-label="Link to hunch policy prove">#</a></h4>
+<p>Test a draft against your history and broken copies of your code.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy prove &lt;id&gt;</code></pre></div>
+<h4 id="hunch-policy-history">hunch policy history<a class="anchor" href="#hunch-policy-history" aria-label="Link to hunch policy history">#</a></h4>
+<p>Look at, or label, past commits that would have failed.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy history &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--commit &lt;sha&gt;</code></td><td>The full id of the commit.</td></tr><tr><td><code>--classify &lt;kind&gt;</code></td><td>Your label: one of the words the help lists.</td></tr><tr><td><code>--actor &lt;identity&gt;</code></td><td>Who you are, for example <code>human:dana</code>.</td></tr><tr><td><code>--reason &lt;reason&gt;</code></td><td>Why.</td></tr><tr><td><code>--supersedes &lt;id&gt;</code></td><td>The label this one corrects.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-shadow">hunch policy shadow<a class="anchor" href="#hunch-policy-shadow" aria-label="Link to hunch policy shadow">#</a></h4>
+<p>Try a policy silently and look at the results.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy shadow &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--record</code></td><td>Note today's result.</td></tr><tr><td><code>--event &lt;id&gt;</code></td><td>The result to label.</td></tr><tr><td><code>--classify &lt;kind&gt;</code></td><td>Your label: one of the words the help lists.</td></tr><tr><td><code>--actor &lt;identity&gt;</code></td><td>Who you are, for example <code>human:dana</code>.</td></tr><tr><td><code>--reason &lt;reason&gt;</code></td><td>Why.</td></tr><tr><td><code>--supersedes &lt;id&gt;</code></td><td>The label this one corrects.</td></tr><tr><td><code>--min-applicable &lt;n&gt;</code></td><td>How many fitting changes are needed for a judgement. Default: <code>20</code>.</td></tr><tr><td><code>--recent &lt;n&gt;</code></td><td>How many recent changes to count. Default: <code>100</code>.</td></tr><tr><td><code>--max-unknown-error-rate &lt;rate&gt;</code></td><td>How many unclear results are allowed, 0 to 1. Default: <code>0.01</code>.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-corpus">hunch policy corpus<a class="anchor" href="#hunch-policy-corpus" aria-label="Link to hunch policy corpus">#</a></h4>
+<p>Give a policy known good and known bad commits to be tested on.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy corpus &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--import &lt;file&gt;</code></td><td>A file with known good and known bad commits.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-accept">hunch policy accept<a class="anchor" href="#hunch-policy-accept" aria-label="Link to hunch policy accept">#</a></h4>
+<p>Turn a tested policy on.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy accept &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--advisory</code></td><td>It warns.</td></tr><tr><td><code>--blocking</code></td><td>It blocks.</td></tr><tr><td><code>--actor &lt;identity&gt;</code></td><td>Who you are, for example <code>human:dana</code>.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-withdraw">hunch policy withdraw<a class="anchor" href="#hunch-policy-withdraw" aria-label="Link to hunch policy withdraw">#</a></h4>
+<p>Take back your approval of an advisory policy.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy withdraw &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--actor &lt;identity&gt;</code></td><td>Who you are, for example <code>human:dana</code>.</td></tr><tr><td><code>--reason &lt;reason&gt;</code></td><td>Why.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-retire">hunch policy retire<a class="anchor" href="#hunch-policy-retire" aria-label="Link to hunch policy retire">#</a></h4>
+<p>Retire a policy, or drop a draft.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy retire &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--actor &lt;identity&gt;</code></td><td>Who you are, for example <code>human:dana</code>.</td></tr><tr><td><code>--reason &lt;reason&gt;</code></td><td>Why.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-demote">hunch policy demote<a class="anchor" href="#hunch-policy-demote" aria-label="Link to hunch policy demote">#</a></h4>
+<p>Make a blocking policy advisory.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy demote &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--actor &lt;identity&gt;</code></td><td>Who you are, for example <code>human:dana</code>.</td></tr><tr><td><code>--reason &lt;reason&gt;</code></td><td>Why.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-exception">hunch policy exception<a class="anchor" href="#hunch-policy-exception" aria-label="Link to hunch policy exception">#</a></h4>
+<p>Link a narrower policy as an exception to a wider one.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy exception &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--parent &lt;id&gt;</code></td><td>The wider policy.</td></tr><tr><td><code>--actor &lt;identity&gt;</code></td><td>Who you are, for example <code>human:dana</code>.</td></tr><tr><td><code>--reason &lt;reason&gt;</code></td><td>Why.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-relations">hunch policy relations<a class="anchor" href="#hunch-policy-relations" aria-label="Link to hunch policy relations">#</a></h4>
+<p>Show those links.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy relations &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-consolidation">hunch policy consolidation<a class="anchor" href="#hunch-policy-consolidation" aria-label="Link to hunch policy consolidation">#</a></h4>
+<p>Show whether several policies could be one.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy consolidation &lt;id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr></tbody></table></div>
+<h4 id="hunch-policy-evaluate">hunch policy evaluate<a class="anchor" href="#hunch-policy-evaluate" aria-label="Link to hunch policy evaluate">#</a></h4>
+<p>Check the code against one policy or all.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch policy evaluate [id] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--active</code></td><td>Only policies that are on.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr><tr><td><code>--staged</code></td><td>Look at what is staged.</td></tr><tr><td><code>--working</code></td><td>Look at everything not committed yet. This is the normal choice.</td></tr><tr><td><code>--commit &lt;sha&gt;</code></td><td>Look at one commit.</td></tr><tr><td><code>--strict</code></td><td>Fail when a blocking policy is broken.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-constitution">hunch constitution<a class="anchor" href="#hunch-constitution" aria-label="Link to hunch constitution">#</a></h3>
+<p>Look for policy drafts in what is already recorded.</p>
+<h4 id="hunch-constitution-scorecard">hunch constitution scorecard<a class="anchor" href="#hunch-constitution-scorecard" aria-label="Link to hunch constitution scorecard">#</a></h4>
+<p>Score a file of test cases for drafting. For Hunch's own development.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch constitution scorecard [file] [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-constitution-ingest">hunch constitution ingest<a class="anchor" href="#hunch-constitution-ingest" aria-label="Link to hunch constitution ingest">#</a></h4>
+<p>Collect corrections, failures and documents to draft from.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch constitution ingest [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--since &lt;duration&gt;</code></td><td>How far back, for example <code>90d</code>. Default: <code>90d</code>.</td></tr><tr><td><code>--max-events &lt;n&gt;</code></td><td>How many to collect, at most 200. Default: <code>100</code>.</td></tr><tr><td><code>--instructions</code></td><td>Include instruction files and decision documents.</td></tr><tr><td><code>--from &lt;files...&gt;</code></td><td>Files with exported reviews or conversations.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h4 id="hunch-constitution-delta">hunch constitution delta<a class="anchor" href="#hunch-constitution-delta" aria-label="Link to hunch constitution delta">#</a></h4>
+<p>Show what a fix changed, and which policies it could become.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch constitution delta &lt;decision-id&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr></tbody></table></div>
+<h4 id="hunch-constitution-bootstrap">hunch constitution bootstrap<a class="anchor" href="#hunch-constitution-bootstrap" aria-label="Link to hunch constitution bootstrap">#</a></h4>
+<p>Propose at most three policy drafts.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch constitution bootstrap [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--since &lt;duration&gt;</code></td><td>How far back, for example <code>90d</code>. Default: <code>90d</code>.</td></tr><tr><td><code>--max-candidates &lt;n&gt;</code></td><td>How many to propose, at most 3. Default: <code>3</code>.</td></tr><tr><td><code>--public-only</code></td><td>Use only what is committed in this repository, not the shared or private memory.</td></tr><tr><td><code>--private</code></td><td>Work with the private or shared memory outside this repository.</td></tr><tr><td><code>--history</code></td><td>Draft from the commits of confirmed fixes.</td></tr></tbody></table></div>
+<h2 id="project-dna">Project DNA<a class="anchor" href="#project-dna" aria-label="Link to Project DNA">#</a></h2>
+<h3 id="hunch-dna">hunch dna<a class="anchor" href="#hunch-dna" aria-label="Link to hunch dna">#</a></h3>
+<p>See the project's habits.</p>
+<h4 id="hunch-dna-inspect">hunch dna inspect<a class="anchor" href="#hunch-dna-inspect" aria-label="Link to hunch dna inspect">#</a></h4>
+<p>Show the habits found in one version of the project.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch dna inspect [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--ref &lt;ref&gt;</code></td><td>The commit, tag or branch to look at. Default: <code>HEAD</code>.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-dna-context">hunch dna context<a class="anchor" href="#hunch-dna-context" aria-label="Link to hunch dna context">#</a></h4>
+<p>Show the lines an assistant gets.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch dna context [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--ref &lt;ref&gt;</code></td><td>The commit, tag or branch to look at. Default: <code>HEAD</code>.</td></tr><tr><td><code>--traits &lt;count&gt;</code></td><td>How many habits to show. Default: <code>8</code>.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-dna-match">hunch dna match<a class="anchor" href="#hunch-dna-match" aria-label="Link to hunch dna match">#</a></h4>
+<p>Score a title or message against the habits.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch dna match [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--kind &lt;kind&gt;</code></td><td><code>commit</code>, <code>pull_request</code>, <code>issue</code> or <code>message</code>.</td></tr><tr><td><code>--title &lt;title&gt;</code></td><td>The title to score.</td></tr><tr><td><code>--body &lt;body&gt;</code></td><td>The text to score.</td></tr><tr><td><code>--ref &lt;ref&gt;</code></td><td>The commit, tag or branch to look at. Default: <code>HEAD</code>.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-dna-diff">hunch dna diff<a class="anchor" href="#hunch-dna-diff" aria-label="Link to hunch dna diff">#</a></h4>
+<p>Compare two versions.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch dna diff &lt;from&gt; &lt;to&gt; [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h2 id="state-server-and-background">State server and background<a class="anchor" href="#state-server-and-background" aria-label="Link to State server and background">#</a></h2>
+<h3 id="hunch-serve">hunch serve<a class="anchor" href="#hunch-serve" aria-label="Link to hunch serve">#</a></h3>
+<p>Run a server that lets several agents share records.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch serve [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--config &lt;file&gt;</code></td><td>The server's settings file. Normally <code>hunch-serve.json</code>.</td></tr><tr><td><code>--port &lt;n&gt;</code></td><td>Use another port.</td></tr></tbody></table></div>
+<h4 id="hunch-serve-init">hunch serve init<a class="anchor" href="#hunch-serve-init" aria-label="Link to hunch serve init">#</a></h4>
+<p>Create the server's folder and a token for one agent.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch serve init [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--partition &lt;kind:id&gt;</code></td><td>Which records the folder holds, for example <code>organization:acme</code>.</td></tr><tr><td><code>--root &lt;dir&gt;</code></td><td>The folder for the records. Created when missing.</td></tr><tr><td><code>--config &lt;file&gt;</code></td><td>The server's settings file. Normally <code>hunch-serve.json</code>.</td></tr><tr><td><code>--principal &lt;id&gt;</code></td><td>The name of the agent, person or service.</td></tr><tr><td><code>--proof-key-file &lt;file&gt;</code></td><td>Tie the token to a key, so that a copied token is useless without it.</td></tr><tr><td><code>--public-origin &lt;origin&gt;</code></td><td>The server's public https address. Needed with a key.</td></tr><tr><td><code>--kind &lt;kind&gt;</code></td><td><code>human</code>, <code>agent</code> or <code>service</code>. Default: <code>agent</code>.</td></tr><tr><td><code>--grant &lt;kind:id...&gt;</code></td><td>Other records this name may read and write.</td></tr><tr><td><code>--port &lt;n&gt;</code></td><td>The port.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-serve-revoke">hunch serve revoke<a class="anchor" href="#hunch-serve-revoke" aria-label="Link to hunch serve revoke">#</a></h4>
+<p>Take an agent's access away.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch serve revoke [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--principal &lt;id&gt;</code></td><td>The name of the agent, person or service.</td></tr></tbody></table></div>
+<h4 id="hunch-serve-compact">hunch serve compact<a class="anchor" href="#hunch-serve-compact" aria-label="Link to hunch serve compact">#</a></h4>
+<p>Shorten the server's change list.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch serve compact [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--partition &lt;kind:id&gt;</code></td><td>Which records the folder holds, for example <code>organization:acme</code>.</td></tr><tr><td><code>--keep &lt;n&gt;</code></td><td>How many changes to keep. Default: <code>1000</code>.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h4 id="hunch-serve-replay">hunch serve replay<a class="anchor" href="#hunch-serve-replay" aria-label="Link to hunch serve replay">#</a></h4>
+<p>Check that the change list matches the records.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch serve replay [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--partition &lt;kind:id&gt;</code></td><td>Which records the folder holds, for example <code>organization:acme</code>.</td></tr><tr><td><code>--root &lt;dir&gt;</code></td><td>The folder to check, without a settings file.</td></tr><tr><td><code>--json</code></td><td>Print the result as JSON, for a program.</td></tr></tbody></table></div>
+<h3 id="hunch-state">hunch state<a class="anchor" href="#hunch-state" aria-label="Link to hunch state">#</a></h3>
+<p>Read and write records on such a server.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch state [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--url &lt;url&gt;</code></td><td>The server's address. Or set <code>HUNCH_STATE_URL</code>. Default: <code>http://127.0.0.1:7474</code>.</td></tr><tr><td><code>--token-file &lt;file&gt;</code></td><td>A file with the token. Or set <code>HUNCH_STATE_TOKEN</code>.</td></tr><tr><td><code>--proof-key-file &lt;file&gt;</code></td><td>Your key, when the token is tied to one.</td></tr><tr><td><code>--timeout &lt;ms&gt;</code></td><td>How long to wait, in milliseconds. Default: <code>15000</code>.</td></tr><tr><td><code>--pretty</code></td><td>Print the JSON on several lines.</td></tr></tbody></table></div>
+<h4 id="hunch-state-capabilities">hunch state capabilities<a class="anchor" href="#hunch-state-capabilities" aria-label="Link to hunch state capabilities">#</a></h4>
+<p>Show who you are to the server and what it supports.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch state capabilities [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--scope &lt;kind:id&gt;</code></td><td>Which part of the server's records, for example <code>organization:acme</code>.</td></tr></tbody></table></div>
+<h4 id="hunch-state-read">hunch state read<a class="anchor" href="#hunch-state-read" aria-label="Link to hunch state read">#</a></h4>
+<p>Read the records about a subject.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch state read [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--input &lt;file&gt;</code></td><td>A file with the whole request as JSON, or <code>-</code> to read it from the input.</td></tr><tr><td><code>--scope &lt;kind:id&gt;</code></td><td>Which part of the server's records, for example <code>organization:acme</code>.</td></tr><tr><td><code>--subject &lt;subject&gt;</code></td><td>Who or what it is about, for example <code>customer:northwind</code>.</td></tr><tr><td><code>--task &lt;text&gt;</code></td><td>What you are about to do.</td></tr></tbody></table></div>
+<h4 id="hunch-state-write">hunch state write<a class="anchor" href="#hunch-state-write" aria-label="Link to hunch state write">#</a></h4>
+<p>Write one record from a file.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch state write [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--input &lt;file&gt;</code></td><td>A file with the whole request as JSON, or <code>-</code> to read it from the input.</td></tr></tbody></table></div>
+<h4 id="hunch-state-records">hunch state records<a class="anchor" href="#hunch-state-records" aria-label="Link to hunch state records">#</a></h4>
+<p>Fetch records by id.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch state records [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--input &lt;file&gt;</code></td><td>A file with the whole request as JSON, or <code>-</code> to read it from the input.</td></tr><tr><td><code>--scope &lt;kind:id&gt;</code></td><td>Which part of the server's records, for example <code>organization:acme</code>.</td></tr><tr><td><code>--ids &lt;id...&gt;</code></td><td>Exact record IDs.</td></tr></tbody></table></div>
+<h4 id="hunch-state-subscribe">hunch state subscribe<a class="anchor" href="#hunch-state-subscribe" aria-label="Link to hunch state subscribe">#</a></h4>
+<p>Fetch the changes since a point.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch state subscribe [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--input &lt;file&gt;</code></td><td>A file with the whole request as JSON, or <code>-</code> to read it from the input.</td></tr><tr><td><code>--scope &lt;kind:id&gt;</code></td><td>Which part of the server's records, for example <code>organization:acme</code>.</td></tr><tr><td><code>--after &lt;seq&gt;</code></td><td>The number of the last change you saw.</td></tr></tbody></table></div>
+<h3 id="hunch-mcp">hunch mcp<a class="anchor" href="#hunch-mcp" aria-label="Link to hunch mcp">#</a></h3>
+<p>Start the tools for an assistant. Your assistant runs this.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch mcp [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--root &lt;dir&gt;</code></td><td>Use exactly this folder.</td></tr></tbody></table></div>
+<h3 id="hunch-hook">hunch hook<a class="anchor" href="#hunch-hook" aria-label="Link to hunch hook">#</a></h3>
+<p>Answer an assistant's event. Your assistant runs this.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch hook [options]</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Option, What it does"><table><thead><tr><th scope="col">Option</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>--provider &lt;provider&gt;</code></td><td>Which assistant sent the event. Default: <code>claude</code>.</td></tr></tbody></table></div>
+<h1 id="tools-for-assistants">Tools for assistants<a class="anchor" href="#tools-for-assistants" aria-label="Link to Tools for assistants">#</a></h1>
+<p>Your assistant calls these by itself; you ask in your own words. The everyday tools are always there. The others appear when a project needs them, or when you set <a href="/docs/settings#mcp_tools"><code>mcp_tools</code></a>.</p>
+<h2 id="everyday">Everyday<a class="anchor" href="#everyday" aria-label="Link to Everyday">#</a></h2>
+<h3 id="hunch_query">hunch_query<a class="anchor" href="#hunch_query" aria-label="Link to hunch_query">#</a></h3>
+<p>Search the memory and the code by words.</p>
+<p>Takes: <code>query</code> (needed).</p>
+<h3 id="hunch_task">hunch_task<a class="anchor" href="#hunch_task" aria-label="Link to hunch_task">#</a></h3>
+<p>Start or close a task by hand.</p>
+<p>Takes: <code>action</code> (needed), <code>task_id</code>, <code>title</code>, <code>outcome</code>, <code>applications</code>.</p>
+<h3 id="hunch_runbook">hunch_runbook<a class="anchor" href="#hunch_runbook" aria-label="Link to hunch_runbook">#</a></h3>
+<p>The saved steps of a recurring task.</p>
+<p>Takes: <code>task</code> (needed).</p>
+<h3 id="hunch_why">hunch_why<a class="anchor" href="#hunch_why" aria-label="Link to hunch_why">#</a></h3>
+<p>Why a file, function or record is the way it is. With a view: the current decision on a topic, how it changed, or past bugs like this one.</p>
+<p>Takes: <code>target</code> (needed), <code>view</code>, <code>as_of</code>, <code>page</code>.</p>
+<h3 id="hunch_check_constraints">hunch_check_constraints<a class="anchor" href="#hunch_check_constraints" aria-label="Link to hunch_check_constraints">#</a></h3>
+<p>The rules that cover a path.</p>
+<p>Takes: <code>scope</code> (needed).</p>
+<h3 id="hunch_blast_radius">hunch_blast_radius<a class="anchor" href="#hunch_blast_radius" aria-label="Link to hunch_blast_radius">#</a></h3>
+<p>What depends on a file or function, and the rules reached through it.</p>
+<p>Takes: <code>target</code> (needed), <code>view</code>, <code>to</code>.</p>
+<h3 id="hunch_context">hunch_context<a class="anchor" href="#hunch_context" aria-label="Link to hunch_context">#</a></h3>
+<p>A short brief for a piece of work: rules, decisions, past bugs and what depends on it.</p>
+<p>Takes: <code>target</code> (needed), <code>budget_tokens</code>, <code>profile</code>, <code>as_of</code>, <code>task_id</code>, <code>title</code>, <code>include</code>.</p>
+<h3 id="hunch_workspaces">hunch_workspaces<a class="anchor" href="#hunch_workspaces" aria-label="Link to hunch_workspaces">#</a></h3>
+<p>Worktrees on every machine, and the state of each branch.</p>
+<p>Takes: <code>view</code>, <code>machine</code>, <code>branch</code>, <code>merged_only</code>.</p>
+<h3 id="hunch_escalations">hunch_escalations<a class="anchor" href="#hunch_escalations" aria-label="Link to hunch_escalations">#</a></h3>
+<p>What only a person can decide now.</p>
+<h3 id="hunch_capture_decision">hunch_capture_decision<a class="anchor" href="#hunch_capture_decision" aria-label="Link to hunch_capture_decision">#</a></h3>
+<p>Start a short interview about a decision. It saves nothing itself.</p>
+<p>Takes: <code>topic</code>, <code>seed</code>, <code>deciding</code>.</p>
+<h3 id="hunch_record_decision">hunch_record_decision<a class="anchor" href="#hunch_record_decision" aria-label="Link to hunch_record_decision">#</a></h3>
+<p>Save a decision a person made.</p>
+<p>Takes: <code>decision</code> (needed), <code>capture_token</code>, <code>task_id</code>.</p>
+<h3 id="hunch_record_correction">hunch_record_correction<a class="anchor" href="#hunch_record_correction" aria-label="Link to hunch_record_correction">#</a></h3>
+<p>Save a person's correction as a draft rule.</p>
+<p>Takes: <code>rule</code> (needed), <code>scope_hint_file</code>, <code>severity</code>, <code>applies_to_all</code>, <code>type</code>, <code>rationale</code>, <code>source_decision</code>, <code>private</code>, <code>capture_token</code>, <code>supersedes</code>, <code>task_id</code>.</p>
+<h3 id="hunch_challenge">hunch_challenge<a class="anchor" href="#hunch_challenge" aria-label="Link to hunch_challenge">#</a></h3>
+<p>Dispute a rule. It stays in force until a person decides.</p>
+<p>Takes: <code>rule_id</code> (needed), <code>reason</code> (needed).</p>
+<h3 id="hunch_signoff">hunch_signoff<a class="anchor" href="#hunch_signoff" aria-label="Link to hunch_signoff">#</a></h3>
+<p>Show what waits for the person's signature, and prepare a new wording. The answer comes from the person's own message.</p>
+<p>Takes: <code>action</code>, <code>id</code>, <code>about</code>, <code>plan</code>, <code>skip</code>, <code>optional</code>, <code>revision</code>.</p>
+<h3 id="hunch_record_finding">hunch_record_finding<a class="anchor" href="#hunch_record_finding" aria-label="Link to hunch_record_finding">#</a></h3>
+<p>Save something observed, or something a person is still weighing.</p>
+<p>Takes: <code>finding</code>, <code>thinking</code>, <code>task_id</code>.</p>
+<h3 id="hunch_findings">hunch_findings<a class="anchor" href="#hunch_findings" aria-label="Link to hunch_findings">#</a></h3>
+<p>Known gaps with no fix yet.</p>
+<p>Takes: <code>scope</code>, <code>all</code>, <code>id</code>, <code>limit</code>.</p>
+<h3 id="hunch_merge_verdict">hunch_merge_verdict<a class="anchor" href="#hunch_merge_verdict" aria-label="Link to hunch_merge_verdict">#</a></h3>
+<p>Whether a change may merge, and why. With a view: what it touches, or whether the structure still holds.</p>
+<p>Takes: <code>view</code>, <code>base</code>, <code>commit</code>, <code>working</code>.</p>
+<h3 id="hunch_structure">hunch_structure<a class="anchor" href="#hunch_structure" aria-label="Link to hunch_structure">#</a></h3>
+<p>The shape of the project, a folder, a file or a function.</p>
+<p>Takes: <code>target</code>.</p>
+<h3 id="hunch_compare">hunch_compare<a class="anchor" href="#hunch_compare" aria-label="Link to hunch_compare">#</a></h3>
+<p>Rank branches that solve the same task.</p>
+<p>Takes: <code>candidates</code> (needed), <code>base</code>.</p>
+<h2 id="when-needed">When needed<a class="anchor" href="#when-needed" aria-label="Link to When needed">#</a></h2>
+<h3 id="hunch_report">hunch_report<a class="anchor" href="#hunch_report" aria-label="Link to hunch_report">#</a></h3>
+<p>Show one task's report.</p>
+<p>Takes: <code>task_id</code>, <code>lesson</code>, <code>before</code>, <code>html</code>.</p>
+<h3 id="hunch_now">hunch_now<a class="anchor" href="#hunch_now" aria-label="Link to hunch_now">#</a></h3>
+<p>The latest decisions, what is planned and open questions.</p>
+<p>Takes: <code>recent_limit</code>, <code>roadmap_limit</code>.</p>
+<h3 id="hunch_hld">hunch_hld<a class="anchor" href="#hunch_hld" aria-label="Link to hunch_hld">#</a></h3>
+<p>Import a design and go through its open questions.</p>
+<p>Takes: <code>action</code> (needed), <code>file</code>, <code>question_id</code>, <code>answer</code>, <code>skip</code>.</p>
+<h3 id="hunch_review_imported_adr">hunch_review_imported_adr<a class="anchor" href="#hunch_review_imported_adr" aria-label="Link to hunch_review_imported_adr">#</a></h3>
+<p>Record the person's answer about an imported decision document.</p>
+<p>Takes: <code>decision_id</code> (needed), <code>expected_source_hash</code> (needed), <code>expected_review_hash</code> (needed), <code>disposition</code> (needed), <code>reviewed_by</code>.</p>
+<h2 id="policies-policy">Policies (<code>policy</code>)<a class="anchor" href="#policies-policy" aria-label="Link to Policies (policy)">#</a></h2>
+<h3 id="hunch_policy_upgrade_correction">hunch_policy_upgrade_correction<a class="anchor" href="#hunch_policy_upgrade_correction" aria-label="Link to hunch_policy_upgrade_correction">#</a></h3>
+<p>Make a tested policy draft from a correction.</p>
+<p>Takes: <code>constraint_id</code> (needed), <code>public_only</code>, <code>private_only</code>, <code>include_artifacts</code>.</p>
+<h3 id="hunch_policy">hunch_policy<a class="anchor" href="#hunch_policy" aria-label="Link to hunch_policy">#</a></h3>
+<p>Read the policies: the list, one card, its test results, or the verdicts.</p>
+<p>Takes: <code>view</code> (needed), <code>policy_id</code>, <code>public_only</code>, <code>active_only</code>, <code>workspace</code>, <code>commit</code>.</p>
+<h3 id="hunch_policy_plan">hunch_policy_plan<a class="anchor" href="#hunch_policy_plan" aria-label="Link to hunch_policy_plan">#</a></h3>
+<p>How a policy draft would be tested.</p>
+<p>Takes: <code>policy_id</code> (needed), <code>public_only</code>.</p>
+<h2 id="shared-state-nuryel">Shared state (<code>nuryel</code>)<a class="anchor" href="#shared-state-nuryel" aria-label="Link to Shared state (nuryel)">#</a></h2>
+<h3 id="nuryel_capabilities">nuryel_capabilities<a class="anchor" href="#nuryel_capabilities" aria-label="Link to nuryel_capabilities">#</a></h3>
+<p>What the state store supports.</p>
+<h3 id="nuryel_read">nuryel_read<a class="anchor" href="#nuryel_read" aria-label="Link to nuryel_read">#</a></h3>
+<p>Read the records about a subject.</p>
+<p>Takes: <code>principal</code> (needed), <code>scope</code> (needed), <code>scopes</code>, <code>subject</code>, <code>task</code>, <code>profile</code>, <code>budget_tokens</code>, <code>facets</code>, <code>observed_page</code>.</p>
+<h3 id="nuryel_write">nuryel_write<a class="anchor" href="#nuryel_write" aria-label="Link to nuryel_write">#</a></h3>
+<p>Write one record.</p>
+<p>Takes: <code>principal</code> (needed), <code>scope</code> (needed), <code>facet</code> (needed), <code>record</code> (needed), <code>idempotency_key</code> (needed), <code>expected_version</code>, <code>supersedes</code>, <code>cause</code>.</p>
+<h3 id="nuryel_capture">nuryel_capture<a class="anchor" href="#nuryel_capture" aria-label="Link to nuryel_capture">#</a></h3>
+<p>Save one fact with its evidence.</p>
+<p>Takes: <code>visibility</code>, <code>principal</code> (needed), <code>scope</code> (needed), <code>subject</code> (needed), <code>statement</code> (needed), <code>relevance</code> (needed), <code>evidence</code> (needed).</p>
+<h3 id="nuryel_capture_batch">nuryel_capture_batch<a class="anchor" href="#nuryel_capture_batch" aria-label="Link to nuryel_capture_batch">#</a></h3>
+<p>Save several facts with their evidence.</p>
+<p>Takes: <code>principal</code> (needed), <code>scope</code> (needed), <code>sources</code> (needed), <code>observations</code> (needed), <code>reviews</code>.</p>
+<h3 id="nuryel_subscribe">nuryel_subscribe<a class="anchor" href="#nuryel_subscribe" aria-label="Link to nuryel_subscribe">#</a></h3>
+<p>Fetch the changes since a point.</p>
+<p>Takes: <code>principal</code> (needed), <code>scope</code> (needed), <code>after_seq</code> (needed), <code>subjects</code>, <code>facets</code>.</p>
+<h3 id="nuryel_records">nuryel_records<a class="anchor" href="#nuryel_records" aria-label="Link to nuryel_records">#</a></h3>
+<p>Fetch records by id.</p>
+<p>Takes: <code>principal</code> (needed), <code>scope</code> (needed), <code>ids</code> (needed).</p>
+<h2 id="analysis-analysis">Analysis (<code>analysis</code>)<a class="anchor" href="#analysis-analysis" aria-label="Link to Analysis (analysis)">#</a></h2>
+<h3 id="hunch_change_identity">hunch_change_identity<a class="anchor" href="#hunch_change_identity" aria-label="Link to hunch_change_identity">#</a></h3>
+<p>A fingerprint of a change that survives squashing and rewording.</p>
+<p>Takes: <code>base_ref</code> (needed), <code>head_ref</code>.</p>
+<h3 id="hunch_change_proof">hunch_change_proof<a class="anchor" href="#hunch_change_proof" aria-label="Link to hunch_change_proof">#</a></h3>
+<p>A sealed record of what one committed change did.</p>
+<p>Takes: <code>base_ref</code> (needed), <code>result_ref</code>, <code>public_only</code>.</p>
+<h3 id="hunch_project_dna">hunch_project_dna<a class="anchor" href="#hunch_project_dna" aria-label="Link to hunch_project_dna">#</a></h3>
+<p>The project's habits.</p>
+<p>Takes: <code>ref</code>.</p>
+<h3 id="hunch_project_match">hunch_project_match<a class="anchor" href="#hunch_project_match" aria-label="Link to hunch_project_match">#</a></h3>
+<p>Score a title or message against the habits.</p>
+<p>Takes: <code>kind</code> (needed), <code>title</code> (needed), <code>body</code>, <code>ref</code>.</p>
+<h3 id="hunch_project_dna_delta">hunch_project_dna_delta<a class="anchor" href="#hunch_project_dna_delta" aria-label="Link to hunch_project_dna_delta">#</a></h3>
+<p>How the habits changed between two versions.</p>
+<p>Takes: <code>from_ref</code> (needed), <code>to_ref</code> (needed).</p>
+<h3 id="hunch_wiki_status">hunch_wiki_status<a class="anchor" href="#hunch_wiki_status" aria-label="Link to hunch_wiki_status">#</a></h3>
+<p>Which wiki pages are out of date.</p>
+<h2 id="for-every-tool">For every tool<a class="anchor" href="#for-every-tool" aria-label="Link to For every tool">#</a></h2>
+<p>Every tool also takes <code>cwd</code>, the folder to work in. Older tool names still answer: <code>hunch_current_decision</code>, <code>hunch_timeline</code>, <code>hunch_bug_lineage</code>, <code>hunch_get_dependents</code>, <code>hunch_path</code>, <code>hunch_pr_impact</code>, <code>hunch_conformance</code>, <code>hunch_policy_candidates</code>, <code>hunch_policy_card</code>, <code>hunch_policy_shadow</code>, <code>hunch_policy_proof</code>, <code>hunch_policy_evaluate</code>. Their work is now a view of the tools above.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/settings"><span>Before</span>Settings</a><a class="next" href="/docs/person-actions"><span>Next</span>Which actions need a person</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/reference.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#commands">Commands</a><a href="#set-up-update-and-remove">Set up, update and remove</a><a href="#look-things-up">Look things up</a><a href="#write-memory">Write memory</a><a href="#change-memory">Change memory</a><a href="#sign-off">Sign off</a><a href="#check-a-change">Check a change</a><a href="#tasks-and-reports">Tasks and reports</a><a href="#team-and-private-work">Team and private work</a><a href="#git">Git</a><a href="#designs-and-documents">Designs and documents</a><a href="#health-and-care">Health and care</a><a href="#policies">Policies</a><a href="#project-dna">Project DNA</a><a href="#state-server-and-background">State server and background</a><a href="#tools-for-assistants">Tools for assistants</a><a href="#everyday">Everyday</a><a href="#when-needed">When needed</a><a href="#policies-policy">Policies (policy)</a><a href="#shared-state-nuryel">Shared state (nuryel)</a><a href="#analysis-analysis">Analysis (analysis)</a><a href="#for-every-tool">For every tool</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

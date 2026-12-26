@@ -35,7 +35,7 @@ export const BOUNDED_CLASS = Object.freeze([
   // (src/integrations/providers.ts); generated, never hand-edited.
   { group: "memory", test: (p) => GENERATED_GROUNDING.includes(p) },
   // Generated locale copies of docs/changelog/site text.
-  { group: "locales", test: (p) => /^site\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?(?:changelog|index|docs|cookbook)\.html$/.test(p) },
+  { group: "locales", test: (p) => /^site\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?(?:changelog|index|docs)\.html$/.test(p) || p.startsWith("site/docs/") },
   { group: "locales", test: (p) => p.startsWith("site/blog/") && p.endsWith(".html") },
 ]);
 

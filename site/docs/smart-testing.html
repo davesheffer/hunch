@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/smart-testing.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Smart testing — Hunch docs</title>
+<meta name="description" content="Runs the tests a change can affect, and remembers failures." />
+<meta property="og:title" content="Smart testing" />
+<meta property="og:description" content="Runs the tests a change can affect, and remembers failures." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/smart-testing" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Smart testing</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing" aria-current="page">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="smart-testing">Smart testing<a class="anchor" href="#smart-testing" aria-label="Link to Smart testing">#</a></h1>
+<p>Runs the tests that a change can affect, and turns failures into memory.</p>
+<h2 id="run-fewer-tests">Run fewer tests<a class="anchor" href="#run-fewer-tests" aria-label="Link to Run fewer tests">#</a></h2>
+<p>First tell Hunch where your tests are, in <code>.hunch/config.json</code>:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>{ &quot;verify&quot;: { &quot;tests&quot;: &quot;test/*.test.js&quot;, &quot;command&quot;: &quot;node --test {files}&quot; } }</code></pre></div>
+<p>Let it learn once which test touches which file. This runs every test:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch verify --refresh-map">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch verify --refresh-map</b>
+▶ refreshing impact map: 2 test file(s) under V8 coverage
+  ✓ test/checkout.test.js  (3 files)
+  ✓ test/price.test.js  (1 files)</code></pre></div>
+<p>Then, after a change:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch verify --list
+hunch verify">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch verify --list</b>
+▶ 1 of 2 tests selected:
+  test/checkout.test.js  ← covers src/session.js (impact map); imports src/session.js
+
+<i>$</i> <b>hunch verify</b></code></pre></div>
+<p><code>--list</code> only shows the choice. When Hunch isn't sure, it runs everything and says why:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>▶ FULL suite (2 tests): selection too broad (2 of 2 &gt; 60%)</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch verify --base main</code></td><td>Choose for a whole branch</td></tr><tr><td><code>hunch verify --full</code></td><td>Run everything</td></tr></tbody></table></div>
+<h2 id="remember-failures">Remember failures<a class="anchor" href="#remember-failures" aria-label="Link to Remember failures">#</a></h2>
+<p>Put <code>hunch test</code> in front of your test command:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch test npm test">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch test npm test</b>
+✗ bug_8d67c6c8e4 &quot;Test failure: shows two decimals&quot; [medium] …
+✗ suite failed — 1 bug(s) captured</code></pre></div>
+<p>The next time someone touches that code, their assistant knows. When the test passes again, the bug is marked as fixed:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch test npm test">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch test npm test</b>
+✓ bug_8d67c6c8e4 → fixed (test passing)</code></pre></div>
+<p>To write one down yourself:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch record-bug --test &quot;shows two decimals&quot; --message &quot;expected €5.00, got €5.0&quot;</code></pre></div>
+<p>In chat: &quot;Have we seen this failure before?&quot;</p>
+<h2 id="in-a-team">In a team<a class="anchor" href="#in-a-team" aria-label="Link to In a team">#</a></h2>
+<p>Bugs are shared like other memory. Paths inside your project are saved without the folder it is in on your machine. A message can still hold something else that is private: read it before you commit, or add <code>--private</code>.</p>
+<p>The map of tests stays on your machine. Let your CI run the full suite. The short run is for you, while you work.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>The map is made for tests that run with Node. With other languages, <code>hunch verify</code> can't choose and runs everything.</li><li>A failing test is remembered as a symptom. The cause is for you to add.</li></ul>
+<h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
+<p><strong>&quot;Found no test files&quot;.</strong> They are in another place than Hunch looked. Set <code>verify.tests</code> and <code>verify.command</code>, as above.</p>
+<p><strong>It always runs the full suite.</strong> A changed file that isn't code, such as a settings file or a page in <code>docs/</code>, counts as &quot;unsure&quot;. Hunch's own records and Markdown files at the top of the project don't. Commit that file first, then run it again.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/designs-and-documents"><span>Before</span>Designs and documents</a><a class="next" href="/docs/policies"><span>Next</span>Policies</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/smart-testing.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#run-fewer-tests">Run fewer tests</a><a href="#remember-failures">Remember failures</a><a href="#in-a-team">In a team</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

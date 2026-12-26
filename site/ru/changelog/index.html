@@ -72,6 +72,8 @@
 </style>
 <link rel="stylesheet" href="/navigation.css" />
 <script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
 </head>
 <body>
   <nav class="nav" aria-label="Основная навигация">
@@ -79,7 +81,7 @@
       <a class="brand" href="/ru"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
       <div class="nav-links">
         <a href="/ru/#how" class="hide-s">Как это работает</a>
-        <a href="/ru/#inside" class="hide-s">Что внутри</a>
+        <a href="/ru/#signoff" class="hide-s">Утверждение</a>
         <a href="/docs" class="hide-xs">Документация</a>
         <a href="/ru/blog" class="hide-xs">Блог</a>
         <a href="/ru/changelog" class="hide-s" aria-current="page">История изменений</a>
@@ -100,7 +102,8 @@
   </nav>
 
   <main class="wrap">
-    <div class="masthead">
+    <div class="masthead" data-pose="hero">
+      <canvas id="dna" data-hold="hero" aria-hidden="true"></canvas>
       <span class="eyebrow">история изменений · сначала новые</span>
       <h1>Все выпуски, начиная с <em>v0.1</em>.</h1>
       <p>От инженерной памяти в Git до общего детерминированного состояния — вся история, от новых выпусков к старым.</p>
@@ -108,8 +111,11 @@
 
     <div class="clog">
       <div class="clog-group">
-        <div class="clog-date">24 декабря 2026 г.</div>
+        <div class="clog-date">26 декабря 2026 г.</div>
         <div class="clog-row"><span class="rel-tag">v2.2.0</span><span class="clog-t"><b>Агент знает заранее, до первой правки</b></span></div>
+      </div>
+      <div class="clog-group">
+        <div class="clog-date">24 декабря 2026 г.</div>
         <div class="clog-row"><span class="rel-tag">v2.1.0</span><span class="clog-t"><b>Много агентов, много рабочих деревьев, меньше шагов</b></span></div>
         <div class="clog-row"><span class="rel-tag">v2.0.3</span><span class="clog-t"><b>hunch update работает и в ненастроенных репозиториях</b></span></div>
       </div>
@@ -593,5 +599,6 @@
   <script>
     document.getElementById("language-switch")?.addEventListener("change", event => { location.href = event.currentTarget.value; });
   </script>
+<script defer src="/dna-hero.js?v=night-2"></script>
 </body>
 </html>

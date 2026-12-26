@@ -9,7 +9,7 @@ export const blogLocales = {
     ui: {
       pageTitle: "הבלוג של Hunch — תיעוד משותף לסוכני AI",
       pageDescription: "הערות, מדדים ודוחות מהשטח על זיכרון הנדסי, מצב דטרמיניסטי ורציפות בעבודה בין סוכנים.",
-      mainNav: "ניווט ראשי", language: "שפה", navHow: "כך זה עובד", navInside: "מאחורי הקלעים", docs: "תיעוד", blog: "בלוג", changelog: "יומן שינויים", getStarted: "מתחילים",
+      mainNav: "ניווט ראשי", language: "שפה", navHow: "כך זה עובד", navSignoff: "אישור כללים", docs: "תיעוד", blog: "בלוג", changelog: "יומן שינויים", getStarted: "מתחילים",
       eyebrow: "הבלוג של Hunch", mastheadTitle: "שומרים על רציפות בעבודה בין סוכנים.", mastheadIntro: "מדדים, טיעונים והערות מהשטח על זיכרון הנדסי, מצב דטרמיניסטי והבדיקות שמחברות החלטות, עבודה שהושלמה והתחייבויות למקורות.",
       pinned: "מומלץ", allPosts: "כל המאמרים", pinnedLabel: "★ מומלץ", readRelease: "לקריאת המאמר", read: "לקריאה", blogName: "הבלוג של Hunch",
       notFound: "המאמר לא נמצא", notFoundBody: "המאמר הזה אינו קיים.", backToBlog: "חזרה לבלוג", older: "מאמר קודם ←", newer: "→ מאמר חדש יותר",
@@ -47,7 +47,7 @@ export const blogLocales = {
     dir: "ltr", dateLocale: "ru-RU", ogLocale: "ru_RU",
     ui: {
       pageTitle: "Блог Hunch — общие записи для ИИ-агентов", pageDescription: "Заметки, тесты и полевые отчёты об инженерной памяти, детерминированном состоянии и непрерывной работе агентов.",
-      mainNav: "Основная навигация", language: "Язык", navHow: "Как это работает", navInside: "Что внутри", docs: "Документация", blog: "Блог", changelog: "История изменений", getStarted: "Начать",
+      mainNav: "Основная навигация", language: "Язык", navHow: "Как это работает", navSignoff: "Утверждение", docs: "Документация", blog: "Блог", changelog: "История изменений", getStarted: "Начать",
       eyebrow: "Блог Hunch", mastheadTitle: "Сохраняем непрерывность работы между агентами.", mastheadIntro: "Тесты, аргументы и полевые заметки об инженерной памяти, детерминированном состоянии и проверках, которые связывают решения, выполненную работу и обязательства с источниками.",
       pinned: "Главное", allPosts: "Все статьи", pinnedLabel: "★ Главное", readRelease: "Читать статью", read: "Читать", blogName: "Блог Hunch",
       notFound: "Статья не найдена", notFoundBody: "Такой статьи не существует.", backToBlog: "Вернуться в блог", older: "← Раньше", newer: "Новее →",
@@ -85,7 +85,7 @@ export const blogLocales = {
     dir: "rtl", dateLocale: "ar", ogLocale: "ar_AR",
     ui: {
       pageTitle: "مدونة Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي", pageDescription: "ملاحظات وقياسات وتقارير ميدانية عن الذاكرة الهندسية والحالة الحتمية واستمرارية العمل بين الوكلاء.",
-      mainNav: "التنقل الرئيسي", language: "اللغة", navHow: "كيف يعمل", navInside: "ما وراء الكواليس", docs: "الوثائق", blog: "المدونة", changelog: "سجل التغييرات", getStarted: "ابدأ الآن",
+      mainNav: "التنقل الرئيسي", language: "اللغة", navHow: "كيف يعمل", navSignoff: "اعتماد القواعد", docs: "الوثائق", blog: "المدونة", changelog: "سجل التغييرات", getStarted: "ابدأ الآن",
       eyebrow: "مدونة Hunch", mastheadTitle: "نحافظ على استمرارية العمل بين الوكلاء.", mastheadIntro: "قياسات وحجج وملاحظات ميدانية عن الذاكرة الهندسية والحالة الحتمية والفحوص التي تربط القرارات والعمل المنجز والالتزامات بمصادرها.",
       pinned: "مميّز", allPosts: "كل المقالات", pinnedLabel: "★ مميّز", readRelease: "اقرأ المقال", read: "قراءة", blogName: "مدونة Hunch",
       notFound: "المقال غير موجود", notFoundBody: "هذا المقال غير موجود.", backToBlog: "العودة إلى المدونة", older: "→ أقدم", newer: "أحدث ←",
@@ -123,7 +123,7 @@ export const blogLocales = {
     dir: "ltr", dateLocale: "es-ES", ogLocale: "es_ES",
     ui: {
       pageTitle: "Blog de Hunch — un registro compartido para agentes de IA", pageDescription: "Notas, benchmarks e informes de campo sobre memoria de ingeniería, estado determinista y continuidad del trabajo entre agentes.",
-      mainNav: "Navegación principal", language: "Idioma", navHow: "Cómo funciona", navInside: "Cómo está hecho", docs: "Documentación", blog: "Blog", changelog: "Cambios", getStarted: "Empezar",
+      mainNav: "Navegación principal", language: "Idioma", navHow: "Cómo funciona", navSignoff: "Aprobación", docs: "Documentación", blog: "Blog", changelog: "Cambios", getStarted: "Empezar",
       eyebrow: "El blog de Hunch", mastheadTitle: "Mantenemos la continuidad del trabajo entre agentes.", mastheadIntro: "Benchmarks, argumentos y notas de campo sobre memoria de ingeniería, estado determinista y las comprobaciones que mantienen decisiones, trabajo realizado y compromisos ligados a sus fuentes.",
       pinned: "Destacado", allPosts: "Todos los artículos", pinnedLabel: "★ Destacado", readRelease: "Leer el artículo", read: "Leer", blogName: "Blog de Hunch",
       notFound: "Artículo no encontrado", notFoundBody: "Ese artículo no existe.", backToBlog: "Volver al blog", older: "← Anterior", newer: "Más reciente →",

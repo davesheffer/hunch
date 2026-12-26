@@ -3,148 +3,24 @@
 <head>
 <meta charset="UTF-8" />
 <title>Hunch — social card</title>
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..600;1,9..144,400..500&family=Inter:wght@400;450;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<!-- The picture a shared link shows. Open at 1200 by 630 and save it as hunch-og.png. -->
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=Space+Grotesk:wght@500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
 <style>
-  :root{
-    --paper:#f5f3ee; --paper-2:#efece4; --surface:#fffdfa;
-    --ink:#16150f; --ink-soft:#403d33; --muted:#8a877b;
-    --line:rgba(22,21,15,.10); --line-2:rgba(22,21,15,.06);
-    --accent:#2742ff; --accent-deep:#1a2fcf; --warn:#ff543d; --ok:#1f9d68;
-    --serif:"Fraunces",Georgia,serif; --sans:"Inter",system-ui,sans-serif; --mono:"JetBrains Mono",ui-monospace,monospace;
-  }
-  *{box-sizing:border-box;margin:0;padding:0}
-  html,body{width:1200px;height:630px}
-  body{
-    font-family:var(--sans);background:var(--paper);color:var(--ink);
-    -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
-    position:relative;overflow:hidden;
-  }
-  /* warm atmosphere — single intentional light source, no grid decoration */
-  body::before{
-    content:"";position:absolute;inset:0;pointer-events:none;z-index:1;opacity:1;
-    background:
-      radial-gradient(80% 120% at 100% -20%, rgba(39,66,255,.08), transparent 46%),
-      radial-gradient(70% 90% at -8% 120%, rgba(255,84,61,.05), transparent 50%);
-    mix-blend-mode:multiply;
-  }
-  .card{position:relative;z-index:2;width:100%;height:100%;padding:60px 68px;display:flex;flex-direction:column;justify-content:space-between}
-
-  /* ── header ─────────────────────────────────────────── */
-  .top{display:flex;align-items:center;justify-content:space-between}
-  .brand{display:flex;align-items:center;gap:15px}
-  .mark{
-    width:60px;height:60px;border-radius:17px;background:var(--ink);
-    display:grid;place-items:center;box-shadow:0 12px 28px -12px rgba(22,21,15,.6);
-  }
-  .wordmark{font-weight:600;letter-spacing:-.025em;font-size:31px}
-  .eyebrow{
-    display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:14px;font-weight:500;
-    letter-spacing:.04em;text-transform:uppercase;color:var(--ink-soft);
-  }
-  .eyebrow .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px rgba(39,66,255,.15)}
-
-  /* ── body: thesis left, memory ledger right ─────────── */
-  .mid{display:grid;grid-template-columns:1.32fr 1fr;gap:46px;align-items:center;flex:1;padding:6px 0}
-
-  h1{font-family:var(--serif);font-weight:380;letter-spacing:-.02em;line-height:1.08;font-size:53px;font-optical-sizing:auto}
-  h1 .l1{display:block;color:var(--muted);font-weight:350;white-space:nowrap}
-  h1 .l2{display:block;color:var(--ink);margin-top:5px;white-space:nowrap}
-  h1 em{font-style:italic;color:var(--accent)}
-  /* the one structural device: the shared record is underscored */
-  h1 .l2 .focus{position:relative}
-  h1 .l2 .focus::after{content:"";position:absolute;left:0;right:0;bottom:.06em;height:3px;background:var(--accent);border-radius:3px;opacity:.9}
-  .sub{
-    margin-top:26px;font-size:20px;line-height:1.5;color:var(--ink-soft);font-weight:430;max-width:520px;
-  }
-  .sub b{color:var(--ink);font-weight:600}
-
-  /* memory ledger — the records Hunch actually stores */
-  .ledger{display:flex;flex-direction:column;gap:13px}
-  .ledger-cap{font-family:var(--mono);font-size:12.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:1px;display:flex;align-items:center;gap:8px}
-  .ledger-cap::after{content:"";flex:1;height:1px;background:var(--line)}
-  .rec{
-    position:relative;background:var(--surface);border:1px solid var(--line);border-radius:14px;
-    padding:14px 17px 13px 19px;box-shadow:0 1px 2px rgba(22,21,15,.04),0 18px 36px -28px rgba(22,21,15,.4);
-    overflow:hidden;
-  }
-  .rec::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px}
-  .rec.dec::before{background:var(--accent)}
-  .rec.done::before{background:var(--ok)}
-  .rec.commit::before{background:var(--warn)}
-  .rec .rhead{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
-  .rec .type{font-family:var(--mono);font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
-  .rec.dec .type{color:var(--accent-deep)}
-  .rec.done .type{color:var(--ok)}
-  .rec.commit .type{color:var(--warn)}
-  .rec .prov{font-family:var(--mono);font-size:12px;color:var(--muted)}
-  .rec .why{font-size:16px;line-height:1.4;color:var(--ink);font-weight:480}
-  .rec .why code{font-family:var(--mono);font-size:14.5px;background:var(--paper-2);padding:1px 5px;border-radius:5px;color:var(--accent-deep)}
-
-  /* ── footer ─────────────────────────────────────────── */
-  .bot{display:flex;align-items:center;justify-content:space-between;padding-top:4px}
-  .install{
-    font-family:var(--mono);font-size:19px;font-weight:500;color:var(--ink);
-    display:flex;align-items:center;gap:11px
-  }
-  .install .pr{color:var(--accent);font-weight:700}
-  .install .pkg{color:var(--ink)}
-  .creed{font-family:var(--mono);font-size:14.5px;letter-spacing:.02em;color:var(--muted)}
-  .creed b{color:var(--ink-soft);font-weight:600}
+*{box-sizing:border-box;margin:0}
+body{--moss:#86f2b9;position:relative;width:1200px;height:630px;overflow:hidden;padding:60px 68px;background:radial-gradient(1000px 560px at 82% 0,#0d3325 0,#071610 45%,#040b08 80%);color:#effaf4;font:500 25px/1.4 "IBM Plex Sans",system-ui,sans-serif}
+#dna{position:absolute;inset:0;width:100%;height:100%}
+body>div,h1,p{position:relative;font-family:"Space Grotesk",system-ui,sans-serif}
+.brand{display:flex;align-items:center;gap:16px;font-size:36px;letter-spacing:-.02em;line-height:1}.brand-mark{zoom:1.7}
+h1{margin-top:104px;font-size:96px;font-weight:500;line-height:1.02;letter-spacing:-.04em}h1 span{display:block;color:var(--moss)}
+p{margin-top:32px;font-family:"IBM Plex Sans",system-ui,sans-serif;font-weight:400;font-size:29px;color:#d3e6dc}
 </style>
 </head>
-<body>
-  <div class="card">
-
-    <div class="top">
-      <div class="brand">
-        <div class="mark">
-          <svg width="36" height="36" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-            <circle cx="16" cy="16" r="5.5" fill="#2742ff"/>
-            <circle cx="16" cy="16" r="10.5" stroke="#2742ff" stroke-width="1.5" opacity=".42"/>
-            <circle cx="16" cy="16" r="14" stroke="#2742ff" opacity=".14"/>
-          </svg>
-        </div>
-        <div class="wordmark">hunch</div>
-      </div>
-      <div class="eyebrow"><span class="dot"></span>A shared record for AI agents</div>
-    </div>
-
-    <div class="mid">
-      <div class="copy">
-        <h1>
-          <span class="l1">Give every agent</span>
-          <span class="l2">a shared <em class="focus">record.</em></span>
-        </h1>
-        <p class="sub">Keep <b>decisions, completed work, and commitments</b> with their sources—across sessions and tools.</p>
-      </div>
-
-      <div class="ledger">
-        <div class="ledger-cap">what Hunch keeps</div>
-
-        <div class="rec dec">
-          <div class="rhead"><span class="type">Decision</span><span class="prov">saved from the team</span></div>
-          <div class="why">Keep sessions on the server so logout can disable a stolen token.</div>
-        </div>
-
-        <div class="rec done">
-          <div class="rhead"><span class="type">Completed work</span><span class="prov">verified action</span></div>
-          <div class="why">Logout fix deployed; server sessions now invalidate stolen access.</div>
-        </div>
-
-        <div class="rec commit">
-          <div class="rhead"><span class="type">Commitment</span><span class="prov">still open</span></div>
-          <div class="why">Confirm the customer follow-up after the fix ships.</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="bot">
-      <div class="install"><span class="pr">$</span> npm i -g <span class="pkg">@davesheffer/hunch</span></div>
-      <div class="creed"><b>Git-native</b> · self-hosted · works with your AI tools</div>
-    </div>
-
-  </div>
+<body data-pose="hero">
+<canvas id="dna" data-hold="hero" aria-hidden="true"></canvas>
+<div class="brand"><span class="brand-mark" aria-hidden="true"></span>hunch</div>
+<h1>Your agents forget.<span>Hunch remembers.</span></h1>
+<p>One memory for every coding assistant and teammate.</p>
+<script defer src="/dna-hero.js?v=night-2"></script>
 </body>
 </html>

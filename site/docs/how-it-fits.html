@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/how-it-fits.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>How Hunch fits together — Hunch docs</title>
+<meta name="description" content="One working day of a small team, and what each word means." />
+<meta property="og:title" content="How Hunch fits together" />
+<meta property="og:description" content="One working day of a small team, and what each word means." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/how-it-fits" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>How Hunch fits together</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits" aria-current="page">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">Start here</p>
+<h1 id="how-hunch-fits-together">How Hunch fits together<a class="anchor" href="#how-hunch-fits-together" aria-label="Link to How Hunch fits together">#</a></h1>
+<p>This page follows a small team through one working day. Dana and Noam build a web shop. They share one memory, and each works with a coding assistant.</p>
+<h2 id="900-a-thought">9:00 A thought<a class="anchor" href="#900-a-thought" aria-label="Link to 9:00 A thought">#</a></h2>
+<p>Dana wonders whether a shopping cart should survive signing out. She tells her assistant:</p>
+<blockquote><p>I'm not sure whether the cart should survive signing out. I lean towards keeping it by e-mail address. Keeping the session alive is out: signing out has to end it.</p></blockquote>
+<p>Nothing is decided, so this becomes a <strong>thought</strong>. Anyone on the team can see it:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch thoughts">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch thoughts</b>
+Should the cart survive signing out? [being considered, not agreed]
+  dana, just now, on main
+  considering: keep it by e-mail address, or in the browser
+  leaning: by e-mail address
+  ruled out: keep the session alive. Why: signing out has to end it
+  files: src/checkout.js</code></pre></div>
+<h2 id="1000-a-finding">10:00 A finding<a class="anchor" href="#1000-a-finding" aria-label="Link to 10:00 A finding">#</a></h2>
+<p>While reading the checkout, Noam's assistant sees that it accepts a negative number of items. That is not today's work. It writes down a <strong>finding</strong>: something observed, with the evidence, that nobody has fixed yet.</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch findings">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch findings</b>
+• [open/medium] Checkout accepts a negative count
+    concerns: src/checkout.js</code></pre></div>
+<h2 id="1100-a-decision">11:00 A decision<a class="anchor" href="#1100-a-decision" aria-label="Link to 11:00 A decision">#</a></h2>
+<p>Dana and Noam talk about signing in. They choose sessions on the server and turn signed tokens down. Noam tells the assistant to save it. This is a <strong>decision</strong>: what was chosen, why, and what was rejected.</p>
+<p>Hunch now also knows what would bring the rejected idea back, here a package:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>Hunch warns when a change brings back &quot;jsonwebtoken: signed tokens stay valid until they expire&quot;
+(the package jsonwebtoken, jose, anywhere in the repository).</code></pre></div>
+<h2 id="1300-a-correction-becomes-a-rule">13:00 A correction becomes a rule<a class="anchor" href="#1300-a-correction-becomes-a-rule" aria-label="Link to 13:00 A correction becomes a rule">#</a></h2>
+<p>Dana's assistant wants to add a date library. Dana says: &quot;Never use a date library here, format dates with Intl.&quot; The assistant does as told, and saves the sentence as a <strong>rule</strong>. It is a draft: it reminds, and it can't block.</p>
+<h2 id="1330-a-persons-approval">13:30 A person's approval<a class="anchor" href="#1330-a-persons-approval" aria-label="Link to 13:30 A person's approval">#</a></h2>
+<p>Dana asks for a sign-off session. Hunch shows the rule: what it says, why, which files it covers, and what it would do. Dana answers in the chat. She can apply it, discard it, change the wording or archive it. If she wants it to stop changes, she says so: &quot;apply as blocking&quot;.</p>
+<p><strong>Only a person's approval makes a rule block.</strong> An assistant can write a rule, and it can propose a better wording. It can't sign one.</p>
+<h2 id="1500-a-reminder-at-the-right-moment">15:00 A reminder at the right moment<a class="anchor" href="#1500-a-reminder-at-the-right-moment" aria-label="Link to 15:00 A reminder at the right moment">#</a></h2>
+<p>The next week Noam has forgotten the talk about tokens, and Noam's assistant never knew. It starts to add <code>jsonwebtoken</code>. Before the change is made, it gets this:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>⚠ This project decided against &quot;jsonwebtoken: signed tokens stay valid until they expire&quot;,
+and this change to src/session.js brings it back (jsonwebtoken).
+Chosen instead: A session lives on the server and is ended there.</code></pre></div>
+<p>Nobody had to look anything up.</p>
+<h2 id="1700-a-guard-at-the-merge">17:00 A guard at the merge<a class="anchor" href="#1700-a-guard-at-the-merge" aria-label="Link to 17:00 A guard at the merge">#</a></h2>
+<p>Someone without an assistant opens a pull request that does the same. <strong>Hunch Guard</strong> checks it and leaves a comment:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>## Hunch: 1 thing worth a look
+- Goes back to an approach that was turned down: ...</code></pre></div>
+<p>Nobody signed the decision, so this is a remark. If the change broke a blocking rule that Dana signed, the check would fail, and the team could refuse the merge until it is fixed.</p>
+<h2 id="the-words">The words<a class="anchor" href="#the-words" aria-label="Link to The words">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Word, What it means, Can it stop a change?"><table><thead><tr><th scope="col">Word</th><th scope="col">What it means</th><th scope="col">Can it stop a change?</th></tr></thead><tbody><tr><td><strong>Thought</strong></td><td>Something a person is weighing. Not agreed</td><td>No</td></tr><tr><td><strong>Finding</strong></td><td>Something observed and not fixed yet, with evidence</td><td>No</td></tr><tr><td><strong>Bug</strong></td><td>A failure: what was seen, the cause and the fix</td><td>No</td></tr><tr><td><strong>Decision</strong></td><td>What was chosen, why, and what was rejected</td><td>Only for what it rejected, and only after a person accepted that</td></tr><tr><td><strong>Rule</strong></td><td>Something that must stay true. Also called a constraint</td><td>Only after a person signed it as blocking</td></tr><tr><td><strong>Policy</strong></td><td>A rule about the structure of the code, tested against your history before it is switched on</td><td>Only after a person switched it on as blocking</td></tr><tr><td><strong>Component</strong></td><td>A part of your code, for example &quot;checkout&quot;. Hunch finds these by itself</td><td>No</td></tr><tr><td><strong>Sign-off</strong></td><td>A person goes through what was written down and answers</td><td>It gives a rule its force</td></tr><tr><td><strong>Veto</strong></td><td>The warning that a change brings back something rejected</td><td>See &quot;decision&quot;</td></tr><tr><td><strong>Hunch Guard</strong></td><td>The check at the commit and on a pull request</td><td>It carries out what a person signed</td></tr><tr><td><strong>Shared memory</strong></td><td>One memory for the whole team, in its own repository</td><td></td></tr><tr><td><strong>Private work</strong></td><td>Memory that stays on your machine until you share it</td><td></td></tr><tr><td><strong>Project DNA</strong></td><td>Habits seen in the project, for example how commit titles look</td><td>No</td></tr><tr><td><strong>Footprint</strong></td><td>How much text Hunch adds to your assistant's conversation</td><td></td></tr></tbody></table></div>
+<h2 id="where-it-lives">Where it lives<a class="anchor" href="#where-it-lives" aria-label="Link to Where it lives">#</a></h2>
+<p>The memory is a folder of small files, <code>.hunch/</code>, in your repository or in a repository of its own. Git keeps its history. If you stop using Hunch, the files stay yours.</p>
+<p>More about each part: <a href="/docs#the-parts">the overview</a>.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/start"><span>Before</span>Start in five minutes</a><a class="next" href="/docs/memory"><span>Next</span>Memory</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/how-it-fits.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#900-a-thought">9:00 A thought</a><a href="#1000-a-finding">10:00 A finding</a><a href="#1100-a-decision">11:00 A decision</a><a href="#1300-a-correction-becomes-a-rule">13:00 A correction becomes a rule</a><a href="#1330-a-persons-approval">13:30 A person's approval</a><a href="#1500-a-reminder-at-the-right-moment">15:00 A reminder at the right moment</a><a href="#1700-a-guard-at-the-merge">17:00 A guard at the merge</a><a href="#the-words">The words</a><a href="#where-it-lives">Where it lives</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

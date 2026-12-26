@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/veto.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Veto — Hunch docs</title>
+<meta name="description" content="Notices when a change brings back something you turned down." />
+<meta property="og:title" content="Veto" />
+<meta property="og:description" content="Notices when a change brings back something you turned down." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/veto" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Veto</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto" aria-current="page">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="veto">Veto<a class="anchor" href="#veto" aria-label="Link to Veto">#</a></h1>
+<p>When a project turns something down, Hunch remembers it. If a later change brings it back, you hear about it.</p>
+<h2 id="when-you-use-it">When you use it<a class="anchor" href="#when-you-use-it" aria-label="Link to When you use it">#</a></h2>
+<p>You don't have to do anything. It works for every decision that names what was rejected. It is useful when people and assistants change often, because a good idea that was already tried looks new to everyone who wasn't there.</p>
+<h2 id="in-chat">In chat<a class="anchor" href="#in-chat" aria-label="Link to In chat">#</a></h2>
+<p>Say what you turned down when you save a decision:</p>
+<blockquote><p>Save as a decision: we keep the queue in Postgres. We turned Redis down, because it's one more service to look after at night.</p></blockquote>
+<p>Hunch answers with what it will watch for:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>Hunch warns when a change brings back &quot;Redis for the queue&quot;
+(the container image redis, ... or the package redis, ioredis, ... or the command redis-server, redis-cli,
+anywhere in the repository).</code></pre></div>
+<p>Later, when a change adds it:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch check --working">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch check --working</b>
+Brings back 1 approach(es) this project decided against:
+
+  ⚠ “One Postgres, no Redis” (dec_f5b7209041) (a warning)
+      rejected: Redis for the queue
+      chosen:   The shop keeps its queue in Postgres.
+      seen in:  image redis:7, compose.yaml
+      decided:  written down by an assistant, not confirmed by a person, 2026-12-25
+
+  If this is on purpose, record a new decision that supersedes the old one.</code></pre></div>
+<p>You see this when your assistant is about to make the change, when you commit, and on the pull request.</p>
+<h2 id="in-the-terminal">In the terminal<a class="anchor" href="#in-the-terminal" aria-label="Link to In the terminal">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch veto</code></td><td>Check what is staged</td></tr><tr><td><code>hunch veto --base main</code></td><td>Check a whole branch</td></tr><tr><td><code>hunch veto backfill</code></td><td>List what Hunch watches for, and what it can't check</td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy" data-copy="hunch veto backfill">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch veto backfill</b>
+Hunch notices when a change brings back 1 of 1 rejected alternative(s) in 1 decision(s);
+0 can't be checked automatically …
+These warn. To make one block, a person confirms it: hunch review --accept &lt;decision-id&gt;</code></pre></div>
+<h2 id="make-it-block">Make it block<a class="anchor" href="#make-it-block" aria-label="Link to Make it block">#</a></h2>
+<p>A veto warns. To let it stop a change, a person accepts the decision with <code>hunch review --accept &lt;id&gt;</code>, or answers &quot;apply as blocking&quot; in a <a href="/docs/sign-off">sign-off</a>. Hunch first shows what would be stopped.</p>
+<h2 id="in-a-team">In a team<a class="anchor" href="#in-a-team" aria-label="Link to In a team">#</a></h2>
+<p>Everyone is warned, whoever made the decision. The <a href="/docs/hunch-guard">pull request check</a> also covers people who don't use Hunch.</p>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>Hunch can watch for things it can recognise: a package, a container image, a command, a name in the code. &quot;Rounding each item&quot; is an idea. It is remembered and shown, and can't be checked. The answer then says &quot;can't be checked automatically&quot;.</li><li><code>hunch new decision</code> often can't tell what to watch for. In chat, your assistant names the packages and images, which works better.</li></ul>
+<h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
+<p><strong>The warning is right, but we changed our mind.</strong> Save a new decision and let it replace the old one: <code>hunch supersede &lt;old&gt; --by &lt;new&gt;</code>. The warning stops.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/sign-off"><span>Before</span>Sign-off</a><a class="next" href="/docs/hunch-guard"><span>Next</span>Hunch Guard</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/veto.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#when-you-use-it">When you use it</a><a href="#in-chat">In chat</a><a href="#in-the-terminal">In the terminal</a><a href="#make-it-block">Make it block</a><a href="#in-a-team">In a team</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

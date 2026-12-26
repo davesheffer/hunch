@@ -86,7 +86,7 @@ Hunch looks for a new version at most once a day. `HUNCH_NO_UPDATE_CHECK=1` stop
 ## Learn more
 
 - [Documentation](docs/README.md), with all [settings](docs/settings.md) and the [reference](docs/reference.md)
-- [Website](https://www.hunchmemory.com/docs) and [cookbook](https://www.hunchmemory.com/cookbook)
+- [Documentation on the website](https://www.hunchmemory.com/docs)
 - [Which actions need a person](docs/person-actions.md) and [the life of a rule](docs/rule-lifecycle.md)
 - [Changelog](CHANGELOG.md)
 - [VS Code extension](vscode-extension/README.md)

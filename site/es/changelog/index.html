@@ -72,6 +72,8 @@
 </style>
 <link rel="stylesheet" href="/navigation.css" />
 <script defer src="/navigation.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/night.css" />
 </head>
 <body>
   <nav class="nav" aria-label="Navegación principal">
@@ -79,7 +81,7 @@
       <a class="brand" href="/es"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
       <div class="nav-links">
         <a href="/es/#how" class="hide-s">Cómo funciona</a>
-        <a href="/es/#inside" class="hide-s">Cómo está hecho</a>
+        <a href="/es/#signoff" class="hide-s">Aprobación</a>
         <a href="/docs" class="hide-xs">Documentación</a>
         <a href="/es/blog" class="hide-xs">Blog</a>
         <a href="/es/changelog" class="hide-s" aria-current="page">Cambios</a>
@@ -100,7 +102,8 @@
   </nav>
 
   <main class="wrap">
-    <div class="masthead">
+    <div class="masthead" data-pose="hero">
+      <canvas id="dna" data-hold="hero" aria-hidden="true"></canvas>
       <span class="eyebrow">registro de cambios · lo más reciente primero</span>
       <h1>Cada versión, desde <em>v0.1</em>.</h1>
       <p>De la memoria de ingeniería en Git al estado determinista compartido: toda la historia, de lo nuevo a lo antiguo.</p>
@@ -108,8 +111,11 @@
 
     <div class="clog">
       <div class="clog-group">
-        <div class="clog-date">24 de diciembre de 2026</div>
+        <div class="clog-date">26 de diciembre de 2026</div>
         <div class="clog-row"><span class="rel-tag">v2.2.0</span><span class="clog-t"><b>El agente lo sabe antes de escribir</b></span></div>
+      </div>
+      <div class="clog-group">
+        <div class="clog-date">24 de diciembre de 2026</div>
         <div class="clog-row"><span class="rel-tag">v2.1.0</span><span class="clog-t"><b>Muchos agentes, muchos árboles de trabajo, menos pasos</b></span></div>
         <div class="clog-row"><span class="rel-tag">v2.0.3</span><span class="clog-t"><b>hunch update funciona también en repositorios sin configurar</b></span></div>
       </div>
@@ -593,5 +599,6 @@
   <script>
     document.getElementById("language-switch")?.addEventListener("change", event => { location.href = event.currentTarget.value; });
   </script>
+<script defer src="/dna-hero.js?v=night-2"></script>
 </body>
 </html>

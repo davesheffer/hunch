@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/features/ask-hunch.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Ask Hunch — Hunch docs</title>
+<meta name="description" content="Answers your questions about the code and its history." />
+<meta property="og:title" content="Ask Hunch" />
+<meta property="og:description" content="Answers your questions about the code and its history." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/ask-hunch" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Ask Hunch</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch" aria-current="page">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">The parts</p>
+<h1 id="ask-hunch">Ask Hunch<a class="anchor" href="#ask-hunch" aria-label="Link to Ask Hunch">#</a></h1>
+<p>Ask about the code and its history, and get the recorded answer with its source.</p>
+<h2 id="in-chat">In chat<a class="anchor" href="#in-chat" aria-label="Link to In chat">#</a></h2>
+<blockquote><p>Why is the session kept on the server?</p></blockquote>
+<blockquote><p>What depends on <code>formatPrice</code>? What could break if I change it?</p></blockquote>
+<blockquote><p>Have we seen this rounding error before?</p></blockquote>
+<blockquote><p>What did we decide this week?</p></blockquote>
+<blockquote><p>Which gaps do we know about in the checkout?</p></blockquote>
+<h2 id="in-the-terminal">In the terminal<a class="anchor" href="#in-the-terminal" aria-label="Link to In the terminal">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="Question, Command"><table><thead><tr><th scope="col">Question</th><th scope="col">Command</th></tr></thead><tbody><tr><td>Why is this file, function or record the way it is?</td><td><code>hunch why src/session.js</code></td></tr><tr><td>What holds now for a topic?</td><td><code>hunch why cart-life</code></td></tr><tr><td>Where is something written about this?</td><td><code>hunch query &quot;how do people sign out&quot;</code></td></tr><tr><td>What should I know before I start?</td><td><code>hunch context src/session.js</code></td></tr><tr><td>What is in this project, folder or file?</td><td><code>hunch structure src/session.js</code></td></tr><tr><td>How does one part reach another?</td><td><code>hunch path checkout formatPrice</code></td></tr><tr><td>What does my branch touch?</td><td><code>hunch impact main</code></td></tr><tr><td>What is new, and what is planned?</td><td><code>hunch now</code></td></tr><tr><td>What changed in the memory?</td><td><code>hunch log</code></td></tr><tr><td>How did we get here?</td><td><code>hunch timeline src/checkout.js</code></td></tr><tr><td>Which gaps are known?</td><td><code>hunch findings</code></td></tr><tr><td>Which rules are there?</td><td><code>hunch rules</code></td></tr></tbody></table></div>
+<h2 id="example">Example<a class="anchor" href="#example" aria-label="Link to Example">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch structure src/session.js">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch structure src/session.js</b>
+<i># src/session.js — outline (3 symbol(s))</i>
+- readSession [function] loc 3, fan-in 1, fan-out 0
+    called by: checkout @ src/checkout.js
+- endSession [function] loc 3, fan-in 0, fan-out 0
+- startSession [function] loc 5, fan-in 0, fan-out 0</code></pre></div>
+<p>&quot;fan-in&quot; is how many places use it, &quot;fan-out&quot; how much it uses itself.</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch timeline src/checkout.js">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch timeline src/checkout.js</b>
+  • dec_a97788f0df [accepted] (2026-12-25 → now)
+      Cart kept for a week
+  • dec_e290237499 [superseded] (2026-12-25 → 2026-12-25) ↦ superseded by dec_a97788f0df
+      Cart kept for a day</code></pre></div>
+<p>To ask what was believed earlier, add a commit, tag or branch: <code>hunch why src/session.js --as-of v1.4.0</code>.</p>
+<h2 id="plan-ahead">Plan ahead<a class="anchor" href="#plan-ahead" aria-label="Link to Plan ahead">#</a></h2>
+<p>A decision with <code>--status proposed</code> is a plan. <code>hunch now</code> lists plans under &quot;Roadmap&quot;, apart from what is settled.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch new decision --title &quot;Gift cards&quot; --text &quot;Sell gift cards from May.&quot; --status proposed</code></pre></div>
+<h2 id="recurring-work">Recurring work<a class="anchor" href="#recurring-work" aria-label="Link to Recurring work">#</a></h2>
+<p>Save the steps of a task you did, and find them the next time:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch runbook main~3..main --task &quot;add a price rule&quot;
+hunch runbook --find &quot;price rule&quot;</code></pre></div>
+<p>Your assistant looks here before it works something out again.</p>
+<h2 id="search-by-meaning">Search by meaning<a class="anchor" href="#search-by-meaning" aria-label="Link to Search by meaning">#</a></h2>
+<p>Normal search goes by words. To also find records that say the same in other words, install the extra package once and prepare the search. It runs on your machine.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>npm i -g @huggingface/transformers
+hunch embed
+hunch query &quot;how do people sign out&quot; --semantic</code></pre></div>
+<h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
+<ul><li>Hunch answers from what was recorded. &quot;Nothing recorded&quot; is an answer too.</li><li>What depends on what is known for code Hunch can read: TypeScript, JavaScript, Python, Go, PHP, Elixir and YAML. For other files, decisions and rules work and dependents are unknown. <code>hunch index</code> names the files it can't read.</li><li>Calls through an object's methods may be missing from the list of dependents.</li></ul>
+<nav class="turn" aria-label="More pages"><a href="/docs/assistant-help"><span>Before</span>Help for your assistant</a><a class="next" href="/docs/sign-off"><span>Next</span>Sign-off</a></nav>
+<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/ask-hunch.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#in-chat">In chat</a><a href="#in-the-terminal">In the terminal</a><a href="#example">Example</a><a href="#plan-ahead">Plan ahead</a><a href="#recurring-work">Recurring work</a><a href="#search-by-meaning">Search by meaning</a><a href="#limits">Limits</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>
