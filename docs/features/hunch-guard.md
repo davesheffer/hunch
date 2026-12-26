@@ -9,7 +9,7 @@ Checks a change against your rules, and against what you turned down. It runs wh
 
 ## At the commit
 
-`hunch init` sets this up. It warns and lets the commit through. To stop a commit that breaks a signed blocking rule:
+`hunch init` sets this up. It warns and lets the commit through. You see nothing when no rule has to do with the change. A rule that covers a changed file but can't be checked gets one line. To stop a commit that breaks a signed blocking rule:
 
 ```bash
 hunch init --enforce-strict

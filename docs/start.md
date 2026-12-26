@@ -169,6 +169,8 @@ An assistant is called "verified" only after Hunch saw it work, so use it once f
 | The assistant doesn't know about Hunch | Restart it. In Codex, trust the commands in `/hooks` |
 | `missing post-commit, post-merge` | Run `hunch init`. Git hooks are not copied when you clone |
 | Your assistant is under "not configured" | Run `hunch init --all-assistants` |
+| "Hunch is off" at the start of a session | Your Node is older than 22.13. Update it and start a new session |
+| `npm publish` would put the memory into the package | List what you publish under `"files"` in `package.json`, or set `"private": true` if you never publish it |
 | Nothing is found for a file | Nothing is recorded about it yet. Save a decision or run `hunch backfill` |
 
 ## Update
@@ -189,6 +191,6 @@ hunch uninstall             # removes Hunch, keeps your memory in .hunch/
 hunch uninstall --purge     # removes the memory too
 ```
 
-Your own text in shared files stays. The command leaves a small file, `.hunch-removed`, so that nothing sets Hunch up here again. Commit it. To come back, delete it and run `hunch init`.
+Your own text in shared files stays. The command leaves a small file, `.hunch-removed`, so that nothing sets Hunch up here again. Commit it. To come back, delete it and run `hunch init`. With the [plugin](features/plugin.md) you can also ask your assistant to add Hunch back.
 
 Next: [How Hunch fits together](how-it-fits.md).
