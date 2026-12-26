@@ -58,10 +58,10 @@ export function rulePaths(scope: readonly string[]): string[] | null {
 
 const ruleText = (c: Constraint): string => `${c.severity === "blocking" ? "" : `(${c.severity}) `}${oneLine(c.statement)}`;
 const STANDARD_RATIONALE = new Set([VOUCHED_CORRECTION_RATIONALE, TESTIMONY_CORRECTION_RATIONALE]);
-const ruleFileLine = (c: Constraint): string => {
+const ruleFileLine = (c: Constraint, all: readonly Constraint[]): string => {
   // The standard sentence of a correction says nothing about why.
   const why = STANDARD_RATIONALE.has(c.rationale ?? "") ? "" : oneLine(c.rationale ?? "");
-  return `- ${c.status === "draft" ? "(draft) " : ""}${ruleText(c)}${replacedNote(c)}${why ? ` Why: ${why}` : ""} (${c.id})`;
+  return `- ${c.status === "draft" ? "(draft) " : ""}${ruleText(c)}${replacedNote(c, all)}${why ? ` Why: ${why}` : ""} (${c.id})`;
 };
 const fileName = (paths: readonly string[]): string => {
   const slug = paths[0]!.replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "all";
@@ -86,7 +86,7 @@ export function planRuleFiles(constraints: readonly Constraint[]): Map<string, s
     let text = `---\npaths:\n${paths.map((p) => `  - ${JSON.stringify(p)}`).join("\n")}\n---\n${MARKER}\n# Rules for these files\n\n`;
     let left = rules.length;
     for (const c of rules) {
-      const line = `${ruleFileLine(c)}\n`;
+      const line = `${ruleFileLine(c, constraints)}\n`;
       if (text.length + line.length > MAX_CHARS) break;
       text += line;
       left--;
@@ -231,7 +231,7 @@ export function linesForFiles(targets: readonly string[], constraints: readonly 
   const rules = constraints.filter((c) => c.status !== "retired" && !c.valid_to
     && (!c.scope.length || targets.some((t) => scopeCovers(t, c.scope))));
   rules.sort(listingOrder);
-  for (const c of rules) lines.set(c.id, ruleFileLine(c));
+  for (const c of rules) lines.set(c.id, ruleFileLine(c, constraints));
   const about = (files: readonly string[]): boolean => files.some((f) => targets.includes(f.replace(/\\/g, "/").replace(/^\.\//, "")));
   const history = historyLines({ decisions: decisions.filter((d) => about(d.related_files)), bugs: bugs.filter((b) => about(b.affected_files)), findings: findings.filter((f) => about(f.affected_files)), ...(heldBack ? { heldBack } : {}), ...(specs ? { specs: new Map([...specs].filter(([f]) => targets.includes(f))) } : {}) }, laterChanges(decisions));
   for (const target of targets) for (const line of history.get(target) ?? []) lines.set(/\(([^()\s]+)\)$/.exec(line)?.[1] ?? (line.startsWith("- Spec") ? line : `more:${target}`), line);
@@ -244,7 +244,7 @@ export interface RecordLine { kind: "rule" | "decision" | "bug" | "finding"; lin
 /** Every line the files can hold, by record. */
 export function recordLines(constraints: readonly Constraint[], { decisions, bugs, findings = [], heldBack }: FileHistory): Record<string, RecordLine> {
   const out: Record<string, RecordLine> = {};
-  for (const c of constraints) if (c.status !== "retired" && !c.valid_to) out[c.id] = { kind: "rule", line: ruleFileLine(c), text: ruleText(c), note: "", files: c.scope.length ? c.scope : ["**"] };
+  for (const c of constraints) if (c.status !== "retired" && !c.valid_to) out[c.id] = { kind: "rule", line: ruleFileLine(c, constraints), text: ruleText(c), note: "", files: c.scope.length ? c.scope : ["**"] };
   const fixes = laterChanges(decisions);
   const spread = (files: readonly string[]): boolean => !files.length || files.length > MAX_FILES_PER_RECORD;
   for (const d of decisions) if (!heldBack?.has(d.id) && !spread(d.related_files) && speaks(d, fixes)) out[d.id] = { kind: "decision", line: decisionLine(d, fixes), text: oneLine(d.decision) || oneLine(bareTitle(d.title)), note: standingNote(d.title).trim(), files: d.related_files };

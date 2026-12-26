@@ -73,6 +73,9 @@
 - The daily check speaks in every assistant that shows Hunch's messages, not only in Claude Code and Codex.
 - A private project that is cloned while a session runs says at the first edit that its memory isn't connected.
 - **A rule can leave files out.** `--scope "src/**,!src/old/**"` covers everything in `src` except the old folder. Such an exception was accepted at sign-off before and then ignored, so the rule still stopped edits there.
+- **A sign-off answer is never lost without a word.** When a reply to the question can't be read, or the question is no longer open, your assistant hears that nothing was recorded and asks again. "Yes, but not the third" is understood, and two conversations can each have their own list waiting.
+- **Signing a rule that replaces another ends the old one.** The question names it. Before, both stayed in force. If you discard the new rule, the old one is no longer marked as being replaced.
+- **"Is it still right?" can be answered in chat and with `hunch signoff`.** Saying yes to a decision whose review date passed gives it a new date. `hunch` now also counts every open question that `hunch escalations` lists.
 
 ## 2.2.0 — 2026-12-26
 

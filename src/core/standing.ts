@@ -33,9 +33,15 @@ export function withDisputes(decisions: Decision[]): Decision[] {
   return decisions.map((d) => (rivals.has(d.id) ? { ...d, title: `${DISPUTED}${rivals.get(d.id)!.join(", ")}) ${d.title}` } : d));
 }
 
-/** " (being replaced by con_x)" for a rule nobody signed that a newer one reverses: told side by
- *  side without it, the two contradict each other. */
-export function replacedNote(c: Pick<Constraint, "provenance"> & Partial<Pick<Constraint, "challenge">>): string {
+/** The newer rule that reverses this one, which nobody signed; null when there is none. */
+export function replacedBy(c: Pick<Constraint, "provenance"> & Partial<Pick<Constraint, "challenge">>): string | null {
   const next = /^superseded by (con_\w+)$/.exec(c.challenge?.reason ?? "")?.[1];
-  return next && !c.provenance.source.split("+").includes("human_confirmed") ? ` (being replaced by ${next})` : "";
+  return next && !c.provenance.source.split("+").includes("human_confirmed") ? next : null;
+}
+
+/** " (being replaced by con_x)": told side by side without it, the two contradict each other. With
+ *  `all` rules at hand, nothing is said for a newer rule that was itself thrown away. */
+export function replacedNote(c: Parameters<typeof replacedBy>[0], all?: readonly Constraint[]): string {
+  const next = replacedBy(c);
+  return next && (!all || all.some((o) => o.id === next && o.status !== "retired" && !o.valid_to)) ? ` (being replaced by ${next})` : "";
 }

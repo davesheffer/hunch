@@ -61,6 +61,8 @@ test("hunch alone: what it remembers, what it did this week and what needs the p
   assert.match(card, /2 saved, 1 shown to your assistant in 2 conversations, 1 change stopped\n/, "only this week, and only what was stopped");
   assert.doesNotMatch(card, /hour|money|\$/i, "nothing that was not counted");
   assert.equal(p.hunch(["home"]), card);
+  p.inStore((s) => { for (const id of [NEW, OLD]) s.json.put("decisions", decision({ id, topic: "sessions", valid_to: null })); });
+  assert.match(p.hunch([]), /Needs you {4}1 open question only you can settle: hunch escalations shows it/);
 });
 
 test("hunch sync corrects a moved file, says what a person has to do, and is quiet the second time", (t) => {

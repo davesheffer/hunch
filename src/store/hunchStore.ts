@@ -22,7 +22,7 @@ import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, samePlace, type HunchPaths } from "../core/paths.js";
 import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extractors/unread.js";
-import { retireRecord } from "../core/lifecycle.js";
+import { replacedRules, retireRecord } from "../core/lifecycle.js";
 import { ENTITY_KINDS, isUnsettled, type Component, type Constraint, type Bug, type Decision, type Symbol, type Edge, type Finding, type RejectedTripwire, type EntityKind, type EntityFor, type TaskRecord } from "../core/types.js";
 import { ensureCloneExclude } from "../integrations/gitignore.js";
 import { isLocked, openDb, openMemoryDb, withIndexLock, withTx, type DB } from "./db.js";
@@ -258,7 +258,7 @@ export class HunchStore {
 
   /** `publicOnly`: this repository's committed records alone. The overlay and the person's own
    *  records are neither needed nor read, so text meant for the public can hold none of them. */
-  constructor(private readonly paths: HunchPaths, opts: { publicOnly?: boolean } = {}) {
+  constructor(readonly paths: HunchPaths, opts: { publicOnly?: boolean } = {}) {
     this.publicOnly = !!opts.publicOnly;
     this.suppressPrivate = this.publicOnly;
     this.json = new JsonStore(paths);
@@ -3014,6 +3014,8 @@ export class HunchStore {
    *  nullable return. Writes to whichever store already holds the record
    *  (`putWhereItLives`), so a public/private twin can never be forked. */
   retireConstraint(existing: Constraint): Constraint {
+    // What it was going to replace stands as before.
+    for (const old of replacedRules(this, existing.id)) this.putWhereItLives("constraints", { ...old, challenge: null });
     return this.putWhereItLives("constraints", retireRecord(existing, new Date().toISOString()));
   }
 

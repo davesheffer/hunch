@@ -69,7 +69,7 @@ import { comebackLine } from "../core/comeback.js";
 import { commandBrings, commandHits } from "../core/shellComeback.js";
 import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
-import { isDisputed, standingNote } from "../core/standing.js";
+import { isDisputed, replacedNote, standingNote } from "../core/standing.js";
 import { isBareDraft } from "../core/statedReason.js";
 import type { Bug, Constraint, Decision } from "../core/types.js";
 import type { MemoryRecord } from "../core/memoryEdit.js";
@@ -470,8 +470,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // not just obey it this once and forget it next session.
         // Shell writes are measured from the start of each prompt.
         refreshShellBaseline(root, evt.session_id);
+        let ended: string | undefined;
+        const lastSaid = (): string => (ended ??= readTranscriptFacts(root, evt.transcript_path).finalText);
         if (evt.prompt && hookSwitch("chat_notes", root).value === true && !workingPrivately(personalDir(root))) {
-          noteChat(root, { session: evt.session_id, branch: currentBranch(root), asked: provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : "", said: evt.prompt });
+          noteChat(root, { session: evt.session_id, branch: currentBranch(root), asked: provider === "claude" ? lastSaid() : "", said: evt.prompt });
         }
         const isCorrection = looksLikeCorrection(evt.prompt);
         // Once per session is enough for the bare availability reminder — repeating it
@@ -492,7 +494,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         let reply: HumanReply | null = null;
         if (!evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
           try {
-            reply = answerFromPrompt(() => (store ??= openTeamStore(root).store), root, evt.prompt, () => readTranscriptFacts(root, evt.transcript_path).finalText, provider === "claude" && !!evt.transcript_path);
+            reply = answerFromPrompt(() => (store ??= openTeamStore(root).store), root, evt.prompt, lastSaid, provider === "claude" && !!evt.transcript_path);
           } catch (e) {
             const why = e instanceof Error ? e.message.split("\n")[0] : "unknown error";
             reply = { context: `Hunch sign-off: NOT recorded (${why}). Tell the user.`, notice: `Hunch: not recorded (${why}).` };
@@ -1362,6 +1364,8 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
       const rejected = d.alternatives_rejected.map((r) => clip(r, 120)).filter(Boolean).slice(0, 2);
       gist.set(d.id, [clip(d.decision, 240), rejected.length ? `Rejected: ${rejected.join("; ")}` : ""].filter(Boolean).join(" "));
     }
+    const allRules = store.allRecs("constraints");
+    for (const c of ctx.constraints) { const note = replacedNote(c, allRules); if (note) gist.set(c.id, note.slice(2, -1)); }
     for (const f of ctx.findings) if (f.observation.trim()) gist.set(f.id, clip(f.observation, 240));
     for (const b of ctx.bugs) if (b.root_cause.trim()) gist.set(b.id, `Cause: ${clip(b.root_cause, 240)}`);
     // Drop only what the confidence gate abstained from. Stale provenance (a glob

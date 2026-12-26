@@ -2914,7 +2914,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           if (decisionSubstanceChanged(existing!, rec)) {
             return refused(
               `Decision ${id} is human-confirmed and this write changes its content; refusing to keep the human's signature on unconfirmed text, so nothing was written. ` +
-                "Record the change through hunch_capture_decision (or the human's /capture) so the human confirms it in the client prompt.",
+                (confirmation === "unavailable"
+                  ? `This client can't show the user a form, so they answer in chat instead: hunch_signoff(action:"show", id:"${id}") to keep it as it is, action "revise" to reword it.`
+                  : "Record the change through hunch_capture_decision (or the human's /capture) so the human confirms it in the client prompt."),
             );
           }
           // Same substance: the human's record already says this. Rewriting it would only
@@ -2926,7 +2928,9 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (supersededIncumbent && !humanSigned && supersededIncumbent.provenance.source.split("+").includes("human_confirmed")) {
           return refused(
             `Decision ${supersededIncumbent.id} is human-confirmed; an unconfirmed write cannot supersede it, so nothing was written. ` +
-              "Record the change through hunch_capture_decision (or the human's /capture) so the human confirms it in the client prompt.",
+              (confirmation === "unavailable"
+                ? `This client can't show the user a form, so they answer in chat instead: put the question with hunch_signoff(action:"plan", plan:[{id:"${supersededIncumbent.id}", answer:"archive", note:"<what replaces it>"}]). Once they said apply, save this one without supersedes.`
+                : "Record the change through hunch_capture_decision (or the human's /capture) so the human confirms it in the client prompt."),
           );
         }
         const tier = humanSigned || existingIsHuman ? "human_confirmed" : "agent_recorded";
@@ -3206,7 +3210,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
 
 ⚠ ${rec.status === "draft" ? "This rule is a DRAFT: it warns on matching edits but never blocks until a person approves it. " : ""}${why} — this rule is agent_recorded TESTIMONY${capped ? ` and was capped from "${requested.severity}" to "${rec.severity}"` : ""}. ${rec.status === "draft" ? "Once approved it is a full rule; until then the pre-edit hook surfaces it as a warning. " : "It IS enforced: the pre-edit hook and CI surface it on every matching edit. "}What it cannot do is DENY an edit — only a rule a human confirmed outside the agent channel may block. The human confirms it by running: ${confirmCommand(rec.id, { private: home === "private", severity: requested.severity })}`;
         const dest = kept ? "" : destinationNote(destinationRoot(home, store, root), home, root);
-        const retiredNote = (retiredIds ? ` Challenged ${retiredIds} (superseded by ${rec.id}); they stay enforced until a person replaces them: hunch replace <old> ${rec.id}.` : "") +
+        const retiredNote = (retiredIds ? ` Challenged ${retiredIds} (superseded by ${rec.id}); they stay in force until a person applies the new rule: hunch_signoff(action:"show", id:"${rec.id}") names them in its question, and one answer settles both. In a terminal: hunch replace <old> --with ${rec.id}.` : "") +
           (alreadyChallenged.length ? ` Already challenged, left as is: ${alreadyChallenged.join(", ")}.` : "") +
           (alreadyRetired.length ? ` Already retired, left as is: ${alreadyRetired.join(", ")}.` : "");
         // Exact scope match only — deterministic, no similarity guessing. The caller
@@ -3309,7 +3313,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
             "- Show the user every step above in plain words, with your honest view on any you doubt. Nothing is written yet.",
             `- End your message with exactly this line, or their answer won't count: ${planLine(laid.value.hash)}`,
             `- To read it aloud, say this in their language: ${laid.value.aloud}`,
-            `- They can say apply, "apply except <id>", or change and what they want. Everyday words work for decisions and reminders ("keep the first, drop the second"); a blocking rule is then asked once more. A menu works too if the question contains "plan (${askCode(laid.value.hash)})" and the options are exactly Apply, Change. Hunch tells you what it recorded.`,
+            `- They can say apply, "apply except <id>", or change and what they want. Everyday words work for decisions and reminders ("keep the first, drop the second"); a blocking rule is then asked once more. A menu works too if the question contains "plan (${askCode(laid.value.hash)})" and the options are exactly Apply, Change. Hunch tells you what it recorded; if no such line comes back, nothing was recorded: say so and ask again.`,
           ].join("\n"));
         }
         if (action === "list" && about !== undefined) {

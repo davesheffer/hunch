@@ -3,6 +3,7 @@ import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, 
 import { randomBytes } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import { storeArtifactPath } from "./storeArtifact.js";
+import { replacedBy } from "./standing.js";
 import type { Constraint } from "./types.js";
 import type { HunchStore } from "../store/hunchStore.js";
 
@@ -38,6 +39,16 @@ export function challengeRule(store: HunchStore, id: string, o: { reason: string
   });
 }
 
+/** Rules in use that nobody signed and that `id` was recorded to replace. Left out: one that a
+ *  private overlay and the public files both hold (only one copy could be closed), and the
+ *  team's while this clone works privately. */
+export function replacedRules(store: HunchStore, id: string): Constraint[] {
+  return store.allRecs("constraints").filter((c) => c.id !== id && c.status !== "retired" && !c.valid_to && replacedBy(c) === id
+    && !(store.workingPrivately && !store.isPersonal("constraints", c.id))
+    && !(store.getPrivateRec("constraints", c.id) && store.json.get("constraints", c.id)));
+}
+export const supersededNote = (c: Constraint, by: string, now: string, reason = ""): string => `${c.rationale ? `${c.rationale}\n` : ""}Superseded by ${by} ${now}${reason ? `: ${reason}` : ""}`;
+
 /** Clear a challenge. The reason is kept in the rule's rationale trail (the store has no separate audit log; git history holds the rest). */
 export function clearChallenge(store: HunchStore, id: string, o: { reason: string }): Constraint {
   const c = find(store, id);
@@ -64,12 +75,11 @@ export function replaceRule(store: HunchStore, oldId: string, newId: string, o: 
   if (next.status === "retired") throw new Error(`${newId} is retired and cannot replace ${oldId}`);
   const now = new Date().toISOString();
   const reason = o.reason?.trim();
-  const note = `Superseded by ${newId} ${now}${reason ? `: ${reason}` : ""}`;
   // Activate the successor FIRST (enforcement never lapses); the `replaces` marker lets a re-run finish a half-done replace.
   let nextSaved = next.status === "draft" ? store.putWhereItLives("constraints", { ...next, status: "active", replaces: oldId }) : next;
   try {
     const oldSaved = store.putWhereItLives("constraints", {
-      ...retireRecord(old, now, { rationale: old.rationale ? `${old.rationale}\n${note}` : note }),
+      ...retireRecord(old, now, { rationale: supersededNote(old, newId, now, reason) }),
     });
     // Clearing the marker is cosmetic (pendingReplaces ignores it once old is retired), so a failure here is not an error.
     for (const o2 of store.recs("constraints")) if (o2.id !== newId && o2.replaces === oldId) { try { store.putWhereItLives("constraints", { ...o2, replaces: undefined }); } catch { /* cosmetic */ } }
