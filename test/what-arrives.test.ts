@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { isolatedCliEnv, tempDir, tidyUp } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { mkConstraint } from "./helpers.js";
+import { BugSchema, DecisionSchema } from "../src/core/types.js";
 
 const signed = { source: "human_confirmed", confidence: 1, evidence: [] };
 function project(t: { after: (f: () => void) => void }, firmness = "advisory") {
@@ -81,4 +82,25 @@ test("Codex: a rule in the closing message is saved; elsewhere nobody is asked f
   assert.match(devin, /doesn't write in English/);
   assert.match(p.hook({ ...hebrew, session_id: other, prompt_id: "p2" }, "devin"), /hunch_record_correction/);
   assert.doesNotMatch(devin, /Hunch rule:/);
+});
+
+const said = (out: string): string[] => [...new Set(out.match(/\b(?:con|dec|bug|fnd)_[a-z0-9]{10,}/g) ?? [])].sort();
+const write = (p: ReturnType<typeof project>, path: string, provider = "codex"): string => p.hook({ hook_event_name: "PreToolUse", tool_name: "Write", tool_input: { file_path: join(p.root, path), content: "x\n" } }, provider);
+
+test("what is recorded for a folder or a pattern arrives for the files in it, however it was written", { timeout: 120_000 }, (t) => {
+  const p = project(t);
+  const signedDecision = (id: string, related_files: string[]): void => p.put(`.hunch/decisions/${id}.json`, JSON.stringify(DecisionSchema.parse({ id, title: `Choice ${id}`, decision: `Choice ${id}`, status: "accepted", related_files, date: "2026-12-01T00:00:00.000Z", provenance: signed })));
+  p.rule("con_slash000001", "Deployments have a memory limit", ["k8s/"]);
+  p.rule("con_brace000001", "Manifests are formatted", ["{k8s,helm}/**"]);
+  signedDecision("dec_slash000001", ["k8s/"]);
+  signedDecision("dec_plain000001", ["k8s"]);
+  signedDecision("dec_glob0000001", ["k8s/**"]);
+  signedDecision("dec_elsewhere01", ["k8s-old/", "src/k8s"]);
+  p.put(".hunch/bugs/bug_folder00001.json", JSON.stringify(BugSchema.parse({ id: "bug_folder00001", title: "Pods were killed", root_cause: "no memory limit", status: "fixed", affected_files: ["k8s/"], provenance: signed })));
+  p.put("k8s/api.yaml", "kind: Deployment\n"); p.commit();
+  const all = ["bug_folder00001", "con_brace000001", "con_slash000001", "dec_glob0000001", "dec_plain000001", "dec_slash000001"];
+  assert.deepEqual(said(write(p, "k8s/api.yaml")), all);
+  const shell = { tool_name: "Bash", tool_input: { command: "cat k8s/api.yaml" }, session_id: randomUUID() };
+  assert.deepEqual(said(p.hook({ hook_event_name: "PostToolUse", ...shell, tool_response: "kind: Deployment\n" }, "codex")).filter((id) => /slash|brace/.test(id)), ["con_brace000001", "con_slash000001"]);
+  assert.deepEqual(said(write(p, "src/a.ts")), []);
 });

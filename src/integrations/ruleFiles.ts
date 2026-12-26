@@ -21,7 +21,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rm
 import { join, relative } from "node:path";
 import { realpathNorm } from "../core/paths.js";
 import { writeFileAtomic } from "../core/io.js";
-import { scopeCovers } from "../core/glob.js";
+import { pathMatchesGlob, scopeCovers } from "../core/glob.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { listingOrder, signedThenNewest } from "../core/recordOrder.js";
 import { bareTitle, isDisputed, standingNote } from "../core/standing.js";
@@ -234,8 +234,14 @@ export function linesForFiles(targets: readonly string[], constraints: readonly 
     && (!c.scope.length || targets.some((t) => scopeCovers(t, c.scope))));
   rules.sort(listingOrder);
   for (const c of rules) lines.set(c.id, ruleFileLine(c, constraints));
-  const about = (files: readonly string[]): boolean => files.some((f) => targets.includes(f.replace(/\\/g, "/").replace(/^\.\//, "")));
-  const history = historyLines({ decisions: decisions.filter((d) => about(d.related_files)), bugs: bugs.filter((b) => about(b.affected_files)), findings: findings.filter((f) => about(f.affected_files)), ...(heldBack ? { heldBack } : {}), ...(specs ? { specs: new Map([...specs].filter(([f]) => targets.includes(f))) } : {}) }, laterChanges(decisions));
+  // A record about a folder or a pattern is about the files in it.
+  const about = (files: readonly string[]): string[] => files.length > MAX_FILES_PER_RECORD ? [] : targets.filter((t) => files.some((f) => pathMatchesGlob(t, f)));
+  const history = historyLines({
+    decisions: decisions.map((d) => ({ ...d, related_files: about(d.related_files) })).filter((d) => d.related_files.length),
+    bugs: bugs.map((b) => ({ ...b, affected_files: about(b.affected_files) })).filter((b) => b.affected_files.length),
+    findings: findings.map((f) => ({ ...f, affected_files: about(f.affected_files) })).filter((f) => f.affected_files.length),
+    ...(heldBack ? { heldBack } : {}), ...(specs ? { specs: new Map([...specs].filter(([f]) => targets.includes(f))) } : {}),
+  }, laterChanges(decisions));
   for (const target of targets) for (const line of history.get(target) ?? []) lines.set(/\(([^()\s]+)\)$/.exec(line)?.[1] ?? (line.startsWith("- Spec") ? line : `more:${target}`), line);
   return lines;
 }

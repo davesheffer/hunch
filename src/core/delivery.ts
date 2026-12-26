@@ -14,7 +14,7 @@ import { isAbsolute, join } from "node:path";
 import type { AssembledContext } from "../store/hunchStore.js";
 import type { Component, Decision, Symbol } from "./types.js";
 import type { ExecutionObligation } from "./pipeline.js";
-import { included, pathMatchesGlob, pathsRelated } from "./glob.js";
+import { expandBraces, included, pathMatchesGlob, pathsRelated } from "./glob.js";
 import { toPosixTarget } from "./paths.js";
 import { isInForce } from "./topics.js";
 import { bareTitle } from "./standing.js";
@@ -555,7 +555,7 @@ export function constraintScore(
 }
 
 function isSafeDeliveryAnchor(value: string): boolean {
-  const path = toPosixTarget(value);
+  const path = toPosixTarget(value).replace(/\/$/, ""); // "k8s/": a folder
   const segments = path.split("/");
   return !!path
     && !isAbsolute(path)
@@ -566,7 +566,7 @@ function isSafeDeliveryAnchor(value: string): boolean {
 function anchorResolves(anchor: string, target: string, options: DeliveryOptions): boolean {
   const normalized = toPosixTarget(anchor);
   if (!isSafeDeliveryAnchor(normalized)) return false;
-  const hasGlob = /[*?]/.test(normalized);
+  const hasGlob = /[*?]/.test(normalized) || expandBraces(normalized).length > 1;
   // A teammate may have learned it on a branch where the file already exists.
   // It may be the first file in the folder the rule was made for.
   if (options.creating && pathMatchesGlob(toPosixTarget(target), normalized)) return true;

@@ -2279,12 +2279,15 @@ export class HunchStore {
     const fileMatch = (files: string[]) =>
       files.some((f) => f === target || (isPath && suffixMatch(f)) || fileSet.has(f) || (inFolder !== null && f.startsWith(inFolder)));
 
+    // A record about a folder or a pattern is about the files in it.
+    const about = (files: string[]): boolean => fileMatch(files) || (isPath && files.some((f) => pathMatchesGlob(target, f)));
+
     return {
       target,
       decisions: decisions.filter(
-        (d) => (fileMatch(d.related_files) || d.related_components.some((c) => components.find((x) => x.id === c && fileMatch(x.paths))))
+        (d) => (about(d.related_files) || d.related_components.some((c) => components.find((x) => x.id === c && fileMatch(x.paths))))
           && inWindow(d.valid_from, d.valid_to, asOf)).sort(listingOrder),
-      bugs: bugs.filter((b) => fileMatch(b.affected_files) || b.affected_symbols.some((s) => symIds.has(s))).sort(listingOrder),
+      bugs: bugs.filter((b) => about(b.affected_files) || b.affected_symbols.some((s) => symIds.has(s))).sort(listingOrder),
       constraints: constraints.filter((c) => (scopeCovers(target, c.scope) || [...fileSet].some((f) => scopeCovers(f, c.scope)))
         && inWindow(c.valid_from, c.valid_to, asOf)).sort(listingOrder),
       symbols: matchedSymbols,

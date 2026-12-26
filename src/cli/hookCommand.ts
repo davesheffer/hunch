@@ -34,7 +34,7 @@ import { readConfig } from "../core/config.js";
 import type { EditedFile } from "../core/changeContent.js";
 import { blockingInScope, editChange, signatureEditReason, vetoDenial, vetoInScope, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
-import { included, scopeCovers } from "../core/glob.js";
+import { included, pathMatchesGlob, scopeCovers } from "../core/glob.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, KNEW_HOW_TO_SAVE, sessionNote, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, sessionSince, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { holdContext, isOwnStopReason, noteStopReason, takeHeld } from "../core/hookHold.js";
 import { hasOwnHooks } from "../integrations/health.js";
@@ -1290,14 +1290,17 @@ function tellingFiles(store: HunchStore, written: readonly string[]): { files: s
   if (written.length <= MAX_SHELL_GROUNDED) return { files: [...written], left: 0 };
   const rules = store.recs("constraints").filter((c) => c.status !== "retired" && !c.valid_to);
   const particular = new Set(rules.filter((c) => c.scope.length && !included(c.scope).every(isRepoWideScope)).map((c) => c.id));
-  const byFile = new Map<string, string[]>();
-  const note = (id: string, files: readonly string[]): void => { particular.add(id); for (const f of files) byFile.set(f, [...byFile.get(f) ?? [], id]); };
+  const byFile = new Map<string, string[]>(), byPlace: Array<{ id: string; place: string }> = [];
+  const note = (id: string, files: readonly string[]): void => {
+    particular.add(id);
+    for (const f of files) if (/[*?{]|\/$|(?:^|\/)[^./]+$/.test(f)) byPlace.push({ id, place: f }); else byFile.set(f, [...byFile.get(f) ?? [], id]);
+  };
   for (const d of store.recs("decisions")) if (d.status !== "rejected" && !d.superseded_by && !d.valid_to) note(d.id, d.related_files);
   for (const b of store.recs("bugs")) note(b.id, b.affected_files);
   for (const f of store.recs("findings")) note(f.id, f.affected_files);
   const groups = new Map<string, { file: string; ids: string[] }>();
   for (const file of written.slice(0, MAX_SHELL_LOOKED_AT)) {
-    const ids = [...rules.filter((c) => !c.scope.length || scopeCovers(file, c.scope)).map((c) => c.id), ...byFile.get(file) ?? []];
+    const ids = [...rules.filter((c) => !c.scope.length || scopeCovers(file, c.scope)).map((c) => c.id), ...new Set([...byFile.get(file) ?? [], ...byPlace.filter((r) => pathMatchesGlob(file, r.place)).map((r) => r.id)])];
     if (ids.length && !groups.has(ids.join())) groups.set(ids.join(), { file, ids });
   }
   const told = new Set<string>(), files: string[] = [];
@@ -1638,7 +1641,7 @@ function retiredNames(notes: ReturnType<HunchStore["retiredForFile"]>, abs: stri
  *  task lives — the process root when the event was re-rooted to a linked worktree. */
 function ownBugs(store: HunchStore, target: string, bugs: Bug[]): Bug[] {
   const here = new Set(store.recs("symbols").filter((s) => s.file === target).map((s) => s.id));
-  return bugs.filter((b) => b.affected_files.includes(target) || b.affected_symbols.some((s) => here.has(s)));
+  return bugs.filter((b) => b.affected_files.some((f) => pathMatchesGlob(target, f)) || b.affected_symbols.some((s) => here.has(s)));
 }
 
 /** `fn` with the store reading its records as if they knew the renames these files went through. */
