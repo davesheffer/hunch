@@ -8,6 +8,7 @@ import { hunchPaths, hunchPathsForDir } from "../core/paths.js";
 import { deliveredSince } from "../core/served.js";
 import { unpushedMemory } from "../extractors/git.js";
 import { memoryStranded } from "../integrations/gitFootprint.js";
+import { memoryElsewhere } from "../integrations/team.js";
 import type { HunchStore } from "../store/hunchStore.js";
 
 const WEEK_MS = 7 * 86_400_000;
@@ -29,8 +30,10 @@ export function projectsBelow(dir: string): string[] {
 /** What needs a person, in plain words. */
 export function needsYou(store: HunchStore, root: string): string[] {
   const sign = pendingSignoffs(store).needed.length, left = findLeftovers(store, root).length;
-  const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0;
+  const waiting = store.privateDir ? unpushedMemory(store.privateDir) : 0, broken = store.unparseableFiles().length;
   return [
+    ...(broken ? [`${many(broken, "saved record")} can't be read and ${broken === 1 ? "is" : "are"} not used: hunch doctor says how to get ${broken === 1 ? "it" : "them"} back`] : []),
+    ...(memoryElsewhere(root) ? ["this project's memory, kept in a private place, isn't connected on this computer: hunch private --repo <its address>"] : []),
     ...(sign ? [`${many(sign, "rule or decision", "rules or decisions")} to sign: tell your assistant "what needs my sign-off?"`] : []),
     ...(left ? [`${many(left, "place")} still ${left === 1 ? "follows" : "follow"} a replaced decision: hunch sync shows ${left === 1 ? "it" : "them"}`] : []),
     ...(memoryStranded(root) ? ["what was just saved goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager"] : []),
@@ -56,7 +59,7 @@ export function homeCard(store: HunchStore, root: string, now = Date.now()): str
   const needs = needsYou(store, root);
   return [
     `🧠 Hunch in ${basename(root)}`, "",
-    `  Remembers    ${decisions.length + rules.length + findings.length ? knows : "nothing yet. Tell your assistant what you decided and why."}`,
+    `  Remembers    ${decisions.length + rules.length + findings.length ? knows : memoryElsewhere(root) ? "nothing on this computer" : "nothing yet. Tell your assistant what you decided and why."}`,
     `  This week    ${week || "nothing yet"}`,
     `  Needs you    ${needs.join("\n               ") || "nothing"}`, "",
     "  hunch sync         put everything in order",

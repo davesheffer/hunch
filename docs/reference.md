@@ -2304,7 +2304,7 @@ Takes: `topic`, `seed`, `deciding`.
 
 Save a decision a person made.
 
-Takes: `decision` (needed), `capture_token`, `task_id`.
+Takes: `decision` (needed), `capture_token`, `private`, `task_id`.
 
 ### hunch_record_correction
 
@@ -2328,7 +2328,7 @@ Takes: `action`, `id`, `about`, `plan`, `skip`, `optional`, `revision`.
 
 Save something observed, or something a person is still weighing.
 
-Takes: `finding`, `thinking`, `task_id`.
+Takes: `finding`, `thinking`, `private`, `task_id`.
 
 ### hunch_findings
 

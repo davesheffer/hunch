@@ -216,6 +216,22 @@ test("an amended commit leaves one current decision", async (t) => {
   assert.ok(sha.startsWith(r.told("dec_linked")[0]!.commit!), "a decision linked to the old commit follows it");
 });
 
+test("an amend after a push replaces the pushed decision too, unless another branch kept that commit", async (t) => {
+  const r = repo(t);
+  r.git("update-ref", "refs/remotes/origin/main", r.git("rev-parse", "HEAD"));
+  r.git("checkout", "-qb", "feature");
+  const first = await r.capture(r.commit("pay"), "feature");
+  r.git("update-ref", "refs/remotes/origin/feature", "HEAD"); // pushed
+  r.git("commit", "-q", "--amend", "-m", "feat: pay, reworded");
+  const second = await r.capture(r.git("rev-parse", "HEAD"), "feature");
+  assert.deepEqual([first, second].map((c) => r.told(c.decision!.id)[0]!.status), ["superseded", "accepted"]);
+  r.git("branch", "kept"); // somebody goes on from here
+  r.git("commit", "-q", "--amend", "-m", "feat: pay, once more");
+  await r.capture(r.git("rev-parse", "HEAD"), "feature");
+  assert.equal(r.told(second.decision!.id)[0]!.provenance.evidence.some((e) => e.startsWith("amends:")), true);
+  assert.notEqual(r.told(second.decision!.id)[0]!.status, "superseded");
+});
+
 test("a squash-merged branch keeps its decisions, adds none, and asks nobody", async (t) => {
   const r = repo(t);
   r.git("checkout", "-qb", "feature");

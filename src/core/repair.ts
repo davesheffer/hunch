@@ -1,16 +1,16 @@
 /**
  * Self-repair (Phase 5 slice 1): heal memory bindings after a rename/move, with
- * ZERO guessing. Git's own rename detection (`commitChanges`, -M) is the only
- * source of old→new pairs, and only EXACT path matches are rewritten — a glob, a
- * prefix, or anything ambiguous is left alone. Deleted paths stay the drift
- * detector's job (dead refs); this module never touches them.
+ * ZERO guessing. Git's own rename detection (-M) is the only source of old→new
+ * pairs. An exact path follows its file; a folder, or a glob below one, follows
+ * only when the whole folder moved to one new place. Anything ambiguous is left
+ * alone. Deleted paths stay the drift detector's job.
  *
- * Per §59.5: safe repairs auto-apply in the background and land as a revertable
- * `repair` move on the memory timeline; anything this planner cannot prove safe
- * simply isn't in the plan. Pure — no store, no git, no IO — so it is fully
- * unit-testable; the sync path and `hunch repair` share it.
+ * Per §59.5: safe repairs auto-apply in the background; anything this planner cannot
+ * prove safe simply isn't in the plan. Pure — no store, no git, no IO; the sync path,
+ * the pre-commit fold and `hunch repair` share it.
  */
-import type { Decision, Constraint } from "./types.js";
+import { pathMatchesGlob } from "./glob.js";
+import type { Bug, Constraint, Decision, Finding } from "./types.js";
 
 export interface RenamePair {
   before: string;
@@ -18,10 +18,10 @@ export interface RenamePair {
 }
 
 export interface BindingRewrite {
-  kind: "decisions" | "constraints";
+  kind: "decisions" | "constraints" | "bugs" | "findings";
   id: string;
   /** which binding field was healed (for the receipt / commit message). */
-  field: "related_files" | "tripwire.scope" | "scope";
+  field: "related_files" | "tripwire.scope" | "scope" | "affected_files";
   from: string;
   to: string;
 }
@@ -32,9 +32,74 @@ export interface RepairPlan {
   records: string[];
 }
 
-/** A scope entry is exact (rewritable) only when it contains no glob syntax. */
-function isExactPath(entry: string): boolean {
-  return !/[*?[\]{}]/.test(entry);
+/** Whether `from` moved to `to` as a whole: nothing is left in the one, nothing else was in the other. */
+export type MovedWhole = (from: string, to: string) => boolean;
+
+/** What an entry stands on: its path, or the folder before the first wildcard. "" for the whole project. */
+export function footing(entry: string): string {
+  const at = entry.search(/[*?]|\{[^{}]*,/);
+  return at < 0 ? entry.replace(/\/+$/, "") : entry.slice(0, Math.max(0, entry.lastIndexOf("/", at)));
+}
+
+/** Where a path or glob is after these renames, or null when Git does not prove one answer. */
+export function follower(renames: readonly RenamePair[], movedWhole: MovedWhole = () => false): (entry: string) => string | null {
+  const files = new Map(renames.map((r) => [r.before, r.after]));
+  const folders = new Map<string, string | null>();
+  const folderTo = (folder: string): string | null => {
+    let to = folders.get(folder);
+    if (to !== undefined) return to;
+    const inside = renames.filter((r) => r.before.startsWith(`${folder}/`));
+    const targets = new Set(inside.flatMap((r) => { const rest = r.before.slice(folder.length); return r.after.endsWith(rest) ? [r.after.slice(0, -rest.length)] : []; }));
+    const [one = ""] = targets;
+    to = targets.size === 1 && one && inside.every((r) => r.after.startsWith(`${one}/`)) && movedWhole(folder, one) ? one : null;
+    folders.set(folder, to);
+    return to;
+  };
+  return (entry) => {
+    const file = files.get(entry);
+    if (file) return file;
+    const folder = files.size ? footing(entry) : "";
+    const to = folder && folderTo(folder);
+    return to ? to + entry.slice(folder.length) : null;
+  };
+}
+
+/** For a change being judged: the entries together with every renamed file they covered under its
+ *  earlier name, where that place no longer exists. */
+export function withEarlierNames(entries: readonly string[], renames: readonly RenamePair[], gone: (folder: string) => boolean): string[] {
+  const out = new Set(entries);
+  for (const entry of entries) {
+    const folder = footing(entry);
+    if (!folder) continue;
+    for (const r of renames) {
+      if (r.before === entry || (r.before.startsWith(`${folder}/`) && pathMatchesGlob(r.before, entry) && gone(folder))) out.add(r.after);
+    }
+  }
+  return out.size === entries.length ? entries as string[] : [...out];
+}
+
+/** Whether an entry of an old scope is only missing from `now` because its files moved: everything it
+ *  covered is covered there under the new name. */
+export function onlyMoved(entry: string, now: readonly string[], renames: readonly RenamePair[], gone: (folder: string) => boolean): boolean {
+  const moved = withEarlierNames([entry], renames, gone).slice(1);
+  return moved.length > 0 && moved.every((f) => now.some((n) => pathMatchesGlob(f, n)));
+}
+
+/** The same for a whole record. Untouched records come back as they are. For reading, never to be saved. */
+export function readWithEarlierNames<R extends object>(record: R, renames: readonly RenamePair[], gone: (folder: string) => boolean): R {
+  const more = (list: readonly string[]): string[] => withEarlierNames(list, renames, gone);
+  let out = record as Record<string, unknown>;
+  for (const field of ["related_files", "affected_files", "scope"]) {
+    const list = out[field];
+    if (!Array.isArray(list)) continue;
+    const next = more(list as string[]);
+    if (next !== list) out = { ...out, [field]: next };
+  }
+  const wires = out.rejected_tripwires;
+  if (Array.isArray(wires) && wires.some((w: { scope: string[] }) => more(w.scope) !== w.scope)) {
+    out = { ...out, rejected_tripwires: wires.map((w: { scope: string[] }) => ({ ...w, scope: more(w.scope) })) };
+  }
+  return out as R;
 }
 
 /** Extract the rename pairs from a commit's change records (already 1:1 by git -M). */
@@ -44,38 +109,33 @@ export function renamesOf(changes: ReadonlyArray<{ status: string; before: strin
     .map((c) => ({ before: c.before!, after: c.after! }));
 }
 
-/** Plan every safe rewrite. Only exact matches against a git-confirmed rename move;
- *  live records only (a superseded/retired record's history stays as written). */
+/** Plan every safe rewrite; live records only (a superseded/retired record's history stays as written). */
 export function planRepair(
   renames: readonly RenamePair[],
   decisions: readonly Decision[],
   constraints: readonly Constraint[],
+  more: { bugs?: readonly Bug[]; findings?: readonly Finding[]; movedWhole?: MovedWhole } = {},
 ): RepairPlan {
-  const map = new Map(renames.map((r) => [r.before, r.after]));
   const rewrites: BindingRewrite[] = [];
-  if (!map.size) return { rewrites, records: [] };
+  if (!renames.length) return { rewrites, records: [] };
+  const follow = follower(renames, more.movedWhole);
+  const add = (kind: BindingRewrite["kind"], id: string, field: BindingRewrite["field"], entries: readonly string[] | undefined): void => {
+    for (const from of entries ?? []) { const to = follow(from); if (to) rewrites.push({ kind, id, field, from, to }); }
+  };
 
   for (const d of decisions) {
     if (d.status === "superseded" || d.status === "rejected") continue;
-    for (const f of d.related_files ?? []) {
-      const to = map.get(f);
-      if (to) rewrites.push({ kind: "decisions", id: d.id, field: "related_files", from: f, to });
-    }
-    for (const tw of d.rejected_tripwires ?? []) {
-      for (const s of tw.scope ?? []) {
-        const to = isExactPath(s) ? map.get(s) : undefined;
-        if (to) rewrites.push({ kind: "decisions", id: d.id, field: "tripwire.scope", from: s, to });
-      }
-    }
+    add("decisions", d.id, "related_files", d.related_files);
+    for (const tw of d.rejected_tripwires ?? []) add("decisions", d.id, "tripwire.scope", tw.scope);
   }
-  for (const c of constraints) {
-    if (c.status === "retired") continue;
-    for (const s of c.scope ?? []) {
-      const to = isExactPath(s) ? map.get(s) : undefined;
-      if (to) rewrites.push({ kind: "constraints", id: c.id, field: "scope", from: s, to });
-    }
-  }
+  for (const c of constraints) if (c.status !== "retired") add("constraints", c.id, "scope", c.scope);
+  for (const b of more.bugs ?? []) add("bugs", b.id, "affected_files", b.affected_files);
+  for (const f of more.findings ?? []) if (f.triage !== "resolved" && f.triage !== "stale") add("findings", f.id, "affected_files", f.affected_files);
   return { rewrites, records: [...new Set(rewrites.map((r) => `${r.kind}:${r.id}`))] };
+}
+
+function rewritten(entries: readonly string[] | undefined, mine: readonly BindingRewrite[], field: BindingRewrite["field"]): string[] {
+  return [...new Set((entries ?? []).map((e) => mine.find((r) => r.field === field && r.from === e)?.to ?? e))];
 }
 
 /** Apply a plan's rewrites to one decision (pure — returns the healed copy, or the
@@ -83,24 +143,21 @@ export function planRepair(
 export function repairDecision(d: Decision, plan: RepairPlan): Decision {
   const mine = plan.rewrites.filter((r) => r.kind === "decisions" && r.id === d.id);
   if (!mine.length) return d;
-  const sub = (field: BindingRewrite["field"], value: string): string =>
-    mine.find((r) => r.field === field && r.from === value)?.to ?? value;
   return {
     ...d,
-    related_files: (d.related_files ?? []).map((f) => sub("related_files", f)),
-    rejected_tripwires: (d.rejected_tripwires ?? []).map((tw) => ({
-      ...tw,
-      scope: (tw.scope ?? []).map((s) => sub("tripwire.scope", s)),
-    })),
+    related_files: rewritten(d.related_files, mine, "related_files"),
+    rejected_tripwires: (d.rejected_tripwires ?? []).map((tw) => ({ ...tw, scope: rewritten(tw.scope, mine, "tripwire.scope") })),
   };
 }
 
 /** Apply a plan's rewrites to one constraint (pure). */
 export function repairConstraint(c: Constraint, plan: RepairPlan): Constraint {
   const mine = plan.rewrites.filter((r) => r.kind === "constraints" && r.id === c.id);
-  if (!mine.length) return c;
-  return {
-    ...c,
-    scope: (c.scope ?? []).map((s) => mine.find((r) => r.field === "scope" && r.from === s)?.to ?? s),
-  };
+  return mine.length ? { ...c, scope: rewritten(c.scope, mine, "scope") } : c;
+}
+
+/** The same for a bug or a finding. */
+export function repairAffected<R extends Bug | Finding>(kind: "bugs" | "findings", r: R, plan: RepairPlan): R {
+  const mine = plan.rewrites.filter((x) => x.kind === kind && x.id === r.id);
+  return mine.length ? { ...r, affected_files: rewritten(r.affected_files, mine, "affected_files") } : r;
 }

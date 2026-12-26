@@ -68,4 +68,4 @@ With a [shared memory](team.md), records don't touch your code repository at all
 
 **"not auto-committed: your next commit carries it".** This is the first way at work. Nothing is wrong.
 
-**I have files in `.hunch/` after a commit.** Hunch learned something from that commit. It goes along with the next one, or run `git add .hunch` and commit now.
+**I have files in `.hunch/` after a commit.** Hunch learned something from that commit. It goes along with the next one, or run `git add .hunch` and commit now. When you switch to another branch first, the file is put aside and comes back with the next commit on its own branch.

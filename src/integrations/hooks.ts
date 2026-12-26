@@ -1125,9 +1125,10 @@ function checkoutBlock(invocation: string, ctx: BlockContext = GIT_CONTEXT): str
   return [
     CHECKOUT_MARK,
     `if [ -z "$HUNCH_SYNC" ] && [ "${ctx.checkoutType}" = "1" ] && ${SET_UP_HERE_SH}; then`,
+    // Records that wait for a commit of the branch just left. Put aside before git returns, so that
+    // the next `git add -A` can't meet them here.
+    `  if grep -q '\\.json"' .hunch-cache/held-captures.json 2>/dev/null; then ${invocation} fold-held --stow >/dev/null 2>&1 || true; fi`,
     `  ( HUNCH_SYNC=1 ${invocation} workspaces snapshot --quiet || true ) >/dev/null 2>&1 </dev/null &`,
-    // A branch without Hunch: records still waiting for a commit would be untracked files there.
-    // Done before git returns, so that the next `git add -A` can't meet them.
     `elif [ -z "$HUNCH_SYNC" ] && [ "${ctx.checkoutType}" = "1" ] && grep -q '\\.json"' .hunch-cache/held-captures.json 2>/dev/null; then`,
     `  ${invocation} fold-held --stow >/dev/null 2>&1 || true`,
     "fi",

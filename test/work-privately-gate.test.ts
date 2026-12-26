@@ -59,7 +59,7 @@ const others = (i: Ids): string[][] => [
 const toolCalls = (i: Ids): Array<[string, Record<string, unknown>]> => [
   ["hunch_record_decision", { decision: { title: `Tool ${secret}`, decision: secret, related_files: ["src/pay.ts"] } }],
   ["hunch_record_decision", { decision: { title: `Replaces ${secret}`, topic: "pay-queue", decision: secret, supersedes: i.dec } }],
-  ["hunch_record_correction", { rule: `Never ${secret}`, scope: ["src/pay.ts"] }],
+  ["hunch_record_correction", { rule: `Never ${secret}`, scope_hint_file: "src/pay.ts" }],
   ["hunch_record_finding", { finding: { title: `Tool f ${secret}`, observation: secret } }],
   ["hunch_record_finding", { thinking: { question: secret, considering: secret } }],
   ["hunch_challenge", { constraint_id: i.con, reason: secret }],
@@ -146,7 +146,7 @@ const RAW_WRITERS = new Set(`cli/hookDaemon cli/index cli/teamStore cli/testTrac
   constitution/g2BehaviorCandidates constitution/g2BehaviorDependencies constitution/g2Candidates constitution/g2Drills constitution/g3Conformance constitution/replay constitution/replayCache
   constitution/replayWorker constitution/repository constitution/safeCheckout constitution/sourceMutation core/chatNotes core/cochange core/events core/footprint core/graphStatus core/hld core/hookHold core/hookcache
   core/inferredApplications core/io core/leftovers core/lifecycle core/machine core/personGate core/pipeline core/safeRepoFile core/saveNudge core/served core/shellwrites core/taskRecord store/keptRecords core/taskReport
-  core/updatecheck extractors/git extractors/nativeTreeSitter extractors/parseAhead integrations/ciAction integrations/claudeConfig integrations/gitignore integrations/health integrations/hookLauncher integrations/hooks integrations/madrManifest
+  core/updatecheck extractors/git extractors/moves extractors/nativeTreeSitter extractors/parseAhead integrations/ciAction integrations/claudeConfig integrations/gitignore integrations/health integrations/hookLauncher integrations/hooks integrations/madrManifest
   integrations/ruleFiles integrations/sync integrations/team integrations/uninstall serve/stateProof serve/writelock store/db store/designHome store/jsonStore store/personalHome synthesis/cliAdapter wiki/wiki`.split(/\s+/));
 
 test("a new way to write memory goes through the one gate", () => {

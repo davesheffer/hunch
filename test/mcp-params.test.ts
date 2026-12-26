@@ -126,6 +126,7 @@ const EXPECTED_PARAMS = [
   "hunch_current_decision.topic string required",
   "hunch_record_decision.decision object required",
   "hunch_record_decision.capture_token string",
+  "hunch_record_decision.private boolean",
   "hunch_record_decision.task_id string",
   "hunch_record_decision.cwd string",
   "hunch_record_correction.rule string required",
@@ -143,6 +144,7 @@ const EXPECTED_PARAMS = [
   "hunch_record_correction.cwd string",
   "hunch_record_finding.finding object",
   "hunch_record_finding.thinking object",
+  "hunch_record_finding.private boolean",
   "hunch_record_finding.task_id string",
   "hunch_record_finding.cwd string",
   "nuryel_read.principal object required",
@@ -457,6 +459,7 @@ const EFFECT: Record<string, Effect> = {
   "hunch_capture_decision.seed": {},
   "hunch_capture_decision.deciding": { v: () => true },
   "hunch_record_decision.capture_token": { v: () => captureToken() },
+  "hunch_record_decision.private": { v: () => true },
   "hunch_record_decision.task_id": { v: (c) => c.taskId },
   "hunch_record_decision.cwd": cwdEffect,
   "hunch_record_correction.english": { v: () => "Never log a token" },
@@ -480,6 +483,7 @@ const EFFECT: Record<string, Effect> = {
   "hunch_record_correction.cwd": cwdEffect,
   "hunch_record_finding.finding": {},
   "hunch_record_finding.thinking": { without: () => ({}), with: () => ({ thinking: { question: "Params question?", considering: "two ways" } }) },
+  "hunch_record_finding.private": { v: () => true },
   "hunch_record_finding.task_id": { v: (c) => c.taskId },
   "hunch_record_finding.cwd": cwdEffect,
   "nuryel_read.scopes": { v: (c) => [c.repo] },
@@ -848,4 +852,23 @@ test("hidden tool groups: the default toolset hides specialist tools; config mcp
     const stillHidden = await call("nuryel_capabilities", {}, cfg.client);
     assert.ok(stillHidden instanceof Error || stillHidden.isError === true, "a group the config leaves out stays uncallable");
   } finally { await cfg.client.close(); }
+});
+
+test("private beside the record means the same as private inside it, and an argument nobody knows is refused, not dropped", async () => {
+  const saves: Array<[string, Record<string, unknown>]> = [
+    ["hunch_record_decision", { decision: { title: "Kestrel decision", decision: "kestrel" } }],
+    ["hunch_record_finding", { finding: { title: "Kestrel finding", observation: "kestrel" } }],
+    ["hunch_record_finding", { thinking: { question: "Kestrel question?", considering: "kestrel" } }],
+    ["hunch_record_correction", { rule: "never log the kestrel" }],
+  ];
+  const inTheOpen = (): string => execFileSync("git", ["grep", "-il", "--untracked", "kestrel", "--", ".hunch"], { cwd: ctx.root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  for (const [tool, args] of saves) {
+    const res = await call(tool, { ...args, private: true });
+    assert.match(res instanceof Error ? res.message : text(res), /private/i, tool);
+    assert.ok(!ok(res), `${tool}: there is no private memory here, so nothing may be saved`);
+    const typo = await call(tool, { ...args, is_private: true });
+    const said = typo instanceof Error ? typo.message : text(typo);
+    assert.match(said, /nothing was saved.*"is_private".*It takes .*private/i, tool);
+    assert.throws(inTheOpen, `${tool} wrote to the public store`);
+  }
 });

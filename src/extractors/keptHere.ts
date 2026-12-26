@@ -39,7 +39,8 @@ export function keptHere(root: string, hunchDir: string, head: Head, entries: re
     if (i.commit) {
       if (reaches(i.commit)) mine.push(i);
       // Work of another branch is told as such, but only if no branch has the record itself.
-      else if (branch !== head.branch && i.rec.provenance?.evidence?.some((x) => /^(?:unmerged|dropped):/.test(x))) adrift.push(i);
+      // The copy may have been written while another branch than its own was checked out.
+      else if (i.rec.provenance?.evidence?.some((x) => /^(?:unmerged|dropped):/.test(x) && (branch !== head.branch || x.slice(x.indexOf(":") + 1) !== head.branch))) adrift.push(i);
     } else if (branch ? branch === head.branch || (branch === refs.main && reaches(at)) : reaches(at)) mine.push(i);
     else if (branch && refs.branches.has(branch)) { if (branch !== refs.main && reaches(tip(branch)) && branchTip(root, branch) !== at) mine.push(i); }
     else if (branch) {

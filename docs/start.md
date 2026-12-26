@@ -148,7 +148,16 @@ if [ -d shop ]; then (cd shop && hunch init); fi
 
 Without the second step your assistant still gets the memory and can add to it, but commits made in the session are not checked and don't bring waiting memory along.
 
-Memory saved in a web session has to be committed and pushed like your code, or it is gone when the session ends.
+If the project's memory is in a [shared repository](features/team.md), the setup script connects it first. The session needs access to that repository too:
+
+```bash
+npm i -g @davesheffer/hunch
+if [ -d shop ]; then (cd shop && hunch shared --trust && hunch init); fi
+```
+
+Without `--trust`, `hunch init` still sets up the session, but shows none of the team's memory.
+
+Memory saved in a web session has to be committed and pushed like your code, or it is gone when the session ends. Shared memory is pushed by itself.
 
 ## Check that it works
 
