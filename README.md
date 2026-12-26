@@ -6,6 +6,12 @@
 [![GitHub stars](https://img.shields.io/github/stars/davesheffer/hunch?color=2742ff&label=%E2%98%85%20star)](https://github.com/davesheffer/hunch)
 [![license](https://img.shields.io/badge/license-FSL--1.1--ALv2-2742ff)](LICENSE)
 
+[![Watch: Hunch Memory in 2 minutes](https://img.youtube.com/vi/m2PM6pV7D9Y/maxresdefault.jpg)](https://www.youtube.com/watch?v=m2PM6pV7D9Y)
+
+▶ **[Watch Hunch Memory in 2 minutes](https://www.youtube.com/watch?v=m2PM6pV7D9Y)**, then the [7-episode series](https://www.youtube.com/playlist?list=PLIXqtdE0LcNI) on setup, hooks, memory capture, delivery, rules, drift and teams.
+
+![Hunch refuses a staged change that imports lodash, citing the blocking rule it breaks](site/assets/hunch-blocks-it.gif)
+
 - **It remembers** why your code is the way it is: decisions and what was turned down, bugs, rules, open problems and thoughts that are not settled yet.
 - **It guides** your assistant by handing it the right part of that memory when you ask something, and when it is about to change a file.
 - **It protects** what you decided: it warns when a change breaks a rule or brings back something you turned down. Once a person has signed a rule, Hunch can stop such a change.

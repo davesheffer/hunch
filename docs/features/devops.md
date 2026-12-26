@@ -45,6 +45,13 @@ CONSTRAINTS (must not break):
   • con_29042c8a63 [warning · draft, not in force] Pin every action to a released version, never to a branch
 ```
 
+Before your assistant runs a command such as `terraform apply` or `docker compose up`, it hears what is recorded for the files that command uses:
+
+```console
+Hunch: what is recorded for the files this command uses.
+- Decided: We stay on one db.t3.small. Rejected: Redis for the queue. (dec_c7d5e4fed3)
+```
+
 ## How to do it
 
 Everything works as on the other pages: [save](memory.md), [ask](ask-hunch.md), [sign](sign-off.md), [check](hunch-guard.md). Give a rule the files it is about, for example `--scope "infra/**"` or `--scope ".github/workflows/**"`.
@@ -55,4 +62,4 @@ To keep the steps of a release or a restore, save a [runbook](ask-hunch.md#recur
 
 - Decisions, rules and checks work for every file. For Dockerfiles, SQL and Terraform Hunch doesn't know what depends on what. For YAML it knows more. `hunch index` lists the files it can't read.
 - Hunch looks at files. It doesn't see your servers, your cloud account or what is deployed.
-- Never put a password or key into a record. Hunch warns about what looks like one, and can miss it.
+- Never put a password or key into a record. Hunch leaves out what looks like one and writes `[secret]` in its place, but it can miss some.

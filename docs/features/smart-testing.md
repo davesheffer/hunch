@@ -67,7 +67,7 @@ In chat: "Have we seen this failure before?"
 
 ## In a team
 
-Bugs are shared like other memory. A failure message can hold a path on your machine. Read it before you commit, or add `--private`.
+Bugs are shared like other memory. Paths inside your project are saved without the folder it is in on your machine. A message can still hold something else that is private: read it before you commit, or add `--private`.
 
 The map of tests stays on your machine. Let your CI run the full suite. The short run is for you, while you work.
 
@@ -78,6 +78,6 @@ The map of tests stays on your machine. Let your CI run the full suite. The shor
 
 ## Common problems
 
-**"FULL suite (0 tests)".** Hunch didn't find your tests. Set `verify.tests`.
+**"Found no test files".** They are in another place than Hunch looked. Set `verify.tests` and `verify.command`, as above.
 
-**It always runs the full suite.** Any changed file that isn't code counts as "unsure", and so do memory files that wait for your next commit. Commit first, then change code and run it again.
+**It always runs the full suite.** A changed file that isn't code, such as a settings file or a page in `docs/`, counts as "unsure". Hunch's own records and Markdown files at the top of the project don't. Commit that file first, then run it again.

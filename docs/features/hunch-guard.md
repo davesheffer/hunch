@@ -63,6 +63,7 @@ A change that only brings back something rejected, and that nobody signed, gets 
 | Situation | Result |
 | --- | --- |
 | A signed blocking rule is broken, and Hunch can see it in the change | Fails with `--strict` and on the pull request |
+| The change breaks something a person signed, and also takes it out of force | Fails with `--strict` and on the pull request |
 | A signed rule covers a changed file, but can't be checked | Is mentioned |
 | A draft rule is broken | Is mentioned, marked "nobody signed it yet" |
 | A rejected approach comes back | Is mentioned. Fails only when a person accepted the decision as blocking |

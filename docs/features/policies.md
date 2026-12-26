@@ -33,23 +33,27 @@ $ hunch conform --add "formatPrice never reads a session" \
 | Switch it on | `hunch policy accept <policy-id> --advisory --actor human:dana` | A person |
 | Check the code | `hunch policy evaluate --strict` | Anyone, or CI |
 
-Use `--blocking` in place of `--advisory` to let it stop a change. Hunch allows that only after a good enough test.
+`--actor` writes down who decided. Hunch still asks you to show that you are a person.
 
-An assistant that tries to switch one on is refused.
+Use `--blocking` in place of `--advisory` to let it stop a change. Hunch allows that only after a good enough test.
 
 In chat: "Which policies are waiting for me?" or, in the terminal, `hunch escalations`.
 
 ## Change or end a policy
+
+These need a person too. An assistant that tries one of them, or tries to switch a policy on, is refused.
 
 | Command | What it does |
 | --- | --- |
 | `hunch policy demote <id> --actor human:dana --reason "..."` | A blocking policy only warns from now on |
 | `hunch policy withdraw <id> --actor human:dana --reason "..."` | Take back your approval of a policy that warns |
 | `hunch policy retire <id> --actor human:dana --reason "..."` | End it |
+| `hunch policy exception <id> --parent <id> --actor human:dana --reason "..."` | Allow a narrow exception to a wider policy |
+
+Dropping a policy, or a decision that a person signed, in the same change that breaks it doesn't help: `hunch check --strict` still fails.
 
 ## Limits
 
 - The test works for JavaScript and TypeScript.
 - Hunch follows calls it can read in the code. A call that is only decided while the program runs can be missed.
-- Check the name after `--subject`. A name that doesn't exist is accepted, and then nothing is guarded.
-- `hunch conform` can end with "the code satisfies every recorded architectural invariant" while the list above it shows a broken draft. Read the list.
+- A name that your code doesn't have is accepted, because you may write it next. `hunch conform --add` warns you. Look for a typo then.

@@ -174,7 +174,7 @@ The commands `hunch init`, `hunch private`, `hunch shared` and `hunch work` writ
 
 ## Words that should not be published
 
-Hunch warns when a record that will be committed holds a password, a key or a path on your machine. You can add your own words, as regular expressions, in `.hunch/publication.json`:
+What looks like a password or key is left out of a record. Hunch warns when your assistant saves a record that would be committed with a path on your machine in it. You can add your own words, as regular expressions, in `.hunch/publication.json`:
 
 ```json
 { "vocabulary": ["acquisition"] }
@@ -188,7 +188,7 @@ Saving a decision with that word then gives:
   Re-record with private:true to route it to the overlay instead.
 ```
 
-It is a warning. The record is saved. If the list itself is sensitive, put it in `.hunch/publication.local.json` and add that file to your `.gitignore`.
+It is a warning. The record is saved. If the list itself is sensitive, put it in `.hunch/publication.local.json`, which git ignores.
 
 ## Other files
 

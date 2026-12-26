@@ -9,6 +9,7 @@ Your assistant gets the right part of the memory by itself, at the moment it mat
 | You ask something | The decisions and rules that fit your words, and news from your team |
 | You return to a branch | What was decided on it, and what is still open |
 | It opens or changes a file | The rules, decisions, past bugs and findings of that file |
+| It runs a command that applies files, such as `terraform apply` | The same, for the files the command uses |
 | A change breaks a rule, or brings back something you turned down | A warning, or a refusal if you [chose that](#how-firm-hunch-is) |
 | You correct it | A request to save your correction as a rule |
 | A prompt is finished | One line for you, if something was saved, stopped or failed |

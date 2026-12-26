@@ -7,7 +7,7 @@ Keeps Hunch and the memory in good order.
 | Command | Answers |
 | --- | --- |
 | `hunch doctor` | Is everything set up, and what repairs it? |
-| `hunch status` | What is enforced, and what is out of date? |
+| `hunch status` | What is enforced, what waits for you, and what is out of date? |
 | `hunch integrations check` | Does each assistant really get the memory? |
 | `hunch signoff --list` | Is something waiting for me? |
 
@@ -56,5 +56,3 @@ In chat: `/heal`, or "check whether our documents still match the decisions".
 ## Common problems
 
 **"config.json cannot be parsed".** There is a typing error in `.hunch/config.json`. Nothing is saved until it is repaired. The message names the line.
-
-**"No assistant CLI found" in `hunch doctor`, although I have one.** You see this when drafting is set to `deterministic`. `hunch provider` shows what is really there.

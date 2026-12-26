@@ -86,7 +86,7 @@ These are drafts of low certainty. They are as good as your commit messages. If 
 
 The memory is part of your repository, so everybody can read it. That is often what you want. Two things to know:
 
-- Hunch warns when a record holds a password, a key or a path on your machine. It can't judge what is sensitive for your business.
+- Hunch leaves out what looks like a password or key, and warns about a path on your machine. It can't judge what is sensitive for your business.
 - To keep the memory out of the public repository, give it a [place of its own](features/private-work.md#keep-the-whole-memory-elsewhere): `hunch private --repo <address of a private repository>`.
 
 ## For a team

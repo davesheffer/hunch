@@ -95,7 +95,7 @@ hunch doctor
 
 ### hunch status
 
-Show what is enforced and what went out of date.
+Show what is enforced, what waits for you and what went out of date.
 
 ```
 hunch status

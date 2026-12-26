@@ -103,4 +103,6 @@ Records are committed with your code or kept in a [shared memory](team.md). When
 
 **The record is not in git.** In a new project it goes along with your next commit. See [Quiet git](quiet-git.md).
 
-**A warning says "publication risk".** The record holds something that looks like a key, a password or a path on your machine, and it would be committed. Change the text, or [keep it private](private-work.md).
+**A record says `[secret]`.** The text held something that looks like a password or key. Hunch left it out and told you so.
+
+**A warning says "publication risk".** The record holds a path on your machine or one of [your own words](../settings.md#words-that-should-not-be-published), and it would be committed. Change the text, or [keep it private](private-work.md).

@@ -12,7 +12,7 @@ export const GROUPS = [
     "update": "Update Hunch, and everything it set up in this project, to the latest version.",
     "uninstall": "Remove what Hunch installed in this project. Your memory in `.hunch/` stays unless you ask otherwise.",
     "doctor": "Check the setup and say what is missing.",
-    "status": "Show what is enforced and what went out of date.",
+    "status": "Show what is enforced, what waits for you and what went out of date.",
     "integrations": "Check how Hunch is connected to each assistant.",
     "integrations check": "Show, per assistant, what is connected and what was seen working.",
     "integrations repair-pins": "Bring everything Hunch wrote in this project to one version.",

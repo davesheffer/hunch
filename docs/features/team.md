@@ -82,12 +82,13 @@ If you and another worktree change the same file, your assistant is told.
 
 - Access to the shared memory is access to its git repository. Hunch has no user list of its own.
 - The [pull request check](hunch-guard.md#in-a-team) doesn't read the shared memory. That section shows how to keep the rules in the code repository.
-- A branch that was merged by moving the main branch forward ("fast-forward") shows "no commits of its own", and is not offered for deletion.
 
 ## Common problems
 
 **A teammate sees "memory isn't connected".** They run `hunch shared --trust`, then `hunch init`.
 
-**"Store is unavailable or tracks a different remote".** This happens after a plain `hunch shared` before the store was trusted. Look into the folder `.hunch-private` in the project. If it holds nothing you need, delete it and run `hunch shared --trust`.
+**"This repository already has a shared memory".** You ran `hunch shared` without `--trust`. Add it.
 
-**`CLAUDE.md` and `AGENTS.md` change on every machine.** The project was set up before the shared memory was connected. Run `hunch init` once more and commit both files.
+**"Store is unavailable or tracks a different remote".** The folder with the shared memory is not the one this project names. Look into the folder `.hunch-private` in the project. If it holds nothing you need, delete it and run `hunch shared --trust`.
+
+**`CLAUDE.md` and `AGENTS.md` change on every machine.** Somebody connected the shared memory and didn't commit these files with it. Run `hunch grounding --refresh` once and commit both.

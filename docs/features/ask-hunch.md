@@ -19,6 +19,7 @@ Ask about the code and its history, and get the recorded answer with its source.
 | Question | Command |
 | --- | --- |
 | Why is this file, function or record the way it is? | `hunch why src/session.js` |
+| What holds now for a topic? | `hunch why cart-life` |
 | Where is something written about this? | `hunch query "how do people sign out"` |
 | What should I know before I start? | `hunch context src/session.js` |
 | What is in this project, folder or file? | `hunch structure src/session.js` |
