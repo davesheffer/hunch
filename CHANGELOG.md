@@ -2,7 +2,7 @@
 
 ## 2.4.0 — unreleased
 
-- The first message of a session is answered faster: Hunch reads the memory while you type. In a project with 650 records it took 235 ms and now takes 140; later messages went from 155 to 113.
+- The first message of a session is answered faster: Hunch reads the memory while you type. In a project with 650 records it took 235 ms and now takes 140; later messages went from 155 to 113. Over a whole short session Hunch's own time is a third shorter in a large project and 42% shorter in a small one, with a recent Claude Code. [All measurements](bench/README.md), beside 2.3.0 and beside no Hunch.
 - Files opened many at a time bring their rules and decisions too: `cat */*.py`, a loop over files, and `cat $(git ls-files '*.py')`.
 - **`hunch drift` is the one command for what is out of date.** `hunch drift --stale` lists the records whose files changed after they were last checked, and `hunch drift --resync` drafts the decisions among them again. `hunch stale` is gone. Drift itself only counts those records and does not fail for them.
 - **Two current decisions on one topic: `hunch drift` finds them too, and fails in CI as before.** `hunch reconcile-topics` still works, with the same exit code, and says to use `hunch drift`.
