@@ -1109,5 +1109,15 @@
         "title": "only a Claude Code that is new enough gets the server's hooks"
       }
     ]
+  },
+  "CLAUDE_CONFIG_DIR": {
+    "class": "platform",
+    "purpose": "Claude Code's own config folder, where the hook launcher looks for the Hunch plugin's copy; ~/.claude when unset",
+    "tests": [
+      {
+        "file": "test/hook-launcher.test.ts",
+        "title": "hook launcher: a plugin with another version, another name or half its files is a miss"
+      }
+    ]
   }
 }

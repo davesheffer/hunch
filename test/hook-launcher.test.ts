@@ -225,7 +225,7 @@ test("hook launcher: a plugin with another version, another name or half its fil
   const f = fixture(t), env = { CLAUDE_CONFIG_DIR: join(f.base, "claude") };
   plugin(f, ["synced", "a", "hunch-global"], "9.9.8");
   plugin(f, ["synced", "b", "hunch-global"], "9.9.9", "OTHER", "someone-else");
-  rmSync(join(plugin(f, ["synced", "c", "hunch-global"], "9.9.9"), "app", "dist"), { recursive: true });
+  rmSync(join(plugin(f, ["synced", "c", "hunch-global"], "9.9.9"), "app", "dist"), { recursive: true }); // rmSync-ok: the missing files are what is tested
   assert.equal(f.run(env).stdout, NPX_OUT);
   plugin(f, ["synced", "d", "hunch-global"], "9.9.9");
   assert.equal(f.run(env).stdout, "PLUGIN hook <IN>", "and does not hide a good one");
