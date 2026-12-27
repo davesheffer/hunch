@@ -5,11 +5,11 @@ import {
   renderTaskNotice,
   renderTaskReport,
   verificationLauncher
-} from "./shared-76XZAMFC.js";
+} from "./shared-6XVOCPIY.js";
 import {
   injectionMode,
   sessionNote
-} from "./shared-P5LFNQBA.js";
+} from "./shared-ZVNXO426.js";
 import {
   aliasReportTask,
   continuationLinks,
@@ -29,7 +29,7 @@ import {
   settleSessionTasks,
   startReportTask,
   stripHostBlocks
-} from "./shared-EJMSL5WO.js";
+} from "./shared-VK7N3OJX.js";
 import {
   canonicalReportRoot,
   isCredentialFreeText

@@ -1,6 +1,6 @@
 {
   "name": "@davesheffer/hunch",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "A shared record for AI agents: decisions, completed work, and commitments, with sources. Git-native engineering memory and a self-hosted state server.",
   "license": "FSL-1.1-ALv2",
   "type": "module"

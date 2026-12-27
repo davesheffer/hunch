@@ -7,7 +7,7 @@ import {
   many,
   openQuestions,
   toSign
-} from "./shared-3EO2XE2M.js";
+} from "./shared-NQSADXW3.js";
 import {
   CHANGES_DIR,
   LEDGER_SCHEMA_VERSION,
@@ -66,7 +66,7 @@ import {
   withWriteLock,
   workspaceLedgerView,
   workspaceSummaryLine
-} from "./shared-GM4ILUDG.js";
+} from "./shared-BTTUSK7J.js";
 import {
   clearTrackedStore,
   notEnglish,
@@ -75,7 +75,7 @@ import {
   runHookCommand,
   teamRefresh,
   trackedStore
-} from "./shared-WNV6LDSN.js";
+} from "./shared-7FBERTGR.js";
 import {
   ADR_DIR_CANDIDATES,
   ADR_FILE_RE,
@@ -102,10 +102,10 @@ import {
   stagedMoves,
   under,
   writeMadrManifest
-} from "./shared-HJYOH3UB.js";
+} from "./shared-4UBTTKCC.js";
 import {
   promptTaskId
-} from "./shared-DTS2ND4M.js";
+} from "./shared-4BJHXNAL.js";
 import {
   COMMAND_BESIDE,
   DEFAULT_CHECK_TIMEOUT_MS,
@@ -146,7 +146,7 @@ import {
   usesServerHooks,
   wantsServerHooks,
   writeTaskReportHtml
-} from "./shared-76XZAMFC.js";
+} from "./shared-6XVOCPIY.js";
 import {
   ATTR_LINES,
   DEFAULT_HLD_EXPORT,
@@ -381,7 +381,7 @@ import {
   writePendingRepairs,
   writeSynthesisPreference,
   writeTeamConfig
-} from "./shared-P5LFNQBA.js";
+} from "./shared-ZVNXO426.js";
 import {
   recordCliTrace
 } from "./shared-4YQTXWSW.js";
@@ -424,7 +424,7 @@ import {
   policyEvaluationEnvelope,
   renderProofCard,
   sourceGraphSnapshot
-} from "./shared-MCBGSD7G.js";
+} from "./shared-FBRS2TFL.js";
 import {
   DELIVERY_PROFILES,
   DETACHED,
@@ -552,6 +552,7 @@ import {
   resolvedRewriteIds,
   revertsTags,
   rewriteEvidence,
+  ruleReference,
   sameCommit,
   sameRule,
   scanRepo,
@@ -586,7 +587,7 @@ import {
   withoutDropped,
   workingPrivately,
   writeRepoProfileOrWarn
-} from "./shared-EJMSL5WO.js";
+} from "./shared-VK7N3OJX.js";
 import {
   ENTITY_KINDS,
   FIRMNESS_LEVELS,
@@ -4631,6 +4632,13 @@ function registerIntegrationCommands(program3, refreshGrounding) {
       for (const line2 of describeGitignoreUpgrade(upgradeManagedGitignore(root))) console.log(line2);
     } catch (error) {
       console.log(`.gitignore not upgraded: ${error.message}`);
+    }
+    try {
+      const store = new HunchStore(hunchPaths(root));
+      const ignored = store.privateDir ? null : memoryIgnoreRule(root);
+      store.close();
+      if (ignored) console.log(`\u26A0 ${describeMemoryIgnoreRule(ignored)}`);
+    } catch {
     }
     const grounding = refreshGrounding();
     if (grounding.length) console.log(`Updated Hunch instructions: ${grounding.join(", ")}`);
@@ -12147,7 +12155,10 @@ program2.hook("preAction", (_thisCommand, actionCommand) => {
     console.error(`\u2717 hunch ${name} works in a Git project, and ${root} is not one.`);
     process.exit(1);
   }
-  if (READS_MEMORY.has(name) && !existsSync20(hunchPaths(root).hunch) && !isSetUpHere(root)) console.error("\xB7 There is no Hunch memory in this project yet. `hunch init` sets it up.");
+  if (READS_MEMORY.has(name) && !existsSync20(hunchPaths(root).hunch) && !isSetUpHere(root)) {
+    const ignored = memoryIgnoreRule(root);
+    console.error(`\xB7 There is no Hunch memory in this project yet. ${ignored ? describeMemoryIgnoreRule(ignored) : "`hunch init` sets it up."}`);
+  }
 });
 program2.hook("preAction", (_thisCommand, actionCommand) => {
   try {
@@ -12272,6 +12283,8 @@ function memoryOnly(root) {
     store.close();
   }
   console.log(`\u2713 Hunch remembers in ${basename8(root)} from now on. New: .hunch/ and its lines in .gitignore.`);
+  const ignored = store.privateDir ? null : memoryIgnoreRule(root);
+  if (ignored) console.log(`\u26A0 ${describeMemoryIgnoreRule(ignored)}`);
 }
 function takeBackNo(root) {
   if (!isOptedOut(root)) return false;
@@ -14837,7 +14850,7 @@ constitutionCmd.command("bootstrap").description("Propose at most three policy d
 });
 registerRemovedCommands(constitutionCmd, "constitution");
 var dnaCmd = program2.command("dna").description("The project on one card: why it is the way it is, how the team writes, and what Hunch takes.").action(async () => {
-  const [{ dnaCard }, { measureFootprint }] = await Promise.all([import("./shared-EMGS6RP4.js"), import("./shared-C6FYQEVX.js")]);
+  const [{ dnaCard }, { measureFootprint }] = await Promise.all([import("./shared-V4OIV3L3.js"), import("./shared-MTYGOD3Y.js")]);
   const root = findRoot();
   if (!hasMemory(root)) return void answeredAbove(root, ["dna"]);
   const footprint = await measureFootprint(root), { store } = storeFor();
@@ -17019,7 +17032,7 @@ function printAutoReviewPlan(plan) {
   }
 }
 program2.command("mcp").description("Start the tools for an assistant. Your assistant runs this.").option("--root <dir>", "serve exactly this store or served partition and ignore the client's workspace roots and cwd hints").action(async (opts) => {
-  const { startServer } = await import("./shared-MQ5TE2BG.js");
+  const { startServer } = await import("./shared-MZSZXDFI.js");
   if (opts.root) {
     const pinned = resolve8(opts.root);
     if (!isDir(join22(pinned, ".hunch"))) throw new Error(`--root ${pinned} has no .hunch/ store`);
@@ -17502,7 +17515,7 @@ program2.command("push").description("Push the current branch, memory included."
   console.log("\u2713 pushed the current branch to its remote.");
 });
 program2.command("footprint").description("Show how much text Hunch adds to your assistant's conversation.").option("--json", "emit the report (hunch.footprint/1) as JSON").option("--target <file>", "file to measure the hunch_context result for (default: the file most decisions cite)").action(async (opts) => {
-  const { measureFootprint } = await import("./shared-C6FYQEVX.js");
+  const { measureFootprint } = await import("./shared-MTYGOD3Y.js");
   const report = await measureFootprint(findRoot(), { target: opts.target });
   if (opts.json) return console.log(JSON.stringify(report, null, 2));
   const width = Math.max(...report.surfaces.map((s) => s.id.length));
@@ -18104,7 +18117,7 @@ program2.command("doctor").description("Check the setup and say what is missing.
     const ignored = memoryIgnoreRule(root);
     if (ignored) {
       say(`memory:     \u26A0 ${describeMemoryIgnoreRule(ignored)}`);
-      bad(2, `Git ignores the memory (.hunch/), so only this computer has it`, `remove line ${ignored.line} (${ignored.pattern}) from ${ignored.source}`);
+      bad(2, `Git ignores the memory (.hunch/), so only this computer has it`, `remove ${ruleReference(ignored)}`);
     }
   }
   const rawPolicy = readConfig(hunchPaths(root)).memory;

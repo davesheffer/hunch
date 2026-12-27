@@ -365,6 +365,12 @@ var ENTRIES = [
   ".hunch/*.sqlite-wal",
   ".hunch/*.sqlite-journal",
   ".hunch/**/*.tmp*",
+  // Hunch's own locks, and the claim taken while clearing a stale one. Held while it writes.
+  ".hunch/write.lock",
+  ".hunch/write.lock.reclaim",
+  ".hunch/.hunch-commit.lock",
+  ".hunch/**/.rmw-lock/",
+  ".hunch/**/.rmw-lock.reclaim",
   ".hunch-cache/",
   // Per-machine private-overlay pointer written by `hunch private` (holds the local
   // path to the private store) — never committed.
@@ -424,7 +430,6 @@ var IDX_END = "# <<< hunch local index <<<";
 var IDX_ENTRIES = [".hunch/symbols/", ".hunch/edges/"];
 var CLONE_MARK = "# >>> hunch (this machine's files, kept out of every branch) >>>";
 var CLONE_END = "# <<< hunch <<<";
-var CLONE_ENTRIES = [...ENTRIES, ".hunch/write.lock", ".hunch/.hunch-commit.lock"];
 function pathIsWithin(path, parent) {
   const rel = relative(parent, path);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute2(rel);
@@ -533,7 +538,7 @@ function ensureCloneExclude(root, more2 = []) {
     } catch {
     }
     const named3 = span?.inner.filter((e) => e.startsWith(".claude/")) ?? [];
-    const entries = [.../* @__PURE__ */ new Set([...CLONE_ENTRIES, ...named3, ...more2, ...wanted(IDX_ENTRIES, local), ...wanted(MEM_ENTRIES, memoryIsUnpublished(root))])];
+    const entries = [.../* @__PURE__ */ new Set([...ENTRIES, ...named3, ...more2, ...wanted(IDX_ENTRIES, local), ...wanted(MEM_ENTRIES, memoryIsUnpublished(root))])];
     const block = [CLONE_MARK, ...entries, CLONE_END];
     const next = span ? [...lines2.slice(0, span.start), ...block, ...lines2.slice(span.end + 1)].join("\n") : `${cur}${cur === "" || cur.endsWith("\n") ? "" : "\n"}${block.join("\n")}
 `;
@@ -616,27 +621,37 @@ function describeGitignoreUpgrade(upgrade) {
   }
   return out;
 }
+var PROBED_KINDS = ["decisions", "bugs", "constraints", "components", "findings"];
+function inHunchBlock(file2, line) {
+  if (!existsSync2(file2)) return false;
+  const lines2 = readFileSync(file2, "utf8").split("\n");
+  return [[MARK, END], [MEM_MARK, MEM_END], [IDX_MARK, IDX_END], [CLONE_MARK, CLONE_END]].some(([mark, end]) => {
+    const span = findBlock(lines2, mark, end);
+    return !!span && line - 1 > span.start && line - 1 < span.end;
+  });
+}
 function memoryIgnoreRule(root) {
   const paths = hunchPaths(root);
-  if (memoryPolicyProblem(paths)) return null;
+  if (memoryPolicyProblem(paths) || memoryIsUnpublished(root)) return null;
   const policy2 = memoryPolicy(readConfig(paths));
   if (policy2.home === "overlay" && !policy2.publicKinds.has("decisions")) return null;
-  const probe = ".hunch/decisions/dec_0000000000.json";
-  const r = spawnSync("git", ["check-ignore", "-v", "--no-index", "--", probe], { cwd: root, encoding: "utf8", windowsHide: true });
+  const probes = PROBED_KINDS.filter((k) => policy2.home !== "overlay" || policy2.publicKinds.has(k)).map((k) => `.hunch/${k}/probe_0000000000.json`);
+  const r = spawnSync("git", ["check-ignore", "-z", "-v", "--no-index", "--stdin"], { cwd: root, encoding: "utf8", windowsHide: true, input: probes.map((p) => `${p}\0`).join("") });
   if (r.error || r.status !== 0) return null;
-  const m = /^(.*):(\d+):(.*)\t/.exec(r.stdout ?? "");
-  if (!m) return null;
-  const rule = { source: m[1], line: Number(m[2]), pattern: m[3] };
-  if (rule.pattern.startsWith("!")) return null;
-  const file2 = resolve(root, rule.source);
-  if (existsSync2(file2)) {
-    const span = findBlock(readFileSync(file2, "utf8").split("\n"), MEM_MARK, MEM_END);
-    if (span && rule.line - 1 > span.start && rule.line - 1 < span.end) return null;
+  const fields = (r.stdout ?? "").split("\0");
+  for (let i = 0; i + 3 < fields.length; i += 4) {
+    const rule = { source: fields[i], line: Number(fields[i + 1]), pattern: fields[i + 2] };
+    if (rule.pattern && !rule.pattern.startsWith("!") && !inHunchBlock(resolve(root, rule.source), rule.line)) return rule;
   }
-  return rule;
+  return null;
+}
+function ruleReference(rule) {
+  const source = /^[\w./\\:~-]{1,120}$/.test(rule.source) ? `\`${rule.source}\`` : "an ignore file";
+  const line = Number.isInteger(rule.line) && rule.line > 0 && rule.line < 1e7 ? ` line ${rule.line}` : "";
+  return /^[\w.*/!-]{1,80}$/.test(rule.pattern) ? `${source}${line} (\`${rule.pattern}\`)` : `${source}${line}`;
 }
 function describeMemoryIgnoreRule(rule) {
-  return `${rule.source} line ${rule.line} (\`${rule.pattern}\`) ignores .hunch/, so captured memory is never committed or shared and is lost on a fresh clone. Remove that line, or keep memory in a private repository with \`hunch private --repo <url>\`.`;
+  return `${ruleReference(rule)} keeps Hunch's records out of git, so other clones and cloud sessions start with no memory. Remove it, or run \`hunch private\` if that is intended.`;
 }
 function memoryBlockOf(text) {
   try {
@@ -690,11 +705,18 @@ function describePolicyNotCommitted(p) {
   if (p.reason === "modified") return `memory policy: \u26A0 the policy change in .hunch/config.json is not committed \u2014 ${routes} Commit it.`;
   if (p.reason === "untracked") return `memory policy: \u26A0 .hunch/config.json is not committed \u2014 ${routes} Commit it.`;
   const fix = p.dirIgnored ? "add it anyway with `git add -f .hunch/config.json` (a `!` line cannot re-include a file inside an ignored directory)" : "re-include it with `!.hunch/config.json`";
-  return `memory policy: \u26A0 .hunch/config.json is gitignored (${p.rule.source} line ${p.rule.line}: \`${p.rule.pattern}\`) \u2014 ${routes} Commit it: ${fix}.`;
+  return `memory policy: \u26A0 .hunch/config.json is gitignored (${ruleReference(p.rule)}) \u2014 ${routes} Commit it: ${fix}.`;
 }
 function memoryIsUnpublished(root) {
   try {
     return !!findBlock(readFileSync(join2(root, ".gitignore"), "utf8").split("\n"), MEM_MARK, MEM_END);
+  } catch {
+    return false;
+  }
+}
+function hasRuntimeBlock(root) {
+  try {
+    return !!findBlock(readFileSync(join2(root, ".gitignore"), "utf8").split("\n"), MARK, END);
   } catch {
     return false;
   }
@@ -17866,10 +17888,12 @@ export {
   upgradeManagedGitignore,
   describeGitignoreUpgrade,
   memoryIgnoreRule,
+  ruleReference,
   describeMemoryIgnoreRule,
   policyNotCommitted,
   describePolicyNotCommitted,
   memoryIsUnpublished,
+  hasRuntimeBlock,
   stripManagedGitignore,
   standingNote,
   bareTitle,

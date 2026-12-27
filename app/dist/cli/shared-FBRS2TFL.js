@@ -44,7 +44,7 @@ import {
   resolveRelativeImport,
   scoreShadowPrecision,
   withFileImports
-} from "./shared-EJMSL5WO.js";
+} from "./shared-VK7N3OJX.js";
 import {
   CODE_EXTENSIONS,
   ComponentSchema,

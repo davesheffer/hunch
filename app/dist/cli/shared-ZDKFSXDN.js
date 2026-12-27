@@ -71,7 +71,7 @@ import {
   workspaceLedgerView,
   workspaceSummaryLine,
   writeState
-} from "./shared-GM4ILUDG.js";
+} from "./shared-BTTUSK7J.js";
 import {
   DEFAULT_CHECK_TIMEOUT_MS,
   KEEP_OUT,
@@ -106,7 +106,7 @@ import {
   tooOldForSettings,
   verificationLauncherFor,
   writeTaskReportHtml
-} from "./shared-76XZAMFC.js";
+} from "./shared-6XVOCPIY.js";
 import {
   ELSEWHERE,
   VERDICTS,
@@ -187,7 +187,7 @@ import {
   wikiStatus,
   withheldRewrites,
   writeDraft
-} from "./shared-P5LFNQBA.js";
+} from "./shared-ZVNXO426.js";
 import {
   askHookDaemon,
   hookDaemonEnabled
@@ -203,7 +203,7 @@ import {
   ConstitutionService,
   policyEvaluationEnvelope,
   sourceGraphSnapshot
-} from "./shared-MCBGSD7G.js";
+} from "./shared-FBRS2TFL.js";
 import {
   ACCEPTED_DELIVERY_PROFILE_POLICIES,
   DELIVERY_PROFILES,
@@ -261,7 +261,7 @@ import {
   watchNote,
   whyPage,
   withGraphNote
-} from "./shared-EJMSL5WO.js";
+} from "./shared-VK7N3OJX.js";
 import {
   LOOKUP_DATA_FRAMING,
   SECRET_MATERIAL,

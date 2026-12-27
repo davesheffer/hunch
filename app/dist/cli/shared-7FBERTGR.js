@@ -4,7 +4,7 @@ import {
   detachedNodeArgs,
   leftoverNote,
   renamesFor
-} from "./shared-HJYOH3UB.js";
+} from "./shared-4UBTTKCC.js";
 import {
   HOOK_REMINDER,
   closeHookTask,
@@ -20,7 +20,7 @@ import {
   startHookReport,
   stopHookReport,
   taskClosesItself
-} from "./shared-DTS2ND4M.js";
+} from "./shared-4BJHXNAL.js";
 import {
   KEEP_OUT,
   MAX_COMMITTED_HITS,
@@ -75,7 +75,7 @@ import {
   unverifiedNag,
   withKeepOut,
   worktreeOverlapWarning
-} from "./shared-76XZAMFC.js";
+} from "./shared-6XVOCPIY.js";
 import {
   ELSEWHERE_LINE,
   KNEW_HOW_TO_SAVE,
@@ -158,7 +158,7 @@ import {
   untrustedTeamStoreMessage,
   verifyLocks,
   withheldRewrites
-} from "./shared-P5LFNQBA.js";
+} from "./shared-ZVNXO426.js";
 import {
   hookSwitch
 } from "./shared-M3QR2L42.js";
@@ -200,10 +200,12 @@ import {
   commandFacts,
   contentOf,
   deliveryDedupeInput,
+  describeMemoryIgnoreRule,
   editContent,
   effectiveForbids,
   factsIn,
   groundingDeliveries,
+  hasRuntimeBlock,
   isBareFollowUp,
   isDisputed,
   isFilterableSelectionId,
@@ -211,6 +213,7 @@ import {
   liveSelectionRecords,
   looksLikeCorrection,
   memoized,
+  memoryIgnoreRule,
   nonTaskPromptReason,
   parseSpec,
   personalDir,
@@ -233,7 +236,7 @@ import {
   unseenLessons,
   usesHunch,
   workingPrivately
-} from "./shared-EJMSL5WO.js";
+} from "./shared-VK7N3OJX.js";
 import {
   branchWork,
   bugId,
@@ -2719,6 +2722,8 @@ async function runHookCommand(opts, input = readStdin) {
       const command = evt.hook_event_name === "PreToolUse" && (evt.tool_name === "Bash" || evt.tool_name === "PowerShell") ? evt.tool_input?.command : null;
       const refused = typeof command === "string" ? refusedLifecycleCommand(command) : null;
       if (refused) emitDeny(provider, refused);
+      const hidden = evt.hook_event_name === "SessionStart" && hasRuntimeBlock(root) ? hiddenMemoryLine(root) : "";
+      if (hidden) emitContext(provider, "SessionStart", hidden);
       return;
     }
     if (!aside) recordHookObservation(processRoot, provider, evt.hook_event_name, evt.tool_outcome?.status);
@@ -3298,6 +3303,7 @@ async function runHookCommand(opts, input = readStdin) {
       ].filter(Boolean).join("\n\n");
       lead = [lead, cloneHooksLine(root, () => s)].filter(Boolean).join("\n\n");
       if (memoryElsewhere(root)) lead = [lead, notConnected(root, evt, ELSEWHERE_LINE, "private")].filter(Boolean).join("\n\n");
+      lead = [lead, hiddenMemoryLine(root, s)].filter(Boolean).join("\n\n");
       const emitStart = (text2) => emitContext(host2, "SessionStart", [lead, text2].filter(Boolean).join("\n\n"));
       try {
         if (provider === "claude") {
@@ -3563,7 +3569,7 @@ async function saveSaid(root, provider, evt) {
   if (!rules.length) return { unsaved: "", leftOut: "" };
   let refused, leftOut = "";
   try {
-    ({ refused, leftOut } = await (await import("./shared-VSAMTGFQ.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt), evt.cwd));
+    ({ refused, leftOut } = await (await import("./shared-OOYTF2ZN.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt), evt.cwd));
   } catch (e) {
     refused = [e instanceof Error ? e.message.split("\n")[0] : "unknown error"];
   }
@@ -3609,6 +3615,15 @@ function sayUnconnected(root, provider, evt, team) {
   if (event === "PreToolUse" && !evt.session_id) return;
   const line = notConnected(root, evt, UNCONNECTED_LINE, team.shared_repo);
   if (line) emitContext(provider, event, line);
+}
+function hiddenMemoryLine(root, store) {
+  try {
+    if (store && (store.privateDir || ["decisions", "constraints", "bugs", "components", "findings"].some((kind2) => store.advisoryRecs(kind2).length))) return "";
+    const rule = memoryIgnoreRule(root);
+    return rule ? `Hunch has no memory here. Tell the user: ${describeMemoryIgnoreRule(rule)}` : "";
+  } catch {
+    return "";
+  }
 }
 function notConnected(root, evt, line, key) {
   const asksToKeep = evt.hook_event_name === "UserPromptSubmit" && looksLikeCorrection(evt.prompt) && injectionMode(evt.session_id, "unconnected-rule", key) === "full";
@@ -3769,7 +3784,7 @@ async function actionableEscalationsWithAnchors(root, store) {
   const queue = readActivePendingRepairs(root);
   escalations.push(...commitRepairEscalations(queue, decisions, all, withheldRewrites(root, queue)));
   try {
-    const { ConstitutionService: CS } = await import("./shared-LA4S7QZP.js");
+    const { ConstitutionService: CS } = await import("./shared-AEF2SQOO.js");
     const policies = new CS(store, root).list({ publicOnly: true });
     for (const p of policies) anchors.set(p.id, p.scope.paths);
     escalations.push(...policyEscalations(policies.map((p) => ({ ...p, last_action: p.audit.at(-1)?.action ?? null }))));
