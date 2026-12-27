@@ -37,7 +37,7 @@ async function seed(options, project, arm) {
   const kept = join(options.data, "seeds", key);
   if (existsSync(join(kept, "done"))) return kept;
   rmSync(kept, { recursive: true, force: true });
-  const root = join(kept, "code", project.name), home = join(kept, "home"), env = personEnv(options.data, home, "Sam", { path: tools(join(kept, "bin"), pkg, join(kept, "hooks.jsonl")), more: pkg ? { npm_config_prefix: pkg.prefix, HUNCH_SYNTH_PROVIDER: "deterministic", HUNCH_NO_UPDATE_CHECK: "1" } : {} });
+  const root = join(kept, "code", project.name), home = join(kept, "home"), env = personEnv(options.data, home, "Sam", { path: tools(join(kept, "bin"), pkg, join(kept, "hooks.jsonl")), more: pkg ? { npm_config_prefix: pkg.prefix, REAL_CLAUDE: options.claude, HUNCH_SYNTH_PROVIDER: "deterministic", HUNCH_NO_UPDATE_CHECK: "1" } : {} });
   mkdirSync(dirname(root), { recursive: true });
   makeProject(project, root);
   await git(root, env, "init", "-q", "-b", "main");
