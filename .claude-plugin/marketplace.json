@@ -1,0 +1,15 @@
+{
+  "name": "hunch-account",
+  "description": "Hunch for your Claude account: one install for all your projects",
+  "owner": {
+    "name": "Dave Sheffer",
+    "url": "https://github.com/davesheffer"
+  },
+  "plugins": [
+    {
+      "name": "hunch-global",
+      "source": "./",
+      "description": "Remembers why your projects are the way they are: decisions, rules and past bugs reach Claude when it works on the files they are about."
+    }
+  ]
+}

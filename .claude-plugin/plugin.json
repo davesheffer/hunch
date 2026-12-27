@@ -1,0 +1,25 @@
+{
+  "name": "hunch-global",
+  "displayName": "Hunch",
+  "description": "Remembers why your projects are the way they are: decisions, rules and past bugs reach Claude when it works on the files they are about.",
+  "author": {
+    "name": "Dave Sheffer",
+    "url": "https://github.com/davesheffer"
+  },
+  "homepage": "https://www.hunchmemory.com/docs/plugin",
+  "privacyPolicyUrl": "https://www.hunchmemory.com/docs/privacy",
+  "network": {
+    "hosts": [
+      "huggingface.co"
+    ]
+  },
+  "repository": "https://github.com/davesheffer/hunch",
+  "license": "FSL-1.1-ALv2",
+  "keywords": [
+    "memory",
+    "decisions",
+    "rules",
+    "engineering"
+  ],
+  "version": "2.4.0"
+}
