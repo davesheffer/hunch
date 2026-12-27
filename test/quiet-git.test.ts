@@ -149,7 +149,7 @@ test("quiet --apply keeps the graph committed while it holds reviewed relationsh
   assert.equal(config(root).index, undefined);
 });
 
-test("a first init starts quiet; a re-init of an existing repository changes neither setting", t => {
+test("a first init starts quiet; a re-init of an existing repository leaves its graph alone", t => {
   const fresh = repo(t);
   const r = hunch(fresh, "init", "--no-providers");
   assert.equal(r.status, 0, r.out);
@@ -160,9 +160,55 @@ test("a first init starts quiet; a re-init of an existing repository changes nei
 
   const old = legacyRepo(t);
   assert.equal(hunch(old, "init", "--no-providers").status, 0);
-  assert.equal(config(old).auto_commit, undefined);
   assert.equal(config(old).index, undefined);
   assert.notEqual(git(old, "ls-files", ".hunch/symbols"), "");
+});
+
+test("a re-init stops the separate commits a review gate refuses, unless somebody chose them", t => {
+  const old = legacyRepo(t);
+  const moved = hunch(old, "init", "--no-providers");
+  assert.equal(moved.status, 0, moved.out);
+  assert.equal(config(old).auto_commit, "next-commit");
+  assert.equal(config(old).future_key, 1, "the rest of the file is kept");
+  assert.match(moved.out, /changed: Hunch made a commit of its own.*Commit \.hunch\/config\.json/);
+  assert.doesNotMatch(hunch(old, "init", "--no-providers").out, /changed: Hunch made a commit/, "said once");
+
+  const chosen = legacyRepo(t);
+  writeFileSync(join(chosen, ".hunch", "config.json"), '{ "auto_commit": true }\n');
+  assert.equal(hunch(chosen, "init", "--no-providers").status, 0);
+  assert.equal(config(chosen).auto_commit, true);
+
+  for (const flag of ["--no-auto-commit", "--auto-commit", "--no-enforce"]) {
+    const kept = legacyRepo(t);
+    assert.equal(hunch(kept, "init", "--no-providers", flag).status, 0);
+    assert.equal(config(kept).auto_commit, undefined, flag);
+  }
+});
+
+test("a commit the hook makes has the identity of the commit it follows", t => {
+  const root = legacyRepo(t);
+  writeFileSync(join(root, ".hunch", "config.json"), '{ "auto_commit": true }\n');
+  git(root, "commit", "-q", "-am", "choose separate commits");
+  git(root, "config", "user.name", "Machine");
+  git(root, "config", "user.email", "machine@example.com");
+  git(root, "checkout", "-q", "-b", "feat/x");
+  const bare: NodeJS.ProcessEnv = { ...env };
+  for (const key of ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"]) delete bare[key];
+  const change = (n: number): void => {
+    writeFileSync(join(root, "src", "a.ts"), `export function a() { return ${n}; }\nexport function limit${n}(keys: string[]) { return keys.slice(${n}); }\n`);
+    execFileSync("git", ["-C", root, "-c", "user.name=Session", "-c", "user.email=session@example.com", "commit", "-q", "-am", `feat(a): bound the keys at ${n}`, "-m", `Drop keys past ${n} so memory stays flat under load.`], { env: bare });
+  };
+  const sync = (extra: NodeJS.ProcessEnv = {}): string => {
+    const r = spawnSync(process.execPath, hunchCliArgs("sync", "HEAD", "--from-hook", "--quiet", "--commit"), { cwd: root, env: { ...bare, ...extra }, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return git(root, "log", "-1", "--format=%s|%an <%ae>|%cn <%ce>");
+  };
+  const session = "Session <session@example.com>";
+  change(20);
+  assert.match(sync(), new RegExp(`^hunch: .*\\|${session}\\|${session}$`));
+  // An identity the environment names is still the one used.
+  change(30);
+  assert.match(sync({ GIT_COMMITTER_NAME: "Named", GIT_COMMITTER_EMAIL: "named@example.com" }), new RegExp(`^hunch: .*\\|${session}\\|Named <named@example.com>$`));
 });
 
 const GRAPH_LINES = /^\.hunch\/symbols\/\n\.hunch\/edges\/$/m;

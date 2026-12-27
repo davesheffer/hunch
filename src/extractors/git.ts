@@ -87,6 +87,22 @@ function applyMachineIdentity(repoRoot: string, env: NodeJS.ProcessEnv, sharedLi
   return env;
 }
 
+/** Fill author and committer into `env` (in place) from the committer of `commit`. A value the
+ *  environment already names wins, and an unreadable commit changes nothing. */
+function takeIdentityOf(repoRoot: string, commit: string, env: NodeJS.ProcessEnv): void {
+  let name = "", email = "";
+  try {
+    [name = "", email = ""] = execFileSync("git", ["-C", repoRoot, "show", "-s", "--no-show-signature", "--format=%cn%x00%ce", "--end-of-options", commit], {
+      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env, timeout: 2_000,
+    }).trim().split("\0");
+  } catch { return; }
+  if (!name || !email) return;
+  env.GIT_AUTHOR_NAME ||= name;
+  env.GIT_AUTHOR_EMAIL ||= email;
+  env.GIT_COMMITTER_NAME ||= name;
+  env.GIT_COMMITTER_EMAIL ||= email;
+}
+
 function git(args: string[], cwd: string, maxBuffer = 64 * 1024 * 1024): string {
   // stdio: capture stdout, silence stderr (so "no commits yet" etc. don't leak).
   return execFileSync("git", args, {
@@ -620,7 +636,9 @@ export type GitMemoryObservation =
   | { kind: "published"; commitSha: string; ref: string; basis: "push-status" | "remote-ref-confirmed" };
 export type GitMemoryObserver = (event: GitMemoryObservation) => void;
 export type HunchCommitOptions = (
-  | { push: false; alsoStage?: string[]; holdBack?: HunchHoldBack }
+  /** `identityOf`: the commit this one follows. Whoever made it makes this one too: its
+   *  `git -c user.email=…` or a session's own settings do not reach a background hook. */
+  | { push: false; alsoStage?: string[]; holdBack?: HunchHoldBack; identityOf?: string }
   | { push?: true; protectedRepoRoot: string; alsoStage?: string[]; remote?: HunchRemoteContract }
 ) & { observe?: GitMemoryObserver; facts?: FlushGitFacts };
 
@@ -1166,6 +1184,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
     const commitPaths = [...memoryPaths, ...alsoStage];
     // Only the public store links to code; the overlays are out of scope (hunch-private#62).
     const trailers = opts.push === false ? codeLinkTrailers(hunchDir, env, probe()) : "";
+    if (opts.push === false && opts.identityOf) takeIdentityOf(hunchDir, opts.identityOf, env);
     applyMachineIdentity(hunchDir, env, sharedUserConfig(hunchDir, probe(), opts.facts));
     // One retry after healing a stranded index.lock (issue #53): a lock left by
     // a timeout-killed or crashed git otherwise fails EVERY later flush fast and

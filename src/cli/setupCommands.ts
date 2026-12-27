@@ -32,7 +32,7 @@ import { writeMcpJson, writeSlashCommands, installClaudeHooks } from "../integra
 import { wantsServerHooks } from "../integrations/serverHooks.js";
 import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
 import { scaffoldProviders, detectAssistants, hasClaudeCode, PROVIDER_ASSISTANTS, refreshExistingGrounding, writeKeepingCounts } from "../integrations/providers.js";
-import { readAutoCommitPolicy, writeConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, memoryPolicyProblem } from "../core/config.js";
+import { autoCommitUnset, readAutoCommitPolicy, writeConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, memoryPolicyProblem } from "../core/config.js";
 import { reportActivity } from "../core/taskReport.js";
 import { listUnread, unreadLanguages } from "../extractors/unread.js";
 import { readManifest } from "../core/migrate.js";
@@ -168,7 +168,8 @@ export function registerSetupCommands(program: Command): void {
       }
       const cameBack = takeBackNo(root);
       // A repository Hunch has never touched starts out of the way: no commits of its own, no
-      // derived graph in git. An existing one keeps its behavior (`hunch quiet --apply`). A store some
+      // derived graph in git. An existing one keeps its graph (`hunch quiet --apply`), and its way of
+      // committing once somebody chose one (below). A store some
       // other command made, or an init that was interrupted, is not one.
       const firstInit = isGitRepo(root) && !initRanHere(root) && !memoryInGit(root);
       const usesClaude = hasClaudeCode(root); // before init writes .claude/ itself
@@ -359,9 +360,14 @@ export function registerSetupCommands(program: Command): void {
           awaited = !!p.snippet && preCommitFoldMissing(root);
           sayHook(formatHookInstall(root, "pre-commit constraint guard", p, ` (${strict ? "strict — fails only on a change that breaks a high-confidence blocking invariant" : "advisory — flags invariants in scope or blast radius"})`), `pre-commit guard (${strict ? "strict" : "advisory"})`);
         }
-        if (firstInit && readAutoCommitPolicy(paths.hunch).kind === "default") useNextCommit(root, awaited);
-        summary.commits = commitHabit(paths.hunch, hookCommit, syncToOverlay || store.unified, awaited);
+        const overlay = syncToOverlay || store.unified;
+        // Memory that is already in git, with nobody having chosen how it is committed: a commit of
+        // Hunch's own after each code commit is one no review covered, and a push gate refuses it.
+        const ownCommits = !firstInit && hookCommit && opts.autoCommit !== true && !overlay && memoryInGit(root);
+        const moved = (firstInit || ownCommits) && autoCommitUnset(paths) && useNextCommit(root, awaited) && ownCommits;
+        summary.commits = commitHabit(paths.hunch, hookCommit, overlay, awaited);
         say(`  ✓ ${summary.commits}`);
+        if (moved) console.log("  ↳ changed: Hunch made a commit of its own after yours until now. Commit .hunch/config.json so the whole team has this; `\"auto_commit\": true` there brings the separate commits back.");
         for (const line of machineHooksLine(root)) say(line);
       } else {
         say("  ⚠ not a git repo — skipped hooks, so nothing is learned from commits: run `git init`, then `hunch sync`");

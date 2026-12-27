@@ -1036,7 +1036,7 @@ export function registerSyncCommands(program: Command): void {
               publicCapture
                 ? captureMessage(writtenPublic)
                 : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
-              { push: false, alsoStage: groundingToStage },
+              { push: false, alsoStage: groundingToStage, identityOf: opts.fromHook ? target || undefined : undefined },
             )
           : null;
         const privateResult = privateNeedsFlush && store.privateDir

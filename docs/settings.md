@@ -83,7 +83,7 @@ Whether and where Hunch makes commits of its own for memory. Hunch never pushes 
 
 | Value | Effect |
 | --- | --- |
-| `"next-commit"` | Hunch makes no commits. New memory goes along with your next commit. `hunch init` chooses this in a new project |
+| `"next-commit"` | Hunch makes no commits. New memory goes along with your next commit. `hunch init` chooses this in a new project, and in an existing one where this setting is left out |
 | `"milestones"` | One commit when a piece of work is finished, never on the default or a deployment branch |
 | `{ "milestones": ["main", "!release"] }` | The same, but allowed on `main` and never on `release` |
 | `{ "branches": ["dev"] }` | A commit after each save, only on these branches |

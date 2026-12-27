@@ -134,6 +134,10 @@ export function autoCommitPolicyOf(raw: unknown): AutoCommitPolicy {
   return { kind: "branches", branches: [...branches] as string[] };
 }
 
+/** Nobody chose an `auto_commit` yet. `true` acts the same, but it is a choice and is kept. */
+export const autoCommitUnset = (paths: HunchPaths): boolean =>
+  readAutoCommitPolicy(paths.hunch).kind === "default" && readSharedConfig(paths).auto_commit === undefined;
+
 /** The auto-commit policy of the .hunch/ dir `hunchDir`, read fresh on every call. A
  *  missing config is the default; an unreadable, unparseable or non-object one is
  *  invalid, so callers fail closed (never commit when the team setting cannot be read).

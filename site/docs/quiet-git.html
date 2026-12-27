@@ -83,6 +83,7 @@ memory committed at this milestone (1 decisions); not pushed</code></pre></div>
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
 <ul><li>Hunch doesn't clean up commits it made earlier.</li><li><code>hunch push</code> pushes your branch, code and memory. Hunch never pushes your code by itself.</li></ul>
 <h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
+<p><strong>A review check refuses a <code>hunch: …</code> commit.</strong> Hunch made that commit after yours, so nobody reviewed it, and Hunch doesn't sign its commits. Run <code>hunch init</code> again, or <code>hunch quiet --apply --style next-commit</code>, and commit <code>.hunch/config.json</code>. From then on memory is part of your own commit, reviewed and signed with it. <code>hunch init</code> leaves a setting that somebody chose as it is.</p>
 <p><strong>&quot;goes along with your next commit&quot;.</strong> This is the first way at work. Nothing is wrong.</p>
 <p><strong>&quot;.hunch/… was changed after Hunch saved it&quot;.</strong> You or a program changed the record between saving and committing. It goes along with the commit after this one. There is nothing to do.</p>
 <p><strong>My change to <code>.hunch/config.json</code> isn't in the commit.</strong> Hunch takes only records along. A setting you changed waits until you commit it yourself.</p>

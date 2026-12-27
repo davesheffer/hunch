@@ -6,6 +6,8 @@
 - `hunch adopt-drafts` accepts all waiting drafts at once. It now shows them and asks you first, and needs a person's yes like `hunch review --accept`. The VS Code extension opens it in a terminal for the same reason.
 - Drafts that were saved as `accepted` before 2.5.0 stay as they are. A change you cherry-pick brings its drafted decision along as a draft.
 - **The code graph stays out of git.** `.hunch/symbols/` and `.hunch/edges/` are rebuilt from your code and can run to megabytes. When git doesn't have them yet, `hunch index` now adds them to the committed `.gitignore`, so no clone or branch commits them by accident. A project that already commits its graph is left as it is; `hunch quiet --apply` takes it out.
+- **Memory works with review checks.** A project from before `next-commit` got a separate `hunch: …` commit after each of yours, which a review check refuses because nobody reviewed it. When you run `hunch init` again in such a project, new memory goes along with your next commit instead, reviewed and signed with it. Commit `.hunch/config.json` so your team has it too. `"auto_commit": true` keeps the separate commits, and any other choice you made stays.
+- A separate commit that Hunch makes after yours now has your commit's name and email, not the computer's. Hunch still doesn't sign it, so where commits must be verified, use `next-commit`.
 
 ## 2.4.2 — 2026-12-27
 
