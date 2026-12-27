@@ -643,3 +643,27 @@ test("remove then restore returns a draft or active rule to its pre-retire statu
     assert.equal(back.retired_from, undefined);
   }
 });
+
+test("an English line is added for finding a record: the words, the signature and the date stay", () => {
+  const signed = { ...constraint("con_1"), provenance: { source: "human_confirmed", confidence: 1, evidence: [] } } as Constraint;
+  const added = must(editRecord("constraint", signed, { english: " Never use axios " }, NOW));
+  assert.deepEqual(added.record, { ...signed, english: "Never use axios" });
+  assert.equal(must(editRecord("constraint", added.record as Constraint, { english: "Never use axios" }, NOW)).changed, false);
+  assert.match(reason(editRecord("bug", bug("bug_1"), { english: "x" }, NOW)), /decisions and constraints only/);
+  assert.match(reason(editRecord("constraint", signed, { english: "x", text: "y" }, NOW)), /by itself/);
+  assert.match(reason(editRecord("constraint", signed, { english: "a\nb" }, NOW)), /one line/);
+});
+
+test("cli:edit --english: an assistant may add the missing line of a rule, and only a person changes it", () => {
+  const root = fixtureRepo();
+  try {
+    const env = { ...cliEnv(), HUNCH_PERSON_TOKEN: "" };
+    delete (env as Record<string, unknown>).HUNCH_PERSON_TOKEN;
+    const run = (line: string) => spawnSync(process.execPath, hunchCliArgs("edit", "con_axios", "--english", line), { cwd: root, encoding: "utf8", env });
+    const first = run("Never use axios");
+    assert.equal(first.status, 0, first.stderr);
+    assert.equal(read<Constraint>(root, "constraints", "con_axios").english, "Never use axios");
+    assert.notEqual(run("Always use axios").status, 0);
+    assert.equal(read<Constraint>(root, "constraints", "con_axios").english, "Never use axios");
+  } finally { cleanupDir(root); }
+});

@@ -54,7 +54,7 @@ const share = (store: HunchStore, root: string, id: string): string => {
 
 export function registerWorkCommand(program: Command): void {
   program.command("work")
-    .description("Work privately in this clone: new decisions, findings, thinking and commit captures stay on this machine until you switch back. Shared is the default. With no argument, shows the state and what is private.")
+    .description("Work privately for a while, or share again. `hunch work private` starts it, `hunch work shared` ends it, `hunch work share <id>` shares one record.")
     .argument("[action]", "private | shared | share")
     .argument("[id]", "with share: the private record, or the design file, to share")
     .action(async (action: string | undefined, id: string | undefined) => {

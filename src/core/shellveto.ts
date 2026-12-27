@@ -22,8 +22,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import type { HunchStore } from "../store/hunchStore.js";
-import { pathMatchesGlob } from "./glob.js";
+import type { HunchStore, VetoHit } from "../store/hunchStore.js";
+import { contentOf } from "./comeback.js";
+import { scopeCovers } from "./glob.js";
 import { constraintInLines, forbidsCover, vetoInScope, type BlockingHit } from "./hookpolicy.js";
 import type { EditedFile } from "./changeContent.js";
 import { effectiveForbids } from "./constraintmatch.js";
@@ -271,7 +272,7 @@ const moveKey = (b: Buffer): string => {
   const text = decodeText(b) ?? bomlessUtf16(b);
   return text !== null ? "t:" + contentKey(splitLines(text)) : "b:" + b.toString("latin1");
 };
-const inScope = (file: string, scope: readonly string[]): boolean => !scope.length || scope.some((g) => pathMatchesGlob(file, g));
+const inScope = (file: string, scope: readonly string[]): boolean => !scope.length || scopeCovers(file, scope);
 
 /** Lines each of `files` (Hunch-root-relative, POSIX) gains against HEAD: the
  *  SCREEN: every working line whose trimmed text occurs more often than in HEAD
@@ -535,8 +536,36 @@ export function vetoForWrittenFiles(store: HunchStore, root: string, files: read
   const scopes = blockingTripwireScopes(store);
   const deadline = Date.now() + budgetMs;
   if (!scopes.length) return null;
-  const inScope = files.filter((f) => !OWN_STATE.test(f) && scopes.some((s) => !s.length || s.some((g) => pathMatchesGlob(f, g))));
+  const inScope = files.filter((f) => !OWN_STATE.test(f) && scopes.some((s) => !s.length || scopeCovers(f, s)));
   return judgeWrittenFiles(root, inScope, scopes, (target, edit) => vetoInScope(store, target, edit), deadline, opts);
+}
+
+/** The rejected approaches that what `files` gained brings back, signed or not: the hint the edit
+ *  tools give before a write. A file that is gone comes along, so a moved file is no news. */
+export function comebacksInWrittenFiles(store: HunchStore, root: string, files: readonly string[], since = "HEAD", budgetMs = budget()): VetoHit[] {
+  if (process.env.GIT_DIR || process.env.GIT_WORK_TREE || process.env.GIT_INDEX_FILE) return [];
+  const deadline = Date.now() + budgetMs;
+  const now = new Map<string, string>();
+  for (const f of files) {
+    if (now.size === MAX_FILES) break;
+    if (OWN_STATE.test(f) || /[\r\n]/.test(f)) continue;
+    try {
+      const st = statSync(join(root, f));
+      const text = st.isFile() && st.size <= MAX_NEW_FILE_BYTES ? decodeText(readFileSync(join(root, f))) : null;
+      if (text !== null) now.set(f, text);
+    } catch { /* gone again */ }
+  }
+  const old = now.size ? headBlobs(root, [...now.keys()], deadline, since) : null;
+  if (!old) return [];
+  const gone = [...old.values()].some((b) => !b)
+    ? (git(root, ["diff", "-z", "--name-only", "--no-renames", "--diff-filter=D", "--relative", since], deadline)?.toString("utf8").split("\0").filter((p) => p && !OWN_STATE.test(p)).slice(0, MAX_PAIR_PATHS) ?? [])
+    : [];
+  const left = gone.length ? headBlobs(root, gone, deadline, since) : null;
+  const text = (b: Buffer | null | undefined): string | null => (b ? decodeText(b) : null);
+  return store.vetoHits(contentOf([
+    ...[...now].map(([file, after]) => ({ file, before: text(old.get(file)), after })),
+    ...gone.map((file) => ({ file, before: text(left?.get(file)), after: null })),
+  ]), [...now.keys(), ...gone]);
 }
 
 /** Scopes of the content-matched BLOCKING invariants (forbidden deps, symbols,

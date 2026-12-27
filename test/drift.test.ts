@@ -298,7 +298,7 @@ test("drift doc-anchor-stale: a replacement recorded without the topic is still 
   assert.match(found[0]!.detail, /dec_new — "Cart kept for a week"/);
 });
 
-test("drift dead-ref: a draft may name the file its own commit renamed, a later loss is still reported", (t) => {
+test("drift dead-ref: a decision may name the file its own commit renamed; a later loss is reported, except for a draft nobody confirmed", (t) => {
   const { store, root, cleanup } = tempStore();
   t.after(cleanup);
   const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.test", ...a], { cwd: root, encoding: "utf8" }).trim();
@@ -306,10 +306,11 @@ test("drift dead-ref: a draft may name the file its own commit renamed, a later 
   writeFileSync(join(root, "cart.js"), "export const a = 1;\n");
   git("add", "cart.js"); git("commit", "-qm", "one", "--no-verify");
   git("mv", "cart.js", "basket.js"); git("commit", "-qm", "rename", "--no-verify");
-  const draft = { commit: git("rev-parse", "--short", "HEAD"), provenance: { ...prov(0.3), source: "inferred" }, related_files: ["cart.js", "basket.js"] };
-  store.json.put("decisions", DEC({ id: "dec_draft", ...draft }) as never);
-  const dead = () => computeDrift(store, root).findings.filter((f) => f.kind === "dead-ref").map((f) => f.path);
+  const learned = { commit: git("rev-parse", "--short", "HEAD"), related_files: ["cart.js", "basket.js"] };
+  store.json.put("decisions", DEC({ id: "dec_draft", ...learned, provenance: { ...prov(0.3), source: "inferred" } }) as never);
+  store.json.put("decisions", DEC({ id: "dec_confirmed", ...learned, provenance: { ...prov(1), source: "human_confirmed" } }) as never);
+  const dead = () => computeDrift(store, root).findings.filter((f) => f.kind === "dead-ref").map((f) => `${f.id} ${f.path}`);
   assert.deepEqual(dead(), []);
   git("rm", "-q", "basket.js"); git("commit", "-qm", "gone", "--no-verify");
-  assert.deepEqual(dead(), ["basket.js"]);
+  assert.deepEqual(dead(), ["dec_confirmed basket.js"], "a draft is the note of one commit: nobody has to repair it");
 });

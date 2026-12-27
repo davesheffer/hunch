@@ -23,7 +23,8 @@
  * con_03a0b94b2e: any error → do nothing, exit clean. Kill switch: HUNCH_PIPELINE=0.
  */
 import { hookSwitch } from "./hookSwitches.js";
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { sweep } from "./hookcache.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { observedCheck, runsCheck, shellSegments, summaryResult } from "./observedCheck.js";
@@ -118,6 +119,10 @@ export interface PipelineState {
   shellWritten?: string[];
   /** A check still running when last seen, and the edits it can speak for. */
   running?: { command: string; generation: number };
+  /** One of the edited files is in another worktree, so this checkout can't tell what became of it. */
+  editedElsewhere?: boolean;
+  /** What a Stop held the turn open for (rule, file and its content), and in which turn. */
+  held?: Array<{ key: string; turn: number }>;
   /** Files a shell command committed with a broken rule, and where HEAD stood before. */
   committedHits?: Array<{ file: string; base: string }>;
   /** `<decision>:<file>` Veto hits already logged to events.log THIS turn. */
@@ -559,7 +564,11 @@ function checkingParts(command: string): string[] {
 const FAILED_OUTPUT = /\berror TS\d+:|^npm (?:ERR!|error) /m;
 /** `state` once a check passed: every file edited so far is covered. */
 function verified(state: PipelineState): PipelineState {
-  return { ...state, verifyAfterEdit: true, editedFiles: [], domains: {}, running: undefined };
+  return { ...state, verifyAfterEdit: true, editedFiles: [], domains: {}, running: undefined, editedElsewhere: undefined };
+}
+/** A new prompt finds the earlier edits committed or taken back: they are no open work any more. */
+export function afterCommit(state: PipelineState, unchanged: (file: string) => boolean): PipelineState {
+  return state.verifyAfterEdit || state.editedElsewhere || !state.editedFiles.length || !state.editedFiles.every(unchanged) ? state : verified(state);
 }
 
 /** The host reports that a background command ended (Claude Code's task notification, its own
@@ -826,7 +835,6 @@ export function stopVerdict(state: PipelineState, firmness: Firmness): { block: 
 /** Read per call, never at module load: a hook daemon serves each request under that
  * request's TEMP/TMP/TMPDIR. */
 const stateDir = (): string => join(tmpdir(), "hunch-pipeline");
-const SWEEP_AGE_MS = 48 * 3600 * 1000;
 
 export function pipelineEnabled(): boolean {
   return process.env.HUNCH_PIPELINE !== "0";
@@ -849,6 +857,14 @@ export function loopEnabled(root?: string): boolean {
 /** Session shell-written paths kept for the Stop-time Veto. */
 export const MAX_SHELL_WRITTEN = 500;
 export const MAX_COMMITTED_HITS = 20;
+const MAX_HELD = 100;
+/** Remember what this Stop holds the turn open for. */
+export function noteHeld(state: PipelineState, keys: readonly string[]): PipelineState {
+  const held = state.held ?? [], known = new Set(held.map((h) => h.key));
+  return { ...state, held: [...held, ...keys.filter((key) => !known.has(key)).map((key) => ({ key, turn: state.turn }))].slice(-MAX_HELD) };
+}
+/** Held for in an earlier turn, and answered since: the user knows, and once is enough. */
+export const answeredBefore = (state: PipelineState, key: string): boolean => !!state.held?.some((h) => h.key === key && h.turn < state.turn);
 
 export function loadPipelineState(sessionId: string): PipelineState {
   try {
@@ -860,6 +876,7 @@ export function loadPipelineState(sessionId: string): PipelineState {
     state.probeBlocks = Number.isSafeInteger(raw.probeBlocks) && raw.probeBlocks! >= 0 ? raw.probeBlocks! : 0;
     state.vetoBlocks = Number.isSafeInteger(raw.vetoBlocks) && raw.vetoBlocks! >= 0 ? raw.vetoBlocks! : 0;
     state.running = typeof raw.running?.command === "string" && Number.isSafeInteger(raw.running.generation) ? raw.running : undefined;
+    state.held = (Array.isArray(raw.held) ? raw.held : []).filter((h) => typeof h?.key === "string" && Number.isSafeInteger(h.turn)).slice(-MAX_HELD);
     state.committedHits = (Array.isArray(raw.committedHits) ? raw.committedHits : []).filter((h) => typeof h?.file === "string" && /^[0-9a-f]+$/.test(h?.base)).slice(-MAX_COMMITTED_HITS);
     state.shellWritten = (Array.isArray(raw.shellWritten) ? raw.shellWritten : []).filter((f): f is string => typeof f === "string").slice(-MAX_SHELL_WRITTEN);
     state.blockStreak = raw.blockStreak && typeof raw.blockStreak === "object" && typeof raw.blockStreak.key === "string"
@@ -915,28 +932,20 @@ export function loadPipelineState(sessionId: string): PipelineState {
 export function savePipelineState(sessionId: string, state: PipelineState): void {
   try {
     mkdirSync(stateDir(), { recursive: true });
-    sweep();
+    sweep(stateDir());
     writeFileSync(stateFile(sessionId), JSON.stringify(state));
   } catch {
     /* losing scratch state beats breaking the hook */
   }
 }
 
-function stateFile(sessionId: string): string {
-  return join(stateDir(), `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}.json`);
+/** Sessions (by file name) that did something since `since`. */
+export function sessionsSeenSince(since: number): string[] {
+  try {
+    return readdirSync(stateDir()).filter((f) => f.endsWith(".json")).filter((f) => { try { return statSync(join(stateDir(), f)).mtimeMs >= since; } catch { return false; } }).map((f) => f.slice(0, -5));
+  } catch { return []; }
 }
 
-function sweep(): void {
-  try {
-    const dir = stateDir();
-    for (const f of readdirSync(dir)) {
-      try {
-        if (Date.now() - statSync(join(dir, f)).mtimeMs > SWEEP_AGE_MS) rmSync(join(dir, f), { force: true });
-      } catch {
-        /* raced — skip */
-      }
-    }
-  } catch {
-    /* dir unreadable — skip */
-  }
+function stateFile(sessionId: string): string {
+  return join(stateDir(), `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}.json`);
 }

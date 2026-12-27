@@ -5,12 +5,13 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { contextHookOutput, deliversPromptEvent, denyHookOutput, HOOK_PROVIDERS, normalizeHookEvent, parseApplyPatch, stopHookOutput } from "../src/core/agenthook.js";
+import { contextHookOutput, deliversPromptEvent, denyHookOutput, HOOK_PROVIDERS, normalizeHookEvent, parseApplyPatch, resolveEventPaths, stopHookOutput } from "../src/core/agenthook.js";
 import { readHookObservations } from "../src/core/hookObservations.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { armExecutionObligations, compileExecutableProbes, emptyState, loadPipelineState, onCommand, onEdit, pendingExecutionObligations, savePipelineState } from "../src/core/pipeline.js";
 import type { Constraint } from "../src/core/types.js";
 import { HunchStore } from "../src/store/hunchStore.js";
+import { editChange } from "../src/core/hookpolicy.js";
 import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 
 test("normalizes VS Code's camelCase file edit payload", () => {
@@ -582,4 +583,29 @@ test("Cursor shell results reach the probe gate (issue #496)", () => {
   assert.equal(after?.tool_outcome?.output, "All tests passed", "afterShellExecution's top-level output is captured");
   // Other providers keep ignoring tool_output.
   assert.equal(normalizeHookEvent({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "x" }, tool_output: JSON.stringify({ exitCode: 0 }) }, "claude")?.tool_outcome?.status, "unknown");
+});
+
+test("a notebook edit is an edit of the notebook, with the cell's new source", () => {
+  const event = normalizeHookEvent({ hook_event_name: "PreToolUse", tool_name: "NotebookEdit", tool_input: { notebook_path: "/repo/a.ipynb", cell_id: "c1", new_source: "x = 1", cell_type: "code" } }, "claude")!;
+  assert.equal(event.tool_name, "Edit");
+  assert.equal(event.tool_input!.file_path, "/repo/a.ipynb");
+  assert.equal(event.tool_input!.new_string, "x = 1");
+  const book = JSON.stringify({ cells: [{ id: "c0", source: ["a\n", "b"] }, { id: "c1", source: ["db = prod_db\n", "go()"] }] });
+  assert.deepEqual(editChange(book, { new_string: "db = prod_db\nstop()", cell: { id: "c1", mode: "replace" } }), { added: ["stop()"], removed: ["go()"] });
+  assert.deepEqual(editChange(book, { new_string: "go()", cell: { id: "c1", mode: "insert" } }).added, ["go()"]);
+  assert.deepEqual(editChange(book, { cell: { id: "cell-1", mode: "delete" } }), { added: [], removed: ["db = prod_db", "go()"] });
+});
+
+test("relative paths count from where the assistant works, unless only the project's root has the file", () => {
+  const files = new Set(["/repo/src/price.ts", "/repo/lib/a.ts"]);
+  const paths = (cwd: string, patch: string) => { const evt = normalizeHookEvent({ hook_event_name: "PreToolUse", cwd, tool_name: "apply_patch", tool_input: { command: `*** Begin Patch\n${patch}\n*** End Patch` } }, "codex")!; resolveEventPaths(evt, "/repo", (p) => files.has(p.replace(/\\/g, "/").replace(/^[A-Z]:/, ""))); return [evt.tool_input!.file_path, ...evt.tool_input!.patch_files!.flatMap((f) => [f.path, f.moved_to ?? []].flat())].map((p) => p!.replace(/\\/g, "/").replace(/^[A-Z]:/, "")); };
+  assert.deepEqual(paths("/repo/src", "*** Update File: price.ts"), ["/repo/src/price.ts", "/repo/src/price.ts"]);
+  assert.deepEqual(paths("/repo/src", "*** Add File: new.ts\n+1"), ["/repo/src/new.ts", "/repo/src/new.ts"]);
+  assert.deepEqual(paths("/repo/src", "*** Update File: lib/a.ts"), ["lib/a.ts", "lib/a.ts"]);
+  assert.deepEqual(paths("/repo", "*** Update File: src/price.ts"), ["src/price.ts", "src/price.ts"]);
+  assert.deepEqual(paths("/repo/src", "*** Update File: price.ts\n*** Move to: cost.ts"), ["/repo/src/price.ts", "/repo/src/price.ts", "/repo/src/cost.ts"]);
+});
+
+test("the closing message arrives from the hosts that send it", () => {
+  for (const [provider, want] of [["claude", "Done."], ["codex", "Done."], ["cursor", undefined]] as const) assert.equal(normalizeHookEvent({ hook_event_name: "Stop", session_id: "s", last_assistant_message: "Done." }, provider)?.last_assistant_message, want);
 });

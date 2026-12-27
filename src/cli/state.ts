@@ -61,7 +61,7 @@ function connection(options: CommonOptions): StateClient {
 }
 
 export function registerStateCommands(program: Command): void {
-  const state = program.command('state').description('Read and write a served workspace using the state contract; JSON output')
+  const state = program.command('state').description("Read and write records on such a server.")
     .option('--url <url>', 'server base URL (or HUNCH_STATE_URL)', process.env.HUNCH_STATE_URL || 'http://127.0.0.1:7474')
     .option('--token-file <file>', 'read a bearer token from a file; otherwise use HUNCH_STATE_TOKEN')
     .option('--proof-key-file <file>', 'Ed25519 private PEM or JWK file for a key-bound token')
@@ -79,11 +79,12 @@ export function registerStateCommands(program: Command): void {
       process.stderr.write(JSON.stringify(problem) + '\n'); process.exitCode = 1;
     }
   };
-  state.command('capabilities').description('Show the authenticated principal and supported contract capabilities')
+  state.command('capabilities').description("Show who you are to the server and what it supports.")
     .option('--scope <kind:id>', 'partition to negotiate; defaults to the token’s first grant')
     .action((options: InputOptions) => run(client => client.capabilities(options.scope ? scopeFrom(options.scope) : undefined))());
+  const verbs = { read: 'Read the records about a subject.', write: 'Write one record from a file.', records: 'Fetch records by id.', subscribe: 'Fetch the changes since a point.' };
   for (const verb of ['read', 'write', 'records', 'subscribe'] as const) {
-    const command = state.command(verb).description(verb === 'subscribe' ? 'Poll changes once; use head_seq as the next after_seq and honor resync' : `${verb} using the authenticated state contract`)
+    const command = state.command(verb).description(verbs[verb])
       .option('--input <file>', 'complete request JSON; - reads stdin (default for write)');
     if (verb !== 'write') command.option('--scope <kind:id>', 'partition when using shortcut options');
     if (verb === 'read') command.option('--subject <subject>', 'exact subject or record key').option('--task <text>', 'task phrase for memory delivery');

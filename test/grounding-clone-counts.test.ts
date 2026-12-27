@@ -274,7 +274,7 @@ test("MCP: a capture result reports a kept doc once per server", async (t) => {
   const client = new Client({ name: "t", version: "0" });
   await Promise.all([server.connect(serverT), client.connect(clientT)]);
   const capture = async (rule: string): Promise<string> => {
-    const res = await client.callTool({ name: "hunch_record_correction", arguments: { rule, scope: ["src/**"], severity: "warning" } });
+    const res = await client.callTool({ name: "hunch_record_correction", arguments: { rule, severity: "warning" } });
     return (res.content as Array<{ text?: string }>).map((c) => c.text ?? "").join("\n");
   };
   let first: string, second: string;

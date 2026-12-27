@@ -21,6 +21,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { proseWithoutSecrets, SECRET_MATERIAL } from "./redaction.js";
 
 export type SensitivityKind =
   | "machine-path"
@@ -78,14 +79,9 @@ const MACHINE_PATH = [
  *  `.hunch-private/exp03-bank/cases-hunch-draft.json` names private CONTENT. */
 const OVERLAY_PATH = /\.hunch-private[\\/][A-Za-z0-9._-]+[\\/][A-Za-z0-9._-]+/g;
 
-/** Live credential shapes only. A bare `VSCE_PAT` / `AUTH_TOKEN` identifier is a
- *  variable name, not a secret, and flagging it produced a false positive on
- *  dec_cd37bf2d9a during tuning. */
-export const SECRET_MATERIAL =
-  /\b(?:gh[pousr]_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g;
-
+/** A warning quotes the record, so what must not be read again is taken out first. */
 const clip = (s: string, max = 120): string => {
-  const flat = s.replace(/\s+/g, " ").trim();
+  const flat = proseWithoutSecrets(s).replace(/\s+/g, " ").trim();
   return flat.length > max ? flat.slice(0, max) + "…" : flat;
 };
 
@@ -207,7 +203,8 @@ export function scanRecord(record: unknown, opts: ScanOptions = {}): Sensitivity
 
   const vocab = opts.vocabulary ?? [];
   if (vocab.length) {
-    for (const { field, text } of proseOf(record)) {
+    for (const { field, text: whole } of proseOf(record)) {
+      const text = proseWithoutSecrets(whole);
       for (const re of vocab) {
         const probe = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
         for (const m of text.matchAll(probe)) {

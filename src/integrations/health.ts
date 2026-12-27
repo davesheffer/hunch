@@ -5,14 +5,16 @@ import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
-import { parseJsonc } from "../core/jsonc.js";
+import { parseJsonc, withoutBom } from "../core/jsonc.js";
 import { writeFileAtomic } from "../core/io.js";
+import { isNewerVersion } from "../core/updatecheck.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { readConfig } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
 import { readHookObservations, type HookObservation } from "../core/hookObservations.js";
 import { contextTiming, type HookProvider } from "../core/agenthook.js";
 import { HOOK_LAUNCHER_FILE, claudeHookLauncherCommand, HOOK_LAUNCHER_MARKER, LEGACY_HOOK_LAUNCHER_FILE, isLauncherHookCommand, isShape1LauncherHookCommand, isLegacyLauncherHookCommand, bootstrapRunsLauncher, declaredLauncherPin, launcherIsCurrent, launcherPinOf, ownsLauncherText, renderHookLauncher } from "./hookLauncher.js";
+import { isHunchHookCommand } from "./hookmatch.js";
 
 /** Normalized hook events that prove each capability was delivered by the host. */
 const CAPABILITY_EVIDENCE: Record<Exclude<Capability, "mcp">, readonly string[]> = {
@@ -49,7 +51,20 @@ export const DEVIN_V1_HOOKS = ".devin/hooks.v1.json";
 /** Whether this repository runs Hunch from the host's own hook settings. Fails to "no". */
 export function hasOwnHooks(root: string, host: HookProvider): boolean {
   const file = host === "devin" ? DEVIN_V1_HOOKS : HARNESSES[host].hooks;
-  try { return new RegExp(`--provider\\W+${host}\\b`).test(readFileSync(join(root, file), "utf8")); } catch { return false; }
+  try {
+    const text = readFileSync(join(root, file), "utf8");
+    if (new RegExp(`--provider\\W+${host}\\b`).test(text)) return true;
+    // Claude Code's command is the bare `hook`, without a provider.
+    return host === "claude" && commandsIn(parseJsonc(text)).some((c) => isHunchHookCommand(c, false));
+  } catch { return false; }
+}
+function commandsIn(node: unknown): string[] {
+  if (!node || typeof node !== "object") return [];
+  return Object.entries(node).flatMap(([k, v]) => (k === "command" && typeof v === "string" ? [v] : commandsIn(v)));
+}
+/** Whether it runs Hunch from any assistant's hook settings: some assistants run another one's. */
+export function hasAnyHooks(root: string): boolean {
+  return ([...Object.keys(HARNESSES), "devin"] as HookProvider[]).some((host) => hasOwnHooks(root, host));
 }
 
 /** The hooks file the host actually reads, so doctor inspects the active one. */
@@ -166,7 +181,7 @@ export function readLauncher(root: string, harness: Harness): { command: string;
 export function expectedVersion(root: string): string {
   const file = join(root, "package.json");
   if (!existsSync(file)) return HUNCH_VERSION;
-  const manifest = object(JSON.parse(readFileSync(file, "utf8")));
+  const manifest = object(JSON.parse(withoutBom(readFileSync(file, "utf8"))));
   const declarations = [manifest.dependencies, manifest.devDependencies, manifest.optionalDependencies]
     .filter(Boolean).map(object).map(deps => deps["@davesheffer/hunch"]).filter(v => v !== undefined);
   if (new Set(declarations).size > 1) throw new Error("conflicting Hunch dependency versions");
@@ -399,6 +414,63 @@ function launcherIsOurs(root: string): boolean {
   } catch { return false; }
 }
 
+/** Settings from before 2.3 don't call Hunch for a notebook edit. Only an entry of Hunch alone is widened. */
+function listenToNotebooks(text: string): string {
+  const OLD = /^Edit\|Write\|MultiEdit(?=\||$)/;
+  const entries = Object.values(object(object(parseJsonc(text)).hooks)).flatMap((v) => Array.isArray(v) ? v.map(object) : []);
+  const ours = (e: Record<string, unknown>): boolean => { const own = hookCommands([e]); return own.length > 0 && own.length === (Array.isArray(e.hooks) ? e.hooks.length : 0); };
+  let out = text;
+  for (const matcher of new Set(entries.filter(ours).map((e) => e.matcher))) {
+    if (typeof matcher !== "string" || !OLD.test(matcher) || /\bNotebookEdit\b/.test(matcher)) continue;
+    const quoted = JSON.stringify(matcher), n = entries.filter((e) => e.matcher === matcher).length;
+    if (entries.some((e) => e.matcher === matcher && !ours(e)) || out.split(quoted).length - 1 !== n) continue;
+    out = out.split(quoted).join(JSON.stringify(matcher.replace(OLD, "$&|NotebookEdit")));
+  }
+  return out;
+}
+
+/** The assistants whose Hunch hooks here lack something this version listens to. */
+export function hooksToRenew(root: string): Array<"cursor" | "vscode" | "antigravity"> {
+  return (["cursor", "vscode", "antigravity"] as const).filter((name) => {
+    const file = HARNESSES[name].hooks;
+    if (!inspectIntegrations(root, name).notes.some((n) => n.startsWith(`${file} `) && / (?:names tools|lacks the) /.test(n))) return false;
+    try {
+      const config = object(parseJsonc(readFileSync(join(root, file), "utf8"))), events = object(name === "antigravity" ? config.hunch : config.hooks);
+      const all = hookCommands(Object.values(events), true);
+      // Only where Hunch is listening already, and nobody turned part of it off.
+      return all.length > 0 && all.length === hookCommands(Object.values(events)).length;
+    } catch { return false; }
+  });
+}
+
+/** The Hunch this project's assistants use, where a teammate brought it past the one that runs here.
+ *  Writing this one's settings over it would take the whole team back. */
+export function newerHere(root: string): string | null {
+  try {
+    return inspectIntegrations(root).pins.map((p) => p.version).filter((v) => isNewerVersion(v, HUNCH_VERSION)).sort((a, b) => (isNewerVersion(a, b) ? -1 : 1))[0] ?? null;
+  } catch { return null; }
+}
+/** Why this older Hunch leaves the project's settings alone. */
+export const newerLine = (newer: string): string => `this project uses Hunch ${newer}, newer than the ${HUNCH_VERSION} that runs here, so nothing was changed. Update yours first: npm i -g @davesheffer/hunch@${newer}`;
+
+/** What keeps this project's assistants from the Hunch that runs here, with the way out, in plain words. */
+export function assistantNeeds(root: string): string[] {
+  try {
+    const broken = [...new Set(Object.values(HARNESSES).flatMap((spec) => [spec.mcp, spec.hooks]))].filter((file) => file?.endsWith(".json") && existsSync(join(root, file))).filter((file) => {
+      const text = withoutBom(readFileSync(join(root, file), "utf8"));
+      try { if (text.trim()) parseJsonc(text); return false; } catch { return true; }
+    });
+    const needs = broken.map((file) => `${file} has a typing error, so nothing in it works: correct it, then run hunch init`);
+    const manifest = join(root, "package.json");
+    if (existsSync(manifest) && object(JSON.parse(withoutBom(readFileSync(manifest, "utf8")))).name === "@davesheffer/hunch") return needs;
+    const report = inspectIntegrations(root), used = [...new Set([...report.pins.map((p) => p.version), report.expectedVersion])], newer = newerHere(root);
+    const behind = used.filter((v) => isNewerVersion(HUNCH_VERSION, v));
+    if (newer) needs.push(`this project uses Hunch ${newer}, newer than the ${HUNCH_VERSION} that runs here: hunch update`);
+    else if (behind.length) needs.push(`this project still uses Hunch ${behind.join(" and ")}, and this is ${HUNCH_VERSION}: hunch update`);
+    return needs;
+  } catch { return []; }
+}
+
 export function repairIntegrationPins(root: string, opts: {
   skip?: (file: string) => boolean;
   /** Also turn Claude Code's npx hook commands into the fast launcher and add its missing file. */
@@ -473,6 +545,7 @@ export function repairIntegrationPins(root: string, opts: {
           if (count !== values.filter(v => v === value).length) throw new Error(`ambiguous Hunch string also appears outside managed settings in ${file}; refusing repair`);
         }
       }
+      if (name === "claude" && file === spec.hooks) after = listenToNotebooks(after);
       if (before !== after) pending.push({ file, before, after });
     }
   }
@@ -544,6 +617,7 @@ export function formatIntegrationHealth(report: IntegrationHealth): string {
 
 /** Bounded session warning; diagnostics must never break hook execution. */
 export function integrationSessionWarning(root: string, harness: HookProvider): string {
+  if (process.env.HUNCH_BY_PLUGIN) return ""; // the plugin is the integration: this project needs none of its own
   if (harness === "devin") return ""; // it has no MCP file of its own to inspect
   try {
     const report = inspectIntegrations(root, harness);

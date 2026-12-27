@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { stripHostBlocks } from "./correction.js";
 import { sessionFiles } from "./hookcache.js";
 import { writeFileAtomic } from "./io.js";
+import { proseWithoutSecrets } from "./redaction.js";
 import { storeArtifactPath } from "./storeArtifact.js";
 
 export interface ChatEntry {
@@ -33,16 +34,7 @@ export const CHAT_MAX_CHARS = 8_000;
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_AGE_MS = 3 * 24 * 3_600_000;
 
-const SECRETS: Array<[RegExp, string]> = [
-  [/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g, "[secret]"],
-  [/\b(?:sk|pk|rk)[-_][A-Za-z0-9_-]{12,}|\bgh[oprsu]_[A-Za-z0-9]{16,}|\bgithub_pat_\w{16,}|\bglpat-[\w-]{12,}|\bnpm_[A-Za-z0-9]{16,}|\bxox[a-z]-[\w-]{8,}|\bA[KS]IA[A-Z0-9]{12,}|\bAIza[\w-]{20,}|\beyJ[\w-]{8,}\.[\w-]+(?:\.[\w-]*)?/g, "[secret]"],
-  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1[secret]@"],
-  [/\b(authorization\s*:\s*)?(bearer|basic)\s+[\w.+/=-]{8,}/gi, "$2 [secret]"],
-  // The name, then its value: `password is hunter2`, `API_KEY=…`, `"token": "…"`.
-  [/((?:pass(?:word|wd|phrase)|secret|token|api[\s_-]?key|private[\s_-]?key|credentials?|סיסמה|סיסמא)["'`]?\s*(?:is\s+|=\s*|:\s*|היא\s+|זה\s+))(?:"[^"\n]*"|'[^'\n]*'|\S+)/gi, "$1[secret]"],
-  [/\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}/g, "[secret]"],
-];
-export const withoutSecrets = (text: string): string => SECRETS.reduce((t, [re, to]) => t.replace(re, to), text);
+export const withoutSecrets = (text: string): string => proseWithoutSecrets(text, undefined, true);
 
 /** The person's own words. A paste is someone else's text, and may be a log or a customer's mail. */
 export const ownWords = (prompt: string): string => stripHostBlocks(prompt)

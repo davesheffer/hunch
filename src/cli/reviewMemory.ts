@@ -12,11 +12,11 @@ function readJson(file: string): unknown {
 export function registerReviewMemoryCommands(program: Command,
   capture: (records: Constraint[], repository: string, privateOnly: boolean) => Constraint[] | void,
   context: (repository: string, privateOnly?: boolean) => ReviewMemoryContext): void {
-  const command = program.command("review-memory").description("Turn sourced PR review threads into scoped review rules");
+  const command = program.command("review-memory").description("Turn pull request reviews into draft rules.");
   registerAutomaticReviewMemory(command, context, capture);
   command.command("prepare").requiredOption("--from <file>", "GitHub REST review comments JSON")
     .requiredOption("--repository <owner/repo>", "repository that owns every comment")
-    .description("Print a deterministic evidence packet; no rules are activated")
+    .description("Collect review comments into a file you can write rules from. Changes nothing.")
     .action((opts: { from: string; repository: string }) => {
       console.log(JSON.stringify(prepareReviewMemory(opts.repository, readJson(opts.from)), null, 2));
     });
@@ -25,7 +25,7 @@ export function registerReviewMemoryCommands(program: Command,
     .option("--apply", "persist the previewed rules as advisory constraints")
     .option("--private", "keep rules and source links in the configured private overlay")
     .option("--public", "allow rules and source links into repository-visible memory")
-    .description("Preview selected rules; --apply records them without blocking authority")
+    .description("Show the rules you wrote from those comments; with `--apply`, save them as advice.")
     .action((opts: { from: string; rules: string; apply?: boolean; private?: boolean; public?: boolean }) => {
       if (opts.apply && !!opts.private === !!opts.public) throw new Error("--apply requires exactly one of --private or --public");
       const packet = validateReviewPacket(readJson(opts.from));

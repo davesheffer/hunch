@@ -37,6 +37,8 @@ Brings back 1 approach(es) this project decided against:
 
 You see this when your assistant is about to make the change, when you commit, and on the pull request.
 
+A thing can be turned down for one use only. "Redis sessions" and "JWT in localStorage" warn when the change has to do with sessions or localStorage. Redis for a cache stays free.
+
 ## In the terminal
 
 | Command | What it does |

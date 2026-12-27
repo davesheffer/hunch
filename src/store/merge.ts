@@ -48,7 +48,13 @@ export function mergeHunchJson(baseText: string, oursText: string, theirsText: s
   if (!ours.ok || !theirs.ok) return { text: oursText, conflict: true };
   if (!hasIds(ours.records) || !hasIds(theirs.records)) return { text: oursText, conflict: true };
 
-  const merged = mergeRecordsById(base.ok ? base.records : [], ours.records, theirs.records);
+  // The id comes from the words, so two branches can write one draft each: with nothing before
+  // them, all that both say is an addition.
+  const before = base.ok ? base.records : [];
+  const known = byId(before), their = byId(theirs.records);
+  const drafts = ours.records.filter((r) => /^(?:con|dec)_/.test(String(r.id)) && !known.has(String(r.id)) && !humanConfirmed(r)
+    && their.has(String(r.id)) && !humanConfirmed(their.get(String(r.id))!));
+  const merged = mergeRecordsById([...before, ...drafts.map((r) => ({ id: r.id }))], ours.records, theirs.records);
   merged.sort((a, b) => String(a.id).localeCompare(String(b.id)));
 
   // An index file stays an array; a per-record file stays a single object.
@@ -59,6 +65,28 @@ export function mergeHunchJson(baseText: string, oursText: string, theirsText: s
   // (a logical rename). Don't silently drop one — fall back so git surfaces it.
   if (merged.length > 1) return { text: oursText, conflict: true };
   return { text: serialize(merged[0]!), conflict: false };
+}
+
+/** The versions a file holds between Git's conflict markers, as `[base, ours, theirs]`, or null when it has none or their end is missing.
+ *  Without a base in the file, a field both have different counts as changed by both. */
+export function conflictSides(text: string): [string, string, string] | null {
+  if (!/^<{7}( |\r?$)/m.test(text)) return null;
+  const sides: Record<"base" | "ours" | "theirs", string[]> = { base: [], ours: [], theirs: [] };
+  let at: keyof typeof sides | null = null, based = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (/^<{7}( |$)/.test(line)) at = "ours";
+    else if (at && /^\|{7}( |$)/.test(line)) { at = "base"; based = true; }
+    else if (at && /^={7}$/.test(line)) at = "theirs";
+    else if (at && /^>{7}( |$)/.test(line)) at = null;
+    else for (const side of at ? [at] : (["base", "ours", "theirs"] as const)) sides[side].push(line);
+  }
+  if (at) return null; // the end is missing: what belongs to which side is a guess
+  const [base, ours, theirs] = [sides.base, sides.ours, sides.theirs].map((l) => l.join("\n")) as [string, string, string];
+  if (based) return [base, ours, theirs];
+  const [o, t] = [parseSide(ours), parseSide(theirs)];
+  if (o.isArray || t.isArray || o.records.length !== 1 || t.records.length !== 1) return ["", ours, theirs];
+  const [mine, other] = [o.records[0]!, t.records[0]!];
+  return [serialize(Object.fromEntries(Object.entries(mine).filter(([k, v]) => canon(v) === canon(other[k] ?? null)))), ours, theirs];
 }
 
 /** Two people answering one imported design (core/hld.ts): every answer is kept. An approved side

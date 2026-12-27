@@ -21,12 +21,12 @@ test("install, update and migrate commits make no decision; the person's part of
   const git = (...args: string[]): string => execFileSync("git", ["-C", root, "-c", "core.hooksPath=/dev/null", ...args], { env, encoding: "utf8" }).trim();
   const put = (file: string, text: string): void => writeFileSync(join(root, file), text);
   const read = (file: string): string => readFileSync(join(root, file), "utf8");
-  const commit = (message: string): string => { git("add", "-A"); git("commit", "-qm", message); return git("rev-parse", "HEAD"); };
+  const commit = (...message: string[]): string => { git("add", "-A"); git("commit", "-q", ...message.flatMap((m) => ["-m", m])); return git("rev-parse", "HEAD"); };
   const capture = async (sha: string): Promise<SyncResult> => {
     const s = new HunchStore(hunchPaths(root));
     try { s.json.ensureDirs(); return await syncCommit(s, root, sha, { localOnly: true }); } finally { s.close(); }
   };
-  const skipped = async (sha: string, what: string): Promise<void> => { const r = await capture(sha); assert.equal(r.status, "skipped", `${what}: ${JSON.stringify(r.decision?.related_files)}`); };
+  const skipped = async (sha: string, what: string): Promise<void> => { const r = await capture(sha); assert.equal(r.status, "skipped", `${what}: ${JSON.stringify(r.decision?.related_files)}`); assert.doesNotMatch(r.reason ?? "", /a small change/, what); };
 
   git("init", "-q", "-b", "main");
   put("a.ts", "export const a = 1;\n");
@@ -52,7 +52,7 @@ test("install, update and migrate commits make no decision; the person's part of
 
   // The person's own words in the same file.
   put("CLAUDE.md", `${read("CLAUDE.md")}\n## House rules\nAlways write the changelog first.\n`);
-  assert.notEqual((await capture(commit("docs: house rules for the assistants"))).status, "skipped");
+  assert.notEqual((await capture(commit("docs: house rules for the assistants", "Releases went out without a line about what changed."))).status, "skipped");
 
   // Code beside refreshed docs: a decision, and the docs are not its files.
   put("CLAUDE.md", read("CLAUDE.md").replace("**7 decisions", "**8 decisions"));

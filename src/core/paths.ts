@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { inEveryFolder } from "./glob.js";
 
 export const HUNCH_DIR = ".hunch";
 
@@ -37,6 +38,14 @@ export function safeRepoScope(value: string): string | null {
     || normalized === ".." || normalized.startsWith("../") || normalized.includes("/../")
     || normalized.startsWith("private:")) return null;
   return normalized.replace(/^\.\//, "");
+}
+
+/** An entry of a rule's scope: like `safeRepoScope`, with a "!" in front of one that takes files out. */
+export function safeScopeEntry(value: string): string | null {
+  const text = value.trim();
+  if (!text.startsWith("!")) { const scope = safeRepoScope(text); return scope && inEveryFolder(scope); }
+  const rest = safeRepoScope(text.slice(1));
+  return rest && !rest.startsWith("!") ? inEveryFolder(`!${rest}`) : null;
 }
 
 /** Canonical real path of `p`, tolerant of paths that do not exist yet (a file
@@ -87,7 +96,7 @@ export function repoRelativeTarget(target: string, root: string): string {
 /** File links as a record stores them: repo-relative, once each. A path outside the repository
  *  names nothing here and would put a local path into git, so it is left out. */
 export function repoFiles(files: readonly string[], root: string): string[] {
-  const rel = files.map((f) => repoRelativeTarget(f.trim(), root));
+  const rel = files.map((f) => inEveryFolder(repoRelativeTarget(f.trim(), root)));
   return [...new Set(rel)].filter((f) => f && !isAbsolute(f) && !/^[A-Za-z]:/.test(f) && !f.split("/").includes(".."));
 }
 
@@ -188,10 +197,15 @@ export function isDir(path: string): boolean {
   }
 }
 
+/** ~/.hunch with a person token and no memory (`hunch person-token init`): the home folder is no project
+ *  for it, or `hunch init` in a new folder below would set up every assistant of the whole account. */
+const onlyPersonToken = (dir: string): boolean =>
+  existsSync(join(dir, HUNCH_DIR, "person-token.json")) && !["config.json", "manifest.json"].some((f) => existsSync(join(dir, HUNCH_DIR, f)));
+
 export function findRoot(start: string = process.cwd()): string {
   let cur = resolve(start);
   for (;;) {
-    if (isDir(join(cur, HUNCH_DIR))) return cur; // a `.hunch` regular file is not a root
+    if (isDir(join(cur, HUNCH_DIR)) && !onlyPersonToken(cur)) return cur; // a `.hunch` regular file is not a root
     if (existsSync(join(cur, ".git"))) return cur; // repo boundary — .git file (worktree) counts
     const parent = dirname(cur);
     if (parent === cur) break;

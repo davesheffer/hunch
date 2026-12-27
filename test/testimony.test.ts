@@ -40,8 +40,8 @@ async function setup(humanConfirms = false) {
       const res = await client.callTool({ name, arguments: args });
       return (res.content as Array<{ text: string }>).map((c) => c.text ?? "").join("\n");
     },
-    cleanup: () => {
-      void client.close().catch(() => {});
+    cleanup: async () => {
+      await client.close().catch(() => {}); await server.close().catch(() => {});
       try { cleanupDir(root); } catch { /* temp dir, OS reaps */ }
     },
   };
@@ -69,7 +69,7 @@ test("un-token'd record_decision lands as agent_recorded testimony, not human_co
     // and it could never strict-block even if someone marked it blocking-shaped
     assert.equal(isStrictBlocker({ severity: "blocking", provenance: d!.provenance }, false), false);
   } finally {
-    t.cleanup();
+    await t.cleanup();
   }
 });
 
@@ -96,7 +96,7 @@ test("interview token + the human's in-client confirmation mints human_confirmed
     assert.ok(ok2.includes("could not be verified"));
     assert.ok(ok2.includes("hunch review --confirm"), "the note names the human countersign command");
   } finally {
-    t.cleanup();
+    await t.cleanup();
   }
 });
 
@@ -120,7 +120,7 @@ test("testimony never locks the slot: a later human capture takes over the same 
     assert.equal(isHumanConfirmed(live[0]!.provenance.source), true);
     assert.equal(live[0]!.decision, "write-through, human-vetted");
   } finally {
-    t.cleanup();
+    await t.cleanup();
   }
 });
 
@@ -183,7 +183,7 @@ test("an un-token'd re-record INHERITS an existing human signature — testimony
     const kept = readDecisions(s.root)[0]!;
     assert.match(kept.provenance.source, /human_confirmed/);
     assert.equal(kept.decision, "JWT only.", "unsigned text never lands under the human's signature");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("agent testimony does NOT lock the id slot against a later human capture", async () => {
@@ -209,7 +209,7 @@ test("agent testimony does NOT lock the id slot against a later human capture", 
       !/Refusing to overwrite/i.test(out),
       `a human capture must be able to take a slot held only by testimony — got: ${out.slice(0, 240)}`,
     );
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("a human_confirmed slot is STILL protected from a differently-identified record (issue #23 holds)", async () => {
@@ -232,7 +232,7 @@ test("a human_confirmed slot is STILL protected from a differently-identified re
       capture_token: token2,
     });
     assert.match(out, /Refusing to overwrite/i, "a signature is never displaced by a differently-identified record");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("premises SURVIVE a re-record instead of being silently deleted", async () => {
@@ -267,7 +267,7 @@ test("premises SURVIVE a re-record instead of being silently deleted", async () 
     assert.equal(after.premises?.[0]?.claim, "there is no gateway yet");
     assert.equal(after.premises?.[0]?.path_absent, "src/gateway", "…including its check, not just the claim text");
     assert.equal(after.premises?.[0]?.under, "src", "…and its anchor");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 /** The authorship stamp applied to hunch_record_correction (2026-08-09).
@@ -304,7 +304,7 @@ test("an un-token'd correction is TESTIMONY and cannot deny (#correction-tier)",
     assert.equal(isStrictBlocker({ severity: c!.severity, provenance: c!.provenance }, false), false, "it can never deny an edit");
     assert.match(out, /TESTIMONY/i, "the downgrade is stated, never silent");
     assert.match(out, /capped from "blocking"/i);
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("an un-token'd correction is still RECORDED and enforced — Never Twice holds (#correction-tier)", async () => {
@@ -316,7 +316,7 @@ test("an un-token'd correction is still RECORDED and enforced — Never Twice ho
     assert.ok(c, "the rule lands immediately — the write is never refused");
     assert.equal(c!.statement, "never import lodash here");
     assert.equal(c!.severity, "warning", "still enforced at edit time and in CI, just not a deny");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("a countersigned correction keeps full blocking authority (#correction-tier)", async () => {
@@ -340,5 +340,5 @@ test("a countersigned correction keeps full blocking authority (#correction-tier
     assert.equal(signed.provenance.source, "human_confirmed");
     assert.equal(signed.severity, "blocking");
     assert.equal(isStrictBlocker({ severity: signed.severity, provenance: signed.provenance }, false), true, "the countersign may deny");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });

@@ -113,3 +113,40 @@ test("a list of results works out the decisions once, not once per result", (t) 
   assert.deepEqual(refs.map((ref) => (record(ref) as Decision).id), refs);
   assert.equal(times, 1);
 });
+
+test("a rule for the whole project is no answer to a question: what is about it still comes", (t) => {
+  const store = memory(t);
+  store.json.put("constraints", ConstraintSchema.parse({ id: "con_all", type: "correctness", statement: "Every page has a title", scope: ["**"], severity: "warning", provenance, date: "2026-01-01" }));
+  store.json.put("constraints", ConstraintSchema.parse({ id: "con_part", type: "correctness", statement: "No default exports", scope: ["src/ui/**"], severity: "warning", provenance, date: "2026-01-01" }));
+  store.reindex();
+  const { ctx, named } = store.contextFor("which runtime packages may the browser client use");
+  assert.equal(named, false);
+  assert.ok(ctx.decisions.some((d) => d.id === "dec_deps"));
+  assert.ok(ctx.constraints.some((c) => c.id === "con_all"), "the rule still holds for the work");
+  assert.equal(store.contextFor("src/ui/card.ts").named, true);
+  assert.equal(store.isQuestion("cents", store.why("cents")), true);
+  assert.equal(store.isQuestion("src/ui/card.ts", store.why("src/ui/card.ts")), false);
+});
+
+test("Japanese, Chinese and Korean are found by a word inside the sentence, in search and in a request", async (t) => {
+  const store = memory(t);
+  const texts = { dec_ja: "すべての価格は税込みで表示する", dec_zh: "退款金额必须以分为单位保存", dec_ko: "환불은 항상 정수로 저장한다" };
+  for (const [id, text] of Object.entries(texts)) store.json.put("decisions", dec(id, text));
+  store.reindex();
+  const first = async (q: string): Promise<string | undefined> => (await store.hybridSearch(q, 5))[0]?.ref;
+  assert.equal(await first("税込"), "dec_ja");
+  assert.equal(await first("税込価格の表示を直してください"), "dec_ja");
+  assert.equal(await first("退款"), "dec_zh");
+  assert.equal(await first("환불을 저장"), "dec_ko");
+  assert.deepEqual(await store.hybridSearch("天気", 5), []);
+  const records = { decisions: store.recs("decisions"), bugs: [], constraints: [], findings: [] };
+  assert.deepEqual(selectForTask(records, "税込価格の表示を直してください").qualifying, ["dec_ja"]);
+  assert.deepEqual(selectForTask(records, "환불을 정수로 고쳐 주세요").qualifying, ["dec_ko"]);
+});
+
+test("a word no record holds doesn't hide what the other word finds", async (t) => {
+  const store = memory(t);
+  const refs = async (q: string): Promise<string[]> => (await store.hybridSearch(q, 8, { embedder: null })).map((h) => h.ref);
+  assert.ok((await refs("floating kubernetes")).includes("fnd_tax"));
+  assert.deepEqual(await refs("kubernetes helm"), []);
+});

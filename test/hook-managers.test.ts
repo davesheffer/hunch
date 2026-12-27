@@ -441,3 +441,23 @@ test("linked worktree of a temp repo: the shared hooks dir in the common git dir
     cleanupDir(r);
   }
 });
+
+test("husky whose packages aren't installed yet still owns the hooks: nothing is written that husky would leave behind", (t) => {
+  const r = repo(); t.after(() => cleanupDir(r));
+  mkdirSync(join(r, ".husky")); writeFileSync(join(r, "package.json"), '{"devDependencies":{"husky":"^9.0.0"}}');
+  const h = installPreCommitHook(r, LOCAL_INV);
+  assert.equal(h.action, "managed-elsewhere"); assert.equal(h.path, join(r, ".husky", "pre-commit"));
+  assert.ok(!existsSync(join(r, ".git/hooks/pre-commit")));
+  // Its lines in the committed file count, also before the install.
+  writeFileSync(join(r, ".husky", "pre-commit"), `${h.snippet}\n`);
+  assert.equal(hookReport(r).preCommit.state, "installed");
+});
+
+test("hooks switched off with core.hooksPath=/dev/null are reported, not a crash", { skip: process.platform === "win32" }, (t) => {
+  const r = repo(); t.after(() => cleanupDir(r));
+  git(r, "config", "core.hooksPath", "/dev/null");
+  for (const h of [installPostCommitHook(r, LOCAL_INV), installPreCommitHook(r, LOCAL_INV), installPostMergeHook(r, LOCAL_INV), installPostCheckoutHook(r, LOCAL_INV)]) {
+    assert.equal(h.action, "unreachable");
+    assert.match(formatHookInstall(r, "hook", h).join("\n"), /NOT installed — Git's hooks can't be kept in \/dev\/null/);
+  }
+});

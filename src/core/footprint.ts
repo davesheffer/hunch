@@ -9,6 +9,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildServer } from "../mcp/server.js";
 import { renderHunchSectionAs, resolveGroundingVariant } from "../integrations/claudemd.js";
+import { withoutReceipts } from "./served.js";
 import { HunchStore } from "../store/hunchStore.js";
 import { hunchPaths } from "./paths.js";
 import { PIPELINE_LOOP, loopEnabled } from "./pipeline.js";
@@ -135,7 +136,7 @@ export async function measureFootprint(root: string, opts: { target?: string } =
     const core = tools.map(t => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }));
     surfaces.push(surface("mcp.tools_list.core", jsonChars(core)));
 
-    const result = await client.callTool({ name: "hunch_context", arguments: { target, budget_tokens: CONTEXT_BUDGET } });
+    const result = await withoutReceipts(() => client.callTool({ name: "hunch_context", arguments: { target, budget_tokens: CONTEXT_BUDGET } }));
     // A host shows the model one channel — structuredContent when it reads it,
     // content otherwise — so the cost it pays is the larger, not the sum.
     const contentChars = jsonChars(result.content);

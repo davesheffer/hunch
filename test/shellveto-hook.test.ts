@@ -259,3 +259,39 @@ test("strict: a person's uncommitted file that a command commits, and work a pul
   assert.notEqual(r.bash()?.decision, "block");
   assert.ok(!isVetoStop(r.stop()));
 });
+
+test("strict: what changes while the tests run is told without blame, and holds nothing up", t => {
+  const r = repo(t);
+  r.prompt();
+  const ran = (command: string) => r.hook({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command }, tool_response: { stdout: "" } });
+  const other = join(r.root, "src", "users", "other.ts");
+  writeFileSync(other, "export const o = localStorage.getItem('o');\n");
+  const post = ran("npm test");
+  assert.equal(post?.decision, undefined);
+  const said = JSON.stringify(post);
+  assert.match(said, /src\/users\/other\.ts changed while this command ran.*dec_storage/);
+  assert.doesNotMatch(said, /wrote/);
+  assert.ok(!isVetoStop(r.stop()));
+  // The same text written by a command that isn't only a check is still judged.
+  writeFileSync(other, "export const o = localStorage.getItem('oo');\n");
+  assert.equal(ran("sed -i s/o/oo/ src/users/other.ts && npm test")?.decision, "block");
+  assert.ok(isVetoStop(r.stop()));
+});
+
+test("strict: once answered, the same file with the same content holds no later turn open", t => {
+  const r = repo(t);
+  const other = join(r.root, "src", "users", "other.ts");
+  r.prompt();
+  writeFileSync(other, "export const o = localStorage.getItem('o');\n");
+  r.bash();
+  assert.ok(isVetoStop(r.stop()));
+  r.prompt();
+  assert.ok(!isVetoStop(r.stop()), "answered in the turn before");
+  writeFileSync(join(r.root, "src", "users", "new.ts"), "export const n = sessionStorage.length;\n");
+  r.bash();
+  assert.match(String(r.stop()?.reason), /new\.ts/, "another file is held");
+  r.prompt();
+  writeFileSync(other, "export const o = localStorage.getItem('changed');\n");
+  r.bash();
+  assert.match(String(r.stop()?.reason), /other\.ts/, "and so is new content");
+});

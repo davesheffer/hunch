@@ -14,11 +14,12 @@ import { writeFileAtomic } from "../core/io.js";
 import { machineFile } from "../core/machine.js";
 import { hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { hunchPaths, hunchPathsForDir, samePlace } from "../core/paths.js";
-import { canonicalRemoteUrl, checkoutCommonDir, gitNullDevice, mainWorktreeRoot, pullRemoteTimeoutMs, sameFilesystemEntry, sameRemoteUrl, type HunchRemoteContract } from "../extractors/git.js";
+import { canonicalRemoteUrl, checkoutCommonDir, foreignRepoEnv, gitNullDevice, hasOwnCommits, mainWorktreeRoot, pullRemoteTimeoutMs, sameFilesystemEntry, sameRemoteUrl, unpushedMemory, type HunchRemoteContract } from "../extractors/git.js";
 import { HunchStore, MemoryUnavailable } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { ensureSharedOverlayPointer } from "./worktree.js";
-import { writeRepoProfileOrWarn } from "../core/repoProfile.js";
+import { memoryPolicy, readConfig } from "../core/config.js";
+import { readRepoProfile, writeRepoProfileOrWarn } from "../core/repoProfile.js";
 import { installMergeDriver } from "./mergeDriver.js";
 import { ensureGitignore } from "./gitignore.js";
 import { resolveInvocation } from "../cli/invocation.js";
@@ -877,10 +878,46 @@ export function unconnectedTeam(root: string): TeamConfig | null {
 export const UNCONNECTED_LINE = "Hunch: this repository's shared memory isn't connected on this machine, so none of it is shown. " +
   "Work as usual and don't raise it unless the user asks. A member of the team connects with `hunch shared --trust`.";
 
+/** The committed policy keeps this project's memory outside the repository, and nothing on this
+ *  computer says where: a second machine, a cloud session, a teammate. Reads a few small files. */
+export function memoryElsewhere(root: string): boolean {
+  if (process.env.HUNCH_PRIVATE_DIR?.trim() || memoryPolicy(readConfig(hunchPaths(root))).home !== "overlay" || readTeamConfig(root)) return false;
+  const common = checkoutCommonDir(root);
+  for (const file of [common && join(common, "hunch", "local.json"), join(hunchPaths(root).hunch, "local.json")]) {
+    try { if (file && typeof (JSON.parse(readFileSync(file, "utf8")) as { privateDir?: unknown }).privateDir === "string") return false; } catch { /* never set up here */ }
+  }
+  return !readRepoProfile(root);
+}
+
+const CONNECT_PRIVATE = "`hunch private --repo <its address>` connects it, and plain `hunch private` would start a second, empty memory.";
+export const ELSEWHERE_LINE = "Hunch: this project keeps its memory in a private place that isn't connected on this computer, so what is saved there isn't shown and nothing new can be saved. " +
+  `Work as usual and don't raise it unless the user asks. ${CONNECT_PRIVATE}`;
+/** The same for a person at a terminal, or an assistant that asked. */
+export const ELSEWHERE = `This project's memory is kept in a private place that isn't connected on this computer. ${CONNECT_PRIVATE}`;
+
+/** Somebody who has committed here is no passer-by, so the assistant tells them, once per clone. */
+export function forContributor(root: string, line: string, again = false): string {
+  const common = checkoutCommonDir(root), told = common ? join(common, "hunch", "told-not-connected") : null;
+  if (!told || (!again && existsSync(told)) || !hasOwnCommits(root)) return line;
+  try { mkdirSync(dirname(told), { recursive: true }); writeFileAtomic(told, ""); } catch { return line; }
+  return line.replace("Work as usual and don't raise it unless the user asks.", "The user works on this project: tell them this once, in one sentence, with the command, then work as usual.");
+}
+
 export function untrustedTeamStoreMessage(team: TeamConfig): string {
   return `.hunch/team.json advertises a shared memory store (${team.shared_repo}) that you have not trusted on this machine. ` +
     "Connecting would clone it, serve its records as memory, and push your captures to it. " +
     "If this is your team's store, run `hunch shared --trust`; otherwise leave it untrusted.";
+}
+
+/** Why the connected copy of the team's memory is not used: the team moved it to another address, or
+ *  something about the copy can't be proved. One line, because a hook shows only the first. */
+export function otherTeamStoreMessage(team: TeamConfig, privateDir: string | null | undefined): string {
+  const copy = privateDir ? dirname(privateDir) : "";
+  const old = copy && existsSync(copy) ? spawnSync("git", ["-C", copy, "config", "--get", "remote.origin.url"], { encoding: "utf8", env: foreignRepoEnv(process.env) }).stdout?.trim() : "";
+  if (!old || !safeGitUrl(old) || sameRemoteUrl(old, copy, team.shared_repo, copy)) return "the advertised team memory store is unavailable or tracks a different remote; refusing to read or write another graph";
+  const unsent = unpushedMemory(privateDir!);
+  return `your team's memory has a new address (${team.shared_repo}), and the copy on this computer tracks a different remote (${old}), so it is neither read nor changed. If the new address is right, rename the folder ${copy} and run \`hunch shared --trust\`` +
+    (unsent ? `. Keep the renamed folder: ${unsent} saved change${unsent === 1 ? "" : "s"} in it never reached the team` : "");
 }
 
 /** Auto-wire this checkout to the team's shared store advertised in `.hunch/team.json`:

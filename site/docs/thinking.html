@@ -42,7 +42,7 @@
 <details class="menu"><summary>Thinking</summary><nav aria-label="Documentation">
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
-<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking" aria-current="page">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking" aria-current="page">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
 <div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
@@ -54,7 +54,11 @@
 <h2 id="in-chat">In chat<a class="anchor" href="#in-chat" aria-label="Link to In chat">#</a></h2>
 <blockquote><p>I'm not sure whether the cart should survive signing out. I lean towards keeping it by e-mail address. Keeping the session alive is out, because signing out has to end it.</p></blockquote>
 <p>Your assistant saves the question, what you consider, which way you lean and what you ruled out. It saves a summary and never the conversation itself.</p>
-<p>When you decide, say so. Your assistant then writes the decision.</p>
+<p>The next time you work on that subject or that file, your assistant hears once where you stopped. You go on from there, without going through what you ruled out again.</p>
+<p>Changed your mind about something you ruled out? Say so, and it counts again.</p>
+<p>When you decide, say so. Your assistant then writes the decision and closes the thought. When it isn't sure that a decision answers an open thought, the thought stays open and your assistant is asked about it. If you throw the decision away later, the thought is open again.</p>
+<blockquote><p>Forget the idea of keeping the cart.</p></blockquote>
+<p>That drops a thought. When no saved thought is clearly the one you mean, nothing is dropped and your assistant sees which ones are open.</p>
 <h2 id="in-the-terminal">In the terminal<a class="anchor" href="#in-the-terminal" aria-label="Link to In the terminal">#</a></h2>
 <div class="code"><button type="button" class="copy" data-copy="hunch thoughts">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch thoughts</b>
 Should the cart survive signing out? [being considered, not agreed]
@@ -64,6 +68,7 @@ Should the cart survive signing out? [being considered, not agreed]
   ruled out: keep the session alive. Why: signing out has to end it
   files: src/checkout.js</code></pre></div>
 <p><code>hunch thoughts src/checkout.js</code> shows only what concerns that file. <code>--all</code> includes thoughts that were settled or dropped.</p>
+<p><code>hunch</code> counts what is not decided yet.</p>
 <h2 id="settings">Settings<a class="anchor" href="#settings" aria-label="Link to Settings">#</a></h2>
 <div class="tbl" tabindex="0" role="region" aria-label="Setting, Effect"><table><thead><tr><th scope="col">Setting</th><th scope="col">Effect</th></tr></thead><tbody><tr><td><code>hunch switches save_nudge off</code></td><td>After a long talk from which nothing was saved, Hunch asks the assistant once to save a summary. This stops that</td></tr><tr><td><code>hunch switches chat_notes on</code></td><td>Keeps the conversation on this machine until your next commit, so the saved decision knows the reason</td></tr></tbody></table></div>
 <h2 id="in-a-team">In a team<a class="anchor" href="#in-a-team" aria-label="Link to In a team">#</a></h2>
@@ -72,8 +77,9 @@ Should the cart survive signing out? [being considered, not agreed]
 <p>To keep your thoughts to yourself, <a href="/docs/private-work">work privately</a>.</p>
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
 <p>A thought can't be written by a terminal command. Tell your assistant.</p>
+<p>After 30 days without a word a thought is no longer brought up by itself. <code>hunch thoughts</code> still shows it.</p>
 <nav class="turn" aria-label="More pages"><a href="/docs/memory"><span>Before</span>Memory</a><a class="next" href="/docs/assistant-help"><span>Next</span>Help for your assistant</a></nav>
-<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/thinking.md">This page on GitHub</a></p>
+<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/thinking.md">This page on GitHub</a></p>
 </main>
 <nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#when-you-use-it">When you use it</a><a href="#in-chat">In chat</a><a href="#in-the-terminal">In the terminal</a><a href="#settings">Settings</a><a href="#in-a-team">In a team</a><a href="#limits">Limits</a></nav>
 </div>

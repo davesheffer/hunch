@@ -68,7 +68,7 @@ function snapshot(root: string): Map<string, string> {
   const out = new Map<string, string>();
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir).sort()) {
-      if (name === ".git" || name.startsWith("hunch.sqlite")) continue;
+      if (name === ".git" || name.startsWith("hunch.sqlite") || name === "left-scopes.json") continue; // this clone's own cache
       const file = join(dir, name);
       if (statSync(file).isDirectory()) walk(file);
       else out.set(relative(root, file).replace(/\\/g, "/"), readFileSync(file).toString("base64"));
@@ -247,10 +247,10 @@ describe("CLI subcommands A (wiki, heal, context, adr, why, stats, bootstrap)", 
   test("cli:heal: reports the dead reference with its next action and writes nothing", () => {
     const before = snapshot(f.root);
     const r = ok(f, "heal");
-    assert.match(r.stdout, /dead reference\(s\)/);
+    assert.match(r.stdout, /\[dead-ref\]/);
     assert.ok(r.stdout.includes(DEC_DEAD), r.stdout);
     assert.match(r.stdout, /Heal: update the decision's related_files/);
-    assert.match(r.stdout, /read-only reconciliation report/);
+    assert.match(r.stdout, /now part of `hunch drift`/);
     assertUnchanged(before, f.root, "heal");
   });
 

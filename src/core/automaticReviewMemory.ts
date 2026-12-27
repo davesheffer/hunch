@@ -1,7 +1,7 @@
 /** Model judgments are fallible testimony, never enforcement authority. */
 import { z } from "zod";
 import { canonicalHash } from "../constitution/canonical.js";
-import { pathMatchesGlob } from "./glob.js";
+import { scopeCovers } from "./glob.js";
 import { compileReviewRules, validateReviewPacket, type DiscussionCandidate, type ReviewCandidate } from "./reviewMemory.js";
 import type { Constraint } from "./types.js";
 
@@ -153,7 +153,7 @@ DATA: ${JSON.stringify(discussionData)}`)));
         entry.code_hash = canonicalHash(code);
         data = { repository: packet.repository, thread: discussion, file: located.file, current_code: code };
       }
-      const existing = [...options.existing, ...rules].filter(r => r.scope.some(scope => pathMatchesGlob(entry.file, scope)));
+      const existing = [...options.existing, ...rules].filter(r => scopeCovers(entry.file, r.scope));
       data.existing_rules = existing.map(r => ({ id: r.id, statement: r.statement, status: r.status, scope: r.scope }));
       if (Buffer.byteLength(JSON.stringify(data)) > 120 * 1024) {
         entry.reason = "Complete evidence exceeds the analysis budget; nothing was truncated."; continue;

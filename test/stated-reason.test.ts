@@ -82,9 +82,9 @@ test("only a machine's own draft is held back", () => {
 });
 
 test("capture marks a commit without a reason, keeps the record, and leaves it out of the file's history", async () => inRepo(async (root, store) => {
-  commit(root, "src/a.ts", "export const a = 1;\n", "Add a");
+  commit(root, "src/a.ts", "export function a() { return 1; }\n", "Add a");
   const silent = (await syncCommit(store, root, undefined, { localOnly: true })).decision!;
-  commit(root, "src/a.ts", "export const a = 1;\nexport const b = 2;\n", "Add b", "The old total rounded per line and the invoice was off.");
+  commit(root, "src/a.ts", "export function a() { return 1; }\nexport const b = 2;\n", "Add b", "The old total rounded per line and the invoice was off.");
   const said = (await syncCommit(store, root, undefined, { localOnly: true })).decision!;
   assert.ok(silent.provenance.evidence.includes(UNSTATED));
   assert.ok(!said.provenance.evidence.includes(UNSTATED));

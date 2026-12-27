@@ -3,13 +3,20 @@
  *  with such content keeps loading. */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { braceProblem } from "./glob.js";
+import { braceProblem, included, isExclusion } from "./glob.js";
+
+/** Why a scope that only takes files out covers nothing, or null. */
+export const onlyExclusions = (scope: readonly string[]): string | null =>
+  scope.length && !included(scope).length ? `${scope.map((g) => `"${g}"`).join(", ")} only leaves files out; also say what the rule covers, e.g. "src/**, ${scope[0]}"` : null;
 
 /** Why these globs can't be a rule's scope, or null. */
 export function scopeProblem(scope: readonly string[]): string | null {
   if (!scope.length) return 'say which files the rule covers, e.g. "src/**", or "**" for the whole repository';
-  for (const g of scope) {
-    if (g.startsWith("!")) return `"${g}": a scope can't leave files out; name the folders the rule does cover`;
+  const only = onlyExclusions(scope);
+  if (only) return only;
+  for (const entry of scope) {
+    const g = isExclusion(entry) ? entry.slice(1).trim() : entry;
+    if (!g || isExclusion(g)) return `"${entry}": write a file or folder after one "!", e.g. "!src/old/**"`;
     if (braceProblem(g)) return `"${g}": the braces don't match up; write e.g. "src/{api,web}/**"`;
     if (/^(?:\/|[a-z]:)/i.test(g) || g.split("/").includes("..")) return `"${g}": use a path inside the repository, e.g. "src/**"`;
   }
@@ -46,6 +53,6 @@ export function dependencyNote(scope: readonly string[]): string | null {
 }
 /** A caution for a scope that names a folder or file that isn't there. */
 export function missingScopeNote(root: string, scope: readonly string[]): string | null {
-  const missing = scope.filter((g) => { const fixed = g.split(/[*?{]/)[0]!.replace(/[^/]*$/, (last) => (/[*?{]/.test(g) ? "" : last)); return fixed && !existsSync(join(root, fixed)); });
+  const missing = included(scope).filter((g) => { const fixed = g.split(/[*?{]/)[0]!.replace(/[^/]*$/, (last) => (/[*?{]/.test(g) ? "" : last)); return fixed && !existsSync(join(root, fixed)); });
   return missing.length ? `nothing is at ${missing.join(", ")} yet, so the rule covers no file until there is` : null;
 }

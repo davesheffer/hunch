@@ -136,7 +136,7 @@ export function migrateRaw(
   toVersion: number = SCHEMA_VERSION,
 ): unknown {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return raw;
-  const steps = migrations.filter((m) => m.version > fromVersion && m.version <= toVersion);
+  const steps = migrations.filter((m) => m.version > fromVersion && m.version <= toVersion && (!m.kinds || m.kinds.includes(kind)));
   if (steps.length === 0) return raw; // nothing to apply: no copy needed
   let rec = structuredClone(raw) as Record<string, unknown>;
   for (const m of steps.sort((a, b) => a.version - b.version)) rec = m.up(kind, rec);

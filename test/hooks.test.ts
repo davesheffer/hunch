@@ -39,7 +39,7 @@ test("post-commit hook: default sync line carries no --private / --commit", () =
   try {
     installPostCommitHook(r, "hunch");
     const h = hookText(r);
-    assert.match(h, /hunch sync --from-hook --quiet >/);
+    assert.match(h, /hunch sync --from-hook --quiet \|\| true \) >/);
     assert.doesNotMatch(h, /--private/);
     assert.doesNotMatch(h, /--commit/);
   } finally { cleanupDir(r); }
@@ -49,7 +49,7 @@ test("post-commit hook: --private and --commit are emitted only when opted in", 
   const r = repo();
   try {
     installPostCommitHook(r, "hunch", { private: true, commit: true });
-    assert.match(hookText(r), /sync --from-hook --quiet --private --commit >/);
+    assert.match(hookText(r), /sync --from-hook --quiet --private --commit \|\| true \) >/);
   } finally { cleanupDir(r); }
 });
 
@@ -66,7 +66,7 @@ test("post-commit hook: --commit without --private (regular auto-commit)", () =>
   try {
     installPostCommitHook(r, "hunch", { commit: true });
     const h = hookText(r);
-    assert.match(h, /sync --from-hook --quiet --commit >/);
+    assert.match(h, /sync --from-hook --quiet --commit \|\| true \) >/);
     assert.doesNotMatch(h, /--private/);
   } finally { cleanupDir(r); }
 });
@@ -190,7 +190,7 @@ test("post-merge hook: queues repair-provenance in quiet hook mode, never applie
   try {
     installPostMergeHook(r, "hunch");
     const h = mergeHookText(r);
-    assert.match(h, /hunch repair-provenance --from-hook --quiet >/);
+    assert.match(h, /hunch repair-provenance --from-hook --quiet \|\| true \) >/);
     assert.doesNotMatch(h, /--apply/, "the hook only detects and queues; a human confirms with --apply");
     assert.match(h, /HUNCH_MERGE_SYNC/);
   } finally { cleanupDir(r); }
@@ -286,6 +286,8 @@ test("hunch index never installs any hook in a repo that never ran hunch init â€
 test("hunch doctor: both hooks missing points at hunch init, not hunch index (index alone can't fix this)", () => {
   const r = committedRepo();
   try {
+    // A clone of a project with Hunch: its memory came along, its Git hooks didn't.
+    mkdirSync(join(r, ".hunch"), { recursive: true }); writeFileSync(join(r, ".hunch", "config.json"), "{}\n");
     const run = runCli(r, "doctor");
     const out = `${run.stdout}${run.stderr}`;
     assert.match(out, /hooks:[\s\S]*âš [\s\S]*missing[\s\S]*post-commit[\s\S]*post-merge/);

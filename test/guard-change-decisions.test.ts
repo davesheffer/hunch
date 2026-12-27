@@ -7,6 +7,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { ConstitutionService } from "../src/constitution/service.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { indexRepo } from "../src/extractors/indexer.js";
@@ -114,6 +116,29 @@ test("a signed decision's structure check counts in the change that removes it",
   assert.equal(res.code, 1, res.out);
   assert.match(res.out, /removes it/);
 }));
+
+test("the assistant's merge verdict checks the structure too, also for a decision the change removes", { timeout: 60_000 }, async () => {
+  const r = repo();
+  let client: Client | undefined;
+  try {
+    r.decision("dec_a", { rejected_tripwires: [], conformance: [{ assert: "exists", subject: "keepMe" }] });
+    r.write("src/a.ts", "export function keepMe() { return 1; }\n");
+    r.commit();
+    r.git("checkout", "-q", "-b", "b");
+    client = new Client({ name: "verdict-test", version: "1.0.0" });
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: ["--import", TSX, CLI, "mcp"], cwd: r.root, env: { ...process.env, HUNCH_PRIVATE_DIR: "", HUNCH_PERSON_TOKEN: "" } as Record<string, string> }));
+    const verdict = async (): Promise<string> => ((await client!.callTool({ name: "hunch_merge_verdict", arguments: { base: "main" } })).content as Array<{ text: string }>).map((c) => c.text).join("\n");
+    r.write("src/a.ts", "export function other() { return 1; }\n");
+    r.commit();
+    assert.match(await verdict(), /BLOCK[\s\S]*dec_a "choice dec_a": keepMe/);
+    rmSync(join(r.root, ".hunch/decisions/dec_a.json"));
+    r.commit();
+    assert.match(await verdict(), /BLOCK[\s\S]*dec_a "choice dec_a": keepMe/, "gone with the change that breaks it");
+    r.write("src/a.ts", "export function keepMe() { return 2; }\n");
+    r.commit();
+    assert.doesNotMatch(await verdict(), /BLOCK|structure/);
+  } finally { await client?.close(); cleanupDir(r.root); }
+});
 
 test("a blocking policy counts in the change that removes it", () => withRepo((r) => {
   r.write("src/db.ts", "export function dbQuery(sql) { return sql; }\n");

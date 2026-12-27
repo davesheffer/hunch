@@ -42,7 +42,7 @@
 <details class="menu"><summary>Designs and documents</summary><nav aria-label="Documentation">
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
-<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents" aria-current="page">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents" aria-current="page">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
 <div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
@@ -55,7 +55,9 @@
 hunch import-adr docs/adr">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch import-adr docs/adr --dry-run</b>
 <i>$</i> <b>hunch import-adr docs/adr</b>
 ✓ imported 2 ADR(s) … 2 of them work as unsigned advice</code></pre></div>
-<p>From then on they work like other decisions: your assistant knows them, and what they rejected is <a href="/docs/veto">watched for</a>. If you change a file, run the import again.</p>
+<p>From then on they work like other decisions: your assistant knows them, and what they rejected is <a href="/docs/veto">watched for</a>.</p>
+<p>When an imported file changes later:</p>
+<ul><li>A new status, like &quot;Superseded by ADR-7&quot; or &quot;Rejected&quot;, is taken over by <code>hunch sync</code>, once it is committed. A decision a person signed stays as it is, and <code>hunch sync</code> tells you.</li><li>For a new text or a new file in that folder, <code>hunch sync</code> and <code>hunch drift</code> say so. Run the import again to take it over. Nothing you did not import is added by itself. Put <code>hunch: no</code> in a document's front matter to keep it out, and it isn't mentioned again.</li></ul>
 <p>The other way round, <code>hunch export-adr docs/decisions</code> writes your decisions as such files. Don't edit those by hand. They are written again next time.</p>
 <h2 id="rules-inside-your-documents">Rules inside your documents<a class="anchor" href="#rules-inside-your-documents" aria-label="Link to Rules inside your documents">#</a></h2>
 <p>Mark a paragraph, and it becomes a rule:</p>
@@ -77,17 +79,51 @@ hunch hld-approve design/checkout.md     # when every question is answered">Copy
 <i>$</i> <b>hunch hld-answer design/checkout.md --question q_… --skip</b>
 <i>$</i> <b>hunch hld-approve design/checkout.md     # when every question is answered</b></code></pre></div>
 <p>Only a person can approve a design, in a terminal. The approved file is then locked.</p>
-<p><code>hunch export-hld</code> writes one design document from the memory, to <code>docs/hld/HLD.md</code>. <code>hunch export-hld --check</code> tells you when it is out of date.</p>
+<p><code>hunch export-hld</code> writes one design document from the memory, to <code>docs/hld/HLD.md</code>. <code>hunch export-hld --check</code> tells you when it is out of date, and <code>hunch sync</code> brings it up to date. One that you edited or locked stays as it is.</p>
 <h2 id="lock-a-file">Lock a file<a class="anchor" href="#lock-a-file" aria-label="Link to Lock a file">#</a></h2>
-<p>A lock ties a file to your approval. Your assistant can't change it, and any other change is noticed.</p>
+<p>A lock ties a file to your approval. Your assistant can't change it, and any other change is noticed. The approval carries your name as Git has it. To use another one, add <code>--reviewed-by &lt;name&gt;</code>.</p>
 <div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch lock design/checkout.md</code></td><td>Lock it. Asks you in the terminal</td></tr><tr><td><code>hunch locks --check</code></td><td>Fail when a locked file changed</td></tr><tr><td><code>hunch unlock design/checkout.md</code></td><td>Release it. Asks you in the terminal</td></tr></tbody></table></div>
+<h2 id="specs">Specs<a class="anchor" href="#specs" aria-label="Link to Specs">#</a></h2>
+<p>A spec is an ordinary Markdown file in your repository. There is nothing to import. One line at the top marks it:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>---
+hunch: spec
+---
+# Checkout</code></pre></div>
+<p>You don't have to add that by hand. When your project has documents that read like a spec, your assistant asks you once which of them still hold, and marks those. You can also do it yourself:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch specs
+hunch specs --mark docs/checkout-design.md
+hunch specs">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch specs</b>
+No document is marked as a spec.
+
+These read like specs:
+  docs/checkout-design.md
+Mark the ones that still hold: hunch specs --mark &lt;files...&gt;
+
+<i>$</i> <b>hunch specs --mark docs/checkout-design.md</b>
+✓ docs/checkout-design.md
+
+<i>$</i> <b>hunch specs</b>
+Specs:
+  docs/checkout-design.md  (names 3 code files; last edited 2026-11-02, that code changed in 4 commits since)</code></pre></div>
+<p>From then on, when your assistant opens <code>src/checkout/pay.js</code> and the spec names that file, it gets the sentence that names it, with the file and line to read on. So write the file name where you describe what it must do.</p>
+<ul><li>A file that already has <code>type: spec</code> in its front matter counts too.</li><li>A file with a date in its name, a numbered <a href="#decision-documents">decision document</a>, or <code>status: draft</code>, <code>superseded</code> or <code>shipped</code>, counts as history and stays silent. <code>hunch: spec</code> on a dated file overrules the date.</li><li>When more than two specs name a file, your assistant gets those about the fewest files, the newest first, and the names of the others.</li><li>When a file is renamed, the spec keeps working under the old name. <code>hunch drift</code> tells you the line that needs the new one.</li><li><code>.md</code> and <code>.mdx</code> files count, in any folder. Left out are files that Git ignores, hidden folders and other people's code, such as <code>vendor/</code> or <code>node_modules/</code>.</li><li><code>hunch specs</code> also lists marked documents that stay silent because of their status, and <code>hunch specs --mark</code> says so at once.</li><li>A spec informs, it doesn't block. For something that must never happen, make it a <a href="/docs/memory">rule</a>.</li></ul>
+<h2 id="when-a-decision-changes">When a decision changes<a class="anchor" href="#when-a-decision-changes" aria-label="Link to When a decision changes">#</a></h2>
+<p>Documents repeat decisions, and go out of date when a decision is replaced. When your assistant replaces one, Hunch tells it at once which lines were written for the old one. It then suggests the new text, and you say yes:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch supersede dec_e290237499 --by dec_a97788f0df">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch supersede dec_e290237499 --by dec_a97788f0df</b>
+✓ dec_e290237499 superseded by dec_a97788f0df …
+Written for the replaced decision:
+- docs/cart.md:3 &quot;A cart is kept for a day.&quot;</code></pre></div>
+<p>Hunch finds a line when it names the decision, or when it was written in the same commit and says the same. It doesn't guess from the subject alone.</p>
+<p>If the line stays as it is, you hear about it again:</p>
+<ul><li><code>hunch drift</code> and <code>hunch sync</code> list it for a month, also for a decision that a teammate replaced. A line that still holds can stay; after that month nobody mentions it.</li><li>Where a spec has such a line, your assistant reads next to it that a newer decision came since.</li></ul>
+<p>The same goes for a decision you withdraw with <code>hunch remove</code>. The command shows the lines written for it, and <code>hunch drift</code> keeps naming a document that names the decision, until the text says that it was dropped.</p>
 <h2 id="keep-a-document-true">Keep a document true<a class="anchor" href="#keep-a-document-true" aria-label="Link to Keep a document true">#</a></h2>
 <p>Put a marker above a paragraph that repeats a decision:</p>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>&lt;!-- hunch:topic cart-life dec_e290237499 --&gt;
 We keep a cart for 24 hours.
 &lt;!-- /hunch:topic --&gt;</code></pre></div>
 <p>When the decision is replaced, you hear about it:</p>
-<div class="code"><button type="button" class="copy" data-copy="hunch heal">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch heal</b>
+<div class="code"><button type="button" class="copy" data-copy="hunch drift">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch drift</b>
 · docs.md — line 3: prose pinned to superseded dec_e290237499 (topic &quot;cart-life&quot;);
   the current decision is dec_a97788f0df — &quot;Cart kept for a week&quot;.
   Reconcile the prose with it, then re-pin.</code></pre></div>
@@ -99,9 +135,9 @@ We keep a cart for 24 hours.
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
 <ul><li>An imported document is advice until a person signs it.</li><li>A file with rule markers is read only after it was added to git.</li><li>Hunch reads diagrams as text. It can't read a picture.</li></ul>
 <nav class="turn" aria-label="More pages"><a href="/docs/dna-and-footprint"><span>Before</span>Project DNA and footprint</a><a class="next" href="/docs/smart-testing"><span>Next</span>Smart testing</a></nav>
-<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/designs-and-documents.md">This page on GitHub</a></p>
+<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/designs-and-documents.md">This page on GitHub</a></p>
 </main>
-<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#decision-documents">Decision documents</a><a href="#rules-inside-your-documents">Rules inside your documents</a><a href="#a-design">A design</a><a href="#lock-a-file">Lock a file</a><a href="#keep-a-document-true">Keep a document true</a><a href="#a-wiki">A wiki</a><a href="#limits">Limits</a></nav>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#decision-documents">Decision documents</a><a href="#rules-inside-your-documents">Rules inside your documents</a><a href="#a-design">A design</a><a href="#lock-a-file">Lock a file</a><a href="#specs">Specs</a><a href="#when-a-decision-changes">When a decision changes</a><a href="#keep-a-document-true">Keep a document true</a><a href="#a-wiki">A wiki</a><a href="#limits">Limits</a></nav>
 </div>
 <footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
 <script defer src="/_vercel/insights/script.js"></script>

@@ -1,5 +1,175 @@
 # Changelog
 
+## 2.3.0 — 2026-12-26
+
+One yes, and it takes care of itself.
+
+- **Install once.** [A plugin for your Claude account](docs/features/plugin.md) offers Hunch in every project that has none. One yes sets up everything, for every assistant, for teammates and for cloud sessions, and "always" keeps it up to date.
+- **Nothing to maintain.** Rules and records follow files that move, documents follow decisions that change, and a daily check names what is out of date.
+- **Three commands are enough:** `hunch`, `hunch sync` and `hunch why <file>`.
+- **More accurate.** More rejected ideas are noticed when they come back, with fewer false alarms, and memory in any language is found.
+- **Safe to talk to.** Passwords and keys you say in chat stay out of the memory, and private memory stays out of the repository.
+
+Run `hunch update` in each repository to get it.
+
+### Everything that changed
+
+- **A spec is an ordinary document in your repository.** Mark it with one line, `hunch: spec`, by hand or with `hunch specs --mark`. When your assistant opens code the spec names, it gets the sentence that names it. `hunch specs` lists your specs and the documents that read like one. Your assistant asks you once which of those still hold. A spec keeps working when a file it names is renamed, and `hunch drift` gives the new name. Nothing is imported or copied.
+- **Documents follow when a decision is replaced.** Hunch tells your assistant at once which lines were written for the old decision, so the text changes in the same commit. It goes by the decision's id and by the commit the text came from, not by the subject.
+- **`hunch drift` says what to do about each finding.** `hunch heal` said the same in other words and is now part of it. Drift also finds a document that still follows a replaced decision without a marker.
+- **`hunch spec-sync` is gone.** Specs as documents take its place. The command says so for one version.
+- **Rules arrive when Claude Code was started somewhere else.** Hunch left out what its rule files hold, because Claude Code reads those itself. It does so only for the folder the session started in, so a session started in a parent folder, a subfolder or another worktree missed those rules at the edit. Hunch now says them there.
+- **One install for every project.** A plugin for your Claude account brings a project's memory to any session, on your computer or in the cloud, whatever folder it starts in. It goes by the file, the command or the project your prompt names. In projects without Hunch it says nothing and costs no tokens. Where a project runs its own Hunch, of any version, that one speaks and nothing comes twice. From a folder above several projects the `hunch_*` tools are not offered; the memory still arrives with the files.
+- **The plugin looks across your projects.** When you work in one project, your assistant hears what the projects beside it recorded about it: that prices come in cents, or that a call needs a key. That also works in a project without memory of its own. Only projects of the same owner count, and those you commit in on this machine, so a stranger's clone can't speak.
+- **Asking and saving work from above your projects.** In a session started in the folder that holds your projects, your assistant can ask a project why something is so, and save a decision, rule or finding in the project you mean.
+- **The plugin keeps Hunch up to date.** When you edit in a project whose own Hunch is behind, your assistant asks you once whether to update it. Say "always" and every project you work in is updated from then on, each in a small commit of its own. Without your yes nothing changes, nothing is pushed, and your unfinished work stays out of it.
+- **The plugin offers Hunch where a project has none.** Your assistant asks once per project, after doing what you asked. A yes sets it up on the spot. No is kept in a small file, `.hunch-removed`, so cloud sessions don't ask again either. Ask "do I have Hunch here?" to change your mind.
+- **Memory works across languages.** A decision or rule saved in Hebrew, Arabic or any other language gets one line in English beside it, so a question in English finds it, and your assistant searches in English too when you write in another script. The original stays as you said it.
+- **Three commands are enough.** `hunch` shows what it remembers, what it did this week and what needs you. `hunch sync` puts memory, documents and team in order and tells you what it can't decide. `hunch why <file>` explains a file. All other commands still work; `hunch help --all` lists them. One change: to save a decision from your last commit by hand, type `hunch sync HEAD`.
+- **Hunch looks for outdated text by itself.** Once a day it checks for documents and files that still follow a replaced decision. Claude Code or Codex tells you once and offers to fix it. `hunch switches daily_check off` stops it.
+- **An order to deploy brings the rules for it.** "Deploy the shop to production" opens no file, so the rules about deploying never came. They now arrive with the order, blocking ones too. The same goes for releasing, rolling back and migrating.
+- **More rejected ideas are noticed when they come back.** "No md5 for passwords" now also holds in the import script, not just in the folder that was open when it was decided; a decision that speaks of one folder still covers only that folder. A decision for one broker or library no longer excuses the others of its kind. In the last exam with decisions Hunch had never seen, it noticed 83 of 106 comebacks, with 1 false alarm in 120.
+- **Fewer false alarms.** Lines that take the old thing out (`localStorage.removeItem`, `drop column`), messages that only talk about it, and Go packages marked `// indirect` no longer count. Neither do another library of the same maker, a pause that repeats nothing when retry loops were rejected, or data files that happen to hold the word.
+- **Shorter texts and faster prompts.** What your assistant reads about Hunch itself at the start of a session is shorter, old session files are cleaned up every six hours instead of on every prompt, and rules about other folders are passed over at once.
+- **No `hunch init` in every copy.** Git doesn't copy its hooks when somebody clones, so in a teammate's copy, and in every cloud session, memory that was saved there never reached a commit. The first assistant session now adds the Git hooks by itself, once, and says so. Where they can't be, such as with only the plugin, saved memory joins the commit your assistant makes.
+- **One yes sets up everything.** When the plugin asks whether to add Hunch to a project, a yes now installs it for every supported assistant and for teammates without the plugin, and keeps it up to date. "Always" also adds what an older setup never had, such as newer hooks for Cursor and Copilot.
+- **Rejected things that sneak back in.** Hunch now also notices a rejected library that returns inside another package, as a container image, through its own config file, or by a setting that switches it on (`queue_adapter = :delayed_job`). And it stays quiet when a function was only rejected for one use: `parseFloat` for money says nothing about a weight. It also notices a rejected service that is called directly by its web address, and a rejected tool that comes back with its own file (`.tool-versions`, a notebook) or on a script's first line. "Redis streams" is about streams, not about every use of Redis.
+- **Git hooks that keep working.** They are now really added in a fresh clone used with Claude Code, and with tools that don't say when a session starts. After a Node upgrade they pointed at a Node that was gone, and a strict guard then refused every commit: now the commit goes through, Hunch says so, and the next session repairs them. `hunch sync` repairs them too, and `hunch` names it when new memory can't reach your commits.
+- **Commits don't wait for Hunch.** A program that reads what `git commit` prints (an editor, a script) waited until Hunch had finished its work in the background. It no longer does.
+- **Committing chosen files takes memory along.** `git commit <file>`, which is also how some editors commit, left saved memory behind every time.
+- **Husky in a copy whose packages aren't installed yet** is recognised, so nothing is written that husky would leave behind. Where Git's hooks are switched off, `hunch init` says so and sets up the rest instead of stopping halfway.
+- **Private means private.** `hunch private` now moves all of this project's memory out of the repository and commits none of it here any more. It used to need `--migrate`, and without it most records were still committed in the open. To keep the memory in the repository and send only what is marked private, use `--keep-public`. A project that already says which kinds stay public keeps that choice.
+- **Merging worktrees no longer stops on Hunch's own file.** After a commit its record waits as a new file for the next one. A worktree's commit took it along, and Git then refused to merge that branch back over the waiting file. The waiting copy now steps aside.
+- **A review job no longer reads a note as a breakdown.** With memory in another repository, `hunch check --format sarif --public-only` printed a note on the error stream, and a job that treats that as a failure went red. The note is now inside the report.
+- **A prompt typed above your projects brings its memory.** In a session started in the folder that holds your projects, "deploy the shop to production" now brings the shop's rules, as it does inside the shop.
+- **Notebook edits are checked.** Claude Code changes notebooks with a tool of its own, and Hunch never saw it, so even a blocking rule in strict mode let the change through. An existing project gets this with `hunch update`.
+- **A rule about one helper arrives in time.** "Today is always computed with todayInShop" stayed away when your prompt only said "today" and the work was in another file. The word such a rule is about is now enough.
+- **The first file in a new folder gets the folder's rules.** A rule for `migrations/**` stayed silent until the folder held a file.
+- **When a command writes many files, no rule is missed.** Only the first three files were looked at, and a rule for all of them was told three times. Now each rule comes once, and folders with rules of their own come first.
+- **A file's own past bug is no longer pushed out by general rules.** With eight rules for every file it dropped off the list. A list that was cut now always says how many more there are and how to see them.
+- **Asking in German, French or any other language.** Your words alone don't find a rule saved in English. Your assistant is now told so and looks in English as well; before, it only heard this for other scripts, such as Hebrew.
+- **Codex in a subfolder follows the right rules.** Started in `packages/api`, its changes were judged as if they were made at the top of the project, so rules and refusals didn't apply.
+- **Codex saves a rule without an extra step.** As in Claude Code, a rule you state goes into its closing message and Hunch saves it from there. Other assistants are no longer asked for a line that nobody read; they are asked to save it with the tool.
+- **The pull request check runs in a merge queue.** It also runs again when a pull request gets another target branch, and a run that was cancelled no longer leaves a comment. A new title costs nothing. Run `hunch update` or `hunch ci` to get the new workflow file.
+- **Your memory stays out of your npm package.** `npm publish` takes every file along when `package.json` has no `files` list, and so it took `.hunch/`. Hunch now adds its folders to an `.npmignore` you have, and otherwise `hunch init` and `hunch doctor` tell you what to add.
+- **Quiet commits.** The check at the commit says nothing when no rule has to do with the change. Hunch's own files no longer count as changed files, a rule that can't be checked gets one line, and the empty `rationale: —` is gone.
+- **Turned down for one use, free for the others.** "Redis sessions" no longer warns about Redis for a cache, and "JWT in localStorage" no longer warns about every token library or every use of localStorage.
+- **Replace a decision in one step.** `hunch new decision … --supersedes <id>` saves the new decision and closes the old one. When a topic already has a decision, the message names this command.
+- **An assistant that tries `hunch record-constraint` hears what to do instead.** That command is for a person. The message now names the way an assistant saves a rule, and shows the command as it was typed.
+- **Hunch says when Node is too old.** With a Node before 22.13 the hooks stayed silent and nothing arrived. Claude Code and Codex now say it once at the start of a session.
+- **`CLAUDE.md` and `AGENTS.md` can be one file.** A `CLAUDE.md` that is a link to `AGENTS.md` stays a link, and one that imports it with `@AGENTS.md` no longer gets the same section twice.
+- **Asking for Hunch back after `hunch uninstall` works.** The plugin found the memory and stayed silent. A yes now brings Hunch back with the memory that is still there.
+- **Settings files saved by some Windows editors work.** They start with an invisible mark (a BOM), and Hunch refused them as broken. It now reads them and keeps the mark.
+- **A project opened through a linked folder is one project.** The plugin took the link and the folder for two, and on Windows also paths that differ only in upper and lower case.
+- **A renamed file or folder can't slip out of its rules.** Renaming a file and breaking its signed rule in the same change passed the check. The check, the comparison with rejected ideas and the word before an edit now know a file under its earlier name too, also before the rename is committed, and for rules, decisions, bugs and findings alike.
+- **Records follow a move by themselves, for everybody.** The commit that renames a file also corrects the records that name it, so teammates get both together. That includes whole folders and past bugs. When someone without Hunch renamed something, your copy is corrected after the pull.
+- **A rule that covers nothing is reported.** When all the files of a rule are gone, `hunch drift`, `hunch sync` and `hunch status` say so. Rules made ahead of their files are left in peace.
+- **A rule said for a second place holds in both.** Saving the same draft again for another file took it away from the first. The same goes for two people who each save it on their own branch.
+- **No repair asked after deleting a file.** Hunch's own notes about a commit no longer count as out of date when a file they name is deleted later.
+- **One decision after an amend, also when it was pushed.** Changing a commit you had already pushed left its decision in force twice.
+- **A reversed draft rule says so.** When a newer rule takes the place of a draft, your assistant now reads "being replaced by" with the old one, instead of two rules that contradict each other.
+- **Records stay on their branch.** After switching branches, the waiting record of another branch's commit lay in the folder and `git add -A` committed it there. It is now put aside and goes with its own branch.
+- **`git stash pop` works after a commit.** With a new record in the stash, the commit wrote it again and the pop failed.
+- **`hunch` names records it can't read.** A rule file with a merge conflict in it was not used, while `hunch` said nothing needed you.
+- **A record you ask to keep private is private wherever your assistant writes that.** When `private: true` stood next to the record instead of inside it, Hunch dropped it without a word and saved the record in the repository. Both places count now, and an argument Hunch doesn't know is refused with the right names instead of ignored.
+- **Documents made from the memory leave with it.** After `hunch private`, the exported decision and design documents still told everything that had just moved out. They are now written again without it, and one you edited by hand is named before you commit.
+- **Your memory follows you to your other computer.** With memory in a private repository, what you saved on one computer reached the other only after a `hunch private --sync`. A new session now fetches it in the background, at most once a minute, and nothing waits for it. On a computer where that memory isn't connected, Hunch said "nothing yet" and "everything is in order". It now says that the memory is elsewhere and how to connect it.
+- **`hunch init` works before the shared memory is connected.** In a new copy or a cloud session it stopped with an error and set up nothing. It now sets up that copy, says that the team's memory isn't connected, and leaves that step to you. The start page has the lines for a cloud session.
+- **Teammates hear once that the team's memory isn't connected.** Your assistant tells somebody who has committed in the project one time. A stranger who only cloned it is left alone.
+- **One memory repository for one project.** Two projects connected to the same repository mixed without a word, and each assistant was told the other project's reasons. Hunch now refuses the second. Memory from before this keeps working.
+- **"Not here yet" is no longer reported as broken.** Shared memory often arrives before the code it is about. `hunch sync` now says so in one line instead of listing it under what needs you.
+- **Merging an old branch no longer brings the memory back.** A branch from before the memory moved out put its records back into the repository, and `hunch sync` found that fine. The merge and `hunch sync` now move them out again and say which ones.
+- **`hunch private --keep-public` works on a project that is already private.** It said it was done and changed nothing. New records now go into the repository again. `hunch memory-policy status` shows the setting that is really used.
+- A session's first prompt no longer waits for the shared memory when the start of the session already fetched it.
+- The assistant's merge verdict also checks what decisions say about the structure, like `hunch check`.
+- The daily check speaks in every assistant that shows Hunch's messages, not only in Claude Code and Codex.
+- A private project that is cloned while a session runs says at the first edit that its memory isn't connected.
+- A plain `cat`, `head`, `tail` or `sed -n` of one file no longer brings its rules twice in Claude Code versions that load them by themselves.
+- A memory that two projects shared is only claimed by the project whose files it names.
+- The plugin doesn't ask to add Hunch to a try-out in the temporary folder.
+- `hunch sync` names memories in another language that have no English line, and `hunch edit <id> --english` adds one. Your assistant may do that without changing the words or the signature.
+- **A reverted pull request no longer takes unrelated rules along.** A rule about mail that was saved while you worked on the cache went away for everybody when the cache was reverted. It now stays. Where it is already missing, `hunch sync` brings it back and says so.
+- **A rule follows when most of its folder moves.** Making a package out of a folder and leaving one file behind left the moved code without its rule. The rule now covers both places. If the files went to several places, `hunch sync` and `hunch drift` name the rule instead of guessing.
+- `hunch supersede` refuses a new decision that is itself withdrawn, and `hunch drift` no longer advises it. Following that advice could leave no decision in force.
+- **Damaged rules are named everywhere.** A rule with a mistyped value was off while `hunch sync` said that everything is in order. `hunch`, `hunch sync` and `hunch doctor` now give the same count, and `hunch doctor` says what is wrong and finds the last copy that can be read.
+- A record saved by a Windows editor, or a rule's place written as `/src/pay/**` or `./src/pay/**`, now works.
+- **A path means the file in the folder you work in.** In a package of a monorepo, a rule about `src/config.ts` was saved for a file at the top of the repository that didn't exist, and nobody ever got it. Saving and asking now both mean the package's own file, for patterns like `src/**` too. Where the top has the same name, Hunch says which one it took.
+- **A submodule's own rules arrive in the main project too.** Working from the main project, an edit in a submodule with its own Hunch memory got no word from it, not even from a blocking rule. The same goes for commands, for questions, and for another repository inside the project that you use Hunch in yourself.
+- **A sparse checkout no longer looks like a project without memory.** `hunch init` set up an empty memory over the team's and changed its settings. It now brings the memory into your checkout as it is, and every other command says that it is left out. The plugin doesn't offer to add Hunch there.
+- **Passwords and keys you say in chat stay out of the memory.** Only some kinds were recognised: a Stripe, Google, GitLab, npm or SendGrid key, a Slack webhook address or "the password is …" was saved and committed word for word. They are now left out of every record, also one made from a commit message, a failing test or a rule you type yourself. The rest of the sentence stays and Hunch tells you in one line. What is already saved isn't changed: if a key is in there, replace the key.
+- **"No Alpine" also counts when the decision names its image.** With "use `python:3.12-slim`, not Alpine", a change to `python:3.12-alpine` went by without a word. An option that names an exact image, such as `node:22-alpine`, is checked too.
+- A rejected library is also noticed in every form of a Gradle version catalog, and where a build file uses the catalog's name for it.
+- **A rule can leave files out.** `--scope "src/**,!src/old/**"` covers everything in `src` except the old folder. Such an exception was accepted at sign-off before and then ignored, so the rule still stopped edits there.
+- **A sign-off answer is never lost without a word.** When a reply to the question can't be read, or the question is no longer open, your assistant hears that nothing was recorded and asks again. "Yes, but not the third" is understood, and two conversations can each have their own list waiting.
+- **Signing a rule that replaces another ends the old one.** The question names it. Before, both stayed in force. If you discard the new rule, the old one is no longer marked as being replaced.
+- **"Is it still right?" can be answered in chat and with `hunch signoff`.** Saying yes to a decision whose review date passed gives it a new date. `hunch` now also counts every open question that `hunch escalations` lists.
+- **What you were still weighing comes back to you.** If you stopped in the middle of a choice, only your teammates' assistants heard about it. Yours now hears once per session where you stopped, when you work on the same subject or file. `hunch` counts what is not decided yet.
+- **A plan or a "no" stays one when more is said about it.** Recording it again without a status made it a decision in force. It now keeps its status, and the answer says when one changes. A decision you threw away comes back only when your assistant says that you decided it after all.
+- **A resolved finding that comes back is open again.** Recorded again with a new observation, it stayed "resolved" and nobody was told.
+- **Thoughts don't stay open by accident.** After a decision, your assistant is asked about the open thought it may answer. An option you ruled out can count again. Dropping or settling a thought that isn't there names the open ones instead of saving a second one, and a thought is open again when its decision is thrown away.
+- **A rule for two places holds in both.** `Hunch rule: ... (src/pay.ts and src/queue.ts)` held in one of them, or in the whole project. A place Hunch can't read is now handed back to the assistant.
+- A rule saved without a reason no longer gets a text about its missing signature as its reason.
+- **People on different versions no longer undo each other's records.** What a newer Hunch wrote in a record stays when this version changes that record. An English line that an older version dropped comes back with `hunch sync`.
+- **`min_version` now does what it says.** A Hunch older than the project asks for refuses to save, and `hunch` and `hunch sync` say to update. Reading keeps working. Before, only `hunch doctor` mentioned it.
+- **Off for a moment is off for you only.** `hunch firmness off --here` switches Hunch off in your own copy. Without `--here` it is for the project, and Hunch no longer slips that change, or any other you make in `.hunch/config.json`, into your next commit. While Hunch is off, `hunch` and `hunch sync` say so.
+- **A typing error in `.hunch/config.json` is no longer silent.** `hunch` and `hunch sync` said all was well while nothing was being saved.
+- **`hunch why` gives the reason.** For a commit remembered without a model it showed what changed; it now shows what your commit message said.
+- **`hunch why` on a mistyped path says so** and names the file you probably meant. An unknown record is an error, and a question is searched for in the memory. All three used to read as "nothing recorded".
+- **Small commits leave nothing behind.** Without a model, every "tweak" became a decision that marked the ones before it as out of date. A changed setting is still remembered.
+- **`hunch update` finishes the job.** It adds what a new version listens to in the assistants you already use, which took a `hunch init` before. Without a network it says so in one line.
+- `hunch lock`, `hunch unlock` and `hunch hld-approve` take your name from Git. They used to stop and ask for `--reviewed-by`.
+- `hunch footprint` no longer counts its own measuring as something shown to your assistant.
+- **Replacing a decision finds the document lines that say the same in ordinary words.** Short sentences such as "A cart is kept for a day" were never named. A line you leave as it is stays in `hunch drift` and `hunch sync` for a month, and your assistant reads next to it in a spec that a newer decision came since.
+- **Withdrawing a decision names the documents that follow it.** `hunch remove` shows the lines, and `hunch drift` keeps naming the document. Both said nothing.
+- **Specs are found in every folder.** Documents in a folder called `site`, or five folders deep, were never read, and `.mdx` files neither. Other people's documents in `vendor/` are no longer offered. `hunch specs --mark` says when a document stays silent because of its own status.
+- **A finding that was fixed is no longer told as true.** A commit that says `fix: … (fnd_…)`, "fixes", "closes" or "resolves" with the finding's id settles it, `hunch sync` says so, and a revert opens it again. For the others your assistant reads when it was seen, and that the file changed since.
+- **An imported decision document that changes is noticed.** `hunch sync` takes over a new status when nobody signed the decision, and says so for signed ones, for changed text and for new files in that folder. The design document of `hunch export-hld` is brought up to date too. `hunch: no` in a document's front matter keeps it out for good.
+- **A new decision that takes what another turned down is asked about.** `hunch new decision` asks whether it replaces the other one, and `hunch drift` and `hunch sync` name the two until that is settled.
+- When more than two specs name one file, your assistant gets the newest ones, and the names of the others.
+- A rule your assistant states is saved also when its turn goes on afterwards, for example because Hunch still asks for a check. It used to be lost without a word.
+- A rule that you correct in one session reaches your other open sessions with your next message there. Until now they kept the old one until the next commit.
+- What you type in your editor while your assistant runs the tests is no longer blamed on it. And in `strict`, the same lines in the same file don't hold up its answer again after your next message.
+- After a compaction in the middle of its work, your assistant still knows how to save a rule and which task it is on.
+- Fewer repeated lines: the reminder that a change was never checked comes once per change and stops when you commit, and "yes", "go on" or "thanks" no longer brings the task line again.
+- The task of a session you closed in the middle is closed and recorded a day later, not left open for good.
+- With several sessions on one shared memory, Hunch sometimes refused to answer because another session was just saving. It no longer does.
+- **Fast in a huge project.** In a project the size of Kubernetes, an edit waits about a third of the time it did, because Hunch reads only what is about that file.
+- **A rule said in chat is kept exactly as written.** Code, any alphabet, long lines, folders with brackets and more than five rules at once all arrive. Some were dropped without a word before, or held for the whole project.
+- **The same rule said twice stays one rule,** also with another full stop, quote or capital. The same choice asked the other way round is one question.
+- **A rule that may contradict another on the same files is asked about.** Hunch saves it and asks which one holds.
+- **Questions in words find the right decision,** also in a project that has rules for every file. Those used to hide the rest.
+- **Japanese, Chinese and Korean are found by the words inside a sentence.** And plain English is no longer mistaken for another language because of one word.
+- A rule for a folder is no longer called stale because of the next commit.
+- Imported decision documents: one that replaces another is in force, and names in any alphabet are read. If you imported before, run `hunch import-adr` again.
+- **`hunch sync` leaves no second command to run.** It updates an outdated `CLAUDE.md` or `AGENTS.md` itself, fetches your team's newest memory first, and says when it can't reach it and how many saved changes wait.
+- **When two people replace each other's decision, Hunch asks which one stands.** After the merge neither was in force, and `hunch sync` found that fine.
+- **A record that Git merged with two versions in it is put together again** by `hunch sync` and after a merge. That happens when somebody without Hunch commits the conflict marks.
+- **After a squash or rebase merge** a branch's decisions are no longer called lost or out of date.
+- `hunch shared --trust` adds the commits you made before joining.
+- When your team's memory moves to another address, Hunch says so, what to do, and whether something was never sent. The advice used to be to delete the folder.
+- **A failed or empty commit takes no memory along.** With nothing staged, `git commit` turned into a commit of memory alone, and so did an empty commit that only starts a deploy.
+- **Naming a finding in a commit leaves no changed file behind.** That stopped `npm version` and other release tools.
+- **A commit that touches many rules shows the eight most important ones** and counts the rest. Unsigned rules for every file are one line.
+- `hunch test` no longer calls two tests that break together a repeated bug, and a failure is remembered for the code under test.
+- **Outside a Git project `hunch check` fails.** It used to pass without having checked anything. A project without Hunch now says so, and `hunch ci` says what to run on GitLab, Bitbucket and Azure.
+- `hunch help --all` says in plain words what each command does, saving a rule gives a short answer, and `hunch new` says when the file of a rule doesn't exist.
+- `hunch` also counts the rules nobody signed yet, and `hunch footprint` prints only its result.
+- **What you save about a folder or a pattern reaches your assistant at every file in it.** Decisions, bugs and findings saved for a folder never came at an edit, and in assistants without rule files a rule on `k8s/` didn't either.
+- **When an assistant changes several files in one go,** as Codex and Copilot do, the memory of all of them arrives, not only of the first.
+- **A script that brings back something you decided against is noticed too,** right after it ran.
+- Rejected packages are noticed in notebooks, and a rejected package manager by the lock file it leaves.
+- A rule for "*.sql" covers SQL files in every folder.
+- Searching two words finds the records about one of them when no record holds the other.
+- Name a file by its short name ("fix total.ts") and its memory comes along.
+- Commands that work in another worktree get its memory.
+- In assistants without rule files, a rule for the whole project is said once a session instead of at every file.
+- **An older Hunch no longer takes a team's project back to its own version.** `hunch init` with an older one on one computer changed the settings for everybody. It now refuses and says what to install.
+- **`hunch` and `hunch sync` see more that is wrong:** assistants that still use an older Hunch, a settings file with a typing error, and a fresh clone without Git hooks, which `hunch sync` adds.
+- **In a folder that can't be written to,** Hunch still answers from memory and says why it saves nothing.
+- `hunch init` sets nothing up in your home folder, and what lies there no longer affects the folders below it.
+- After a no to the plugin's question, Hunch says that it was a no and how to change it.
+- Shorter endings: `hunch update` says in one line what to do next, `hunch init` names the step that fits the project, and `hunch doctor` is one line where Hunch isn't set up.
+
 ## 2.2.0 — 2026-12-26
 
 The agent knows before it writes.

@@ -29,6 +29,19 @@ function globToRegExp(glob: string): RegExp {
   return re;
 }
 
+/** The folders before the first wildcard, null when there is none. Most rules are about another part of the project, and a look at the start of the path settles those. */
+const fixed = new Map<string, string | null>();
+function fixedFolders(glob: string): string | null {
+  let known = fixed.get(glob);
+  if (known === undefined) {
+    const at = glob.search(/[*?]/);
+    known = at < 0 ? null : glob.slice(0, Math.max(0, glob.lastIndexOf("/", at)));
+    if (fixed.size >= 5_000) fixed.clear();
+    fixed.set(glob, known);
+  }
+  return known;
+}
+
 function compileGlob(glob: string): RegExp {
   // Collapse runs of consecutive "**" segments so "**/**", "a/**/**/b" etc.
   // behave like a single globstar (avoids a spurious leading slash / no-match).
@@ -88,6 +101,13 @@ export function braceProblem(glob: string): boolean {
   return depth !== 0;
 }
 
+/** A pattern without a folder ("*.sql", "Dockerfile*") as people mean it: in every folder, like in a
+ *  .gitignore. For a scope that is being saved; one on record keeps matching what it always did. */
+export function inEveryFolder(glob: string): string {
+  const out = isExclusion(glob) ? "!" : "", name = glob.slice(out.length);
+  return /^[^/]*[*?][^/]*$/.test(name) && !/^\*+$/.test(name) ? `${out}**/${name}` : glob;
+}
+
 /** Does a concrete path match a glob? Also returns true when the glob is a bare
  *  directory prefix of the path (so "src/auth" matches "src/auth/x.ts"). */
 export function pathMatchesGlob(path: string, glob: string): boolean {
@@ -98,12 +118,29 @@ export function pathMatchesGlob(path: string, glob: string): boolean {
   return expandBraces(norm(glob)).some((g) => matches(p, g));
 }
 
+/** A scope entry with "!" in front takes files out of the scope. */
+export const isExclusion = (glob: string): boolean => glob.startsWith("!");
+/** The entries that say what a scope covers, without the ones that take files out. */
+export const included = (scope: readonly string[]): readonly string[] => (scope.some(isExclusion) ? scope.filter((g) => !isExclusion(g)) : scope);
+/** Does a scope take this path out? An exclusion wins over every other entry, in any order. */
+export const leavesOut = (path: string, scope: readonly string[]): boolean => scope.some((g) => isExclusion(g) && pathMatchesGlob(path, g.slice(1)));
+/** Does a scope cover this path? The one matcher for every reader of a rule. An empty scope covers
+ *  nothing here: a caller that reads it as "every file" asks for that first. */
+export const scopeCovers = (path: string, scope: readonly string[]): boolean => scope.some((g) => !isExclusion(g) && pathMatchesGlob(path, g)) && !leavesOut(path, scope);
+/** A scope that names no part of the project. Such a rule holds for a file as for any other, and says nothing about a word or a question. */
+export const holdsEverywhere = (scope: readonly string[]): boolean => included(scope).some((g) => /^(?:\*\*?\/?)+$/.test(norm(g)));
+/** A scope as a person reads it: "src/**, except src/old.ts". */
+export function scopeWords(scope: readonly string[]): string {
+  const out = scope.filter(isExclusion).map((g) => g.slice(1));
+  return included(scope).join(", ") + (out.length ? `, except ${out.join(", ")}` : "");
+}
+
 function matches(p: string, g: string): boolean {
   if (g === p) return true;
-  if (globToRegExp(g).test(p)) return true;
+  const folders = fixedFolders(g);
   // bare-prefix convenience: "src/auth" ~ "src/auth/**"
-  if (!/[*?]/.test(g) && p.startsWith(g.endsWith("/") ? g : g + "/")) return true;
-  return false;
+  if (folders === null) return p.startsWith(g) && (g.endsWith("/") || p[g.length] === "/");
+  return p.startsWith(folders) && globToRegExp(g).test(p);
 }
 
 /** Do two concrete repo paths identify the same path at different prefix depth?

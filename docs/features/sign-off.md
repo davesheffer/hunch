@@ -33,9 +33,19 @@ con_0442e056c6 (4477) - apply, discard, change or archive?
 | **change** | You say what should be different. Your assistant proposes a new wording and asks again |
 | **archive** | It is put away and stays readable |
 
-For records that can't block, short everyday words do, in English or Hebrew: "yes", or "keep the first, drop the second". For a blocking rule Hunch always asks once more. To take back the last answer, say "undo sign-off".
+For records that can't block, short everyday words do, in English or Hebrew: "yes", "yes, but not the third", or "keep the first, drop the second". For a blocking rule Hunch always asks once more. To take back the last answer, say "undo sign-off".
 
 You don't have to wait for a session. Say "that rule about dates is out of date", and the same questions follow.
+
+When a rule was recorded to replace an older one that nobody signed, the question names the older rule. Applying the new one ends the old one; discarding the new one leaves the old one as it was.
+
+## Is it still right?
+
+A decision can name the reason it rests on, with a date to look at it again. When that date has passed, or the reason is gone, the decision waits here too. It stays in force until you answer:
+
+- **apply**, or "yes": it is still right. A dated reason gets a new date, as far ahead as last time.
+- **archive**: it no longer applies.
+- **change**: you say what should be different.
 
 ## In the terminal
 
@@ -83,10 +93,10 @@ Everyone can sign. A signature belongs to the exact text. If you change the word
 
 ## Limits
 
-Sign-off in chat works when your assistant passes your messages to Hunch, as Claude Code does. It doesn't work with `hunch firmness off`. The terminal always works. A question in chat stays open for 12 hours.
+Sign-off in chat works when your assistant passes your messages to Hunch, as Claude Code does. It doesn't work with `hunch firmness off`. The terminal always works. A question in chat stays open for 12 hours. Each conversation keeps its own list of questions, so two can wait side by side.
 
 ## Common problems
 
-**I answered and nothing happened.** Answer with the id from the question: `con_0442e056c6 apply`.
+**I answered and nothing happened.** Hunch reads clear answers only, and tells your assistant when a reply right after the question wasn't one, so that it asks again. Nothing is ever recorded on a guess. To be sure, answer with the id from the question: `con_0442e056c6 apply`.
 
 **`hunch signoff` only prints a list.** It was not started in a terminal where you can type.

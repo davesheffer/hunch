@@ -16,7 +16,7 @@
  * every edit regardless. Kill switch: HUNCH_HOOK_DEDUP=0.
  */
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, rmSync, rmdirSync } from "node:fs";
 import { join } from "node:path";
 import { isFilterableSelectionId } from "./taskSelection.js";
 import { tmpdir } from "node:os";
@@ -38,7 +38,7 @@ function oneAtATime<T>(file: string, change: () => T): T {
       Atomics.wait(sleeper, 0, 0, 5);
     }
   }
-  try { return change(); } finally { if (held) rmSync(lock, { recursive: true, force: true }); }
+  try { return change(); } finally { if (held) try { rmdirSync(lock); } catch { /* taken for a dead one */ } }
 }
 
 /** Decide whether this injection should be the FULL grounding block or a delta
@@ -71,7 +71,7 @@ export function injectionMode(sessionId: string | undefined, key: string, conten
       if (map[key] === hash) return "delta";
       map[key] = hash;
       const keys = Object.keys(map);
-      if (keys.length > MAX_KEYS) for (const k of keys.slice(0, keys.length - MAX_KEYS)) delete map[k];
+      if (keys.length > MAX_KEYS) for (const k of keys.slice(0, keys.length - MAX_KEYS)) if (k !== SINCE) delete map[k];
       writeFileSync(file, JSON.stringify(map));
       return "full";
     });
@@ -135,6 +135,15 @@ export function sessionNote(sessionId: string | undefined, key: string, value?: 
   } catch { return undefined; }
 }
 
+const SINCE = "since";
+/** When Hunch first heard of this session, or when it was `cleared`; 0 when that can't be remembered. */
+export const sessionSince = (sessionId: string | undefined, cleared = false): number =>
+  Number((cleared ? undefined : sessionNote(sessionId, SINCE)) ?? sessionNote(sessionId, SINCE, String(Date.now())) ?? 0);
+
+/** What a session did, unlike what it was told, still holds after a compaction. */
+const DONE = /^(?:said:|saved-here$|since$)/;
+/** Set by a reset: the session knew how to save a rule, and has to hear it again. */
+export const KNEW_HOW_TO_SAVE = "knew-how-to-save";
 /** Forget everything injected into a session. Compaction summarizes injected
  *  grounding out of the agent's context while the dedup map still says
  *  "delivered" — so on PreCompact / SessionStart[source=compact] the map must
@@ -144,7 +153,11 @@ export function resetSessionInjections(sessionId: string | undefined): void {
   try {
     if (!sessionId) return;
     const file = join(hookCacheDir(), `${sessionId.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80)}.json`);
-    rmSync(file, { force: true });
+    const had = openedMarks(sessionId, "")?.map ?? {};
+    const kept = Object.fromEntries(Object.entries(had).filter(([key]) => DONE.test(key)));
+    if (had["correction-watch"] || had[KNEW_HOW_TO_SAVE]) kept[KNEW_HOW_TO_SAVE] = "1";
+    if (Object.keys(kept).length) writeFileSync(file, JSON.stringify(kept));
+    else rmSync(file, { force: true });
   } catch {
     /* unwritable tmpdir — next injectionMode call falls back to "full" anyway */
   }
@@ -277,8 +290,12 @@ export function findRelaySelection(root: string, excludeTaskId: string, nowMs: n
 }
 
 /** Drop session caches from long-gone sessions (best effort, bounded dir). */
-function sweep(dir: string): void {
+export function sweep(dir: string): void {
   try {
+    // Once in six hours: a look at every file on every prompt costs more than the rest of the prompt's work.
+    const last = join(dir, ".swept");
+    try { if (Date.now() - statSync(last).mtimeMs < 6 * 3600 * 1000) return; } catch { /* never swept */ }
+    writeFileSync(last, "");
     for (const f of readdirSync(dir)) {
       try {
         if (Date.now() - statSync(join(dir, f)).mtimeMs > SWEEP_AGE_MS) rmSync(join(dir, f), { force: true });

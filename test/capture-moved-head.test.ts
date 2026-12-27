@@ -59,7 +59,9 @@ test("each commit is captured for itself and its branch, however fast HEAD moves
   // The first record may have made it into the second commit, on feature.
   const record = (sha: string): Decision | null => {
     const show = spawnSync("git", ["-C", r.root, "show", `feature:.hunch/decisions/${decisionId(sha)}.json`], { env, encoding: "utf8" });
-    return r.record(sha) ?? (show.status === 0 ? JSON.parse(show.stdout) as Decision : null);
+    if (show.status === 0) return JSON.parse(show.stdout) as Decision;
+    const store = new HunchStore(hunchPaths(r.root)); // on main its file is put aside, and read from the copy
+    try { return r.record(sha) ?? store.told().find((d) => d.id === decisionId(sha)) ?? null; } finally { store.close(); }
   };
   await r.until(() => !!record(one) && !!record(two), "both commits left their record");
   assert.deepEqual([one, two].map((sha) => record(sha)!.provenance.evidence.find((e) => e.startsWith("branch:"))), ["branch:feature", "branch:feature"]);
@@ -79,7 +81,9 @@ test("a branch's record doesn't ride into another branch, and none is written tw
   hold(base, "main"); // what an older hook does here: HEAD is `base` again
   assert.equal(existsSync(r.file(base)), false, "feature already has it: an untracked copy would stop the merge");
   hold(work, "feature");
-  assert.ok(r.record(work));
+  assert.equal(r.record(work), null, "put aside: `git add -A` would commit it here");
+  const store = new HunchStore(hunchPaths(r.root));
+  try { assert.match(store.told().find((d) => d.id === decisionId(work))?.title ?? "", /on branch feature, not merged yet/, "written, and read from its copy"); } finally { store.close(); }
   r.commit("other");
   const other = r.git("show", "--name-only", "--format=", "HEAD");
   assert.doesNotMatch(other, new RegExp(decisionId(work)), "feature's record waits for feature");

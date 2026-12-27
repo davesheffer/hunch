@@ -68,3 +68,14 @@ export function shownFiles(command: string, cwd: string): string[] {
   }
   return [...found];
 }
+
+/** Claude Code loads a file's rules itself when one plain command shows that one file, since 2.1.293. */
+export const showsOneFile = (command: string): boolean => /^\s*(?:cat|head|tail|sed\s+-n)\s/.test(command) && !/[|;&<>$`*?{\n]/.test(command.trim());
+const LOADS_ON_CAT = [2, 1, 293];
+export function loadsRulesOnCat(transcriptTail: string): boolean {
+  const at = transcriptTail.lastIndexOf('"version":"');
+  const is = at < 0 ? null : /^"version":"(\d+)\.(\d+)\.(\d+)/.exec(transcriptTail.slice(at, at + 40))?.slice(1).map(Number);
+  if (!is) return false;
+  const i = LOADS_ON_CAT.findIndex((n, k) => is[k] !== n);
+  return i < 0 || is[i]! > LOADS_ON_CAT[i]!;
+}

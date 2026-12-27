@@ -1,7 +1,7 @@
 /** Memory that lives outside the code repository: where it may be put, what a clone remembers about
  *  it, what a check without it says, and what happens when its folder or a record in it is broken. */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -116,6 +116,10 @@ test("--public-only needs no shared memory, reads none, and says what it did not
         drift: run("drift", "--public-only"),
         index: run("index", "--no-auto-commit", "--public-only"),
       };
+      // A review job takes anything on the error stream for a breakdown: the note is in the report.
+      const sarif = spawnSync(process.execPath, hunchCliArgs("check", "--base", "HEAD~1", "--strict", "--format", "sarif", "--public-only"), { cwd: m.root, env: m.env, encoding: "utf8" });
+      assert.equal(sarif.stderr, "");
+      assert.equal(JSON.parse(sarif.stdout).runs[0].invocations[0].toolExecutionNotifications[0].message.text, NOT_CHECKED);
       for (const [name, text] of Object.entries(said)) {
         assert.doesNotMatch(text, /zebra-kept/, name);
         if (name !== "index") assert.equal(text.split(NOT_CHECKED).length, 2, `${name} says it once:\n${text}`);

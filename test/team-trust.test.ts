@@ -206,9 +206,16 @@ test("CLI: an untrusted team.json fails closed with the trust step; `hunch share
       cwd: project, env, encoding: "utf8", timeout: 60_000,
     });
 
-    const refused = run("init");
+    const refused = run("why", "src/a.ts");
     assert.notEqual(refused.status, 0, refused.stdout + refused.stderr);
     assert.match(refused.stdout + refused.stderr, /have not trusted on this machine[\s\S]*hunch shared --trust/);
+    assertUnwired(project);
+
+    // init sets up this clone and connects nothing.
+    const local = run("init");
+    assert.equal(local.status, 0, local.stdout + local.stderr);
+    assert.match(local.stdout, /isn't connected on this machine[\s\S]*hunch shared --trust/);
+    assert.doesNotMatch(local.stdout, /memory: \.hunch|hunch backfill/);
     assertUnwired(project);
 
     // Without --trust there is nothing to join yet; an empty store of its own would block the real one.

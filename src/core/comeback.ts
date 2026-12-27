@@ -5,8 +5,8 @@
  *  another file, and what a change takes out never count. */
 import type { Decision, RejectedTripwire } from "./types.js";
 import { ChangeContent, type FileChange } from "./changeContent.js";
-import { factsIn, isSource, mayHoldFacts, saysNothing, type Fact } from "./codeFacts.js";
-import { chosenNames, draftGate, factMatches, inScope, parseSpec, tripwiresOf, type Spec } from "./tripwires.js";
+import { factsIn, imageFact, isSource, mayHoldFacts, readable as isReadable, saysNothing, type Fact } from "./codeFacts.js";
+import { aboutIt, allowedIn, chosenNames, draftGate, factMatches, inScope, otherUse, parseSpec, passing, reach, tripwiresOf, type Spec } from "./tripwires.js";
 import { isHumanConfirmed } from "./strictgate.js";
 import { isTestFile } from "./testFiles.js";
 
@@ -29,7 +29,7 @@ const cache = new WeakMap<ChangeContent, Gained[]>();
 export function gainedFacts(content: ChangeContent, files: Iterable<string>): Gained[] {
   const known = cache.get(content);
   if (known) return known;
-  const readable = [...files].map((f) => content.changes.get(f)).filter((c): c is FileChange => !!c && !saysNothing(c.file) && !c.hidden);
+  const readable = [...files].map((f) => content.changes.get(f)).filter((c): c is FileChange => !!c && isReadable(c.file) && !c.hidden);
   const gaining = readable.filter((c) => c.copied || mayHoldFacts(c.file, c.added));
   const texts = readTexts(content, gaining.filter((c) => !isSource(c.file)));
   let out = gaining.map((c) => ({ file: c.file, facts: minus(side(c, texts, "after"), c.copied ? [] : side(c, texts, "before")) })).filter((g) => g.facts.length);
@@ -97,14 +97,19 @@ function matching(spec: Spec, gained: readonly Gained[]): Fact[] {
 /** The rejected options of one decision this change brings back. */
 export function comebacks(d: Judged, content: ChangeContent, files: readonly string[], gained: readonly Gained[] = gainedFacts(content, files), gate = draftGate(gained.flatMap((g) => g.facts), files)): Comeback[] {
   const out: Comeback[] = [];
-  let chosen: ((f: Fact) => boolean) | null = null;
+  let chosen: ((f: Fact, exact?: boolean) => boolean) | null = null, tagged: ((s: Spec) => boolean) | null = null;
   for (const tripwire of tripwiresOf(d, gate)) {
     const signed = isHumanConfirmed(tripwire.provenance.source);
+    // The use may be in another file of the same change: the client here, the session store there.
+    const elsewhere = (f: string): boolean => !signed && otherUse(tripwire, `${f} ${content.texts?.after([f]).get(f) ?? ""} ${[...content.changes].map(([file, c]) => `${file} ${c.added.join("\n")}`).join("\n")}`);
+    const said = tripwire.alternative.toLowerCase();
+    const fine = signed ? [] : allowedIn(d, tripwire.alternative);
+    const excusedIn = (f: string, evidence: string[]): boolean => fine.some((x) => f.startsWith(`${x}/`) || f === x) || passing(tripwire.alternative, evidence, f, content.texts?.after([f]).get(f) ?? content.changes.get(f)?.added.join("\n") ?? "");
     const specs = tripwire.forbids.deps.map(parseSpec).filter((s): s is Spec => !!s);
     if (specs.length && gained.length) {
       const hits = new Set(specs.flatMap((s) => matching(s, gained)));
-      const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
-        .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length);
+      const found = !hits.size ? [] : gained.map((g) => ({ file: g.file, facts: g.facts.filter((f) => hits.has(f) && (signed || specs.some((s) => (/[/\\:.]/.test(s.name) || (s.name.includes("-") && said.includes(s.name))) && !s.name.includes("*") && factMatches(s, f) && !(chosen ??= chosenFact(d))(f, true)) || specs.some((s) => s.kind === "image" && s.qual && factMatches(s, f) && !(tagged ??= chosenTag(d))(s)) || !(chosen ??= chosenFact(d))(f)) && sure(content, g.file, f)) }))
+        .map((g) => ({ file: g.file, facts: g.facts.length ? usedBefore(specs, content, g) : [] })).filter((g) => g.facts.length && !elsewhere(g.file) && (signed || !excusedIn(g.file, g.facts.map(factWords))));
       if (found.length) {
         out.push({ tripwire, tier: "dep", evidence: [...new Set(found.flatMap((g) => g.facts.map(factWords)))].slice(0, 4), files: found.map((g) => g.file) });
         continue;
@@ -115,20 +120,34 @@ export function comebacks(d: Judged, content: ChangeContent, files: readonly str
     const forbids = { deps: older, symbols: tripwire.forbids.symbols, patterns: tripwire.forbids.patterns };
     if (!older.length && !forbids.symbols.length && !forbids.patterns.length) continue;
     // Tools demand their own way of writing in their config files and stories.
-    const shaped = (f: string): boolean => !signed && /\.(?:config|stories)\.\w+$|\.d\.ts$/.test(f);
-    const testsToo = tripwire.scope.some((g) => /test|spec/i.test(g));
-    const here = files.filter((f) => inScope(tripwire, f) && !saysNothing(f) && !shaped(f) && (testsToo || older.length || !isTestFile(f)));
+    const shaped = (f: string): boolean => !signed && (/\.(?:config|stories)\.\w+$|\.d\.ts$/.test(f) || (HOLDS_DATA.test(f) && !tripwire.scope.some((g) => /json/i.test(g))));
+    const scope = reach(d, tripwire);
+    const testsToo = tripwire.scope.some((g) => /test|spec/i.test(g)) || /\btests?\b/i.test(tripwire.alternative);
+    const here = files.filter((f) => inScope({ ...tripwire, scope }, f) && !saysNothing(f) && !shaped(f) && (testsToo || older.length || !isTestFile(f)));
     if (!here.length) continue;
-    let { broken } = content.judge(forbids, tripwire.scope, here, true);
+    let { broken } = content.judge(forbids, scope, here, true, signed ? undefined : takesAway);
     // A draft stays quiet about a file that was written this way already.
     if (!signed) broken = broken.filter((b) => {
       const from = content.changes.get(b.file)?.from ?? b.file, was = content.texts?.before([from]).get(from);
       return !was || !contentOf([{ file: b.file, before: null, after: was }]).judge(forbids, [], [b.file], true).broken.length;
     });
+    if (!signed && broken.length) {
+      broken = broken.filter((b) => !excusedIn(b.file, b.match.evidence) && !elsewhere(b.file) && aboutIt(d, tripwire, `${b.file} ${content.texts?.after([b.file]).get(b.file) ?? content.changes.get(b.file)?.added.join("\n") ?? ""}`));
+    }
     if (broken.length) out.push({ tripwire, tier: broken[0]!.match.tier, evidence: [...new Set(broken.flatMap((b) => b.match.evidence))].slice(0, 4), files: broken.map((b) => b.file) });
   }
   return out;
 }
+
+/** Records and translations: "French toast" on a menu is no toast. Settings are JSON too. */
+const HOLDS_DATA = /(?:^|\/)(?!(?:package|composer|tsconfig[\w.-]*|jsconfig|deno|app|settings|appsettings[\w.-]*|[\w.-]*(?:config|rc))\.jsonc?$)[^/]+\.json$/i;
+
+/** A line that takes the rejected thing out, or only tells about it: `localStorage.removeItem(…)`,
+ *  `drop column deleted_at`, `echo "don't run kubectl apply yourself"`. */
+const takesAway = (line: string): boolean => !RUNS_IT.test(line) && !/\brm\b[^&;|]*(?:&&|;|\|\|)\s*(?!rm\b)\w/.test(line) && (/\.(?:remove|delete|clear|unset)(?:Item|Key|Cookie)?\(|\bdrop\s+(?:column|table|index|constraint|view|trigger|function|schema|extension)\b|^\s*delete\s+from\b|\b(?:uninstall|unregister|unsubscribe)\b|\b(?:rm|del|unset|remove|purge|prune)\s+-?\S|\bsystemctl\s+(?:--\S+\s+)*(?:disable|stop|mask)\b/i.test(line)
+  || /^[\s@-]*(?:echo|printf|write-host|puts|print|console\.(?:log|warn|info|error)|logger?\.\w+)\b[\s(]*(["'`])(?:(?!\1).)*\1[\s);]*$/i.test(line));
+/** `os.system("rm -rf …")` takes out files, not itself. */
+const RUNS_IT = /\b(?:system|popen|exec\w*|spawn\w*|run|call|check_\w+|Command|sh|shell)\s*\(/i;
 
 const had = new WeakMap<ChangeContent, Map<string, Fact[]>>();
 /** Without what the file used before in the same way: one more import of the same package, a
@@ -145,14 +164,24 @@ function usedBefore(specs: readonly Spec[], content: ChangeContent, { file, fact
   return ways.size ? facts.filter((f) => !ways.has(f.kind)) : facts;
 }
 
-/** Is this what the decision chose? Then naming it in the rejected option forbids nothing. */
-function chosenFact(d: Judged): (f: Fact) => boolean {
+/** Is this what the decision chose? Then naming it in the rejected option forbids nothing.
+ *  `exact`: only that very name. A decision for Doctrine's DBAL that names `doctrine/orm` as
+ *  rejected means it, though both are Doctrine's. */
+function chosenFact(d: Judged): (f: Fact, exact?: boolean) => boolean {
   const { entries, words } = chosenNames(d);
-  const specs = [...entries].flatMap((e) => [...e.names.filter((n) => !n.includes(" ")).map((n) => `pkg:${n}`), ...e.also]).filter((s) => !/^\w+:\*$/.test(s)).map((s) => parseSpec(s) ?? parseSpec(`pkg:${s}`)!);
-  return (f) => {
+  // "NATS as our message broker" chose NATS, not every broker there is.
+  const specs = [...entries].filter((e) => e.names.length).flatMap((e) => [...e.names.filter((n) => !n.includes(" ")).map((n) => `pkg:${n}`), ...e.also]).filter((s) => !/^\w+:\*$/.test(s)).map((s) => parseSpec(s) ?? parseSpec(`pkg:${s}`)!);
+  return (f, exact) => {
     const name = f.name.toLowerCase();
-    return words.has(name) || words.has(name.split(/[/\\]/).slice(0, name.startsWith("@") ? 2 : 1).join("/")) || specs.some((s) => factMatches(s, f));
+    if (words.has(name) || exact) return words.has(name);
+    return words.has(name.split(/[/\\]/).slice(0, name.startsWith("@") ? 2 : 1).join("/")) || specs.some((s) => factMatches(s, f, f.kind !== "cmd" && f.kind !== "setting" && f.kind !== "file"));
   };
+}
+
+/** Does what was chosen have this tag itself? "Use python:3.12-slim" chose Python, and turned down `python:3.12-alpine` all the same. */
+function chosenTag(d: Judged): (s: Spec) => boolean {
+  const { words } = chosenNames(d), images = [...words].filter((w) => w.includes(":")).map(imageFact).filter((f): f is Fact => !!f?.qual);
+  return (s) => words.has(s.qual!.replace(/\*/g, "")) || images.some((f) => factMatches(s, f));
 }
 
 /** Who turned it down and when, in words. */
@@ -175,6 +204,8 @@ export function comebackLine(hit: { decision: string; alternative: string; chose
 
 const SHOWN: Partial<Record<Fact["kind"], (f: Fact) => string>> = {
   image: (f) => `image ${f.name}${f.qual ? `:${f.qual}` : ""}`, action: (f) => `uses ${f.name}`, tf: (f) => `terraform ${f.name}`, kind: (f) => `kind ${f.name}`,
+  host: (f) => `calls ${f.name}`,
+  setting: (f) => `switches on ${f.name}`,
   cmd: (f) => `runs ${f.name}`, file: (f) => `adds ${f.name}`, chart: (f) => `chart ${f.name}`, sys: (f) => `installs ${f.name}`, packagemanager: (f) => `package manager ${f.name}`,
 };
 export const factWords = (f: Fact): string => SHOWN[f.kind]?.(f) ?? f.name;

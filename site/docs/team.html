@@ -42,7 +42,7 @@
 <details class="menu"><summary>Team</summary><nav aria-label="Documentation">
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
-<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team" aria-current="page">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team" aria-current="page">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
 <div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
@@ -50,7 +50,7 @@
 <h1 id="team">Team<a class="anchor" href="#team" aria-label="Link to Team">#</a></h1>
 <p>Everybody's assistant works from the same memory.</p>
 <h2 id="two-ways">Two ways<a class="anchor" href="#two-ways" aria-label="Link to Two ways">#</a></h2>
-<div class="tbl" tabindex="0" role="region" aria-label="Memory in the code repository, One shared memory"><table><thead><tr><th scope="col"></th><th scope="col">Memory in the code repository</th><th scope="col">One shared memory</th></tr></thead><tbody><tr><td>Where it is</td><td>In <code>.hunch/</code>, next to the code</td><td>In a private git repository of its own</td></tr><tr><td>When a teammate gets it</td><td>When your branch reaches theirs</td><td>A moment after it is saved</td></tr><tr><td>Who can read it</td><td>Everyone who can read the code</td><td>Everyone who can read that repository</td></tr><tr><td>Setup</td><td>None</td><td>One command per person</td></tr></tbody></table></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Memory in the code repository, One shared memory"><table><thead><tr><th scope="col"></th><th scope="col">Memory in the code repository</th><th scope="col">One shared memory</th></tr></thead><tbody><tr><td>Where it is</td><td>In <code>.hunch/</code>, next to the code</td><td>In a private git repository of its own</td></tr><tr><td>When a teammate gets it</td><td>When your branch reaches theirs</td><td>Within about a minute</td></tr><tr><td>Who can read it</td><td>Everyone who can read the code</td><td>Everyone who can read that repository</td></tr><tr><td>Setup</td><td>None</td><td>One command per person</td></tr></tbody></table></div>
 <p>Start with the first. Choose the second when your code is public, when you work on many branches at once, or when decisions should be known before the merge.</p>
 <h2 id="set-up-a-shared-memory">Set up a shared memory<a class="anchor" href="#set-up-a-shared-memory" aria-label="Link to Set up a shared memory">#</a></h2>
 <p>Make an empty private repository. Then, in the project, before you run <code>hunch init</code>:</p>
@@ -60,21 +60,27 @@ git add -A
 git commit -m &quot;Set up Hunch with a shared memory&quot;
 git push</code></pre></div>
 <p>If the project already has memory, <code>hunch shared --repo &lt;address&gt; --migrate</code> moves it there.</p>
+<p>Use one repository for each project. Hunch refuses to connect a second project to the same memory, because its assistant would be told the first one's reasons.</p>
 <p>Each teammate, once per machine:</p>
 <div class="code"><button type="button" class="copy" data-copy="hunch shared --trust
 hunch init">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch shared --trust</b>
 ✓ trusted the team memory store on this machine
 ✓ connected …
 <i>$</i> <b>hunch init</b></code></pre></div>
-<p>Hunch connects to a repository named in a project only after you said so with <code>--trust</code>. Until then it tells you that a team memory is waiting. Then restart the assistant.</p>
+<p>Hunch connects to a repository named in a project only after you said so with <code>--trust</code>. Until then none of the team's memory is shown. Once you have committed in the project, your assistant tells you so one time. Then restart the assistant.</p>
 <h2 id="day-to-day">Day to day<a class="anchor" href="#day-to-day" aria-label="Link to Day to day">#</a></h2>
-<p>There is nothing to do. What one person saves is pushed to the shared memory, and the others' assistants hear about it at their next prompt. If you were offline, <code>hunch shared --sync</code> sends it now.</p>
+<p>There is nothing to do. What one person saves is pushed to the shared memory, and the others' assistants get it when a session starts, or about a minute later in a session that is already running. If you were offline, it goes along with the next save, and <code>hunch sync</code> sends it now. <code>hunch sync</code> also says so when the shared memory can't be reached.</p>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>from your team … &quot;Should the cart survive signing out?&quot; (dana, just now; being considered, not agreed)</code></pre></div>
+<h2 id="submodules-and-repositories-inside-a-project">Submodules and repositories inside a project<a class="anchor" href="#submodules-and-repositories-inside-a-project" aria-label="Link to Submodules and repositories inside a project">#</a></h2>
+<p>A submodule with its own Hunch memory is answered from that memory, also when you work from the main project. Its rules arrive when you edit its files or run a command there, a blocking rule in strict mode stops the edit, and <code>hunch why vendor/lib/src/date.ts</code> shows both what the main project and what the submodule says. The same goes for another repository inside the project's folder in which you use Hunch yourself; somebody else's clone that lies there isn't asked. There is nothing to set up.</p>
+<h2 id="sparse-checkouts">Sparse checkouts<a class="anchor" href="#sparse-checkouts" aria-label="Link to Sparse checkouts">#</a></h2>
+<p>If you check out only a few folders of a big repository, Git leaves out <code>.hunch/</code> too. Hunch then says that the memory is there but left out. <code>hunch init</code> adds the memory and the assistants' folders to your sparse checkout and leaves your team's settings as they are. To do it yourself: <code>git sparse-checkout add .hunch .claude</code>.</p>
 <h2 id="worktrees-and-branches">Worktrees and branches<a class="anchor" href="#worktrees-and-branches" aria-label="Link to Worktrees and branches">#</a></h2>
 <p>If you work in several copies of the project, let Hunch make them:</p>
 <div class="code"><button type="button" class="copy" data-copy="hunch worktree ../shop-fix -b fix/count">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch worktree ../shop-fix -b fix/count</b>
 ✓ worktree created → ../shop-fix (new branch fix/count)
   ✓ memory shared via the git common dir — this worktree sees the same decisions / bugs / constraints</code></pre></div>
+<p>When the memory is in the code repository, the new copy has what its branch has committed.</p>
 <div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch workspaces</code></td><td>Which worktrees are open, on every machine</td></tr><tr><td><code>hunch branches</code></td><td>Which branches are merged, pushed or have unsaved changes</td></tr><tr><td><code>hunch workspaces prune</code></td><td>Which of them are safe to delete. It only lists them until you add <code>--apply</code></td></tr><tr><td><code>hunch workspaces label laptop</code></td><td>Give this machine a name</td></tr></tbody></table></div>
 <div class="code"><button type="button" class="copy" data-copy="hunch workspaces">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch workspaces</b>
 MACHINE        WORKTREE        BRANCH  DIRTY  CHANGED   LAST COMMIT  SEEN
@@ -87,14 +93,16 @@ laptop (this)  /work/shop-fix  fix     -      0 (here)  7m ago       live</code>
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
 <ul><li>Access to the shared memory is access to its git repository. Hunch has no user list of its own.</li><li>The <a href="/docs/hunch-guard#in-a-team">pull request check</a> doesn't read the shared memory. That section shows how to keep the rules in the code repository.</li></ul>
 <h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
-<p><strong>A teammate sees &quot;memory isn't connected&quot;.</strong> They run <code>hunch shared --trust</code>, then <code>hunch init</code>.</p>
+<p><strong>A teammate sees &quot;memory isn't connected&quot;.</strong> They run <code>hunch shared --trust</code>, then <code>hunch init</code>. <code>hunch init</code> alone sets up their copy, but doesn't connect the memory.</p>
+<p><strong>&quot;This is the memory of another project&quot;.</strong> Make an empty repository for this project and use its address.</p>
 <p><strong>&quot;This repository already has a shared memory&quot;.</strong> You ran <code>hunch shared</code> without <code>--trust</code>. Add it.</p>
+<p><strong>&quot;Your team's memory has a new address&quot;.</strong> Somebody connected the project to another repository. Ask them if that is right. If it is, rename the folder the message names and run <code>hunch shared --trust</code>. Keep the renamed folder if the message said that something in it never reached the team, and delete it otherwise.</p>
 <p><strong>&quot;Store is unavailable or tracks a different remote&quot;.</strong> The folder with the shared memory is not the one this project names. Look into the folder <code>.hunch-private</code> in the project. If it holds nothing you need, delete it and run <code>hunch shared --trust</code>.</p>
 <p><strong><code>CLAUDE.md</code> and <code>AGENTS.md</code> change on every machine.</strong> Somebody connected the shared memory and didn't commit these files with it. Run <code>hunch grounding --refresh</code> once and commit both.</p>
-<nav class="turn" aria-label="More pages"><a href="/docs/tasks"><span>Before</span>Tasks</a><a class="next" href="/docs/private-work"><span>Next</span>Private work</a></nav>
-<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/team.md">This page on GitHub</a></p>
+<nav class="turn" aria-label="More pages"><a href="/docs/tasks"><span>Before</span>Tasks</a><a class="next" href="/docs/plugin"><span>Next</span>One install for every project</a></nav>
+<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/team.md">This page on GitHub</a></p>
 </main>
-<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#two-ways">Two ways</a><a href="#set-up-a-shared-memory">Set up a shared memory</a><a href="#day-to-day">Day to day</a><a href="#worktrees-and-branches">Worktrees and branches</a><a href="#settings">Settings</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#two-ways">Two ways</a><a href="#set-up-a-shared-memory">Set up a shared memory</a><a href="#day-to-day">Day to day</a><a href="#submodules-and-repositories-inside-a-project">Submodules and repositories inside a project</a><a href="#sparse-checkouts">Sparse checkouts</a><a href="#worktrees-and-branches">Worktrees and branches</a><a href="#settings">Settings</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
 </div>
 <footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
 <script defer src="/_vercel/insights/script.js"></script>

@@ -12,6 +12,9 @@ Your assistant gets the right part of the memory by itself, at the moment it mat
 | It runs a command that applies files, such as `terraform apply` | The same, for the files the command uses |
 | A change breaks a rule, or brings back something you turned down | A warning, or a refusal if you [chose that](#how-firm-hunch-is) |
 | You correct it, or tell it a rule | A request to save it as a rule. In Claude Code that is one line at the end of its answer, `Hunch rule: ...` |
+| A rule or decision it read is changed in another session | One line on what became of it, with your next message |
+| Its context is compacted | The blocking rules, the open task and how to save a rule |
+| It changed code, no check ran and you write again | One reminder to run a check. It stops once the change is committed |
 | A prompt is finished | One line for you, if something was saved, stopped or failed |
 
 ## Example
@@ -43,6 +46,8 @@ Decided since this branch started:
 | Antigravity | With your prompt, when a file is opened, and right after a change |
 | Windsurf | Through its rules file, and when the assistant asks Hunch |
 | Another assistant with MCP tools | When it asks Hunch |
+
+Windsurf can't show its assistant anything after a command. An edit there is checked as everywhere else, but when a command writes files, such as a generator, nothing is said about a rejected choice that comes back. The check at your commit still finds it.
 
 In every case the assistant can also ask by itself. `hunch integrations check` shows what was seen working on your machine.
 
@@ -78,7 +83,9 @@ A refusal looks like this:
 Hunch: this edit of src/store/notes.ts breaks a BLOCKING invariant …
 ```
 
-The level belongs to the project and applies to the whole team. The smaller switches are in [Settings](../settings.md#hooks).
+When you edit a file yourself while your assistant runs the tests, your lines aren't held against it: it is asked to leave them alone and to tell you. What it has answered for once doesn't stop it again after your next message, as long as the file stays the same.
+
+The level belongs to the project and applies to the whole team once you commit `.hunch/config.json`. For a quiet hour on your own machine, use `hunch firmness off --here`. `hunch` tells you that it is off and how to turn it on again. The smaller switches are in [Settings](../settings.md#hooks).
 
 ## Limits
 
@@ -89,6 +96,6 @@ The level belongs to the project and applies to the whole team. The smaller swit
 
 **My assistant doesn't seem to know anything.** Restart it after `hunch init`. In Codex, open `/hooks` and trust the commands. Then run `hunch doctor`.
 
-**It works for me and not for a colleague.** They have to pull the setup files and run `hunch init` once.
+**It works for me and not for a colleague.** They have to pull the setup files and start a new session. In Codex they also have to trust the hooks once, in `/hooks`. If it still doesn't work, `hunch doctor` says what is missing.
 
 **The conversation feels heavy.** See [Project DNA and footprint](dna-and-footprint.md) to measure it.

@@ -3,10 +3,10 @@
  * context loaded every session for free"). We own ONLY the region between the
  * HUNCH markers — any user-authored content outside it is preserved verbatim.
  */
-import { readFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync } from "node:fs";
 import { writeFileAtomic, sameBytesRewriteIsNoop } from "../core/io.js";
 import { lineEolAt, withEol } from "../core/eol.js";
-import { basename, join, dirname } from "node:path";
+import { basename, join, dirname, isAbsolute, relative, resolve } from "node:path";
 import type { HunchStore } from "../store/hunchStore.js";
 import { wikiSummary } from "../wiki/wiki.js";
 import { PolicyRepository } from "../constitution/repository.js";
@@ -174,7 +174,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
     // instructions, which every MCP client already loads. Same template number on
     // purpose: a variant, not newer prose, so a default render may replace it.
     lines.push(
-      `This repo has **Hunch**, a graph of *why* the code is the way it is. ${holds} The \`hunch_*\` MCP tools and hooks deliver it; their instructions say when.`,
+      `This repo has **Hunch**, a graph of *why* the code is the way it is. ${holds}`,
     );
     lines.push("");
     lines.push(LEAN_CONTRACT);
@@ -211,7 +211,7 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
 }
 
 const LEAN_CONTRACT =
-  'If a prompt hook opened a task, each file\'s rules, decisions and past bugs arrive by themselves: no lookup first. Only without that hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through a `task verify` command if one was printed.';
+  'Its hooks bring each file\'s rules, decisions and past bugs by themselves: no lookup first. Only without a prompt hook: `hunch_context(target, title)` first, `hunch_check_constraints(scope)` before editing shared code, `hunch_task(action: "finish", task_id)` last, its card shown verbatim. Run checks through a `task verify` command if one was printed.';
 
 /** Lean variant: the block keeps the counts, one contract line and the Top
  *  invariants. Resolved at call time from HUNCH_LEAN_GROUNDING, then `.hunch/config.json`
@@ -311,13 +311,52 @@ export function planSection(file: string, section: string, fallbackTitle: string
   return content;
 }
 
-/** Insert/replace the HUNCH section in CLAUDE.md, preserving everything else. */
-export function updateClaudeMd(root: string, store: HunchStore, opts?: SectionWriteOptions): string {
-  return upsertSection(join(root, "CLAUDE.md"), renderHunchSection(store, root, readIfExists(join(root, "CLAUDE.md")), opts?.carry), `# ${basename(root)}`, opts);
+/** The file behind a grounding doc: a team that links one to another (`CLAUDE.md -> AGENTS.md`)
+ *  keeps its link. A link out of the repository is not followed: what is there serves other projects. */
+export function docFile(root: string, rel: string): string {
+  const file = join(root, rel);
+  try {
+    let to: string;
+    if (lstatSync(file).isSymbolicLink()) to = readlinkSync(file);
+    else {
+      // Git without symlinks (Windows) checks a link out as a file holding only the target's name.
+      to = lstatSync(file).size < 200 ? readFileSync(file, "utf8") : "";
+      if (!/^\S+\.md$/.test(to) || !existsSync(resolve(dirname(file), to))) return file;
+    }
+    const target = resolve(dirname(file), to), there = existsSync(target);
+    const inRepo = there ? relative(realpathSync(root), realpathSync(target)) : relative(root, target);
+    return !inRepo || isAbsolute(inRepo) || /^\.\.(?:[\\/]|$)/.test(inRepo) ? file : join(root, inRepo);
+  } catch { return file; }
 }
 
-/** The content updateClaudeMd writes, without writing it. */
+/** Does CLAUDE.md bring AGENTS.md in with `@AGENTS.md`? Then one block serves both. */
+export function claudeImportsAgents(root: string): boolean {
+  const file = docFile(root, "CLAUDE.md"), agents = docFile(root, "AGENTS.md");
+  if (file === agents) return false;
+  // Claude Code reads no import inside code.
+  const text = (readIfExists(file) ?? "").replace(/^(```|~~~)[\s\S]*?^\1/gm, "").replace(/`[^`\n]*`/g, "");
+  return /(?:^|\s)@(?:\.\/)?AGENTS\.md(?![\w/-])/m.test(text);
+}
+
+/** CLAUDE.md without the block: AGENTS.md, which it imports, has it. */
+function withoutSection(text: string): string {
+  const rest = stripManagedSection(text);
+  return rest === text ? text : `${rest.trimEnd()}${lineEolAt(text)}`;
+}
+
+/** Insert/replace the HUNCH section in CLAUDE.md, preserving everything else. */
+export function updateClaudeMd(root: string, store: HunchStore, opts?: SectionWriteOptions): string {
+  const file = docFile(root, "CLAUDE.md"), at = claudeImportsAgents(root) ? docFile(root, "AGENTS.md") : file;
+  if (at !== file) {
+    const text = readFileSync(file, "utf8"), rest = withoutSection(text);
+    if (rest !== text) writeGroundingFile(file, rest);
+  }
+  return upsertSection(at, renderHunchSection(store, root, readIfExists(at), opts?.carry), at === file ? `# ${basename(root)}` : "# AGENTS.md", opts);
+}
+
+/** The content updateClaudeMd writes to CLAUDE.md, without writing it. */
 export function planClaudeMd(root: string, store: HunchStore, opts?: SectionWriteOptions): string {
+  if (claudeImportsAgents(root)) return withoutSection(readFileSync(join(root, "CLAUDE.md"), "utf8"));
   return planSection(join(root, "CLAUDE.md"), renderHunchSection(store, root, readIfExists(join(root, "CLAUDE.md")), opts?.carry), `# ${basename(root)}`, opts);
 }
 

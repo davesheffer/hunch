@@ -23,22 +23,28 @@ name: Hunch Guard
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    # edited: another target branch brings other rules with it.
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  # A merge queue waits for the same check on what it is about to merge.
+  merge_group:
 
 permissions:
   contents: read
   pull-requests: write
 
-# A newer push makes the older run's answer useless: stop it.
+# A newer push makes the older run's answer useless: stop it. A changed title or text, and
+# each entry of a merge queue, stops nothing.
 concurrency:
-  group: hunch-guard-\${{ github.event.pull_request.number }}
+  group: hunch-guard-\${{ (github.event.action != 'edited' || github.event.changes.base.ref.from) && github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   hunch-guard:
     # A draft can't be merged: it is checked once, when it is marked ready. GitHub bills
-    # every run as at least a full minute in a private repository.
-    if: \${{ !github.event.pull_request.draft }}
+    # every run as at least a full minute in a private repository. A changed title or text is
+    # not checked either, and has a name of its own: a skipped check counts as passed.
+    name: \${{ github.event.action == 'edited' && !github.event.changes.base.ref.from && 'title change, nothing to check' || 'hunch-guard' }}
+    if: \${{ !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +52,7 @@ jobs:
           # Check the actual PR head, not GitHub's synthetic merge commit. This
           # lets repository readiness checks prove the branch contains its live
           # base instead of passing merely because GitHub pre-merged it.
-          ref: \${{ github.event.pull_request.head.sha }}
+          ref: \${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
           fetch-depth: 0 # full history: the guard diffs base...head and reads git log
 
       - uses: actions/setup-node@v4
@@ -61,7 +67,8 @@ jobs:
       - name: Fetch the PR base branch
         # checkout sets up no origin/<base> tracking ref; create it explicitly so
         # the guard's base...head diff resolves (otherwise it sees zero changes and
-        # passes vacuously).
+        # passes vacuously). A merge queue names a commit, which is here already.
+        if: \${{ github.base_ref }}
         run: git fetch --no-tags origin "+refs/heads/\${{ github.base_ref }}:refs/remotes/origin/\${{ github.base_ref }}"
 
       - name: Run Constraint Guard
@@ -71,10 +78,11 @@ jobs:
         # here as defense-in-depth. Never wire a private memory store into CI.
         env:
           HUNCH_PRIVATE_DIR: ""
+          BASE: \${{ github.event.merge_group.base_sha || format('origin/{0}', github.base_ref) }}
         run: |
           set +e
           rm -f hunch-comment.md # never a file the pull request brought along
-          hunch check --base "origin/\${{ github.base_ref }}" --strict --format markdown --public-only --comment hunch-comment.md > hunch-report.md
+          hunch check --base "$BASE" --strict --format markdown --public-only --comment hunch-comment.md > hunch-report.md
           echo "exit=$?" >> "$GITHUB_OUTPUT"
           set -e
           # Not every rule was here to check: say it on the pull request, but let it pass.
@@ -86,7 +94,8 @@ jobs:
           cat hunch-report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Comment on PR, only when something needs fixing
-        if: always()
+        # A stopped run has no answer; the run that stopped it brings one.
+        if: \${{ !cancelled() && github.event_name == 'pull_request' }}
         uses: actions/github-script@v7
         with:
           script: |
@@ -143,6 +152,7 @@ const SHIPPED_WORKFLOWS: ReadonlySet<string> = new Set([
   "06b140810031cc973b1681240527bfe965f64e4d70ad90c90505ba8735f442b9",
   "cffa54a9b58428f12f1586cf76efe75bdf80efb641b44af63ba86a5b9403c6c0",
   "807c78e19ca2a23379d11dcf40162de376da12008d030ba5d06764a0e5de75cb",
+  "2e6e102d8846069e6219821011f92b04f55b35d0d2044c46bf7196951eaf3757",
 ]);
 const WORKFLOWS = ".github/workflows";
 const GUARD_WORKFLOW = `${WORKFLOWS}/hunch-guard.yml`;

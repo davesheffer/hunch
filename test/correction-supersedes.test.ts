@@ -18,6 +18,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { buildServer } from "../src/mcp/server.js";
 import { constraintId } from "../src/core/ids.js";
+import { hunchPaths } from "../src/core/paths.js";
+import { HunchStore } from "../src/store/hunchStore.js";
+import { replacedNote } from "../src/core/standing.js";
+import { planRuleFiles } from "../src/integrations/ruleFiles.js";
 
 type Con = { id: string; statement: string; scope: string[]; status: string; valid_to: string | null; provenance: { source: string } };
 
@@ -42,9 +46,10 @@ async function setup(overlay?: string) {
   return {
     root,
     call: (args: Record<string, unknown>) => callTool("hunch_record_correction", args),
+    why: (target: string) => callTool("hunch_why", { target }),
     token: async () => /capture_token:"([^"]+)"/.exec(await callTool("hunch_capture_decision", { topic: "t.topic" }))![1]!,
-    cleanup: () => {
-      void client.close().catch(() => {});
+    cleanup: async () => {
+      await client.close().catch(() => {}); await server.close().catch(() => {});
       if (prevEnv === undefined) delete process.env.HUNCH_PRIVATE_DIR;
       else process.env.HUNCH_PRIVATE_DIR = prevEnv;
       for (const d of [root, overlay]) {
@@ -86,7 +91,7 @@ test("a correction discloses the other active rules on the exact same scope", as
     assert.match(out, new RegExp(oldId), "the same-scope rule is listed");
     assert.match(out, /supersedes/, "the caller is told how to retire a reversed rule");
     assert.doesNotMatch(out, new RegExp(constraintId("keep the hero under 60 kB")), "a different scope is not listed");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("no disclosure when no other active rule shares the scope", async () => {
@@ -94,7 +99,7 @@ test("no disclosure when no other active rule shares the scope", async () => {
   try {
     const out = await s.call({ rule: PALETTE_NEW, scope_hint_file: "site/dna-hero.js" });
     assert.doesNotMatch(out, /same scope/i);
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("supersedes challenges the reversed agent-recorded rule (an agent never retires); the new one is a draft", async () => {
@@ -112,7 +117,7 @@ test("supersedes challenges the reversed agent-recorded rule (an agent never ret
     assert.equal(byId(dir, constraintId(PALETTE_NEW))!.status, "draft");
     assert.match(out, new RegExp(`Challenged ${oldId}`));
     assert.match(out, /hunch replace/);
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("supersedes naming a missing constraint is refused and writes nothing", async () => {
@@ -122,7 +127,7 @@ test("supersedes naming a missing constraint is refused and writes nothing", asy
     const out = await s.call({ rule: PALETTE_NEW, scope_hint_file: "site/dna-hero.js", supersedes: ["con_0000000000"] });
     assert.match(out, /^Refused:/);
     assert.equal(readConstraints(dir).length, 0, "the new rule was not written either");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("supersedes naming the rule being recorded is refused", async () => {
@@ -132,7 +137,7 @@ test("supersedes naming the rule being recorded is refused", async () => {
     const out = await s.call({ rule: PALETTE_NEW, scope_hint_file: "site/dna-hero.js", supersedes: [constraintId(PALETTE_NEW)] });
     assert.match(out, /^Refused:/);
     assert.equal(byId(join(s.root, ".hunch", "constraints"), constraintId(PALETTE_NEW))!.status, "draft");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("an agent write cannot retire a human-confirmed rule; it names the human's command", async () => {
@@ -145,7 +150,7 @@ test("an agent write cannot retire a human-confirmed rule; it names the human's 
     assert.match(out, new RegExp(`hunch retire-constraint ${oldId}`));
     assert.equal(byId(dir, oldId)!.status, "active", "the human's rule is untouched");
     assert.equal(byId(dir, constraintId(PALETTE_NEW)), undefined, "nothing was written");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("supersedes across memory homes is refused and writes nothing", async () => {
@@ -158,7 +163,7 @@ test("supersedes across memory homes is refused and writes nothing", async () =>
     assert.match(out, /other memory home|private/i);
     assert.equal(byId(join(overlay, "constraints"), privId)!.status, "active");
     assert.ok(!existsSync(join(s.root, ".hunch", "constraints", `${constraintId(PALETTE_NEW)}.json`)), "nothing was written");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("a legacy twin (same id in both homes) is refused: retiring one copy leaves the other served", async () => {
@@ -172,7 +177,7 @@ test("a legacy twin (same id in both homes) is refused: retiring one copy leaves
     assert.match(out, /both memory homes/);
     assert.equal(byId(join(s.root, ".hunch", "constraints"), twinId)!.status, "active");
     assert.equal(byId(join(s.root, ".hunch", "constraints"), constraintId(PALETTE_NEW)), undefined, "nothing was written");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("the same-scope disclosure lists only rules this write's home could retire", async () => {
@@ -182,7 +187,7 @@ test("the same-scope disclosure lists only rules this write's home could retire"
     const privId = seedConstraint(join(overlay, "constraints"), PALETTE_OLD, "site/dna-hero.js", "agent_recorded");
     const out = await s.call({ rule: PALETTE_NEW, scope_hint_file: "site/dna-hero.js" });
     assert.doesNotMatch(out, new RegExp(privId), "an overlay rule is neither disclosed nor offered for a public supersede");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("a refused supersede does not burn the capture token", async () => {
@@ -193,7 +198,7 @@ test("a refused supersede does not burn the capture token", async () => {
     assert.match(refusedOut, /^Refused:/);
     const out = await s.call({ rule: PALETTE_NEW, scope_hint_file: "site/dna-hero.js", capture_token: token });
     assert.match(out, /Recorded after a capture interview/, "the token survives the refusal and still vouches the retry");
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("a supersede target that is already challenged is named, not silently dropped", async () => {
@@ -204,7 +209,7 @@ test("a supersede target that is already challenged is named, not silently dropp
     await s.call({ rule: PALETTE_NEW, scope_hint_file: "site/dna-hero.js", supersedes: [oldId] });
     const out = await s.call({ rule: "keep the hero palette green", scope_hint_file: "site/dna-hero.js", supersedes: [oldId] });
     assert.match(out, new RegExp(`Already challenged, left as is: ${oldId}`));
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
 });
 
 test("private supersedes with no overlay configured says so", async () => {
@@ -214,5 +219,40 @@ test("private supersedes with no overlay configured says so", async () => {
     const out = await s.call({ rule: PALETTE_NEW, scope_hint_file: "site/dna-hero.js", private: true, supersedes: [constraintId(PALETTE_OLD)] });
     assert.match(out, /No private store configured/);
     assert.doesNotMatch(out, /other memory home/);
-  } finally { s.cleanup(); }
+  } finally { await s.cleanup(); }
+});
+
+test("a draft said for a second place covers both and keeps its first reason", async () => {
+  const s = await setup();
+  try {
+    const rule = "Amounts are integer cents";
+    await s.call({ rule, scope_hint_file: "src/pay.ts", rationale: "floats lost a cent" });
+    const again = await s.call({ rule, scope_hint_file: "src/a.ts", rationale: "same here" });
+    assert.match(again, /scope: src\/pay\.ts, src\/a\.ts/);
+    assert.match(again, /first reason is kept: "floats lost a cent"/);
+    const [c] = readConstraints(join(s.root, ".hunch", "constraints")) as Array<Con & { rationale: string }>;
+    assert.deepEqual(c!.scope, ["src/pay.ts", "src/a.ts"]);
+    assert.equal(c!.rationale, "floats lost a cent");
+  } finally { await s.cleanup(); }
+});
+
+test("a draft that a newer one reverses is told as such, everywhere the two are read together", async () => {
+  const s = await setup();
+  try {
+    const old = constraintId("Amounts are integer cents"), next = constraintId("Amounts are decimal strings");
+    await s.call({ rule: "Amounts are integer cents", scope_hint_file: "src/pay.ts" });
+    await s.call({ rule: "Amounts are decimal strings", scope_hint_file: "src/pay.ts", supersedes: [old] });
+    const why = await s.why("src/pay.ts");
+    assert.match(why, new RegExp(`${old} \\[[^\\]]*being replaced by ${next}\\]`));
+    assert.doesNotMatch(why, new RegExp(`being replaced by ${old}`));
+    const rules = readConstraints(join(s.root, ".hunch", "constraints")) as never[];
+    assert.match([...planRuleFiles(rules).values()].join(), new RegExp(`integer cents \\(being replaced by ${next}\\)`));
+    const signed = (readConstraints(join(s.root, ".hunch", "constraints")).find((c) => c.id === old)!);
+    assert.equal(replacedNote({ ...signed, provenance: { ...signed.provenance, source: "human_confirmed" } } as never), "", "only a person says that about a signed rule");
+    // Once the newer one is thrown away, the older one stands as before.
+    const store = new HunchStore(hunchPaths(s.root));
+    try { store.retireConstraint(store.json.get("constraints", next)!); assert.equal(store.json.get("constraints", old)!.challenge, null); } finally { store.close(); }
+    const gone = rules.map((c) => ((c as Con).id === next ? { ...(c as Con), status: "retired" } : c)) as never[];
+    assert.doesNotMatch([...planRuleFiles(gone).values()].join(), /being replaced/);
+  } finally { await s.cleanup(); }
 });

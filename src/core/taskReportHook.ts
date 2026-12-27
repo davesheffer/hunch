@@ -1,16 +1,18 @@
 /** Native lifecycle coverage is independent of whether a model follows reporting
  * instructions. Only an authoritative prompt identity may join its evidence. */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, join, relative } from "node:path";
 import type { HookProvider, HunchHookInput } from "./agenthook.js";
 import { findRoot } from "./paths.js";
 import { canonicalReportRoot } from "./taskReportPaths.js";
 import { isCredentialFreeText } from "./types.js";
-import { INFERRED_CONSULT_ACTION, aliasReportTask, inferConsultedClaims, continuationLinks, finishReportTask, isEmptyTaskReport, latestSessionTask, readTaskReport, recordReportRefusal, reportHash, reportPresentation, reportTaskExists, resolveReportTask, settleSessionTasks, startReportTask, type TaskLinks } from "./taskReport.js";
+import { INFERRED_CONSULT_ACTION, aliasReportTask, inferConsultedClaims, continuationLinks, savedInSession, settleAbandonedTasks, finishReportTask, isEmptyTaskReport, latestSessionTask, readTaskReport, recordReportRefusal, reportHash, reportPresentation, reportTaskExists, resolveReportTask, settleSessionTasks, startReportTask, type TaskLinks } from "./taskReport.js";
 import { DEFAULT_CHECK_TIMEOUT_MS, currentSource } from "./taskReportEvidence.js";
 import { renderTaskNotice, renderTaskReport } from "./taskReportRender.js";
 import { verificationLauncher } from "./verifyLauncher.js";
-import { injectionMode } from "./hookcache.js";
+import { injectionMode, sessionNote } from "./hookcache.js";
+import { isBareFollowUp } from "./taskSelection.js";
+import { stripHostBlocks } from "./correction.js";
 
 /** The exact task identity a native host prompt maps to. */
 export function promptTaskId(root: string, sessionId: string, promptId: string, agentId: string | null = null, provider: HookProvider = "claude"): string {
@@ -73,7 +75,11 @@ export function nativeHookCwd(root: string, provider: HookProvider, event: Hunch
   if (!NATIVE_PROMPT_HOSTS.has(provider) || !event.cwd) return null;
   try {
     const physicalRoot = canonicalReportRoot(root);
-    return canonicalReportRoot(findRoot(event.cwd)) === physicalRoot ? physicalRoot : null;
+    if (canonicalReportRoot(findRoot(event.cwd)) === physicalRoot) return physicalRoot;
+    // The plugin's gate chose this project for a session started in a folder above it.
+    if (!process.env.HUNCH_BY_PLUGIN) return null;
+    const below = relative(realpathSync(event.cwd), realpathSync(root));
+    return below && !below.startsWith("..") && !isAbsolute(below) ? physicalRoot : null;
   } catch {
     return null;
   }
@@ -139,6 +145,11 @@ export function startHookReport(root: string, provider: HookProvider, event: Hun
         return sessionTaskInstruction(previous, cwdLiteral, provider, event.session_id, opts);
       }
       const continued = previous && previous.task_id !== id ? continuationLinks(previous) : null;
+      // "yes", "go on", "thanks": the same work, so the same task, whose line the agent has.
+      if (previous && continued && isBareFollowUp(stripHostBlocks(event.prompt ?? "")) && (previous.state === "open" || previous.closed_by === "host") && !reportTaskExists(root, id)) {
+        aliasReportTask(root, id, previous.task_id, true);
+        return sessionNote(event.session_id, TOLD_TASK) === previous.task_id ? null : sessionTaskInstruction(previous, cwdLiteral, provider, event.session_id, opts);
+      }
       if (continued) links = { ...links, ...continued };
     } catch { /* no continuity; still a task */ }
   }
@@ -154,6 +165,33 @@ export function startHookReport(root: string, provider: HookProvider, event: Hun
   }
   return sessionTaskInstruction(task, cwdLiteral, provider, event.session_id, opts);
 }
+/** The task whose line this session's agent was given last. */
+const TOLD_TASK = "told-task";
+/** The line of the task that is still open, for an agent whose context was just compacted. */
+export function openTaskInstruction(root: string, provider: HookProvider, event: HunchHookInput): string {
+  const cwd = nativeHookCwd(root, provider, event);
+  const key = cwd ? hookSessionKey(cwd, provider, event) : null;
+  if (!cwd || !key) return "";
+  try {
+    const task = latestSessionTask(root, key);
+    return task?.state === "open" ? sessionTaskInstruction(task, JSON.stringify(cwd), provider, event.session_id) : "";
+  } catch { return ""; }
+}
+/** What this session itself saved. */
+export function sessionSaves(root: string, provider: HookProvider, event: HunchHookInput): string[] {
+  const cwd = nativeHookCwd(root, provider, event);
+  const key = cwd ? hookSessionKey(cwd, provider, event) : null;
+  try { return key ? savedInSession(root, key) : []; } catch { return []; }
+}
+/** Close the tasks of killed sessions; `seen` are the sessions that did something lately. */
+export function settleAbandonedSessions(root: string, seen: () => readonly string[]): string[] {
+  try {
+    return settleAbandonedTasks(root, (keys) => {
+      const cwd = canonicalReportRoot(root);
+      return new Set(seen().flatMap((session) => [...NATIVE_PROMPT_HOSTS].map((provider) => hookSessionKey(cwd, provider, { hook_event_name: "Stop", session_id: session })!)).filter((key) => keys.has(key)));
+    });
+  } catch { return []; }
+}
 /** The generic rules are the same on every prompt of a session; only the ID and
  * the launcher line change. Print them in full once per session (and again after
  * compaction, which resets the dedup map), then a compact line that still carries
@@ -162,6 +200,7 @@ export function startHookReport(root: string, provider: HookProvider, event: Hun
  * launcher or rule text is delivered in full again. Fail-open: any cache error
  * yields the full form (injectionMode never throws and defaults to "full"). */
 function sessionTaskInstruction(task: { task_id: string; title: string }, cwdLiteral: string, provider: HookProvider, sessionId: string | undefined, opts?: { minimal?: boolean }): string {
+  sessionNote(sessionId, TOLD_TASK, task.task_id);
   // Minimal (quiet mode, nothing retrieved): the ID and checks only. The full rules
   // were not delivered, so the dedup key is not stamped.
   if (opts?.minimal) return taskInstruction(task, cwdLiteral, provider, verificationLauncher, "minimal");
@@ -182,7 +221,7 @@ function sessionTaskInstruction(task: { task_id: string; title: string }, cwdLit
 export const taskClosesItself = (provider: HookProvider): boolean => HOST_CLOSES_TASK.has(provider) && HOST_REPORTS_CHECKS.has(provider);
 export function taskInstruction(task: { task_id: string; title: string }, cwdLiteral: string, provider: HookProvider, launcher: () => { shell: string; note?: string } = verificationLauncher, form: "full" | "compact" | "minimal" = "full"): string {
   if (taskClosesItself(provider)) {
-    return `Hunch task for this prompt: ${task.task_id} (cwd: ${cwdLiteral}). Pass both when you record something, never an earlier ID. It records your test runs and closes by itself: no finish call.`
+    return `Hunch task for this prompt: ${task.task_id} (cwd: ${cwdLiteral}); pass both when you record something. It records your test runs and closes by itself.`
       + (form === "full" ? " Run the tests that cover your change; the full suite is CI's job." : "");
   }
   const head = `Hunch opened this prompt's report: ${task.task_id}. Reuse this exact ID; never open another. Pass task_id and cwd: ${cwdLiteral} to hunch_context and captures.`;
@@ -272,13 +311,16 @@ export function stopHookReport(root: string, provider: HookProvider, event: Hunc
   if (!id) return null;
   if (id === "legacy") return mode === "on" ? null : { systemMessage: "Hunch hook active. This host version does not provide an exact prompt identifier, so contribution for this response is unverified. Explicit task reports remain available with hunch report." };
   try {
+    // The prompt was given elsewhere, such as in the folder above this project, so nothing was opened here.
+    if (mode !== "full" && !reportTaskExists(root, id)) return null;
     const report = readTaskReport(root, id, source ?? currentSource(root));
     if (isEmptyTaskReport(report)) return null;
     // The HTML evidence view is a rendering of the local ledger, generated on
     // demand (`hunch report <id> --html`, or a click in the VS Code view). The
     // graph record is the durable memory; no file is written per prompt.
     const text = mode === "full" ? renderTaskReport(report) : renderTaskNotice(report);
-    return text ? { systemMessage: text } : null;
+    // A task that went on over several prompts says the same thing once.
+    return text && (mode === "full" || injectionMode(event.session_id, `notice:${id}`, text) === "full") ? { systemMessage: text } : null;
   } catch {
     return { systemMessage: `Hunch report unavailable for ${id}. Contribution is unverified; inspect with hunch report ${id}.` };
   }

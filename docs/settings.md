@@ -9,7 +9,9 @@ Hunch works without changing anything here. Settings live in four places:
 
 An environment variable wins over the file.
 
-If `.hunch/config.json` can't be read, for example because of a missing comma, Hunch saves and commits nothing until it is fixed. `hunch doctor` tells you what is wrong.
+If `.hunch/config.json` can't be read, for example because of a missing comma, Hunch saves and commits nothing until it is fixed. `hunch` and `hunch sync` tell you what is wrong.
+
+Hunch takes only its records along with your commits. When you change this file yourself, or with `hunch firmness` or `hunch switches`, it holds for everybody once you commit it.
 
 ## Choices at setup
 
@@ -23,6 +25,7 @@ If `.hunch/config.json` can't be read, for example because of a missing comma, H
 | `--no-auto-commit`, `--auto-commit` | Whether Hunch may commit memory on this machine |
 | `--all-assistants` | Set up every assistant Hunch knows, also those not found on this machine |
 | `--no-providers` | Set up Claude Code only |
+| `--memory-only` | Only the memory folder, without hooks: for a project that gets Hunch from the [plugin](features/plugin.md) |
 | `--no-agent-hooks` | Don't connect to the assistant's events. The assistant then gets memory only when it asks |
 | `--no-index` | Don't read the code yet. Run `hunch index` later |
 | `--private-sync`, `--shared-sync` | Save what is learned from commits in the memory outside this repository. `hunch private` and `hunch shared` set this for you |
@@ -56,8 +59,11 @@ How firmly Hunch acts before your assistant edits a file. Default: `advisory`.
 | `strict` | An edit that breaks a signed blocking rule is refused |
 
 ```bash
-hunch firmness strict
+hunch firmness strict       # for the project
+hunch firmness off --here   # only for your copy, on this machine
 ```
+
+`hunch firmness strict --here` works the same way with every level. Choose the project's level with `--here` to follow the project again. While Hunch is off, `hunch` and `hunch sync` say so.
 
 ### `auto_commit`
 
@@ -82,15 +88,19 @@ Where the map of your code is kept. `"local"` keeps it out of git, and each copy
 
 `"shared"` commits a short record of each finished task, so teammates get it. Left out, each machine keeps its own. See [Tasks](features/tasks.md).
 
+### `update`
+
+`"always"` lets the [plugin](features/plugin.md#keeping-hunch-up-to-date) update this project's Hunch without asking. Left out, your assistant asks once per version.
+
 ### `memory`
 
-Where records live when the project also has a [private or shared memory](features/team.md). `hunch private --migrate` and `hunch shared --migrate` write it for you.
+Where records live when the project also has a [private or shared memory](features/team.md). `hunch private` and `hunch shared --migrate` write it for you.
 
 | Name | Effect | Default |
 | --- | --- | --- |
 | `home` | `"repo"`: in this repository. `"overlay"`: in the private or shared memory | `"repo"` |
 | `public_kinds` | Kinds of records that stay in this repository when `home` is `"overlay"` | `["constraints", "components"]` |
-| `min_version` | The oldest Hunch that may save here. Older ones refuse | none |
+| `min_version` | The oldest Hunch that may save here. Older ones refuse and ask for `hunch update`. Reading keeps working. Versions before 2.3 don't look at this | none |
 
 ```json
 { "memory": { "home": "overlay", "public_kinds": ["constraints"] } }
@@ -152,6 +162,7 @@ $ hunch switches resume off
 | `resume` | When you return to a branch, the assistant gets a short reminder of what was decided there | on |
 | `resume_private` | That reminder includes private records | on |
 | `save_nudge` | After a long talk from which nothing was saved, the assistant is asked once to save a summary | on |
+| `daily_check` | Once a day, Hunch looks for documents and files that still follow a replaced decision, and the assistant tells you once | on |
 
 In the file they look like this:
 
@@ -165,11 +176,12 @@ Written by Hunch so that every copy of the project finds the same memory. Don't 
 
 ## This machine's settings: `.hunch/local.json`
 
-The commands `hunch init`, `hunch private`, `hunch shared` and `hunch work` write this file. Two entries are worth knowing:
+The commands `hunch init`, `hunch private`, `hunch shared` and `hunch work` write this file. Three entries are worth knowing:
 
 | Name | Effect |
 | --- | --- |
 | `autoCommit` | `false`: Hunch never commits on this machine. The same as `hunch init --no-auto-commit` |
+| `firmness` | The level for this copy only. Written by `hunch firmness <level> --here` |
 | `autoCommitDefaultBranch` | `true`: Hunch may also commit on the default branch. Counts only when the team chose no `auto_commit` |
 
 ## Words that should not be published
@@ -234,7 +246,7 @@ Hunch can let your assistant's own subscription write better drafts from commits
 
 ### Conversation
 
-These win over the switches in `hooks`: `HUNCH_LEAN_GROUNDING`, `HUNCH_QUIET_EMPTY`, `HUNCH_HOOK_DAEMON`, `HUNCH_LOOP`, `HUNCH_RULE_FILES`, `HUNCH_CHAT_NOTES`, `HUNCH_RESUME`, `HUNCH_RESUME_PRIVATE`, `HUNCH_SAVE_NUDGE`.
+These win over the switches in `hooks`: `HUNCH_LEAN_GROUNDING`, `HUNCH_QUIET_EMPTY`, `HUNCH_HOOK_DAEMON`, `HUNCH_LOOP`, `HUNCH_RULE_FILES`, `HUNCH_CHAT_NOTES`, `HUNCH_RESUME`, `HUNCH_RESUME_PRIVATE`, `HUNCH_SAVE_NUDGE`, `HUNCH_DAILY_CHECK`.
 
 | Variable | What it does |
 | --- | --- |

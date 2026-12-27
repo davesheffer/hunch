@@ -6,6 +6,7 @@ import { availableParallelism, devNull, tmpdir } from "node:os";
 import { isAbsolute, resolve, join, basename, dirname, relative, sep, posix } from "node:path";
 import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync, writeFileSync, lstatSync, realpathSync, readFileSync, renameSync, readdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { withoutBom } from "../core/jsonc.js";
 import { BASELINE_VERSION } from "../core/migrate.js";
 import { MEMLOG_FORMAT } from "../core/memorylog.js";
 import { HUNCH_COMMIT_SUBJECT, HUNCH_MANAGED_FILES, configListingFromZ } from "../core/taskTouched.js";
@@ -13,6 +14,7 @@ import { boundedExecFileSync } from "../core/boundedSpawn.js";
 import { memoryWriteRefusal, removeLockDir, writeFileAtomic } from "../core/io.js";
 import { hunchAttributesAreSafe, hunchTreeAttributesAreSafe, safeOverlayGitTreeListing, safeOverlayTree } from "../core/overlaySafety.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
+import { ownConfigChange } from "../core/config.js";
 import { samePlace } from "../core/paths.js";
 import { diffWithoutSecrets } from "../core/redaction.js";
 import { notebookSource } from "../core/codeFiles.js";
@@ -1004,6 +1006,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
       }
       return false;
     };
+    const configStays = opts.push === false && leavesConfigOut(hunchDir);
     // null: the pre-sweep index could not be read, so nothing is held back (base).
     let preStaged: Set<string> | null = new Set<string>();
     if (opts.push !== false) {
@@ -1039,7 +1042,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
           preStaged = null;
         }
       }
-      run(["add", "--", "."]);
+      run(["add", "--", ".", ...(configStays ? [":(exclude)config.json"] : [])]);
     }
     // Snapshot replacement can remove stale per-record JSON. Only a push-capable
     // private/shared store may stage those deletions: the publication boundary
@@ -1085,7 +1088,7 @@ function commitHunchMemory(hunchDir: string, message: string, opts: HunchCommitO
     // A record nobody can read never replaces a good one; `hunch status` names it.
     const broken = staged.memory.filter((path) => unreadableRecordFile(join(hunchDir, path)));
     for (let index = 0; index < broken.length; index += 128) run(["reset", "-q", "--", ...broken.slice(index, index + 128)]);
-    let memoryPaths = broken.length ? staged.memory.filter((path) => !broken.includes(path)) : staged.memory;
+    let memoryPaths = staged.memory.filter((path) => !broken.includes(path) && !(configStays && path === "config.json"));
     if (memoryPaths.length === 0) return null;
     // Held captures (a state write under an active capture hold) are decided from what git
     // ACTUALLY staged, under this lock; any doubt commits everything, as base.
@@ -1522,7 +1525,7 @@ export function unreadableRecordFile(file: string): boolean {
   let text: string;
   try { text = readFileSync(file, "utf8"); } catch { return false; }
   if (!text.trim()) return false;
-  try { JSON.parse(text); return false; } catch { return true; }
+  try { JSON.parse(withoutBom(text)); return false; } catch { return true; }
 }
 
 /** Clone-local / DERIVED artifacts that legitimately sit inside a `.hunch` store but
@@ -2534,7 +2537,12 @@ export function pullHunchStatusDetailed(hunchDir: string, opts: PullHunchOptions
     const age = Date.now() - lastGoodPullAt(opts.remote);
     if (opts.serveStale && age >= 0 && age < opts.serveStale.withinMs && opts.serveStale.refresh(join(opts.remote.urlCwd, ".git"))) return { status: "current" };
   }
-  const result = pullHunchNow(hunchDir, opts);
+  let result = pullHunchNow(hunchDir, opts);
+  // Another process writes its record first and commits it a moment later: that is no failure.
+  for (let waited = 0; opts.waitForLockMs && waited < Math.min(opts.waitForLockMs, 2_000) && result.detail?.step.startsWith("worktree-clean"); waited += 250) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    result = pullHunchNow(hunchDir, opts);
+  }
   if (opts.remote) notePull(opts.remote, result.status);
   return result;
 }
@@ -3117,6 +3125,11 @@ export function pathKnownToHistory(root: string, file: string): boolean {
 
 /** Current branch name (e.g. "main", "feat/x"), or "" in detached HEAD / non-repo.
  *  Stamped onto auto-captured decisions so branch-scoped work stays filterable. */
+/** The last commit that took this path away (deleted or renamed it), or "". */
+export function lastRemovalOf(path: string, cwd: string): string {
+  return gitSafe(["log", "-1", "--diff-filter=D", "--no-renames", "--format=%H", "--", `:(literal)${path}`], cwd);
+}
+
 /** `user.name` as Git would sign a commit here, or "". */
 export function gitUserName(cwd: string): string {
   return process.env.GIT_AUTHOR_NAME?.trim() || gitSafe(["config", "--get", "user.name"], cwd);
@@ -3171,6 +3184,9 @@ export function isDeployBranch(branch: string): boolean {
   return DEPLOY_BRANCH.test(branch);
 }
 
+/** Whether anything but memory is not committed yet. */
+export const hasOwnChanges = (root: string): boolean => gitSafe(["status", "--porcelain", "--", ".", ":(exclude).hunch"], root) !== "";
+
 /** Whether a memory commit of `hunchDir` would have anything to stage: a tracked file git
  *  sees as changed (after its own line-ending normalization) or an untracked, non-ignored
  *  file, skipping the derived artifacts and the per-machine local.json the commit never
@@ -3196,6 +3212,14 @@ export function hunchDirChangedPaths(hunchDir: string): { all: string[]; untrack
   const others = gitRawSafeIsolated(["ls-files", "--others", "-z", "--exclude-standard", "--", "."], hunchDir);
   if (diff === null || others === null) return null;
   return { all: memoryPathsOfNul([diff, others]), untracked: new Set(memoryPathsOfNul([others])) };
+}
+
+/** Whether a commit Hunch makes or adds to leaves config.json out: a person changed it (ownConfigChange).
+ *  A project's very first commit takes it: nobody has another one yet. */
+export function leavesConfigOut(hunchDir: string): boolean {
+  if (!existsSync(join(hunchDir, "config.json"))) return false;
+  const committed = gitRawSafeIsolated(["show", "HEAD:./config.json"], hunchDir);
+  return !ownConfigChange(hunchDir, committed) && (committed !== null || gitRawSafeIsolated(["rev-parse", "--verify", "--quiet", "HEAD"], hunchDir) !== null);
 }
 
 /** Tracked files removed from the worktree and not staged as a deletion (index vs worktree),
@@ -3611,6 +3635,32 @@ export function commitMessages(shas: readonly string[], cwd: string): Map<string
   return out;
 }
 
+/** The commits of these refs since `after` (ms) whose message holds one of the patterns, newest first. */
+export function commitsSaying(patterns: readonly string[], after: number, refs: readonly string[], cwd: string): { sha: string; at: number; subject: string; body: string }[] {
+  const raw = gitSafe(["log", "--topo-order", "--no-show-signature", "-E", ...patterns.map((p) => `--grep=${p}`), ...since(after), "--format=%H%x1f%ct%x1f%s%x1f%b%x1e", ...refs, "--"], cwd);
+  return raw.split("\x1e").flatMap((row) => {
+    const [sha = "", at = "", subject = "", body = ""] = row.replace(/^\n/, "").split("\x1f");
+    return sha ? [{ sha, at: Number(at) * 1000, subject, body }] : [];
+  });
+}
+const since = (after: number): string[] => (after > 0 ? [`--since=${Math.floor(after / 1000) - 1}`] : []);
+
+/** The last commits that touched this file, newest first. */
+export const commitsOf = (file: string, max: number, cwd: string): string[] =>
+  gitSafe(["log", `-${max}`, "--format=%H", "--", file], cwd).split("\n").filter(Boolean);
+
+/** File -> when a commit last changed it (ms), for these files and folders and only after `after`. */
+export function changedSince(files: readonly string[], after: number, cwd: string): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!files.length) return out;
+  const raw = gitRawSafeIsolated(["--literal-pathspecs", "log", ...since(after), "--no-renames", "--name-only", "-z", "--format=%x01%ct", "--", ...files], cwd) ?? "";
+  for (const entry of raw.split("\x01").slice(1)) {
+    const [at = "", ...names] = entry.split(/[\0\n]+/).filter(Boolean);
+    for (const f of names) out.set(f, Math.max(out.get(f) ?? 0, Number(at) * 1000));
+  }
+  return out;
+}
+
 export interface CommitFileChange {
   status: "added" | "modified" | "deleted" | "renamed" | "copied";
   before: string | null;
@@ -3895,7 +3945,7 @@ const GATE_DIFF_MAX_BUFFER = 256 * 1024 * 1024;
 /** Pinned so user/repo config cannot change what the diff parser sees: literal
  *  UTF-8 paths (issue #50) and a/ b/ prefixes regardless of diff.noprefix or
  *  diff.mnemonicPrefix. */
-const GATE_DIFF_FLAGS = ["--no-ext-diff", "--no-textconv", "--no-color", "--unified=2", "--src-prefix=a/", "--dst-prefix=b/"];
+const GATE_DIFF_FLAGS = ["-M", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=2", "--src-prefix=a/", "--dst-prefix=b/"];
 
 /** The diff a GATE evaluates (`hunch check`, the CI Constraint Guard, merge verdict,
  *  veto, PR impact). Complete — no byte budget and no noise exclusion — or explicitly
@@ -3936,18 +3986,33 @@ export function readGate({ commit, base, working, head = "HEAD" }: GateSource, c
   if (commit) {
     const files = gitOutputOrNull(commitFilesArgs(commit), cwd);
     if (files === null) throw new Error(`git could not list what commit ${commit} changed. ${FETCH_ALL}`);
-    return { files: nulPaths(files), gate: { ...commitGateDiff(commit, cwd), texts: changeTexts(cwd, `${commit}^`, commit), ...recordFileChanges(`${commit}^`, commit, `${commit}^`, cwd) } };
+    return { files: nulPaths(files), gate: { ...commitGateDiff(commit, cwd), texts: changeTexts(cwd, `${commit}^`, commit), folderGone: folderGone(cwd, commit), ...recordFileChanges(`${commit}^`, commit, `${commit}^`, cwd) } };
   }
   if (base) {
     const start = gitSafe(["merge-base", base, head], cwd);
     const files = start ? rangeFilesOrNull(base, cwd, head) : null;
     if (files === null) throw new Error(`git could not compare ${head} with ${base}: this checkout does not hold their common history. ${FETCH_ALL}`);
-    return { files, gate: { ...rangeGateDiff(base, cwd, head), texts: changeTexts(cwd, start, head), ...recordFileChanges(base, head, start, cwd) } };
+    return { files, gate: { ...rangeGateDiff(base, cwd, head), texts: changeTexts(cwd, start, head), folderGone: folderGone(cwd, head), ...recordFileChanges(base, head, start, cwd) } };
   }
-  if (working) return { files: workingFiles(cwd), gate: { ...workingGateDiff(cwd), texts: changeTexts(cwd, "HEAD", null) } };
+  if (working) return { files: workingFiles(cwd), gate: { ...workingGateDiff(cwd), texts: changeTexts(cwd, "HEAD", null), folderGone: (folder) => !existsSync(join(cwd, folder)) } };
   const staged = gitOutputOrNull(stagedFilesArgs, cwd);
   if (staged === null && isGitRepo(cwd)) throw new Error("git could not list the staged files");
-  return { files: nulPaths(staged), gate: { ...stagedGateDiff(cwd), texts: changeTexts(cwd, "HEAD", ":0") } };
+  return { files: nulPaths(staged), gate: { ...stagedGateDiff(cwd), texts: changeTexts(cwd, "HEAD", ":0"), folderGone: folderGone(cwd, null) } };
+}
+/** Whether a commit (null: the index) has no file below a folder. */
+function folderGone(cwd: string, rev: string | null): (folder: string) => boolean {
+  const known = new Map<string, boolean>();
+  return (folder) => {
+    let is = known.get(folder);
+    if (is === undefined) known.set(folder, (is = !filesUnder(folder, rev, cwd)?.length));
+    return is;
+  };
+}
+/** The files a commit (null: the index) has below a folder; null when git can't say. */
+export function filesUnder(folder: string, rev: string | null, cwd: string): string[] | null {
+  const args = rev === null ? ["ls-files", "--full-name", "-z", "--", `:(top,literal)${folder}`] : ["ls-tree", "-r", "-z", "--name-only", "--full-tree", rev, "--", `${folder}/`];
+  const out = gitOutputOrNull(args, cwd);
+  return out === null ? null : nulPaths(out);
 }
 const FETCH_ALL = "Fetch the full history first (git fetch --unshallow, or fetch-depth: 0 in GitHub Actions).";
 
@@ -4053,6 +4118,78 @@ export function commitDiff(sha: string, cwd: string, maxBytes = SYNTHESIS_DIFF_B
   const clean = diffWithoutSecrets(out);
   for (const value of clean.found) found?.add(value);
   return capDiff(clean.diff, maxBytes);
+}
+
+/** Markdown file -> the lines this commit added to it, long enough to be told apart. */
+export function linesAddedToDocs(sha: string, cwd: string): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  let own: Set<string> | null = null;
+  for (const line of gitSafe(["-c", "core.quotePath=false", "show", sha, "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--format=", "--unified=0", "--", ":(icase)*.md", ":(icase)*.mdx"], cwd).split(/\r?\n/)) {
+    if (line.startsWith("diff --git ")) own = null;
+    else if (!own && line.startsWith("+++ b/")) out.set(line.slice(6).replace(/\t$/, ""), own = new Set());
+    else if (own && line.startsWith("+") && line.length > 12) own.add(line.slice(1).trim());
+  }
+  return out;
+}
+
+/** The commit that brought this file into the history, or null. */
+export function commitThatAdded(rel: string, cwd: string): string | null {
+  return gitSafe(["log", "-1", "--diff-filter=A", "--format=%H", "--", rel], cwd).trim() || null;
+}
+
+const MAX_LOOKED_UP = 60, MAX_MOVES = 5;
+/** What files are called now that a text names by an earlier path, or by the end of one. A name that
+ *  fitted several files, or whose file was deleted and not renamed, is left out. */
+export function whereMoved(names: readonly string[], known: ReadonlySet<string>, cwd: string): Map<string, string> {
+  const found = new Map<string, string>();
+  let left = new Map(names.filter((n) => !/[*?[\]\\]/.test(n)).slice(0, MAX_LOOKED_UP).map((n) => [n, n]));
+  for (let step = 0; left.size && step < MAX_MOVES; step++) {
+    const wanted = [...new Set(left.values())];
+    const log = gitRawSafeIsolated(["log", "--diff-filter=D", "--no-renames", "--name-only", "-z", "--format=%x01%H", "--", ...wanted.map((n) => step ? `:(literal)${n}` : `:(glob)**/${n}`)], cwd) ?? "";
+    const goneIn = new Map<string, string>();
+    for (const entry of log.split("\x01").slice(1)) {
+      const [sha, ...files] = entry.split(/[\0\n]+/).filter(Boolean);
+      for (const f of files) if (!goneIn.has(f)) goneIn.set(f, sha!);
+    }
+    const next = new Map<string, string>(), renamed = new Map<string, Map<string, string>>();
+    for (const [name, path] of left) {
+      const fits = [...goneIn.keys()].filter((f) => f === path || (!step && f.endsWith(`/${path}`)));
+      if (fits.length !== 1) continue;
+      const sha = goneIn.get(fits[0]!)!;
+      if (!renamed.has(sha)) {
+        const parts = (gitRawSafeIsolated(["diff-tree", "-r", "-M", "-z", "--diff-filter=R", "--name-status", "--no-commit-id", sha], cwd) ?? "").split("\0");
+        const pairs = new Map<string, string>();
+        for (let i = 0; i + 2 < parts.length; i += 3) pairs.set(parts[i + 1]!, parts[i + 2]!);
+        renamed.set(sha, pairs);
+      }
+      const to = renamed.get(sha)!.get(fits[0]!);
+      if (to && known.has(to)) found.set(name, to); else if (to) next.set(name, to);
+    }
+    left = next;
+  }
+  return found;
+}
+
+/** When a document was last committed, and how many commits changed `files` after that. */
+export function docAge(rel: string, files: readonly string[], cwd: string): { date: string; since: number } | null {
+  const [sha, date] = gitSafe(["log", "-1", "--format=%H %cs", "--", rel], cwd).trim().split(" ");
+  if (!sha || !date) return null;
+  return { date, since: files.length ? Number(gitSafe(["--literal-pathspecs", "rev-list", "--count", `${sha}..HEAD`, "--", ...files], cwd).trim()) || 0 : 0 };
+}
+
+/** Has this person committed in this project before, here or in another clone? */
+export function hasOwnCommits(cwd: string): boolean {
+  const email = (process.env.GIT_AUTHOR_EMAIL ?? gitSafe(["config", "user.email"], cwd)).trim();
+  if (!email) return false;
+  try {
+    return !!execFileSync("git", ["log", "-1", "--fixed-strings", `--author=<${email}>`, "--format=%H"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1_500 }).trim();
+  } catch { return false; }
+}
+
+/** Is a document this person's own work: not committed yet, or last committed by them? */
+export function writtenByMe(rel: string, cwd: string): boolean {
+  const author = gitSafe(["log", "-1", "--format=%ae", "--", rel], cwd).trim();
+  return !author || author === gitSafe(["config", "user.email"], cwd).trim();
 }
 
 const MAX_FIX_FILES = 20;
@@ -4453,6 +4590,13 @@ export function trackedFiles(cwd: string, exts: string[]): string[] {
   const out = gitSafe(["-c", "core.quotePath=false", "ls-files"], cwd);
   const all = out ? out.split("\n").filter(Boolean) : [];
   return all.filter((f) => exts.some((e) => f.endsWith(e)));
+}
+
+/** Files Git has or would take (untracked and not ignored) that fit, from this folder down; null
+ *  outside a repository. */
+export function listedFiles(cwd: string, pathspecs: readonly string[]): string[] | null {
+  const out = gitRawSafeIsolated(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...pathspecs], cwd);
+  return out === null ? null : [...new Set(out.split("\0").filter((f) => f && !f.endsWith("/")))];
 }
 
 /** One commit made in this worktree, as its HEAD log tells it. */

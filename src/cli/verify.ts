@@ -147,7 +147,7 @@ export async function refreshImpactMap(opts: {
 export function registerVerifyCommand(program: Command): void {
   program
     .command("verify")
-    .description("Run only the tests the current change can affect (fail-closed: anything unattributed runs the full suite).")
+    .description("Run only the tests a change can affect.")
     .argument("[runnerArgs...]", "extra arguments for the test runner (after --)")
     .option("--staged", "select from staged changes only")
     .option("--base <ref>", "select from merge-base(<ref>, HEAD)..HEAD plus the working tree")

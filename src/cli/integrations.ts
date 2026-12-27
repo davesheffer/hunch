@@ -1,16 +1,20 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Command } from "commander";
-import { findRoot } from "../core/paths.js";
-import { CAPABILITIES, HARNESSES, expectedVersion, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
+import { findRoot, hunchPaths } from "../core/paths.js";
+import { CAPABILITIES, HARNESSES, expectedVersion, hooksToRenew, inspectIntegrations, integrationHealthFails, formatIntegrationHealth, newerHere, newerLine, repairIntegrationPins, type Capability, type Harness } from "../integrations/health.js";
+import { HUNCH_VERSION } from "../core/version.js";
 import { refreshCiWorkflows } from "../integrations/ciAction.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
+import { renewProviderHooks } from "../integrations/providers.js";
 import { refreshSlashCommands } from "../integrations/scaffold.js";
-import { resolveInvocation } from "./invocation.js";
+import { publishedMcpInvocation, resolveInvocation } from "./invocation.js";
 import { describeGitignoreUpgrade, upgradeManagedGitignore } from "../integrations/gitignore.js";
 
 export function registerIntegrationCommands(program: Command, refreshGrounding: () => string[]): void {
-  const integrations = program.command("integrations").description("Check harness coverage and repair stale repository Hunch pins");
+  const integrations = program.command("integrations").description("Check how Hunch is connected to each assistant.");
   integrations.command("check")
-    .description("Fail on configuration drift; optionally require verified capabilities for CI")
+    .description("Show, per assistant, what is connected and what was seen working.")
     .option("--harness <name>", "claude | codex | cursor | vscode | windsurf | antigravity")
     .option("--require <capabilities>", "comma-separated capabilities that must be verified")
     .option("--probe", "start the selected harness's published Hunch MCP launcher and perform a memory read (may download its pinned package)")
@@ -31,13 +35,14 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
       if (integrationHealthFails(report, required as Capability[])) process.exitCode = 1;
     });
   integrations.command("repair-pins")
-    .description("Bring everything Hunch wrote in this repository to one version: assistant settings, hooks, CI workflow, slash commands and instructions; preserves other settings and adds nothing that was not set up")
+    .description("Bring everything Hunch wrote in this project to one version.")
     .action(() => {
-      const root = findRoot();
+      const root = findRoot(), newer = expectedVersion(root) === HUNCH_VERSION ? newerHere(root) : null;
+      if (newer) { console.error(`error: ${newerLine(newer)}`); process.exitCode = 1; return; }
       const files = repairIntegrationPins(root, { fastHooks: true });
       // Nothing to repair is not a failure: `hunch update` ends here in every repository.
       const setUp = files.length > 0 || inspectIntegrations(root).harnesses.length > 0;
-      console.log(files.length ? `Updated ${files.length} integration file(s): ${files.join(", ")}. Reconnect active MCP sessions.` : setUp ? "Integration pins already aligned." : "Hunch is not set up in this repository. To set it up, run hunch init.");
+      console.log(files.length ? `Updated ${files.length} integration file${files.length === 1 ? "" : "s"}: ${files.join(", ")}` : setUp ? "The assistant settings are up to date already." : "Hunch is not set up in this repository. To set it up, run hunch init.");
       // Each part on its own: one file that can't be written must not leave the rest behind.
       const refresh = (what: string, run: () => string[]): void => {
         try {
@@ -50,11 +55,22 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
       };
       refresh("CI workflow", () => refreshCiWorkflows(root, expectedVersion(root)));
       if (setUp) {
+        const renewed: string[] = [];
+        for (const name of hooksToRenew(root)) {
+          const file = HARNESSES[name].hooks;
+          // A shared file that runs the published package stays on it.
+          const published = readFileSync(join(root, file), "utf8").includes("@davesheffer/hunch@");
+          try { renewProviderHooks(root, name, published ? publishedMcpInvocation() : resolveInvocation().mcp); renewed.push(file); }
+          catch (error) { console.log(`${file} not updated: ${(error as Error).message}`); }
+        }
+        if (renewed.length) console.log(`Updated hooks to what this version listens to: ${renewed.join(", ")}`);
         refresh("slash commands", () => refreshSlashCommands(root));
         refresh("git hooks (this clone only)", () => refreshGitHooks(root, resolveInvocation().shell));
       }
+      // A folder without Hunch: nothing below has a place here.
+      if (!setUp && !existsSync(hunchPaths(root).hunch)) return;
       if (files.includes(".codex/hooks.json")) {
-        console.log("Codex: open /hooks to review and trust the changed commands, then start a new session. Command changes require renewed trust; Hunch does not grant it automatically.");
+        console.log("Codex: open /hooks to review and trust the changed commands, then start a new session.");
       }
       // `hunch update` runs this command with the NEW release, so existing repos pick up
       // managed .gitignore entries added since they were set up (no re-init needed).
@@ -64,7 +80,7 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
         console.log(`.gitignore not upgraded: ${(error as Error).message}`);
       }
       const grounding = refreshGrounding();
-      if (grounding.length) console.log(`Updated Hunch instructions: ${grounding.join(", ")}. Reconnect the agent to load task reporting instructions.`);
+      if (grounding.length) console.log(`Updated Hunch instructions: ${grounding.join(", ")}`);
       if (!setUp) return;
       const report = inspectIntegrations(root);
       // An update that worked needs one line; `integrations check` has the full table.

@@ -6,6 +6,7 @@
 import { readFileSync, existsSync, lstatSync, mkdirSync } from "node:fs";
 import { writeFileAtomic } from "../core/io.js";
 import { lineEolAt, withEol } from "../core/eol.js";
+import { keepBom, withoutBom } from "../core/jsonc.js";
 import { join, dirname } from "node:path";
 import { isHunchHookCommand } from "./hookmatch.js";
 
@@ -20,12 +21,12 @@ export interface Invocation {
  *  degrades that to a warning. */
 export function writeMcpJson(root: string, inv: Invocation): string {
   const file = join(root, ".mcp.json");
-  let json: { mcpServers?: Record<string, unknown> } = {};
+  let json: { mcpServers?: Record<string, unknown> } = {}, raw = "";
   if (existsSync(file)) {
-    const raw = readFileSync(file, "utf8");
+    raw = readFileSync(file, "utf8");
     if (raw.trim()) {
       try {
-        const v = JSON.parse(raw);
+        const v = JSON.parse(withoutBom(raw));
         if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not a JSON object");
         json = v as { mcpServers?: Record<string, unknown> };
       } catch (e) {
@@ -41,7 +42,7 @@ export function writeMcpJson(root: string, inv: Invocation): string {
   json.mcpServers.hunch = { command: inv.command, args: [...inv.args, "mcp"] };
   // Atomic: .mcp.json holds the user's other servers — a torn write would leave
   // it unparseable, which this writer then refuses to touch (issue #43).
-  writeFileAtomic(file, JSON.stringify(json, null, 2) + "\n");
+  writeFileAtomic(file, keepBom(raw, JSON.stringify(json, null, 2) + "\n"));
   return file;
 }
 
@@ -153,10 +154,11 @@ description: Reconcile docs/code with Hunch's decision graph (doc≠graph drift)
 ---
 Reconcile decision-grounding drift for **$ARGUMENTS** (or the whole repo).
 
-1. Run \`hunch drift\` (or \`hunch heal\`) to list doc≠graph **anchor-stale** sections — a file still anchored to a superseded decision while a current one exists. Only explicit topic anchors fire; never a semantic guess.
+1. Run \`hunch drift\`. It lists where memory, documents and code no longer agree, and what to do about each.
 2. For each, assume the DOC is stale first (Heal A). Propose an edit bringing the file to the CURRENT decision; show it as a diff and wait for my confirm. Never rewrite prose silently.
 3. Only if I explicitly say "the DECISION is stale, not the doc" (Heal B): call \`hunch_capture_decision\` (the /capture interview) to record a superseding decision, then return to step 2 — the prose re-derives from the new decision as a separate confirm.
-4. Report: healed (Heal A), superseded (Heal B), skipped. Never touch the graph except via an explicit Heal B capture.
+4. Run \`hunch specs\`. If documents that read like specs are not marked, ask me once which of them still hold, and put \`hunch: spec\` in the front matter of those.
+5. Report: healed (Heal A), superseded (Heal B), skipped. Never touch the graph except via an explicit Heal B capture.
 `;
 
 export interface ClaudeHookInstall {
@@ -210,7 +212,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
     before = readFileSync(file, "utf8");
     if (before.trim()) {
       try {
-        const v = JSON.parse(before);
+        const v = JSON.parse(withoutBom(before));
         if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not a JSON object");
         json = v;
       } catch (e) {
@@ -235,7 +237,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   // Shell tools too: their PreToolUse takes the baseline a shell write is measured from.
   json.hooks.PreToolUse = [
     ...keep(json.hooks.PreToolUse),
-    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|AskUserQuestion", hooks: [{ type: "command", command: hookCmd }] },
+    { matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|AskUserQuestion", hooks: [{ type: "command", command: hookCmd }] },
   ];
   json.hooks.UserPromptSubmit = [
     ...keep(json.hooks.UserPromptSubmit),
@@ -264,7 +266,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   // product edits at firm/strict firmness. Delivery is enforced, not hoped for.
   json.hooks.PostToolUse = [
     ...keep(json.hooks.PostToolUse),
-    { matcher: "Edit|Write|MultiEdit|Bash|PowerShell|Skill|AskUserQuestion|mcp__hunch__hunch_why|mcp__hunch__hunch_check_constraints", hooks: [{ type: "command", command: hookCmd }] },
+    { matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Skill|AskUserQuestion|mcp__hunch__hunch_why|mcp__hunch__hunch_check_constraints", hooks: [{ type: "command", command: hookCmd }] },
   ];
   // Modern Claude Code separates failed tools from PostToolUse. Observe that
   // event too so a failed test cannot be mistaken for a completed proof.
@@ -277,7 +279,7 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
     { hooks: [{ type: "command", command: hookCmd }] },
   ];
 
-  const next = JSON.stringify(json, null, 2) + "\n";
+  const next = keepBom(before, JSON.stringify(json, null, 2) + "\n");
   // A CRLF checkout (core.autocrlf) of the same settings is unchanged.
   if (existed && before.replace(/\r\n/g, "\n") === next) return { path: file, action: "unchanged" };
   mkdirSync(dirname(file), { recursive: true });

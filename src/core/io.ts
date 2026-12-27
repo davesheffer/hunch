@@ -287,3 +287,11 @@ export function lockIsTaken(error: unknown): boolean {
   const { code } = error as NodeJS.ErrnoException;
   return code === "EEXIST" || code === "EPERM";
 }
+
+/** Whether nothing can be written in a folder: a read-only disk, or another user's. Tried, because a
+ *  permission check says yes to root on a read-only disk. */
+export function cannotWriteIn(dir: string): boolean {
+  const probe = join(dir, `probe.tmp-${process.pid}`);
+  try { writeFileAtomic(probe, ""); rmSync(probe, { force: true }); return false; }
+  catch (e) { return ["EROFS", "EACCES"].includes((e as NodeJS.ErrnoException).code ?? ""); }
+}

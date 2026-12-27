@@ -5,7 +5,7 @@
  *  recorded in a side table, never as a claim. */
 import { closeSync, fstatSync, openSync, readSync, readdirSync, statSync } from "node:fs";
 import { relative, isAbsolute, join } from "node:path";
-import { pathMatchesGlob } from "./glob.js";
+import { leavesOut, pathMatchesGlob } from "./glob.js";
 import { groundingDeliveries, readTaskReport, recordInferredApplications } from "./taskReport.js";
 import type { TaskSelectionRecords } from "./taskSelection.js";
 
@@ -36,7 +36,7 @@ function editMatches(edited: string, scope: string): boolean {
 
 /** Successful edits and the last assistant text from a Claude transcript JSONL; absent or unreadable gives nothing.
  *  An edit counts only when its tool_result came back without is_error. */
-function readTail(path: string, cap: number): string | null {
+export function readTail(path: string, cap: number): string | null {
   try {
     const fd = openSync(path, "r");
     try {
@@ -65,6 +65,33 @@ export function readTranscriptFacts(root: string, transcriptPath: string | undef
     }
   } catch { /* no subagents dir */ }
   return facts;
+}
+
+/** The messages the assistant wrote since the user's last prompt, oldest first, of those that match
+ *  `having`. Never the user's words, a tool's output or a subagent's text. */
+export function textsOfTurn(transcriptPath: string | undefined, having: RegExp): string[] {
+  if (!transcriptPath) return [];
+  for (const cap of [512 * 1024, MAX_TRANSCRIPT_BYTES]) {
+    const raw = readTail(transcriptPath, cap) ?? "";
+    const texts: string[] = [];
+    let began = false;
+    for (let end = raw.length; end > 0 && !began;) {
+      const from = raw.lastIndexOf("\n", end - 1) + 1, line = raw.slice(from, end);
+      end = from - 1;
+      const users = line.includes('"user"') && !line.includes('"tool_result"');
+      if (!users && !(line.includes('"assistant"') && having.test(line))) continue;
+      let entry: { type?: string; isMeta?: boolean; isSidechain?: boolean; isCompactSummary?: boolean; message?: { content?: unknown } };
+      try { entry = JSON.parse(line); } catch { continue; }
+      if (entry.isSidechain) continue;
+      // What the host adds itself (a hook's answer, a compaction's summary) starts no turn.
+      if (entry.type === "user") { began = !entry.isMeta && !entry.isCompactSummary; continue; }
+      if (entry.type !== "assistant" || !Array.isArray(entry.message?.content)) continue;
+      const text = (entry.message.content as Array<{ type?: string; text?: unknown }>).filter((b) => b?.type === "text" && typeof b.text === "string").map((b) => b.text as string).join("\n");
+      if (having.test(text)) texts.unshift(text);
+    }
+    if (began || cap === MAX_TRANSCRIPT_BYTES || Buffer.byteLength(raw) < cap) return texts;
+  }
+  return [];
 }
 
 /** Files a Claude session's file tools handled since its last compaction: Claude Code loaded
@@ -153,7 +180,7 @@ export function inferApplications(root: string, taskId: string, recs: TaskSelect
       for (const record of delivery.records) {
         if (seen.has(record.record_id)) continue;
         const files = filesOf(recs, record.record_id);
-        const edited = files && facts.edits.some(e => e.at >= deliveredAt && files.some(f => editMatches(e.path, f)));
+        const edited = files && facts.edits.some(e => e.at >= deliveredAt && files.some(f => editMatches(e.path, f)) && !leavesOut(e.path, files));
         const signal = edited ? "edit" as const : cites(facts.finalText, record.record_id) ? "cited" as const : null;
         if (!signal) continue;
         seen.add(record.record_id);

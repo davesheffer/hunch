@@ -12,7 +12,7 @@
  *  lines could matter. Without the files (a bare diff) the changed lines are judged alone. */
 import type { Forbids, ForbidMatch } from "./constraintmatch.js";
 import { codeView, isProse, lineCode, namesProse, type CodeView } from "./codeView.js";
-import { expandBraces, pathMatchesGlob } from "./glob.js";
+import { expandBraces, included, scopeCovers } from "./glob.js";
 
 /** One changed file, as a diff tells it. */
 export interface FileChange {
@@ -47,7 +47,7 @@ const IMPORT = /(?<![\w$.])(?:(?:import|require)\s*\(\s*|(?:import|from|require)
 /** An import on one line judged alone, where a string can't be told from code. */
 const LINE_IMPORT = /(?:^\s*import\b[^'"]*|^\s*export\b[^'"]*\bfrom\s*|^\s*\}?\s*from\s+|\b(?:require|import)\(\s*)['"]([^'"]+)['"]/;
 
-interface Item { tier: ForbidMatch["tier"]; key: string; evidence: string; line?: string }
+interface Item { tier: ForbidMatch["tier"]; key: string; evidence: string; line?: string; raw?: string }
 
 const patterns = new Map<string, RegExp | null>();
 function pattern(p: string): RegExp | null {
@@ -63,8 +63,22 @@ const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const squash = (l: string): string => l.replace(/\s+/g, "");
 const satisfies = (spec: string, dep: string): boolean => spec === dep || spec.startsWith(`${dep}/`);
 
-/** Every place `view` breaks the rule. `alone`: the lines are not a whole file. */
-function breaks(f: Forbids, view: CodeView, alone: boolean, used = false): Item[] {
+/** An annotation alone on its line, with what it stands on: `@Autowired` + `private Foo foo;`. A
+ *  pattern written for one line means both. */
+function annotated(lines: readonly string[]): string[] {
+  const out: string[] = [];
+  lines.forEach((l, i) => {
+    if (/^[\s+]*except\b[^#]*:\s*$/.test(l) && lines[i + 1]?.trim()) out.push(`${l.trimEnd()} ${lines[i + 1]!.trim()}`); // Python: `except Exception:` + `pass`
+    if (/^[\s+]*@[A-Za-z][\w.]*(?:\([^()]*\))?\s*$/.test(l) && lines[i + 1]?.trim()) out.push(`${l.trimEnd()} ${lines[i + 1]!.trim()}`);
+  });
+  return out;
+}
+
+/** What a comment can switch off: a rule against `@ts-ignore` is about comments. */
+const DIRECTIVE = /@ts-|go:build|\+build|go:generate|eslint-|type\s*:?(?:\\s\*?|\s)*:?(?:\\s\*?|\s)*ignore|\bnoqa\b|\bnolint\b|\bnosec\b|NOSONAR|pylint|rubocop|phpstan-|psalm-|phpcs|noinspection|prettier-ignore|stylelint-|(?:istanbul|c8|v8) ignore|pragma:? no/i;
+
+/** Every place `view` breaks the rule. `alone`: the lines are not a whole file. `raw`: them with their comments. */
+function breaks(f: Forbids, view: CodeView, alone: boolean, used = false, raw?: readonly string[]): Item[] {
   const out: Item[] = [];
   if (used) { // Rust keeps a file's tests at its end
     const at = view.code.findIndex((l) => /^\s*#\[cfg\(test\)\]/.test(l));
@@ -83,7 +97,8 @@ function breaks(f: Forbids, view: CodeView, alone: boolean, used = false): Item[
   }
   for (const p of f.patterns) {
     const re = pattern(p);
-    if (re) for (const l of view.text) if (re.test(l)) out.push({ tier: "pattern", key: `p ${p} ${squash(l)}`, line: squash(l), evidence: `/${p}/ matched: ${l.trim().slice(0, 80)}` });
+    const lines = raw && DIRECTIVE.test(p) ? raw : used ? [...view.text, ...annotated(view.text)] : view.text;
+    if (re) for (const l of lines) if (re.test(l)) out.push({ tier: "pattern", key: `p ${p} ${squash(l)}`, line: squash(l), raw: l, evidence: `/${p}/ matched: ${l.trim().slice(0, 80)}` });
   }
   return out;
 }
@@ -96,7 +111,7 @@ function mayBreak(f: Forbids, lines: readonly string[], file: string): boolean {
   const deps = f.deps.length ? pattern(`["'\`](?:${f.deps.map(escape).join("|")})(?:/[^"'\`]*)?["'\`]`) : null;
   const words = f.symbols.map(wholeWord);
   const pats = f.patterns.map(pattern);
-  return lines.some((l) => deps?.test(l) || words.some((re) => re.test(l)) || pats.some((re) => re && (re.test(l) || re.test(lineCode(l, file)) || re.test(l.trimEnd()))));
+  return (pats.length ? [...lines, ...annotated(lines)] : lines).some((l) => deps?.test(l) || words.some((re) => re.test(l)) || pats.some((re) => re && (re.test(l) || re.test(lineCode(l, file)) || re.test(l.trimEnd()))));
 }
 
 /** `a` without what `b` holds, each entry of `b` cancelling one of `a`. */
@@ -110,7 +125,7 @@ function without(a: Item[], b: Item[]): Item[] {
 /** Code words in a document are not code. A rule reaches documents when its scope names them,
  *  or when it is only about text: no import, no identifier, no pattern of a call (`name\(`). */
 function judgesProse(f: Forbids, scope: readonly string[]): boolean {
-  return scope.some((g) => expandBraces(g).some(namesProse)) || (!f.deps.length && !f.symbols.length && !f.patterns.some((p) => /[\w$](?:\\s[*+?]?|\\b)*\\\(/.test(p)));
+  return included(scope).some((g) => expandBraces(g).some(namesProse)) || (!f.deps.length && !f.symbols.length && !f.patterns.some((p) => /[\w$](?:\\s[*+?]?|\\b)*\\\(/.test(p)));
 }
 
 export class ChangeContent {
@@ -120,9 +135,9 @@ export class ChangeContent {
   /** The files of this change that break the rule, with what breaks it, and the covered files
    *  nobody could judge. `scope` empty: the rule covers every file. `used`: an identifier counts
    *  only where code uses it, not inside a string or the text of a page. */
-  judge(f: Forbids, scope: readonly string[], files: Iterable<string>, used = false): { broken: BrokenFile[]; unseen: string[] } {
+  judge(f: Forbids, scope: readonly string[], files: Iterable<string>, used = false, excused?: (line: string) => boolean): { broken: BrokenFile[]; unseen: string[] } {
     const prose = judgesProse(f, scope);
-    const covers = (file: string): boolean => !OWN_STATE.test(file) && (prose || !isProse(file)) && (!scope.length || scope.some((g) => pathMatchesGlob(file, g)));
+    const covers = (file: string): boolean => !OWN_STATE.test(file) && (prose || !isProse(file)) && (!scope.length || scopeCovers(file, scope));
     const moved = (c: FileChange): boolean => !!c.copied || (!!c.from && !covers(c.from));
     const suspects: FileChange[] = [];
     for (const file of files) {
@@ -142,7 +157,7 @@ export class ChangeContent {
         if (!now || now.slice(0, 8000).includes("\0")) return []; // binary by content
       }
       const was = moved(c) ? "" : before?.get(c.from ?? c.file);
-      return [{ file: c.file, items: this.gain(f, c, was, now, false, used) }];
+      return [{ file: c.file, items: this.gain(f, c, was, now, false, used).filter((i) => !i.raw || !excused?.(i.raw)) }];
     }).filter((g) => g.items.length);
     if (gained.length) {
       // What left a file of this rule: moved code is not new code.
@@ -163,7 +178,7 @@ export class ChangeContent {
   private gain(f: Forbids, c: FileChange, was: string | null | undefined, now: string | null | undefined, reversed = false, used = false): Item[] {
     if (typeof was === "string" && typeof now === "string") {
       const items = (text: string, side: string): Item[] =>
-        mayBreak(f, text.split(/\r?\n/), c.file) ? breaks(f, this.view(c.file, text, side), false, used) : [];
+        mayBreak(f, text.split(/\r?\n/), c.file) ? breaks(f, this.view(c.file, text, side), false, used, text.split(/\r?\n/)) : [];
       const [here, there] = reversed ? ["was", "now"] as const : ["now", "was"] as const;
       const found = items(now, here);
       if (!found.length) return found;
@@ -171,7 +186,7 @@ export class ChangeContent {
       if (!old.length) return found;
       return [...without(found, old), ...this.copies(found, old, () => [this.view(c.file, now, here).text, this.view(c.file, was, there).text])];
     }
-    const alone = (lines: string[]): Item[] => { const code = isProse(c.file) ? lines : lines.map((l) => lineCode(l, c.file)); return breaks(f, { code, text: code }, true, used); };
+    const alone = (lines: string[]): Item[] => { const code = isProse(c.file) ? lines : lines.map((l) => lineCode(l, c.file)); return breaks(f, { code, text: code }, true, used, lines); };
     const found = alone(c.added);
     return found.length ? without(found, alone(c.removed)) : found;
   }

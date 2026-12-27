@@ -69,6 +69,8 @@ December 2026, one round, 180 sessions with a mid-priced model. The last column 
 
 The difference is small here: in small projects the assistant mostly finds the lesson in the code. The cost is 4% more than without Hunch.
 
+**2.3.0**, 60 sessions in a folder where Claude Code also loads the project's rule files, $6.44: 58 right at the first answer, 0 of 24 known mistakes repeated, $0.107 per session, 4.7 turns, 22 seconds. That is the price of the same sessions without Hunch. One of the two misses fails in every arm, also without Hunch. The other forgot a settings file, which nobody had said anything about.
+
 ## What it can't show
 
 - **Hunch's makers wrote it**: the projects, the messages, the checks and what matters later. In real work far fewer sessions depend on something said earlier than the 40% here. Look at the 36 other sessions for what Hunch costs when it can't help.

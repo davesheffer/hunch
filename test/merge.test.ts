@@ -188,3 +188,14 @@ test("records that hash their own content are still taken whole", () => {
   const [out] = mergeRecordsById([p({})], [p({ statement: "x" }) as never], [p({ note: "y" }) as never]) as Rec[];
   assert.ok(canon(out) === canon(p({ statement: "x" })) || canon(out) === canon(p({ note: "y" })));
 });
+
+test("two branches that each wrote the same draft: both places and both reasons are kept, either way round", () => {
+  const draft = (over: Rec): string => JSON.stringify(rec("con_a", { statement: "Amounts are integer cents", status: "draft", severity: "warning", provenance: prov("agent_recorded", 0.75), ...over }));
+  const a = draft({ scope: ["src/pay.ts"], rationale: "floats lost a cent" }), b = draft({ scope: ["src/a.ts"], rationale: "the ledger is in cents" });
+  const [ab, ba] = [mergeHunchJson("", a, b), mergeHunchJson("", b, a)].map((r) => JSON.parse(r.text) as { scope: string[]; rationale: string; provenance: { other_edits: { text: string }[] } });
+  assert.deepEqual(ab, ba);
+  assert.deepEqual([...ab!.scope].sort(), ["src/a.ts", "src/pay.ts"]);
+  assert.deepEqual([ab!.rationale, ab!.provenance.other_edits[0]!.text].sort(), ["floats lost a cent", "the ledger is in cents"]);
+  const signed = draft({ scope: ["src/pay.ts"], provenance: prov("human_confirmed", 1) });
+  assert.deepEqual((JSON.parse(mergeHunchJson("", signed, b).text) as { scope: string[] }).scope, ["src/pay.ts"], "what a person signed is never widened");
+});

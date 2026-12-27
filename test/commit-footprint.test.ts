@@ -85,7 +85,7 @@ test("a strict check asks git only about records it reports on", (t) => {
   const { store } = repo(t, [signed("con_a1"), signed("con_other", { scope: ["src/other.ts"] })]);
   const asked: string[] = [];
   const report = store.buildCheckReport(["src/a.ts"], "", { strict: true, lastChange: (f) => { asked.push(f); return "2026-06-01T00:00:00.000Z"; } });
-  assert.deepEqual([...new Set(asked)], ["src/a.ts"]);
+  assert.deepEqual([...new Set(asked)], ["src/a.ts", ".hunch/constraints/con_a1.json"]); // the file, and whether the rule came along with it
   assert.equal(report.direct.length, 1);
 });
 

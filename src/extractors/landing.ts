@@ -39,7 +39,9 @@ export const amendsTags = (root: string, sha: string): string[] => {
   const own = ownCommits(root);
   const out: string[] = [];
   for (let at = own.find((c) => c.sha === sha)?.amended; at && out.length < 20; at = own.find((c) => c.sha === at)?.amended) {
-    if (branchesContaining(at, root).length) break; // still some branch's commit
+    // Still some branch's commit. A remote's copy of this very branch only has it until the next push.
+    const mine = own.find((c) => c.sha === sha)!.branch;
+    if (branchesContaining(at, root).some((ref) => !mine || (!/^refs\/remotes\/[^/]+\/HEAD$/.test(ref) && ref.replace(/^refs\/remotes\/[^/]+\//, "") !== mine))) break;
     out.push(`${AMENDS}${at}`);
   }
   for (const old of recommitted(root, sha)) if (!out.includes(`${AMENDS}${old}`)) out.push(`${AMENDS}${old}`);
@@ -93,7 +95,7 @@ export const recordArrivedIn = (root: string, id: string): string =>
  *  commit, so picking that one alone brings the record without the change it is about. The work
  *  came along when its commit is here or, after a squash or a rebase, when a commit since then
  *  changed one of its files. */
-function withoutItsCode(decisions: readonly Decision[], root: string): Decision[] {
+export function withoutItsCode(decisions: readonly Decision[], root: string): Decision[] {
   const named = decisions.filter((d) => d.related_files.length > 0);
   if (!named.length) return [];
   const head = headOf(root);
@@ -169,8 +171,8 @@ export function headOf(root: string): string {
 
 /** `files`: what the revert changed; `was`: what the work it names had changed; `all`: it undid a
  *  whole branch, not one commit. */
-interface Revert { by: string; at: string; undid: string[]; files: string[]; was: string[]; all: boolean }
-let reverted: { root: string; head: string; undone: Map<string, Revert> } | null = null;
+export interface Revert { by: string; at: string; undid: string[]; files: string[]; was: string[]; all: boolean }
+let reverted: { root: string; head: string; undone: Map<string, Revert>; standing: Revert[] } | null = null;
 
 /** The files each commit changed (a merge: all that it brought). */
 function changedFiles(shas: readonly string[], root: string): Map<string, string[]> {
@@ -212,8 +214,14 @@ export function undoneHere(root: string): Map<string, Revert> {
   const undone = new Map<string, Revert>();
   // Newest first, so a revert that was itself undone is known to be before its turn comes.
   for (const r of reverts) if (!undone.has(r.by)) for (const sha of r.undid) if (!undone.has(sha)) undone.set(sha, r);
-  reverted = { root, head, undone };
+  reverted = { root, head, undone, standing: reverts.filter((r) => !undone.has(r.by)) };
   return undone;
+}
+
+/** The reverts of this history that were not undone themselves, newest first. */
+export function standingReverts(root: string): Revert[] {
+  undoneHere(root);
+  return reverted?.root === root && reverted.head === headOf(root) ? reverted.standing : [];
 }
 
 /** What a revert means for a decision that was talked over and saved without a commit of its own:
@@ -250,7 +258,11 @@ const olderCommit = (root: string, a: Decision, b: Decision): number => {
   const key = [root, a.commit, b.commit].join("\0");
   const base = bases.get(key) ?? git(["merge-base", a.commit, b.commit], root).trim();
   if (base && bases.size < 10_000) bases.set(key, base);
-  return !base ? 0 : sameCommit(base, a.commit) ? -1 : sameCommit(base, b.commit) ? 1 : 0;
+  if (base && sameCommit(base, a.commit)) return -1;
+  if (base && sameCommit(base, b.commit)) return 1;
+  // Side by side, one the other's amend: this checkout made them in an order (newest first here).
+  const own = ownCommits(root), at = (d: Decision): number => own.findIndex((c) => sameCommit(c.sha, d.commit!));
+  return at(a) < 0 || at(b) < 0 ? 0 : at(b) - at(a);
 };
 
 /** The same change recorded twice (picked to another branch that was then merged, or captured
@@ -351,7 +363,7 @@ export function copyOfPicked(store: HunchStore, root: string, sha: string, patch
   const d = [...store.recsInHome("decisions", home), ...(home === "public" ? store.json.keptElsewhere("decisions") : [])].find((x) => live(x) && !!x.commit && !sameCommit(x.commit, sha) && recordedPatchId(x) === patch && commitRepairStatus(x.commit, sha, root) !== "current");
   if (!d) return null;
   const commit = sha.slice(0, d.commit!.length);
-  const evidence = [`commit:${commit}`, ...d.provenance.evidence.filter((e) => !/^(?:commit|patch-id|branch|unmerged|dropped|landed|work|amends):/.test(e)), ...(branch ? [`branch:${branch}`, ...unmergedTag(root, branch)] : []), `${PATCH_ID_PREFIX}${patch}`];
+  const evidence = [`commit:${commit}`, ...d.provenance.evidence.filter((e) => !/^(?:commit|patch-id|branch|unmerged|dropped|landed|work|amends):/.test(e)), ...(branch ? [`branch:${branch}`, ...unmergedTag(root, branch)] : []), ...amendsTags(root, sha), `${PATCH_ID_PREFIX}${patch}`];
   const source = d.provenance.source.includes("human") ? "llm_draft" : d.provenance.source;
   return { ...d, id: decisionId(sha), commit, topic: null, supersedes: null, provenance: { ...d.provenance, source, evidence } };
 }

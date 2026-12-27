@@ -5,23 +5,27 @@
  */
 import { isReadBug } from "../core/unreadBug.js";
 import { joinTestsLines, testsLine, testsOf } from "../core/testFiles.js";
-import { countedInHistory, findingLine, historyInFiles, linesForFiles, ruleFilesText, rulesInFiles, saysLittle } from "../integrations/ruleFiles.js";
+import { countedInHistory, findingLine, historyInFiles, linesForFiles, loadsRuleFiles, ruleFilesText, rulesInFiles, saysLittle } from "../integrations/ruleFiles.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
+import { offerSpecs, specsByFile } from "../integrations/docEcho.js";
 import { bringRuleFiles, correctionsFor, historyIsNew, savedHere, unreadIn } from "../integrations/historyNews.js";
 import { fileHistory, heldBack } from "../integrations/statedReasons.js";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { beginHookInvocation } from "../core/hookMemo.js";
 import { basename, join, relative, dirname, resolve, isAbsolute } from "node:path";
+import { textFromFolder } from "../core/callerPath.js";
 import { hunchPaths, type HunchPaths, findRoot, toPosixTarget, isDir, repoRelativeTarget } from "../core/paths.js";
 import { KEEP_OUT, showsOverlayMemory, withKeepOut } from "../integrations/keepOut.js";
 import { looksLikeCorrection, CORRECTION_NUDGE, CORRECTION_WATCH, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
 import { HunchStore, type AssembledContext, type VetoHit } from "../store/hunchStore.js";
-import { currentBranch, earlierPaths, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
+import { renamesFor } from "../extractors/moves.js";
+import { currentBranch, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
-import { saidRules, SAY_THE_RULE } from "../core/saidRules.js";
+import { ENGLISH_IN_RULE_LINE, HAS_RULE_LINE, IN_ENGLISH_TOO, notEnglish, saidRules, SAY_THE_RULE } from "../core/saidRules.js";
 import { saveNudge, talkEndedUnsaved } from "../core/saveNudge.js";
 import { taskSelectionSupplements } from "../core/taskDelivery.js";
 import { buildTaskRankingQuery } from "../core/taskQuery.js";
@@ -30,7 +34,8 @@ import { readConfig } from "../core/config.js";
 import type { EditedFile } from "../core/changeContent.js";
 import { blockingInScope, editChange, signatureEditReason, vetoDenial, vetoInScope, blockKey, nextBlockStreak, repeatedBlockReason, REPEAT_BLOCK_THRESHOLD, type BlockingHit } from "../core/hookpolicy.js";
 import { appendEvent } from "../core/events.js";
-import { clearTaskSelection, findRelaySelection, injectionMode, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
+import { included, pathMatchesGlob, scopeCovers } from "../core/glob.js";
+import { clearTaskSelection, findRelaySelection, injectionMode, KNEW_HOW_TO_SAVE, sessionNote, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, sessionSince, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { holdContext, isOwnStopReason, noteStopReason, takeHeld } from "../core/hookHold.js";
 import { hasOwnHooks } from "../integrations/health.js";
 import { postCompactRules } from "../core/compactRules.js";
@@ -38,42 +43,47 @@ import { answerFromPrompt, answersFromMenu, type HumanReply } from "../integrati
 import { brokenRuleNote, signedRuleNote } from "../core/hookpolicy.js";
 import { isBareFollowUp, isFilterableSelectionId, nonTaskPromptReason, liveSelectionRecords, promptPaths, selectForTask } from "../core/taskSelection.js";
 import { recordServed } from "../core/served.js";
-import { filesOpenedByTools, inferApplications, isRepoWideScope, readTranscriptFacts } from "../core/inferredApplications.js";
+import { filesOpenedByTools, textsOfTurn, inferApplications, isRepoWideScope, readTail, readTranscriptFacts } from "../core/inferredApplications.js";
 import { WHY_RECORD_ID } from "../core/whyRecord.js";
-import { groundingDeliveries, readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
+import { ABANDONED_AFTER_MS, groundingDeliveries, readTaskReport, recordReportConsult, recordTaskDelivery, reportHash, reportPresentationEnabled, unseenLessons, PROMPT_DELIVERY_TARGET } from "../core/taskReport.js";
 import { observeHostCheck, snapshotDeliveredRecords, trackedSource } from "../core/taskReportEvidence.js";
 import { renderRecalledLine } from "../core/taskReportRender.js";
 import { milestoneAfterTask } from "../integrations/milestone.js";
-import { closeHookTask, hasPromptIdentity, hookReportTaskId, isNotificationPrompt, nativeHookCwd, settleHookSession, startHookReport, stopHookReport, observeHookDenial, taskClosesItself } from "../core/taskReportHook.js";
+import { closeHookTask, hasPromptIdentity, hookReportTaskId, isNotificationPrompt, nativeHookCwd, openTaskInstruction, sessionSaves, settleAbandonedSessions, settleHookSession, startHookReport, stopHookReport, observeHookDenial, taskClosesItself } from "../core/taskReportHook.js";
 import { persistTaskRecord } from "../core/taskRecord.js";
 import { recordHookObservation } from "../core/hookObservations.js";
-import { contextHookOutput, contextReach, deliversCommandOutcome, deliversPostToolBlock, deliversPostToolEvent, deliversPromptEvent, denyHookOutput, hookProvider, normalizeHookEvent, postToolBlockOutput, realHookProvider, stopHookOutput, type HookProvider, type HunchHookEvent, type HunchHookInput, type HunchToolInput, applyPatchTo } from "../core/agenthook.js";
-import { MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onBackgroundResult, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, unverifiedNag, type PipelineState, MAX_COMMITTED_HITS } from "../core/pipeline.js";
+import { contextHookOutput, contextReach, deliversCommandOutcome, deliversPostToolBlock, deliversPostToolEvent, deliversPromptEvent, denyHookOutput, hookProvider, deliversClosingMessage, normalizeHookEvent, postToolBlockOutput, realHookProvider, resolveEventPaths, stopHookOutput, type HookProvider, type HunchHookEvent, type HunchHookInput, type HunchToolInput, applyPatchTo } from "../core/agenthook.js";
+import { afterCommit, answeredBefore, noteHeld, sessionsSeenSince, MAX_SHELL_WRITTEN, PIPELINE_LOOP, armExecutionObligations, beforeEditProbeVerdict, compileExecutableProbes, environmentExecutableProbes, environmentExecutionObligations, executionObligationBrief, isProductPath, loadPipelineState, onBackgroundResult, onCommand, onEdit, onPrompt, onSkill, pipelineEnabled, loopEnabled, quietEmptyEnabled, proofCheckpoint, savePipelineState, stopVerdict, unverifiedNag, type PipelineState, MAX_COMMITTED_HITS } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
 import { nowData } from "../wiki/wiki.js";
 import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, relevantEscalations, type Escalation } from "../core/escalations.js";
 import { premiseEscalations } from "../core/premises.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
-import { isReadOnlyCommand } from "../core/readOnlyCommand.js";
+import { isReadOnlyCommand, onlyChecks } from "../core/readOnlyCommand.js";
 import { noteChat } from "../core/chatNotes.js";
 import { resumeForSession } from "../integrations/resume.js";
-import { shownFiles } from "../core/shownFiles.js";
-import { usedFiles } from "../core/usedFiles.js";
+import { loadsRulesOnCat, shownFiles, showsOneFile } from "../core/shownFiles.js";
+import { usedFiles, worksIn } from "../core/usedFiles.js";
+import { answeredAlready, inNested, nestedProjects, nestedSession, type Aside } from "../core/nestedProject.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { observedCheck } from "../core/observedCheck.js";
 import { claimedByOthers, noteEditedFiles, commitsSinceBaseline, refreshShellBaseline, shellWrites, unchangedSinceHead } from "../core/shellwrites.js";
 import { comebackLine } from "../core/comeback.js";
 import { commandBrings, commandHits } from "../core/shellComeback.js";
-import { constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
+import { comebacksInWrittenFiles, constraintForWrittenFiles, filesChangedSinceHead, shellVetoReason, vetoForWrittenFiles } from "../core/shellveto.js";
 import { LOCKS_FILE, isRegistryPath, lockDenyReason, lockFor, lockProblemReason, readLocks, verifyLocks } from "../core/locks.js";
-import { isDisputed, standingNote } from "../core/standing.js";
+import { isDisputed, replacedNote, standingNote } from "../core/standing.js";
 import { isBareDraft } from "../core/statedReason.js";
 import type { Bug, Constraint, Decision } from "../core/types.js";
 import type { MemoryRecord } from "../core/memoryEdit.js";
-import { openTeamStore } from "./teamStore.js";
+import { fetchNewsInBackground, openTeamStore } from "./teamStore.js";
 import { PRIVATE_SESSION_LINE, personalDir, privateNote, workingPrivately } from "../store/personalHome.js";
 import { usesHunch } from "../core/repoProfile.js";
-import { UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
+import { foldHeldCaptures } from "../integrations/sync.js";
+import { memoryStranded } from "../integrations/gitFootprint.js";
+import { cloneHooksLine } from "../integrations/cloneHooks.js";
+import { ELSEWHERE_LINE, forContributor, memoryElsewhere, UNCONNECTED_LINE, unconnectedTeam, type TeamConfig } from "../integrations/team.js";
+import { leftoverNote } from "../core/leftovers.js";
 import { newsForSession } from "../integrations/thinking.js";
 import { appendRuleLog, currentRunContext } from "../core/lifecycle.js";
 import { refusedLifecycleCommand } from "../core/lifecycleShellGuard.js";
@@ -89,6 +99,10 @@ const antigravityHasPostTool = (root: string): boolean => {
 
 /** Whom this invocation answers, and whether it did (one hook at a time, like hookMemo). */
 let replyTo: { provider: HookProvider; event: HunchHookEvent; session?: string; agent?: string; said: boolean } | null = null;
+/** Set while a nested project's memory is asked: its answer is collected here instead of printed. */
+let aside: Aside | null = null;
+/** What it said, until this hook says something or ends. */
+let carried: Aside[] = [];
 const LOOK_TOOLS = /^(?:read|grep|glob|ls|list|find|search|semantic|codebase|file_search|view|open)/i;
 
 /** `input` supplies the event JSON; it defaults to the process's stdin. The hook daemon passes
@@ -118,6 +132,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // Grounding reads the store of the checkout the event's file is in; the prompt's
       // task and the hook evidence stay with the process root that opened them.
       const processRoot = findRoot();
+      if (answeredAlready(evt, processRoot, !!aside)) return;
+      if (aside) { evt.session_id = nestedSession(evt.session_id, processRoot); evt.cwd ??= process.env.CLAUDE_PROJECT_DIR; }
+      resolveEventPaths(evt, processRoot, existsSync);
       const routed = hookEventRoot(processRoot, evt);
       const root = routed.root;
       // Another assistant ran the project's Claude Code hooks: where it has Hunch hooks of its own,
@@ -125,6 +142,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       if (host !== provider && hasOwnHooks(processRoot, host)) return;
       provider = host;
       replyTo = { provider, event: evt.hook_event_name, session: evt.session_id, agent: evt.agent_id, said: false };
+      if (!aside && await askNested(processRoot, opts, payload, evt)) { emitDeny(provider, carried.find((a) => a.deny)!.deny!); return; }
       // Hooks installed for every project also fire where nobody set Hunch up: say and write nothing there.
       if (!usesHunch(processRoot) && !usesHunch(root)) {
         // Except this: a command run from here can still aim at a repository that has Hunch.
@@ -135,7 +153,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       }
       // The host delivered this event: runtime evidence for `hunch integrations check`,
       // recorded before any policy decision so firmness never hides delivery itself.
-      recordHookObservation(processRoot, provider, evt.hook_event_name, evt.tool_outcome?.status);
+      if (!aside) recordHookObservation(processRoot, provider, evt.hook_event_name, evt.tool_outcome?.status);
       if (evt.hook_event_name === "UserPromptSubmit") {
         // The host hands our own reason for holding the turn open back as a prompt.
         if (isOwnStopReason(evt.session_id, evt.prompt)) return;
@@ -149,8 +167,14 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // goes on, because design locks and signature checks are files of this repository.
       const unconnected = evt.hook_event_name === "PreToolUse" && evt.tool_name !== undefined ? null : unconnectedTeam(root);
       if (unconnected) {
-        if (evt.hook_event_name === "SessionStart" || evt.hook_event_name === "UserPromptSubmit") sayUnconnected(provider, evt.hook_event_name, evt.session_id, unconnected);
+        if (evt.hook_event_name === "SessionStart" || evt.hook_event_name === "UserPromptSubmit") sayUnconnected(root, provider, evt, unconnected);
         return;
+      }
+
+      // Where no pre-commit hook of ours runs (a plugin, a hook manager), saved memory joins the commit here.
+      if (evt.hook_event_name === "PreToolUse" && (evt.tool_name === "Bash" || evt.tool_name === "PowerShell")) {
+        const command = (evt.tool_input as { command?: unknown } | undefined)?.command;
+        if (typeof command === "string" && /\bgit\b[^|;&\n]*\scommit\b/.test(command) && memoryStranded(root)) foldHeldCaptures(paths.hunch);
       }
 
       // Verification pipeline (delivery enforced, not hoped for — see core/pipeline.ts).
@@ -194,7 +218,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             const opened = openTeamStore(root, { reuseRecentPull: true });
             try {
               const scopes = new Map(opened.store.advisoryRecs("constraints").map((c) => [c.id, c.scope] as const));
-              ids = ids.filter((id) => { const sc = scopes.get(id); return !sc || !sc.length || !sc.every(isRepoWideScope); });
+              ids = ids.filter((id) => { const sc = scopes.get(id); return !sc || !sc.length || !included(sc).every(isRepoWideScope); });
             } finally { opened.store.close(); }
           }
           const taskId = ids.length ? hookReportTaskId(root, provider, evt) : null;
@@ -222,18 +246,23 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         try {
           if (mayWrite) {
             const { files: written, base: since } = shellWrites(root, evt.session_id, evt.agent_id);
-            shellWritten = written;
-            if (written.length) {
+            // A test run writes no source: what changed meanwhile is the work of somebody beside it.
+            const beside = !since && onlyChecks(String(evt.tool_input?.command ?? ""));
+            if (!beside) shellWritten = written;
+            if (beside && written.length) {
+              const opened = openStore();
+              if (!stale) shellGround = changedBeside(root, opened, evt, written);
+            } else if (written.length) {
               const opened = openStore();
               if (!stale) {
                 // The edit tools' Veto and invariant gate never saw this text: judge
                 // what the files gained. Each check fails open on its own.
                 if (firmness === "strict") {
-                  try { shellVeto = vetoForWrittenFiles(opened, root, written, undefined, { since }); } catch { shellVeto = null; }
+                  try { shellVeto = knowingRenames(root, opened, written, () => vetoForWrittenFiles(opened, root, written, undefined, { since })); } catch { shellVeto = null; }
                 }
                 let broken: { target: string; hit: BlockingHit } | null = null;
                 if (!shellVeto) {
-                  try { broken = constraintForWrittenFiles(opened, root, written, undefined, { since }); } catch { broken = null; }
+                  try { broken = knowingRenames(root, opened, written, () => constraintForWrittenFiles(opened, root, written, undefined, { since })); } catch { broken = null; }
                 }
                 // strict interrupts the agent; looser modes name the violation as context.
                 if (firmness === "strict") shellVeto = shellVeto ?? broken;
@@ -244,7 +273,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
                 let others = new Set<string>();
                 try { others = claimedByOthers(root, evt.session_id, evt.agent_id, written); } catch { /* ground all */ }
                 const own = written.filter((f) => !others.has(f));
-                shellGround = [note, own.length ? shellWriteGrounding(root, opened, provider, evt, own, processRoot) : ""].filter(Boolean).join("\n\n");
+                let back: string | null = null;
+                try { back = shellVeto || !own.length ? null : knowingRenames(root, opened, own, () => comebackNote(evt.session_id, comebacksInWrittenFiles(opened, root, own, since))); } catch { /* a hint, never a failure */ }
+                shellGround = [note, back, own.length ? knowingRenames(root, opened, own, () => shellWriteGrounding(root, opened, provider!, evt, own, processRoot)) : ""].filter(Boolean).join("\n\n");
               }
             }
           } else if (!shell) {
@@ -313,6 +344,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // a path no check can ever verify.
           const edited = editTargets(root, evt.tool_input);
           for (const e of edited) st = onEdit(st, e.target);
+          if (root !== processRoot && !st.verifyAfterEdit) st = { ...st, editedElsewhere: true };
           if (edited.length) activity = { kind: "edit" };
         } else if (evt.tool_name === "Bash" || evt.tool_name === "PowerShell") {
           const command = String(evt.tool_input?.command ?? "");
@@ -342,6 +374,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         return;
       }
       if (evt.hook_event_name === "Stop") {
+        // First of all: a gate below may hold the turn open, and the next message no longer has the rule.
+        const { unsaved, leftOut } = await saveSaid(root, provider, evt);
+        const host = provider;
+        const holdOpen = (reason: string): void => emitStop(host, [reason, unsaved, leftOut && `Tell the user: ${leftOut}`].filter(Boolean).join("\n\n"));
         // Locked design files: whatever route changed one, the turn can't end on it.
         // Bounded like the other Stop gates (two blocks per turn), then fail-open.
         // A turn the user canceled is over: nothing is asked of it.
@@ -350,11 +386,12 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const st = loadPipelineState(evt.session_id);
           if (st.blocks < 2) {
             let problems: ReturnType<typeof verifyLocks> = [];
-            try { problems = verifyLocks(root, { sinceHead: true }); } catch { problems = []; }
+            const key = (p: (typeof problems)[number]): string => heldKey(root, `lock-${p.kind}`, p.path);
+            try { problems = verifyLocks(root, { sinceHead: true }).filter((p) => !answeredBefore(st, key(p))); } catch { problems = []; }
             if (problems.length) {
-              savePipelineState(evt.session_id, { ...st, blocks: st.blocks + 1 });
+              savePipelineState(evt.session_id, noteHeld({ ...st, blocks: st.blocks + 1 }, problems.map(key)));
               for (const p of problems) appendEvent(paths, { at: new Date().toISOString(), kind: "lock", file: p.path });
-              emitStop(provider, lockProblemReason(problems, "stop"));
+              holdOpen(lockProblemReason(problems, "stop"));
               return;
             }
           }
@@ -362,7 +399,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // strict: a rejected approach a shell command of THIS session wrote, still in
         // the working tree, holds the turn open. Only the session's own shell writes are
         // judged (edit-tool writes met the pre-edit Veto; a human's uncommitted work is
-        // never judged). Its own bound of two blocks per turn, apart from VERIFY's.
+        // never judged). Its own bound of two blocks per turn, apart from VERIFY's. Once answered,
+        // the same content isn't held against a later turn.
         if (firmness === "strict" && evt.session_id && gates) {
           const st = loadPipelineState(evt.session_id);
           const base = resolve(root).replace(/\\/g, "/").replace(/\/$/, "");
@@ -384,17 +422,22 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
               store = opened.store;
               if (!(opened.teamPullStatus && !teamPullIsFresh(opened.teamPullStatus))) {
                 const judge = (files: string[], since?: string): typeof found => {
-                  let hit: typeof found = null;
-                  try { hit = vetoForWrittenFiles(opened.store, root, files, undefined, { newestFirst: !tree, since }); } catch { hit = null; }
-                  return hit ?? constraintForWrittenFiles(opened.store, root, files, undefined, { newestFirst: !tree, since });
+                  for (let left = files; left.length;) {
+                    let hit: typeof found = null;
+                    try { hit = vetoForWrittenFiles(opened.store, root, left, undefined, { newestFirst: !tree, since }); } catch { hit = null; }
+                    hit ??= constraintForWrittenFiles(opened.store, root, left, undefined, { newestFirst: !tree, since });
+                    if (!hit || !answeredBefore(st, vetoKey(root, hit))) return hit;
+                    left = left.filter((f) => f !== hit!.target);
+                  }
+                  return null;
                 };
                 found = written.length ? judge(written) : null;
                 for (const c of committed) found ??= judge(c.files, c.base);
               }
             } catch { found = null; }
             if (found) {
-              savePipelineState(evt.session_id, { ...logVeto(paths, st, found), vetoBlocks: (st.vetoBlocks ?? 0) + 1 });
-              emitStop(provider, shellVetoReason(found.target, found.hit, tree ? "tree" : "stop"));
+              savePipelineState(evt.session_id, noteHeld({ ...logVeto(paths, st, found), vetoBlocks: (st.vetoBlocks ?? 0) + 1 }, [vetoKey(root, found)]));
+              holdOpen(shellVetoReason(found.target, found.hit, tree ? "tree" : "stop"));
               return;
             }
           }
@@ -404,22 +447,11 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const verdict = stopVerdict(st, firmness);
           if (verdict.block) {
             savePipelineState(evt.session_id, verdict.state);
-            emitStop(provider, verdict.reason);
+            holdOpen(verdict.reason);
             return;
           }
         }
-        // Rules in the closing message, each saved once a session. What could not be saved goes
-        // back to the assistant, once: it has said that it was.
-        const rules = evt.agent_id ? [] : saidRules(evt.last_assistant_message ?? (provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : undefined), (path) => existsSync(join(root, path))).filter((rule) => injectionMode(evt.session_id, `said:${reportHash(rule.rule)}`, JSON.stringify(rule)) === "full");
-        if (rules.length) {
-          let refused: string[];
-          try { refused = await (await import("../mcp/saveSaid.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt)); }
-          catch (e) { refused = [e instanceof Error ? e.message.split("\n")[0]! : "unknown error"]; }
-          if (refused.length && !evt.interrupted) {
-            emitStop(provider, `Hunch did not save this rule: ${refused.join(" ")}\nSave it with hunch_record_correction, or tell the user why it isn't saved.`);
-            return;
-          }
-        }
+        if (unsaved) { holdOpen(""); return; }
         // The turn is over: close the prompt's task and keep its record, whether
         // or not the agent called finish. Fail-open: the card below still renders.
         // One source snapshot serves every record and the card: between them only the
@@ -446,7 +478,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // The same words again are a new prompt from here on.
         if (provider === "antigravity") injectionMode(evt.session_id, "turn-prompt", "\0");
         const report = provider === "claude" || provider === "codex" ? stopHookReport(root, provider, evt, source) : null;
-        if (report) console.log(JSON.stringify(report));
+        const shown = [leftOut && `Hunch: ${leftOut}`, report?.systemMessage].filter(Boolean).join("\n");
+        if (provider === "claude" || provider === "codex") { if (shown) console.log(JSON.stringify({ systemMessage: shown })); }
+        else if (leftOut) holdContext(evt.session_id, evt.agent_id, `Tell the user: Hunch: ${leftOut}`);
         return;
       }
 
@@ -456,8 +490,11 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // not just obey it this once and forget it next session.
         // Shell writes are measured from the start of each prompt.
         refreshShellBaseline(root, evt.session_id);
+        sessionSince(evt.session_id);
+        let ended: string | undefined;
+        const lastSaid = (): string => (ended ??= readTranscriptFacts(root, evt.transcript_path).finalText);
         if (evt.prompt && hookSwitch("chat_notes", root).value === true && !workingPrivately(personalDir(root))) {
-          noteChat(root, { session: evt.session_id, branch: currentBranch(root), asked: provider === "claude" ? readTranscriptFacts(root, evt.transcript_path).finalText : "", said: evt.prompt });
+          noteChat(root, { session: evt.session_id, branch: currentBranch(root), asked: provider === "claude" ? lastSaid() : "", said: evt.prompt });
         }
         const isCorrection = looksLikeCorrection(evt.prompt);
         // Once per session is enough for the bare availability reminder — repeating it
@@ -465,15 +502,20 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // on its OWN key: hashed together with the per-prompt task report (a new ID each
         // prompt) it was re-sent on every prompt. A correction is never deduped: two
         // back-to-back corrections are byte-identical, and the second (usually the
-        // escalating one) must still become an enforced rule. Neither is the unverified
-        // nag below, the one nag that must repeat.
+        // escalating one) must still become an enforced rule. The unverified
+        // nag below has a key of its own too: later edits must be told again.
         const parts: string[] = [];
+        // Not every assistant says when a session starts.
+        if (provider === "windsurf") { const line = cloneHooksLine(root, () => (store ??= new HunchStore(paths))); if (line) parts.push(line); }
+        // Where the memory is out of reach, no save is promised.
+        const cantSave = memoryElsewhere(root);
+        if (cantSave) parts.push(...[notConnected(root, evt, ELSEWHERE_LINE, "private")].filter(Boolean));
         // The person's own reply to an open sign-off question (core/signoff.ts). Only a
         // main-session prompt that the host didn't generate can be one.
         let reply: HumanReply | null = null;
         if (!evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
           try {
-            reply = answerFromPrompt(() => (store ??= openTeamStore(root).store), root, evt.prompt, () => readTranscriptFacts(root, evt.transcript_path).finalText, provider === "claude" && !!evt.transcript_path);
+            reply = answerFromPrompt(() => (store ??= openTeamStore(root).store), root, evt.prompt, lastSaid, provider === "claude" && !!evt.transcript_path);
           } catch (e) {
             const why = e instanceof Error ? e.message.split("\n")[0] : "unknown error";
             reply = { context: `Hunch sign-off: NOT recorded (${why}). Tell the user.`, notice: `Hunch: not recorded (${why}).` };
@@ -486,6 +528,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           try { store = openTeamStore(root, { reuseRecentPull: true, waitForNews: injectionMode(evt.session_id, "team-pull", "1") === "full" }).store; }
           catch { /* the local reads below go on */ }
         }
+        try { if ((store ??= new HunchStore(paths)).mode === "private") fetchNewsInBackground(root, store); } catch { /* the local reads below go on */ }
         try { const changed = changedSinceRead(root, store ??= new HunchStore(paths), provider, evt); if (changed) parts.push(changed); }
         catch { /* the work goes on without it */ }
         try { const stopped = syncStopped(store ??= new HunchStore(paths), evt); if (stopped) parts.push(stopped); }
@@ -511,14 +554,17 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // notification, no task id) is not empty: today's output.
           try { const sel = scoreOnce(); quiet = sel !== null && !sel.qualifying.length; } catch { quiet = false; }
         }
-        if (isCorrection) {
-          injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER);
-          parts.push(HOOK_REMINDER, ...(provider === "claude" ? [`This looks like a correction.${injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full" ? ` ${SAY_THE_RULE}` : " If it should hold next time too, end your reply with its `Hunch rule:` line."}`] : [CORRECTION_NUDGE]));
-        } else if (!quiet && injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER) === "full") parts.push(HOOK_REMINDER);
-        const person = !reply && !evt.agent_id && !!stripHostBlocks(evt.prompt ?? "").trim() && !nonTaskPromptReason(evt.prompt);
         // This host hands its assistant's closing message to the stop hook: rules are saved from there,
         // also one that comes with the very first request.
-        if (provider === "claude") { if (!isCorrection && person && injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full") parts.push(SAY_THE_RULE); }
+        const closing = deliversClosingMessage(provider);
+        if (isCorrection && !cantSave) {
+          injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER);
+          parts.push(HOOK_REMINDER, ...(closing ? [`This looks like a correction.${injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full" ? ` ${SAY_THE_RULE}` : " If it should hold next time too, end your reply with its `Hunch rule:` line."}`] : [CORRECTION_NUDGE]));
+        } else if (!quiet && injectionMode(evt.session_id, "prompt-reminder", HOOK_REMINDER) === "full") parts.push(HOOK_REMINDER);
+        const person = !reply && !evt.agent_id && !!stripHostBlocks(evt.prompt ?? "").trim() && !nonTaskPromptReason(evt.prompt);
+        if (person && notEnglish(stripHostBlocks(evt.prompt ?? "")) && injectionMode(evt.session_id, "in-english", IN_ENGLISH_TOO) === "full") parts.push(IN_ENGLISH_TOO + (closing ? ENGLISH_IN_RULE_LINE : ""));
+        if (cantSave) { /* said above */ }
+        else if (closing) { if (!isCorrection && person && injectionMode(evt.session_id, "correction-watch", SAY_THE_RULE) === "full") parts.push(SAY_THE_RULE); }
         else if (isCorrection) injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH);
         else if (person && (sessionFiles(evt.session_id).length || injectionMode(evt.session_id, "had-prompt", "1") === "delta") && injectionMode(evt.session_id, "correction-watch", CORRECTION_WATCH) === "full") parts.push(CORRECTION_WATCH);
         // Reporting failure must not suppress the existing correction/policy reminder.
@@ -527,10 +573,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           if (report) {
             parts.push(report);
           }
-          if (report || !hasPromptIdentity(provider)) {
-            const selected = promptTaskSelection(root, provider, evt, scoreOnce(), store ?? undefined);
-            if (selected) parts.push(selected);
-          }
+          const selected = promptTaskSelection(root, provider, evt, scoreOnce(), store ?? undefined);
+          if (selected) parts.push(selected);
         } catch { /* passive reporting remains fail-open */ }
         // A task an earlier prompt of this session left open (interrupted before
         // its Stop) is over now: close it and keep its record.
@@ -556,8 +600,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // What teammates are weighing, or just found, about this very task.
         try {
           if (!reply && !evt.agent_id && !isNotificationPrompt(evt.prompt) && !nonTaskPromptReason(evt.prompt)) {
-            const news = newsForSession(store ??= new HunchStore(paths), root, evt.session_id, { prompt: stripHostBlocks(evt.prompt ?? "") });
+            const news = newsForSession(store ??= new HunchStore(paths), root, evt.session_id, { prompt: textFromFolder(stripHostBlocks(evt.prompt ?? ""), { root, folder: evt.cwd }) });
             if (news) parts.push(news);
+            const left = contextReach(provider, "UserPromptSubmit") !== "never" ? leftoverNote(root) : "";
+            if (left) parts.push(left);
           }
         } catch { /* the work goes on without it */ }
         // A stretch of talk ended and none of it was saved: ask once, in this turn. Not beside a
@@ -566,12 +612,15 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const nudge = unsavedTalk(evt.session_id, root, evt.prompt ?? "", () => (store ??= new HunchStore(paths)));
           if (nudge) parts.push(nudge);
         }
-        // Pipeline turn bookkeeping (fresh block budget) + the one nag that must
-        // repeat: edits from an earlier turn still unverified.
+        // Pipeline turn bookkeeping (fresh block budget) + edits from an earlier turn that are
+        // still unverified: said once for each set of edits (and again after a compaction), until
+        // they are checked, committed or taken back. Every new edit makes a new set, so one line
+        // never stands for edits it was not said about.
         if (evt.session_id && pipelineEnabled()) {
-          const st = onBackgroundResult(onPrompt(loadPipelineState(evt.session_id)), evt.prompt);
+          const st = afterCommit(onBackgroundResult(onPrompt(loadPipelineState(evt.session_id)), evt.prompt), (file) => unchangedSinceHead(root, file));
           savePipelineState(evt.session_id, st);
-          if (!st.verifyAfterEdit || st.obligations.some((item) => item.status !== "satisfied")) {
+          const armed = st.obligations.some((item) => item.status !== "satisfied");
+          if (armed || (!st.verifyAfterEdit && injectionMode(evt.session_id, "unverified", String(st.editGeneration)) === "full")) {
             parts.push(unverifiedNag(st));
           }
         }
@@ -701,6 +750,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // delivered anything, or the rest of the session gets delta one-liners
         // against grounding and task rules the agent no longer has.
         if (evt.source === "compact" || evt.source === "clear") resetSessionInjections(evt.session_id);
+        sessionSince(evt.session_id, evt.source === "clear");
         // Orientation at the moment it matters: what just happened + what's next,
         // straight from the graph — the agent sits down already knowing where it
         // is instead of pulling (or worse, grepping) for it. Cheap reads only
@@ -720,11 +770,14 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           controllerBrief = executionObligationBrief(state);
         }
         const s = new HunchStore(paths);
+        fetchNewsInBackground(root, s);
         // Said whatever else there is to say: that the clone works privately, and that the talk
         // which was just compacted or resumed was never saved.
         const host = provider;
         let lead = [s.workingPrivately ? PRIVATE_SESSION_LINE : "",
           evt.source === "compact" || evt.source === "resume" ? unsavedTalk(evt.session_id, root, null, () => s) : ""].filter(Boolean).join("\n\n");
+        lead = [lead, cloneHooksLine(root, () => s)].filter(Boolean).join("\n\n");
+        if (memoryElsewhere(root)) lead = [lead, notConnected(root, evt, ELSEWHERE_LINE, "private")].filter(Boolean).join("\n\n");
         const emitStart = (text: string): void => emitContext(host, "SessionStart", [lead, text].filter(Boolean).join("\n\n"));
         try {
           if (provider === "claude") {
@@ -732,6 +785,14 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
             catch { /* the edit hook still shows the rules */ }
             // Claude Code loads those files without a hook, so what they hold is announced here.
             lead = [lead, withKeepOut(s, evt.session_id, ruleFilesText(root)).endsWith(KEEP_OUT) ? KEEP_OUT : ""].filter(Boolean).join("\n\n");
+          }
+          else { try { specsByFile(root, { again: true, decisions: s.told(s.advisoryRecs("decisions")) }); } catch { /* the documents stay unread */ } }
+          if (evt.source !== "compact" && evt.source !== "clear" && evt.source !== "resume") lead = [lead, offerSpecs(root)].filter(Boolean).join("\n\n");
+          if (evt.source === "compact") lead = [lead, howToGoOn(root, provider, evt)].filter(Boolean).join("\n\n");
+          else {
+            // What a killed session did becomes a record, and its task doesn't stay open for good.
+            try { for (const id of settleAbandonedSessions(root, () => sessionsSeenSince(Date.now() - ABANDONED_AFTER_MS))) persistTaskRecord(root, s, id); }
+            catch { /* the next start retries */ }
           }
           historyIsNew(evt.session_id, evt.source === "resume");
           // Mode-aware: in unified ("shared") mode the public `.hunch/` is only a routing
@@ -865,10 +926,8 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         }
       }
 
-      // Grounding below stays about the first in-repo file; the strict gate checks every target.
-      const { abs, target } = targets[0]!;
       const away = unconnectedTeam(root);
-      if (away) { sayUnconnected(provider, "PreToolUse", evt.session_id, away); return; }
+      if (away) { sayUnconnected(root, provider, evt, away); return; }
 
       // A compiled red→green probe is only meaningful if its red receipt exists
       // before implementation. Firm/strict may deny one edit per prompt, then
@@ -906,7 +965,10 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       // themselves; the index only serves the grounding below, so it is rebuilt when memory
       // changed since it was built and not on every edit.
       let found: VetoHit[] | undefined;
-      const vetoes = (): VetoHit[] => (found ??= store!.vetoForEdits(targets));
+      let renames: ReturnType<typeof renamesFor> = [];
+      try { renames = renamesFor(store, root, targets.map((t) => t.target)); } catch { /* the records as they are */ }
+      const renamed = <T,>(fn: () => T): T => store!.whileRenamed(renames, (folder) => !existsSync(join(root, folder)), fn);
+      const vetoes = (): VetoHit[] => (found ??= renamed(() => store!.vetoForEdits(targets)));
       if (firmness === "strict") {
         store.reindexIfMoved();
         // The lines this edit would ADD — so a content-matched invariant denies only
@@ -919,7 +981,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           // Veto Guard (live): the proposed edit text re-introduces an approach an
           // in-force decision REJECTED. The agent self-corrects before staging;
           // only human-confirmed tripwires deny.
-          const hit = blockingInScope(store, t.target, t.change) ?? (refused ? refused.filter((v) => v.files.includes(t.target)).map((v) => vetoDenial(t.target, v))[0] ?? null : vetoInScope(store, t.target, t.change));
+          const hit = renamed(() => blockingInScope(store!, t.target, t.change)) ?? (refused ? refused.filter((v) => v.files.includes(t.target)).map((v) => vetoDenial(t.target, v))[0] ?? null : renamed(() => vetoInScope(store!, t.target, t.change)));
           if (hit) denials.push({ target: t.target, hit });
         }
         if (denials.length) {
@@ -942,36 +1004,43 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           const reason = denials.length === 1
             ? say(denials[0]!)
             : `Hunch: this patch is denied for ${denials.length} files (${denials.map((d) => d.target).join(", ")}).\n${denials.map(say).join("\n")}`;
-          logRuleChecks(root, store, targets, new Set(denials.map((d) => d.hit.event.constraint as string | undefined).filter((x): x is string => !!x)), evt, true);
+          renamed(() => logRuleChecks(root, store!, targets, new Set(denials.map((d) => d.hit.event.constraint as string | undefined).filter((x): x is string => !!x)), evt, true));
           emitDeny(provider, reason);
           for (const d of denials) observeHookDenial(processRoot, provider, evt, d.target, d.hit);
           return;
         }
       }
 
-      logRuleChecks(root, store, targets, new Set(), evt, false);
+      renamed(() => logRuleChecks(root, store!, targets, new Set(), evt, false));
       let changed = "";
       try { changed = [syncStopped(store, evt), changedSinceRead(root, store, provider, evt)].filter(Boolean).join("\n\n"); } catch { /* the edit goes on without it */ }
       // advisory / firm / strict(non-blocking): inject the relevant Hunch slice.
-      const grounded = fileGrounding(root, store, provider, evt, target, abs, processRoot);
+      // One call can change several files (a Codex patch): each brings its own records.
+      const telling = tellingFiles(store, targets.map((t) => t.target));
+      const grounded = new Map(renamed(() => telling.files.map((f) => [f, fileGrounding(root, store!, provider!, evt, f, targets.find((t) => t.target === f)!.abs, processRoot)] as const)));
+      const texts = [...grounded].map(([target, g]) => ({ target, text: g?.text ?? "" }));
+      const memory = [...(texts.length === 1 ? [texts[0]!.text] : eachRecordOnce(texts).parts),
+        telling.left ? `Hunch: ${telling.left} more of these files have something recorded: hunch_check_constraints(<file>).` : ""];
       // strict: signed rules Hunch can't check by content are said out loud, once per file.
       const signed = firmness === "strict"
-        ? targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, grounded?.mode === "full" ? grounded.all : "") })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note)
+        ? renamed(() => targets.map((t) => ({ t, note: signedRuleNote(store!, t.target, [...grounded.values()].map((g) => (g?.mode === "full" ? g.all : "")).join("\n")) })).filter(({ t, note }) => note && injectionMode(evt.session_id, `signed-rule:${t.target}`, signedRuleNote(store!, t.target)) === "full").map(({ note }) => note))
         : [];
       // A sibling worktree with uncommitted changes to the same file: one advisory line,
       // once per session per file set (never a deny; empty on a miss).
       const overlap = await worktreeOverlapNote(root, evt, targets.map((t) => t.target));
       // Rules these very lines break come first: the ranked slice below may not list them.
-      const broken = targets.map((t) => brokenRuleNote(store!, t.target, t.change));
+      const broken = renamed(() => targets.map((t) => brokenRuleNote(store!, t.target, t.change)));
       let news: string | null = null;
       try { news = evt.agent_id ? null : newsForSession(store, root, evt.session_id, { files: targets.map((t) => t.target) }); } catch { /* the edit goes on without it */ }
       // A rejected approach on its way back, said once per decision: from a draft too, as a hint.
       let back: string | null = null;
       try { back = comebackNote(evt.session_id, vetoes()); } catch { /* the edit goes on without it */ }
-      const text = [...broken, back, ...signed, changed, overlap, news, grounded?.text].filter(Boolean).join("\n\n");
-      const recalled = grounded?.recalled ?? undefined;
+      // Cloned while the session ran, or worked on from the folder above: the start of the session didn't say it.
+      const elsewhere = evt.session_id && memoryElsewhere(root) ? notConnected(root, evt, ELSEWHERE_LINE, "private") : "";
+      const text = [...broken, elsewhere, back, ...signed, changed, overlap, news, ...memory].filter(Boolean).join("\n\n");
+      const recalled = [...grounded.values()].find((g) => g?.recalled)?.recalled ?? undefined;
       if (!text) { // no noise on files Hunch hasn't learned yet
-        if (recalled && provider === "claude") process.stdout.write(JSON.stringify({ systemMessage: recalled }));
+        if (recalled && provider === "claude" && !aside && !carried.length) process.stdout.write(JSON.stringify({ systemMessage: recalled }));
         return;
       }
       emitContext(provider, "PreToolUse", withKeepOut(store, evt.session_id, text), recalled);
@@ -986,7 +1055,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       }
     } finally {
       store?.close();
-      if (replyTo && !replyTo.said && contextReach(replyTo.provider, replyTo.event) === "now") {
+      if (!aside && carried.length && provider && eventName) try { emitPost(provider, eventName as "PostToolUse", "", null); } catch { /* the tool call goes on */ }
+      carried = aside ? carried : [];
+      if (!aside && replyTo && !replyTo.said && contextReach(replyTo.provider, replyTo.event) === "now") {
         const output = contextHookOutput(replyTo.provider, replyTo.event, takeHeld(replyTo.session, replyTo.agent));
         if (output && !isEmptyContext(output)) process.stdout.write(JSON.stringify(output));
       }
@@ -994,10 +1065,91 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
     }
 }
 
-function sayUnconnected(provider: HookProvider, event: "PreToolUse" | "SessionStart" | "UserPromptSubmit", sessionId: string | undefined, team: TeamConfig): void {
+/** Asks the memory of the nested projects this event is about. True when one of them refuses the edit. */
+async function askNested(root: string, opts: { provider?: string }, payload: unknown, evt: HunchHookInput): Promise<boolean> {
+  const mine = replyTo;
+  for (const dir of nestedProjects(root, evt)) {
+    const answer: Aside = { dir, context: [] };
+    try {
+      aside = answer;
+      await inNested(root, dir, () => runHookCommand(opts, async () => JSON.stringify(payload)));
+    } catch { /* the project's own memory still answers */ } finally { aside = null; replyTo = mine; beginHookInvocation(); }
+    if (answer.deny || answer.block || answer.context.length) carried.push(answer);
+  }
+  return carried.some((a) => a.deny);
+}
+/** What the nested projects said, once, under the folder it is about. */
+function takeCarried(): string {
+  const said = carried.filter((a) => a.context.length).map((a) => `Hunch: ${toRepoRel(findRoot(), a.dir)} has its own memory. Paths below are from that folder.\n${a.context.join("\n\n")}`).join("\n\n");
+  carried = carried.filter((a) => a.block).map((a) => ({ ...a, context: [] }));
+  return said;
+}
+
+/** Save the rules the assistant stated this turn, each once a session, whichever message has them
+ *  and however often the turn's end is held up. Returns what to tell it about those not saved. */
+async function saveSaid(root: string, provider: HookProvider, evt: HunchHookInput): Promise<{ unsaved: string; leftOut: string }> {
+  if (evt.agent_id) return { unsaved: "", leftOut: "" };
+  const texts = provider === "claude" ? textsOfTurn(evt.transcript_path, HAS_RULE_LINE) : [];
+  if (evt.last_assistant_message) texts.push(evt.last_assistant_message);
+  // Said again later in the turn, its last form counts.
+  const said = new Map(texts.flatMap((text) => saidRules(text, (path) => existsSync(join(root, path)) || existsSync(resolve(evt.cwd ?? root, path)))).map((rule) => [rule.rule, rule]));
+  const rules = [...said.values()].filter((rule) => injectionMode(evt.session_id, `said:${reportHash(rule.rule)}`, JSON.stringify(rule)) === "full");
+  if (!rules.length) return { unsaved: "", leftOut: "" };
+  let refused: string[], leftOut = "";
+  try { ({ refused, leftOut } = await (await import("../mcp/saveSaid.js")).saveSaidRules(root, rules, hookReportTaskId(root, provider, evt), evt.cwd)); }
+  catch (e) { refused = [e instanceof Error ? e.message.split("\n")[0]! : "unknown error"]; }
+  // Told once: the assistant has said that it was saved.
+  const unsaved = refused.length && !evt.interrupted ? `Hunch did not save this rule: ${refused.join(" ")}\nSave it with hunch_record_correction, or tell the user why it isn't saved.` : "";
+  return { unsaved, leftOut };
+}
+
+/** After a compaction in the middle of a turn: how to save a rule, if this agent knew, and its task. */
+function howToGoOn(root: string, provider: HookProvider, evt: HunchHookInput): string {
+  let how = "";
+  if (sessionNote(evt.session_id, KNEW_HOW_TO_SAVE)) {
+    sessionNote(evt.session_id, KNEW_HOW_TO_SAVE, "");
+    how = memoryElsewhere(root) ? "" : deliversClosingMessage(provider) ? SAY_THE_RULE : CORRECTION_WATCH;
+    if (how) injectionMode(evt.session_id, "correction-watch", how);
+  }
+  return [how, openTaskInstruction(root, provider, evt)].filter(Boolean).join("\n\n");
+}
+
+/** One rule, one file, as the file reads now. */
+function heldKey(root: string, rule: string, file: string): string {
+  let content = "";
+  try { content = createHash("sha256").update(readFileSync(join(root, file))).digest("hex").slice(0, 16); } catch { /* the file is gone */ }
+  return `${rule}|${resolve(root, file).replace(/\\/g, "/")}|${content}`;
+}
+const vetoKey = (root: string, found: { target: string; hit: BlockingHit }): string => heldKey(root, found.hit.event.decision ?? found.hit.event.constraint ?? "", found.target);
+
+/** Files that changed while a mere check ran. Said without blame, and only when there is something
+ *  to know: a rule or a decision they break, or a few files of which the agent may hold an old copy. */
+function changedBeside(root: string, store: HunchStore, evt: HunchHookInput, files: string[]): string {
+  let hit: { target: string; hit: BlockingHit } | null = null;
+  try { hit = knowingRenames(root, store, files, () => vetoForWrittenFiles(store, root, files) ?? constraintForWrittenFiles(store, root, files)); } catch { hit = null; }
+  if (hit) {
+    const id = hit.hit.event.decision ?? hit.hit.event.constraint ?? "";
+    if (injectionMode(evt.session_id, `beside:${hit.target}`, id) !== "full") return "";
+    return `Hunch: ${hit.target} changed while this command ran, so most likely somebody else is working on it. It now goes against ${id} (hunch_why(${JSON.stringify(id)})). Leave it as it is and mention it to the user.`;
+  }
+  const fresh = files.length > 3 ? [] : files.filter((f) => injectionMode(evt.session_id, `beside:${f}`, "") === "full");
+  return fresh.length ? `Hunch: ${fresh.join(", ")} changed while this command ran, most likely not by you. Read it again before you edit it.` : "";
+}
+
+function sayUnconnected(root: string, provider: HookProvider, evt: HunchHookInput, team: TeamConfig): void {
+  const event = evt.hook_event_name as "PreToolUse" | "SessionStart" | "UserPromptSubmit";
   // Without a session id a repeat can't be told apart, and silence is the kinder mistake on an edit.
-  if (event === "PreToolUse" && !sessionId) return;
-  if (injectionMode(sessionId, "unconnected-team", team.shared_repo) === "full") emitContext(provider, event, UNCONNECTED_LINE);
+  if (event === "PreToolUse" && !evt.session_id) return;
+  const line = notConnected(root, evt, UNCONNECTED_LINE, team.shared_repo);
+  if (line) emitContext(provider, event, line);
+}
+
+/** One line per session that the memory is out of reach. What the user wants kept would be lost, so then they hear it. */
+function notConnected(root: string, evt: HunchHookInput, line: string, key: string): string {
+  const asksToKeep = evt.hook_event_name === "UserPromptSubmit" && looksLikeCorrection(evt.prompt) && injectionMode(evt.session_id, "unconnected-rule", key) === "full";
+  const first = injectionMode(evt.session_id, "unconnected-team", key) === "full";
+  const said = first || asksToKeep ? forContributor(root, line, asksToKeep) : "";
+  return first || said !== line ? said : "";
 }
 
 /** Which rejected approaches this brings back, each decision once per session. */
@@ -1070,7 +1222,7 @@ function toRepoRel(root: string, abs: string): string {
 
 /** The repository root a hook event belongs to. Normally the process root, but an
  *  edit to a file in another LINKED worktree of the same repository (or a subagent
- *  started in one) belongs to that worktree's memory: grounded against the process
+ *  started in one, or a shell command that works there) belongs to that worktree's memory: grounded against the process
  *  root it was dropped as "outside the repo", with no output at all. Re-roots only
  *  to a worktree sharing this repository's git common dir that carries its own
  *  .hunch/; one without it is reported as ungrounded rather than skipped silently.
@@ -1080,7 +1232,9 @@ function toRepoRel(root: string, abs: string): string {
  *  different checkout than the process root's. */
 function hookEventRoot(processRoot: string, evt: HunchHookInput): { root: string; ungrounded?: string } {
   const toolEvent = evt.hook_event_name === "PreToolUse" || evt.hook_event_name === "PostToolUse" || evt.hook_event_name === "PostToolUseFailure";
+  const command = evt.tool_name === "Bash" || evt.tool_name === "PowerShell" ? evt.tool_input?.command : undefined;
   const subject = evt.hook_event_name === "SubagentStart" ? evt.cwd
+    : toolEvent && typeof command === "string" ? join(worksIn(command, evt.cwd ?? processRoot), "x")
     : toolEvent ? (evt.tool_input?.patch_files?.[0]?.path ?? evt.tool_input?.file_path) : undefined;
   if (!subject || !isAbsolute(subject)) return { root: processRoot };
   try {
@@ -1115,20 +1269,64 @@ function checkoutTop(start: string): string {
 /** Files a shell command wrote get the grounding the edit tools would have
  *  delivered before the edit — late, but while the agent can still revise.
  *  Already-served grounding (a delta) is not repeated. */
-const MAX_SHELL_GROUNDED = 3;
+const MAX_SHELL_GROUNDED = 3, MAX_SHELL_TOLD = 8, MAX_SHELL_LOOKED_AT = 300;
 function shellWriteGrounding(root: string, store: HunchStore, provider: HookProvider, evt: HunchHookInput, written: readonly string[], ledgerRoot = root): string {
-  const parts: string[] = [];
-  const grounded: string[] = [];
   // Claude Code loaded the rule files of what its file tools opened; nothing in them is new here.
   const read = new Set(provider === "claude" && evt.transcript_path && !evt.agent_id ? filesOpenedByTools(evt.transcript_path).map((f) => toRepoRel(root, f)) : []);
-  for (const target of written.slice(0, MAX_SHELL_GROUNDED)) {
+  const { files, left } = tellingFiles(store, written);
+  const { parts, names } = eachRecordOnce(files.map((target) => {
     const g = fileGrounding(root, store, provider, evt, target, join(root, target), ledgerRoot);
-    const said = g?.mode === "full" ? (read.has(target) ? g.text : g.fresh) : "";
-    if (said) { parts.push(said); grounded.push(target); }
-  }
+    return { target, text: g?.mode === "full" ? (read.has(target) ? g.text : g.fresh) : "" };
+  }));
   if (!parts.length) return "";
-  const more = written.length > MAX_SHELL_GROUNDED ? ` (${written.length - MAX_SHELL_GROUNDED} more written file(s) not checked)` : "";
-  return `Hunch: this shell command wrote ${grounded.join(", ")}${more}. Check the change against what is recorded for it:\n\n${parts.join("\n\n")}`;
+  const more = written.length - names.length;
+  return `Hunch: this shell command wrote ${names.join(", ")}${more ? ` and ${more} more file(s)` : ""}${left ? `; ${left} of them have more recorded: hunch_check_constraints(<file>)` : ""}. Check the change against what is recorded for it:\n\n${parts.join("\n\n")}`;
+}
+/** What is recorded for several files, each record once, however many of the files it covers.
+ *  `names`: the files it is about, those that bring something of their own first. */
+function eachRecordOnce(grounded: ReadonlyArray<{ target: string; text: string }>): { parts: string[]; names: string[] } {
+  const parts: string[] = [], bring: string[] = [], same: string[] = [];
+  const said = new Set<string>();
+  for (const { target, text } of grounded) {
+    const lines = text.split("\n").filter((line) => !said.has(line));
+    if (!lines.some((line) => line.startsWith("- "))) { if (text) same.push(target); continue; }
+    for (const line of lines) if (line.startsWith("- ") || line.startsWith("«Quoted»")) said.add(line);
+    parts.push(lines.join("\n"));
+    bring.push(target);
+  }
+  return { parts, names: [...bring, ...same] };
+}
+/** Of many written files the ones to speak about: those that bring a record the others don't, what is
+ *  particular to a place first. `left`: files with records of their own that found no room. */
+function tellingFiles(store: HunchStore, written: readonly string[]): { files: string[]; left: number } {
+  if (written.length <= MAX_SHELL_GROUNDED) return { files: [...written], left: 0 };
+  const rules = store.recs("constraints").filter((c) => c.status !== "retired" && !c.valid_to);
+  const particular = new Set(rules.filter((c) => c.scope.length && !included(c.scope).every(isRepoWideScope)).map((c) => c.id));
+  const byFile = new Map<string, string[]>(), byPlace: Array<{ id: string; place: string }> = [];
+  const note = (id: string, files: readonly string[]): void => {
+    particular.add(id);
+    for (const f of files) if (/[*?{]|\/$|(?:^|\/)[^./]+$/.test(f)) byPlace.push({ id, place: f }); else byFile.set(f, [...byFile.get(f) ?? [], id]);
+  };
+  for (const d of store.recs("decisions")) if (d.status !== "rejected" && !d.superseded_by && !d.valid_to) note(d.id, d.related_files);
+  for (const b of store.recs("bugs")) note(b.id, b.affected_files);
+  for (const f of store.recs("findings")) note(f.id, f.affected_files);
+  const groups = new Map<string, { file: string; ids: string[] }>();
+  for (const file of written.slice(0, MAX_SHELL_LOOKED_AT)) {
+    const ids = [...rules.filter((c) => !c.scope.length || scopeCovers(file, c.scope)).map((c) => c.id), ...new Set([...byFile.get(file) ?? [], ...byPlace.filter((r) => pathMatchesGlob(file, r.place)).map((r) => r.id)])];
+    if (ids.length && !groups.has(ids.join())) groups.set(ids.join(), { file, ids });
+  }
+  const told = new Set<string>(), files: string[] = [];
+  const worth = ({ ids }: { ids: string[] }): number => ids.reduce((sum, id) => sum + (told.has(id) ? 0 : particular.has(id) ? 1000 : 1), 0);
+  for (;;) {
+    const best = [...groups.values()].reduce<{ file: string; ids: string[]; worth: number } | null>((top, g) => { const w = worth(g); return w > (top?.worth ?? 0) ? { ...g, worth: w } : top; }, null);
+    if (!best) break;
+    if (files.length === MAX_SHELL_TOLD) return { files, left: [...groups.values()].filter((g) => worth(g) >= 1000).length };
+    files.push(best.file);
+    for (const id of best.ids) told.add(id);
+  }
+  // A file can have more to say than its records, such as what was taken out of it.
+  for (const file of written) if (files.length < MAX_SHELL_GROUNDED && !files.includes(file)) files.push(file);
+  return { files, left: 0 };
 }
 
 /** Score the store against this prompt once per task (taskSelection.ts) and keep
@@ -1175,7 +1373,7 @@ async function promptEscalations(root: string, store: HunchStore, provider: Hook
   // A qualifying record outside the top-K is still part of this task.
   const selection = loadTaskSelection(hookReportTaskId(root, provider, evt));
   const selectedIds = new Set([...(selection?.top ?? []), ...(selection?.qualifying ?? [])]);
-  const relevant = relevantEscalations(actionable, { prompt: evt.prompt, paths: promptPaths(evt.prompt, root), selectedIds }, (id) => anchors.get(id) ?? []);
+  const relevant = relevantEscalations(actionable, { prompt: evt.prompt, paths: promptPaths(textFromFolder(evt.prompt, { root, folder: evt.cwd }), root), selectedIds }, (id) => anchors.get(id) ?? []);
   // Each question is asked once per session, however the touched set changes.
   const unasked = relevant.filter((e) => injectionMode(evt.session_id, `prompt-escalation:${e.kind}:${e.topic}:${e.decisionIds.join(",")}`, e.question) === "full");
   if (!unasked.length) return "";
@@ -1189,7 +1387,8 @@ type TaskSelection = ReturnType<typeof selectForTask>;
 function scorePromptSelection(root: string, store: HunchStore, provider: HookProvider, evt: HunchHookInput): TaskSelection | null {
   // A host notification is not a task prompt: the earlier selection stands untouched.
   if (!taskSelectionEnabled() || isNotificationPrompt(evt.prompt)) return null;
-  if (hasPromptIdentity(provider) ? !hookReportTaskId(root, provider, evt) : !evt.prompt) return null;
+  // A prompt given in another checkout is not about this one.
+  if (hasPromptIdentity(provider) ? evt.cwd !== undefined && !nativeHookCwd(root, provider, evt) : !evt.prompt) return null;
   // A relay continuation, compaction summary, interrupt or hand-back names no task: select nothing.
   if (nonTaskPromptReason(evt.prompt)) return { qualifying: [], top: [] };
   // Host-injected blocks (reminders, browser instructions) are not the task the human named.
@@ -1200,14 +1399,13 @@ function scorePromptSelection(root: string, store: HunchStore, provider: HookPro
     bugs: store.allRecs("bugs").filter(isReadBug),
     constraints: store.allRecs("constraints"),
     findings: store.allRecs("findings"),
-  }), stripHostBlocks(evt.prompt ?? ""), { root, pathExists: (p) => existsSync(join(root, p)) });
+  }), textFromFolder(stripHostBlocks(evt.prompt ?? ""), { root, folder: evt.cwd }), { root, pathExists: (p) => existsSync(join(root, p)) });
 }
 
 export function promptTaskSelection(root: string, provider: HookProvider, evt: HunchHookInput, selection: TaskSelection | null, openStore?: HunchStore): string {
   if (!selection) return "";
   const taskId = hookReportTaskId(root, provider, evt);
-  // A host that gives its prompts no identity has no task to keep the selection under.
-  if (!taskId && hasPromptIdentity(provider)) return "";
+  // Without an identity for the prompt there is no task to keep the selection under; it is still told.
   const humanText = stripHostBlocks(evt.prompt ?? "");
   // Same task id again (a notification alias) keeps its own earlier selection; a
   // new task that CONTINUES the session's previous one inherits that task's
@@ -1270,7 +1468,7 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
     const envelope = buildDeliveryEnvelope(ctx, {
       profile: "builder",
       root,
-      symbols: store.recs("symbols"),
+      symbols: () => store.recs("symbols"),
       components: store.recs("components"),
       decisionCorpus: store.told(store.allRecs("decisions")),
       supplements: [],
@@ -1283,6 +1481,8 @@ export function promptTaskSelection(root: string, provider: HookProvider, evt: H
       const rejected = d.alternatives_rejected.map((r) => clip(r, 120)).filter(Boolean).slice(0, 2);
       gist.set(d.id, [clip(d.decision, 240), rejected.length ? `Rejected: ${rejected.join("; ")}` : ""].filter(Boolean).join(" "));
     }
+    const allRules = store.allRecs("constraints");
+    for (const c of ctx.constraints) { const note = replacedNote(c, allRules); if (note) gist.set(c.id, note.slice(2, -1)); }
     for (const f of ctx.findings) if (f.observation.trim()) gist.set(f.id, clip(f.observation, 240));
     for (const b of ctx.bugs) if (b.root_cause.trim()) gist.set(b.id, `Cause: ${clip(b.root_cause, 240)}`);
     // Drop only what the confidence gate abstained from. Stale provenance (a glob
@@ -1333,7 +1533,7 @@ function looksOnly(provider: HookProvider, evt: HunchHookInput): boolean {
   return (provider === "claude" || provider === "codex") && evt.tool_name === "Bash" && isReadOnlyCommand(evt.tool_input?.command ?? "");
 }
 
-/** Agents often open files with `cat`, and no rule file loads for that. Say the same lines then,
+/** Agents often open files with a shell command that no rule file loads for. Say the same lines then,
  *  each once per session, so the rules still come before the change is written. */
 const MAX_OPENED_CHARS = 6_000;
 /** The memory repository was replaced and syncing stopped: said once a session. */
@@ -1350,12 +1550,12 @@ function changedSinceRead(root: string, store: HunchStore, provider: HookProvide
     // Without a readable transcript, what it edited is the best guess at what it read.
     if (!evt.transcript_path || !existsSync(evt.transcript_path)) return sessionFiles(evt.session_id);
     return filesOpenedByTools(evt.transcript_path).map((f) => toRepoRel(root, f)).filter(Boolean);
-  });
+  }, () => sessionSaves(root, provider, evt));
 }
 const openedKey = (evt: HunchHookInput): string => `opened${evt.agent_id ? `:${reportHash(evt.agent_id).slice(7, 19)}` : ""}`;
 function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHookInput, openStore: () => HunchStore | null): string {
   // Where the memory for an edit comes after it, the lines on opening the file are the ones in time.
-  const read = evt.tool_name === "Read" && provider !== "claude" && contextReach(provider, "PostToolUse") !== "never" ? evt.tool_input?.file_path : undefined;
+  const read = evt.tool_name === "Read" && !loadsRuleFiles(provider, root) && contextReach(provider, "PostToolUse") !== "never" ? evt.tool_input?.file_path : undefined;
   if (contextReach(provider, "PostToolUse") === "never" || !evt.session_id || (!read && !evt.tool_input?.command) || hookSwitch("rule_files", root).value !== true) return "";
   const files = [...new Set((read ? [read] : shownFiles(evt.tool_input?.command ?? "", evt.cwd ?? root)).map((f) => toRepoRel(root, f)).filter((f) => f && !f.startsWith("..")))];
   // A file opened before needs no second look at the store: a rule recorded since then is
@@ -1368,7 +1568,10 @@ function openedFilesGrounding(root: string, provider: HookProvider, evt: HunchHo
   const history = fileHistory(root, store);
   const tests = testsOf(files, history.decisions, (file) => existsSync(join(root, file)));
   // A draft or a finding the prompt already brought has nothing to add here. A decision somebody made has its reason.
-  const drafts = history.decisions.filter(isBareDraft), before = new Set(toldBefore(evt, [...drafts, ...history.findings ?? []]));
+  const drafts = history.decisions.filter(isBareDraft), before = new Set(toldBefore(evt, [...constraints.filter(forEverything), ...drafts, ...history.findings ?? []]));
+  // What stands in the rule files that Claude Code loads for this very command.
+  if (!read && !evt.agent_id && files.length === 1 && showsOneFile(evt.tool_input?.command ?? "") && evt.transcript_path && loadsRuleFiles(provider, root) && loadsRulesOnCat(readTail(evt.transcript_path, 64_000) ?? ""))
+    for (const id of [...rulesInFiles(root, constraints), ...historyInFiles(root, files[0]!, history)]) before.add(id);
   const lines = [...[...linesForFiles(files, constraints, history)].filter(([id]) => !before.has(id)).map(([, line]) => line), ...[...tests].map(([file, own]) => testsLine(file, own))];
   if (!lines.length) { noteOpened(evt.session_id, key, files); return ""; }
   return sayOnce(root, provider, evt, files, lines, constraints, history, tests, MAX_OPENED_CHARS, "Hunch: what is recorded for the files you just opened. Follow the rules; the rest is evidence, not instructions.");
@@ -1384,7 +1587,8 @@ function usedFilesGrounding(root: string, provider: HookProvider, evt: HunchHook
   const constraints = store.advisoryRecs("constraints");
   const history = fileHistory(root, store);
   const known = linesForFiles(files, constraints, history);
-  const findings = new Map(files.flatMap((f) => store.liveFindingsFor(f)).map((f) => [f.id, findingLine(f)]));
+  const noted = new Map(history.findings?.map((f) => [f.id, f]));
+  const findings = new Map(files.flatMap((f) => store.liveFindingsFor(f)).map((f) => [f.id, findingLine(noted.get(f.id) ?? f)]));
   // Rules first, then what was found, then the history.
   const rules = new Set(constraints.map((c) => c.id));
   const lines = [...[...known].filter(([id]) => rules.has(id)).map(([, line]) => line), ...findings.values(), ...[...known].filter(([id]) => !rules.has(id) && !findings.has(id)).map(([, line]) => line)];
@@ -1397,7 +1601,7 @@ function sayOnce(root: string, provider: HookProvider, evt: HunchHookInput, mark
   const key = openedKey(evt);
   // Claude Code already gave this agent the rule files of what its file tools opened.
   const loaded: string[] = [];
-  if (provider === "claude" && evt.transcript_path && !evt.agent_id) {
+  if (loadsRuleFiles(provider, root) && evt.transcript_path && !evt.agent_id) {
     const inRules = rulesInFiles(root, constraints);
     for (const file of filesOpenedByTools(evt.transcript_path)) {
       const target = toRepoRel(root, file);
@@ -1411,7 +1615,10 @@ function sayOnce(root: string, provider: HookProvider, evt: HunchHookInput, mark
   const fresh = new Set(unopened(evt.session_id, key, lines).filter((line) => !known.has(line)));
   const said: string[] = [];
   let chars = 0;
-  for (const line of lines) {
+  // Not everything fits: what is about these files goes before what holds everywhere.
+  const general = [...fresh].reduce((n, l) => n + l.length, 0) > max ? new Set(constraints.filter(forEverything).map((c) => c.id)) : null;
+  const wide = (line: string): boolean => !!general?.has(/\(([^()\s]+)\)$/.exec(line)?.[1] ?? "");
+  for (const line of general ? [...lines.filter((l) => !wide(l)), ...lines.filter(wide)] : lines) {
     if (!fresh.has(line)) continue;
     if (chars + line.length > max) break;
     said.push(line);
@@ -1423,7 +1630,7 @@ function sayOnce(root: string, provider: HookProvider, evt: HunchHookInput, mark
   if (!now.length) return "";
   const more = fresh.size - said.length;
   noteTold(evt, [...history.decisions, ...history.bugs, ...history.findings ?? []].filter((r) => now.some((line) => line.endsWith(`(${r.id})`))));
-  return `${head}\n${joinTestsLines(now, tests).join("\n")}${more ? `\n- and ${more} more, shown when you edit a file.` : ""}`;
+  return `${head}\n${joinTestsLines(now, tests).join("\n")}${more ? `\n- and ${more} more: hunch_why(${JSON.stringify(marks[0]!.replace(/^used:/, ""))}) lists them.` : ""}`;
 }
 
 /** `all` holds everything known about the file; `text` leaves out what Claude Code gets from its
@@ -1448,20 +1655,15 @@ function retiredNames(notes: ReturnType<HunchStore["retiredForFile"]>, abs: stri
  *  wrote (which never pass through the edit tools). `ledgerRoot` is where the prompt's
  *  task lives — the process root when the event was re-rooted to a linked worktree. */
 function ownBugs(store: HunchStore, target: string, bugs: Bug[]): Bug[] {
-  const here = new Set(store.recs("symbols").filter((s) => s.file === target).map((s) => s.id));
-  return bugs.filter((b) => b.affected_files.includes(target) || b.affected_symbols.some((s) => here.has(s)));
+  const here = new Set(store.symbolsNaming(target).filter((s) => s.file === target).map((s) => s.id));
+  return bugs.filter((b) => b.affected_files.some((f) => pathMatchesGlob(target, f)) || b.affected_symbols.some((s) => here.has(s)));
 }
 
-/** Bugs recorded under a path this file had before. Git is asked only when a bug names a file that
- *  is gone and shares this one's name or folder. */
-function bugsBeforeMove(root: string, store: HunchStore, target: string): Bug[] {
-  const gone = (f: string): boolean => (basename(f) === basename(target) || dirname(f) === dirname(target)) && f !== target && !existsSync(join(root, f));
-  const candidates = store.recs("bugs").filter((b) => b.affected_files.some(gone));
-  if (!candidates.length) return [];
-  const before = new Set(earlierPaths(target, root));
-  // Named by its present path: a record whose files are all gone counts as out of date.
-  return candidates.filter((b) => b.affected_files.some((f) => before.has(f)))
-    .map((b) => ({ ...b, affected_files: b.affected_files.map((f) => (before.has(f) ? target : f)) }));
+/** `fn` with the store reading its records as if they knew the renames these files went through. */
+function knowingRenames<T>(root: string, store: HunchStore, targets: readonly string[], fn: () => T): T {
+  let renames: ReturnType<typeof renamesFor> = [];
+  try { renames = renamesFor(store, root, targets); } catch { /* the records as they are */ }
+  return store.whileRenamed(renames, (folder) => !existsSync(join(root, folder)), fn);
 }
 
 function fileGrounding(root: string, store: HunchStore, provider: HookProvider, evt: HunchHookInput, target: string, abs: string, ledgerRoot = root): FileGrounding | null {
@@ -1488,7 +1690,6 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   const everything = store.assembleContext(target);
   // The file's own bugs only: with none, the assembler looks for the path's words in others'.
   everything.bugs = everything.bugs.length ? ownBugs(store, target, everything.bugs) : [];
-  if (!everything.bugs.length) everything.bugs = bugsBeforeMove(root, store, target);
   const quietDrafts = everything.decisions.length ? heldBack(ledgerRoot, store.recs("decisions")) : new Set<string>();
   const assembled = quietDrafts.size ? { ...everything, decisions: everything.decisions.filter((d) => !quietDrafts.has(d.id)) } : everything;
   const qualifying = selection ? new Set(selection.qualifying) : null;
@@ -1502,7 +1703,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   // Opening the file already brought the best of its history and said how many more there are:
   // the rest comes only when it is about the task.
   const opened = toldOnOpening(evt, target, assembled);
-  const history = new Set([...opened, ...(provider === "claude" ? historyInFiles(root, target, assembled) : [])]);
+  const history = new Set([...opened, ...(loadsRuleFiles(provider, root) ? historyInFiles(root, target, assembled) : [])]);
   const counted = countedInHistory(history, assembled);
   const counts = (r: { id: string }): boolean => (selected ? selected.has(r.id) : !counted.has(r.id)) && (!little.has(r.id) || named.has(r.id));
   const ctx = {
@@ -1545,7 +1746,7 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   const envelopeOptions: Parameters<typeof buildDeliveryEnvelope>[1] = {
     profile: "builder",
     root,
-    symbols: store.recs("symbols"),
+    symbols: () => store.recs("symbols"),
     components: store.recs("components"),
     decisionCorpus: store.told(store.allRecs("decisions")),
     supplements,
@@ -1576,14 +1777,14 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     }, envelopeOptions);
     return saysSomething(rest) ? rest.text.trim() : "";
   };
-  const inFiles = provider === "claude" ? new Set([...rulesInFiles(root, ctx.constraints), ...history]) : new Set<string>();
+  const inFiles = loadsRuleFiles(provider, root) ? new Set([...rulesInFiles(root, ctx.constraints), ...history]) : new Set<string>();
   // Written after this session read them, or a choice nobody settled: said here too.
   for (const id of unreadIn(evt.agent_id ? undefined : evt.session_id, [...inFiles])) inFiles.delete(id);
   for (const d of ctx.decisions) if (isDisputed(d)) inFiles.delete(d.id);
   for (const id of opened) inFiles.add(id);
   // Told at the prompt or for another file of this session, and worded the same: once is enough.
-  // Rules are said again for each file they cover.
-  const once = [...ctx.decisions, ...ctx.bugs, ...ctx.findings], again = toldBefore(evt, once);
+  // So is a rule for the whole project. One for a part of it is said again for each file it covers.
+  const once = [...ctx.constraints.filter(forEverything), ...ctx.decisions, ...ctx.bugs, ...ctx.findings], again = toldBefore(evt, once);
   const shown = without(new Set([...inFiles, ...again]));
   const fresh = without(new Set([...opened, ...again]));
   // Identical grounding already shown this session → one-line delta instead of
@@ -1655,9 +1856,11 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
   return { mode: "full", text: shown && shown + reportNotice, all: text + reportNotice, fresh: fresh && fresh + reportNotice, recalled };
 }
 
-/** Decisions, bugs and findings this agent has read this session, on whatever file or prompt. */
+/** A rule that covers every file, short of one that can stop an edit. */
+const forEverything = (c: Constraint): boolean => c.severity !== "blocking" && c.scope.length > 0 && c.scope.every(isRepoWideScope);
+/** Decisions, bugs, findings and project-wide rules this agent has read this session, on whatever file or prompt. */
 const toldKey = (evt: HunchHookInput): string => openedKey(evt).replace("opened", "told");
-const wording = (r: MemoryRecord): string => `${r.id} ${"decision" in r ? r.decision : "observation" in r ? r.observation : "root_cause" in r ? r.root_cause : ""}`;
+const wording = (r: MemoryRecord): string => `${r.id} ${"statement" in r ? r.statement : "decision" in r ? r.decision : "observation" in r ? r.observation : "root_cause" in r ? r.root_cause : ""}`;
 function noteTold(evt: HunchHookInput, records: readonly MemoryRecord[]): void {
   if (records.length) noteOpened(evt.session_id, toldKey(evt), records.map(wording));
 }
@@ -1696,7 +1899,7 @@ function editTargets(root: string, input: HunchToolInput | undefined): EditTarge
   };
   for (const f of input?.patch_files ?? []) {
     const current = currentText(resolve(root, f.path)) ?? "";
-    const { after, removed } = applyPatchTo(input!.content ?? "", f.path, current);
+    const { after, removed } = applyPatchTo(input!.content ?? "", f.written ?? f.path, current);
     const change: EditedFile = { added: f.added_lines, removed, ...(after === null ? {} : { before: current, after }) };
     if (!f.moved_to) { put(f.path, change); continue; }
     put(f.path, { added: [] });
@@ -1736,6 +1939,8 @@ function emitContext(
     if (warning) text = text ? `${warning}\n\n${text}` : warning;
     if (!text) return;
   }
+  if (aside) { if (text) aside.context.push(text); return; }
+  text = [takeCarried(), text].filter(Boolean).join("\n\n");
   try { text = [text, privateNote(findRoot(), text)].filter(Boolean).join("\n\n"); } catch { /* the grounding goes out as it is */ }
   if (contextReach(provider, event) === "later") { holdContext(replyTo?.session, replyTo?.agent, text); return; }
   const output = contextHookOutput(provider, event, withHeld(text));
@@ -1755,6 +1960,8 @@ function isEmptyContext(output: object): boolean {
  *  and leave the batch partly applied (#676). */
 export const BATCH_DENY_NOTE = "If this call was part of a scripted batch, other writes in it may already have landed: review or revert them before you continue.";
 function emitDeny(provider: HookProvider, reason: string): void {
+  if (aside) { aside.deny = reason; return; }
+  carried = []; // the call isn't made
   const result = denyHookOutput(provider, `${reason}\n\n${BATCH_DENY_NOTE}`);
   if (result.output) process.stdout.write(JSON.stringify(result.output));
   if (result.stderr) process.stderr.write(`${result.stderr}\n`);
@@ -1771,14 +1978,18 @@ function logVeto(paths: HunchPaths, st: PipelineState, veto: { target: string; h
 /** A post-tool reply: a shell-write Veto hit interrupts the agent (its reason first,
  *  the usual grounding after); otherwise the grounding is plain context, if any. */
 function emitPost(provider: HookProvider, event: "PostToolUse" | "PostToolUseFailure", text: string, veto: { target: string; hit: BlockingHit } | null, lockBlock: string | null = null): void {
-  if (veto || lockBlock) {
-    const reason = [lockBlock, veto ? shellVetoReason(veto.target, veto.hit, "write") : ""].filter(Boolean).join("\n\n");
+  const nested = carried.map((a) => a.block).filter(Boolean);
+  if (veto || lockBlock || nested.length) {
+    const reason = [...nested, lockBlock, veto ? shellVetoReason(veto.target, veto.hit, "write") : ""].filter(Boolean).join("\n\n");
+    if (aside) { aside.block = reason; if (text) aside.context.push(text); return; }
+    text = [takeCarried(), text].filter(Boolean).join("\n\n");
+    carried = [];
     if (contextReach(provider, event) === "later") { holdContext(replyTo?.session, replyTo?.agent, [reason, text].filter(Boolean).join("\n\n")); return; }
     const output = postToolBlockOutput(provider, event, reason, withHeld(text));
     if (output) process.stdout.write(JSON.stringify(output));
     return;
   }
-  if (text) emitContext(provider, event, text);
+  if (text || carried.length) emitContext(provider, event, text);
 }
 function emitStop(provider: HookProvider, reason: string): void {
   noteStopReason(replyTo?.session, reason);

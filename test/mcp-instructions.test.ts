@@ -21,15 +21,15 @@ test("initialize delivers the grounding contract to every client, hooks or not",
   // An MCP-started task has no session key, so no hook ever closes it: the finish
   // skip must read as ONE conjunction gated on the prompt hook's own statement,
   // never as an independent "skippable where the host closes the task" clause.
-  assert.match(instructions ?? "", /its instruction said the stop hook closes it/);
+  assert.match(instructions ?? "", /finish only if the hook asks for it/);
   assert.match(instructions ?? "", /A task you started is always finished by you/);
   assert.doesNotMatch(instructions ?? "", /skippable/i);
   // Recording is human-triggered (dec_12ba37db1c): routine choices come from commits.
-  assert.match(instructions ?? "", /hunch_record_correction when a human corrects you/);
+  assert.match(instructions ?? "", /only what the human decides \(hunch_record_decision\), corrects \(hunch_record_correction\)/);
   assert.doesNotMatch(instructions ?? "", /after a non-trivial choice/);
 });
 
 test("prompt reminder records only what the human decides or corrects (dec_12ba37db1c)", () => {
-  assert.match(HOOK_REMINDER, /Record only what the human decides or corrects/);
+  assert.match(HOOK_REMINDER, /Record only what the human decides, corrects/);
   assert.doesNotMatch(HOOK_REMINDER, /non-trivial choice/);
 });

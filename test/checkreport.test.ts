@@ -169,3 +169,33 @@ test("every reason the check fails reaches the comment, and a long list is cut",
   const many = renderComment(base({ strict: true, vetoBlocking: 12, vetoes: Array.from({ length: 12 }, (_, i) => ({ decision: `dec_${i}`, title: "t", alternative: "a", chosen: "c", tier: "", evidence: ["e"], blocking: true })) }));
   assert.match(many, /…and 4 more in the full report/);
 });
+
+test("at the commit, a rule that only covers a changed file gets one line; a broken one keeps its details", () => {
+  const covers = { id: "con_f", severity: "warning", statement: "Format everything\nbefore the commit", rationale: "", files: ["a.ts", "b.ts"], strictBlocks: false };
+  const r = base({ direct: [covers, { ...covers, id: "con_m", statement: "No moment", rationale: "Bundle size", files: ["a.ts"], broken: [{ file: "a.ts", evidence: ["moment"] }] }] });
+  const text = renderText(r, [], true);
+  assert.match(text, /\n  ⚠ \[warning\] Format everything before the commit \(con_f · 2 files\)\n/);
+  assert.match(text, /No moment\n +con_m · in: a\.ts\n +rationale: Bundle size\n +✗ breaks it — a\.ts: moment/);
+  assert.doesNotMatch(renderText(r), /rationale: (—|\n)/, "no empty reason, anywhere");
+});
+
+test("at a commit a long list is counted after the first ones, and what is broken comes first", () => {
+  const rule = (n: number, over: object = {}) => ({ id: `con_${n}`, severity: "warning" as const, statement: `rule ${n}`, rationale: "", files: ["a.ts"], strictBlocks: false, ...over });
+  const direct = [...Array.from({ length: 30 }, (_, n) => rule(n)), rule(99, { severity: "blocking", strictBlocks: true, broken: [{ file: "a.ts", evidence: ["import x"] }] })];
+  const r = base({ direct });
+  const brief = renderText(r, [], true);
+  assert.ok(brief.split("\n").length < 25, brief);
+  assert.match(brief, /Directly touches 31/);
+  assert.ok(brief.indexOf("con_99") > 0 && brief.indexOf("con_99") < brief.indexOf("con_0"));
+  assert.match(brief, /…and 23 more: hunch check/);
+  assert.equal(renderText(r).includes("more: hunch check"), false, "by hand everything is listed");
+});
+
+test("at a commit, unsigned rules for every file are one line; a broken one is still shown", () => {
+  const draft = { id: "con_d", severity: "warning" as const, statement: "Small functions", rationale: "", files: ["a.ts"], strictBlocks: false, draft: true as const, everywhere: true as const };
+  const r = base({ direct: [draft, { ...draft, id: "con_e" }, { ...draft, id: "con_s", draft: undefined }, { ...draft, id: "con_b", broken: [{ file: "a.ts", evidence: ["import x"] }] }] });
+  const brief = renderText(r, [], true);
+  assert.match(brief, /…and 2 rule\(s\) for every file that nobody signed yet: hunch check/);
+  assert.ok(!/con_[de]/.test(brief) && brief.includes("con_s") && brief.includes("con_b"), brief);
+  assert.match(renderText(r), /con_d[\s\S]*con_e/, "by hand everything is listed");
+});

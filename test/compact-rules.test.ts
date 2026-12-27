@@ -157,3 +157,19 @@ test("SessionStart compact counts a private overlay's rules without quoting them
   assert.doesNotMatch(out, /acquirer|con_privrule/);
   assert.match(ctx(root, { hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: join(root, "src", "a.ts") } }, "compact-s", env), /never name the acquirer/);
 });
+
+test("a compaction in the middle of a turn: how to save a rule and the task come again, once", (t) => {
+  const root = repo(t);
+  const start = () => ctx(root, { hook_event_name: "SessionStart", source: "compact" });
+  const id = /htask_[a-f0-9]{24}/.exec(ctx(root, { hook_event_name: "UserPromptSubmit", prompt: "No, that's wrong: always sort users by last name" }))![0];
+  ctx(root, { hook_event_name: "PreCompact" });
+  const after = start();
+  assert.match(after, /Hunch rule: <the rule/);
+  assert.match(after, new RegExp(id));
+  assert.ok(after.length < 1_000, `${after.length} characters`);
+  assert.doesNotMatch(ctx(root, { hook_event_name: "UserPromptSubmit", prompt_id: "p2", prompt: "now write the page for orders" }), /Hunch rule: <the rule/, "not again at the next prompt");
+  ctx(root, { hook_event_name: "Stop", prompt_id: "p2" });
+  ctx(root, { hook_event_name: "PreCompact" });
+  assert.doesNotMatch(start(), /htask_/, "between two turns no task is open");
+  assert.doesNotMatch(ctx(root, { hook_event_name: "SessionStart", source: "compact" }, "never-told"), /Hunch rule:|htask_/);
+});

@@ -30,7 +30,6 @@ const refused = [
   "hunch review --unconfirm con_x",
   "hunch edit con_x --text y",
   "hunch link con_x --add-file a.ts",
-  'hunch record-constraint "never import lodash"',
   "\\.node_modules\\.bin\\hunch.cmd replace a b",
   "node C:\\x\\hunch\\dist\\cli\\index.js replace a b",
   "node ./node_modules/@davesheffer/hunch/dist/cli/index.bundle.js replace a b",
@@ -62,6 +61,16 @@ for (const c of refused) test(`refuses: ${JSON.stringify(c)}`, () => {
   const r = refusedLifecycleCommand(c);
   assert.ok(r, c);
   assert.match(r!, /^Only a person can approve a draft, clear a challenge, replace, retire, edit or re-link a rule\. Ask the user to run: /);
+});
+test("a rule written from an assistant's shell is refused with the ways that work, and the command as it was typed", () => {
+  const typed = `hunch record-constraint "No date library; use Intl" --scope 'src/**' --forbid-dep moment`;
+  for (const c of [typed, `cd app && npx ${typed} 2>&1 | tail -3`, `HUNCH_X=1 ${typed}; echo done`]) {
+    const r = refusedLifecycleCommand(c)!;
+    assert.match(r, /hunch_record_correction.*`Hunch rule:`/);
+    assert.doesNotMatch(r, /approve a draft/);
+    assert.ok(r.endsWith(`the user can run: ${typed}`), r);
+  }
+  assert.ok(refusedLifecycleCommand(`hunch challenge clear con_x --reason "too broad; really"`)!.includes(`--reason "too broad; really" (use`));
 });
 for (const c of allowed) test(`allows: ${JSON.stringify(c)}`, () => assert.equal(refusedLifecycleCommand(c), null));
 

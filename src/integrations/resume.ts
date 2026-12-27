@@ -7,6 +7,7 @@ import { branchWork, checkedOutBranch, isDeployBranch } from "../extractors/git.
 import { resolveDefaultBranch } from "../extractors/workspaces.js";
 import { heldBack } from "./statedReasons.js";
 import { NEWS_KEY, threadsOf } from "../core/thoughts.js";
+import { asStanding } from "./thinking.js";
 import type { HunchStore } from "../store/hunchStore.js";
 
 /** The brief for this session's first prompt on a branch, or null. Said once per session and
@@ -30,7 +31,7 @@ export function resumeForSession(openStore: () => HunchStore, root: string, sess
   const recorded = store.told(read("decisions")), quiet = heldBack(root, recorded);
   const decisions = recorded.filter((d) => !quiet.has(d.id)), findings = read("findings"), bugs = read("bugs").filter(isReadBug);
   const privateIds = !include.private ? undefined : new Set((["decisions", "findings", "bugs", "thoughts"] as const).flatMap((k) => [...(store.unified ? [] : store.recsInHome(k, "private")), ...store.personalRecs(k)].map((r) => r.id)));
-  const thinking = threadsOf(read("thoughts"));
+  const thinking = threadsOf(asStanding(store, read("thoughts")));
   const brief = resumeBrief({
     branch, ...work, now, thinking,
     decisions, findings, bugs, ...(privateIds ? { privateIds } : {}),

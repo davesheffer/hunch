@@ -15,9 +15,10 @@
  */
 import { z } from "zod";
 import "./preflight.js"; // MUST stay the first import — Node-version gate before node:sqlite loads
-import { chmodSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, statSync, readFileSync, readdirSync, readlinkSync, writeFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, symlinkSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
-import { leftOutNote, recordWithoutSecrets } from "../core/redaction.js";
+import { leftOutNote, recordWithoutSecrets, takeLeftOut } from "../core/redaction.js";
+import { homedir } from "node:os";
 import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -25,7 +26,7 @@ import { Command } from "commander";
 import { HOOK_LAUNCHER_FILE, hunchPaths, hunchPathsForDir, type HunchPaths, findRoot, toPosixTarget, isDir, realpathNorm, repoRelativeTarget, safeRepoScope } from "../core/paths.js";
 import { writeFileAtomic } from "../core/io.js";
 import { boundedSpawnSync } from "../core/boundedSpawn.js";
-import { looksLikeCorrection, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
+import { looksLikeCorrection, sameRule, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { registerIntegrationCommands } from "./integrations.js";
@@ -35,16 +36,23 @@ import { registerStateCommands } from "./state.js";
 import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } from "./serve.js";
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
+import { noSuchFile, noSuchFileFor, whyLine } from "../core/whyNothing.js";
+import { answeredAbove, hasMemory, homeCard, many } from "./homeCommand.js";
+import { notHereYet, putInOrder } from "./putInOrder.js";
+import { runDailyCheck } from "../core/leftovers.js";
 import { shortenHelp } from "./seldomUsed.js";
 import { registerUpdateCommand } from "./update.js";
 import { registerVerifyCommand } from "./verify.js";
-import { registerSpecSyncCommand } from "./specsyncCommand.js";
+import { registerSpecsCommand } from "./specsCommand.js";
+import { driftLines } from "../core/driftAdvice.js";
 import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
-import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning } from "../integrations/health.js";
+import { findingsWait, settledLine, settleFindings, settleWaiting, settleWithNextCommit } from "../integrations/findingState.js";
+import { docEchoNote } from "../integrations/docEcho.js";
+import { gitIgnored, inspectIntegrations, formatIntegrationHealth, integrationHealthFails, integrationSessionWarning, newerHere, newerLine } from "../integrations/health.js";
 import { publishedStatus, type PublishedStatus } from "../integrations/registry.js";
 import { KeptRecords } from "../store/keptRecords.js";
-import { HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
+import { cameAlong, committedAt, HunchStore, PRIVATE_IN_TEAM } from "../store/hunchStore.js";
 import { JsonStore } from "../store/jsonStore.js";
 import { selectEmbedder } from "../store/embedder.js";
 import { assertCompleteRepoScan, assertParserReads, describeUnreadLanguages, indexRepo, LanguageUnreadableError, mergeScannedEdges, scanRepo } from "../extractors/indexer.js";
@@ -67,23 +75,24 @@ import {
   extractJson,
   type SynthPreference,
 } from "../synthesis/provider.js";
-import { hasRemote, isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitChanges, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail, foreignRepoEnv, readGate, type GateSource, type GateDiff } from "../extractors/git.js";
+import { hasRemote, isGitRepo, isGitRepoRoot, parallelLastChange, sameGitPublication, sameRemoteUrl, canonicalRemoteUrl, repositoryUsesRemote, headSha, isolatedHeadSha, logSince, lastChangeDate, checkFreshnessRevision, teamPullIsFresh, firstCommitForFile, fileAtRef, stagedFiles, workingFiles, commitFiles, asOfDate, stagedGateDiff, workingGateDiff, commitGateDiff, rangeFiles, rangeFilesOrNull, rangeGateDiff, rangeCommits, revExists, revParse, sameFilesystemEntry, commitAndPushHunch, pullHunchStatus, pullHunchStatusDetailed, describePullFailure, syncExistingHunch, unpushedMemory, gitUntrackCached, gitTrackedPaths, gitCommonDir, checkoutCommonDir, separateGitDirCandidate, separateGitDirLink, hooksDir, isLinkedWorktree, mainWorktreeRoot, gitMemoryLog, memoryMoveDiff, revertMemoryMove, pushCurrentBranch, commitRepairStatusAgainst, commitPatchIds, isCompleteRepo, mergeRangeChanges, commitsExist, worktreePaths, type HunchPullStatus, type HunchPullFailureDetail, foreignRepoEnv, readGate, type GateSource, type GateDiff } from "../extractors/git.js";
 import { runbookDraft } from "../core/runbookDraft.js";
 import { parseMemoryLog, type MemoryMove } from "../core/memorylog.js";
 import { memoryFor, type MemoryFor } from "../extractors/featurelog.js";
-import { renamesOf, planRepair, repairDecision, repairConstraint, type RepairPlan } from "../core/repair.js";
+import { footing, planRepair, repairAffected, repairDecision, repairConstraint, type RepairPlan } from "../core/repair.js";
+import { commitMoves, followMoves, movedWhole, rulesWithoutFiles, stagedMoves, under, type Moves } from "../extractors/moves.js";
 import { orphanedCommitDecisions, planCommitRepair, recordedPatchId, repairDecisionCommit, pickRewrite, commitRepairReviewHash, mergeRewrites, firstFor, deadRewrites, resolvedRewriteIds, withoutDropped, addDropped, withheldForUnresolvableTo, type CommitRewrite, type DroppedRewrite } from "../core/commitrepair.js";
-import { readPendingRepairs, writePendingRepairs, readDroppedRepairs, writeDroppedRepairs, readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
+import { readPendingRepairs, writePendingRepairs, readDroppedRepairs, writeDroppedRepairs, withheldRewrites } from "../core/repairqueue.js";
 import { planPolicyRepair, repairPolicySpec, type PolicyBindingRewrite } from "../constitution/repairPolicies.js";
-import { writeTeamConfig, migrateCommand, unconnectedTeam, UNCONNECTED_LINE, ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, trustTeamStore, teamTrustFile, untrustedTeamStoreMessage, safeGitUrl, safeTeamRef, overlayMatchesTeamRemote, advertisedTeamRemoteContract, boundedTeamGitEnv, cloneValidatedTeamOverlay, explicitTeamRemoteContract, teamRemoteContract } from "../integrations/team.js";
+import { ELSEWHERE, memoryElsewhere, writeTeamConfig, migrateCommand, unconnectedTeam, UNCONNECTED_LINE, ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, trustTeamStore, teamTrustFile, untrustedTeamStoreMessage, safeGitUrl, safeTeamRef, overlayMatchesTeamRemote, advertisedTeamRemoteContract, boundedTeamGitEnv, cloneValidatedTeamOverlay, explicitTeamRemoteContract, teamRemoteContract } from "../integrations/team.js";
 import { runbookId, decisionId } from "../core/ids.js";
 import { deriveForbids, effectiveForbids } from "../core/constraintmatch.js";
-import type { Runbook } from "../core/types.js";
+import type { EntityFor, Runbook } from "../core/types.js";
 import { EXIT_PERSON_REQUIRED, requirePerson, personTokenVerified, personTokenHome, initPersonToken, takePersonToken } from "../core/personGate.js";
-import { appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
+import { replacedRules, appendRuleLog, displayId, finishReplaceHint, pendingReplaces, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
 import { extractInlineIntent } from "../extractors/comments.js";
 import { parseDocRules, planDocRules, docRulePlanIsDirty, withoutMarkedRules, recordedDocRuleKey, recordedDocRuleSource, recordedDocRuleHash, docRuleHash, type DocRule, type DocRuleIssue } from "../extractors/docRules.js";
-import { currentBranch, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
+import { currentBranch, gitUserName, hasOwnChanges, hunchDirHasChanges, trackedFiles } from "../extractors/git.js";
 import { createRepoFileReader } from "../core/safeRepoFile.js";
 import { proposalPrompt, validateProposals, readProposalQueue, writeProposalQueue, enqueueProposals, acceptProposal, type DocRuleProposal } from "../core/docRuleProposals.js";
 import { KEEP_OUT, NOT_CHECKED, showsOverlayMemory } from "../integrations/keepOut.js";
@@ -103,15 +112,16 @@ import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
 import { pendingSignoffs } from "../integrations/signoffSession.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
-import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, foldHeldCaptures, stowWaiting, type MemoryHome } from "../integrations/sync.js";
+import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, commitsSomething, foldHeldCaptures, foldsMemory, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
-import { ensureGitignore, ignoreHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
+import { ensureGitignore, ignoreHunchMemory, publishHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
+import { keepOutOfNpm, npmMemoryLine } from "../integrations/npmPackage.js";
 import { learnStatedReasons } from "../integrations/statedReasons.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { bringRuleFiles } from "../integrations/historyNews.js";
 import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
-import { memoryKeptElsewhere, updateClaudeMd, renderHunchSectionAs, HUNCH_START } from "../integrations/claudemd.js";
+import { claudeImportsAgents, memoryKeptElsewhere, updateClaudeMd, renderHunchSectionAs, HUNCH_START } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
 import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } from "../core/groundingLag.js";
 import { mergeGroundingFile } from "../core/groundingMerge.js";
@@ -133,9 +143,9 @@ import { discoverProjectDna, evaluateProjectDnaMatch, type ProjectDnaArtifact } 
 import { diffProjectDna } from "../core/projectDnaDelta.js";
 import { projectDnaDeliverySupplement } from "../core/projectDnaDelivery.js";
 import { HOOK_SWITCH_ENV, HOOK_SWITCH_NAMES, hookSwitch, ignoredHookSwitchValues, hookConfigProblems, parseHookSwitch, type HookSwitchName } from "../core/hookSwitches.js";
-import { readConfig, indexIsLocal, readAutoCommitPolicy, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
+import { readConfig, savingStopped, indexIsLocal, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
 import { readRepoProfile, resolveRepoProfile, removeRepoProfile, repoIdForgetConflict, repoProfileKey, repoIdOf, ensureRepoId, writeRepoProfileOrWarn, repoProfileFile } from "../core/repoProfile.js";
-import { sameCanonical } from "../core/stateCanonical.js";
+import { moveCameBack, moveToOverlay } from "../integrations/homePolicy.js";
 import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
 import { findStrays, importStrays } from "../store/strays.js";
 import { loadOrCreateMachine, setMachineLabel, machineFile, labelLeaksIdentity } from "../core/machine.js";
@@ -177,36 +187,38 @@ import {
   unverifiedNag,
 } from "../core/pipeline.js";
 import { recallFailures, type FailureRecall } from "../core/failureRecall.js";
-import { draftDuplicateOf, isAcceptedDuplicateAnchor } from "../core/dupdetect.js";
+import { draftDuplicateOf, isAcceptedDuplicateAnchor, mayReplace, takesRejected } from "../core/dupdetect.js";
 import { planAutoReview, planMutations, type AutoReviewPlan, type AutoReviewEntry } from "../core/autoreview.js";
 import { scanDecision, injectionReason } from "../core/injectionScan.js";
 import type { RelevanceVerdict, ExistingDecisionRef } from "../synthesis/provider.js";
 import { loadGoldenSet, evaluateRetrieval, evaluateTraversalLift } from "../eval/harness.js";
 import { loadGuardCases, evalGuards, generateGuardCases } from "../eval/guards.js";
 import { loadGroundingCases, evaluateGroundingSelection } from "../eval/grounding.js";
-import { DRIFT_KINDS, computeDrift } from "../core/drift.js";
+import { DRIFT_KINDS, computeDrift, docsLeftBehind } from "../core/drift.js";
 import { renderCompilerScorecard, scoreCompilerCaseBank } from "../constitution/scorecard.js";
 import { generateWiki, wikiIsHere, wikiStatus, wikiPrompt, publicHome, privateHome, readWikiManifestAt, nowData, unconfirmedRoadmapMarker, type WikiPack } from "../wiki/wiki.js";
 import { adoptProsePrompt } from "../wiki/adopt.js";
-import { topicCollisions, isInForce, liveForTopic } from "../core/topics.js";
+import { canReplace, topicCollisions, isInForce, liveForTopic } from "../core/topics.js";
 import { kindOfId, editRecord, linkRecord, removeRecord, restoreRecord, unsign, type EditResult, type MemoryKind, type MemoryRecord } from "../core/memoryEdit.js";
 import { NEW_KINDS, isNewKind, newRecord } from "../core/memoryNew.js";
-import { ADR_DIR_CANDIDATES, ADR_FILE_RE, mapAdrCorpus } from "../extractors/adrImport.js";
+import { ADR_DIR_CANDIDATES, ADR_FILE_RE, looksLikeAdr, mapAdrCorpus } from "../extractors/adrImport.js";
 import { confirmCommand, countersignConstraint, countersignDecision, planBatchConfirm, resign } from "../core/countersign.js";
 import { LOCK_KINDS, LOCKS_FILE, fileSha, lockFor, lockablePath, readLocks, removeLock, setLock, verifyLocks, type LockKind } from "../core/locks.js";
 import { createInterface } from "node:readline/promises";
-import { DEFAULT_HLD_EXPORT, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, approveDraft as approveHldDraft, canonicalSource as hldCanonicalSource, draftPath as hldDraftPath, exportState as hldExportState, exportTitle as hldExportTitle, importHld, isHunchPath, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, nextQuestion as nextHldQuestion, openCount as hldOpenCount, readDraft as readHldDraft, renderHld, sourceSha as hldSourceSha, writeDraft as writeHldDraft, type HldDraft, type HldQuestion, externalAnswersNote as externalHldAnswersNote, moveDraftsToOverlay as moveHldDraftsToOverlay } from "../core/hld.js";
+import { DEFAULT_HLD_EXPORT, answerQuestion as answerHldQuestion, approvalState as hldApprovalState, approveDraft as approveHldDraft, canonicalSource as hldCanonicalSource, draftPath as hldDraftPath, exportState as hldExportState, importHld, isHunchPath, reimportBlock as hldReimportBlock, listDrafts as listHldDrafts, nextQuestion as nextHldQuestion, openCount as hldOpenCount, readDraft as readHldDraft, sourceSha as hldSourceSha, writeDraft as writeHldDraft, type HldDraft, type HldQuestion, externalAnswersNote as externalHldAnswersNote, moveDraftsToOverlay as moveHldDraftsToOverlay } from "../core/hld.js";
 import { dropChat } from "../core/chatNotes.js";
 import { allDesigns, designHome } from "../store/designHome.js";
 import { guardHome, SEEN_BY_ALL } from "../store/privateGate.js";
 import { personalDir, workingPrivately } from "../store/personalHome.js";
 import { applyImportedAdrReview, carryImportedAdrReview, importedAdrReviewHash, importedAdrSourceHash, isImportedAdrDecision, pendingImportedAdrReviews } from "../core/importReview.js";
 import { exportMadrCorpus, isRegenerableMadr } from "../integrations/madrExport.js";
+import { claimMemory, memoryFits } from "../integrations/memoryOwner.js";
+import { refreshExportsAfterMove, renderPublicHld } from "../integrations/generatedExports.js";
 import { buildMadrManifest, writeMadrManifest, refreshMadrCorpus } from "../integrations/madrManifest.js";
-import { pendingEscalations, editConflictEscalations, policyEscalations, commitRepairEscalations, actionableEscalations, escalationHeadline, relevantEscalations, type Escalation } from "../core/escalations.js";
-import { premiseEscalations } from "../core/premises.js";
+import { actionableEscalations, escalationHeadline } from "../core/escalations.js";
+import { openQuestions } from "./openQuestions.js";
 import { parseDocAnchors, renderDocGrounding } from "../core/docanchors.js";
-import { pathMatchesGlob } from "../core/glob.js";
+import { inEveryFolder, pathMatchesGlob } from "../core/glob.js";
 import { listUnread, notIndexed, unreadLanguages } from "../extractors/unread.js";
 import { refreshShellBaseline, shellWrittenFiles } from "../core/shellwrites.js";
 import { compareCandidates } from "../core/compare.js";
@@ -241,13 +253,16 @@ import { partitionOf, stateHomeFor } from "../store/stateBinding.js";
 import { scopePath } from "../core/stateContract.js";
 import { movePublicMemoryToPrivate } from "../store/privateMigrate.js";
 import { ENTITY_KINDS } from "../core/types.js";
-import { formatWhyRecord } from "../core/whyRecord.js";
-import { bareTitle, standing } from "../core/standing.js";
+import { formatWhyRecord, WHY_RECORD_ID } from "../core/whyRecord.js";
+import { bareTitle, isDisputed, standing } from "../core/standing.js";
+import { mendLeftConflicts } from "../integrations/leftConflicts.js";
 import { isPrivateHere, reviewJson, whyJson } from "./jsonViews.js";
 import { planCompaction } from "../store/compact.js";
 import { repairDecisionReference } from "../core/refrepair.js";
 import { resolveInvocation, dim, synthesisStatusLines, maybeWarnOllamaContext } from "./invocation.js";
 import { formatUpdateNotice, isNewerVersion, scheduleUpdateCheck, shouldCheckForUpdate } from "../core/updatecheck.js";
+import { bringLeftOut, foldersLeftOut, leftOutLine } from "../integrations/sparse.js";
+import { askNestedToo, readPathsFromHere } from "./callerPaths.js";
 import { runHookCommand } from "./hookCommand.js";
 import { openTeamStore, clearTrackedStore, trackedStore, type TeamStoreOptions, teamRefresh } from "./teamStore.js";
 import { markerFor } from "./optOutGate.js";
@@ -296,7 +311,7 @@ registerMilestoneCommand(program);
 registerSignoffCommand(program);
 registerThoughtsCommand(program, storeFor);
 registerVerifyCommand(program);
-registerSpecSyncCommand(program);
+registerSpecsCommand(program);
 registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
   const { store, root } = storeFor();
   if (!repositoryUsesRemote(root, `https://github.com/${repository}.git`)) {
@@ -468,6 +483,37 @@ program.hook("preAction", () => {
   try { guardHome(hunchPaths(root).hunch, personalDir(root), "code"); } catch { /* the command reports what is wrong with the folder */ }
 });
 
+// A path is read from the folder it was typed in.
+program.hook("preAction", (_thisCommand, actionCommand) => readPathsFromHere(actionCommand));
+program.hook("postAction", (_thisCommand, actionCommand) => askNestedToo(actionCommand));
+
+// What a sparse checkout leaves out is not "no memory": setting up brings it in, and nothing else is written over it.
+program.hook("preAction", (_thisCommand, actionCommand) => {
+  const name = actionCommand.name();
+  if (["hook", "mcp"].includes(name)) return;
+  const root = findRoot(), folders = foldersLeftOut(root);
+  if (!folders.length) return;
+  if (name === "init" && bringLeftOut(root, folders)) return console.log(`✓ Your sparse checkout left out this project's memory. Added to it: ${folders.join(", ")}`);
+  if (OPT_OUT_QUIET.has(name) && process.env.GIT_INDEX_FILE) process.exit(0);
+  console.error(leftOutLine(root));
+  if (!["doctor", "uninstall", "update", "verify"].includes(name)) process.exit(1);
+});
+
+/** Commands about a change in Git or the memory of a Git project. Elsewhere an empty answer would look like a pass. */
+const NEEDS_GIT = new Set(["check", "veto", "impact", "conform", "shared", "private"]);
+/** Commands that answer from the memory. */
+const READS_MEMORY = new Set(["check", "veto", "impact", "why", "query", "context", "now", "log", "timeline", "fragile", "stats", "rules", "rule", "findings", "thoughts", "status", "drift", "stale", "escalations", "signoff", "review", "conform", "locks", "hld", "served", "ci"]);
+program.hook("preAction", (_thisCommand, actionCommand) => {
+  let top = actionCommand;
+  while (top.parent && top.parent !== program) top = top.parent;
+  const name = top.name(), root = findRoot();
+  if (NEEDS_GIT.has(name) && !existsSync(join(root, ".git")) && !isGitRepo(root)) {
+    console.error(`✗ hunch ${name} works in a Git project, and ${root} is not one.`);
+    process.exit(1);
+  }
+  if (READS_MEMORY.has(name) && !existsSync(hunchPaths(root).hunch) && !isSetUpHere(root)) console.error("· There is no Hunch memory in this project yet. `hunch init` sets it up.");
+});
+
 // Read an already-known update and schedule any registry refresh in a detached
 // worker. No network handle is opened in this command's process, so the
 // advisory cannot delay command completion or process exit.
@@ -494,13 +540,17 @@ program.hook("postAction", (_thisCommand, actionCommand) => {
   const notice = takeGroundingSkipNotice();
   const { quiet, fromHook } = actionCommand.opts() as { quiet?: boolean; fromHook?: boolean };
   if (notice && actionCommand.name() !== "hook" && !quiet && !fromHook) console.error(`  ⚠ ${notice}`);
+  const leftOut = leftOutNote(takeLeftOut());
+  if (leftOut && actionCommand.name() !== "hook" && !quiet) console.error(`  ⚠ ${leftOut}`);
 });
 
 /** `only`: the record ids whose staleness will be shown; every file asked about is a git spawn. */
 async function staleBatched(store: HunchStore, root: string, only?: ReadonlySet<string>) {
   const b = parallelLastChange(root);
   await b.prefetch(store.stalenessFiles(only));
-  return store.staleness(b.lastChange, only);
+  const found = store.changedSince(b.lastChange, only);
+  await b.prefetch(found.map(committedAt));
+  return found.filter((s) => !cameAlong(s, b.lastChange));
 }
 
 /** Somebody waits for a commit check, and its rules come from the records, not from the index. */
@@ -591,9 +641,25 @@ function commitHabit(hunchDir: string, autoCommit: boolean, overlay: boolean, aw
   }
 }
 
+/** The memory folder and nothing else: hooks and tools come from the plugin. */
+function memoryOnly(root: string): void {
+  if (!isGitRepo(root)) return fail("Hunch keeps its memory in a git project, and this folder is not one.");
+  if (memoryPolicyProblem(hunchPaths(root))) return fail(unreadablePolicyLine(memoryPolicyProblem(hunchPaths(root))!));
+  if (hasMemory(root)) { console.log(`${basename(root)} has Hunch memory already.`); return; }
+  const { store } = storeFor();
+  try {
+    store.json.ensureDirs();
+    ensureGitignore(root);
+    makeIndexLocal(root);
+    // The assistant's own commits carry the records here, and the pre-commit hook once it is added.
+    writeConfig(hunchPaths(root), { auto_commit: "next-commit" });
+  } finally { store.close(); }
+  console.log(`✓ Hunch remembers in ${basename(root)} from now on. New: .hunch/ and its lines in .gitignore.`);
+}
+
 program
   .command("init")
-  .description("Scaffold .hunch/, index the repo, install the git hook, and wire up your coding assistants (Claude Code, Cursor, VS Code, Windsurf, Antigravity, Codex).")
+  .description("Set Hunch up in this project. Safe to run again.")
   .option("--no-index", "skip the initial repo index")
   .option("--no-enforce", "do not install the advisory pre-commit constraint guard")
   .option("--enforce-strict", "make the pre-commit guard FAIL the commit on a direct, high-confidence, non-stale blocking invariant (kept on later runs)")
@@ -605,15 +671,23 @@ program
   .option("--shared-sync", "alias of --private-sync (for teams using one shared overlay repo for any code repo)")
   .option("--auto-commit", "let captures be committed again after --no-auto-commit")
   .option("--no-auto-commit", "never commit captures, here or in the overlay repo (kept on later runs). By default an overlay repo is committed and pushed, and in a new repository memory rides your own next commit (see hunch quiet)")
+  .option("--memory-only", "only the memory folder: for a project that gets Hunch from the plugin for a Claude account")
   .option("--all-assistants", "configure every supported assistant, not only those found on this machine or in this repository")
   .option("--details", "print every setup step and the per-assistant integration status")
-  .action((opts: { index: boolean; enforce: boolean; enforceStrict?: boolean; providers: boolean; agentHooks: boolean; firmness?: string; privateSync?: boolean; sharedSync?: boolean; autoCommit?: boolean; allAssistants?: boolean; details?: boolean }) => {
+  .action((opts: { index: boolean; enforce: boolean; enforceStrict?: boolean; providers: boolean; agentHooks: boolean; firmness?: string; privateSync?: boolean; sharedSync?: boolean; memoryOnly?: boolean; autoCommit?: boolean; allAssistants?: boolean; details?: boolean }) => {
+    // The settings an assistant keeps for every project live here: they would get this project's hooks.
+    if (samePathLoose(findRoot(), homedir()) && !isGitRepo(findRoot())) return fail(samePathLoose(process.cwd(), homedir())
+      ? "this is your home folder, not a project, so nothing was set up. Go into your project and run hunch init there."
+      : "Hunch is set up in your home folder, and this folder counts as part of it, so nothing was changed. Run git init here first, then hunch init.");
+    if (opts.memoryOnly) return memoryOnly(findRoot());
     // Validate --firmness up front, before any side effects (indexing, git hooks,
     // .mcp.json) or opening the store — a bad value must not leave a half-init.
     if (opts.firmness !== undefined && !isFirmness(opts.firmness)) {
       return fail(`--firmness must be one of: ${FIRMNESS_LEVELS.join(", ")}`);
     }
     const root = findRoot();
+    const newer = newerHere(root);
+    if (newer) return fail(newerLine(newer));
     const paths = hunchPaths(root);
     // Every later step needs this file, so an unreadable one stops init before the first.
     const unreadable = existsSync(paths.config) && configAbortsInit(paths);
@@ -629,7 +703,12 @@ program
     // Team auto-discovery FIRST: a committed .hunch/team.json advertises the shared
     // store — a fresh clone wires itself to it before anything reads memory, so every
     // teammate/agent resolves the same single source of truth with zero manual setup.
-    const { store, teamWired } = openTeamStore(root);
+    // Trusting that store is the person's step, so without it only this clone's own part is set up.
+    // Where this machine already resolves a store for it, openTeamStore decides, and refuses.
+    let untrusted = unconnectedTeam(root);
+    const own = untrusted ? new HunchStore(paths) : null;
+    if (own?.privateDir) { own.close(); untrusted = null; }
+    const { store, teamWired } = own && untrusted ? { store: own, teamWired: null } : openTeamStore(root);
     const inv = resolveInvocation();
     // Step lines are collected: the default output is a short summary with one next
     // step; `--details` prints every step as written. Warnings always print.
@@ -660,6 +739,9 @@ program
     // A repo migrated to a private overlay by an older release: bring its private-only
     // block up to date (and stop publishing newly ignored memory dirs).
     for (const line of describeGitignoreUpgrade(upgradeManagedGitignore(root))) lines.push({ text: `  ✓ ${line}`, warn: line.includes("git index") });
+    if (keepOutOfNpm(root)) say("  ✓ .npmignore: Hunch's memory stays out of the npm package");
+    const npmLine = npmMemoryLine(root);
+    if (npmLine) lines.push({ text: `  ⚠ ${npmLine}.`, warn: true });
     if (!store.privateDir) {
       const ignored = memoryIgnoreRule(root);
       if (ignored) say(`  ⚠ ${describeMemoryIgnoreRule(ignored)}`);
@@ -667,6 +749,7 @@ program
       // It joins the summary's warnings, above "Next:".
       const policyProblem = memoryPolicyProblem(paths);
       if (policyProblem) lines.push({ text: unreadablePolicyLine(policyProblem), warn: true });
+      else if (untrusted) lines.push({ text: `  ⚠ this project's shared memory (${untrusted.shared_repo}) isn't connected on this machine, so none of it is shown and nothing can be saved. If this is your team's: hunch shared --trust`, warn: true });
       else if (store.memoryPolicy.home === "overlay") lines.push({ text: NO_OVERLAY_POLICY_LINE, warn: true });
     }
 
@@ -704,7 +787,7 @@ program
         store.reindex();
         if (res) {
           say(`  ✓ indexed committed HEAD (${res.files} files) → ${res.symbols} symbols, ${res.edges} edges, ${res.components} components`);
-          summary.index = `indexed committed HEAD (${res.files} files, ${res.symbols} symbols)`;
+          summary.index = `indexed committed HEAD (${many(res.files, "file")}, ${many(res.symbols, "symbol")})`;
           for (const item of res.coverage) {
             const reasons = Object.entries(item.reasons).map(([reason, count]) => `${reason}:${count}`).join(", ");
             say(`    coverage ${item.language}: ${item.eligible} eligible · ${item.parsed} parsed · ${item.skipped} skipped${reasons ? ` (${reasons})` : ""}`);
@@ -721,7 +804,7 @@ program
         store.json.replaceAll("edges", mergeScannedEdges(store.json.loadAll("edges"), []));
         store.json.replaceAll("components", []);
         store.reindex();
-        say("  ⚠ skipped code graph: no committed HEAD — commit code, then run `hunch index`");
+        say("  ⚠ skipped code graph: no committed HEAD — your first commit builds it");
       }
     }
 
@@ -803,7 +886,7 @@ program
       say(`  ✓ ${summary.commits}`);
       for (const line of machineHooksLine(root)) say(line);
     } else {
-      say("  ⚠ not a git repo — skipped hooks (run `git init` to enable the learning loop)");
+      say("  ⚠ not a git repo — skipped hooks, so nothing is learned from commits: run `git init`, then `hunch sync`");
     }
 
     // .mcp.json is the CANONICAL registration: Claude Code resolves it by file path,
@@ -836,8 +919,9 @@ program
     if (opts.agentHooks !== false) {
       // A published install writes the self-contained bootstrap hook (hookLauncher.ts): the
       // committed .claude/hunch-hook-launch.cjs when present and ours, else the same pinned npx.
-      // Its lines (commit the launcher, or why it was kept) show in the default summary too.
-      const hookCmd = claudeAgentHookCommand(root, inv, (text) => lines.push({ text, warn: true }), gitIgnored(root, [HOOK_LAUNCHER_FILE]).length > 0);
+      // Its lines (commit the launcher, or why it was kept) show in the default summary too; the first
+      // setup says to commit all of it.
+      const hookCmd = claudeAgentHookCommand(root, inv, (text) => lines.push({ text, warn: !firstInit || text.includes("⚠") }), gitIgnored(root, [HOOK_LAUNCHER_FILE]).length > 0);
       try {
         const a = installClaudeHooks(root, hookCmd);
         say(`  ✓ Claude Code agent hooks ${a.action} (firmness: ${firmness} — change with \`hunch firmness <level>\`)`);
@@ -876,6 +960,7 @@ program
     }
     for (const line of sharedHooksNote(root, installs)) say(line);
 
+    const draftable = isGitRepo(root) && revExists("HEAD", root) && !store.allRecs("decisions").length && !store.allRecs("constraints").length;
     store.close();
     if (unfinished.length) {
       summary.assistants = summary.assistants.filter((a) => !unfinished.some((u) => u.startsWith(a)));
@@ -892,22 +977,22 @@ program
       return;
     }
     console.log(`🧠 Hunch is ${unfinished.length ? "partly " : ""}set up in ${root}`);
-    console.log(`  ✓ memory: .hunch/${teamWired ? ` (connected to your team's shared store)` : ""}`);
+    if (!untrusted) console.log(`  ✓ memory: .hunch/${teamWired ? ` (connected to your team's shared store)` : ""}`);
     if (summary.index) console.log(`  ✓ code index: ${summary.index}`);
     if (summary.hooks.length) console.log(`  ✓ git hooks: ${summary.hooks.join(", ")} (${summary.commits})`);
     else if (summary.commits) console.log(`  ✓ commits: ${summary.commits}`);
     console.log(`  ✓ assistants: ${summary.assistants.join(", ")}`);
     if (summary.skipped.length) console.log(`    not found here, so not configured: ${summary.skipped.join(", ")} (add with --all-assistants)`);
     for (const l of lines) if (l.warn) console.log(l.text);
-    console.log("\nNext: reload your assistant, then ask it why a file you're about to change is built that way.");
-    console.log("No memory yet? Draft it from this repository's history: hunch backfill --since 90d");
+    if (!untrusted) console.log(`\nNext: reload your assistant${firstInit ? ", and commit the new files: teammates and other copies of this project get Hunch from them." : ", then ask it why a file you're about to change is built that way."}`);
+    if (!untrusted && draftable) console.log("No memory yet? Draft it from this repository's history: hunch backfill --since 90d");
     console.log("More: hunch init --details (everything that was written) · hunch doctor (check the setup)");
   });
 
 // ---- uninstall ------------------------------------------------------------
 program
   .command("uninstall")
-  .description("Remove everything Hunch installed in this repository (instruction blocks, MCP entries, agent and git hooks, merge driver, slash commands, CI workflow) and opt the repository out so Hunch never sets itself up here again. Keeps .hunch/ (your engineering memory) unless --purge.")
+  .description("Remove what Hunch installed in this project. Your memory in `.hunch/` stays unless you ask otherwise.")
   .option("--dry-run", "print what would change and write nothing")
   .option("--purge", "also delete .hunch/ (the engineering memory), the derived cache, Hunch's .gitignore blocks and this clone's pointer in the git dir")
   .action((opts: { dryRun?: boolean; purge?: boolean }) => {
@@ -944,7 +1029,7 @@ program
 // ---- index ----------------------------------------------------------------
 program
   .command("index")
-  .description("Parse the repo into a symbol/dependency graph + components (deterministic, no LLM).")
+  .description("Read the code again.")
   .option("--no-auto-commit", "refresh the graph without committing it (for validation and release gates)")
   .option("--public-only", "use only the records committed here, as CI without the shared memory does; commits nothing")
   .action((opts: { autoCommit: boolean; publicOnly?: boolean }) => {
@@ -1022,7 +1107,7 @@ function parseSamples(v: string | undefined): number | undefined {
 
 program
   .command("backfill")
-  .description("Replay git history to seed decisions (cold-start fix).")
+  .description("Draft decisions from the project's history.")
   .option("--since <spec>", "how far back, e.g. 90d", "90d")
   .option("--max <n>", "max commits to process", "40")
   .option("--concurrency <n>", "commits to synthesize in parallel (the LLM call is the bottleneck)", "4")
@@ -1032,6 +1117,8 @@ program
   .action(async (opts: { since: string; max: string; concurrency: string; deep?: boolean; verify?: boolean; samples?: string }) => {
     const { store, root } = storeFor();
     if (!isGitRepo(root)) return fail("backfill needs a git repo");
+    // Git reads any other word as "now", which would look like a history without commits.
+    if (!/\d|\b(?:last|ago|yesterday|today|midnight|noon)\b/i.test(opts.since)) return fail(`--since takes a time span like 90d or a date like 2026-01-31 (got "${opts.since}")`);
     store.json.ensureDirs();
     const commits = logSince(opts.since, root, Number(opts.max));
     const conc = Math.max(1, Math.min(16, Number(opts.concurrency) || 4));
@@ -1081,9 +1168,9 @@ program
 // ---- fold-held (pre-commit hook, auto_commit "next-commit") ---------------
 program
   .command("fold-held")
-  .description("Stage the held .hunch/ files into the commit being made (run by the pre-commit hook under auto_commit \"next-commit\"). Never fails a commit.")
+  .description("Add waiting memory to the commit being made. The git hook runs this.")
   .option("--quiet", "no output on success (a reason for staging nothing still prints)")
-  .option("--stow", "instead: take waiting records off a branch that doesn't have Hunch (run by the post-checkout hook)")
+  .option("--stow", "instead: put records aside that wait for a commit on another branch (run by the post-checkout hook)")
   .action((opts: { quiet?: boolean; stow?: boolean }) => {
     if (opts.stow) stowWaiting(hunchPaths(findRoot()).hunch);
     else foldHeld(findRoot(), !!opts.quiet);
@@ -1092,6 +1179,11 @@ program
 
 function foldHeld(root: string, quiet: boolean): void {
   try {
+    if (foldsMemory(hunchPaths(root).hunch)) {
+      if (!commitsSomething(hunchPaths(root).hunch)) return;
+      correctStagedMoves(root);
+      settleEarlierFixes(root);
+    }
     const folded = foldHeldCaptures(hunchPaths(root).hunch);
     if (folded.notice) console.error(`hunch: ${folded.notice}`);
     if (folded.reason) console.error(`hunch: ${folded.reason}`);
@@ -1099,11 +1191,29 @@ function foldHeld(root: string, quiet: boolean): void {
   } catch { /* a fold never blocks a commit */ }
 }
 
+/** The commit that renames a file corrects what the records name too, so every clone gets both at
+ *  once. The rest of the memory's homes follow after the commit. */
+function correctStagedMoves(root: string): void {
+  const moves = stagedMoves(root);
+  if (!moves.renames.length) return;
+  const { store } = storeFor();
+  try {
+    if (!store.workingPrivately && runRepair(store, root, moves, true, { commitMode: "deferred", publicOnly: true })?.publicTouched) recordHeldCaptures(hunchPaths(root).hunch);
+  } finally { store.close(); }
+}
+
+/** Findings an earlier commit fixed (integrations/findingState.ts). */
+function settleEarlierFixes(root: string): void {
+  if (!findingsWait(root)) return;
+  const { store } = storeFor();
+  try { if (settleWaiting(store, root)) recordHeldCaptures(hunchPaths(root).hunch); } finally { store.close(); }
+}
+
 // ---- sync (post-commit hook) ----------------------------------------------
 program
   .command("sync")
-  .description("Capture a decision from a commit (run by the post-commit hook).")
-  .argument("[sha]", "commit to sync (default: HEAD)")
+  .description("Put memory, documents and team in order, and say what needs you. With a commit or an option it saves a decision from a commit; the git hook does that for you.")
+  .argument("[sha]", "save a decision from this commit")
   .option("--from-hook", "invoked by the git hook")
   .option("--quiet", "minimal output")
   .option("--force", "re-synthesize even if a decision already exists for the commit")
@@ -1119,6 +1229,16 @@ program
   .option("--synthesize", "with --range: use the configured synthesis provider, like plain sync")
   .action(async (sha: string | undefined, opts: { fromHook?: boolean; quiet?: boolean; force?: boolean; private?: boolean; overlay?: boolean; commit?: boolean; deep?: boolean; verify?: boolean; samples?: string; range?: string; max?: string; synthesize?: boolean }) => {
     const quietFail = (msg: string) => { if (opts.quiet) process.exitCode = 1; else fail(msg); };
+    if (!sha && !Object.keys(opts).length) {
+      if (answeredAbove(findRoot(), ["sync"])) return;
+      const { store, root, teamPullStatus, teamPullDetail } = storeFor({ requireFreshTeamMemory: true });
+      try {
+        const own = store.mode === "private" && store.privateDir && !store.workingPrivately && hasRemote(store.privateDir) ? pullHunchStatusDetailed(store.privateDir, { waitForLockMs: 5_000 }) : null;
+        const detail = own?.detail ?? teamPullDetail;
+        console.log(await putInOrder(store, root, { pulled: own?.status ?? teamPullStatus, why: detail && describePullFailure(detail) }, () => catchUpMoves(store, root)));
+      } finally { store.close(); }
+      return;
+    }
     if (opts.range !== undefined && sha) return quietFail("pass either a [sha] or --range, not both");
     if (opts.range === undefined && (opts.max !== undefined || opts.synthesize)) return quietFail("--max/--synthesize need --range");
     if (opts.range !== undefined && !opts.synthesize && (opts.deep || opts.verify)) return quietFail("--deep/--verify need --synthesize with --range");
@@ -1188,15 +1308,33 @@ program
     const alone = store.workingPrivately;
     if (!rangeShas && !alone) {
       try {
-        const repaired = runRepair(store, root, target, true, { commitMode: "deferred" });
+        const repaired = runRepair(store, root, commitMoves(target, root), true, { commitMode: "deferred" });
         if (repaired?.applied) {
           publicRepairTouched ||= repaired.publicTouched;
           privateRepairTouched ||= repaired.privateTouched;
           repairedBindings = repaired.plan.rewrites.length + repaired.policyRewrites.length;
           if (!opts.quiet) console.log(`  ↳ repaired ${repairedBindings} memory binding(s) after rename`);
         }
+        // Moves a `git pull --rebase` brought: no hook ran for those.
+        if (opts.fromHook) {
+          const caught = catchUpMoves(store, root);
+          publicRepairTouched ||= caught.homes.has("public");
+          privateRepairTouched ||= caught.homes.has("private");
+          repairedBindings += caught.count;
+        }
       } catch { /* repair is best-effort; drift still surfaces anything left behind */ }
     }
+    let findingsSettled = 0;
+    if (!alone) try {
+      const later = !!opts.fromHook && inNextCommitMode(hunchPaths(root).hunch);
+      const { settled, homes } = settleFindings(store, root, later ? ["private"] : undefined);
+      if (later) settleWithNextCommit(store, root);
+      publicRepairTouched ||= homes.has("public");
+      privateRepairTouched ||= homes.has("private");
+      findingsSettled = settled.length;
+      if (!opts.quiet) for (const s of settled) console.log(`  ↳ ${settledLine(s)}`);
+      if (settled.length) store.reindex();
+    } catch { /* the next commit tries again */ }
     let results: SyncResult[];
     if (opts.range !== undefined && rangeShas) {
       const ranged = await syncRange(store, root, rangeShas, {
@@ -1347,7 +1485,7 @@ program
               ? captureMessage(writtenPublic)
               : graphRefreshed
                 ? "hunch: refresh derived graph and correction reviews"
-                : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : "hunch: note where branch work went",
+                : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
             { push: false, alsoStage: groundingToStage },
           )
         : null;
@@ -1360,7 +1498,7 @@ program
                 ? `hunch: record ${g2Recorded} G2 shadow observation(s) and correction reviews`
                 : privateCorrectionQueued && graphRefreshed
                   ? "hunch: refresh correction review proposals"
-                  : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : "hunch: note where branch work went",
+                  : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
             {
               push: true,
               protectedRepoRoot: root,
@@ -1384,7 +1522,7 @@ program
   });
 
 // ---- private (one-command setup for the private memory overlay) ------------
-type OverlaySetupOpts = { repo?: string; hook: boolean; autoCommit?: boolean; sync?: boolean; migrate?: boolean; trust?: boolean };
+type OverlaySetupOpts = { repo?: string; hook: boolean; autoCommit?: boolean; sync?: boolean; migrate?: boolean; keepPublic?: boolean; trust?: boolean };
 
 function canonicalSharedRef(repoRoot: string): string | null {
   const env = boundedTeamGitEnv();
@@ -1518,6 +1656,7 @@ function configureExistingValidatedOverlay(
     const pulled = pullHunchStatus(hunchDir, {
       remote: contract,
       allowUnrelatedHistories: true,
+      waitForLockMs: 5_000, // a save of a moment ago may still be on its way
     });
     if (pulled !== "updated" && pulled !== "current") {
       rollback();
@@ -1726,7 +1865,11 @@ function trustAdvertisedTeamStore(root: string, dir: string | undefined, opts: O
     : `  · already connected → ${store.privateDir}`);
   // Nothing was captured while this machine was not connected.
   const before = teamWired && revParse("@{upstream}", root) ? rangeCommits("@{upstream}", root).length : 0;
-  if (before) console.log(`  · ${before} commit(s) you made before this are not in the memory. Add them: hunch sync --range @{upstream}..HEAD`);
+  if (before && !savingStopped(hunchPaths(root))) {
+    console.log(`  · adding ${before} commit(s) you made before this to the memory:`);
+    store.close();
+    spawnSync(process.execPath, [...process.execArgv, process.argv[1]!, "sync", "--range", "@{upstream}..HEAD"], { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
+  }
   console.log("  · restart your assistant in this repository so it reads the memory");
 }
 
@@ -1738,10 +1881,12 @@ function leftInCode(paths: ReturnType<typeof hunchPaths>): number {
 
 /** Records on this machine that can't be read: which file, and how to get the last good copy back. */
 function brokenRecordLines(store: HunchStore): string[] {
-  return store.unparseableFiles().map((file) => {
-    const [dir, name] = [dirname(file), basename(file)];
-    const saved = spawnSync("git", ["-C", dir, "cat-file", "-e", `HEAD:./${name}`], { stdio: "ignore", env: foreignRepoEnv(process.env) }).status === 0;
-    return `${file} can't be read, so Hunch neither uses nor sends it. ${saved ? `Get the last good copy back: git -C ${JSON.stringify(dir)} checkout HEAD -- ${name}` : "Git has no earlier copy: repair the JSON by hand"}`;
+  return store.damagedFiles().map(({ file, why, loads }) => {
+    const dir = dirname(file), name = basename(file);
+    const git = (...args: string[]): string => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env: foreignRepoEnv(process.env) }).stdout ?? "";
+    // The committed copy may be the damaged one.
+    const good = ["HEAD", ...git("log", "-n", "50", "--format=%h", "--", name).split("\n").filter(Boolean)].find((rev) => loads(git("show", `${rev}:./${name}`)));
+    return `${file} can't be read, so Hunch doesn't use it (${why}). ${good ? `Correct it, or get the last good copy back: git -C ${JSON.stringify(dir)} checkout ${good} -- ${name}` : "Git has no good copy of it: repair the JSON by hand"}`;
   });
 }
 
@@ -1785,6 +1930,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     const paths = hunchPaths(root);
     const commandName = mode === "private" ? "private" : "shared";
   if (opts.trust) return trustAdvertisedTeamStore(root, dir, opts);
+  if (opts.keepPublic && opts.migrate) return fail("--keep-public leaves the memory here and --migrate moves it out: choose one");
   // A repository URL reaches Git before the overlay is trusted in BOTH modes.
   // Keep private split stores private by omitting team.json, not by weakening the
   // clone transport gate: credentials stay in normal Git helpers and every setup
@@ -1920,6 +2066,8 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     return fail("the private/shared overlay must not resolve to the public .hunch directory");
   }
   if (unfit) return fail(unfit);
+  const fits = memoryFits(root, hunchDir);
+  if (fits.refused) return fail(`${opts.repo ?? hunchDir}: ${fits.refused}`);
   mkdirSync(dirname(hunchDir), { recursive: true });
   new JsonStore(hunchPathsForDir(hunchDir)).ensureDirs();
   const inv = resolveInvocation();
@@ -2000,6 +2148,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     // committed repo id lets a clone with no network origin (a local path) find it too.
     freshSetup?.markConfigWrite();
     worktreeNote += repoIdNote(root);
+    if (fits.warn) worktreeNote += `  ⚠ ${fits.warn}\n`;
     freshSetup?.markProfileWrite();
     writeRepoProfileOrWarn(root, { privateDir: resolve(hunchDir), mode, autoCommit: !!opts.autoCommit });
   } else {
@@ -2020,22 +2169,35 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     hookNote += note(machineHooksLine(root));
   }
 
+  // Private means private: unless the person keeps the records here, or this repository says which
+  // kinds stay public, `hunch private` moves the memory out and lets none back in.
+  const moveAll = !!opts.migrate || (mode === "private" && !opts.keepPublic && readConfig(paths).memory === undefined && !workingPrivately(personalDir(root)));
+
   // 5) one-time migration: MOVE existing public memory INTO the overlay, then make
   //    THIS repo code-only. Records are absorbed (union by id) BEFORE the public
   //    store is emptied, so an interrupted run never loses memory.
   let migrateNote = "";
-  if (opts.migrate) {
+  const keptOut = (): boolean => { const now = new HunchStore(paths); try { return now.memoryPolicy.home === "overlay"; } finally { now.close(); } };
+  if (opts.keepPublic && keptOut()) {
+    // "repo" said out loud, because a clone keeps the old answer for branches that say nothing.
+    writeConfig(paths, { memory: { home: "repo" } });
+    ensureSharedOverlayPointer(root, hunchDir, !!opts.autoCommit, mode);
+    publishHunchMemory(root);
+    migrateNote = "  ✓ new records are saved in this repository again. Commit .hunch/config.json and .gitignore\n" +
+      `  · what moved out before stays in ${hunchDir}, and your assistant still reads it\n`;
+  } else if (moveAll) {
+    const real = realpathNorm(hunchDir); // the folder may be a link; what moves goes to the place itself
     const pub = new JsonStore(paths);
     pub.attachKept(KeptRecords.open(root, paths.hunch));
-    const priv = new JsonStore(hunchPathsForDir(hunchDir));
+    const priv = new JsonStore(hunchPathsForDir(real));
     const res = movePublicMemoryToPrivate(pub, priv);
     // The Constitution migration below deletes each public artifact category
     // after copying it. Transfer ownership of a fresh clone before that first
     // destructive seam: failures before here leave public memory intact and may
     // remove the clone; failures from here onward retain the migrated clone.
     freshSetup?.preserveOverlayOnRollback();
-    const constitutionMoved = movePolicyArtifactsToPrivate(paths.hunch, hunchDir);
-    const designsMoved = moveHldDraftsToOverlay(root, hunchDir);
+    const constitutionMoved = movePolicyArtifactsToPrivate(paths.hunch, real);
+    const designsMoved = moveHldDraftsToOverlay(root, real);
     for (const kind of ENTITY_KINDS) pub.dropAll(kind); // public store now empty on disk
     if (process.env.HUNCH_TEST_FAIL_OVERLAY_MIGRATION_AFTER_PUBLIC_DROP === "1") {
       throw new Error("injected late overlay migration failure after public memory drop");
@@ -2048,9 +2210,14 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
     if (memoryPolicy(readConfig(paths)).home !== "overlay") writeConfig(paths, { memory: { home: "overlay", public_kinds: [] } });
     ensureSharedOverlayPointer(root, hunchDir, !!opts.autoCommit, mode); // this clone keeps the policy too, for older branches
     const gstore = new HunchStore(paths); // public store is empty → grounding shows no memory
-    const grounding = regenerateGrounding(root, gstore);
+    const grounding = opts.migrate ? regenerateGrounding(root, gstore) : refreshExistingGrounding(root, gstore, { asked: true });
+    // A document made from those records tells the same story, and is committed with the move.
+    const documents = refreshExportsAfterMove(gstore, root);
+    const telling = refreshGroundingAfterMove(root, gstore, false);
+    const leftDocs = [...new Set([...documents.kept, ...(telling.generated ?? []), ...telling.published.map((p) => p.doc), ...telling.failed.map((f) => f.doc)])];
     gstore.close();
-    const migrationCommit = commitAndPushHunch(hunchDir, "hunch: absorb public memory into private overlay", {
+    claimMemory(root, real);
+    const migrationCommit = !opts.migrate && !opts.autoCommit ? null : commitAndPushHunch(real, "hunch: absorb public memory into private overlay", {
       push: true,
       protectedRepoRoot: root,
       remote: setupSharedRemote ?? undefined,
@@ -2069,13 +2236,15 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
       `  ✓ migrated public memory → overlay (${breakdown}); public store emptied\n` +
       `  ✓ untracked + gitignored the .hunch memory tree — this repo is now CODE-ONLY\n` +
       "  ✓ every new record goes to the overlay from now on (memory.home in .hunch/config.json, commit it)\n" +
-      `  ✓ regenerated ${grounding.length} grounding file(s) (CLAUDE.md, AGENTS.md, …) — no public memory shown\n` +
+      (grounding.length ? `  ✓ regenerated ${grounding.length} grounding file(s) (CLAUDE.md, AGENTS.md, …) — no public memory shown\n` : "") +
       (migrationCommit === "pushed"
         ? "  ✓ committed + pushed the private overlay\n"
         : migrationCommit === "committed"
-          ? "  ✓ committed the private overlay locally; push did not complete\n"
+          ? `  ✓ committed the private overlay locally${hasRemote(overlayRoot) ? "; push did not complete" : ""}\n`
           : "  ⚠ private overlay files remain local; no memory commit was created\n") +
       (wasPublished ? "  ⚠ what was already committed here stays readable in this repository's git history; Hunch does not rewrite history\n" : "") +
+      (documents.changed.length ? `  ✓ ${documents.changed.join(", ")} written again without what moved\n` : "") +
+      (leftDocs.length ? `  ⛔ still tell${leftDocs.length === 1 ? "s" : ""} what moved: ${leftDocs.join(", ")}. Remove it there before you commit\n` : "") +
       `  next: review, then commit the PUBLIC repo:\n` +
       `      git add -A && git commit -m "chore: move engineering memory to a private overlay" && git push\n`;
   } else {
@@ -2102,7 +2271,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   const tail = mode === "private" && memoryPolicy(readConfig(paths)).home === "overlay"
     ? "  every record routes to the overlay; none is written to this repository.\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
     : mode === "private"
-    ? "  ⚠ only commit captures and records marked private go to the overlay. Any other record is still committed in THIS repository.\n    To keep all of it out of this repository, add --migrate.\n  record sensitive items with private:true (hunch_record_decision / hunch_record_correction)\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
+    ? "  ⚠ only commit captures and records marked private go to the overlay. Any other record is still committed in THIS repository.\n    To keep all of it out of this repository: hunch private --migrate\n  record sensitive items with private:true (any hunch_record_* tool)\n  override per-shell with HUNCH_PRIVATE_DIR; CI / public PR comments stay public-only."
     : "  UNIFIED: every capture (decisions, bugs, constraints, runbooks) routes HERE — one source of truth\n  across branches, worktrees, teammates, and agents. Override per-shell with HUNCH_PRIVATE_DIR if needed.";
   console.log(
     lead +
@@ -2121,17 +2290,18 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
 
 program
   .command("private [dir]")
-  .description("Enable a PRIVATE memory overlay — sensitive decisions/bugs/constraints kept in a separate location, unioned into local queries, never committed here. Writes a gitignored .hunch/local.json so it's auto-detected (no env var needed).")
+  .description("Keep the memory outside this repository.")
   .option("--repo <url>", "clone a private git repo to use as the store (into ./.hunch-private)")
   .option("--no-hook", "don't switch the post-commit hook to private sync")
   .option("--no-auto-commit", "DON'T auto commit+push the overlay after each capture (default: ON — fully automated two-way sync, never push by hand)")
   .option("--sync", "flush the configured private store now (git add+commit+push) — catches records made via MCP between commits")
-  .option("--migrate", "ONE-TIME: move this repo's EXISTING public .hunch memory into the overlay, then make the public repo code-only — untrack + gitignore the memory tree and regenerate grounding so no memory is published here")
+  .option("--keep-public", "leave the memory in this repository: only commit captures and records marked private go to the overlay")
+  .option("--migrate", "move the memory out even where .hunch/config.json says what stays public (without that setting it is moved anyway)")
   .action((dir: string | undefined, opts: OverlaySetupOpts) => configureOverlay(dir, opts, "private"));
 
 program
   .command("shared [dir]")
-  .description("Enable a SHARED memory overlay repo for this project (works for any repo: private or public). Memory stays in one location, shared across teammates, branches, and worktrees.")
+  .description("Keep the project's memory in one repository the whole team uses.")
   .option("--repo <url>", "clone a git repo to use as the shared memory store (into ./.hunch-private)")
   .option("--no-hook", "don't switch the post-commit hook to overlay sync")
   .option("--no-auto-commit", "DON'T auto commit+push the overlay after each capture (default: ON — fully automated two-way sync)")
@@ -2144,25 +2314,25 @@ program
 const CONSTITUTION_DIRS = ["policies", "proofs", "plans", "evidence", "corpora", "dispositions", "shadow"];
 const memoryPolicyCmd = program
   .command("memory-policy")
-  .description("Inspect and enforce the committed memory home policy (.hunch/config.json `memory`): which kinds live in the overlay and which stay public.");
+  .description("See which records live in this repository and which live outside it.");
 
 memoryPolicyCmd
   .command("status")
-  .description("Print the effective memory policy, the overlay this checkout resolves and its source, and this machine's profile entry.")
+  .description("Show where records go now.")
   .action(() => {
     const root = findRoot();
-    const policy = memoryPolicy(readConfig(hunchPaths(root)));
+    const store = new HunchStore(hunchPaths(root)), policy = store.memoryPolicy;
+    const remembered = policy.home === "overlay" && readConfig(hunchPaths(root)).memory === undefined;
     const problem = memoryPolicyProblem(hunchPaths(root));
     if (problem) {
       console.log(unreadablePolicyLine(problem));
       process.exitCode = 1;
     } else console.log(policy.home === "overlay"
-      ? `memory policy: home=overlay; public kinds: ${[...policy.publicKinds].join(", ")}`
+      ? `memory policy: home=overlay; public kinds: ${[...policy.publicKinds].join(", ")}${remembered ? " (kept by this clone; this branch's .hunch/config.json doesn't say it)" : ""}`
       : "memory policy: home=repo");
     if (policy.unknownKinds.length) console.log(unknownPublicKindsWarning(policy.unknownKinds));
     const notCommitted = problem ? null : policyNotCommitted(root);
     if (notCommitted) console.log(describePolicyNotCommitted(notCommitted));
-    const store = new HunchStore(hunchPaths(root));
     try {
       console.log(store.privateDir
         ? `overlay:       ${store.privateDir} (${store.mode}; source: ${store.overlaySource})`
@@ -2181,7 +2351,7 @@ memoryPolicyCmd
 
 memoryPolicyCmd
   .command("check")
-  .description("CI gate: fail when the branch adds or modifies a public .hunch/ record whose kind the policy homes in the overlay. Diffs git paths only; needs no overlay.")
+  .description("Fail when a branch adds a record that belongs outside this repository.")
   .option("--base <ref>", "the ref the branch is compared against", "origin/main")
   .action((opts: { base: string }) => {
     const root = findRoot();
@@ -2273,7 +2443,7 @@ function reportMigratedGrounding(root: string, docs: GroundingMoveRefresh, moved
 
 memoryPolicyCmd
   .command("migrate")
-  .description("Move public records of overlay-homed kinds into the overlay and delete the public files. Commits nothing; review and commit yourself.")
+  .description("Move such records to their place.")
   .option("--dry-run", "list what would move and write nothing")
   .action((opts: { dryRun?: boolean }) => {
     const root = findRoot();
@@ -2286,118 +2456,16 @@ memoryPolicyCmd
       if (!store.privateDir) {
         return fail("Refused: memory-policy migrate needs an overlay to move records into, and none is configured. Configure one with `hunch private <dir>`, `hunch shared --repo <url>`, or HUNCH_PRIVATE_DIR; nothing was moved.");
       }
-      let moved = 0, conflicts = 0, leftovers = 0, skipped = 0;
-      for (const kind of ENTITY_KINDS) {
-        if (store.memoryPolicy.publicKinds.has(kind)) continue;
-        const deleted: string[] = [];
-        const seen = new Set<string>();
-        // Only records the validating loader returned are moved; anything it skipped
-        // stays in place (never silently dropped, con_947c578b2c).
-        for (const record of store.json.loadAll(kind)) {
-          const id = (record as { id: string }).id;
-          // The loader returns every copy it reads; the first one decides the id.
-          if (seen.has(id)) continue;
-          seen.add(id);
-          // The loader keeps a misnamed file whose id no file name can hold; it can be
-          // neither written to the overlay nor deleted by id, so a human renames it.
-          if (!store.json.isSafeRecordId(kind, id)) {
-            console.log(`conflict: ${kind} ${id} has an unsafe id no file name can hold — kept it; give it a safe id by hand, then re-run`);
-            conflicts++;
-            continue;
-          }
-          // delete() drops every index entry with the id, so moving one of two entries
-          // would destroy the other (a differing copy, or one the loader skipped).
-          if (store.json.isSingleFileKind(kind)) {
-            let entries: number | undefined;
-            try {
-              entries = store.json.rawIdCount(kind, id);
-            } catch { /* a corrupt index: reported below as unreadable */ }
-            if (entries !== 1) {
-              console.log(`conflict: ${kind} ${id} ${entries === undefined ? "is in a public index that could not be read" : `is held by ${entries} public index entries`} — kept them all; leave one by hand, then re-run`);
-              conflicts++;
-              continue;
-            }
-          }
-          // An overlay copy that differs is a conflict a human settles: deleting the public
-          // copy would lose whichever version is newer.
-          const existing = store.getPrivateRec(kind, id);
-          // A file the overlay loader skipped (invalid, corrupt, 0-byte tombstone) is not
-          // an absence: writing over it would destroy it.
-          let unreadable: boolean;
-          try {
-            unreadable = !existing && store.hasPrivateRecordFile(kind, id);
-          } catch {
-            unreadable = true;
-          }
-          const tombstone = unreadable && !existing && store.hasPrivateTombstone(kind, id);
-          if (unreadable || (existing && !sameCanonical(existing, record))) {
-            console.log(`conflict: ${kind} ${id} ${tombstone ? "was deleted by a merge (0-byte tombstone in the overlay); remove the tombstone to restore it" : unreadable ? "has an overlay file the loader could not read" : "differs between the public store and the overlay"} — kept both; reconcile by hand, then re-run`);
-            conflicts++;
-            continue;
-          }
-          if (opts.dryRun) {
-            // Only a misnamed file holds it: the move would delete nothing and leave it public.
-            if (!store.json.hasRecordFile(kind, id)) {
-              console.log(`leftover: ${kind} ${id} is held only by a misnamed public file — moving it would leave it public; rename or delete that file by hand, then re-run`);
-              leftovers++;
-              continue;
-            }
-            console.log(`would move ${kind} ${id}`);
-            moved++;
-            continue;
-          }
-          // A write or delete that fails (a file another process holds open) must not
-          // abort the run: the moves already made and the summary still get reported.
-          try {
-            if (!existing) store.putPrivate(kind, record);
-            store.json.delete(kind, id);
-          } catch (error) {
-            console.log(`conflict: ${kind} ${id} could not be moved: ${(error as Error).message} — kept the public copy; re-run`);
-            conflicts++;
-            continue;
-          }
-          deleted.push(id);
-        }
-        // delete() removes only the canonical `<id>.json`; a misnamed copy the loader
-        // still reads (`<id>.orig.json`, a mergetool `<id>_BASE_1.json`) keeps the record
-        // public. Never delete it unseen, never report it moved. One read per kind: a
-        // read per record would re-scan the directory after every delete.
-        const loaded = store.json.loadAll(kind);
-        const stillPublic = new Set(loaded.map((r) => (r as { id: string }).id));
-        for (const id of deleted) {
-          if (stillPublic.has(id)) {
-            console.log(store.json.isSingleFileKind(kind)
-              ? `leftover: ${kind} ${id} is in the overlay, but the public index still holds it — check it matches, remove it from the index by hand, then re-run`
-              : `leftover: ${kind} ${id} is in the overlay, but a misnamed public file still holds it — check it matches, delete it by hand, then re-run`);
-            leftovers++;
-            continue;
-          }
-          console.log(`moved ${kind} ${id} → overlay`);
-          moved++;
-        }
-        // A public file the loader skipped (a stray copy beside its canonical file, an
-        // invalid, corrupt or unreadable record) is never moved, so the kind is not clean.
-        let unloaded: number;
-        try {
-          unloaded = store.json.rawRecordCount(kind) - loaded.length;
-        } catch (error) {
-          console.log(`⛔ ${kind}: could not count the public files: ${(error as Error).message}`);
-          unloaded = 1;
-        }
-        if (unloaded > 0) {
-          console.log(`⛔ ${kind}: ${unloaded} public file(s) the loader skipped stay public (see the warnings above) — fix or remove them by hand, then re-run`);
-          skipped += unloaded;
-        }
-      }
+      const { moved, conflicts, leftovers, skipped } = moveToOverlay(store, { dryRun: opts.dryRun, log: (line) => console.log(line) });
       console.log(opts.dryRun
-        ? `${moved} record(s) would move to ${store.privateDir}; nothing was written`
-        : `${moved} record(s) moved to ${store.privateDir}; review, then commit the public deletions (and the overlay)`);
+        ? `${moved.length} record(s) would move to ${store.privateDir}; nothing was written`
+        : `${moved.length} record(s) moved to ${store.privateDir}; review, then commit the public deletions (and the overlay)`);
       if (conflicts) console.log(`⛔ ${conflicts} conflicting record(s) were not moved`);
       if (leftovers) console.log(`⛔ ${leftovers} record(s) still have a public copy in a misnamed file`);
       if (skipped) console.log(`⛔ ${skipped} public file(s) the loader skipped stay public`);
       // A private record's text must not stay published in the committed docs, so this refresh goes past the
       // #674 guard. Checked on every run: an earlier run may have moved the records and failed on a doc.
-      const docsUnfinished = !opts.dryRun && reportMigratedGrounding(root, refreshGroundingAfterMove(root, store, moved > 0), moved > 0);
+      const docsUnfinished = !opts.dryRun && reportMigratedGrounding(root, refreshGroundingAfterMove(root, store, moved.length > 0), moved.length > 0);
       if (conflicts || leftovers || skipped || docsUnfinished) process.exitCode = 1;
     } finally {
       store.close();
@@ -2406,7 +2474,7 @@ memoryPolicyCmd
 
 memoryPolicyCmd
   .command("strays")
-  .description("List records of overlay-homed kinds held in this checkout's or a worktree's .hunch/ that the overlay lacks or holds differently. --import rescues them into the overlay; sources are never modified or deleted.")
+  .description("List records left behind in this copy or a worktree.")
   .option("--import", "copy missing records into the overlay; quarantine differing or unreadable files under <overlay>/strays/ for a human")
   .action((opts: { import?: boolean }) => {
     const root = findRoot();
@@ -2440,7 +2508,7 @@ memoryPolicyCmd
 
 memoryPolicyCmd
   .command("forget")
-  .description("Drop this machine's profile entry for this repository's origin, so a fresh clone no longer restores the overlay. Touches nothing in the checkout.")
+  .description("Forget where this machine keeps the memory of this project.")
   .action(() => {
     const root = findRoot();
     const key = repoProfileKey(root);
@@ -2457,7 +2525,7 @@ memoryPolicyCmd
 // ---- worktree (one-command worktree wired into Hunch) ----------------------
 program
   .command("worktree <path>")
-  .description("Create a git worktree already wired into Hunch — it shares this repo's memory overlay, with zero per-worktree setup.")
+  .description("Create a git worktree that already has the project's memory.")
   .option("-b, --branch <name>", "create the worktree on a NEW branch")
   .option("--no-share", "don't register the overlay at the git common dir (the worktree won't see private memory)")
   .option("--no-index", "don't build the new worktree's code graph (skip if you'll index later)")
@@ -2488,7 +2556,7 @@ program
     } else if (overlay) {
       shareNote = `  · could not register the shared overlay pointer (no git common dir?)`;
     } else {
-      shareNote = `  · no overlay configured — run \`hunch shared\` (or \`hunch private\`) to share memory across worktrees`;
+      shareNote = "  ✓ the memory is part of this repository, so the worktree has what its branch has committed";
     }
     // 3) build the new worktree's CODE GRAPH (symbols/edges → blast-radius / dependents).
     //    Indexed IN-PROCESS (uses THIS install's tree-sitter, so the worktree needs no
@@ -2547,11 +2615,11 @@ program
 // LIVE from git, other machines from the store, and stored records are display-only.
 const workspacesCmd = program
   .command("workspaces")
-  .description("Workspace ledger: which worktrees are open on which machine (this machine live, other machines from memory). Read-only unless you run `snapshot`.");
+  .description("See which worktrees are open on which machine.");
 
 workspacesCmd
   .command("list", { isDefault: true })
-  .description("Every worktree across machines: branch, dirty, last commit, when the machine last reported.")
+  .description("List the worktrees on every machine.")
   .option("--machine <label>", "only this machine")
   .option("--branch <name>", "only worktrees on this branch")
   .option("--fetch", "run `git fetch --prune` first (network; off by default)")
@@ -2573,7 +2641,7 @@ workspacesCmd
 
 workspacesCmd
   .command("snapshot")
-  .description("Record this machine's worktrees and branches into memory (the overlay when one is configured). Offline unless --fetch. Also run by the post-checkout / post-commit hooks and at MCP session start.")
+  .description("Record this machine's worktrees and branches.")
   .option("--fetch", "run `git fetch --prune` first (network; off by default)")
   .option("--dry-run", "print the record that WOULD be written and write nothing")
   .option("--json", "print the record as JSON")
@@ -2584,6 +2652,7 @@ workspacesCmd
       if (!isGitRepo(root)) return fail("`hunch workspaces snapshot` needs a git repo");
       // The post-checkout hook runs this: a new worktree, or a switch from a branch that still
       // tracked the graph, leaves none on disk.
+      if (!opts.dryRun) stowWaiting(hunchPaths(root).hunch);
       if (!opts.dryRun) { try { refreshLocalIndex(store, root); } catch { /* the ledger does not depend on it */ } }
       const out = recordWorkspaceSnapshot(store, root, { fetch: opts.fetch, dryRun: opts.dryRun });
       const record = out.status === "off" || out.status === "private" ? null : out.record;
@@ -2620,7 +2689,7 @@ workspacesCmd
 
 workspacesCmd
   .command("prune")
-  .description("Branches and worktrees that are provably merged and safe to delete. Prints the exact git commands per machine (dry run). --apply runs them on THIS machine only — never a remote, never another machine — from a live snapshot, with `git branch -d` / `git worktree remove` (no force flags), after confirmation.")
+  .description("List branches and worktrees that are safe to delete.")
   .option("--apply", "execute this machine's commands (asks for confirmation; --yes in a non-interactive shell)")
   .option("--yes", "skip the confirmation prompt (required with --apply when stdin is not a terminal)")
   .option("--fetch", "run `git fetch --prune` first (network; off by default)")
@@ -2666,7 +2735,7 @@ workspacesCmd
 
 workspacesCmd
   .command("label [label]")
-  .description("Show or set this machine's label (what other machines see). Defaults to machine-<id>; never the hostname.")
+  .description("Show or set this machine's name.")
   .action((label?: string) => {
     const identity = label ? setMachineLabel(label) : loadOrCreateMachine();
     console.log(`${identity.label}  (${identity.id}, ${machineFile()})`);
@@ -2676,7 +2745,7 @@ workspacesCmd
 
 workspacesCmd
   .command("forget <machine>")
-  .description("Remove a machine's stored workspace record (by label or id) — e.g. a retired laptop. A memory move like any other: revertable via `hunch log`.")
+  .description("Remove a machine you no longer use.")
   .action((machine: string) => {
     const { store, root } = storeFor();
     try {
@@ -2708,7 +2777,7 @@ workspacesCmd
 
 program
   .command("branches")
-  .description("Every local branch across machines with a deterministic verdict: merged (ancestry / squash / rebase), pushed, dirty worktree, and a recommended action. Read-only; never deletes anything.")
+  .description("List every branch: merged, pushed, or with unsaved changes.")
   .option("--merged", "only branches proven merged")
   .option("--unpushed", "only branches with no upstream")
   .option("--stale <days>", "only branches whose last commit is older than N days")
@@ -2740,7 +2809,7 @@ program
 // ---- query ----------------------------------------------------------------
 program
   .command("query")
-  .description("Full-text + graph search over Hunch (add --semantic for embeddings-backed recall).")
+  .description("Search the memory and the code by words.")
   .argument("<question...>", "what to search for")
   .option("--semantic", "blend in local semantic search (requires `hunch embed`)")
   .action(async (parts: string[], opts: { semantic?: boolean }) => {
@@ -2777,7 +2846,7 @@ program
 // ---- eval (retrieval quality; measures the graph-stream lift) --------------
 program
   .command("eval")
-  .description("Measure quality over a golden set: retrieval (Recall@k, MRR); with --guards, ENFORCEMENT (block/warn/pass precision & recall); with --grounding, prompt-time GROUNDING delivery (precision & recall).")
+  .description("Measure search quality on your own list of questions.")
   .option("--file <path>", "golden set JSON — retrieval: [{ query, expected }]; guards: [{ name, files, expect }]; grounding: [{ name, prompt, eligible, allowed? }]")
   .option("--guards", "score the GUARDS instead of retrieval: did the gate block the bad changes and pass the good ones?")
   .option("--grounding", "score what the prompt hook DELIVERS per task: precision (delivered records that belong) and recall (needed records delivered)")
@@ -2897,7 +2966,7 @@ program
 // ---- runbook (distill reusable "how" from a commit range; roadmap #5) ------
 program
   .command("runbook")
-  .description("Capture a runbook (the 'how' of a recurring task) from a commit range, or --find one. Advisory.")
+  .description("Save the steps of a recurring task from commits, or find one.")
   .argument("[range]", "commit range for capture: <base>..<head>, or <base> (→ <base>..HEAD)")
   .option("--task <task>", "the recurring task this runbook answers (capture mode)")
   .option("--find <query>", "look up the runbooks that best match a task/intent (scoped retrieval)")
@@ -2959,7 +3028,7 @@ program
 // ---- capture-comments (inline intent → graph; addendum #2) ----------------
 program
   .command("capture-comments")
-  .description("Capture inline intent comments into the graph: `hunch-why:` → a decision, `hunch-rule:` → a file-scoped constraint. Deterministic + idempotent.")
+  .description("Turn `hunch-why:` and `hunch-rule:` comments in code into records.")
   .option("--private", "write captured records into the private overlay (HUNCH_PRIVATE_DIR)")
   .action(async (opts: { private?: boolean }) => {
     const { store, root } = storeFor();
@@ -3042,7 +3111,7 @@ program
 // ---- derive-rules (markdown hunch:rule markers → constraints) ---------------
 program
   .command("derive-rules")
-  .description("Derive constraints from `<!-- hunch:rule scope=<glob> [severity=…] [type=…] [id=…] -->` markers in markdown docs; the paragraph after a marker is the rule. Deterministic + idempotent. The doc is the rule's source, the graph its authority: edited paragraphs wait for --accept-changes and removed markers are reported, never silently applied or retired.")
+  .description("Read rules out of marked paragraphs in your documents.")
   .argument("[path]", "markdown file or directory to scan (default: every tracked .md file)")
   .option("--dry-run", "report what would change without writing")
   .option("--check", "write nothing; exit 1 when docs and graph disagree (new, edited, or removed markers; malformed markers) — for CI")
@@ -3192,7 +3261,7 @@ program
         return;
       }
       if (!rules.length && !plan.orphaned.length && !plan.issues.length) {
-        console.log("No `<!-- hunch:rule … -->` markers found.");
+        console.log("No `<!-- hunch:rule … -->` markers found in the documents Git tracks. A new document counts after `git add`.");
         return;
       }
       const writes = [
@@ -3254,7 +3323,7 @@ program
 // ---- conform (Architectural Conformance: does the code still satisfy recorded intent) ----
 program
   .command("conform")
-  .description("Architectural Conformance: prove the code still SATISFIES each recorded architectural invariant (deterministic, over the graph) — the semantic rules pattern-SAST can't express: layering, must-reach, dependency direction. Catches AI changes that pass a linter but break the architecture.")
+  .description("Check that the code still keeps the structure you decided on.")
   .option("--strict", "exit non-zero if any invariant is violated (use as a CI gate)")
   .option("--add <title>", "record an architectural invariant instead of checking, e.g. --add \"controllers never touch the DB directly\"")
   .option("--assert <kind>", "calls | not-calls | imports | not-imports | exists  (with --add)")
@@ -3296,7 +3365,7 @@ program
       store.reindex();
       if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
       pumpMemoryHome(store, root, home, `hunch: record architectural invariant ${d.id}`);
-      console.log(`✓ recorded architectural invariant ${d.id}: "${opts.add}"`);
+      console.log(`✓ recorded architectural invariant ${d.id}: "${d.title}"`);
       console.log(`  ${opts.subject} ${arrow} ${opts.object ?? ""}${opts.transitive ? " (transitive)" : ""}   [${opts.assert}]`);
       if (!byPerson) console.log(`  ↳ recorded as a DRAFT: a person must approve it with "hunch review --accept ${d.id}" before it can fail a check.`);
       // Say at once when it does not hold, or names something the code does not have: a typo is seen now, not in CI.
@@ -3350,11 +3419,11 @@ program
 // ---- policy (Hunch Constitution — versioned policy/proof lifecycle) -------
 const policyCmd = program
   .command("policy")
-  .description("Hunch Constitution: compile, prove, inspect, activate, and evaluate deterministic engineering policy.");
+  .description("Work with policies: rules about the structure of the code, tested against your history first.");
 
 policyCmd
   .command("list")
-  .description("List Policy IR records from the public store plus the local private overlay.")
+  .description("List the policies.")
   .option("--state <state>", "filter by lifecycle state")
   .option("--public-only", "exclude private-overlay policy records")
   .option("--json", "emit id/state/severity/statement/authority/proof/data_class as JSON (the VS Code panel's data source)")
@@ -3385,7 +3454,7 @@ policyCmd
 
 policyCmd
   .command("show")
-  .description("Show canonical Policy IR and, optionally, its proof artifact.")
+  .description("Show one policy.")
   .argument("<id>", "policy id")
   .option("--proof", "include the linked proof artifact")
   .option("--public-only", "exclude private-overlay policy records")
@@ -3406,7 +3475,7 @@ policyCmd
 
 policyCmd
   .command("corpus")
-  .description("Import or inspect a policy-bound known-good/known-bad commit corpus. Known-good fixtures may carry a human attestation; imported refs resolve to immutable SHAs.")
+  .description("Give a policy known good and known bad commits to be tested on.")
   .argument("<id>", "policy id")
   .option("--import <file>", "JSON file with known_bad/known_good ref and label arrays; known_good may include attestation { actor, reason }")
   .option("--public-only", "exclude private-overlay policy/corpus records when inspecting")
@@ -3434,7 +3503,7 @@ policyCmd
 
 policyCmd
   .command("card")
-  .description("Render the deterministic proof card: exact policy, evidence vector, uncertainty, authority, and next actions.")
+  .description("Show what a policy says, how it was tested and what to do next.")
   .argument("<id>", "policy id")
   .option("--json", "emit the canonical proof-card object")
   .option("--public-only", "exclude private-overlay policy/proof records")
@@ -3452,7 +3521,7 @@ policyCmd
 
 policyCmd
   .command("compile")
-  .description("Compile one structured Decision.conformance predicate into a non-active Policy IR candidate.")
+  .description("Make a policy draft from a decision.")
   .argument("<decision-id>", "source decision id")
   .option("--through <selector>", "compile a negative boundary as must-pass-through via this symbol selector")
   .option("--private", "write the policy/proof only to the configured private overlay")
@@ -3474,7 +3543,7 @@ policyCmd
 
 policyCmd
   .command("upgrade-correction")
-  .description("Turn one exact supported correction into a proved review proposal without activating it.")
+  .description("Make a tested draft from a correction.")
   .argument("<constraint-id>", "captured correction constraint id")
   .option("--public-only", "read and write only the public correction home")
   .option("--private", "keep correction-derived artifacts private; refresh the public source-code graph before proof")
@@ -3532,7 +3601,7 @@ policyCmd
 
 policyCmd
   .command("plan")
-  .description("Generate or inspect the canonical, non-executing ProofPlan for a Policy IR candidate.")
+  .description("Show how a draft would be tested.")
   .argument("<id>", "policy id")
   .option("--history <n>", "maximum accepted-history commits", "20")
   .option("--mutations <n>", "maximum deterministic mutations", "3")
@@ -3564,7 +3633,7 @@ policyCmd
 
 policyCmd
   .command("prove")
-  .description("Execute the canonical ProofPlan: isolated current/history/control replay plus deterministic mutation; grants no authority.")
+  .description("Test a draft against your history and broken copies of your code.")
   .argument("<id>", "policy id")
   .action((id: string) => {
     const { store, root } = storeFor();
@@ -3600,7 +3669,7 @@ policyCmd
 
 policyCmd
   .command("history")
-  .description("Inspect or human-classify exact violated accepted-history receipts. Classifications are append-only and grant no activation authority.")
+  .description("Look at, or label, past commits that would have failed.")
   .argument("<id>", "policy id")
   .option("--commit <sha>", "full 40-character accepted-history commit SHA")
   .option("--classify <kind>", "true_positive_actionable | true_positive_accepted_exception | false_positive_selector | false_positive_semantics | false_positive_stale | unknown_insufficient_parser")
@@ -3636,7 +3705,7 @@ policyCmd
 
 policyCmd
   .command("shadow")
-  .description("Record or inspect non-blocking shadow evaluations, append human dispositions, and derive raw precision/P4-readiness measurements. Never activates policy.")
+  .description("Try a policy silently and look at the results.")
   .argument("<id>", "policy id")
   .option("--record", "record the current deterministic evaluation once for this exact graph receipt")
   .option("--event <id>", "shadow evaluation id to classify")
@@ -3702,7 +3771,7 @@ policyCmd
 
 policyCmd
   .command("accept")
-  .description("Human-only activation of a proved policy. Blocking requires P3+ proof.")
+  .description("Turn a tested policy on.")
   .argument("<id>", "policy id")
   .option("--advisory", "activate as advisory")
   .option("--blocking", "activate as blocking")
@@ -3726,7 +3795,7 @@ policyCmd
 
 policyCmd
   .command("withdraw")
-  .description("Targeted advisory withdrawal: pull the human authority back (active_advisory → proposed). The policy stops surfacing as an active rule and re-enters the inline escalation loop. History retained.")
+  .description("Take back your approval of an advisory policy.")
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited withdrawal reason")
@@ -3747,7 +3816,7 @@ policyCmd
 
 policyCmd
   .command("retire")
-  .description("Permanently retire a policy, or drop a candidate (→ retired): it stops surfacing anywhere, its valid-time window closes, and its full history stays (supersede, never erase).")
+  .description("Retire a policy, or drop a draft.")
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited retirement reason")
@@ -3768,7 +3837,7 @@ policyCmd
 
 policyCmd
   .command("demote")
-  .description("Immediately demote an active blocking policy to advisory without erasing history.")
+  .description("Make a blocking policy advisory.")
   .argument("<id>", "policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
   .requiredOption("--reason <reason>", "audited demotion reason")
@@ -3789,7 +3858,7 @@ policyCmd
 
 policyCmd
   .command("exception")
-  .description("Human-link a strictly narrower opposite policy to its parent; invalidates child proof/authority and never enables blocking.")
+  .description("Link a narrower policy as an exception to a wider one.")
   .argument("<id>", "narrow exception policy id")
   .requiredOption("--parent <id>", "broader parent policy id")
   .requiredOption("--actor <identity>", "explicit human identity: human:, github:, or git:")
@@ -3812,7 +3881,7 @@ policyCmd
 
 policyCmd
   .command("relations")
-  .description("Inspect explicit exception-parent links without evaluating, composing, activating, or enforcing policy.")
+  .description("Show those links.")
   .argument("<id>", "policy id")
   .option("--public-only", "exclude private-overlay policy records")
   .action((id: string, opts: { publicOnly?: boolean }) => {
@@ -3829,7 +3898,7 @@ policyCmd
 
 policyCmd
   .command("consolidation")
-  .description("Inspect a non-mutating advisory consolidation candidate from an existing scope suggestion.")
+  .description("Show whether several policies could be one.")
   .argument("<id>", "anchor policy id")
   .option("--public-only", "exclude private-overlay policy records")
   .action((id: string, opts: { publicOnly?: boolean }) => {
@@ -3846,7 +3915,7 @@ policyCmd
 
 policyCmd
   .command("evaluate")
-  .description("Evaluate one or all policies with the neutral deterministic result algebra.")
+  .description("Check the code against one policy or all.")
   .argument("[id]", "optional policy id")
   .option("--active", "evaluate active policies only")
   .option("--public-only", "exclude private-overlay policies and graph records")
@@ -3891,11 +3960,11 @@ policyCmd
 // ---- constitution (deterministic evidence -> candidate bootstrap) --------
 const constitutionCmd = program
   .command("constitution")
-  .description("Bootstrap Hunch Constitution candidates from attributable structured evidence.");
+  .description("Look for policy drafts in what is already recorded.");
 
 constitutionCmd
   .command("scorecard")
-  .description("Validate and score a versioned EXP-03 Intent Compiler case bank; writes nothing.")
+  .description("Score a file of test cases for drafting. For Hunch's own development.")
   .argument("[file]", "path to a version-1 EXP-03 JSON case bank", join(dirname(fileURLToPath(import.meta.url)), "../../bench/constitution-exp03-v1.json"))
   .option("--json", "emit the canonical scorecard as JSON")
   .action((file: string, opts: { json?: boolean }) => {
@@ -3910,7 +3979,7 @@ constitutionCmd
 
 constitutionCmd
   .command("ingest")
-  .description("Normalize local corrections/failures, committed instructions/ADRs, and local review/PR exports into Git-native EvidenceEvents; creates no policy authority.")
+  .description("Collect corrections, failures and documents to draft from.")
   .option("--since <duration>", "evidence window, e.g. 90d or 12w", "90d")
   .option("--max-events <n>", "maximum events normalized in one run (hard-capped at 200)", "100")
   .option("--instructions", "hash-normalize bounded committed instruction and ADR markdown")
@@ -3947,7 +4016,7 @@ constitutionCmd
 
 constitutionCmd
   .command("delta")
-  .description("Inspect the exact first-parent structural delta and supported candidates for one human-confirmed fix/revert decision; writes nothing.")
+  .description("Show what a fix changed, and which policies it could become.")
   .argument("<decision-id>", "git-anchored decision id")
   .option("--public-only", "read only the public decision and graph")
   .option("--private", "read only the configured private overlay decision and union graph")
@@ -3968,7 +4037,7 @@ constitutionCmd
 
 constitutionCmd
   .command("bootstrap")
-  .description("Normalize eligible decisions into evidence events and compile at most three non-active Policy IR candidates.")
+  .description("Propose at most three policy drafts.")
   .option("--since <duration>", "evidence window, e.g. 90d or 12w", "90d")
   .option("--max-candidates <n>", "maximum surfaced candidates (hard-capped at 3)", "3")
   .option("--public-only", "read/write only public evidence and policies")
@@ -4535,11 +4604,11 @@ landscapeCmd
 // ---- dna (read-only, exact-revision repository convention profile) -------
 const dnaCmd = program
   .command("dna")
-  .description("Inspect evidence-backed Project DNA and evaluate repository-native artifacts without writing graph authority.");
+  .description("See the project's habits.");
 
 dnaCmd
   .command("inspect")
-  .description("Derive a deterministic Project DNA profile from one exact Git revision. This command never writes memory.")
+  .description("Show the habits found in one version of the project.")
   .option("--ref <ref>", "Git commit/ref to inspect", "HEAD")
   .option("--json", "emit the complete machine-readable profile")
   .action((opts: { ref: string; json?: boolean }) => {
@@ -4566,7 +4635,7 @@ dnaCmd
 
 dnaCmd
   .command("match")
-  .description("Explainably score a commit, PR, issue, or message against deterministic checks in an exact-revision DNA profile.")
+  .description("Score a title or message against the habits.")
   .requiredOption("--kind <kind>", "artifact kind: commit, pull_request, issue, or message")
   .requiredOption("--title <title>", "artifact title or commit subject")
   .option("--body <body>", "artifact body (for example a PR description)")
@@ -4600,7 +4669,7 @@ dnaCmd
 
 dnaCmd
   .command("context")
-  .description("Render the bounded advisory Project DNA supplement used by normal Hunch context delivery.")
+  .description("Show the lines an assistant gets.")
   .option("--ref <ref>", "Git commit/ref to inspect", "HEAD")
   .option("--traits <count>", "maximum traits in the orientation slice", "8")
   .option("--json", "emit the complete machine-readable supplement")
@@ -4617,7 +4686,7 @@ dnaCmd
 
 dnaCmd
   .command("diff")
-  .description("Compare two exact-revision DNA profiles without rewriting either snapshot.")
+  .description("Compare two versions.")
   .argument("<from>", "older Git revision")
   .argument("<to>", "newer Git revision")
   .option("--json", "emit the complete sealed delta")
@@ -4718,7 +4787,7 @@ landscapeCmd
 // ---- compare (rank N candidate solutions by architectural fit) ------------
 program
   .command("compare")
-  .description("Rank candidate branches/commits by how well each fits the architecture — deterministic merge-verdict over the graph (the 'evaluate 5 solutions' check).")
+  .description("Rank branches that solve the same task by how well they fit the memory.")
   .argument("<candidates...>", "refs to compare (branches or commits), e.g. feat-a feat-b feat-c")
   .option("--base <ref>", "base to diff each candidate against (3-dot, since merge-base)", "main")
   .action((candidates: string[], opts: { base: string }) => {
@@ -4742,7 +4811,7 @@ program
 // ---- embed (opt-in semantic search) ---------------------------------------
 program
   .command("embed")
-  .description("Generate local embeddings for semantic search (opt-in; needs @huggingface/transformers).")
+  .description("Prepare search by meaning. Needs an extra package.")
   .option("--batch <n>", "embedding batch size", "32")
   .action(async (opts: { batch: string }) => {
     const { store } = storeFor();
@@ -4788,7 +4857,7 @@ program
 // ---- why ------------------------------------------------------------------
 program
   .command("why")
-  .description("Explain why a file/symbol is the way it is (decisions, bugs, constraints).")
+  .description("Explain why a file, a function or a record is the way it is.")
   .argument("<target>", "file path, symbol name, topic, or record id (dec_/con_/bug_/fnd_/cmp_)")
   .option("--as-of <ref>", "time-travel: what was believed as of a commit/tag/branch (e.g. v0.7.0, HEAD~5)")
   .option("--json", "print the same data as one JSON object")
@@ -4799,6 +4868,7 @@ program
     const w = store.why(target, { asOf });
     // A topic names its current decision (two of them, when the topic is contested).
     if (!asOf && !w.byId?.record) w.decisions.unshift(...liveForTopic(store.told(store.allRecs("decisions")), target).filter((d) => !w.decisions.some((x) => x.id === d.id)));
+    if (!asOf && store.isQuestion(target, w)) w.constraints = [];
     const shown = new Set([...w.decisions, ...w.constraints].map((r) => r.id));
     if (opts.json) {
       const stale = new Set((await staleBatched(store, root, shown)).map((x) => x.id));
@@ -4815,13 +4885,15 @@ program
       return;
     }
     const staleIds = new Set((await staleBatched(store, root, shown)).map((s) => s.id));
-    const drift = (id: string) => (staleIds.has(id) ? " ⚠STALE" : "");
+    const drift = (id: string) => (staleIds.has(id) ? " (its file changed since)" : "");
     console.log(asOf ? `Why "${target}" (as of ${opts.asOf} — ${asOf.slice(0, 10)}):\n` : `Why "${target}":\n`);
     if (w.decisions.length) {
       console.log("DECISIONS:");
-      for (const d of w.decisions) console.log(`  • ${d.id} [${standing(d)}]${priv(d.id)}${drift(d.id)} ${d.title}\n      ${d.decision} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
+      for (const d of w.decisions) console.log(`  • ${d.id} [${standing(d)}]${priv(d.id)}${drift(d.id)} ${d.title}\n      ${whyLine(d)} ⟨${d.provenance.source}, ${d.provenance.confidence}⟩`);
     }
     if (w.constraints.length) {
+      const typo = asOf ? null : noSuchFileFor(root, target, w);
+      if (typo) console.log(`${typo} These rules hold for every file:\n`);
       console.log("CONSTRAINTS (must not break):");
       for (const c of w.constraints) console.log(`  • ${c.id} [${c.severity}${ruleStateTag(c)}]${priv(c.id)}${drift(c.id)} ${c.statement}`);
     }
@@ -4830,7 +4902,19 @@ program
       for (const b of w.bugs) console.log(`  • ${b.id} [${b.status}]${priv(b.id)} ${b.title} — ${b.root_cause}`);
     }
     if (!w.decisions.length && !w.constraints.length && !w.bugs.length) {
-      console.log(w.byId ? formatWhyRecord(w.byId).join("\n") : "(No recorded decisions/bugs/constraints yet. Try `hunch backfill` or make a commit.)");
+      const there = w.symbols.length > 0 || existsSync(join(root, target)), noFile = there ? null : noSuchFile(root, target);
+      if (w.byId || (!there && WHY_RECORD_ID.test(target))) {
+        console.log(w.byId ? formatWhyRecord(w.byId).join("\n") : `No record ${target}. Search the memory with: hunch query <words>`);
+        process.exitCode = 1;
+      } else if (memoryElsewhere(root)) console.log(ELSEWHERE);
+      else if (there || noFile) console.log(noFile ?? `Nothing is recorded about this ${existsSync(join(root, target)) ? statSync(join(root, target)).isDirectory() ? "folder" : "file" : "name"}.`);
+      else {
+        // Not the name of anything: a question.
+        store.reindexIfMoved();
+        const hits = store.rankedSearch(target, 5), record = store.toldRecords();
+        console.log(hits.length ? "It names no file, symbol, topic or record. What the memory has on it:\n" : "Nothing in the memory matches it.");
+        for (const h of hits) console.log(formatSearchHit(h, isStateKind(h.kind) || h.kind === "decisions" || h.kind === "constraints" ? record(h.ref) : undefined, isPrivateHere(store, h.ref)));
+      }
     }
     if (w.symbols.length) console.log(`\nSYMBOLS: ${w.symbols.map((s) => `${s.name} [fan-in ${s.metrics.fan_in}, churn ${s.metrics.churn_90d}]`).join(", ")}`);
     store.close();
@@ -4839,7 +4923,7 @@ program
 // ---- fragile --------------------------------------------------------------
 program
   .command("fragile")
-  .description("Ranked fragility report with evidence.")
+  .description("List the parts of the code most likely to break.")
   .option("--limit <n>", "how many", "15")
   .action((opts: { limit: string }) => {
     const { store } = storeFor();
@@ -4856,7 +4940,7 @@ program
 // ---- record-bug -----------------------------------------------------------
 program
   .command("record-bug")
-  .description("Capture a Bug from a failing test (symptom + suspect ranking).")
+  .description("Save a bug from a failing test.")
   .requiredOption("--test <id>", "failing test id/name")
   .requiredOption("--message <msg>", "failure message / stack")
   .option("--private", "keep the bug and its failure text in the private overlay; uses deterministic local synthesis")
@@ -4889,14 +4973,21 @@ async function confirmHuman(question: string): Promise<boolean> {
   }
 }
 
+/** Who approves: the name given, or the one in Git. */
+const approver = (root: string, given: string | undefined): string => {
+  const name = given ?? gitUserName(root);
+  if (!name) throw new Error("your name is not known here. Set it with `git config --global user.name \"Your Name\"`, or add --reviewed-by \"Your Name\"");
+  return name;
+};
+
 program
   .command("lock")
-  .description("Lock human-approved design files (HLD, diagrams, ADRs): their exact bytes are bound to your approval in .hunch/locks.json, and Hunch's hooks deny agents any change to them. Re-running on a changed file approves its new contents. Interactive terminal only.")
+  .description("Lock approved design files, so an assistant can't change them.")
   .argument("<files...>", "repo-relative files to lock")
-  .requiredOption("--reviewed-by <name>", "who approves these exact contents")
+  .option("--reviewed-by <name>", "who approves these exact contents (default: your name in Git)")
   .option("--kind <kind>", `what the file is: ${LOCK_KINDS.join(" | ")}`, "hld")
   .option("--note <text>", "optional note stored with the lock")
-  .action(async (files: string[], opts: { reviewedBy: string; kind: string; note?: string }) => {
+  .action(async (files: string[], opts: { reviewedBy?: string; kind: string; note?: string }) => {
     const root = findRoot();
     if (!(LOCK_KINDS as readonly string[]).includes(opts.kind)) return fail(`--kind must be one of ${LOCK_KINDS.join(", ")}`);
     const targets = files.map((f) => repoRelativeTarget(resolve(f), root));
@@ -4906,11 +4997,11 @@ program
     if (reg.corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
     const changes = targets.filter((t) => lockFor(reg.locks, t)?.sha256 !== fileSha(root, t));
     if (!changes.length) { console.log("✓ already locked with these exact contents — nothing to do"); return; }
-    const relocks = changes.filter((t) => lockFor(reg.locks, t));
-    const question = `Approve and lock ${changes.length} file(s) as ${opts.reviewedBy}?${relocks.length ? ` (re-approves new contents of ${relocks.join(", ")})` : ""}\n  ${changes.join("\n  ")}\nAgents will be denied any change to them.`;
+    const relocks = changes.filter((t) => lockFor(reg.locks, t)), by = approver(root, opts.reviewedBy);
+    const question = `Approve and lock ${changes.length} file(s) as ${by}?${relocks.length ? ` (re-approves new contents of ${relocks.join(", ")})` : ""}\n  ${changes.join("\n  ")}\nAgents will be denied any change to them.`;
     if (!(await confirmHuman(question))) return fail("not locked: `hunch lock` needs a human to confirm in an interactive terminal");
     for (const t of changes) {
-      const { lock, previous } = setLock(root, t, { kind: opts.kind as LockKind, approvedBy: opts.reviewedBy, note: opts.note });
+      const { lock, previous } = setLock(root, t, { kind: opts.kind as LockKind, approvedBy: by, note: opts.note });
       console.log(`✓ ${previous ? "re-approved" : "locked"} ${lock.path} (${lock.sha256.slice(0, 19)}…)`);
     }
     console.log(`Commit ${LOCKS_FILE} so the lock applies to everyone.`);
@@ -4918,17 +5009,17 @@ program
 
 program
   .command("unlock")
-  .description("Release a locked design file so it can be edited again. Interactive terminal only.")
+  .description("Release a locked file.")
   .argument("<file>", "repo-relative locked file")
-  .requiredOption("--reviewed-by <name>", "who releases the lock")
-  .action(async (file: string, opts: { reviewedBy: string }) => {
+  .option("--reviewed-by <name>", "who releases the lock (default: your name in Git)")
+  .action(async (file: string, opts: { reviewedBy?: string }) => {
     const root = findRoot();
     const target = repoRelativeTarget(resolve(file), root);
     const reg = readLocks(root);
     if (reg.corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
     const lock = lockFor(reg.locks, target);
     if (!lock) return fail(`${target} is not locked`);
-    if (!(await confirmHuman(`Unlock ${lock.path} (approved by ${lock.approved_by}) as ${opts.reviewedBy}? Agents will be able to change it.`))) {
+    if (!(await confirmHuman(`Unlock ${lock.path} (approved by ${lock.approved_by}) as ${approver(root, opts.reviewedBy)}? Agents will be able to change it.`))) {
       return fail("not unlocked: `hunch unlock` needs a human to confirm in an interactive terminal");
     }
     removeLock(root, lock.path);
@@ -4937,7 +5028,7 @@ program
 
 program
   .command("locks")
-  .description("List locked design files and verify each still matches its approved bytes. --check exits non-zero on any mismatch (CI / pre-commit gate).")
+  .description("List locked files and check that they are unchanged.")
   .option("--check", "exit non-zero if any locked file changed, went missing, or the registry is invalid")
   .option("--json", "machine-readable output")
   .action((opts: { check?: boolean; json?: boolean }) => {
@@ -4949,7 +5040,7 @@ program
     } else if (reg.corrupt) {
       console.log(`✗ ${LOCKS_FILE} is not a valid lock registry`);
     } else if (!reg.locks.length) {
-      console.log("No locked files. Lock an approved HLD with: hunch lock <file> --reviewed-by <you>");
+      console.log("No locked files. Lock an approved HLD with: hunch lock <file>");
     } else {
       for (const l of reg.locks) {
         const status = problems.find((p) => p.path === l.path)?.kind;
@@ -4989,7 +5080,7 @@ function printQuestion(q: HldQuestion): void {
 
 program
   .command("import-hld")
-  .description("Import a high-level design (Markdown with Mermaid diagrams, a .mmd file, or a draw.io diagram) as a draft. Hunch reads its components and connections and turns every gap into a question for the human; your coding assistant asks them one at a time. Re-importing keeps answers that still apply. Deterministic, no LLM; the source file is never rewritten.")
+  .description("Read a design document or diagram as a draft.")
   .argument("<file>", "repo-relative HLD file")
   .option("--dry-run", "parse and list the questions without writing the draft")
   .option("--json", "print the draft as JSON")
@@ -5028,7 +5119,7 @@ program
         console.log(`  hunch hld-answer ${target} --question ${next.id} "<answer>"`);
         console.log(`  first: ${next.question}`);
       } else {
-        console.log(`\nNo open questions. Review and approve: hunch hld-approve ${target} --reviewed-by <you>`);
+        console.log(`\nNo open questions. Review and approve: hunch hld-approve ${target}`);
       }
       console.log(`Draft: ${hldPlace(store, root, target)}`);
     } catch (e) {
@@ -5040,7 +5131,7 @@ program
 
 program
   .command("hld")
-  .description("Show imported HLD drafts, or one draft's questions and answers.")
+  .description("Show imported designs and their open questions.")
   .argument("[file]", "repo-relative HLD file (omit to list every draft)")
   .option("--json", "machine-readable output")
   .action((file: string | undefined, opts: { json?: boolean }) => {
@@ -5073,7 +5164,7 @@ program
 
 program
   .command("hld-answer")
-  .description("Record the human's answer to one question in an HLD draft (or skip it).")
+  .description("Answer or skip one question about a design.")
   .argument("<file>", "repo-relative HLD file")
   .argument("[answer...]", "the answer text")
   .requiredOption("--question <id>", "question id (q_…), from `hunch hld <file>`")
@@ -5096,7 +5187,7 @@ program
       const q = nextHldQuestion(next);
       console.log(`✓ ${opts.skip ? "skipped" : "answered"} ${questionId}; ${hldOpenCount(next)} open`);
       if (q) console.log(`  next: ${q.id} — ${q.question}`);
-      else console.log(`  All answered. Review and approve: hunch hld-approve ${next.source} --reviewed-by <you>`);
+      else console.log(`  All answered. Review and approve: hunch hld-approve ${next.source}`);
     } catch (e) {
       return fail((e as Error).message);
     } finally {
@@ -5106,10 +5197,10 @@ program
 
 program
   .command("hld-approve")
-  .description("Approve a fully answered HLD draft as the project's design. Locks the source file and its answers so agents cannot change them. Interactive terminal only.")
+  .description("Approve a design once every question is answered.")
   .argument("<file>", "repo-relative HLD file")
-  .requiredOption("--reviewed-by <name>", "who approves the design")
-  .action(async (file: string, opts: { reviewedBy: string }) => {
+  .option("--reviewed-by <name>", "who approves the design (default: your name in Git)")
+  .action(async (file: string, opts: { reviewedBy?: string }) => {
     const { store, root } = storeFor();
     try {
       const target = hldTarget(file, root);
@@ -5118,21 +5209,21 @@ program
       if (draft.source !== target) return fail(`${hldDraftPath(target!)} belongs to ${draft.source}, not ${target}`);
       if (designHome(store, root, draft.source).own) return fail(`${draft.source} is private to you, and approving it locks the file for everyone. Share it first: hunch work share ${draft.source}`);
       if (readLocks(root).corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
-      const reviewedSha = hldSourceSha(root, draft.source);
-      const approved = approveHldDraft(draft, reviewedSha, opts.reviewedBy);
+      const reviewedSha = hldSourceSha(root, draft.source), by = approver(root, opts.reviewedBy);
+      const approved = approveHldDraft(draft, reviewedSha, by);
       console.log(`${draft.source} — "${draft.title}": ${draft.nodes.length} component(s), ${draft.edges.length} connection(s)`);
       for (const q of draft.questions) printQuestion(q);
       const agentAnswers = draft.questions.filter((q) => q.answer?.via === "agent").length;
-      const question = `\nApprove this design and its ${draft.questions.length} answer(s) as ${opts.reviewedBy}?${agentAnswers ? ` (${agentAnswers} answer(s) were recorded by your coding assistant; check they are what you said)` : ""}\nBoth ${draft.source} and ${hldDraftPath(draft.source)} will be locked.`;
+      const question = `\nApprove this design and its ${draft.questions.length} answer(s) as ${by}?${agentAnswers ? ` (${agentAnswers} answer(s) were recorded by your coding assistant; check they are what you said)` : ""}\nBoth ${draft.source} and ${hldDraftPath(draft.source)} will be locked.`;
       if (!(await confirmHuman(question))) return fail("not approved: `hunch hld-approve` needs a human to confirm in an interactive terminal");
       // re-check after the prompt: the registry must still be writable and the source the bytes the human reviewed
       if (readLocks(root).corrupt) return fail(`${LOCKS_FILE} is not a valid lock registry; restore it from git first`);
       if (hldSourceSha(root, draft.source) !== reviewedSha) return fail(`${draft.source} changed while it was being reviewed; run hld-approve again`);
       const overlay = store.memoryOverlayDir;
       saveHldDraft(store, root, approved);
-      setLock(root, draft.source, { kind: draft.format === "markdown" ? "hld" : "diagram", approvedBy: opts.reviewedBy, note: overlay ? externalHldAnswersNote(approved) : "approved HLD", expectSha: reviewedSha });
+      setLock(root, draft.source, { kind: draft.format === "markdown" ? "hld" : "diagram", approvedBy: by, note: overlay ? externalHldAnswersNote(approved) : "approved HLD", expectSha: reviewedSha });
       if (overlay) removeLock(root, hldDraftPath(draft.source));
-      else setLock(root, hldDraftPath(draft.source), { kind: "hld", approvedBy: opts.reviewedBy, note: `answers for ${draft.source}` });
+      else setLock(root, hldDraftPath(draft.source), { kind: "hld", approvedBy: by, note: `answers for ${draft.source}` });
       console.log(`✓ approved and locked ${draft.source}`);
       console.log(`Commit ${overlay ? "" : `${hldDraftPath(draft.source)} and `}${LOCKS_FILE}, then run \`hunch export-hld\` to refresh the standard HLD.`);
     } catch (e) {
@@ -5144,7 +5235,7 @@ program
 
 program
   .command("export-hld")
-  .description("Write one standard high-level design document from the graph: components and their dependencies (Mermaid), decisions in force with what they rejected, constraints, and approved designs with their clarifications. Regenerable; --check fails when it is stale or hand-edited (CI).")
+  .description("Write one design document from the memory.")
   .argument("[file]", "repo-relative output file", DEFAULT_HLD_EXPORT)
   .option("--check", "write nothing; exit non-zero if the file is missing, stale, or hand-edited")
   .option("--dry-run", "print the document instead of writing it")
@@ -5159,16 +5250,7 @@ program
         return isHunchPath(t) || !rel || !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel));
       };
       if (!target || intoStore(target)) return fail(`cannot export to ${file}: give a repo-relative path outside .hunch/`);
-      // PUBLIC store only: the document is committable, so overlay records never reach it.
-      const fresh = renderHld({
-        title: hldExportTitle(root),
-        approval: (d) => hldApprovalState(root, d),
-        components: store.json.loadAll("components"),
-        edges: store.json.loadAll("edges"),
-        decisions: store.json.loadAll("decisions"),
-        constraints: store.json.loadAll("constraints"),
-        drafts: listHldDrafts(root),
-      });
+      const fresh = renderPublicHld(store, root);
       if (opts.dryRun) { process.stdout.write(fresh); return; }
       const abs = join(root, target);
       const existing = existsSync(abs) ? readFileSync(abs, "utf8") : null;
@@ -5204,7 +5286,7 @@ program
 // ---- import-adr (MADR/Nygard corpus import — the MADR bridge, import half) --
 program
   .command("import-adr")
-  .description("Import an existing MADR/Nygard ADR corpus (docs/adr etc.) into the decision graph — deterministic, no LLM. Re-running updates the same records (ids derive from file paths).")
+  .description("Read existing decision documents into the memory.")
   .argument("[dir]", "ADR directory (default: probe docs/adr, docs/decisions, doc/adr, adr, docs/architecture/decisions)")
   .option("--dry-run", "parse and report what would be imported without writing")
   .option("--private", "write imported decisions into the private overlay instead of the committed store")
@@ -5217,7 +5299,8 @@ program
       if (!dir || !existsSync(join(root, dir))) {
         return fail(dirArg ? `ADR directory not found: ${dirArg}` : `no ADR corpus found (probed: ${ADR_DIR_CANDIDATES.join(", ")})`);
       }
-      const files = readdirSync(join(root, dir)).filter((f) => ADR_FILE_RE.test(f)).sort();
+      const all = readdirSync(join(root, dir)).sort(), files = all.filter((f) => ADR_FILE_RE.test(f)), others = all.filter(looksLikeAdr);
+      if (others.length) console.log(`  ⚠ not read, because the name isn't like 0001-use-postgres.md: ${others.slice(0, 5).join(", ")}${others.length > 5 ? ` and ${others.length - 5} more` : ""}`);
       if (!files.length) return fail(`no NNNN-slug.md ADR files in ${dir}`);
       const sources = files.map((f) => {
         const relPath = `${dir}/${f}`;
@@ -5275,8 +5358,8 @@ program
       const home = store.captureHome(!!opts.private, "decisions");
       if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
       const flush = flushCapture(store, hunchPaths(root).hunch, !!opts.private, `hunch: import ${decisions.length} ADR(s) from ${dir}`, undefined, undefined, "decisions");
-      const live = decisions.filter((d) => d.status === "accepted").length;
-      console.log(`✓ imported ${decisions.length} ADR(s) from ${dir} (${created} new, ${updated} updated; ${live} live, ${decisions.length - live} historical)${opts.private ? " [private overlay]" : ""}`);
+      const live = decisions.filter((d) => d.status === "accepted").length, proposed = decisions.filter((d) => d.status === "proposed").length;
+      console.log(`✓ imported ${decisions.length} ADR(s) from ${dir} (${created} new, ${updated} updated; ${live} live, ${proposed ? `${proposed} proposed, ` : ""}${decisions.length - live - proposed} historical)${opts.private ? " [private overlay]" : ""}`);
       const pending = pendingImportedAdrReviews(decisions);
       if (pending.length) {
         console.log(`  ${pending.length} of them work as unsigned advice. To sign any: hunch signoff --all, or hunch review`);
@@ -5291,7 +5374,7 @@ program
 // ---- export-adr (MADR projection — the MADR bridge, export half) -----------
 program
   .command("export-adr")
-  .description("Project the PUBLIC decision graph as a regenerated MADR 3.x corpus (a disposable build artifact — the graph stays the source of truth). Only files carrying the hunch:generated marker are ever overwritten.")
+  .description("Write the decisions out as documents.")
   .argument("[dir]", "output directory (repo-relative)", "docs/adr")
   .option("--dry-run", "render and report without writing")
   .action((dirArg: string, opts: { dryRun?: boolean }) => {
@@ -5346,7 +5429,7 @@ program
 // ---- record-constraint (human-authored invariant) -------------------------
 program
   .command("record-constraint")
-  .description("Record an invariant the codebase must not break — what `hunch check` and the strict agent hook enforce.")
+  .description("Write a rule, with a check if it can have one.")
   .argument("<statement>", 'the invariant, e.g. "vectors are derived, never the source of truth"')
   .option("--scope <globs>", "comma-separated path/glob(s) it applies to (e.g. src/store/**)", "")
   .option("--severity <s>", "advisory | warning | blocking", "warning")
@@ -5362,7 +5445,7 @@ program
     const SEV = ["advisory", "warning", "blocking"];
     if (!SEV.includes(opts.severity)) return fail(`--severity must be one of: ${SEV.join(", ")}`);
     if (!statement.trim()) return fail("say what the rule is: the statement is empty");
-    const scope = splitGlobs(opts.scope).map(toPosixTarget);
+    const scope = splitGlobs(opts.scope).map((g) => inEveryFolder(toPosixTarget(g)));
     const badScope = scopeProblem(scope);
     if (badScope) return fail(`--scope ${badScope}`);
     const badPattern = opts.match === undefined ? null : patternProblem(opts.match);
@@ -5457,7 +5540,7 @@ program
 const UNREAD_RUN = "The run failed, but its output names no failing test Hunch can read, so no bug was recorded.";
 program
   .command("test")
-  .description("Run the test suite; capture failures as Bugs (suspects + recurrence → Constraints), mark passing tests' bugs fixed.")
+  .description("Run the tests and save failures as bugs. Tests that pass again mark their bugs fixed.")
   .argument("[cmd...]", "test command to run (default: `npm test`); put -- before it when it has options of its own")
   .option("--dry-run", "show what would be captured without writing")
   .option("--private", "keep captured test failures in the private overlay and use deterministic local synthesis")
@@ -5518,7 +5601,7 @@ ${testCaptureSummary(cap.results, cap.fixed.length, run.status)}`);
 // ---- stale (drift detection) ----------------------------------------------
 program
   .command("stale")
-  .description("List decisions/constraints whose files changed after they were last verified (drift).")
+  .description("List records whose files changed since they were last checked.")
   .option("--resync", "re-synthesize stale decisions from their commit via the LLM (drift repair)")
   .action(async (opts: { resync?: boolean }) => {
     const { store, root } = storeFor();
@@ -5559,7 +5642,7 @@ program
 // ---- check (constraint enforcement) ---------------------------------------
 program
   .command("check")
-  .description("Flag changes that touch a do-not-break invariant — the local guardrail AND the CI/PR Constraint Guard. Also flags (advisory) symbols you add that already exist elsewhere — possible re-implementation/sprawl.")
+  .description("Check a change against the rules, and against approaches that were turned down.")
   .option("--staged", "check git staged files (default)")
   .option("--working", "check all working-tree edits vs HEAD (staged, unstaged, and untracked files)")
   .option("--commit <sha>", "check a specific commit's files (judged alone, against its parent; use --base to gate a whole branch)")
@@ -5718,9 +5801,11 @@ program
       constitutionFails ? `${policyResults.filter((r) => r.blocks || r.strict_error).length} policy failure(s)` : "",
       teamFreshnessFailure ? "team memory that could not be refreshed" : "",
     ].filter(Boolean);
+    // Git names the index to its hooks: a commit with nothing to say about gets no line.
+    const byHook = !markdown && !!opts.staged && !!process.env.GIT_INDEX_FILE;
     if (!sarif) {
-      const shown = markdown ? renderMarkdown(report, alsoFails) : files.length || !reportIsClean(report) ? renderText(report, alsoFails) : "No changed files to check.";
-      say(shown);
+      const shown = markdown ? renderMarkdown(report, alsoFails) : files.length || !reportIsClean(report) ? renderText(report, alsoFails, byHook) : sources.some((s) => s !== "--staged") || !hasOwnChanges(root) ? "No changed files to check." : "Nothing is staged. `hunch check --working` looks at everything not committed yet.";
+      if (!byHook || !reportIsClean(report)) say(shown);
       if (opts.publicOnly && memoryKeptElsewhere(root)) say(markdown ? `\n> ${NOT_CHECKED}` : NOT_CHECKED);
       if (markdown && !opts.publicOnly && showsOverlayMemory(store, shown)) say(`\n> ${KEEP_OUT} For a report you can post, add \`--public-only\`.`);
     }
@@ -5745,7 +5830,6 @@ program
       }
     }
 
-    if (sarif && opts.publicOnly && memoryKeptElsewhere(root)) console.error(NOT_CHECKED);
     if (policyResults.length && !sarif) {
       if (markdown) {
         say(`\n### 📜 Hunch Constitution — ${policyResults.length} policy receipt(s)\n`);
@@ -5755,8 +5839,8 @@ program
           if (r.gate_error) say(`  - ‼ gate error: ${r.gate_error}`);
         }
       } else {
-        say("");
-        renderPolicyEvaluations(policyResults, { compact: true }).forEach(say);
+        const told = byHook ? policyResults.filter((r) => r.blocks || r.gate_error || r.evaluation.result !== "satisfied") : policyResults;
+        if (told.length) { say(""); renderPolicyEvaluations(told, { compact: true }).forEach(say); }
       }
     }
 
@@ -5777,8 +5861,8 @@ program
         })),
         scanIssues: semanticIssues.map((s) => ({ path: s.path, detail: s.detail, code: s.code })),
       };
-      if (sarif) console.log(renderSarif(report, HUNCH_VERSION, extras));
-      if (opts.comment !== undefined) writeFileSync(opts.comment, renderComment(report, extras));
+      if (sarif) console.log(renderSarif(report, HUNCH_VERSION, opts.publicOnly && memoryKeptElsewhere(root) ? { ...extras, note: NOT_CHECKED } : extras));
+      if (opts.comment !== undefined) writeFileSync(opts.comment, renderComment(report, { ...extras, docs: opts.base ? docsLeftBehind(store.json.loadAll("decisions"), root, rangeFiles(opts.base, root)) : [] }));
     }
 
     if (teamFreshnessFailure) console.error(`error: ${teamFreshnessFailure}`);
@@ -5800,7 +5884,7 @@ function gateOrFail(source: GateSource, root: string, store: HunchStore): { file
 // ---- veto (the rejected-alternative class, in isolation) ------------------
 const vetoCmd = program
   .command("veto")
-  .description("Does this change bring back an approach the project decided against?")
+  .description("Check whether a change brings back something the project decided against.")
   .option("--staged", "check git staged files (default)")
   .option("--commit <sha>", "check a specific commit's files")
   .option("--base <ref>", "check a PR/branch: files changed vs <ref> (e.g. origin/main)")
@@ -5852,7 +5936,7 @@ const vetoCmd = program
 
 vetoCmd
   .command("backfill")
-  .description("List what Hunch watches for: for every rejected alternative, what would bring it back, or that it can't be checked automatically. Nothing is written.")
+  .description("List what Hunch watches for, and what it can't check by itself.")
   .action(() => {
     const { store } = storeFor();
     const all = store.told(store.allRecs("decisions")).filter((d) => isInForce(d) && d.alternatives_rejected.length);
@@ -5873,7 +5957,7 @@ vetoCmd
 // ---- ci (scaffold the CI Constraint Guard) --------------------------------
 program
   .command("ci")
-  .description("Scaffold the CI Constraint Guard: a GitHub Action that runs `hunch check` on PRs, comments the result, and fails on a blocking invariant.")
+  .description("Write the GitHub workflow that checks pull requests.")
   .action(() => {
     const root = findRoot();
     const r = writeCiWorkflow(root);
@@ -5881,7 +5965,10 @@ program
       console.log(`✓ wrote ${rel(root, r.path)}`);
       console.log("  Runs on every pull request. It comments only when something is wrong, and fails when a");
       console.log("  signed blocking rule or decision is broken. Commit it, then (optionally) make");
-      console.log('  "Hunch Guard" a required status check in branch protection to enforce on merge.');
+      console.log("  `hunch-guard` a required status check in branch protection to enforce on merge.");
+      const url = spawnSync("git", ["-C", root, "remote", "get-url", "origin"], { encoding: "utf8", env: foreignRepoEnv(process.env) }).stdout?.trim() ?? "";
+      const host = /^(?:[a-z+]+:\/\/)?(?:[^@/]*@)?([^:/]+)[:/]/i.exec(url)?.[1];
+      if (host && /gitlab|bitbucket|azure|visualstudio/i.test(host)) console.log(`  This project is on ${host}, which does not run GitHub workflows. There, run in the job for a merge request:\n    npx -y @davesheffer/hunch check --base origin/main --strict --public-only`);
     } else {
       console.log(`· ${rel(root, r.path)} already exists — left untouched. Delete it to regenerate.`);
     }
@@ -5890,7 +5977,7 @@ program
 // ---- change-id (squash-stable exact delta identity) -----------------------
 program
   .command("change-id")
-  .description("Derive an exact change identity that survives commit-message and squash metadata changes.")
+  .description("Print a fingerprint of a change that survives squashing and rewording.")
   .argument("<base>", "base commit or ref")
   .argument("[head]", "head commit or ref", "HEAD")
   .option("--json", "emit the complete sealed identity as JSON")
@@ -5917,7 +6004,7 @@ program
 // ---- prove (standalone semantic proof for an exact committed change) ------
 program
   .command("prove")
-  .description("Derive Hunch's sealed semantic proof for one exact committed tree transition.")
+  .description("Print a sealed record of what one committed change did.")
   .argument("<base>", "base commit or ref")
   .argument("[result]", "result commit or ref", "HEAD")
   .option("--public-only", "exclude the configured private-memory overlay from the proof")
@@ -5951,7 +6038,7 @@ program
 // ---- context (surgical retrieval) -----------------------------------------
 program
   .command("context")
-  .description("Assemble the minimal relevant Hunch slice for a task on a file/symbol.")
+  .description("Print a short brief for a piece of work: rules, decisions, past bugs and what depends on it.")
   .argument("<target>", "file path or symbol")
   .option("--budget <n>", "rough token budget", "1500")
   .option("--profile <profile>", "delivery role: builder, reviewer, or architect", "builder")
@@ -6034,7 +6121,7 @@ program
 // ---- timeline -------------------------------------------------------------
 program
   .command("timeline")
-  .description("Time-travel: the decision history for a file/symbol — what was believed, and when/why it changed.")
+  .description("Show how the decisions about a file changed over time.")
   .argument("<target>", "file path or symbol name")
   .action((target: string) => {
     const { store } = storeFor();
@@ -6056,7 +6143,7 @@ program
 // ---- supersede ------------------------------------------------------------
 program
   .command("supersede")
-  .description("Mark one decision as replaced by another: closes the old one's valid-time window (invalidate, don't delete).")
+  .description("Mark one decision as replaced by another.")
   .argument("<old>", "decision id being replaced")
   .requiredOption("--by <new>", "decision id that supersedes it")
   .action((oldId: string, opts: { by: string }) => {
@@ -6076,6 +6163,10 @@ program
       store.close();
       return fail(`--by decision "${opts.by}" not found in the ${home} store that holds "${oldId}"`);
     }
+    if (by.id !== oldId && !store.told().some((d) => d.id === by.id && isDisputed(d)) && !canReplace(by, oldId, (id) => store.decisionInStore(id, priv))) {
+      store.close();
+      return fail(`--by decision "${opts.by}" is not in force itself${by.superseded_by ? ` (replaced by ${by.superseded_by})` : ""}, so nothing would apply any more. To withdraw "${oldId}" with nothing in its place: hunch remove ${oldId}`);
+    }
     const closed = priv ? store.supersedePrivate(oldId, by) : store.supersede(oldId, by);
     if (!closed) {
       store.close();
@@ -6083,14 +6174,14 @@ program
     }
     store.reindex();
     pumpMemoryHome(store, root, home, `hunch: supersede ${oldId} by ${opts.by}`);
-    console.log(`✓ ${oldId} superseded by ${opts.by} — window closed at ${closed.valid_to?.slice(0, 10)}.`);
+    console.log(`✓ ${oldId} superseded by ${opts.by} — window closed at ${closed.valid_to?.slice(0, 10)}.${docEchoNote(root, closed, by)}`);
     store.close();
   });
 
 // ---- retire-constraint -----------------------------------------------------
 program
   .command("retire-constraint")
-  .description("Retire an active constraint: close its valid-time window (invalidate, don't delete) so `hunch check` and the strict hook stop enforcing it.")
+  .description("Retire a rule, so it is no longer checked.")
   .argument("<id>", "constraint id (con_*)")
   .option("--reason <text>", "why it's being retired — kept on the record and in the commit's text")
   .action(async (id: string, opts: { reason?: string }) => {
@@ -6138,7 +6229,7 @@ const heldByAll = (store: HunchStore, kind: EntityKind, id: string): boolean => 
 async function runMemoryMove(
   verb: "edit" | "link" | "remove" | "restore",
   id: string,
-  opts: { json?: boolean; reason?: string },
+  opts: { json?: boolean; reason?: string; english?: string },
   transform: (kind: MemoryKind, rec: MemoryRecord, store: HunchStore, now: string, home: MemoryHome) => EditResult,
 ): Promise<void> {
   const target = kindOfId(id);
@@ -6151,7 +6242,9 @@ async function runMemoryMove(
     // Rules (constraints) are person-only: decided by the resolved record, not the id's spelling. Gate before any write.
     // A verified person's edit is their own wording, so their signature stays on it.
     const byPerson = target.collection === "constraints" ? true : verb === "edit" && personTokenVerified();
-    if (target.collection === "constraints" && !await gatePerson(verb === "edit" ? "edit a rule (a signature on it stays, now on your new text)" : `${verb} a rule`, id)) return;
+    // A missing English line only helps to find the rule, so an assistant may add it.
+    const findable = opts.english !== undefined && !(existing as Constraint).english;
+    if (target.collection === "constraints" && !findable && !await gatePerson(verb === "edit" ? "edit a rule (a signature on it stays, now on your new text)" : `${verb} a rule`, id)) return;
     const home: MemoryHome = (target.collection === "decisions" ? decisionMemoryHome(store, id) : store.getPrivateRec(target.collection, id) ? "private" : "public");
     const result = transform(target.kind, existing, store, new Date().toISOString(), home);
     if (!result.ok) return fail(result.reason);
@@ -6165,6 +6258,8 @@ async function runMemoryMove(
       result.record = resign(target.kind, existing, result.record);
     }
     const after = store.putWhereItLives(target.collection, withReason(result.record, { edit: "edited", link: "relinked", remove: "removed", restore: "restored" }[verb], opts.reason) as never) as MemoryRecord;
+    // What a removed rule was going to replace stands as before.
+    if (verb === "remove" && target.collection === "constraints") for (const old of replacedRules(store, id)) store.putWhereItLives("constraints", { ...old, challenge: null });
     store.reindex();
     // Same grounding gap retire-constraint closes: a public flush that won't commit the
     // tracked grounding docs must still refresh them on disk.
@@ -6178,6 +6273,10 @@ async function runMemoryMove(
     console.log(`✓ ${id} ${verb === "edit" ? "edited" : verb === "link" ? "relinked" : verb === "remove" ? "removed (retired, not deleted)" : "restored"}.`);
     if (wasSigned && !isHumanConfirmed(after.provenance.source)) console.log(`  ⚠ The person's signature came off, because the words changed. To sign the new text: hunch review --confirm ${id}${home === "private" ? " --private" : ""}`);
     if (target.collection === "constraints") publicCopyNote(store, id);
+    if (verb === "remove" && target.collection === "decisions") {
+      const gone = after as Decision, note = docEchoNote(root, gone, gone.superseded_by ? store.getRec("decisions", gone.superseded_by) ?? null : null).trim();
+      if (note) console.log(note);
+    }
     if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
   } finally {
     store.close();
@@ -6188,21 +6287,22 @@ const collectOption = (value: string, previous: string[]): string[] => [...previ
 
 program
   .command("edit")
-  .description("Edit one memory record's text (decision, constraint, bug or finding) by id; auto-committed as one memory move.")
+  .description("Change the text of a record.")
   .argument("<id>", "record id (dec_*, con_*, bug_*, fnd_*)")
   .option("--title <text>", "new title (decision, bug, finding)")
   .option("--text <text>", "new decision / statement / symptom / observation")
   .option("--context <text>", "new context (decisions only)")
   .option("--rationale <text>", "new rationale (constraints only)")
+  .option("--english <line>", "for a decision or rule in another language: one line in English, so that work in English finds it")
   .option("--keep-current", "two people changed it at once: keep the text as it is and drop the other")
   .option("--json", "print { changed, id, kind, home, before, after, flush } as one JSON object")
-  .action(async (id: string, opts: { title?: string; text?: string; context?: string; rationale?: string; keepCurrent?: boolean; json?: boolean }) => {
+  .action(async (id: string, opts: { title?: string; text?: string; context?: string; rationale?: string; english?: string; keepCurrent?: boolean; json?: boolean }) => {
     return runMemoryMove("edit", id, opts, (kind, rec, _store, now) => editRecord(kind, rec, opts, now));
   });
 
 program
   .command("link")
-  .description("Link one memory record to files, components or a feature (topic); removing an absent link is a no-op.")
+  .description("Connect a record to files, parts of the code or a topic.")
   .argument("<id>", "record id (dec_*, con_*, bug_*, fnd_*)")
   .option("--feature <topic>", "set the decision's topic (one live decision per topic)")
   .option("--clear-feature", "unset the decision's topic")
@@ -6227,7 +6327,7 @@ program
 
 program
   .command("remove")
-  .description("Retire one memory record without deleting it (decision rejected/superseded, constraint retired, finding stale). A bug can't be removed. Undo with `hunch restore`.")
+  .description("Retire a record. It stays in the history.")
   .argument("<id>", "record id (dec_*, con_*, fnd_*)")
   .option("--reason <text>", "why — kept on the record and in the commit's text")
   .option("--superseded-by <dec_id>", "decisions only: record the live decision that already says it replaces this one")
@@ -6273,7 +6373,7 @@ ${reason}`);
 
 program
   .command("rules")
-  .description("List rules (constraints) with their lifecycle state: draft, active, challenged or retired.")
+  .description("List the rules and the state each one is in.")
   .option("--status <state>", "only rules in this state: draft|active|challenged|retired")
   .option("--json", "print a JSON array of rule views")
   .action((opts: { status?: string; json?: boolean }) => {
@@ -6287,10 +6387,10 @@ program
     } finally { store.close(); }
   });
 
-const ruleCmd = program.command("rule").description("Inspect one rule.");
+const ruleCmd = program.command("rule").description("Look at one rule.");
 ruleCmd
   .command("show")
-  .description("Show one rule with the decision behind it and the options that decision rejected.")
+  .description("Show a rule with the decision behind it.")
   .argument("<id>", "constraint id (con_*)")
   .option("--json", "print the rule detail as JSON")
   .action((id: string, opts: { json?: boolean }) => {
@@ -6309,7 +6409,7 @@ scope: ${d.scope.join(", ")}`);
 
 program
   .command("challenge")
-  .description("Challenge a rule: it keeps being enforced but is flagged for a person to review. `hunch challenge clear <id>` ends it (a person action).")
+  .description("Dispute a rule. It stays in force until a person decides.")
   .argument("<id>", "constraint id (con_*), or `clear` followed by the id")
   .argument("[clearId]", "the constraint id when the first argument is `clear`")
   .option("--reason <text>", "why the rule looks wrong (or, with clear, why it stands)")
@@ -6339,7 +6439,7 @@ program
 
 program
   .command("restore")
-  .description("Undo `hunch remove`: reopen a rejected/superseded decision, a retired constraint or a stale/resolved finding.")
+  .description("Bring a retired record back.")
   .argument("<id>", "record id (dec_*, con_*, fnd_*)")
   .option("--status <status>", "decision: proposed|accepted (default: the status before remove); finding: open|accepted-risk|scheduled (default open)")
   .option("--clear-superseded-by", "decisions only: also forget who replaced it, undoing `remove --superseded-by`")
@@ -6350,7 +6450,7 @@ program
 
 program
   .command("new")
-  .description("Add one memory record by hand (decision, constraint or finding); auto-committed as one capture. A decision or rule lands unconfirmed — sign it with `hunch review --confirm <id>`.")
+  .description("Add a decision, a rule or a finding by hand.")
   .argument("<kind>", `what to add: ${NEW_KINDS.join(" | ")}`)
   .option("--title <text>", "title (decision, finding)")
   .option("--text <text>", "the decision / statement / observation")
@@ -6359,12 +6459,13 @@ program
   .option("--rejected <text>", "an alternative the decision rejected (repeatable)", collectOption, [] as string[])
   .option("--evidence <text>", "what showed it: a command and its output (findings only; repeatable)", collectOption, [] as string[])
   .option("--feature <topic>", "the decision's topic (one live decision per topic)")
+  .option("--supersedes <dec_id>", "the decision this one replaces; it takes over that one's topic")
   .option("--file <path>", "a file or glob it concerns; a constraint without one applies repo-wide (repeatable)", collectOption, [] as string[])
   .option("--component <cmp_id>", "a component it concerns (decisions only; repeatable)", collectOption, [] as string[])
   .option("--severity <s>", "constraint: advisory | warning (blocking is granted on confirm); finding: low | medium | high | critical")
   .option("--status <status>", "decision: accepted (default) | proposed")
   .option("--json", "print { changed, id, kind, home, before, after, flush } as one JSON object")
-  .action(async (kind: string, opts: { title?: string; text?: string; context?: string; rationale?: string; rejected: string[]; evidence: string[]; feature?: string; file: string[]; component: string[]; severity?: string; status?: string; json?: boolean }) => {
+  .action(async (kind: string, opts: { title?: string; text?: string; context?: string; rationale?: string; rejected: string[]; evidence: string[]; feature?: string; supersedes?: string; file: string[]; component: string[]; severity?: string; status?: string; json?: boolean }) => {
     if (!isNewKind(kind)) return fail(`"${kind}" can't be added — choose ${NEW_KINDS.join(", ")}`);
     if (opts.text === undefined) return fail("--text is required");
     const leftOut = new Set<string>();
@@ -6377,9 +6478,15 @@ program
     const { store, root } = storeFor();
     try {
       const home = store.captureHome(false, collection);
+      const said = kind === "constraint" ? sameRule(store.allRecs("constraints"), text) : undefined;
+      if (said) return fail(`${said.id} already exists ("${said.statement}") — edit it instead of adding it again`);
+      if (opts.supersedes && heldByAll(store, "decisions", opts.supersedes)) return fail(SEEN_BY_ALL);
+      if (opts.supersedes && store.getRec("decisions", opts.supersedes) && !store.decisionInStore(opts.supersedes, home === "private")) {
+        return fail(`"${opts.supersedes}" is not in the ${home} memory this decision goes to, so it can't be replaced from here`);
+      }
       const result = newRecord(kind, {
         title: opts.title, text, context: opts.context, rationale: opts.rationale, rejected: opts.rejected,
-        evidence: opts.evidence, feature: opts.feature, files: opts.file, components: opts.component, severity: opts.severity, status: opts.status,
+        evidence: opts.evidence, feature: opts.feature, supersedes: opts.supersedes, files: opts.file, components: opts.component, severity: opts.severity, status: opts.status,
       }, {
         now: new Date().toISOString(), root, knownDeps: kind === "constraint" ? knownRepoDeps(root) : undefined,
         knownComponents: new Set(store.recs("components").map((c) => c.id)), decisions: store.recs("decisions"), home, byPerson,
@@ -6390,6 +6497,7 @@ program
       store.json.ensureDirs();
       const after = store.createCapture(collection, result.record as never) as MemoryRecord | null;
       if (!after) return fail(`${result.record.id} was just added by another run — edit it instead of adding it again`);
+      const closed = !opts.supersedes ? null : home === "private" ? store.supersedePrivate(opts.supersedes, after as Decision) : store.supersede(opts.supersedes, after as Decision);
       store.reindex();
       // Same grounding gap as runMemoryMove: a public flush that won't commit the docs must still refresh them.
       if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
@@ -6399,10 +6507,19 @@ program
         console.log(JSON.stringify({ changed: true, id: after.id, kind, home, before: null, after, flush, uncommitted }));
         return;
       }
-      if (kind === "constraint" && !byPerson) console.log(`  ↳ recorded as a DRAFT (agent_recorded): a person must approve it with "hunch review --confirm ${after.id}" before it is enforced.`);
-      if (kind === "finding") console.log(`✓ added finding ${after.id}`); // an observation: nobody signs it
+      if (kind === "constraint" && !byPerson) console.log(`✓ added constraint ${after.id}, recorded as a DRAFT: it warns, and is enforced once a person signs it: ${confirmCommand(after.id, { private: home === "private" })}`);
+      else if (kind === "finding") console.log(`✓ added finding ${after.id}`); // an observation: nobody signs it
       else console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
+      const nowhere = kind === "constraint" ? missingScopeNote(root, (after as Constraint).scope) : null;
+      if (nowhere) console.log(`  ⚠ ${nowhere}`);
+      if (closed) console.log(`✓ ${closed.id} superseded by ${after.id}.${docEchoNote(root, closed, after as Decision)}`);
       if (kind === "decision") for (const l of watchLines(after as Decision)) console.log(`  watching for ${l}`);
+      if (kind === "decision") {
+        const others = store.recsInHome("decisions", home), taken = takesRejected(after as Decision, others);
+        const older = taken.length ? taken.map((x) => x.of) : mayReplace(after as Decision, others);
+        for (const { of, option } of taken) console.log(`  ⚠ ${of.id} "${of.title}" turned this down: ${option}`);
+        if (older.length) console.log(`  Does it replace ${older.map((d) => `${d.id} "${d.title}"`).join(" or ")}? Then: hunch supersede ${older[0]!.id} --by ${after.id}. If both stand, do nothing.`);
+      }
       if (uncommitted) console.log(`  ⚠ ${notCommitted(home)}`);
       const waiting = home === "private" && flush === "committed" ? unpushedLine(store) : "";
       if (waiting) console.log(`  ⚠ ${waiting}`);
@@ -6414,22 +6531,37 @@ program
 // ---- firmness (agent-hook enforcement level) ------------------------------
 program
   .command("firmness")
-  .description("Get or set how firmly agent lifecycle hooks enforce Hunch before edits.")
+  .description("Show or set how firmly Hunch acts before an edit.")
   .argument("[level]", "off | advisory | firm | strict (omit to print the current level)")
+  .option("--here", "only for this copy of the project on this machine; nothing the team shares changes")
   .option("--json", "print the current level + choices as JSON (for the VS Code switch)")
-  .action((level: string | undefined, opts: { json?: boolean }) => {
+  .action((level: string | undefined, opts: { json?: boolean; here?: boolean }) => {
     const paths = hunchPaths(findRoot());
     if (!level) {
       if (opts.json) { console.log(JSON.stringify({ firmness: readConfig(paths).firmness, levels: FIRMNESS_LEVELS })); return; }
-      console.log(`firmness: ${readConfig(paths).firmness}`);
+      console.log(`firmness: ${readConfig(paths).firmness}${firmnessHere(paths) ? ` (this copy only; the project's is ${readSharedConfig(paths).firmness})` : ""}`);
       console.log(`levels:   ${FIRMNESS_LEVELS.join(" | ")}  (set with: hunch firmness <level>)`);
       return;
     }
     if (!isFirmness(level)) {
       return fail(`firmness must be one of: ${FIRMNESS_LEVELS.join(", ")}`);
     }
-    const next = writeConfig(paths, { firmness: level }).firmness;
-    console.log(`✓ firmness set to ${next} (takes effect on the next agent edit — no restart needed).`);
+    const now = "(takes effect on the next agent edit — no restart needed)";
+    try {
+      if (opts.here) {
+        // Back at the project's own level there is nothing left to keep apart.
+        writeFirmnessHere(paths, level === readSharedConfig(paths).firmness ? null : level);
+        console.log(`✓ firmness set to ${level} in this copy of the project only ${now}.`);
+        return;
+      }
+      writeConfig(paths, { firmness: level }, "person");
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : String(error));
+    }
+    console.log(`✓ firmness set to ${level} ${now}.`);
+    console.log(`  It holds for everybody once you commit .hunch/config.json; Hunch won't. For this copy only: hunch firmness ${level} --here`);
+    const here = firmnessHere(paths);
+    if (here && here !== level) console.log(`  ⚠ this copy stays at ${here}, set with --here. To follow the project: hunch firmness ${level} --here`);
   });
 
 /** After an index run: the source files it could not read. */
@@ -6441,7 +6573,7 @@ function sayUnread(root: string, say: (line: string) => void): void {
 // ---- switches (hook-overhead switches) ------------------------------------
 program
   .command("switches")
-  .description("Show or set the hook-overhead switches (lean_grounding, quiet_empty, daemon, loop, rule_files, chat_notes, resume, resume_private, save_nudge; loop and chat_notes default off) in .hunch/config.json; env vars override.")
+  .description("Show or set the small switches for what Hunch does in a conversation.")
   .argument("[name]", HOOK_SWITCH_NAMES.join(" | "))
   .argument("[value]", "on | off | default (lean_grounding also: preserve)")
   .option("--json", "print every switch with its value and source as JSON")
@@ -6473,7 +6605,7 @@ program
     } catch (error) {
       return fail(error instanceof Error ? error.message : String(error));
     }
-    console.log(`✓ ${n} ${clear ? "reset to the default" : `set to ${value.trim().toLowerCase()}`} in .hunch/config.json (commit it to share with the team).`);
+    console.log(`✓ ${n} ${clear ? "reset to the default" : `set to ${value.trim().toLowerCase()}`} in .hunch/config.json (it holds for everybody once you commit it; Hunch won't).`);
     if (n === "chat_notes" && hookSwitch(n, root).value !== true) dropChat(root);
     if (hookSwitch(n, root).source === "env") console.log(`  note: ${HOOK_SWITCH_ENV[n]} is set in this environment and overrides the config here.`);
     if (n === "lean_grounding") console.log("  run `hunch grounding --refresh` to rewrite the grounding blocks; MCP instructions change on the next server start.");
@@ -6482,7 +6614,7 @@ program
 // ---- provider (per-user synthesis provider choice) -----------------------
 program
   .command("provider")
-  .description("Show or set the local LLM provider Hunch may use for synthesis. Never changes team config.")
+  .description("Show or choose which assistant on this machine may help write drafts. Applies to this machine only.")
   .argument("[name]", `auto | ${SYNTH_PREFERENCES.filter((p) => p !== "auto").join(" | ")} (omit to inspect)`)
   .action(async (value: string | undefined) => {
     const root = findRoot();
@@ -6524,7 +6656,7 @@ program
 // ---- status (enforcement readiness at a glance) ---------------------------
 program
   .command("status")
-  .description("Enforcement readiness at a glance: what's enforcing, what's waiting to confirm, what went stale.")
+  .description("Show what is enforced, what waits for you and what went out of date.")
   .action(async () => {
     const { store, root } = storeFor();
     const firmness = readConfig(hunchPaths(root)).firmness;
@@ -6550,7 +6682,9 @@ program
     if (waiting) console.log(`  ⚠ ${waiting}\n`);
     for (const line of brokenRecordLines(store)) console.log(`  ⚠ ${line}\n`);
     console.log(`  firmness: ${firmness}   ← ${fnote[firmness] ?? ""}\n`);
-    console.log(`  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant`);
+    console.log(blocking.length ? `  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant` : "  · ARMED        no signed blocking rule yet");
+    const empty = isGitRepo(root) ? rulesWithoutFiles(store, root) : [];
+    if (empty.length) console.log(`  ⚠ ${empty.length} rule(s) cover no file any more: ${empty.slice(0, 5).join(", ")}   → hunch drift`);
     if (blocking.length) {
       console.log(`       ${precise.length} precise (block the actual violation, immune to staleness)`);
       console.log(`       ${scopeOnly.length} scope-only (shown, never blocks)${scopeOnly.length ? "  → harden with --forbid-dep" : ""}`);
@@ -6584,7 +6718,7 @@ function parseStatsSince(value: string): { ms: number; label: string } {
 
 program
   .command("stats")
-  .description("Compounding-value receipt: accumulated memory, caught violations, and payback")
+  .description("Show how much memory there is and what it caught.")
   .option("--json", "emit the hunch.stats/1 machine contract")
   .option("--since <duration>", "recent return window (7d, 24h, 2w)", "7d")
   .option("--private", "include the local private/shared overlay")
@@ -6620,7 +6754,7 @@ program
 
 program
   .command("served")
-  .description("Delivery receipts: which memory records actually reached an agent, how often, and which never have")
+  .description("Show which records reached an assistant, and which never did.")
   .option("--json", "emit the raw ledger summary")
   .action((opts: { json?: boolean }) => {
     const { store, root } = storeFor();
@@ -6665,9 +6799,18 @@ program
   .description("Internal: pull the shared team memory once (background worker; silent, always exits 0).")
   .action(() => { teamRefresh(findRoot()); });
 
+// Internal: the detached worker the prompt hook starts once a day.
+program
+  .command("daily-check", { hidden: true })
+  .description("Internal: look for text that still follows a replaced decision (background worker).")
+  .action(() => {
+    const { store, root } = storeFor();
+    try { runDailyCheck(store, root); } finally { store.close(); }
+  });
+
 program
   .command("hook")
-  .description("Agent-agnostic hook handler: normalizes Claude, VS Code, Cursor, Windsurf, and Antigravity events into Hunch context and strict policy checks. Reads hook JSON on stdin.")
+  .description("Answer an assistant's event. Your assistant runs this.")
   .option("--provider <provider>", "hook event dialect: claude | vscode | cursor | windsurf | antigravity", "claude")
   .action(async (opts: { provider?: string }) => { await runHookCommand(opts); });
 
@@ -6719,7 +6862,7 @@ function printReviewItem(it: ReviewItem): void {
 
 program
   .command("adopt-drafts")
-  .description("Auto-trust migration: adopt every legacy un-vouched proposed draft as trusted ADVISORY memory (status → accepted, source unchanged so it STILL never blocks). Clears the old review backlog in one shot — nothing is deleted, enforcement stays human-gated, and blocking authority is still granted inline. Idempotent.")
+  .description("Accept old, never reviewed drafts as advice.")
   .option("--dry-run", "list what would be adopted; change nothing")
   .option("--private", "include local private/shared-overlay drafts")
   .action((opts: { dryRun?: boolean; private?: boolean }) => {
@@ -6757,7 +6900,7 @@ program
 
 program
   .command("review")
-  .description("Answer hash-bound imported-ADR questions, or triage deliberate proposed drafts.")
+  .description("Confirm, accept or drop one record by its id, or answer questions about imported documents.")
   .option("--accept <id>", "promote a decision to accepted/human-confirmed (shows, then blocks, what would bring a rejected approach back)")
   .option("--reject <id>", "reject a draft decision with a durable lifecycle tombstone")
   .option("--confirm <id>", "countersign an agent-recorded decision (dec_…) or correction (con_…) as human-confirmed WITHOUT changing its status or content — the human act a capture token alone cannot stand in for")
@@ -6895,6 +7038,7 @@ program
         const repoWide = next.scope.length === 1 && next.scope[0] === "**";
         if (!opts.json && signing) {
           console.log(`✓ confirmed ${next.severity} constraint ${id} as human_confirmed (scope: ${next.scope.join(", ")})`);
+          for (const old of replacedRules(store, id)) console.log(`  ⚠ it was recorded to replace ${old.id} ("${old.statement}"), which still counts too. To end that one: hunch replace ${old.id} --with ${id} --reason "<why>"`);
           if (next.severity === "blocking" && repoWide && effectiveForbids(next)) console.log("  ⚠ repo-wide blocking rule: at strict firmness it denies any edit that breaks it, and hunch check --strict fails.");
         } else if (!opts.json) {
           console.log(`✓ unconfirmed ${next.severity} constraint ${id}: agent testimony again (scope: ${next.scope.join(", ")})`);
@@ -7042,7 +7186,7 @@ function printAutoEntry(e: AutoReviewEntry): void {
 
 program
   .command("auto-review")
-  .description("Harness-driven draft triage: delegate relevance to the coding-assistant CLI, then dedup, auto-confirm the verified+relevant, and reject duplicates/irrelevant with lifecycle tombstones. Dry-run unless --apply; apply is person-only (terminal or person token) and refuses an incomplete requested harness batch.")
+  .description("Let your assistant sort old drafts.")
   .option("--apply", "execute the plan (accept/reject) only after a complete requested harness batch; person-only, since accepting confirms drafts. Without it, print the plan and change nothing.")
   .option("--min-grounded <n>", "grounded-ness threshold for the auto-accept gate", String(READY_MIN_GROUNDED))
   .option("--min-reject-confidence <n>", "minimum harness confidence to DELETE an irrelevant draft (else kept for a human)", "0.7")
@@ -7160,7 +7304,7 @@ function printAutoReviewPlan(plan: AutoReviewPlan): void {
 // ---- mcp ------------------------------------------------------------------
 program
   .command("mcp")
-  .description("Start the MCP server over stdio (Claude Code connects here).")
+  .description("Start the tools for an assistant. Your assistant runs this.")
   .option("--root <dir>", "serve exactly this store or served partition and ignore the client's workspace roots and cwd hints")
   .action(async (opts: { root?: string }) => {
     const { startServer } = await import("../mcp/server.js");
@@ -7172,10 +7316,11 @@ program
     }
     // Someone without access to the team's memory gets a server with nothing in it, not a failed one.
     const here = findRoot();
-    if (unconnectedTeam(here)) {
+    const away = unconnectedTeam(here) ? UNCONNECTED_LINE : leftOutLine(here);
+    if (away) {
       const [{ McpServer }, { StdioServerTransport }] = await Promise.all([import("@modelcontextprotocol/sdk/server/mcp.js"), import("@modelcontextprotocol/sdk/server/stdio.js")]);
-      console.error(`[hunch-mcp] ${UNCONNECTED_LINE}`);
-      const idle = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: UNCONNECTED_LINE, capabilities: { tools: {} } });
+      console.error(`[hunch-mcp] ${away}`);
+      const idle = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: away, capabilities: { tools: {} } });
       idle.server.setRequestHandler((await import("@modelcontextprotocol/sdk/types.js")).ListToolsRequestSchema, () => ({ tools: [] }));
       await idle.connect(new StdioServerTransport());
       return;
@@ -7186,7 +7331,7 @@ program
 // ---- migrate (schema versioning) ------------------------------------------
 program
   .command("migrate")
-  .description("Upgrade .hunch/ records to the current schema version and stamp the manifest.")
+  .description("Bring the records to the current format.")
   .action(() => {
     const { root, store } = storeFor();
     // Unified shared mode has one source of truth: migrate and stamp the overlay
@@ -7224,7 +7369,7 @@ program
 // ---- reconcile-topics (decision-grounding §4 Enforcement) -----------------
 program
   .command("reconcile-topics")
-  .description("Find topics with more than one live decision (the invariant a git merge can violate) and surface them for human resolution. Exits non-zero if any collision exists — wire into a post-merge hook or CI.")
+  .description("Find topics with two current decisions.")
   .action(() => {
     const { store } = storeFor();
     try {
@@ -7248,25 +7393,12 @@ program
 // ---- escalations (the inline "ask the human" surface) ---------------------
 program
   .command("escalations")
-  .description("The decisions a human must make now — ask them inline in the prompt, never queued in the background. Captured memory auto-trusts on landing, so this lists only what the graph cannot resolve itself: topic conflicts, premise-stale decisions, a queued commit-provenance repair awaiting `--apply`, Constitution candidates awaiting review, and proposed policies whose activation is a human call. Normally empty; exits non-zero when any are open so an assistant or CI knows to raise them.")
+  .description("List what only a person can decide now.")
   .option("--json", "emit the escalation entries as JSON (the VS Code panel's data source)")
   .action(async (opts: { json?: boolean }) => {
     const { store, root } = storeFor();
     try {
-      const decisionsForEsc = store.told();
-      const items = pendingEscalations(decisionsForEsc);
-      // Premise decay rides the same inline surface: a decision whose recorded
-      // reason died is a QUESTION for the human — authority never changes here.
-      items.push(...premiseEscalations(decisionsForEsc, { now: new Date().toISOString(), exists: (p) => existsSync(join(root, p)) }));
-      items.push(...editConflictEscalations([...store.recs("decisions"), ...store.recs("constraints"), ...store.recs("bugs"), ...store.recs("findings")]));
-      const queuedRepairs = readActivePendingRepairs(root);
-      items.push(...commitRepairEscalations(queuedRepairs, decisionsForEsc, decisionsForEsc, withheldRewrites(root, queuedRepairs)));
-      // Constitution moments ride the same inline surface (§59.5.3) — never a queue.
-      // Fail open: a broken policy store must not take the memory escalations down.
-      try {
-        const { ConstitutionService: CS } = await import("../constitution/service.js");
-        items.push(...policyEscalations(new CS(store, root).list().map((p) => ({ ...p, last_action: p.audit.at(-1)?.action ?? null }))));
-      } catch { /* constitution unavailable — memory escalations still surface */ }
+      const items = await openQuestions(store, root);
       // The exit code and tallies gate only on the actionable subset: a duplicate-id
       // commit-repair follower whose own resolution says to act on a different entry
       // first still surfaces for transparency, but is not its own decision. --json
@@ -7300,7 +7432,7 @@ program
 // ---- log / revert-move (the memory-move timeline — VS Code Source Control) -
 program
   .command("log")
-  .description("The memory-move timeline: every commit that changed .hunch/ (capture/adopt/supersede/prune), newest first. --json powers the VS Code Hunch Source Control view.")
+  .description("Show every change to the memory, newest first.")
   .option("--json", "emit the moves as JSON for tooling")
   .option("-n, --limit <n>", "max moves to show", "100")
   .option("--diff <sha>", "print one move's .hunch/ diff (the click-through), instead of the list")
@@ -7355,44 +7487,45 @@ type RepairResult = {
 function runRepair(
   store: HunchStore,
   root: string,
-  sha: string,
+  moves: Moves,
   apply: boolean,
-  options: { commitMode?: "immediate" | "deferred" } = {},
+  options: { commitMode?: "immediate" | "deferred"; only?: ReadonlySet<string>; mayGrow?: ReadonlySet<string>; publicOnly?: boolean } = {},
 ): RepairResult | null {
-  const renames = renamesOf(commitChanges(sha, root));
+  const only = options.only && [...options.only].map(footing);
+  const renames = moves.renames.filter((r) => !only || only.some((p) => r.before === p || r.before.startsWith(`${p}/`)));
   if (!renames.length) return null;
-  const plan = planRepair(renames, store.recs("decisions"), store.recs("constraints"));
+  const whole = movedWhole(moves, root);
+  const from = <K extends "decisions" | "constraints" | "bugs" | "findings">(kind: K) => (options.publicOnly ? store.recsInHome(kind, "public") : store.recs(kind));
+  const plan = planRepair(renames, from("decisions"), from("constraints"), { bugs: from("bugs"), findings: from("findings"), movedWhole: whole, under: under(moves, root), mayGrow: (c) => !options.mayGrow || options.mayGrow.has(c.id) });
   // Policy bindings heal under the same zero-guessing contract; a broken policy
   // store must never take graph-record repair down (fail open).
   let service: ConstitutionService | null = null;
   let policyRewrites: PolicyBindingRewrite[] = [];
   try {
     service = new ConstitutionService(store, root);
-    policyRewrites = planPolicyRepair(renames, service.list());
+    policyRewrites = planPolicyRepair(renames, service.list({ publicOnly: !!options.publicOnly }), whole);
   } catch { service = null; }
   if (!plan.rewrites.length && !policyRewrites.length) return null;
   if (!apply) return { plan, policyRewrites, applied: false, publicTouched: false, privateTouched: false };
   let privateTouched = false, publicTouched = false;
   const touchedHomes = new Set<MemoryHome>();
-  for (const d of store.recs("decisions")) {
-    const healed = repairDecision(d, plan);
-    if (healed === d) continue;
-    const home = decisionMemoryHome(store, d.id);
-    store.putWhereItLives("decisions", healed);
-    touchedHomes.add(home);
-    if (home === "private") privateTouched = true; else publicTouched = true;
-  }
-  for (const c of store.recs("constraints")) {
-    const healed = repairConstraint(c, plan);
-    if (healed === c) continue;
-    const home: MemoryHome = store.getPrivateRec("constraints", c.id) ? "private" : "public";
-    store.putWhereItLives("constraints", healed);
-    touchedHomes.add(home);
-    if (home === "private") privateTouched = true; else publicTouched = true;
-  }
+  const heal = <K extends "decisions" | "constraints" | "bugs" | "findings">(kind: K, fix: (r: EntityFor[K]) => EntityFor[K]): void => {
+    for (const r of from(kind)) {
+      const healed = fix(r);
+      if (healed === r) continue;
+      const home: MemoryHome = !options.publicOnly && store.getPrivateRec(kind, r.id) ? "private" : "public";
+      if (options.publicOnly) store.json.put(kind, healed); else store.putWhereItLives(kind, healed);
+      touchedHomes.add(home);
+      if (home === "private") privateTouched = true; else publicTouched = true;
+    }
+  };
+  heal("decisions", (d) => repairDecision(d, plan));
+  heal("constraints", (c) => repairConstraint(c, plan));
+  heal("bugs", (b) => repairAffected("bugs", b, plan));
+  heal("findings", (f) => repairAffected("findings", f, plan));
   if (service && policyRewrites.length) {
     const at = new Date().toISOString();
-    for (const p of service.list()) {
+    for (const p of service.list({ publicOnly: !!options.publicOnly })) {
       const healed = repairPolicySpec(p, policyRewrites, at);
       if (healed === p) continue;
       const home = service.repository.homeOfPolicy(p.id);
@@ -7405,15 +7538,27 @@ function runRepair(
   store.reindex();
   if (store.autoCommit && options.commitMode !== "deferred") {
     const total = plan.rewrites.length + policyRewrites.length;
-    const message = `hunch: repair ${total} binding(s) after rename (${sha.slice(0, 7)})`;
+    const message = `hunch: repair ${total} binding(s) after rename (${moves.after?.slice(0, 7) ?? "staged"})`;
     pumpMemoryHomes(store, root, touchedHomes, message);
   }
   return { plan, policyRewrites, applied: true, publicTouched, privateTouched };
 }
 
+/** Correct what records name after moves already in the history (extractors/moves.ts). */
+function catchUpMoves(store: HunchStore, root: string): { count: number; homes: Set<MemoryHome> } {
+  const homes = new Set<MemoryHome>();
+  const count = followMoves(store, root, (commit, only, mayGrow) => {
+    const r = runRepair(store, root, commitMoves(commit, root), true, { commitMode: "deferred", only, mayGrow });
+    if (r?.publicTouched) homes.add("public");
+    if (r?.privateTouched) homes.add("private");
+    return r?.applied ? r.plan.rewrites.length + r.policyRewrites.length : 0;
+  });
+  return { count, homes };
+}
+
 program
   .command("repair")
-  .description("Self-repair: heal memory bindings (decision files, tripwire/constraint scopes) after a commit's renames — git's own rename detection, exact-path matches only, zero guessing. Dry-run unless --apply; the sync hook applies this automatically in the background.")
+  .description("Follow renamed files after a commit.")
   .argument("[sha]", "commit whose renames to heal (default: HEAD)")
   .option("--apply", "rewrite the bindings (auto-commits each touched store as a `repair` move)")
   .action((sha: string | undefined, opts: { apply?: boolean }) => {
@@ -7421,11 +7566,11 @@ program
     try {
       if (!isGitRepo(root)) return fail("repair needs a git repo.");
       if (sha && !revExists(sha, root)) return fail(`no commit "${sha}" in this repository`);
-      const res = runRepair(store, root, sha ?? headSha(root), !!opts.apply);
-      if (!res) { console.log("✓ Nothing to repair — the commit renamed nothing that memory binds exactly."); return; }
+      const res = runRepair(store, root, commitMoves(sha ?? headSha(root), root), !!opts.apply);
+      if (!res) { console.log("✓ Nothing to repair — the commit renamed nothing that memory names."); return; }
       const total = res.plan.rewrites.length + res.policyRewrites.length;
       console.log(`${res.applied ? "✓ Repaired" : "Would repair"} ${total} binding(s):`);
-      for (const r of res.plan.rewrites) console.log(`  ${r.id}  ${r.field}: ${r.from} → ${r.to}`);
+      for (const r of res.plan.rewrites) console.log(`  ${r.id}  ${r.field}: ${r.grows ? "also" : `${r.from} →`} ${r.to}`);
       for (const r of res.policyRewrites) console.log(`  ${r.id}  ${r.field}: ${r.from} → ${r.to}`);
       if (res.policyRewrites.length && res.applied) console.log(dim("\nRepaired policies need a fresh proof — they ask via `hunch escalations`."));
       if (!res.applied) console.log(dim("\nDry run — nothing changed. Re-run with --apply."));
@@ -7437,7 +7582,7 @@ program
 // ---- repair-provenance (squash-merge commit-provenance self-repair) -------
 program
   .command("repair-provenance")
-  .description("Self-repair: detect a decision's commit provenance going orphaned by a squash-merge, matched by exact related_files overlap against the newly merged commit range — zero guessing beyond that. A fresh match not already rejected via --drop is queued (.hunch/pending-commit-repairs.json, local-only); --apply/--drop require the --expect hash printed by the preview or escalation; --only <dec_id> limits approval to one decision. Approval never scans for fresh matches. The post-merge hook runs detection automatically in the background but never passes --apply — the match signal isn't strong enough to trust an unattended write into shared team memory.")
+  .description("Reconnect decisions to commits after a squash merge.")
   .option("--apply", "apply the reviewed queued candidates (requires --expect; does not scan for new matches)")
   .option("--expect <hash>", "exact queue review hash printed by the preview or escalation; required for --apply/--drop")
   .option("--only <dec_id>", "with --apply, rewrite only this decision id; everything else stays queued untouched")
@@ -7473,6 +7618,10 @@ program
       // An unresolvable DEFAULT range just means no merge happened: detection is skipped below.
       if (opts.fromHook) {
         const { homes } = settleLandings(store, root);
+        if (!store.workingPrivately) try { for (const home of catchUpMoves(store, root).homes) homes.add(home); } catch { /* hunch sync tries again */ }
+        try { for (const home of mendLeftConflicts(store).homes) homes.add(home); } catch { /* hunch sync tries again */ }
+        // A finding committed here waits for the next commit, or every clone would commit the same.
+        try { if (settleFindings(store, root, ["private"]).settled.length) { homes.add("private"); store.reindex(); } } catch { /* the next commit tries again */ }
         if (homes.size) pumpMemoryHomes(store, root, homes, "hunch: note where branch work went");
       }
       const decisions = store.recs("decisions");
@@ -7729,7 +7878,7 @@ program
 
 program
   .command("revert-move <sha>")
-  .description("Undo one validated memory-only move from a clean checkout (LOCAL only, never pushed). Powers the Hunch view's 'reject move'.")
+  .description("Undo one memory commit.")
   .action((sha: string) => {
     const root = findRoot();
     if (!isGitRepo(root)) return fail("not a git repo.");
@@ -7742,7 +7891,7 @@ program
 
 program
   .command("push")
-  .description("The approve-to-push step: push the current branch to its remote. Auto-commit keeps memory LOCAL by design; this is the one explicit outward move (public .hunch/ rides the repo, so this is a plain branch push).")
+  .description("Push the current branch, memory included.")
   .action(() => {
     const root = findRoot();
     if (!isGitRepo(root)) return fail("not a git repo.");
@@ -7753,7 +7902,7 @@ program
 // ---- footprint (how much text Hunch injects into an agent's context) -------
 program
   .command("footprint")
-  .description("Measure how much text Hunch injects into an agent's context — MCP tool list, hunch_context brief, grounding block, hook text — from the same code paths the product serves. Tokens are estimated as characters / 4.")
+  .description("Show how much text Hunch adds to your assistant's conversation.")
   .option("--json", "emit the report (hunch.footprint/1) as JSON")
   .option("--target <file>", "file to measure the hunch_context result for (default: the file most decisions cite)")
   .action(async (opts: { json?: boolean; target?: string }) => {
@@ -7771,7 +7920,7 @@ program
 // ---- drift (doc≠graph detector; advisory + CI-gateable) -------------------
 program
   .command("drift")
-  .description("Detect memory drift: dead refs, dangling supersedes, stale 'proposed' docs, commit-unresolvable (a decision cites a commit that no longer resolves in this repository), doc≠graph anchor-stale (a file still anchored to a superseded decision), markdown sections whose <!-- hunch:topic … dec_id --> pin points at a superseded or missing decision (AGENTS.md/CLAUDE.md as a drift surface), and ledger≠records replay divergence when this partition has a change ledger. Exits non-zero on any anchor-stale drift, topic collision or replay divergence — the doc≠graph and ledger≠records gate. --fail-on adds further kinds to the gate (the release gate passes finding-stale).")
+  .description("List places where the memory and the code or documents disagree, with what to do about each.")
   .option("--fail-on <kinds>", `comma-separated drift kinds that also fail the gate (${DRIFT_KINDS.join(", ")})`)
   .option("--public-only", "check only the records committed here; the shared or private memory is neither needed nor read")
   .action((opts: { failOn?: string; publicOnly?: boolean }) => {
@@ -7780,7 +7929,8 @@ program
     const { store, root } = storeFor();
     if (opts.publicOnly && memoryKeptElsewhere(root)) console.log(NOT_CHECKED);
     try {
-      const { findings } = computeDrift(store, root);
+      const { findings, early } = computeDrift(store, root);
+      if (early.length) console.log(`· ${notHereYet(early.length)}: ${early.join(", ")}`);
       const collisions = topicCollisions(store.told());
       // ledger≠records: when the partition this store IS has a change ledger, its records must be
       // exactly what the ledger implies (nuryel.replay/1). No ledger, nothing to check.
@@ -7798,7 +7948,7 @@ program
         console.log(`✓ No drift — memory is in sync with the code/docs.${replay ? ` Replay OK: ${scopePath(own)} ledger head ${replay.ledger.head_seq}, ${replay.records.verified + replay.records.verified_by_idempotency} record(s) verified.` : ""}`);
         return;
       }
-      for (const f of findings.slice(0, 50)) console.log(`· [${f.kind}] ${f.id} — ${f.detail}`);
+      for (const line of driftLines(findings)) console.log(line);
       for (const [topic, decs] of collisions) console.log(`· [topic-collision] "${topic}" has ${decs.length} live decisions: ${decs.map((d) => d.id).join(", ")} — run \`hunch reconcile-topics\``);
       for (const d of replay?.divergences ?? []) console.log(`· [replay-${d.kind}] ${d.record_id} — ${d.detail}`);
       if (replayCount && !replayFailing.length) console.log(`· [replay-fingerprint] ${scopePath(own)}: ledger fold ${replay!.replay_hash} ≠ stored ${replay!.stored_hash}`);
@@ -7823,13 +7973,23 @@ function groundingBlockContent(text: string): string | null {
 
 program
   .command("grounding")
-  .description("Check the committed grounding docs (CLAUDE.md, AGENTS.md, copilot-instructions, hunch.mdc, hunch.md) against what the PUBLIC graph generates — direction-aware: counts that merely LAG a merge are reported, counts AHEAD of the store (a record never committed) or divergent prose fail. --refresh regenerates every existing doc from the public store (never the overlay union, never a doc the project lacks). Exits 1 on ahead/diverged unless refreshed.")
+  .description("Check that Hunch's note in the instruction files is up to date.")
   .option("--refresh", "regenerate the existing grounding docs from the public store (what the post-merge hook and the release remedy run)")
   .option("--force", "with --refresh: write even when that lowers the committed counts or replaces a block written by a newer Hunch template")
   .option("--json", "machine-readable verdicts")
   .option("--quiet", "print nothing on success")
   .action((opts: { refresh?: boolean; force?: boolean; json?: boolean; quiet?: boolean }) => {
     const root = findRoot();
+    if (opts.refresh && process.env.HUNCH_SYNC) {
+      try {
+        const store = new HunchStore(hunchPaths(root));
+        try {
+          const back = moveCameBack(store, root);
+          if (back?.did) pumpMemoryHomes(store, root, ["private"], "hunch: take back what an older branch brought");
+          for (const line of [back?.did, back?.needs]) if (line) console.log(`🧠 hunch: ${line}`);
+        } finally { store.close(); }
+      } catch { /* hunch sync tries again and says why */ }
+    }
     // next-commit (#729): a hook never rewrites grounding docs (the post-merge hook runs this
     // with HUNCH_SYNC=1); a hand-typed `hunch grounding --refresh` still does.
     if (opts.refresh && process.env.HUNCH_SYNC && inNextCommitMode(hunchPaths(root).hunch)) return;
@@ -7847,6 +8007,7 @@ program
         const file = join(root, ...rel.split("/"));
         if (!existsSync(file)) return { doc: rel, verdict: { kind: "absent" as const } };
         const committed = groundingBlockContent(readFileSync(file, "utf8"));
+        if (committed === null && rel === "CLAUDE.md" && claudeImportsAgents(root)) return { doc: rel, verdict: { kind: "absent" as const } };
         if (committed === null) return { doc: rel, verdict: { kind: "diverged" as const, reason: "no managed HUNCH block" } };
         // Stamp-driven: expected block in the variant the committed one was written in.
         const rendered = renderHunchSectionAs(store, root, groundingVariant(committed));
@@ -7894,7 +8055,7 @@ program
 // ---- findings (the open-observations ledger) --------------------------------
 program
   .command("findings")
-  .description("LIVE findings — observed gaps/debt with no fix landed yet (audits, measurements, incidents; anchored to a date + evidence, not a commit). Same store method as the hunch_findings MCP tool. Read-only, advisory.")
+  .description("List known gaps that have no fix yet.")
   .argument("[scope]", "a path, glob, or symbol (e.g. src/procs/** or dbo.GetOrders); omit for all")
   .option("--all", "include resolved/stale findings (the full history)")
   .action((scope: string | undefined, opts: { all?: boolean }) => {
@@ -7922,7 +8083,7 @@ program
 // ---- path (shortest dependency chain) --------------------------------------
 program
   .command("path")
-  .description("Shortest dependency path between two symbols/files/components — 'how does A reach B?'. Walks call/import/dependency/contains edges in either direction. Read-only.")
+  .description("Show the shortest way one part of the code reaches another.")
   .argument("<from>", "symbol id/name or file path")
   .argument("<to>", "symbol id/name or file path")
   .option("--max-depth <n>", "maximum hops to search", "8")
@@ -7957,7 +8118,7 @@ program
 // ---- structure (graph-served orientation — the anti-grep) -------------------
 program
   .command("structure")
-  .description("The indexed shape of the repo, a directory, a file, or a symbol — orient from the graph instead of grep rounds. No target: repo map. Read-only.")
+  .description("Show the shape of the project, a folder, a file or a function.")
   .argument("[target]", "a directory, file path, or exact symbol name (omit for the repo map)")
   .action((target: string | undefined) => {
     const { store } = storeFor();
@@ -7972,7 +8133,7 @@ program
 // ---- impact (PR impact — read-only, advisory) ------------------------------
 program
   .command("impact")
-  .description("PR impact: the dependency + memory surface of a change — dependent files reached, invariants direct/near, and the decisions concerned. Read-only, advisory (gating is `hunch check`). Omit base and --commit to inspect staged changes.")
+  .description("Show what a branch touches: dependent files, rules and decisions.")
   .argument("[base]", "diff against this base ref (e.g. origin/main) for a branch/PR")
   .option("--commit <sha>", "impact of a single commit")
   .option("--working", "impact all working-tree edits vs HEAD (staged, unstaged, and untracked files)")
@@ -7998,7 +8159,7 @@ program
 // ---- wiki (generated component wiki — a derived VIEW of the graph) ----------
 program
   .command("wiki")
-  .description("Generate a component wiki from the graph — pages are a derived VIEW (the graph stays the source of truth), pinned with hunch:topic anchors and freshness-hashed into a wiki-manifest. Stale pages surface as wiki-stale in `hunch drift`; --heal regenerates ONLY those. Prose via the configured LLM provider when available; deterministic template otherwise. Default: PUBLIC-store records only, written to <repo>/wiki/. With --private: the FULL graph (overlay included), written into the private overlay repo — never committed here.")
+  .description("Write a small wiki from the memory.")
   .option("--dir <dir>", "output directory (default: wiki/, or the manifest's dir once adopted)")
   .option("--heal", "regenerate only new/stale pages (manifest hash mismatch) and remove orphans")
   .option("--check", "report stale pages and exit non-zero (CI gate); writes nothing")
@@ -8122,7 +8283,7 @@ program
 // ---- now (the hot view: recent activity + roadmap) --------------------------
 program
   .command("now")
-  .description("The hot view — last decisions recorded (any status) and the ROADMAP: every live PROPOSED decision. Record what's next as a proposed decision; shipping it (accept/supersede) removes it here automatically. Same data as the wiki's now.md page. Read-only.")
+  .description("Show the latest decisions and what is planned.")
   .option("--private", "include the private overlay (union) — local terminal output only")
   .option("--recent <n>", "how many recent decisions to show", "10")
   .action((opts: { private?: boolean; recent: string }) => {
@@ -8153,103 +8314,16 @@ program
     }
   });
 
-// ---- heal (decision-grounded drift reconciliation front door) -------------
+// ---- heal: what `hunch drift` says, under its old name --------------------
 program
-  .command("heal")
-  .description("Drift reconciliation front door: every `hunch drift` finding with its next action — doc≠graph anchor-stale (reconcile toward the current decision), dead refs, dangling supersedes, stale 'proposed' docs. Read-only — proposes, never rewrites. Escalate to /capture only if the DECISION (not the doc) is stale.")
+  .command("heal", { hidden: true })
+  .description("Now part of `hunch drift`, which says what to do about each finding.")
   .action(() => {
     const { store, root } = storeFor();
     try {
       const findings = computeDrift(store, root).findings;
-      if (!findings.length) {
-        console.log("✓ No drift to heal — memory matches the code and docs.");
-        return;
-      }
-      // Every drift kind heals here — `hunch drift` reporting N findings while heal
-      // says "nothing to heal" reads as a broken loop (bug_drift_heal_asymmetry).
-      const kind = (k: string) => findings.filter((f) => f.kind === k);
-      const anchor = kind("anchor-stale");
-      if (anchor.length) {
-        console.log(`${anchor.length} anchored section(s) drifted from the graph (doc≠graph):\n`);
-        for (const f of anchor) console.log(`· ${f.detail}`);
-        console.log(`\nHeal A (doc stale): edit each file to match its CURRENT decision — a prose fix.`);
-        console.log(`Heal B (decision stale): only if the DECISION is wrong now, run /capture (hunch_capture_decision) to supersede it, then re-derive the doc.\n`);
-      }
-      const docAnchor = [...kind("doc-anchor-stale"), ...kind("doc-anchor-dangling")];
-      if (docAnchor.length) {
-        console.log(`${docAnchor.length} markdown section(s) drifted from the graph (prose≠graph):\n`);
-        for (const f of docAnchor) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: edit the prose to match the CURRENT decision, then update the pin in the <!-- hunch:topic … --> marker to its id. If the DECISION is what's wrong, run /capture to supersede it first.\n`);
-      }
-      const dead = kind("dead-ref");
-      if (dead.length) {
-        console.log(`${dead.length} dead reference(s) — an in-force decision points at a file that no longer exists:\n`);
-        for (const f of dead) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: update the decision's related_files to the file's new location — or supersede the decision if it no longer applies.\n`);
-      }
-      const dangling = kind("supersede");
-      if (dangling.length) {
-        console.log(`${dangling.length} dangling supersede(s) — the old decision was never properly closed:\n`);
-        for (const f of dangling) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: run \`hunch supersede <old> --by <new>\` to close the window and link them.\n`);
-      }
-      const docStale = kind("doc-stale");
-      if (docStale.length) {
-        console.log(`${docStale.length} stale doc(s) — still marked proposed/not-implemented but the code shipped:\n`);
-        for (const f of docStale) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: update the doc's status marker to match reality.\n`);
-      }
-      const wikiStale = kind("wiki-stale");
-      if (wikiStale.length) {
-        console.log(`${wikiStale.length} generated wiki page(s) drifted from the graph:\n`);
-        for (const f of wikiStale) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: run \`hunch wiki --heal\` — regenerates only the stale pages (the wiki is a derived view; never edit it by hand).\n`);
-      }
-      // The MADR projection: three kinds, three different human actions — which is
-      // why they are separate sections rather than one "run export-adr" line.
-      const madrStale = kind("madr-stale");
-      if (madrStale.length) {
-        console.log(`${madrStale.length} exported ADR(s) drifted from the graph:\n`);
-        for (const f of madrStale) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: run \`hunch export-adr\` — the corpus is a disposable projection (the graph stays the source of truth). Normally this never appears: the projection refreshes automatically on every capture.\n`);
-      }
-      const madrEdited = kind("madr-edited");
-      if (madrEdited.length) {
-        console.log(`${madrEdited.length} generated ADR(s) were hand-edited — the next export would overwrite them:\n`);
-        for (const f of madrEdited) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal A (the DECISION is what changed): move the edit into the decision via /capture, then let the projection regenerate — the edit survives because it now lives in the graph.`);
-        console.log(`Heal B (you want to own this file): delete the hunch:generated marker. The export refuses it from then on and it becomes a hand-written ADR.\n`);
-      }
-      const madrOrphan = kind("madr-orphan");
-      if (madrOrphan.length) {
-        console.log(`${madrOrphan.length} generated ADR(s) have no decision behind them any more:\n`);
-        for (const f of madrOrphan) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: delete the file, or run \`hunch export-adr\` to regenerate the corpus without it. If the decision moved to the private overlay, the file is a PUBLIC artifact of a now-private record — delete it.\n`);
-      }
-      // Every drift kind heals here — see bug_drift_heal_asymmetry above. premise-stale
-      // shipped in the drift report without a section here, so a repo whose ONLY drift
-      // was a dead premise got "N findings" from `hunch drift` and a bare closing line
-      // from `hunch heal` — exactly the broken loop that bug is about.
-      const premiseStale = kind("premise-stale");
-      if (premiseStale.length) {
-        console.log(`${premiseStale.length} decision(s) rest on a premise that no longer holds (world≠graph):\n`);
-        for (const f of premiseStale) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: this is a HUMAN call — the decision's authority is unchanged until you make it. Re-attest (update the premise's review_by/attested), supersede via /capture, or retire the decision. Keeping it for consistency is a valid answer.\n`);
-      }
-      // Every drift kind must heal here.
-      const commitUnresolvable = kind("commit-unresolvable");
-      if (commitUnresolvable.length) {
-        console.log(`${commitUnresolvable.length} decision(s) cite a commit that no longer resolves in this repository:\n`);
-        for (const f of commitUnresolvable) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: this is a HUMAN call. Check \`hunch repair-provenance\` for a queued match (the post-merge hook detects them while the commit is still resolvable, but never applies one unattended), then run \`hunch repair-provenance --apply\` to confirm it. If the commit is already gone from this clone, the host usually still has it: fetch the merged pull request's head (GitHub: \`git fetch origin refs/pull/<number>/head\`), then \`hunch repair-provenance --range <squash-commit>^..<squash-commit>\` can match it again. Failing that, correct the provenance by hand or keep it as historical record.\n`);
-      }
-      const fenceUnclosed = kind("doc-fence-unclosed");
-      if (fenceUnclosed.length) {
-        console.log(`${fenceUnclosed.length} markdown file(s) open a code fence that never closes, hiding the topic markers below it:\n`);
-        for (const f of fenceUnclosed) console.log(`· ${f.id} — ${f.detail}`);
-        console.log(`\nHeal: close the fence (a line of the same \`\`\` or ~~~ run) where the example ends; the markers after it become live again.\n`);
-      }
-      console.log(`Hunch never rewrites prose for you; this is a read-only reconciliation report.`);
+      console.log(findings.length ? driftLines(findings).join("\n") : "✓ No drift to heal — memory matches the code and docs.");
+      console.log(dim("\n`hunch heal` is now part of `hunch drift`."));
     } finally {
       store.close();
     }
@@ -8258,7 +8332,7 @@ program
 // ---- repair-ref (atomic decision reference correction) --------------------
 program
   .command("repair-ref")
-  .description("Atomically repair one exact file reference in a decision's scope and provenance evidence (never changes the decision itself).")
+  .description("Correct one file path in a decision.")
   .argument("<decision>", "decision id containing the stale reference")
   .requiredOption("--from <path>", "exact stale path to replace")
   .requiredOption("--to <path>", "exact current path (use private:<path> for a private-overlay file)")
@@ -8288,7 +8362,7 @@ program
 // ---- compact (bound Hunch growth) -----------------------------------------
 program
   .command("compact")
-  .description("Preview low-value auto-captured records eligible for future tombstone-based compaction.")
+  .description("Show old drafts that could be cleaned up.")
   .option("--apply", "reserved for a future tombstone-based GC transaction; currently refused")
   .option("--max-age <days>", "minimum age in days for stale-draft pruning", "180")
   .option("--min-confidence <n>", "confidence below which a draft is prunable", "0.35")
@@ -8321,7 +8395,7 @@ program
 // ---- merge-driver (internal; git invokes this) ----------------------------
 program
   .command("merge-driver")
-  .description("(internal) git merge driver for .hunch JSON — resolves concurrent edits by record id.")
+  .description("Merge two versions of a record. Git runs this.")
   .argument("<base>", "%O — common ancestor")
   .argument("<ours>", "%A — current branch (also the OUTPUT file)")
   .argument("<theirs>", "%B — other branch")
@@ -8352,7 +8426,7 @@ program
 // ---- merge-driver-grounding (internal) -----------------------------------
 program
   .command("merge-driver-grounding")
-  .description("(internal) git's merge driver for the generated grounding docs: auto-resolves a hard conflict confined to the record-counts sentence.")
+  .description("Merge two versions of Hunch's note in the instruction files. Git runs this.")
   .argument("<base>", "common ancestor (%O)")
   .argument("<ours>", "current branch version, and the output file (%A)")
   .argument("<theirs>", "other branch version (%B)")
@@ -8367,7 +8441,7 @@ program
 // ---- doctor ---------------------------------------------------------------
 program
   .command("doctor")
-  .description("Diagnose the environment (git, synthesis provider, index freshness).")
+  .description("Check the setup and say what is missing.")
   .action(async () => {
     const doctorRoot = findRoot();
     if (isOptedOut(doctorRoot)) {
@@ -8381,6 +8455,11 @@ program
       return;
     }
     const integrations = inspectIntegrations(doctorRoot);
+    if (!integrations.harnesses.length && !hasMemory(doctorRoot) && !isSetUpHere(doctorRoot) && (!isGitRepo(doctorRoot) || Object.values(hookReport(doctorRoot)).every((h) => h.state === "missing"))) {
+      const { store } = storeFor(), elsewhere = !!store.privateDir;
+      store.close();
+      if (!elsewhere) { console.log(`Hunch is not set up in ${doctorRoot}: hunch init does it. There is nothing more to check here.`); return; }
+    }
     console.log(formatIntegrationHealth(integrations));
     try {
       const { store: rulesStore } = storeFor();
@@ -8407,7 +8486,9 @@ program
     const work = workLine(store, root);
     if (work) console.log(work);
     for (const line of brokenRecordLines(store)) console.log(`memory:     ⚠ ${line}`);
-    console.log(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : ""}`);
+    const npmLine = npmMemoryLine(root);
+    if (npmLine) console.log(`npm:        ⚠ ${npmLine}.`);
+    console.log(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? headSha(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : "(no commit yet)" : ""}`);
     // post-commit and post-merge are the two hooks every setup path installs; a repo
     // initialized before post-merge existed never got it and had no way to notice.
     // pre-commit is opt-out (--no-enforce), so its absence is informational only.
@@ -8725,10 +8806,10 @@ async function gatePerson(action: string, ruleId: string): Promise<boolean> {
   process.exitCode = EXIT_PERSON_REQUIRED;
   return false;
 }
-const personTokenCmd = program.command("person-token").description("Manage the person token that lets a trusted tool (the Nuryel control plane), or your own shell, act as a person for person-only commands without typing each id.");
+const personTokenCmd = program.command("person-token").description("Manage the token that lets your own shell act as you.");
 personTokenCmd
   .command("init")
-  .description("Create the person token (interactive terminal only). The token is printed once; only its sha256 is stored in ~/.hunch/person-token.json.")
+  .description("Create that token. It is shown once.")
   .option("--rotate", "replace an existing token (the old one stops working)")
   .action((opts: { rotate?: boolean }) => {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
@@ -8751,8 +8832,18 @@ function fail(msg: string): void {
 // The reader left (`hunch doctor | head -2`): nobody is waiting for the rest, and it is no failure.
 process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code === "EPIPE") process.exit(process.exitCode ?? 0); throw e; });
 
+// `hunch` with nothing after it.
+program
+  .command("home", { hidden: true })
+  .description("What Hunch remembers, what it did this week and what needs you: the same as `hunch` alone.")
+  .action(async () => {
+    if (answeredAbove(findRoot(), [])) return;
+    const { store, root } = storeFor();
+    try { console.log(await homeCard(store, root)); } finally { store.close(); }
+  });
+
 shortenHelp(program, process.argv.slice(2));
-program.parseAsync().catch((e) => {
+program.parseAsync(process.argv.length > 2 ? process.argv : [...process.argv, "home"]).catch((e) => {
   try {
     trackedStore()?.close();
   } catch {
@@ -8760,6 +8851,7 @@ program.parseAsync().catch((e) => {
   }
   // A refused value (a mistyped id, say) reads as its own sentence, not as a JSON dump.
   const issues = e instanceof z.ZodError ? e.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(": ")).join("; ") : "";
-  console.error(`hunch: ${isLocked(e) ? "not done: another Hunch process is using this project's index. Try again in a moment" : issues || (e instanceof Error ? e.message : String(e))}`);
+  const io = e as NodeJS.ErrnoException, readOnly = (io?.code === "EROFS" || io?.code === "EACCES") && io.path;
+  console.error(`hunch: ${readOnly ? `not done: ${dirname(readOnly)} can't be written to (${io.code === "EROFS" ? "it is read-only" : "no permission"})` : isLocked(e) ? "not done: another Hunch process is using this project's index. Try again in a moment" : issues || (e instanceof Error ? e.message : String(e))}`);
   process.exit(1);
 });

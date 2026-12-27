@@ -105,6 +105,28 @@ function checkOne(p: Premise, env: PremiseEnv): PremiseVerdict {
   return { claim: p.claim, holds: true, reason: "documented only (no check attached)" };
 }
 
+const DAY_MS = 86_400_000;
+/** How long a dated reason held last time, in days; that long it holds again. */
+const spanDays = (p: Premise, since: string): number => {
+  const days = Math.round((Date.parse(p.review_by ?? "") - Date.parse(p.attested ?? since)) / DAY_MS);
+  return Number.isFinite(days) ? Math.min(365, Math.max(30, days)) : 180;
+};
+
+/** What a person's "still right" makes of a decision's reasons: a dated one gets a new date, one
+ *  that a path contradicts stays as text, without the check that already fired. `days`: when the
+ *  first of them is asked about again. */
+export function stillRight(d: Decision, env: PremiseEnv): { premises: Premise[]; gone: string[]; days: number | null } {
+  const verdicts = evaluatePremises(d, env), gone: string[] = [], spans: number[] = [];
+  const premises = (d.premises ?? []).map((p, n): Premise => {
+    if (verdicts[n]!.holds) return p;
+    if (p.review_by === undefined) { gone.push(p.claim); return { claim: p.claim, attested: env.now }; }
+    const days = spanDays(p, d.date);
+    spans.push(days);
+    return { ...p, review_by: new Date(Date.parse(env.now) + days * DAY_MS).toISOString().slice(0, 10), attested: env.now };
+  });
+  return { premises, gone, days: spans.length ? Math.min(...spans) : null };
+}
+
 /** Evaluate every recorded premise of one decision. Empty when none recorded. */
 export function evaluatePremises(d: Decision, env: PremiseEnv): PremiseVerdict[] {
   return (d.premises ?? []).map((p) => checkOne(p, env));
@@ -129,7 +151,7 @@ export function premiseEscalations(decisions: readonly Decision[], env: PremiseE
       question: `Decision "${clip(d.title)}" (${d.id}) rests on ${dead.length} premise(s) that no longer hold — is it still right?`,
       detail: dead.map((v) => `"${clip(v.claim, 80)}" — ${v.reason}`).join("  ·  ")
         + (rejected ? `  ·  ${rejected} rejected alternative(s) on record — reopening them is your call, and keeping the decision for consistency is a valid answer` : ""),
-      resolution: "re-attest (update the premise's review_by/attested), supersede via /capture, or retire the decision — its authority is UNCHANGED until you decide.",
+      resolution: `say in chat whether it is still right (hunch_signoff(action:"show", id:"${d.id}") puts the question), or run hunch signoff ${d.id} in a terminal: apply keeps it, archive ends it, change rewords it. It is UNCHANGED until you decide.`,
     });
   }
   return out;

@@ -10,7 +10,7 @@ import { nonTaskPromptReason } from "../src/core/taskSelection.js";
 import { identifierTokens, isBareFollowUp, selectForTask, liveSelectionRecords, promptPaths, type TaskSelectionRecords } from "../src/core/taskSelection.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
-import { listReportTasks, readTaskReport, recordReportClaim, resolveBareClaim } from "../src/core/taskReport.js";
+import { finishReportTask, listReportTasks, readTaskReport, recordReportClaim, resolveBareClaim } from "../src/core/taskReport.js";
 import { servedSummary } from "../src/core/served.js";
 import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 
@@ -432,20 +432,25 @@ test("e2e: without a UserPromptSubmit (no selection file) file grounding is unfi
 });
 
 test("e2e: a follow-up prompt that continues the task keeps the previous prompt's selection without re-listing it", t => {
-  const root = fixture(t);
-  const said = hook(root, "UserPromptSubmit", { prompt: PROMPT, prompt_id: "p1" });
-  assert.match(said.hookSpecificOutput.additionalContext, /dec_task_a/);
-  hook(root, "Stop", { prompt_id: "p1" });
-  const [first] = listReportTasks(root);
-  const followUp = hook(root, "UserPromptSubmit", { prompt: "continue", prompt_id: "p2" });
-  const second = listReportTasks(root).find((x) => x.task_id !== first!.task_id)!;
-  assert.equal(second.continues, first!.task_id, "the fixture must exercise a continuation");
-  assert.doesNotMatch(followUp.hookSpecificOutput.additionalContext, /Hunch memory for this task/, "an inherited selection is not listed again");
-  const edit = hook(root, "PreToolUse", { prompt_id: "p2", tool_name: "Edit", tool_input: { file_path: join(root, "src", "hub.ts"), new_string: "x" } });
-  const text = edit.hookSpecificOutput.additionalContext as string;
-  assert.doesNotMatch(text, /dec_task_a/, "said with the first prompt, and the agent still has it");
-  assert.doesNotMatch(text, /dec_other_b/);
-  assert.match(text, /con_block_hub/);
+  // Closed by the host at the turn's end, the task goes on; closed by the agent, a new one continues it.
+  for (const finished of [false, true]) {
+    const root = fixture(t);
+    const said = hook(root, "UserPromptSubmit", { prompt: PROMPT, prompt_id: "p1" });
+    assert.match(said.hookSpecificOutput.additionalContext, /dec_task_a/);
+    const [first] = listReportTasks(root);
+    if (finished) finishReportTask(root, first!.task_id, "completed");
+    hook(root, "Stop", { prompt_id: "p1" });
+    const followUp = hook(root, "UserPromptSubmit", { prompt: "continue", prompt_id: "p2" });
+    const second = listReportTasks(root).find((x) => x.task_id !== first!.task_id);
+    if (finished) assert.equal(second?.continues, first!.task_id, "the fixture must exercise a continuation");
+    else assert.equal(second, undefined, "the same task goes on");
+    assert.doesNotMatch(followUp?.hookSpecificOutput?.additionalContext ?? "", /Hunch memory for this task/, "an inherited selection is not listed again");
+    const edit = hook(root, "PreToolUse", { prompt_id: "p2", tool_name: "Edit", tool_input: { file_path: join(root, "src", "hub.ts"), new_string: "x" } });
+    const text = edit.hookSpecificOutput.additionalContext as string;
+    assert.doesNotMatch(text, /dec_task_a/, "said with the first prompt, and the agent still has it");
+    assert.doesNotMatch(text, /dec_other_b/);
+    assert.match(text, /con_block_hub/);
+  }
 });
 
 /** dec_hub_a and dec_hub_b both anchor src/hub.ts; con_other is a warning scoped elsewhere. */
@@ -656,4 +661,34 @@ test("task selection ranks an exact-file-scoped constraint above a broad-glob on
 
 test("nonTaskPromptReason still classifies an attributed agent-message as a hand-back", () => {
   assert.equal(nonTaskPromptReason("<agent-message from=x>done</agent-message>"), "subagent-hand-back");
+});
+
+test("an order to deploy, release or migrate brings what is recorded about doing so, blocking rules too", () => {
+  const all = records({
+    decisions: [dec("dec_window", "Deploys to production wait for the nightly backup"), dec("dec_stage", "Staging deploys", { decision: "Every push to main deploys to staging." }), dec("dec_notes", "Release notes are written by hand"), dec("dec_cart", "The cart keeps whole cents")],
+    constraints: [mkConstraint({ id: "con_day", statement: "Never deploy on a Friday", scope: [".github/workflows/deploy.yml"], severity: "blocking" }), mkConstraint({ id: "con_sql", statement: "Migrations only add columns", scope: ["migrations/**"], severity: "warning" })],
+  });
+  const top = (prompt: string) => selectForTask(all, prompt).top.map((x) => x.id).sort();
+  assert.deepEqual(top("Deploy the shop to production"), ["con_day", "dec_window"]);
+  assert.deepEqual(top("ok, please deploy it to staging"), ["con_day", "dec_stage"]);
+  assert.deepEqual(top("Tests are green. Ship it."), ["con_day", "dec_stage", "dec_window"]);
+  assert.deepEqual(top("publish version 3"), ["dec_notes"]);
+  assert.deepEqual(top("run the migrations"), ["con_sql"]);
+  for (const prompt of ["Fix the deploy script", "Deploy button should be green", "release the lock in the worker", "The deploy failed, why?", "Show the ship date in the cart", "Add a page about how we deploy"]) {
+    assert.deepEqual(top(prompt).filter((id) => ["con_day", "dec_window", "dec_stage"].includes(id)), [], prompt);
+  }
+});
+
+test("a rule about one helper comes for the one word it is about, and for no everyday word", () => {
+  const helper = (id: string, statement: string, scope: string[]) => mkConstraint({ id, statement, scope, severity: "warning" });
+  const all = records({ constraints: [
+    helper("con_today", "Today is always computed in Asia/Jerusalem with todayInShop, never from the UTC date", ["src/lib/dates.js"]),
+    helper("con_user", "Users are loaded with loadUser, which checks the page they came from", ["src/lib/user.ts"]),
+    helper("con_wide", "Receipts keep the original wording of the receiptText helper", ["src/**"]),
+    helper("con_sql", "SQL files use snake_case names", ["**/*.sql"]),
+  ] });
+  const top = (prompt: string) => selectForTask(all, prompt).top.map((x) => x.id);
+  for (const prompt of ["Add a delivery slot picker that offers slots from today until next week", "Write a function that says whether the coupon expires today", "Expire coupons at the end of today"]) assert.deepEqual(top(prompt), ["con_today"], prompt);
+  assert.ok(top("Add an export that names the file with the current date").includes("con_today"));
+  for (const prompt of ["Add a dark mode toggle to the settings page", "Show the user name in the header", "Print the receipt twice", "Bring the readme up to date", "Load the product images later", "Sort the cart by price"]) assert.deepEqual(top(prompt), [], prompt);
 });

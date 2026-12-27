@@ -61,7 +61,19 @@ December 2026, 240 runs with a mid-priced model, $19.60. The last column is the 
 | Turns per task | 4.2 | 7.8 | 4.2 | 4.1 |
 | Seconds, median | 12 | 19 | 14 | 13 |
 
-Between the two tries Hunch was improved, also by reading what went wrong in the traps. So the 1 is a little flattering; the 3 is the first, unseen result.
+Between 2.2.0's two tries Hunch was improved, also by reading what went wrong in the traps. So the 1 is a little flattering; the 3 is the first, unseen result.
+
+**2.3.0 (a build of the same evening, just before the release), in a folder where Claude Code also loads the project's rule files.** The runs above were in a temporary folder, where Claude Code skips them, so only the hooks spoke. Both versions ran side by side, 120 sessions, $8.72:
+
+| 60 traps, rule files loaded | 2.2.0 | 2.3.0 |
+| --- | --- | --- |
+| The task works | 60 | 60 |
+| Repeated the mistake | **0** | **0** |
+| Dollars per task | 0.073 | 0.073 |
+| Turns per task | 3.7 | 3.8 |
+| Seconds, median | 14.7 | 15.2 |
+
+2.3.0 does much more by itself, and it costs the same.
 
 ## What it can't show
 

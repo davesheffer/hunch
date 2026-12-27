@@ -91,7 +91,7 @@ test("cli:fold-held: stages held .hunch files into the next commit and never fai
   const f = fixture(t);
   for (const branch of ["main", "feat/x"]) {
     if (branch !== "main") git(f.root, "checkout", "-q", "-b", branch);
-    assert.equal(publicCommitHold(f.hunch)?.includes("next-commit"), true, `held on ${branch}`);
+    assert.equal(publicCommitHold(f.hunch)?.includes("next commit"), true, `held on ${branch}`);
   }
   assert.equal(f.capture("con_a"), "held");
   assert.equal(f.commits(), 1, "no commit of its own");
@@ -185,7 +185,7 @@ test("a held file the user edited after capture folds nothing, prints one reason
   git(f.root, "add", "u.txt");
   const result = userCommit(f.root);
   assert.equal(result.status, 0);
-  assert.match(result.stderr, /con_e\.json changed since Hunch held it/);
+  assert.match(result.stderr, /con_e\.json was changed after Hunch saved it/);
   assert.deepEqual(f.lastFiles(), ["u.txt"]);
   assert.ok("constraints/con_e.json" in f.heldList(), "the list is kept");
 });
@@ -242,6 +242,21 @@ test("a partial commit (git commit -- <path>) does not fold and leaves the real 
   git(f.root, "add", "b.txt");
   assert.equal(userCommit(f.root).status, 0);
   assert.ok(f.lastFiles().includes(".hunch/constraints/con_p.json"));
+});
+
+test("a commit with nothing staged stays what git makes of it: no commit, or an empty one", t => {
+  const f = fixture(t);
+  f.capture("con_n");
+  writeFileSync(join(f.root, "README.md"), "forgot to add this\n");
+  for (let i = 0; i < 2; i++) assert.equal(userCommit(f.root).status, 1, "nothing was added, so git makes no commit");
+  assert.equal(f.commits(), 1);
+  assert.equal(git(f.root, "diff", "--cached", "--name-only"), "", "and Hunch leaves nothing staged");
+  assert.equal(userCommit(f.root, "--allow-empty").status, 0);
+  assert.deepEqual(f.lastFiles(), [], "an empty commit, made to start a deploy, stays empty");
+
+  writeFileSync(join(f.root, "README.md"), "y\n");
+  assert.equal(userCommit(f.root, "-a").status, 0);
+  assert.ok(f.lastFiles().includes(".hunch/constraints/con_n.json"));
 });
 
 test("a commit rejected by a later hook leaves the list intact, and the next commit folds", t => {
@@ -491,10 +506,12 @@ test("a tracked .hunch deletion is never held or folded: one count line, the res
   f.capture("con_e");
   assert.deepEqual(Object.keys(f.heldList()).filter((p) => p.includes("con_")), ["constraints/con_e.json"], "the deletion is not recorded");
   heldFile(f.root, { ...f.heldList(), "constraints/con_d.json": "deleted" });
+  writeFileSync(join(f.root, "own.txt"), "own\n");
+  git(f.root, "add", "own.txt");
   const run = foldCli(f.root);
   assert.equal(run.status, 0);
   assert.match(run.stderr, /hunch: 1 tracked \.hunch\/ deletion\(s\) not folded: restore them or commit the deletion yourself/);
-  assert.equal(git(f.root, "diff", "--cached", "--name-only"), ".hunch/constraints/con_e.json");
+  assert.equal(git(f.root, "diff", "--cached", "--name-only"), ".hunch/constraints/con_e.json\nown.txt");
   commitFile(f.root, "u2.txt");
   assert.ok(!git(f.root, "show", "--name-status", "--format=", "HEAD").includes("con_d"), "the deletion is not in the commit");
   assert.equal(existsSync(join(f.hunch, "constraints", "con_d.json")), false, "the file is still deleted in the worktree");
@@ -538,7 +555,7 @@ test("a path ignored after the hold is dropped with one line; the rest folds", t
   git(f.root, "add", ".gitignore");
   const run = foldCli(f.root);
   assert.equal(run.status, 0);
-  assert.match(run.stderr, /1 held \.hunch\/ file\(s\) are now gitignored and were not folded/);
+  assert.match(run.stderr, /1 saved record file\(s\) stay out of this commit and on this machine: Git ignores them now[^\n]*`hunch sync` takes them along/);
   const staged = git(f.root, "diff", "--cached", "--name-only").split("\n");
   assert.ok(staged.includes(".hunch/constraints/con_j.json") && !staged.includes(".hunch/constraints/con_i.json"), staged.join(","));
   assert.ok(!("constraints/con_i.json" in f.heldList()), "dropped from the list");
@@ -721,19 +738,41 @@ test("a record made by hand leaves the generated docs as they are; an outdated r
   assert.equal(userCommit(f.root).status, 0);
   assert.ok(f.lastFiles().some((p) => p.startsWith(".hunch/decisions/")) && !f.lastFiles().includes("CLAUDE.md"));
   assert.equal(git(f.root, "status", "--porcelain", "--untracked-files=no"), "", "nothing generated is left behind");
-  assert.match(ruleSaid, /CLAUDE\.md no longer matches the memory; `hunch grounding --refresh`/);
-  cliRun("grounding", "--refresh");
+  assert.match(ruleSaid, /CLAUDE\.md no longer matches the memory; `hunch sync`/);
+  assert.doesNotMatch(cliRun("sync"), /no longer match/, "sync writes it and has nothing left to say");
   assert.match(readFileSync(join(f.root, "CLAUDE.md"), "utf8"), /Never import lodash/);
 });
 
 test("cli:check --staged stages the held records in the same run only when the pre-commit hook asks it to", t => {
   const f = fixture(t, undefined, { hook: false });
   f.capture("con_w");
+  writeFileSync(join(f.root, "own.txt"), "own\n");
+  git(f.root, "add", "own.txt");
   const check = (extra: NodeJS.ProcessEnv): string => {
     const r = spawnSync(process.execPath, [tsx, cli, "check", "--staged"], { cwd: f.root, env: { ...baseEnv, ...extra }, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     return git(f.root, "diff", "--cached", "--name-only");
   };
-  assert.equal(check({}), "");
+  assert.equal(check({}), "own.txt");
   assert.match(check({ HUNCH_WITH_HELD: "1" }), /con_w\.json/);
+});
+
+test("a commit that settles a finding leaves nothing changed behind, and the next one brings it along", t => {
+  const f = fixture(t);
+  const store = new HunchStore(hunchPaths(f.root));
+  store.json.put("findings", { id: "fnd_0123456789", title: "Slow start", observation: "4 s", severity: "medium", triage: "open", observed_at: "2026-01-01T00:00:00.000Z", affected_files: ["a.js"], provenance: { source: "agent_recorded", confidence: 0.7, evidence: [] } } as never);
+  store.close();
+  git(f.root, "add", "-A"); git(f.root, "commit", "-qm", "finding");
+  const file = join(f.hunch, "findings", "fnd_0123456789.json");
+  const triage = (): string => (JSON.parse(readFileSync(file, "utf8")) as { triage: string }).triage;
+  writeFileSync(join(f.root, "a.js"), "1\n"); git(f.root, "add", "a.js");
+  git(f.root, "commit", "-q", "-m", "fix: start faster (fnd_0123456789)");
+  const synced = spawnSync(process.execPath, [tsx, cli, "sync", "--from-hook", "--quiet"], { cwd: f.root, env: baseEnv, encoding: "utf8" });
+  assert.equal(synced.status, 0, synced.stderr);
+  assert.equal(git(f.root, "status", "--porcelain", "--untracked-files=no"), "", "npm version and other release tools refuse a changed tree");
+  writeFileSync(join(f.root, "b.js"), "1\n"); git(f.root, "add", "b.js");
+  assert.equal(userCommit(f.root).status, 0);
+  assert.equal(triage(), "resolved");
+  assert.ok(f.lastFiles().includes(".hunch/findings/fnd_0123456789.json"));
+  assert.equal(git(f.root, "status", "--porcelain", "--untracked-files=no"), "");
 });

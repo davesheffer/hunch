@@ -2,7 +2,7 @@
 
 <!-- Written by `npm run docs:reference`. Change tooling/docs-reference.data.mjs or the code, then run it again. -->
 
-Every command and every assistant tool. To learn what to use when, start with the [feature pages](README.md). In a terminal, `hunch help` lists the commands and `hunch help <command>` explains one.
+Every command and every assistant tool. To learn what to use when, start with the [feature pages](README.md). In a terminal, `hunch help --all` lists the commands and `hunch help <command>` explains one.
 
 - [Commands](#commands)
   - [Set up, update and remove](#set-up-update-and-remove)
@@ -31,7 +31,7 @@ Every command and every assistant tool. To learn what to use when, start with th
 | `--initiator <name>` | Which assistant started this command, so that its account is used for any drafting. |
 | `--cli-config <file>` | A file that describes another assistant's command line. |
 
-These leave in version 2.3 and are not described here: `hunch landscape`, `hunch spec-sync`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.
+These leave in version 2.3 and are not described here: `hunch landscape`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.
 
 ## Set up, update and remove
 
@@ -56,6 +56,7 @@ hunch init [options]
 | `--shared-sync` | The same as `--private-sync`. |
 | `--auto-commit` | Allow Hunch's own commits again after `--no-auto-commit`. |
 | `--no-auto-commit` | Never commit memory on this machine. Stays on for later runs. |
+| `--memory-only` | Only the memory folder: for a project that gets Hunch from the plugin for a Claude account. |
 | `--all-assistants` | Set up every assistant Hunch knows, also those not found here. |
 | `--details` | Print every step. |
 
@@ -146,6 +147,7 @@ hunch firmness [level] [options]
 
 | Option | What it does |
 | --- | --- |
+| `--here` | Only for this copy of the project on this machine; nothing the team shares changes. |
 | `--json` | Print the result as JSON, for a program. |
 
 ### hunch switches
@@ -282,7 +284,7 @@ hunch log [options]
 
 ### hunch timeline
 
-Show how the decisions about a file changed over time. *Seldom used.*
+Show how the decisions about a file changed over time.
 
 ```
 hunch timeline <target>
@@ -290,7 +292,7 @@ hunch timeline <target>
 
 ### hunch fragile
 
-List the parts of the code most likely to break. *Seldom used.*
+List the parts of the code most likely to break.
 
 ```
 hunch fragile [options]
@@ -333,6 +335,7 @@ hunch new <kind> [options]
 | `--rejected <text>` | An alternative that was turned down. Can be given more than once. |
 | `--evidence <text>` | What showed it. Can be given more than once. |
 | `--feature <topic>` | The decision's topic. A topic has one current decision. |
+| `--supersedes <dec_id>` | The decision this one replaces; it takes over that one's topic. |
 | `--file <path>` | A file or pattern it is about. Can be given more than once; a rule without one covers the whole project. |
 | `--component <cmp_id>` | The part of the code it is about, by id. Can be given more than once. |
 | `--severity <s>` | For a rule: `advisory` or `warning`. For a finding: `low`, `medium`, `high` or `critical`. |
@@ -349,7 +352,7 @@ hunch record-constraint <statement> [options]
 
 | Option | What it does |
 | --- | --- |
-| `--scope <globs>` | The files it covers, for example `src/store/**`. Separate several with commas. |
+| `--scope <globs>` | The files it covers, for example `src/store/**`. Separate several with commas; `!src/store/old/**` leaves files out. |
 | `--severity <s>` | `advisory`, `warning` or `blocking`. It blocks only after a person approves it. Default: `warning`. |
 | `--type <t>` | `security`, `performance`, `correctness`, `architecture` or `compliance`. Default: `correctness`. |
 | `--rationale <text>` | Why it must hold. |
@@ -446,7 +449,7 @@ hunch backfill [options]
 
 ### hunch sync
 
-Save a decision from one commit. The git hook runs this for you.
+Put memory, documents and team in order, and say what needs you. With a commit or an option it saves a decision from a commit; the git hook does that for you.
 
 ```
 hunch sync [sha] [options]
@@ -470,7 +473,7 @@ hunch sync [sha] [options]
 
 ### hunch capture-comments
 
-Turn `hunch-why:` and `hunch-rule:` comments in code into records. *Seldom used.*
+Turn `hunch-why:` and `hunch-rule:` comments in code into records.
 
 ```
 hunch capture-comments [options]
@@ -551,6 +554,7 @@ hunch edit <id> [options]
 | `--text <text>` | New decision / statement / symptom / observation. |
 | `--context <text>` | New context (decisions only). |
 | `--rationale <text>` | New rationale (constraints only). |
+| `--english <line>` | For a decision or rule in another language: one line in English, so that work in English finds it. |
 | `--keep-current` | When two people changed it at once: keep the text as it is now. |
 | `--json` | Print the result as JSON, for a program. |
 
@@ -680,7 +684,7 @@ hunch rule show <id> [options]
 
 ### hunch repair-ref
 
-Correct one file path in a decision. *Seldom used.*
+Correct one file path in a decision.
 
 ```
 hunch repair-ref <decision> [options]
@@ -694,7 +698,7 @@ hunch repair-ref <decision> [options]
 
 ### hunch adopt-drafts
 
-Accept old, never reviewed drafts as advice. *Seldom used.*
+Accept old, never reviewed drafts as advice.
 
 ```
 hunch adopt-drafts [options]
@@ -762,7 +766,7 @@ hunch escalations [options]
 
 ### hunch auto-review
 
-Let your assistant sort old drafts. *Seldom used.*
+Let your assistant sort old drafts.
 
 ```
 hunch auto-review [options]
@@ -884,7 +888,7 @@ hunch ci
 
 ### hunch change-id
 
-Print a fingerprint of a change that survives squashing and rewording. *Seldom used.*
+Print a fingerprint of a change that survives squashing and rewording.
 
 ```
 hunch change-id <base> [head] [options]
@@ -896,7 +900,7 @@ hunch change-id <base> [head] [options]
 
 ### hunch prove
 
-Print a sealed record of what one committed change did. *Seldom used.*
+Print a sealed record of what one committed change did.
 
 ```
 hunch prove <base> [result] [options]
@@ -1059,7 +1063,7 @@ hunch report [id] [options]
 
 ### hunch served
 
-Show which records reached an assistant, and which never did. *Seldom used.*
+Show which records reached an assistant, and which never did.
 
 ```
 hunch served [options]
@@ -1071,7 +1075,7 @@ hunch served [options]
 
 ### hunch footprint
 
-Show how much text Hunch adds to your assistant's conversation. *Seldom used.*
+Show how much text Hunch adds to your assistant's conversation.
 
 ```
 hunch footprint [options]
@@ -1115,7 +1119,8 @@ hunch private [dir] [options]
 | `--no-hook` | Leave the git hook as it is. |
 | `--no-auto-commit` | Don't commit and push the memory after each save. |
 | `--sync` | Commit and push the memory now. |
-| `--migrate` | Once: move the memory already in this repository there, and keep all new memory there. |
+| `--keep-public` | Leave the memory in this repository; only records marked private and what Hunch learns from commits go there. |
+| `--migrate` | Move out also what `.hunch/config.json` says stays public. |
 
 ### hunch work
 
@@ -1310,7 +1315,7 @@ hunch milestone [label]
 
 ### hunch revert-move
 
-Undo one memory commit. *Seldom used.*
+Undo one memory commit.
 
 ```
 hunch revert-move <sha>
@@ -1318,7 +1323,7 @@ hunch revert-move <sha>
 
 ### hunch fold-held
 
-Add waiting memory to the commit being made. The git hook runs this. *Seldom used.*
+Add waiting memory to the commit being made. The git hook runs this.
 
 ```
 hunch fold-held [options]
@@ -1331,7 +1336,7 @@ hunch fold-held [options]
 
 ### hunch merge-driver
 
-Merge two versions of a record. Git runs this. *Seldom used.*
+Merge two versions of a record. Git runs this.
 
 ```
 hunch merge-driver <base> <ours> <theirs> [path]
@@ -1339,7 +1344,7 @@ hunch merge-driver <base> <ours> <theirs> [path]
 
 ### hunch merge-driver-grounding
 
-Merge two versions of Hunch's note in the instruction files. Git runs this. *Seldom used.*
+Merge two versions of Hunch's note in the instruction files. Git runs this.
 
 ```
 hunch merge-driver-grounding <base> <ours> <theirs> [path]
@@ -1517,7 +1522,7 @@ hunch wiki [options]
 
 ### hunch drift
 
-List places where the memory and the code or documents disagree.
+List places where the memory and the code or documents disagree, with what to do about each.
 
 ```
 hunch drift [options]
@@ -1528,13 +1533,18 @@ hunch drift [options]
 | `--fail-on <kinds>` | Also fail on these kinds, separated by commas. |
 | `--public-only` | Use only what is committed in this repository, not the shared or private memory. |
 
-### hunch heal
+### hunch specs
 
-The same list, with what to do about each.
+List your specs and the documents that read like one, or mark a document as a spec.
 
 ```
-hunch heal
+hunch specs [options]
 ```
+
+| Option | What it does |
+| --- | --- |
+| `--mark <files...>` | Mark these documents as specs: adds `hunch: spec` at the top. |
+| `--json` | Print the result as JSON, for a program. |
 
 ### hunch stale
 
@@ -1563,7 +1573,7 @@ hunch index [options]
 
 ### hunch embed
 
-Prepare search by meaning. Needs an extra package. *Seldom used.*
+Prepare search by meaning. Needs an extra package.
 
 ```
 hunch embed [options]
@@ -1575,7 +1585,7 @@ hunch embed [options]
 
 ### hunch grounding
 
-Check that Hunch's note in the instruction files is up to date. *Seldom used.*
+Check that Hunch's note in the instruction files is up to date.
 
 ```
 hunch grounding [options]
@@ -1590,7 +1600,7 @@ hunch grounding [options]
 
 ### hunch reconcile-topics
 
-Find topics with two current decisions. *Seldom used.*
+Find topics with two current decisions.
 
 ```
 hunch reconcile-topics
@@ -1598,7 +1608,7 @@ hunch reconcile-topics
 
 ### hunch repair
 
-Follow renamed files after a commit. *Seldom used.*
+Follow renamed files after a commit.
 
 ```
 hunch repair [sha] [options]
@@ -1610,7 +1620,7 @@ hunch repair [sha] [options]
 
 ### hunch repair-provenance
 
-Reconnect decisions to commits after a squash merge. *Seldom used.*
+Reconnect decisions to commits after a squash merge.
 
 ```
 hunch repair-provenance [options]
@@ -1628,7 +1638,7 @@ hunch repair-provenance [options]
 
 ### hunch migrate
 
-Bring the records to the current format. *Seldom used.*
+Bring the records to the current format.
 
 ```
 hunch migrate
@@ -1636,7 +1646,7 @@ hunch migrate
 
 ### hunch compact
 
-Show old drafts that could be cleaned up. *Seldom used.*
+Show old drafts that could be cleaned up.
 
 ```
 hunch compact [options]
@@ -1650,7 +1660,7 @@ hunch compact [options]
 
 ### hunch eval
 
-Measure search quality on your own list of questions. *Seldom used.*
+Measure search quality on your own list of questions.
 
 ```
 hunch eval [options]
@@ -2296,13 +2306,13 @@ Takes: `topic`, `seed`, `deciding`.
 
 Save a decision a person made.
 
-Takes: `decision` (needed), `capture_token`, `task_id`.
+Takes: `decision` (needed), `capture_token`, `private`, `task_id`.
 
 ### hunch_record_correction
 
 Save a person's correction as a draft rule.
 
-Takes: `rule` (needed), `scope_hint_file`, `severity`, `applies_to_all`, `type`, `rationale`, `source_decision`, `private`, `capture_token`, `supersedes`, `task_id`.
+Takes: `rule` (needed), `english`, `scope_hint_file`, `severity`, `applies_to_all`, `type`, `rationale`, `source_decision`, `private`, `capture_token`, `supersedes`, `task_id`.
 
 ### hunch_challenge
 
@@ -2320,7 +2330,7 @@ Takes: `action`, `id`, `about`, `plan`, `skip`, `optional`, `revision`.
 
 Save something observed, or something a person is still weighing.
 
-Takes: `finding`, `thinking`, `task_id`.
+Takes: `finding`, `thinking`, `private`, `task_id`.
 
 ### hunch_findings
 

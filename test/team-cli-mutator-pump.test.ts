@@ -145,7 +145,7 @@ function seedRemotes(sandbox: string): { codeRemote: string; memoryRemote: strin
   return { codeRemote, memoryRemote };
 }
 
-test("shared CLI mutators pump their actual home and rejection leaves the next capture live", { timeout: 180_000 }, () => {
+test("shared CLI mutators pump their actual home and rejection leaves the next capture live", { timeout: 180_000 }, async () => {
   const sandbox = mkdtempSync(join(tmpdir(), "hunch-cli-pump-"));
   try {
     const { codeRemote, memoryRemote } = seedRemotes(sandbox);
@@ -170,6 +170,10 @@ test("shared CLI mutators pump their actual home and rejection leaves the next c
     writeFileSync(join(architect.root, `.hunch/decisions/${staleId}.json`), `${JSON.stringify(stalePublic, null, 2)}\n`);
     git(architect.root, "add", `.hunch/decisions/${staleId}.json`);
     git(architect.root, "commit", "-qm", "seed: legacy public stale decision");
+    // The code changes once more after the record; Git keeps whole seconds.
+    await new Promise((done) => setTimeout(done, 1100));
+    writeFileSync(join(architect.root, "src/app.ts"), `${readFileSync(join(architect.root, "src/app.ts"), "utf8")}// later\n`);
+    git(architect.root, "commit", "-qam", "chore: a later change");
     expectCli(architect, "stale", "--resync");
     assert.equal(existsSync(join(overlayRoot(architect), `.hunch/decisions/${staleId}.json`)), false,
       "shared resync cannot duplicate a public input into the overlay");

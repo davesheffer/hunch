@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
-import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { detachedNodeArgs } from "../core/detachedNode.js";
 import { hunchPaths } from "../core/paths.js";
 import { HunchStore } from "../store/hunchStore.js";
 import { pullHunchStatusDetailed, syncExistingHunch, unpushedMemory, type HunchPullStatus, type HunchPullFailureDetail } from "../extractors/git.js";
-import { ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, untrustedTeamStoreMessage, overlayMatchesTeamRemote, advertisedTeamRemoteContract } from "../integrations/team.js";
+import { ensureTeamOverlay, readTeamConfig, isTeamStoreTrusted, teamWiringConsented, untrustedTeamStoreMessage, otherTeamStoreMessage, overlayMatchesTeamRemote, advertisedTeamRemoteContract } from "../integrations/team.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
 import { pinSharedRemote, sharedRemoteFor } from "../integrations/sharedRoute.js";
 
@@ -23,7 +23,8 @@ export type TeamStoreOptions = {
   /** An ordinary read may use what a pull of the last minute brought (hooks run on every
    *  edit). For ten minutes after that it still answers at once, while another process pulls. */
   reuseRecentPull?: boolean;
-  /** With reuseRecentPull: wait for a pull older than a minute (a session that starts). */
+  /** With reuseRecentPull: wait for a pull older than a minute (a session's first prompt), unless
+   *  the session's start already fetched. */
   waitForNews?: boolean;
 };
 const REUSE_PULL_MS = 60_000;
@@ -52,6 +53,29 @@ function refreshInBackground(root: string, gitDir: string): boolean {
   } catch { return false; }
 }
 
+/** Memory kept in a repository of its own may have news from another computer or a teammate: fetch it
+ *  in the background, at most once a minute, for whatever reads the memory next. */
+export function fetchNewsInBackground(root: string, store: HunchStore): void {
+  try {
+    if (!store.privateDir) return;
+    const gitDir = join(dirname(store.privateDir), ".git"), asked = join(gitDir, "hunch-pull-asked");
+    if (!/^\s*\[remote /m.test(readFileSync(join(gitDir, "config"), "utf8"))) return;
+    const just = (f: string): boolean => existsSync(f) && Math.abs(Date.now() - statSync(f).mtimeMs) < REUSE_PULL_MS;
+    if (just(asked)) return;
+    if (just(join(gitDir, "hunch-last-pull.json"))) { writeFileSync(asked, ""); return; }
+    if (refreshInBackground(root, gitDir)) writeFileSync(asked, "");
+  } catch { /* the next session or prompt asks again */ }
+}
+
+/** The start of a session asked for news and it has come, so its first prompt need not wait again. */
+function newsHasCome(privateDir: string): boolean {
+  const gitDir = join(dirname(privateDir), ".git");
+  try {
+    const asked = statSync(join(gitDir, "hunch-pull-asked")).mtimeMs, { goodAt } = JSON.parse(readFileSync(join(gitDir, "hunch-last-pull.json"), "utf8")) as { goodAt?: number };
+    return typeof goodAt === "number" && goodAt > asked - REUSE_PULL_MS;
+  } catch { return false; }
+}
+
 /** The worker: one ordinary pull with every check of a command that waits for it, then the
  *  records an earlier push could not deliver. */
 export function teamRefresh(root: string): void {
@@ -60,6 +84,7 @@ export function teamRefresh(root: string): void {
     const { store } = openTeamStore(root);
     if (store.privateDir) {
       gitDir = join(dirname(store.privateDir), ".git");
+      if (store.mode === "private") pullHunchStatusDetailed(store.privateDir);
       if (store.privateAutoCommit && unpushedMemory(store.privateDir)) syncExistingHunch(store.privateDir, root, undefined, sharedRemoteFor(store));
     }
     store.close();
@@ -112,10 +137,11 @@ export function openTeamStore(root: string, opts: TeamStoreOptions = {}): {
     || !teamWiringConsented(root, advertisedTeam, store.privateDir)
     || !overlayMatchesTeamRemote(root, dirname(store.privateDir)))) {
     const consented = !!store.privateDir && teamWiringConsented(root, advertisedTeam, store.privateDir);
+    const why = otherTeamStoreMessage(advertisedTeam, store.privateDir);
     store.close();
     openStore = null;
     if (!consented && !isTeamStoreTrusted(root, advertisedTeam)) throw new Error(untrustedTeamStoreMessage(advertisedTeam));
-    throw new Error("the advertised team memory store is unavailable or tracks a different remote; refusing to read or write another graph");
+    throw new Error(why);
   }
 
   // Short-lived CLI processes need the same live edge as the long-lived MCP
@@ -138,7 +164,7 @@ export function openTeamStore(root: string, opts: TeamStoreOptions = {}): {
       remote,
       ...(opts.reuseRecentPull && !opts.requireFreshTeamMemory ? {
         reuseWithinMs: REUSE_PULL_MS,
-        ...(opts.waitForNews ? {} : { serveStale: { withinMs: SERVE_STALE_MS, refresh: (gitDir: string) => refreshInBackground(root, gitDir) } }),
+        ...(opts.waitForNews && !newsHasCome(store.privateDir) ? {} : { serveStale: { withinMs: SERVE_STALE_MS, refresh: (gitDir: string) => refreshInBackground(root, gitDir) } }),
       } : {}),
     }));
     // The route may be coherently rewritten while the bounded pull is blocked.

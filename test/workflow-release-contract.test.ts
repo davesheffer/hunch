@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { findTestRun } from "../tooling/release-prior-tests.mjs";
+
 // Git may check these text files out with CRLF on Windows. Assertions describe
 // YAML content and must not mistake a trailing carriage return for a job name.
 const ci = readFileSync(".github/workflows/ci.yml", "utf8").replace(/\r\n/g, "\n");
@@ -160,7 +162,8 @@ test("npm publication isolates OIDC from repository code and publishes only vali
   assert.match(validate, /npm ci/);
   assert.match(validate, /npm run build[\s\S]*HUNCH_TEST_COMPILED_CLI: "1"[\s\S]*npm run gate:release/,
     "the tagged gate prebuilds once and runs black-box journeys against the shipped CLI");
-  assert.match(validate, /npm run gate:release -- --tag "\$\{GITHUB_REF_NAME\}" --output release-gate\.json/);
+  assert.match(validate, /npm run gate:release -- --tag "\$\{GITHUB_REF_NAME\}" --test-proof "\$RUNNER_TEMP\/tests" --test-proof-run "\$TEST_RUN_ID" --output release-gate\.json/);
+  assert.doesNotMatch(release, /--delegate-test/, "a tagged release never leaves its test stage open");
   assert.match(validate, /npm pack --ignore-scripts --json --pack-destination release-candidate/,
     "the package candidate is packed with lifecycle scripts disabled");
   assert.match(validate, /manifest\.name !== PACKAGE_NAME/);
@@ -310,6 +313,63 @@ test("npm publication isolates OIDC from repository code and publishes only vali
     assert.doesNotMatch(script, /\$\{\{\s*steps\.metadata\.outputs\.(?:name|version|dist_tag)\s*\}\}/,
       "validated package metadata enters commands through environment variables, never shell source text");
   }
+});
+
+test("a release runs the suite once: it reuses main's proof of the same commit or tests on four machines", () => {
+  const prior = jobBlock(release, "prior-tests");
+  const shards = jobBlock(release, "test-shards");
+  const validate = jobBlock(release, "validate");
+  const publish = jobBlock(release, "publish");
+  // Finding a proof can only save time. It never fails a release or passes one.
+  assert.match(prior, /permissions:\n      contents: read\n      actions: read/);
+  assert.match(prior, /run: node tooling\/release-prior-tests\.mjs\n/);
+  assert.match(prior, /test-shard\.mjs verify-tests --dir "\$RUNNER_TEMP\/tests" --commit "\$GITHUB_SHA" --total 4$/m);
+  assert.match(prior, /proven: \$\{\{ steps\.keep\.outcome == 'success' \}\}/);
+  assert.equal([...prior.matchAll(/^        id: /gm)].length, [...prior.matchAll(/continue-on-error: true/g)].length,
+    "every step of the search may fail without failing the release");
+  assert.match(shards, /^        shard: \[1, 2, 3, 4\]$/m);
+  assert.match(shards, /if: \$\{\{ !cancelled\(\) && needs\.prior-tests\.outputs\.proven != 'true' \}\}/);
+  assert.match(shards, /HUNCH_TEST_COMPILED_CLI: "1"\n\s+HUNCH_TEST_SHARD: \$\{\{ matrix\.shard \}\}\/4\n[\s\S]*?run: npm test$/m);
+  assert.match(validate, /^    needs: \[prior-tests, test-shards\]$/m);
+  assert.match(validate, /if: \$\{\{ !cancelled\(\) && \(needs\.prior-tests\.outputs\.proven == 'true' \|\| needs\.test-shards\.result == 'success'\) \}\}/);
+  for (const job of [prior, shards, validate]) {
+    assert.doesNotMatch(job, /id-token:|environment:|\$\{\{\s*secrets\./, "nothing that runs repository code can publish");
+  }
+  // GitHub skips every job after a skipped one unless its condition is spelled out.
+  assert.match(publish, /if: \$\{\{ !cancelled\(\) && needs\.validate\.result == 'success' && needs\.platform-matrix-safety\.result == 'success' \}\}/);
+  assert.match(publish, /release gate does not prove that the test suite passed on this commit/,
+    "the publishing job checks the shards itself");
+  // The artifacts the release looks for are the ones CI uploads.
+  assert.match(jobBlock(ci, "test-shards"), /name: test-shard-node-24-\$\{\{ matrix\.shard \}\}-\$\{\{ github\.sha \}\}/);
+});
+
+test("only main's own push run of the same commit counts as an earlier test run", async () => {
+  const commit = "a".repeat(40);
+  const repository = "owner/repo";
+  const good = { id: 7, status: "completed", event: "push", head_sha: commit, head_branch: "main", path: ".github/workflows/ci.yml", head_repository: { full_name: repository } };
+  const all = [1, 2, 3, 4].map((shard) => ({ name: `test-shard-node-24-${shard}-${commit}`, expired: false }));
+  let clock = 0;
+  const find = (answers: Array<{ runs: unknown[]; artifacts: unknown[] }>) => {
+    let round = -1;
+    const at = () => answers[Math.min(round, answers.length - 1)];
+    clock = 0;
+    return findTestRun({
+      repository, commit,
+      api: async (path: string) => path.includes("/artifacts") ? { artifacts: at().artifacts } : (round += 1, { workflow_runs: at().runs }),
+      sleep: async (ms: number) => { clock += ms; }, now: () => clock,
+    });
+  };
+  assert.equal(await find([{ runs: [good], artifacts: all }]), 7);
+  assert.equal(await find([{ runs: [], artifacts: all }]), null);
+  for (const change of [{ event: "pull_request" }, { head_sha: "b".repeat(40) }, { head_branch: "other" }, { path: ".github/workflows/other.yml" }, { head_repository: { full_name: "fork/repo" } }]) {
+    assert.equal(await find([{ runs: [{ ...good, ...change }], artifacts: all }]), null, JSON.stringify(change));
+  }
+  assert.equal(await find([{ runs: [good], artifacts: all.slice(1) }]), null, "three shards are not a suite");
+  assert.equal(await find([{ runs: [good], artifacts: all.map((artifact) => ({ ...artifact, expired: true })) }]), null);
+  const running = { ...good, status: "in_progress" };
+  assert.equal(await find([{ runs: [running], artifacts: [] }, { runs: [running], artifacts: all }]), 7, "waits for shards still running");
+  assert.equal(await find([{ runs: [running], artifacts: [] }]), null, "but not for ever");
+  assert.ok(clock <= 12 * 60_000);
 });
 
 test("release dependency attacks cannot bypass either publication gate", () => {

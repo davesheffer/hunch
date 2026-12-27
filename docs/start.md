@@ -2,6 +2,8 @@
 
 You need [Node](https://nodejs.org) 22.13 or newer, and a project in git.
 
+**Using Claude Code?** [The plugin](features/plugin.md#get-it) does this step for you: it asks once in every project whether to add Hunch, and a yes sets up everything, in the cloud too.
+
 ## 1. Set it up
 
 ```bash
@@ -67,6 +69,28 @@ Look at `git status` first. You should see `.hunch/`, `.gitignore`, `.gitattribu
 
 From now on, new memory goes along with your own commits. Hunch makes no commits of its own unless you [choose that](features/quiet-git.md).
 
+## The commands you need
+
+Your assistant does the rest. In a terminal, these are enough:
+
+| Command | What it does |
+| --- | --- |
+| `hunch` | Shows what it remembers, what it did this week and what needs you |
+| `hunch sync` | Puts memory, documents and team in order |
+| `hunch why <file>` | Says why a file is the way it is |
+
+```console
+$ hunch
+🧠 Hunch in shop
+
+  Remembers    14 decisions, 3 rules
+  This week    4 saved, 9 shown to your assistant in 6 conversations, 1 change stopped
+  Needs you    1 rule and 1 decision to sign: tell your assistant "what needs my sign-off?"
+
+  hunch sync         put everything in order
+  hunch why <file>   why it is the way it is
+```
+
 ## Does your project have a history already?
 
 Let Hunch draft decisions from it:
@@ -87,11 +111,11 @@ These are drafts of low certainty. They are as good as your commit messages. If 
 The memory is part of your repository, so everybody can read it. That is often what you want. Two things to know:
 
 - Hunch leaves out what looks like a password or key, and warns about a path on your machine. It can't judge what is sensitive for your business.
-- To keep the memory out of the public repository, give it a [place of its own](features/private-work.md#keep-the-whole-memory-elsewhere): `hunch private --repo <address of a private repository>`.
+- To keep the memory out of the public repository, give it a [place of its own](features/private-work.md#keep-the-whole-memory-elsewhere): `hunch private --repo <address of a private repository>`. What was already recorded moves there too.
 
 ## For a team
 
-**The simple way:** commit the files from step 4 and push. Each teammate installs Hunch, pulls and runs `hunch init` once. The memory travels with the code, branch by branch.
+**The simple way:** commit the files from step 4 and push. Teammates only have to pull. In a new copy of the project, the first assistant session adds the Git hooks by itself. The memory travels with the code, branch by branch.
 
 **One memory for everybody, at once:** put the memory in its own private git repository. A decision then reaches the others without waiting for a merge. The first person connects it, before `hunch init`:
 
@@ -126,7 +150,16 @@ if [ -d shop ]; then (cd shop && hunch init); fi
 
 Without the second step your assistant still gets the memory and can add to it, but commits made in the session are not checked and don't bring waiting memory along.
 
-Memory saved in a web session has to be committed and pushed like your code, or it is gone when the session ends.
+If the project's memory is in a [shared repository](features/team.md), the setup script connects it first. The session needs access to that repository too:
+
+```bash
+npm i -g @davesheffer/hunch
+if [ -d shop ]; then (cd shop && hunch shared --trust && hunch init); fi
+```
+
+Without `--trust`, `hunch init` still sets up the session, but shows none of the team's memory.
+
+Memory saved in a web session has to be committed and pushed like your code, or it is gone when the session ends. Shared memory is pushed by itself.
 
 ## Check that it works
 
@@ -147,6 +180,8 @@ An assistant is called "verified" only after Hunch saw it work, so use it once f
 | The assistant doesn't know about Hunch | Restart it. In Codex, trust the commands in `/hooks` |
 | `missing post-commit, post-merge` | Run `hunch init`. Git hooks are not copied when you clone |
 | Your assistant is under "not configured" | Run `hunch init --all-assistants` |
+| "Hunch is off" at the start of a session | Your Node is older than 22.13. Update it and start a new session |
+| `npm publish` would put the memory into the package | List what you publish under `"files"` in `package.json`, or set `"private": true` if you never publish it |
 | Nothing is found for a file | Nothing is recorded about it yet. Save a decision or run `hunch backfill` |
 
 ## Update
@@ -157,7 +192,7 @@ In each project that uses Hunch:
 hunch update
 ```
 
-This updates Hunch and everything it set up in the project. Your own settings stay. Commit the changed files and restart your assistant. `hunch update --dry-run` shows what would happen. You can also ask your assistant to "update Hunch".
+This updates Hunch and everything it set up in the project. When the new version listens to more in an assistant you already use with Hunch, that is added too. Other assistants are left alone, and your own settings stay. Commit the changed files and restart your assistant. `hunch update --dry-run` shows what would happen. You can also ask your assistant to "update Hunch".
 
 ## Remove
 
@@ -167,6 +202,6 @@ hunch uninstall             # removes Hunch, keeps your memory in .hunch/
 hunch uninstall --purge     # removes the memory too
 ```
 
-Your own text in shared files stays. The command leaves a small file, `.hunch-removed`, so that nothing sets Hunch up here again. Commit it. To come back, delete it and run `hunch init`.
+Your own text in shared files stays. The command leaves a small file, `.hunch-removed`, so that nothing sets Hunch up here again. Commit it. To come back, delete it and run `hunch init`. With the [plugin](features/plugin.md) you can also ask your assistant to add Hunch back.
 
 Next: [How Hunch fits together](how-it-fits.md).

@@ -71,6 +71,31 @@ test("an index written and read in parts is the same file and the same records",
   assert.deepEqual(new JsonStore(paths).loadAll("edges"), []);
 });
 
+test("one file's symbols come out of a large index without the rest, and are the same as from the whole", (t) => {
+  const files = ["src/a.ts", process.platform === "win32" ? "src/odd 'one'.ts" : 'src/odd "one".ts', "src/שלום.ts", "src/none.ts"];
+  const root = project(t, Object.fromEntries(files.map((f) => [f, "export const a = 1;\n"]))), store = open(t, root);
+  const symbol = (i: number, file: string, name = `fn${i}`) => ({ id: `sym_${String(i).padStart(10, "0")}`, file, name, kind: "function", signature_hash: `sha1:${"0".repeat(200)}`, calls: [], called_by: [], metrics: { loc: 1, churn_90d: 0, bug_count: 0, fan_in: 0, fan_out: 0 }, last_changed: "" });
+  const all = Array.from({ length: 14_000 }, (_, i) => symbol(i, i % 2_000 === 0 ? files[(i / 2_000) % 3]! : `lib/f${i % 500}.ts`, i === 7 ? "src/a.ts" : undefined));
+  store.json.replaceAll("symbols", all as never);
+  const whole = open(t, root).recs("symbols");
+  assert.equal(whole.length, all.length);
+  for (const f of files) {
+    const fresh = open(t, root);
+    assert.ok(fresh.json.isLargeIndex("symbols"), "the case this is about");
+    const few = fresh.symbolsNaming(f);
+    assert.ok(few.length < 10, `${f}: only what names it is read`);
+    assert.deepEqual(few.filter((s) => s.file === f), whole.filter((s) => s.file === f), f);
+    const why = fresh.why(f);
+    assert.ok(fresh.json.isLargeIndex("symbols"), "explaining a file loads no more either");
+    fresh.recs("symbols");
+    assert.deepEqual(why, fresh.why(f), f);
+  }
+  // Written by another tool, or cut off: read as a whole, as before.
+  const index = join(root, ".hunch/symbols/index.json"), text = readFileSync(index, "utf8");
+  writeFileSync(index, JSON.stringify(JSON.parse(text)));
+  assert.equal(open(t, root).symbolsNaming("src/a.ts").filter((s) => s.file === "src/a.ts").length, 3);
+});
+
 test("a large project is parsed in a process of its own, with the same graph", (t) => {
   const files: Record<string, string> = {};
   for (let i = 0; i < 900; i++) files[`src/f${i}.ts`] = `import { f${i + 1} } from "./f${i + 1}";\nexport function f${i}() { return f${i + 1}(); }\n`;

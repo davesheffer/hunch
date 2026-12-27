@@ -14,8 +14,9 @@ import { hunchCliArgs } from "./cli-invocation.js";
 interface Fixture { sandbox: string; root: string; env: NodeJS.ProcessEnv }
 interface Run { status: number | null; out: string }
 
+/** No capture in the background: it would write its record while a test looks at the tree. */
 function git(f: Fixture, ...args: string[]): string {
-  return execFileSync("git", args, { cwd: f.root, env: f.env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  return execFileSync("git", args, { cwd: f.root, env: { ...f.env, HUNCH_SYNC: "1" }, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
 function hunch(f: Fixture, ...args: string[]): Run {

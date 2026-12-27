@@ -271,7 +271,7 @@ export function importStrays(store: HunchStore, scan: StrayScan): StrayImport {
           continue;
         }
         if (!present) {
-          store.putPrivate(stray.kind, stray.record as never);
+          store.putPrivate(stray.kind, stray.record as never, { asIs: true });
           result.imported.push(stray);
           continue;
         }

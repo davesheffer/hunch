@@ -40,18 +40,30 @@ function heredocWords(line: string): string[] {
   return words;
 }
 
+/** A segment's tokens, and its text from one token on as it was typed. */
+type Segment = string[] & { typedFrom?: (token: number) => string };
+
 /** Split a command into quote-aware segments (on newlines ; & | ( ) { } backtick), each a token list. */
-function segments(command: string): string[][] {
-  const out: string[][] = [];
-  let toks: string[] = [];
+function segments(command: string): Segment[] {
+  const out: Segment[] = [];
+  let toks: Segment = [];
+  let starts: number[] = [];
+  let start = -1;
   let cur = "";
   let has = false;
   let quote: string | null = null;
-  const endTok = () => { if (has) toks.push(cur); cur = ""; has = false; };
-  const endSeg = () => { endTok(); if (toks.length) out.push(toks); toks = []; };
+  const endTok = () => { if (has) { toks.push(cur); starts.push(start); } cur = ""; has = false; start = -1; };
+  const endSeg = (end: number) => {
+    endTok();
+    const at = starts;
+    toks.typedFrom = (token) => text.slice(at[token], end).replace(/\s*\d*>+\s*$/, "").trim();
+    if (toks.length) out.push(toks);
+    toks = []; starts = [];
+  };
   const text = stripHeredocs(command);
   for (let i = 0; i < text.length; i++) {
     const c = text[i]!;
+    if (start < 0 && !quote && !/[\s;|&(){}`]/.test(c)) start = i;
     if (quote) {
       if (c === quote) quote = null;
       else if (c === "\\" && quote === '"' && i + 1 < text.length) cur += text[++i]!;
@@ -66,11 +78,11 @@ function segments(command: string): string[][] {
       else cur += text[++i]!;
       has = true; continue;
     }
-    if (";|&\n\r(){}`".includes(c)) { endSeg(); continue; }
+    if (";|&\n\r(){}`".includes(c)) { endSeg(i); continue; }
     if (c === " " || c === "\t") { endTok(); continue; }
     cur += c; has = true;
   }
-  endSeg();
+  endSeg(text.length);
   return out;
 }
 
@@ -127,6 +139,7 @@ function nestedAnswer(command: string, segs: string[][]): boolean {
 /** The reason to refuse `command`, or null when it is allowed. */
 export function refusedLifecycleCommand(command: string, depth = 0): string | null {
   const reason = (shown: string) => `Only a person can approve a draft, clear a challenge, replace, retire, edit or re-link a rule. Ask the user to run: ${shown} (use the Nuryel UI or a human terminal; the hunch CLI will refuse this too when it is not run by a person)`;
+  const byHand = (shown: string) => `\`hunch record-constraint\` is for a person at a terminal. To save a rule the user gave you, call hunch_record_correction with their words, or end your answer with a \`Hunch rule:\` line where Hunch asked for one. To write exactly this rule themselves, the user can run: ${shown}`;
   const segs = segments(command);
   if (nestedAnswer(command, segs)) return "Only the user can answer a sign-off question, in their own message. Don't send the answer through another agent.";
   for (const tokens of segs) {
@@ -151,7 +164,10 @@ export function refusedLifecycleCommand(command: string, depth = 0): string | nu
     while (i + 1 < tokens.length && isInvocation(tokens[i + 1]!)) i++;
     // `hunch hook` reports what the person did in the host; only the host may say that.
     if (tokens.slice(i + 1).find((t) => !t.startsWith("-")) === "hook") return HOOK_REFUSED;
-    if (lifecycleSubcommand(tokens.slice(i + 1))) return reason(tokens.slice(i).join(" "));
+    if (lifecycleSubcommand(tokens.slice(i + 1))) {
+      const shown = tokens.typedFrom?.(i) || tokens.slice(i).join(" ");
+      return tokens.slice(i + 1).find((t) => !t.startsWith("-")) === "record-constraint" ? byHand(shown) : reason(shown);
+    }
   }
   return null;
 }

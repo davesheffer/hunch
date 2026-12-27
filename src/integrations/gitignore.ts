@@ -288,6 +288,16 @@ export function ignoreHunchMemory(root: string): GitignoreResult {
   return result;
 }
 
+/** Take that back: records are committed here again. */
+export function publishHunchMemory(root: string): void {
+  const file = assertSafeTopLevelConfigFile(root, ".gitignore");
+  if (existsSync(file)) {
+    const lines = readFileSync(file, "utf8").split("\n"), span = findBlock(lines, MEM_MARK, MEM_END);
+    if (span) writeFileAtomic(file, [...lines.slice(0, span.start), ...lines.slice(span.end + 1)].join("\n"));
+  }
+  ensureCloneExclude(root);
+}
+
 /** Ignore the derived code graph (`index: "local"`). */
 export function ignoreLocalIndex(root: string): GitignoreResult {
   const result = appendBlock(root, IDX_MARK, IDX_ENTRIES, IDX_END);

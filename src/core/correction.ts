@@ -8,6 +8,7 @@
  *   - buildCorrectionConstraint(): mint the Constraint record (human-confirmed
  *     only when vouched, scoped conservatively) that the pre-edit hook + CI guard then enforce.
  */
+import { inEveryFolder, isExclusion, pathMatchesGlob } from "./glob.js";
 import { isAbsolute } from "node:path";
 import { constraintId } from "./ids.js";
 import { toPosixTarget, repoRelativeTarget } from "./paths.js";
@@ -140,8 +141,9 @@ export interface CorrectionInput {
   vouched?: boolean;
 }
 
-/** Default rationales, exported so a later human countersign can replace the testimony
- *  wording without touching a rationale a person actually wrote. */
+/** The reason a confirmed correction gets when none was given. An unconfirmed one stays without:
+ *  text about its signature would still stand there once it is signed. Rules saved before that
+ *  carry the testimony wording, which a countersign replaces. */
 export const VOUCHED_CORRECTION_RATIONALE = "Captured from a human correction of the agent (Never Twice).";
 export const TESTIMONY_CORRECTION_RATIONALE =
   "Recorded by the agent as a correction, without a human confirmation — advisory testimony until a human countersigns it (`hunch review --confirm`) (Never Twice).";
@@ -189,7 +191,7 @@ export function buildCorrectionConstraint(input: CorrectionInput, now: string): 
   // accident, so fall back to "**" (which the severity guard below then keeps
   // non-blocking unless applies_to_all was explicitly set).
   const hinted = repoRelativeHint(input.scope_hint_file ? toPosixTarget(input.scope_hint_file) : "", input.root);
-  const scope = input.applies_to_all || !hinted || hinted === "." ? ["**"] : [hinted];
+  const scope = input.applies_to_all || !hinted || hinted === "." ? ["**"] : [inEveryFolder(hinted)];
   const repoWide = scope.length === 1 && scope[0] === "**";
 
   let severity: "advisory" | "warning" | "blocking" = input.severity ?? "warning";
@@ -223,7 +225,7 @@ export function buildCorrectionConstraint(input: CorrectionInput, now: string): 
     // rule that goes stale. Validated against the repo's real deps when supplied → never mints a
     // never-firing rule for a non-dependency. null when nothing derivable → falls back to scope.
     forbids: deriveForbids(rule, input.knownDeps),
-    rationale: input.rationale ?? (vouched ? VOUCHED_CORRECTION_RATIONALE : TESTIMONY_CORRECTION_RATIONALE),
+    rationale: input.rationale ?? (vouched ? VOUCHED_CORRECTION_RATIONALE : ""),
     source_decision: input.source_decision ?? null,
     violations: [],
     status: "active",
@@ -237,4 +239,28 @@ export function buildCorrectionConstraint(input: CorrectionInput, now: string): 
       ? { source: "human_confirmed", confidence: 1, evidence: [], last_verified: now }
       : { source: "agent_recorded", confidence: 0.75, evidence: wanted ? [WANTS_BLOCKING] : [], last_verified: now },
   } as Constraint;
+}
+
+/** The words of a rule without what may differ when it is said again: capitals, quotes, spaces and the last full stop. */
+const ruleKey = (rule: string): string => rule.normalize("NFKC").toLowerCase().replace(/[`"'“”„‘’«»]/g, "").replace(/\s+/g, " ").trim().replace(/[\s.!。;]+$/, "");
+/** The rule that already says this, in the same words. */
+export function sameRule(rules: readonly Constraint[], rule: string): Constraint | undefined {
+  const key = ruleKey(rule);
+  return key ? rules.find((c) => c.status !== "retired" && ruleKey(c.statement) === key) : undefined;
+}
+
+/** A draft said again: it covers the new place too, and what was known about it stays. */
+export function saidAgain(draft: Constraint, now: Constraint, input: CorrectionInput): Constraint {
+  // Said for a file the draft leaves out: the later word counts.
+  const kept = draft.scope.filter((g) => !(isExclusion(g) && now.scope.some((n) => n !== "**" && pathMatchesGlob(n, g.slice(1)))));
+  const scope = [...new Set([...kept, ...now.scope])];
+  const hadReason = !!draft.rationale.trim() && ![VOUCHED_CORRECTION_RATIONALE, TESTIMONY_CORRECTION_RATIONALE].includes(draft.rationale);
+  return {
+    ...now,
+    scope: scope.includes("**") ? ["**", ...scope.filter(isExclusion)] : scope,
+    rationale: hadReason ? draft.rationale : now.rationale,
+    severity: input.severity ? now.severity : draft.severity,
+    source_decision: now.source_decision ?? draft.source_decision,
+    violations: draft.violations,
+  };
 }

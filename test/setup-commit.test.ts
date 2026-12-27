@@ -20,7 +20,7 @@ async function captured(t: { after: (f: () => void) => void }, files: Record<str
   put("package.json", '{"name":"shop"}\n');
   git("add", "-A"); git("commit", "-qm", "Start");
   for (const [file, text] of Object.entries(files)) put(file, text);
-  git("add", "-A"); git("commit", "-qm", "Set up Hunch");
+  git("add", "-A"); git("commit", "-qm", "feat: set up Hunch");
   const store = new HunchStore(hunchPaths(root));
   tidyUp(t, root, store);
   store.json.ensureDirs();

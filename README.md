@@ -22,7 +22,7 @@ The memory lives in your git repository, as files. It works with Claude Code, Co
 
 We gave an assistant tasks in which the obvious first try was one that a teammate had already ruled out, found or decided. It repeated the known mistake in **60 of 69 runs without Hunch, and in 0 of 68 runs with it**.
 
-We wrote those tasks ourselves, and each is a trap on purpose. The assistant without Hunch had the code and the commit messages. The runs show that the memory arrives and is used. They don't show how often your team would hit such a mistake, and on a small task Hunch adds a few cents. [How it was measured](bench/team-ab/README.md), so that you can run it yourself. [All measurements of 2.2.0](bench/README.md), with ordinary tasks from real projects too: there Hunch costs about the same as no Hunch.
+We wrote those tasks ourselves, and each is a trap on purpose. The assistant without Hunch had the code and the commit messages. The runs show that the memory arrives and is used. They don't show how often your team would hit such a mistake, and on a small task Hunch adds a few cents. [How it was measured](bench/team-ab/README.md), so that you can run it yourself. [All measurements of 2.3.0](bench/README.md), with ordinary tasks from real projects too: there Hunch costs about the same as no Hunch.
 
 ## Start
 
@@ -34,11 +34,15 @@ cd your-project
 hunch init
 ```
 
+In Claude Code you don't even need that: with [the plugin](docs/features/plugin.md#get-it), your assistant offers Hunch in every project that has none, and one yes sets it up.
+
 Restart your assistant and tell it:
 
 > We keep sessions on the server. We turned signed tokens down, because they stay valid until they expire. Save that as a decision.
 
 In a new conversation, ask why sessions are kept on the server. That's all. Hunch only informs until you decide otherwise, and makes no commits of its own.
+
+In the terminal, three commands are enough: `hunch` shows what it remembers, what it did this week and what needs you, `hunch sync` puts everything in order, and `hunch why <file>` says why a file is the way it is.
 
 If your terminal can't find `hunch`, run `npx -y @davesheffer/hunch@latest init` in the project. For teams, public projects and Claude Code on the web, see [Start in five minutes](docs/start.md).
 
@@ -55,6 +59,7 @@ If your terminal can't find `hunch`, run `npx -y @davesheffer/hunch@latest init`
 | [Hunch Guard](docs/features/hunch-guard.md) | Checks commits and pull requests |
 | [Tasks](docs/features/tasks.md) | Shows what Hunch did for each piece of work |
 | [Team](docs/features/team.md) | Shares one memory between people and machines |
+| [One install for every project](docs/features/plugin.md) | Brings each project's memory to every Claude Code session, and connects your projects |
 | [Private work](docs/features/private-work.md) | Keeps unfinished or sensitive memory to yourself |
 | [Quiet git](docs/features/quiet-git.md) | Decides how memory gets into your git history |
 | [Project DNA and footprint](docs/features/dna-and-footprint.md) | Shows the project's habits, and how much text Hunch adds |

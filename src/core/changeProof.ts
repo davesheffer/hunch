@@ -7,7 +7,7 @@ import { deriveChangeIdentity } from "./changeIdentity.js";
 import { withFileImports } from "./externalImports.js";
 import { checkConformance } from "./conformance.js";
 import { compareCodeUnits } from "./canonicalOrder.js";
-import { pathMatchesGlob, pathsRelated } from "./glob.js";
+import { included, leavesOut, pathMatchesGlob, pathsRelated } from "./glob.js";
 import { discoverProjectDna } from "./projectDna.js";
 import { isInForce } from "./topics.js";
 import type { Constraint, Decision } from "./types.js";
@@ -261,7 +261,7 @@ function decisionMatchesPath(decision: Decision, path: string, scans: RepoScan[]
 }
 
 function constraintMatchesPath(constraint: Constraint, path: string): boolean {
-  return constraint.scope.some((scope) => scopeMatches(path, scope));
+  return included(constraint.scope).some((scope) => scopeMatches(path, scope)) && !leavesOut(path, constraint.scope);
 }
 
 function lastChangeAt(root: string, revision: string, path: string): string {

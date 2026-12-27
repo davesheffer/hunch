@@ -54,7 +54,7 @@ export function isFilterableSelectionId(id: string): boolean {
 const CONTINUATION_WORDS: ReadonlySet<string> = new Set([
   "continue", "continuing", "go", "on", "ahead", "proceed", "resume", "carry", "keep", "going",
   "yes", "yep", "yeah", "y", "ok", "okay", "sure", "please", "pls", "do", "it", "that", "this",
-  "next", "step", "again", "lgtm", "sounds", "good", "fine", "and", "the", "with", "now",
+  "thanks", "thank", "thx", "you", "great", "perfect", "nice", "cool", "next", "step", "again", "lgtm", "sounds", "good", "fine", "and", "the", "with", "now",
 ]);
 export function isBareFollowUp(prompt: string): boolean {
   const words = (prompt ?? "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -331,7 +331,7 @@ const PROPOSAL_CHARS = 4_000;
  *  is about the same subject. One everyday word that happens to be a name is not enough. */
 function proposedOption(prompt: string, alternatives: readonly string[], subject: ReadonlySet<string>): boolean {
   const lower = prompt.toLowerCase();
-  for (const alternative of alternatives) {
+  for (const alternative of prompt ? alternatives : []) {
     const name = optionName(alternative);
     const words = name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
     if (!words.length || words.join("").length < 3 || words.length > 8 || !lower.includes(words[0]!)) continue;
@@ -348,6 +348,19 @@ function proposedOption(prompt: string, alternatives: readonly string[], subject
   return false;
 }
 
+/** Words every codebase is full of: alone they never point at one rule. */
+const EVERYDAY_WORDS: ReadonlySet<string> = lexicalTokens("get set has make create update add delete remove list item name type value file data user id test index util utils helper main app config common base core shared service server client api page view model store state handler manager error result text string number read write load save run start stop open close check show send find build parse format init new old all one default options input output key code function module class component route request response query task job event log message content line path url code src lib first last next time");
+const MAX_FILES_OF_A_HELPER_RULE = 3;
+/** The subject of a rule about one helper ("always todayInShop", on dates.js): the words of the
+ *  statement that its file or the code it names is called after. No edit elsewhere brings such a
+ *  rule, so the prompt is its only chance and one of these words is enough. */
+function helperSubject(c: Constraint): ReadonlySet<string> {
+  if (!c.scope.length || c.scope.length > MAX_FILES_OF_A_HELPER_RULE || c.scope.some((s) => /[*?{]/.test(s) || !/\.\w+$/.test(s))) return new Set();
+  const stated = lexicalTokens(`${c.statement} ${c.english ?? ""}`);
+  const named = [...c.scope.map((s) => s.replace(/^.*\//, "").replace(/\..*$/, "")), ...(c.statement.match(CAMEL_IDENTIFIER) ?? []), ...(c.statement.match(/\b[a-z]+(?:_[a-z0-9]+)+\b/g) ?? [])];
+  return new Set([...lexicalTokens(named.join(" "))].filter((word) => stated.has(word) && !EVERYDAY_WORDS.has(word)));
+}
+
 interface Scored {
   id: string;
   kind: TaskSelectionKind;
@@ -358,6 +371,36 @@ interface Scored {
   termScore: number;
   priority: number;
   listable: boolean;
+}
+
+/** An order to run something ("deploy the shop to production"). It opens no file, so no edit brings
+ *  the rules for it, and its few words are too common to select any. What stands after the verb
+ *  tells the order from work on the script or the lock of that name. */
+const ORDER = String.raw`(?:^|[.!?;:,\n]\s*|\b(?:and|then)\s+)(?:(?:please|now|ok|okay|so|just|can you|could you|let'?s|go ahead and|we can|you can|i want to|i want you to|i need you to|time to|ready to)[ ,]+)*`;
+const NOT_A_THING = String.raw`(?!\s+(?:the\s+|a\s+|our\s+)?(?:\w+\s+)?(?:script|button|workflow|job|step|page|config|configuration|action|hook|key|log|logs|command|pipeline|lock|memory|mutex|resource|resources|handle|event|events|notes)\b)`;
+const OPERATIONS: ReadonlyArray<[order: RegExp, about: RegExp]> = [
+  [new RegExp(`${ORDER}(?:re-?)?(?:deploy|ship|promote|roll\\s?out)\\b${NOT_A_THING}`, "i"), /\b(?:re-?)?(?:deploy\w*|roll-?\s?outs?|go(?:es|ing)? live)\b|\bto prod(?:uction)?\b/i],
+  [new RegExp(`${ORDER}(?:release|publish|tag)\\b${NOT_A_THING}`, "i"), /\b(?:releas(?:e|es|ed|ing)|publish\w*)\b/i],
+  [new RegExp(`${ORDER}roll\\s?back\\b`, "i"), /\broll(?:s|ed|ing)?[- ]?back\w*\b|\bdeploy\w*\b/i],
+  [new RegExp(`${ORDER}(?:migrate|run (?:the |all )?(?:\\w+ )?migrations?)\\b`, "i"), /\bmigrat\w+\b/i],
+];
+const ENVIRONMENTS = [/\b(?:prod|production|live)\b/i, /\bstag(?:e|ing)\b/i];
+
+/** Names so many folders have that one of them alone says nothing. */
+const IN_EVERY_FOLDER = /^(?:index|main|mod|lib|init|__init__|app|page|layout|route|types?|utils?|helpers?|config|constants|styles?|test|readme|package|values|variables|outputs|dockerfile|makefile)\./i;
+/** The files a prompt names. People say "total.ts" or "cart/total.ts" for src/cart/total.ts: that is
+ *  the one recorded file with this name, when there is just one. */
+function recordedPaths(named: readonly string[], records: TaskSelectionRecords, exists?: (path: string) => boolean): string[] {
+  let files: Set<string> | null = null;
+  const out = new Set<string>();
+  for (const p of named) {
+    if (exists ? exists(p) : p.includes("/")) { out.add(p); continue; }
+    if (!exists || IN_EVERY_FOLDER.test(p)) continue;
+    files ??= new Set([...records.constraints.map((c) => c.scope), ...records.decisions.map((d) => d.related_files), ...records.bugs.map((b) => b.affected_files), ...records.findings.map((f) => f.affected_files)].flat());
+    const same = [...files].filter((f) => f.endsWith(`/${p}`) && exists(f));
+    if (same.length === 1) out.add(same[0]!);
+  }
+  return [...out];
 }
 
 /** Score live records against one prompt. Text fields per kind (title + rationale):
@@ -373,28 +416,38 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   let taskTerms = termTokens(promptIdentifiers);
   // Without an existence check (pure/offline) only a slashed token is trusted as a
   // path: "e.g.", "Node.js" or "v1.2" would otherwise match a broad glob.
-  const paths = promptPaths(promptText ?? "", opts.root).filter((p) => opts.pathExists ? opts.pathExists(p) : p.includes("/"));
+  const paths = recordedPaths(promptPaths(promptText ?? "", opts.root), records, opts.pathExists);
   if (!taskTerms.size && !paths.length) return { qualifying: [], top: [] };
   const base = PROFILE_BASE_SCORE.builder;
   // A pasted log or document proposes nothing.
   const said = stripHostBlocks(promptText ?? "").replace(/```[\s\S]*?(?:```|$)/g, " ").trim();
   const own = said.length <= PROPOSAL_CHARS ? said : "";
   // Tokenize every record once: the same tokens feed the document frequency and the score.
-  const candidates: Array<Omit<Scored, "pathHits" | "termScore"> & { tokens: Set<string>; anchors: readonly string[]; proposed?: boolean }> = [];
+  const candidates: Array<Omit<Scored, "pathHits" | "termScore"> & { tokens: Set<string>; anchors: readonly string[]; proposed?: boolean; order?: number; subject?: ReadonlySet<string> }> = [];
+  const orders = OPERATIONS.filter(([order]) => order.test(own)).map(([, about]) => about);
+  // 2: what the order does, 3: also where it goes. Another place than the one named is no help.
+  const answersOrder = (text: string): number => {
+    if (!orders.some((about) => about.test(text))) return 0;
+    const named = ENVIRONMENTS.filter((e) => e.test(own)), here = ENVIRONMENTS.filter((e) => e.test(text));
+    return !named.length || !here.length ? 2 : here.some((e) => named.includes(e)) ? 3 : 0;
+  };
   const consider = (id: string, kind: TaskSelectionKind, title: string, text: string[], anchors: readonly string[], priority: number, listable: boolean) => {
     candidates.push({ id, kind, title, tokens: termTokens(text.join(" ")), anchors, priority, listable });
   };
   for (const c of records.constraints) {
-    consider(c.id, "constraint", c.statement, [c.statement, c.rationale], c.scope,
+    consider(c.id, "constraint", c.statement, [c.statement, c.rationale, c.english ?? ""], c.scope,
       paths.reduce((best, path) => Math.max(best, constraintScore(c, "builder", path)), constraintScore(c, "builder", "")), c.severity !== "blocking");
+    if (orders.length) candidates[candidates.length - 1]!.order = answersOrder(c.statement);
+    if (!paths.length) candidates[candidates.length - 1]!.subject = helperSubject(c);
   }
   for (const d of records.decisions) {
     // The short name of a rejected option doesn't count here: whether it is proposed or merely
     // mentioned is for proposedOption to tell.
-    consider(d.id, "decision", d.title, [bareTitle(d.title), d.context, d.decision, ...d.alternatives_rejected.map(withoutShortName)], d.related_files,
+    consider(d.id, "decision", d.title, [bareTitle(d.title), d.context, d.decision, ...d.alternatives_rejected.map(withoutShortName), d.english ?? ""], d.related_files,
       base.decisions + (d.status === "accepted" ? 20 : 0) + (d.provenance.confidence ?? 0), true);
     const last = candidates[candidates.length - 1]!;
     last.proposed = proposedOption(own, d.alternatives_rejected, last.tokens);
+    if (orders.length) last.order = answersOrder(`${bareTitle(d.title)} ${d.decision}`);
   }
   for (const b of records.bugs) {
     consider(b.id, "bug", b.title, [b.title, b.symptom, b.root_cause], b.affected_files,
@@ -428,6 +481,8 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     const common = keys.filter((key) => (df.get(key) ?? 0) > MIN_DF_CAP);
     if (common.length) wordGroups.set(word, common);
   }
+  // "Up to date" is about no date.
+  const spoken = termTokens((promptText ?? "").replace(/\bup[- ]to[- ]date\b/gi, " "));
   const shortPrompt = lexicalTokens(stripQuotedText(stripHostBlocks(promptText ?? ""))).size < MIN_CONTENT_TOKENS;
   const strongIds = new Set([...scanIdentifiers(promptIdentifiers)].filter(([, strong]) => strong).map(([term]) => term));
   const rareTerms = new Map<string, { weight: number; strong: boolean }>();
@@ -446,7 +501,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   // another file, above all the past bug with this very symptom, keeps the normal bar.
   const namesItsFiles = paths.length > 0 && !FAILURE_LINE.test(promptText ?? "");
   const scored: Scored[] = [];
-  for (const { tokens, anchors, proposed, ...rest } of candidates) {
+  for (const { tokens, anchors, proposed, order, subject, ...rest } of candidates) {
     const words = new Set<string>();
     let identifiers = 0;
     let termScore = 0;
@@ -461,7 +516,11 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     const termsQualify = shortPrompt ? identifiers > 0 : words.size + IDENTIFIER_WEIGHT * identifiers >= needed;
     // A name the project turned down says as much as a near-unique identifier.
     if (proposed) termScore += Math.round(Math.log(1 + candidates.length) * 1000) * IDENTIFIER_WEIGHT;
-    if (pathHits > 0 || termsQualify || proposed) scored.push({ ...rest, pathHits, termScore });
+    if (order) termScore += Math.round(Math.log(1 + candidates.length) * 1000) * order;
+    // No edit follows an order, so a blocking rule about it is told here or not at all.
+    const onSubject = shortPrompt || !subject ? [] : [...words].filter((word) => spoken.has(word) && subject.has(word) && (df.get(word) ?? 0) < MIN_DF_CAP);
+    for (const word of onSubject) termScore += rareTerms.get(word)?.weight ?? 0;
+    if (pathHits > 0 || termsQualify || proposed || order || onSubject.length) scored.push({ ...rest, pathHits, termScore, listable: rest.listable || !!order });
   }
   // A record anchored to more of the files the prompt names outranks one that
   // shares a single (often hub) file with it; idf-weighted rare terms break the remaining ties.

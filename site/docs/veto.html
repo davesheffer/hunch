@@ -42,7 +42,7 @@
 <details class="menu"><summary>Veto</summary><nav aria-label="Documentation">
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
-<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto" aria-current="page">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto" aria-current="page">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
 <div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
@@ -70,6 +70,7 @@ Brings back 1 approach(es) this project decided against:
 
   If this is on purpose, record a new decision that supersedes the old one.</code></pre></div>
 <p>You see this when your assistant is about to make the change, when you commit, and on the pull request.</p>
+<p>A thing can be turned down for one use only. &quot;Redis sessions&quot; and &quot;JWT in localStorage&quot; warn when the change has to do with sessions or localStorage. Redis for a cache stays free.</p>
 <h2 id="in-the-terminal">In the terminal<a class="anchor" href="#in-the-terminal" aria-label="Link to In the terminal">#</a></h2>
 <div class="tbl" tabindex="0" role="region" aria-label="Command, What it does"><table><thead><tr><th scope="col">Command</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>hunch veto</code></td><td>Check what is staged</td></tr><tr><td><code>hunch veto --base main</code></td><td>Check a whole branch</td></tr><tr><td><code>hunch veto backfill</code></td><td>List what Hunch watches for, and what it can't check</td></tr></tbody></table></div>
 <div class="code"><button type="button" class="copy" data-copy="hunch veto backfill">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch veto backfill</b>
@@ -85,7 +86,7 @@ These warn. To make one block, a person confirms it: hunch review --accept &lt;d
 <h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
 <p><strong>The warning is right, but we changed our mind.</strong> Save a new decision and let it replace the old one: <code>hunch supersede &lt;old&gt; --by &lt;new&gt;</code>. The warning stops.</p>
 <nav class="turn" aria-label="More pages"><a href="/docs/sign-off"><span>Before</span>Sign-off</a><a class="next" href="/docs/hunch-guard"><span>Next</span>Hunch Guard</a></nav>
-<p class="edit">For version 2.2.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/veto.md">This page on GitHub</a></p>
+<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/veto.md">This page on GitHub</a></p>
 </main>
 <nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#when-you-use-it">When you use it</a><a href="#in-chat">In chat</a><a href="#in-the-terminal">In the terminal</a><a href="#make-it-block">Make it block</a><a href="#in-a-team">In a team</a><a href="#limits">Limits</a><a href="#common-problems">Common problems</a></nav>
 </div>

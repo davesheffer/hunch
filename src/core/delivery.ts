@@ -6,6 +6,8 @@
  * Keeping that boundary explicit makes delivery receipts truthful: callers
  * receipt only `delivered`, never every record returned by retrieval.
  */
+import { replacedNote } from "./standing.js";
+import { isKorean, isUnspaced, koreanStem, unspacedWords } from "./unspaced.js";
 import { hebrewStem } from "./hebrew.js";
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -13,7 +15,7 @@ import { isAbsolute, join } from "node:path";
 import type { AssembledContext } from "../store/hunchStore.js";
 import type { Component, Decision, Symbol } from "./types.js";
 import type { ExecutionObligation } from "./pipeline.js";
-import { pathMatchesGlob, pathsRelated } from "./glob.js";
+import { expandBraces, included, pathMatchesGlob, pathsRelated } from "./glob.js";
 import { toPosixTarget } from "./paths.js";
 import { isInForce } from "./topics.js";
 import { bareTitle } from "./standing.js";
@@ -146,7 +148,8 @@ export interface DeliveryOptions {
   /** Defaults to builder for day-to-day coding work. */
   profile?: DeliveryProfile;
   root?: string;
-  symbols?: readonly Pick<Symbol, "id" | "name" | "file">[];
+  /** Or how to get them: only an anchor that is no file here needs them, and there can be hundreds of thousands. */
+  symbols?: IndexedSymbols | (() => IndexedSymbols);
   components?: readonly Pick<Component, "id" | "status" | "paths">[];
   /** Full decision corpus lets the envelope explain only decisions it actually delivered. */
   decisionCorpus?: readonly Decision[];
@@ -181,6 +184,9 @@ type ProvenanceState = DeliveryProvenanceStatus;
 interface Candidate {
   ref?: DeliveryRef;
   mandatory: boolean;
+  /** Recorded for exactly the file asked about, or a rule for every file. */
+  own?: boolean;
+  general?: boolean;
   score: number;
   /** Among equal scores: what a person signed first, then the newest. */
   signed?: boolean;
@@ -276,10 +282,16 @@ function sourceTier(source: string | undefined): string {
   return source || "unknown";
 }
 
+/** The same few thousand words make up every record. */
+const stems = new Map<string, string>();
 /** One spelling for the forms of a word: merge, merges, merged, merging. */
 function stemToken(token: string): string {
-  if (!/^[a-z0-9]+$/.test(token)) return hebrewStem(token);
-  return withoutEnding(token).replace(/(?<=^.{4,})e$/, "");
+  let stem = stems.get(token);
+  if (stem === undefined) {
+    stem = /^[a-z0-9]+$/.test(token) ? withoutEnding(token).replace(/(?<=^.{4,})e$/, "") : isKorean(token) ? koreanStem(token) : hebrewStem(token);
+    if (stems.size < 20_000) stems.set(token, stem);
+  }
+  return stem;
 }
 function withoutEnding(token: string): string {
   if (/ie[sd]$/.test(token) && token.length > 5) return `${token.slice(0, -3)}y`;
@@ -295,8 +307,8 @@ function withoutEnding(token: string): string {
 
 export function lexicalTokens(value: string): Set<string> {
   const expanded = value.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
-  const words = expanded.match(/[\p{L}\p{N}]+/gu) ?? [];
-  return new Set(words.map(stemToken).filter((token) => token.length >= 3 && !TASK_STOP_WORDS.has(token)));
+  const words = (expanded.match(/[\p{L}\p{N}]+/gu) ?? []).flatMap((word) => (isUnspaced(word) ? unspacedWords(word) : [word]));
+  return new Set(words.map(stemToken).filter((token) => token.length >= (isUnspaced(token) || isKorean(token) ? 2 : 3) && !TASK_STOP_WORDS.has(token)));
 }
 
 function codeSyntaxTokens(value: string): Set<string> {
@@ -311,6 +323,9 @@ function codeSyntaxTokens(value: string): Set<string> {
   return out;
 }
 
+type IndexedSymbols = readonly Pick<Symbol, "id" | "name" | "file">[];
+const symbolsOf = ({ symbols }: DeliveryOptions): IndexedSymbols => (typeof symbols === "function" ? symbols() : symbols ?? []);
+
 interface QueryProfile {
   taskPhrase: boolean;
   evidenceTerms: Set<string>;
@@ -322,13 +337,12 @@ interface QueryProfile {
  * current problem. Low-authority memory must match the evidence terms too. */
 function queryProfile(target: string, options: DeliveryOptions): QueryProfile {
   const normalized = toPosixTarget(target.trim());
-  const exactSymbol = (options.symbols ?? []).some((symbol) =>
-    symbol.id === normalized || symbol.name === normalized || symbol.file === normalized || pathsRelated(symbol.file, normalized)
-  );
   const exactComponent = (options.components ?? []).some((component) => component.id === normalized);
   const hasWhitespace = /\s/.test(normalized);
   const pathLike = !hasWhitespace && (normalized.includes("/") || /\.[a-z0-9]{1,8}$/i.test(normalized));
-  const taskPhrase = !exactSymbol && !exactComponent && !pathLike && hasWhitespace;
+  const taskPhrase = !exactComponent && !pathLike && hasWhitespace && !symbolsOf(options).some((symbol) =>
+    symbol.id === normalized || symbol.name === normalized || symbol.file === normalized || pathsRelated(symbol.file, normalized)
+  );
   const allTerms = lexicalTokens(normalized);
   if (!taskPhrase) return { taskPhrase, evidenceTerms: new Set(), allTerms };
 
@@ -551,7 +565,7 @@ export function constraintScore(
 }
 
 function isSafeDeliveryAnchor(value: string): boolean {
-  const path = toPosixTarget(value);
+  const path = toPosixTarget(value).replace(/\/$/, ""); // "k8s/": a folder
   const segments = path.split("/");
   return !!path
     && !isAbsolute(path)
@@ -562,19 +576,20 @@ function isSafeDeliveryAnchor(value: string): boolean {
 function anchorResolves(anchor: string, target: string, options: DeliveryOptions): boolean {
   const normalized = toPosixTarget(anchor);
   if (!isSafeDeliveryAnchor(normalized)) return false;
-  const hasGlob = /[*?]/.test(normalized);
+  const hasGlob = /[*?]/.test(normalized) || expandBraces(normalized).length > 1;
   // A teammate may have learned it on a branch where the file already exists.
-  if (options.creating && normalized === toPosixTarget(target)) return true;
+  // It may be the first file in the folder the rule was made for.
+  if (options.creating && pathMatchesGlob(toPosixTarget(target), normalized)) return true;
   if (!hasGlob && options.root && existsSync(join(options.root, normalized))) return true;
   if (hasGlob && options.root && existsSync(join(options.root, toPosixTarget(target))) && pathMatchesGlob(target, normalized)) return true;
   if (!hasGlob && pathsRelated(normalized, target) && options.root && existsSync(join(options.root, toPosixTarget(target)))) return true;
-  return (options.symbols ?? []).some((symbol) =>
+  return symbolsOf(options).some((symbol) =>
     pathMatchesGlob(symbol.file, normalized) || (!hasGlob && pathsRelated(symbol.file, normalized))
   );
 }
 
 function symbolResolves(anchor: string, target: string, options: DeliveryOptions): boolean {
-  return anchor === target || (options.symbols ?? []).some((symbol) => symbol.id === anchor || symbol.name === anchor);
+  return anchor === target || symbolsOf(options).some((symbol) => symbol.id === anchor || symbol.name === anchor);
 }
 
 function componentResolves(id: string, target: string, options: DeliveryOptions): boolean {
@@ -919,7 +934,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   for (const constraint of ctx.constraints) {
     const retired = !options.historical && (constraint.status === "retired" || constraint.valid_to != null);
     const validation = validationState(
-      constraint.scope,
+      included(constraint.scope),
       (anchor) => anchorResolves(anchor, ctx.target, options),
       undefined,
       reachability,
@@ -932,13 +947,15 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       // Architect: the bonus must not reorder constraints against other kinds, so it is only an intra-constraint tiebreak.
       score: constraintScore({ ...constraint, provenance: {} }, profile, ctx.target, profile !== "architect"),
       ...madeBy(constraint),
+      own: namesTargetDirectly(constraint.scope, ctx.target),
+      general: included(constraint.scope).every((glob) => /^(?:\*\*\/)?\*{1,2}$/.test(glob)),
       tie: profile === "architect" && namesTargetDirectly(constraint.scope, ctx.target) ? DIRECT_HIT_BONUS : 0,
       tieGroup: profile === "architect" ? constraint.severity : undefined,
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? "constraint is retired at HEAD" : undefined,
       statement: constraint.statement,
-      line: `${constraint.id} | constraint/${constraint.severity} | ${quoteRecord(constraint.statement, constraint.severity === "blocking" ? Number.MAX_SAFE_INTEGER : 360)}${scopeNote(constraint.scope)} | ${sourceTier(constraint.provenance.source)}/${validation.state}`,
+      line: `${constraint.id} | constraint/${constraint.severity} | ${quoteRecord(constraint.statement, constraint.severity === "blocking" ? Number.MAX_SAFE_INTEGER : 360)}${replacedNote(constraint)}${scopeNote(constraint.scope)} | ${sourceTier(constraint.provenance.source)}/${validation.state}`,
     });
   }
 
@@ -969,6 +986,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       mandatory: false,
       score: PROFILE_BASE_SCORE[profile].decisions + (decision.status === "accepted" ? 20 : 0),
       ...madeBy(decision),
+      own: namesTargetDirectly(decision.related_files, ctx.target),
       provenance: validation.state,
       staleDetail: validation.detail,
       retiredDetail: retired ? `decision is ${decision.status} at HEAD` : undefined,
@@ -1000,6 +1018,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       mandatory: false,
       score: PROFILE_BASE_SCORE[profile].bugs + SEVERITY[bug.severity] * 10 + (bug.status === "open" || bug.status === "regressed" ? 10 : 0),
       ...madeBy(bug),
+      own: namesTargetDirectly(bug.affected_files, ctx.target),
       statement: bug.title,
       provenance: validation.state,
       staleDetail: validation.detail,
@@ -1025,6 +1044,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       mandatory: false,
       score: PROFILE_BASE_SCORE[profile].findings + SEVERITY[finding.severity] * 10,
       ...madeBy(finding),
+      own: namesTargetDirectly(finding.affected_files, ctx.target),
       statement: finding.title,
       provenance: validation.state,
       staleDetail: validation.detail,
@@ -1181,18 +1201,23 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   }
 
   const profileBoundedEligible: Candidate[] = [];
-  let nonBlockingHeadlines = 0;
+  const headlines = boundedEligible.filter((candidate) => candidate.ref && !candidate.mandatory);
+  const kept = headlines.slice(0, MAX_PROFILE_HEADLINES);
+  // What names this very file goes before a rule for every file.
+  for (const own of headlines.slice(MAX_PROFILE_HEADLINES).filter((candidate) => candidate.own)) {
+    const general = kept.findLastIndex((candidate) => candidate.general);
+    if (general < 0) break;
+    kept[general] = own;
+  }
+  const keep = new Set(kept);
   for (const candidate of boundedEligible) {
-    if (candidate.ref && !candidate.mandatory) {
-      if (nonBlockingHeadlines >= MAX_PROFILE_HEADLINES) {
-        omitted.push({
-          ...candidate.ref,
-          reason: "profile-cap",
-          detail: `${profile} delivery is capped at ${MAX_PROFILE_HEADLINES} non-blocking headlines; use hunch_why or a narrower task to expand this record`,
-        });
-        continue;
-      }
-      nonBlockingHeadlines++;
+    if (candidate.ref && !candidate.mandatory && !keep.has(candidate)) {
+      omitted.push({
+        ...candidate.ref,
+        reason: "profile-cap",
+        detail: `${profile} delivery is capped at ${MAX_PROFILE_HEADLINES} non-blocking headlines; use hunch_why or a narrower task to expand this record`,
+      });
+      continue;
     }
     profileBoundedEligible.push(candidate);
   }
@@ -1336,7 +1361,9 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       abstention.active ? `${abstention.withheld} weak prescriptive record(s) withheld by confidence/relevance abstention. ${abstention.retry_hint}` : "",
     ].filter(Boolean);
   if (notes.length) {
-    const footer = [`… ${notes.join(" ")}\n`, ...(unlisted ? [`… ${unlisted} more not shown.\n`] : [])].find((line) => accountedChars + charCount(line) <= cap);
+    const footer = [`… ${notes.join(" ")}\n`, ...(unlisted ? [`… ${unlisted} more not shown.\n`] : [])].find((line) => accountedChars + charCount(line) <= cap)
+      // Blocking rules alone can fill the budget. That more was left out is said all the same.
+      ?? (options.brief && blockingOverflow && unlisted ? `… ${unlisted} more record(s) not shown: ${theRest}.\n` : undefined);
     if (footer) {
       text += footer;
       accountedChars += charCount(footer);

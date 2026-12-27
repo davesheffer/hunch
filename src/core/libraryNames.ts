@@ -13,6 +13,9 @@
  *  client per request"): they count only when the rejected option is that thing and nothing else. */
 
 const TABLE = `
+node-cron, cron package: cron
+hotjar: @hotjar/browser static.hotjar.com
+google analytics, ga4: react-ga react-ga4 ga-4-react vue-gtag @next/third-parties/google googletagmanager.com google-analytics.com
 redux, redux toolkit, rtk: @reduxjs/toolkit react-redux redux-toolkit redux-saga redux-thunk
 mobx: mobx-react mobx-react-lite mobx-state-tree
 zustand
@@ -51,7 +54,7 @@ firebase, firestore: firebase-admin firebase_admin @firebase/* firebase-function
 supabase: @supabase/*
 elasticsearch, elastic search, elastic, elk: @elastic/elasticsearch elasticsearch elasticsearch-dsl elasticsearch_dsl github.com/elastic/go-elasticsearch github.com/olivere/elastic co.elastic org.elasticsearch spring-boot-starter-data-elasticsearch org.springframework.data.elasticsearch elastic.clients.elasticsearch searchkick image:elasticsearch image:logstash image:kibana tf:aws_elasticsearch* tf:elasticstack
 opensearch: @opensearch-project/opensearch opensearch-py opensearchpy org.opensearch image:opensearch tf:aws_opensearch*
-algolia: algoliasearch react-instantsearch instantsearch.js @algolia/*
+algolia: algoliasearch @algolia/*
 meilisearch, meili: image:meilisearch
 typesense: image:typesense
 solr: pysolr org.apache.solr image:solr
@@ -112,10 +115,11 @@ protobuf, protocol buffers: file:*.proto google.golang.org/protobuf protobufjs @
 grpc: file:*.proto @grpc/grpc-js @grpc/proto-loader grpc-web nice-grpc grpcio grpcio-tools grpclib google.golang.org/grpc io.grpc grpc/grpc grpc.net.client grpc.aspnetcore grpc.core tonic connectrpc.com/connect
 trpc: @trpc/*
 soap: node-soap zeep suds
-websocket, websockets, web sockets: ws socket.io socket.io-client github.com/gorilla/websocket nhooyr.io/websocket github.com/coder/websocket socketio python-socketio flask-socketio flask_socketio django-channels @nestjs/websockets org.springframework.web.socket org.java_websocket spring-boot-starter-websocket cboden/ratchet
+websocket, websockets, web sockets: ws socket.io socket.io-client github.com/gorilla/websocket nhooyr.io/websocket github.com/coder/websocket socketio python-socketio flask-socketio flask_socketio django-channels @nestjs/websockets @fastify/websocket org.springframework.web.socket org.java_websocket spring-boot-starter-websocket cboden/ratchet
 qemu: docker/setup-qemu-action
 socket.io, socketio: socket.io socket.io-client python-socketio flask-socketio flask_socketio
 signalr: @microsoft/signalr microsoft.aspnetcore.signalr
+onesignal: @onesignal/* react-onesignal onesignal-node onesignal-expo-plugin react-native-onesignal
 pusher: pusher-js pusher/pusher-php-server
 styled-components, styled components
 emotion: @emotion/*
@@ -127,7 +131,7 @@ chakra, chakra ui, chakra-ui: @chakra-ui/*
 ant design, antd: @ant-design/*
 shadcn: file:components.json cmd:shadcn
 radix, radix ui: @radix-ui/* radix-ui
-sass, scss: node-sass sass-loader sass-embedded
+sass, scss: node-sass sass-loader sass-embedded file:*.scss file:*.sass
 less: less-loader
 jquery, jquery ui: jquery-ui @types/jquery
 backbone: marionette
@@ -208,7 +212,7 @@ vert.x, vertx: io.vertx
 micronaut: io.micronaut
 quarkus: io.quarkus quarkus-*
 dagger: com.google.dagger dagger.hilt
-hilt: dagger.hilt
+hilt: dagger.hilt com.google.dagger.hilt
 koin: org.koin io.insert-koin
 retrofit: com.squareup.retrofit2 retrofit2
 okhttp: com.squareup.okhttp3 okhttp3
@@ -246,7 +250,7 @@ polars
 numpy
 scipy
 dask: dask-*
-spark, pyspark, apache spark: pyspark org.apache.spark image:spark tf:databricks
+spark, pyspark, apache spark: pyspark org.apache.spark image:spark tf:databricks tf:aws_emr* tf:google_dataproc*
 pydantic: pydantic-settings pydantic_settings pydantic-core
 marshmallow: marshmallow-* flask-marshmallow
 attrs: attr
@@ -294,7 +298,7 @@ gin: github.com/gin-gonic/gin github.com/gin-contrib
 echo: github.com/labstack/echo
 fiber: github.com/gofiber/fiber
 chi: github.com/go-chi/chi
-gorilla, gorilla mux, gorilla/mux: github.com/gorilla/mux github.com/gorilla
+gorilla mux, gorilla/mux: github.com/gorilla/mux
 logrus: github.com/sirupsen/logrus
 zap: go.uber.org/zap
 zerolog: github.com/rs/zerolog
@@ -415,7 +419,7 @@ launchdarkly, launch darkly: launchdarkly-* @launchdarkly/* ldclient github.com/
 s3, amazon s3, aws s3: @aws-sdk/client-s3 @aws-sdk/lib-storage multer-s3 s3fs github.com/aws/aws-sdk-go-v2/service/s3 software.amazon.awssdk.services.s3 com.amazonaws.services.s3 league/flysystem-aws-s3-v3 awssdk.s3 aws-sdk-s3 tf:aws_s3_bucket*
 minio: github.com/minio/minio-go io.minio image:minio
 aws sdk, aws-sdk, boto3, boto: @aws-sdk/* aws-sdk boto3 botocore github.com/aws/aws-sdk-go github.com/aws/aws-sdk-go-v2 software.amazon.awssdk com.amazonaws
-lambda, aws lambda, lambdas: @types/aws-lambda aws-lambda aws-cdk-lib/aws-lambda github.com/aws/aws-lambda-go com.amazonaws.services.lambda tf:aws_lambda_function
+lambda, aws lambda, lambdas: @types/aws-lambda aws-lambda aws-cdk-lib/aws-lambda github.com/aws/aws-lambda-go com.amazonaws.services.lambda tf:aws_lambda_function file:serverless.yml file:serverless.yaml
 serverless, serverless framework: serverless-* file:serverless.yml file:serverless.yaml file:serverless.ts cmd:serverless cmd:sls action:serverless/github-action
 sharp
 imagemagick: imagemagick gm wand magick cmd:convert cmd:magick rmagick mini_magick image:imagemagick imagick
@@ -441,6 +445,7 @@ jinja, jinja2: jinja2
 nunjucks
 mdx: @mdx-js/*
 ~docker: cmd:docker file:dockerfile file:docker-compose.yml file:compose.yaml
+php_codesniffer, php codesniffer, phpcs, phpcbf: squizlabs/php_codesniffer cmd:phpcs cmd:phpcbf
 docker compose, docker-compose, compose: file:docker-compose.yml file:docker-compose.yaml file:compose.yaml file:compose.yml cmd:docker-compose
 docker swarm, swarm: cmd:docker_swarm
 podman: cmd:podman cmd:buildah

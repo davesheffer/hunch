@@ -83,6 +83,15 @@ function usedBy(program: string, args: string[], cwd: string): string[] {
   return [];
 }
 
+/** Where a command works: its own `cd` first, else where the shell stands. */
+export function worksIn(command: string, cwd: string): string {
+  const to = /^\s*cd\s+(?:"([^"$`\n]+)"|'([^'\n]+)'|((?:[^\s"'$`;&|<>()\\]|\\.)+))\s*(?:&&|;|\n)/.exec(command);
+  if (!to) return cwd;
+  const dir = to[1] ?? to[2] ?? (/^[a-z]:\\/i.test(to[3]!) ? to[3]! : to[3]!.replace(/\\(.)/g, "$1"));
+  // Git Bash writes D:\work as /d/work.
+  return resolve(cwd, /^[a-z]:/i.test(cwd) ? dir.replace(/^\/([a-z])(?=\/|$)/i, "$1:") : dir);
+}
+
 /** Absolute paths, in the order the command names them. */
 export function usedFiles(command: string, cwd: string): string[] {
   if (command.length > 4_000 || !MAYBE.test(command)) return [];

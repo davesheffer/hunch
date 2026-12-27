@@ -108,7 +108,8 @@ function parseMarks(output: string): TestReport {
       block.push(ln.slice(baseIndent + 1));
     }
     const diag = block.join("\n").trim();
-    failMap.set(name, { test: name, message: diag ? `${name}\n${diag}` : name });
+    const file = /^\s*location: '(.+?):\d+:\d+'$/m.exec(diag)?.[1]; // node:test
+    failMap.set(name, { test: name, message: diag ? `${name}\n${diag}` : name, ...(file ? { file } : {}) });
     // Skip the consumed diagnostic block (issue #51): re-visiting it let
     // TAP-looking text QUOTED INSIDE an error message (assertion diffs in this
     // very repo quote "ok N - …" lines) parse as real results — a phantom pass

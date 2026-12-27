@@ -46,13 +46,13 @@ export function walkCommands(root) {
 
 const under = (name, list) => list.some((entry) => name === entry || name.startsWith(`${entry} `));
 
-function commandSection(name, command, summary, seldom) {
+function commandSection(name, command) {
   const args = command.registeredArguments.map((a) => {
     const label = `${a.name()}${a.variadic ? "..." : ""}`;
     return a.required ? `<${label}>` : `[${label}]`;
   });
   const options = command.options.filter((o) => !o.hidden);
-  const lines = [`${name.includes(" ") ? "####" : "###"} hunch ${name}`, "", `${summary}${seldom ? " *Seldom used.*" : ""}`, ""];
+  const lines = [`${name.includes(" ") ? "####" : "###"} hunch ${name}`, "", command.description(), ""];
   if (command.commands.length && !options.length && !args.length) return lines;
   lines.push("```", ["hunch", name, ...args, options.length ? "[options]" : ""].filter(Boolean).join(" "), "```", "");
   if (options.length) {
@@ -85,11 +85,10 @@ async function tools(spec) {
 
 export async function renderReference() {
   const { MCP_TOOL_GROUPS, MCP_MERGED_TOOLS } = await import(pathToFileURL(join(ROOT, "src/mcp/toolset.ts")).href);
-  const { SELDOM_USED } = await import(pathToFileURL(join(ROOT, "src/cli/seldomUsed.ts")).href);
   const root = await program();
   const commands = walkCommands(root);
-  const described = new Map(GROUPS.flatMap(([, list]) => Object.entries(list)));
-  const missing = [...commands.keys()].filter((n) => !described.has(n) && !under(n, LEAVING) && !INTERNAL.includes(n));
+  const described = new Map(GROUPS.flatMap(([, list]) => list.map((name) => [name, commands.get(name)?.description()])));
+  const missing = [...commands.keys()].filter((n) => !described.get(n) && !under(n, LEAVING) && !INTERNAL.includes(n));
   const gone = [...described.keys()].filter((n) => !commands.has(n));
 
   const all = await tools("all");
@@ -111,17 +110,17 @@ export async function renderReference() {
     "# Reference", "",
     "<!-- Written by `npm run docs:reference`. Change tooling/docs-reference.data.mjs or the code, then run it again. -->", "",
     "Every command and every assistant tool. To learn what to use when, start with the [feature pages](README.md). "
-      + "In a terminal, `hunch help` lists the commands and `hunch help <command>` explains one.", "",
+      + "In a terminal, `hunch help --all` lists the commands and `hunch help <command>` explains one.", "",
     "- [Commands](#commands)", ...GROUPS.map(([title]) => `  - [${title}](#${title.toLowerCase().replace(/[^a-z ]/g, "").replace(/ /g, "-")})`),
     "- [Tools for assistants](#tools-for-assistants)", "",
     "# Commands", "",
     "`<name>` must be given, `[name]` may be left out. Many commands take `--json`, which prints the result for a program.", "",
     ...table(["For every command", "What it does"], root.options.filter((o) => !o.hidden).map((o) => [`\`${o.flags}\``, cell(`${OPTIONS[`hunch ${o.long}`] ?? plain(o.description)}.`)])), "",
-    "These leave in version 2.3 and are not described here: `hunch landscape`, `hunch spec-sync`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.", "",
+    "These leave in version 2.3 and are not described here: `hunch landscape`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.", "",
   ];
   for (const [title, list] of GROUPS) {
     lines.push(`## ${title}`, "");
-    for (const [name, summary] of Object.entries(list)) lines.push(...commandSection(name, commands.get(name), summary, SELDOM_USED.includes(name)));
+    for (const name of list) lines.push(...commandSection(name, commands.get(name)));
   }
   lines.push("# Tools for assistants", "",
     "Your assistant calls these by itself; you ask in your own words. The everyday tools are always there. "

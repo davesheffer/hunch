@@ -11,6 +11,7 @@
  *   - fragility():      ranked fragility report with evidence
  */
 import { hebrewForms } from "../core/hebrew.js";
+import { isKorean, isUnspaced, koreanStem, unspacedWords } from "../core/unspaced.js";
 import { promptPaths } from "../core/taskSelection.js";
 import { isTestFile } from "../core/testFiles.js";
 import { isReadBug } from "../core/unreadBug.js";
@@ -20,10 +21,12 @@ import { sweepLeftoverWrites } from "../core/io.js";
 import { graphMissing } from "../core/graphStatus.js";
 import { resolve, join, dirname, isAbsolute, relative } from "node:path";
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
+import { cannotWriteIn } from "../core/io.js";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, samePlace, type HunchPaths } from "../core/paths.js";
 import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extractors/unread.js";
-import { retireRecord } from "../core/lifecycle.js";
+import { replacedRules, retireRecord } from "../core/lifecycle.js";
 import { ENTITY_KINDS, isUnsettled, type Component, type Constraint, type Bug, type Decision, type Symbol, type Edge, type Finding, type RejectedTripwire, type EntityKind, type EntityFor, type TaskRecord } from "../core/types.js";
+import { SCHEMA_VERSION } from "../core/migrate.js";
 import { ensureCloneExclude } from "../integrations/gitignore.js";
 import { isLocked, openDb, openMemoryDb, withIndexLock, withTx, type DB } from "./db.js";
 import { RESET_SQL, embedHash } from "./schema.js";
@@ -32,7 +35,7 @@ import { JsonStore } from "./jsonStore.js";
 import { guardHome } from "./privateGate.js";
 import { KeptRecords } from "./keptRecords.js";
 import { isPersonalKind, personalDir, workingPrivately } from "./personalHome.js";
-import { memoryPolicy, memoryPolicyProblem, readConfig, STRUCTURAL_KINDS, type HunchConfig, type MemoryPolicy } from "../core/config.js";
+import { memoryPolicy, memoryPolicyProblem, newerHunchNeeded, readConfig, STRUCTURAL_KINDS, type HunchConfig, type MemoryPolicy } from "../core/config.js";
 import { readRepoProfile } from "../core/repoProfile.js";
 import {
   checkoutCommonDir,
@@ -43,23 +46,24 @@ import {
   sameGitPublication,
   scopedLastChangeDates, unreadableRecordFile,
 } from "../extractors/git.js";
-import { MAX_PATH_CHARS, pathMatchesGlob, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
+import { MAX_PATH_CHARS, holdsEverywhere, included, isExclusion, leavesOut, pathMatchesGlob, scopeCovers, pathsRelated, isIndexedPath, matchSymbolsTiered } from "../core/glob.js";
 import { cochangeFor } from "../core/cochange.js";
 import { withServedDatabase } from "../core/served.js";
 import { normalizePath, rankTaskRecords, recordIdsOf, selectLatestTasks, selectTaskSlots, type RankingContext, type RankingQuery, type RankingWeights, type SlotOptions, type TaskSelection } from "../core/taskRanking.js";
 import { resolveTaskRankingMode } from "../core/taskRankingMode.js";
-import { currentForTopic, isInForce, isLive, liveForTopic } from "../core/topics.js";
+import { currentForTopic, isInForce, isLive, liveForTopic, reopened, replacedInCircle } from "../core/topics.js";
 import { supersedesEdge } from "../core/edges.js";
 import { isFixSubject, laterFixes, laterRewrites, repairedIds } from "../core/repairs.js";
 import { WHY_GENERATED_ID, WHY_RECORD_ID, type WhyById, type WhyChainLink, type WhyRecord } from "../core/whyRecord.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { isStrictBlocker, isVetoBlocker, type VetoTier } from "../core/strictgate.js";
-import { UNDECIDED_TITLE, threadsOf } from "../core/thoughts.js";
+import { UNDECIDED_TITLE, threadsOf, withoutUndone } from "../core/thoughts.js";
 import { effectiveForbids, type Forbids } from "../core/constraintmatch.js";
 import { ChangeContent, editContent, editsContent, strongestMatch, type EditedFile } from "../core/changeContent.js";
 import { draftGate } from "../core/tripwires.js";
 import { comebacks, decidedBy, gainedFacts, type Gained } from "../core/comeback.js";
 import { isProse } from "../core/codeView.js";
+import { onlyMoved, readWithEarlierNames, type RenamePair } from "../core/repair.js";
 import { judgeDecisionFiles, judgeRuleFiles } from "../core/ruleChanges.js";
 import { toldDecisions } from "../extractors/landing.js";
 import { standing, withDisputes } from "../core/standing.js";
@@ -181,6 +185,21 @@ export class MemoryUnavailable extends Error {
 const toldTitles = (hits: SearchHit[], told: ReadonlyMap<string, Decision>): SearchHit[] =>
   hits.map((h) => ({ ...h, title: (h.kind === "decisions" && told.get(h.ref)?.title) || h.title }));
 
+/** Where a record of this kind lies when it is committed with the code. */
+export const committedAt = (s: Pick<StaleRecord, "kind" | "id">): string => `.hunch/${s.kind}s/${s.id}.json`;
+export const cameAlong = (s: StaleRecord, lastChange: (file: string) => string): boolean => s.kind !== "finding" && Date.parse(lastChange(committedAt(s))) >= Date.parse(s.changed_at);
+
+const isMemoryFile = (path: string): boolean => path.startsWith(".hunch/");
+/** Said of a record file that Git's conflict markers were committed in, or null. */
+function heldTwice(file: string): string | null {
+  // Without the merge code, which every hook would then load: the last marker is one that closes.
+  const complete = (text: string): boolean => /^>/.test(text.match(/^(?:<{7}|>{7})(?= |\r?$)/gm)?.at(-1) ?? "");
+  try { return complete(readFileSync(file, "utf8")) ? "a Git merge left two versions in it; `hunch sync` puts them together" : null; } catch { return null; }
+}
+
+/** Kinds that say which files they are about. */
+const NAMES_FILES: ReadonlySet<EntityKind> = new Set(["decisions", "constraints", "bugs", "findings"]);
+
 export class HunchStore {
   readonly json: JsonStore;
   /** Optional PRIVATE overlay (HUNCH_PRIVATE_DIR) — a second store in a repo the
@@ -253,7 +272,7 @@ export class HunchStore {
 
   /** `publicOnly`: this repository's committed records alone. The overlay and the person's own
    *  records are neither needed nor read, so text meant for the public can hold none of them. */
-  constructor(private readonly paths: HunchPaths, opts: { publicOnly?: boolean } = {}) {
+  constructor(readonly paths: HunchPaths, opts: { publicOnly?: boolean } = {}) {
     this.publicOnly = !!opts.publicOnly;
     this.suppressPrivate = this.publicOnly;
     this.json = new JsonStore(paths);
@@ -368,6 +387,10 @@ export class HunchStore {
         }
       });
     }
+    const min = newerHunchNeeded(paths);
+    if (min) for (const json of [this.json, this.privateJson]) json?.setWriteGuard((kind) => {
+      if (!STRUCTURAL_KINDS.includes(kind)) throw new Error(`Refused: this project asks for Hunch ${min} or newer (memory.min_version in .hunch/config.json) and this is ${HUNCH_VERSION}; nothing was written. Run \`hunch update\`. Reading still works.`);
+    });
   }
 
   /** Human-facing warning for the compatibility-preserving env-first resolution.
@@ -445,7 +468,7 @@ export class HunchStore {
       if (!this.privateJson) {
         throw new Error(
           `Refused: the memory policy in .hunch/config.json routes ${kind ?? "this capture"} to the overlay, but no overlay is configured on this machine, so nothing was written. ` +
-          "Configure one with `hunch private <dir>`, `hunch shared --repo <url>`, or HUNCH_PRIVATE_DIR.",
+          "Tell the user. If the memory has an address, `hunch private --repo <its address>` (`hunch shared --repo <url>` for a team) connects it; `hunch private <dir>` and HUNCH_PRIVATE_DIR name a folder, and an empty one would be a second memory.",
         );
       }
       return "private";
@@ -546,6 +569,12 @@ export class HunchStore {
   /** Read a record by id from wherever it lives (private overlay wins on collision). */
   getRec<K extends EntityKind>(kind: K, id: string): EntityFor[K] | undefined {
     return this.getPrivateRec(kind, id) ?? this.json.get(kind, id);
+  }
+
+  /** Whether a decision was made and then thrown away, unlike one recorded as a "no" from the start. */
+  wasDiscarded(id: string): boolean {
+    const d = this.getRec("decisions", id);
+    return d?.status === "rejected" && !!d.valid_to;
   }
 
   /** Read a record only from the configured private overlay. Callers that must
@@ -652,9 +681,9 @@ export class HunchStore {
     const target = this.captureStore(kind, false);
     if (target.get(kind, id) || this.json.get(kind, id) || this.privateJson?.get(kind, id)) throw new Error(`${id} is already shared`);
     target.ensureDirs();
-    target.put(kind, record);
+    const shared = target.put(kind, record);
     personal.delete(kind, id);
-    return { record, home };
+    return { record: shared, home };
   }
 
   private captureStore(kind: EntityKind, isPrivate: Privacy): JsonStore {
@@ -849,7 +878,29 @@ export class HunchStore {
     return this.union(kind, false);
   }
 
+  private renamed: { pairs: readonly RenamePair[]; gone: (folder: string) => boolean; read: Map<object, object> } | null = null;
+  /** Read `fn`'s records as if they knew these renames: what covered a file under its earlier name
+   *  covers it under the new one too. Only for reading. */
+  whileRenamed<T>(pairs: readonly RenamePair[], gone: (folder: string) => boolean, fn: () => T): T {
+    if (!pairs.length) return fn();
+    const before = this.renamed;
+    this.renamed = { pairs, gone, read: new Map() };
+    try { return fn(); } finally { this.renamed = before; }
+  }
+  private readRenamed<R extends object>(record: R): R {
+    const r = this.renamed;
+    if (!r) return record;
+    let out = r.read.get(record) as R | undefined;
+    if (!out) r.read.set(record, (out = readWithEarlierNames(record, r.pairs, r.gone)));
+    return out;
+  }
+
   private union<K extends EntityKind>(kind: K, withPersonal: boolean): EntityFor[K][] {
+    const all = this.unionAsSaved(kind, withPersonal);
+    return this.renamed && NAMES_FILES.has(kind) ? all.map((r) => this.readRenamed(r as object) as EntityFor[K]) : all;
+  }
+
+  private unionAsSaved<K extends EntityKind>(kind: K, withPersonal: boolean): EntityFor[K][] {
     const pub = this.json.loadAll(kind);
     const priv = this.suppressPrivate ? [] : [...(this.privateJson?.loadAll(kind) ?? []), ...(withPersonal ? this.personalRecs(kind) : [])];
     if (!priv.length) return pub;
@@ -857,6 +908,12 @@ export class HunchStore {
     for (const r of pub) byId.set((r as { id: string }).id, r);
     for (const r of priv) byId.set((r as { id: string }).id, r);
     return [...byId.values()];
+  }
+
+  /** The symbols that name this file, and maybe others. */
+  symbolsNaming(file: string): EntityFor["symbols"][] {
+    const elsewhere = !this.suppressPrivate && (!!this.privateJson?.loadAll("symbols").length || this.personalRecs("symbols").length > 0);
+    return elsewhere ? this.allRecs("symbols") : this.json.loadNaming("symbols", file);
   }
 
   /** `allRecs`, one record at a time for a graph too large to hold beside its own index. */
@@ -932,28 +989,32 @@ export class HunchStore {
     return this.paths.root;
   }
 
-  /** Record files here that are not JSON any more, in any home. */
-  unparseableFiles(): string[] {
+  /** Record files here that nothing reads: not JSON any more, or with a value no record can have. The
+   *  code graph is rebuilt, never restored, so it isn't one of them. */
+  damagedFiles(): Array<{ file: string; why: string; loads: (text: string) => boolean }> {
     const homes: Array<[JsonStore | undefined, string]> = [[this.json, this.paths.hunch], [this.privateJson, this.privateDir ?? ""], [this.personalJson(), this.personalHunch]];
-    return homes.flatMap(([json, dir]) => json ? ENTITY_KINDS.flatMap((kind) => json.unreadableRecordFiles(kind)).map((name) => join(dir, name)).filter(unreadableRecordFile) : []);
+    return homes.flatMap(([json, dir]) => json ? ENTITY_KINDS.filter((k) => k !== "symbols" && k !== "edges").flatMap((kind) => json.skippedRecordFiles(kind)
+      .map(({ name, why }) => ({ file: join(dir, name), why: heldTwice(join(dir, name)) ?? why, loads: (text: string) => json.loads(kind, text) }))
+      // Records of a newer Hunch are fine; it is this one that is too old for them.
+      .filter(({ file }) => json.schemaVersion() <= SCHEMA_VERSION || unreadableRecordFile(file))) : []);
   }
 
   /** Write a record into the PRIVATE overlay (never the public repo). Throws if no
    *  HUNCH_PRIVATE_DIR is configured, so a "private" write can never silently land
    *  in the public `.hunch/`. */
-  putPrivate<K extends EntityKind>(kind: K, record: EntityFor[K]): EntityFor[K] {
+  putPrivate<K extends EntityKind>(kind: K, record: EntityFor[K], opts: { asIs?: boolean } = {}): EntityFor[K] {
     const id = (record as { id: string }).id;
     // An update stays where the record lives; a new one follows the switch.
     if (this.isPersonal(kind, id) || (this.keepsPersonal(kind) && !this.privateJson?.get(kind, id))) {
       const personal = this.openPersonal();
       personal.ensureDirs();
-      return personal.put(kind, record);
+      return personal.put(kind, record, opts);
     }
     if (!this.privateJson) {
       throw new Error("No private store configured — set HUNCH_PRIVATE_DIR to a directory Hunch can write sensitive records into.");
     }
     this.privateJson.ensureDirs();
-    return this.privateJson.put(kind, record);
+    return this.privateJson.put(kind, record, opts);
   }
 
   get db(): DB {
@@ -964,8 +1025,8 @@ export class HunchStore {
       try {
         this._db = openDb(this.paths.sqlite, { create: !this.indexInMemory });
       } catch (error) {
-        if (!isLocked(error)) throw error;
-        // Not even its tables can be made now: answer from an index of this process's own.
+        if (!isLocked(error) && !cannotWriteIn(this.paths.hunch)) throw error;
+        // Not even its tables can be made now, or nothing can be written here at all: answer from an index of this process's own.
         const own = this._db = openMemoryDb();
         this.standIn = true;
         withTx(own, () => this.rebuildKinds([...ENTITY_KINDS], this.indexMarks()));
@@ -1098,6 +1159,8 @@ export class HunchStore {
     const stale = new Set(all.filter((kind) => stored[kind] !== marks.kinds[kind]));
     // A decision's search text carries its components' names.
     if (stale.has("components")) stale.add("decisions");
+    // A thought is open again when the decision that settled it was thrown away.
+    if (stale.has("decisions")) stale.add("thoughts");
     // Symbols are most of the rows: replacing them one by one costs more than starting over.
     return stale.has("symbols") ? all : all.filter((kind) => stale.has(kind));
   }
@@ -1125,6 +1188,13 @@ export class HunchStore {
 
   /** Replace the rows of `kinds` inside the caller's transaction and store `marks`. */
   private rebuildKinds(kinds: readonly EntityKind[], marks: IndexMarks): Record<string, number> {
+    // The index holds records as they are saved, whatever is being read around it.
+    const renamed = this.renamed;
+    this.renamed = null;
+    try { return this.fillKinds(kinds, marks); } finally { this.renamed = renamed; }
+  }
+
+  private fillKinds(kinds: readonly EntityKind[], marks: IndexMarks): Record<string, number> {
     const db = this.db;
     const counts: Record<string, number> = {};
     const doing = new Set<EntityKind>(kinds);
@@ -1261,7 +1331,7 @@ export class HunchStore {
         insCon.run({ id: c.id, type: c.type, statement: c.statement, scope: JSON.stringify(c.scope),
           sev: c.severity, enf: c.enforcement, rat: c.rationale, sd: c.source_decision, viol: JSON.stringify(c.violations),
           ps: c.provenance.source, pc: c.provenance.confidence, pe: JSON.stringify(c.provenance.evidence) });
-        fts(c.id, "constraints", c.statement, `${c.rationale} ${c.scope.join(" ")}`);
+        fts(c.id, "constraints", c.statement, `${c.rationale} ${c.english ? `${c.english} ` : ""}${c.scope.join(" ")}`);
       }
       counts.constraints = cons.length;
     }
@@ -1291,7 +1361,7 @@ export class HunchStore {
       // Searchable for as long as it exists; the title says what it is wherever a hit is shown.
       const thoughts = this.allRecs("thoughts");
       // The state of the question, not of one person's entry: a teammate may have settled it.
-      const stateOf = new Map(threadsOf(thoughts).flatMap((thread) => thread.entries.map((e) => [e.id, thread.state] as const)));
+      const stateOf = new Map(threadsOf(withoutUndone(thoughts, (id) => this.wasDiscarded(id))).flatMap((thread) => thread.entries.map((e) => [e.id, thread.state] as const)));
       for (const t of thoughts) {
         fts(t.id, "thoughts", `${UNDECIDED_TITLE[stateOf.get(t.id) ?? t.state]}: ${t.question}`,
           `${t.considering} ${t.leaning ?? ""} ${t.ruled_out.map((r) => `${r.option} ${r.reason}`).join(" ")} ${t.files.join(" ")} ${t.who} ${t.settled_by ?? ""}`);
@@ -1448,7 +1518,10 @@ export class HunchStore {
       const matched = new Map<string, { weight: number; terms: number }>();
       let asked = 0;
       for (const term of terms) {
-        const refs = uses.all(toFtsQuery([term])!) as Array<{ ref: string }>;
+        const match = this.matchFor([term]);
+        const refs = match ? uses.all(match) as Array<{ ref: string }> : [];
+        // Two words, one of them in no record: the other one is what there is to find.
+        if (!refs.length && terms.length <= 2) continue;
         const weight = Math.log(1 + (total - refs.length + 0.5) / (refs.length + 0.5));
         asked += weight;
         for (const { ref } of refs) {
@@ -1456,10 +1529,11 @@ export class HunchStore {
           matched.set(ref, { weight: seen.weight + weight, terms: seen.terms + 1 });
         }
       }
+      if (!asked) return [];
       const rows = this.db.prepare(
         `SELECT ref, kind, title, snippet(search, 3, '[', ']', '…', 12) AS snippet, bm25(search) AS score
          FROM search WHERE search MATCH ? AND kind IN (${kinds}) ORDER BY score LIMIT ?`,
-      ).all(toFtsQuery(terms)!, Math.max(limit, 50)) as unknown as SearchHit[];
+      ).all(this.matchFor(terms) ?? '""', Math.max(limit, 50)) as unknown as SearchHit[];
       const scored = rows.map((hit) => ({ hit: { ...hit }, share: (matched.get(hit.ref)?.weight ?? 0) / asked, terms: matched.get(hit.ref)?.terms ?? 0 }))
         .filter((r) => r.terms > 1 || r.share >= 0.5)
         .map((r) => ({ hit: r.hit, answers: r.hit.score * r.share }))
@@ -1472,7 +1546,24 @@ export class HunchStore {
 
   /** The MATCH expression for a free-text query. */
   private ftsMatch(query: string): string | null {
-    return toFtsQuery(this.queryTerms(query));
+    return this.matchFor(this.queryTerms(query));
+  }
+
+  /** Search words as a tolerant FTS5 MATCH expression, or null for none. */
+  private matchFor(terms: readonly string[]): string | null {
+    // Quoted, and OR-ed so recall is high. A prefix match is for partial words: on a word of up
+    // to three letters it finds a different one ("to" -> token, total).
+    const forms = terms.flatMap((term) => isUnspaced(term) ? this.runsWith(term).map((run) => `"${run}"`)
+      : isKorean(term) ? [`"${koreanStem(term)}"*`]
+      : hebrewForms(term).map((t) => [...t].length > 3 ? `"${t}"*` : `"${t}"`));
+    return forms.length ? forms.join(" OR ") : null;
+  }
+
+  /** The indexed runs of text a Chinese or Japanese word stands in: without spaces, the index
+   *  holds whole phrases as one word. Throws without FTS5, where the caller scans the text itself. */
+  private runsWith(word: string): string[] {
+    this.db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS temp.search_words USING fts5vocab('main', 'search', 'row')`);
+    return (this.db.prepare(`SELECT term FROM temp.search_words WHERE instr(term, ?) ORDER BY doc DESC LIMIT 100`).all(word) as Array<{ term: string }>).map((r) => r.term);
   }
 
   /** The words of a query to look up. A pasted log has thousands, more than FTS5 takes: the
@@ -1482,7 +1573,7 @@ export class HunchStore {
     if (terms.length <= MAX_SEARCH_TERMS) return terms;
     try {
       const uses = this.db.prepare(`SELECT count(*) c FROM (SELECT 1 FROM search WHERE search MATCH ? LIMIT 1000)`);
-      const used = terms.slice(0, MAX_COUNTED_TERMS).map((term) => ({ term, n: (uses.get(`"${term}"`) as { c: number }).c })).filter((t) => t.n);
+      const used = terms.slice(0, MAX_COUNTED_TERMS).map((term) => ({ term, n: (uses.get(this.matchFor([term]) ?? '""') as { c: number }).c })).filter((t) => t.n);
       return used.sort((a, b) => a.n - b.n).slice(0, MAX_SEARCH_TERMS).map((t) => t.term);
     } catch {
       return terms.slice(0, MAX_SEARCH_TERMS);
@@ -1585,7 +1676,7 @@ export class HunchStore {
    * where this fallback is the only search there is. Escaping keeps the term literal;
    * leaving `_` unescaped would silently over-match instead. */
   private likeSearch(query: string, limit: number, kind?: string, allowedIds?: readonly string[]): SearchHit[] {
-    const terms = (query.toLowerCase().match(/[\p{L}\p{N}_]+/gu)
+    const terms = (query.toLowerCase().match(/[\p{L}\p{N}_]+/gu)?.flatMap((term) => (isUnspaced(term) ? unspacedWords(term) : [term]))
       ?? [query.toLowerCase().trim()].filter(Boolean)).slice(0, 32);
     if (!terms.length) return [];
     const predicates = terms.map(() => `(lower(title) LIKE ? ESCAPE '\\' OR lower(body) LIKE ? ESCAPE '\\')`).join(" OR ");
@@ -2166,10 +2257,9 @@ export class HunchStore {
    *  that has already narrowed the graph (why()'s `canRead` visibility filter) ask
    *  the question over exactly the records it may see, rather than all of them. */
   isKnownPath(t: string, graph?: { symbols: readonly Symbol[]; components: readonly Component[] }): boolean {
-    const symbols = graph?.symbols ?? this.allRecs("symbols");
+    if (isRepoFile(this.paths.root, t)) return true; // one look, where the index can be millions of lines
     const components = graph?.components ?? this.allRecs("components");
-    return isIndexedPath(t, symbols.map((s) => s.file), components.map((c) => c.paths))
-      || isRepoFile(this.paths.root, t);
+    return isIndexedPath(t, (graph?.symbols ?? this.allRecs("symbols")).map((s) => s.file), components.map((c) => c.paths));
   }
 
   private isFolder(t: string): boolean {
@@ -2198,7 +2288,8 @@ export class HunchStore {
     const decisions = this.told(this.allRecs("decisions")).filter(opts.canRead ?? (() => true));
     const bugs = this.allRecs("bugs").filter(isReadBug).filter(opts.canRead ?? (() => true));
     const constraints = this.allRecs("constraints").filter(opts.canRead ?? (() => true));
-    const symbols = this.allRecs("symbols").filter(opts.canRead ?? (() => true));
+    // A file that is there is matched by its exact name only, so the others need not be read.
+    const symbols = (isRepoFile(this.paths.root, target) ? this.symbolsNaming(target) : this.allRecs("symbols")).filter(opts.canRead ?? (() => true));
     const components = this.allRecs("components").filter(opts.canRead ?? (() => true));
     const asOf = opts.asOf;
 
@@ -2228,13 +2319,16 @@ export class HunchStore {
     const fileMatch = (files: string[]) =>
       files.some((f) => f === target || (isPath && suffixMatch(f)) || fileSet.has(f) || (inFolder !== null && f.startsWith(inFolder)));
 
+    // A record about a folder or a pattern is about the files in it.
+    const about = (files: string[]): boolean => fileMatch(files) || (isPath && files.some((f) => pathMatchesGlob(target, f)));
+
     return {
       target,
       decisions: decisions.filter(
-        (d) => (fileMatch(d.related_files) || d.related_components.some((c) => components.find((x) => x.id === c && fileMatch(x.paths))))
+        (d) => (about(d.related_files) || d.related_components.some((c) => components.find((x) => x.id === c && fileMatch(x.paths))))
           && inWindow(d.valid_from, d.valid_to, asOf)).sort(listingOrder),
-      bugs: bugs.filter((b) => fileMatch(b.affected_files) || b.affected_symbols.some((s) => symIds.has(s))).sort(listingOrder),
-      constraints: constraints.filter((c) => c.scope.some((g) => pathMatchesGlob(target, g) || [...fileSet].some((f) => pathMatchesGlob(f, g)))
+      bugs: bugs.filter((b) => about(b.affected_files) || b.affected_symbols.some((s) => symIds.has(s))).sort(listingOrder),
+      constraints: constraints.filter((c) => (scopeCovers(target, c.scope) || [...fileSet].some((f) => scopeCovers(f, c.scope)))
         && inWindow(c.valid_from, c.valid_to, asOf)).sort(listingOrder),
       symbols: matchedSymbols,
       components: components.filter((c) => c.paths.some((g) => pathMatchesGlob(target, g) || [...fileSet].some((f) => pathMatchesGlob(f, g)))),
@@ -2440,7 +2534,7 @@ export class HunchStore {
    *  `isKnownPath`. */
   resolveNodeIds(target: string): string[] {
     const t = repoRelativeTarget(target, this.paths.root);
-    const sym = matchSymbolsTiered(t, this.allRecs("symbols"), isRepoFile(this.paths.root, t)).slice(0, 20);
+    const real = isRepoFile(this.paths.root, t), sym = matchSymbolsTiered(t, real ? this.symbolsNaming(t) : this.allRecs("symbols"), real).slice(0, 20);
     if (sym.length) return sym.map((r) => r.id);
     const cmp = this.db.prepare(`SELECT id FROM components WHERE id = ? OR name = ? LIMIT 5`).all(t, t) as Array<{ id: string }>;
     return cmp.map((r) => r.id);
@@ -2600,7 +2694,7 @@ export class HunchStore {
     const all = this.allRecs("constraints");
     const asOf = opts.asOf;
     return all
-      .filter((c) => c.scope.some((g) => pathMatchesGlob(scope, g) || pathMatchesGlob(g, scope) || g === scope))
+      .filter((c) => c.scope.some((g) => !isExclusion(g) && (pathMatchesGlob(scope, g) || pathMatchesGlob(g, scope) || g === scope)) && !leavesOut(scope, c.scope))
       .filter((c) => (asOf ? inWindow(c.valid_from, c.valid_to, asOf) : c.status !== "retired"))
       .sort((a, b) => sev(b.severity) - sev(a.severity));
   }
@@ -2765,6 +2859,12 @@ export class HunchStore {
     /** Completeness of `diff` as produced for a gate (a GateDiff fits). */
     diffStatus?: DiffStatus;
   }): CheckReport {
+    const an = analyzeDiff(diff);
+    const renames = [...an.changes.values()].flatMap((c) => (c.from && !c.copied ? [{ before: c.from, after: c.file }] : []));
+    return this.whileRenamed(renames, opts.diffStatus?.folderGone ?? (() => false), () => this.checkReport(files, diff, an, renames, opts));
+  }
+
+  private checkReport(files: string[], diff: string, an: DiffAnalysis, renames: readonly RenamePair[], opts: Parameters<HunchStore["buildCheckReport"]>[2]): CheckReport {
     // publicOnly excludes the private overlay from THIS report — required for any output
     // that may be posted publicly (the CI PR comment), since a posted comment is a leak
     // surface equal to a committed file. Local `hunch check` / the pre-edit hook omit it
@@ -2773,7 +2873,10 @@ export class HunchStore {
     this.suppressPrivate = opts.publicOnly ?? false;
     try {
     const direct = new Map<string, { c: Constraint; files: string[] }>();
+    // A record tells about code and is none: only a rule that names the memory is about it.
+    const judged = (c: Constraint, f: string): boolean => !isMemoryFile(f) || c.scope.some((g) => isMemoryFile(g.replace(/^\.\//, "")));
     for (const f of files) for (const c of this.checkConstraints(f)) {
+      if (!judged(c, f)) continue;
       const e = direct.get(c.id) ?? { c, files: [] };
       e.files.push(f);
       direct.set(c.id, e);
@@ -2785,7 +2888,6 @@ export class HunchStore {
       e.via.push(`${f} → ${b.file} (${b.via}, depth ${b.depth})`);
       near.set(c.id, e);
     }
-    const an = analyzeDiff(diff);
     const regHits = this.regressionHits({ symbols: an.addedSymbols.map((s) => s.name), deps: an.addedDeps }, files);
     // Staleness costs a git walk per file, so it is asked only about the records whose answer
     // shows up in this report: rejected approaches this diff brings back, and touched blocking
@@ -2795,7 +2897,7 @@ export class HunchStore {
     let staleIds = new Set<string>();
     if (opts.strict && opts.lastChange) {
       const ask = new Set([...vetoes.map((v) => v.decision), ...[...direct.values()].filter(({ c }) => c.severity === "blocking" && !effectiveForbids(c)).map(({ c }) => c.id)]);
-      if (ask.size) staleIds = new Set(this.staleness(opts.lastChange, ask).map((s) => s.id));
+      if (ask.size) staleIds = new Set(this.staleness(opts.lastChange, ask, undefined, true).map((s) => s.id));
       if (vetoes.some((v) => staleIds.has(v.decision))) vetoes = this.vetoHits(content, files, staleIds);
     }
     const redundant = this.redundantSymbols(an.addedSymbols, files, {
@@ -2805,6 +2907,12 @@ export class HunchStore {
     });
     const directReport: CheckDirect[] = [];
     const missingContent = diffContentGaps(diff, opts.diffStatus);
+    // A rule corrected in the same change still covers the file's old text: what broke it before
+    // the move is not new.
+    const former = new Map<string, string[]>();
+    if (renames.length) for (const f of opts.diffStatus?.rules ?? []) {
+      try { former.set(f.name.replace(/\.json$/, ""), (JSON.parse(f.base) as Constraint).scope.filter((g) => renames.some((r) => r.before === g || pathMatchesGlob(r.before, g)))); } catch { /* a new rule */ }
+    }
     for (const { c, files: fs } of direct.values()) {
       const forbids = effectiveForbids(c);
       if (forbids) {
@@ -2812,7 +2920,7 @@ export class HunchStore {
         // scope-touch. A change that touches the scope but keeps the rule is dropped (no noise).
         // A real hit blocks WITHOUT the staleness gate: content is verified per commit, so file
         // churn can't retract the teeth (dec_e0a36efbf5).
-        const hit = this.judgeRule(content, c, forbids, fs, missingContent);
+        const hit = this.judgeRule(content, former.get(c.id)?.length && c.scope.length ? { ...c, scope: [...c.scope, ...former.get(c.id)!] } : c, forbids, fs, missingContent);
         if (hit) directReport.push(hit);
         continue;
       }
@@ -2821,17 +2929,19 @@ export class HunchStore {
       // tell the two apart: the rule is listed for the reader and never fails the check.
       directReport.push({
         id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "",
-        files: fs, strictBlocks: false, ...draftMark(c),
+        files: fs, strictBlocks: false, ...draftMark(c), ...(holdsEverywhere(c.scope) ? { everywhere: true as const } : {}),
         downgrade: c.severity !== "blocking" || c.status === "draft" ? undefined : stale ? "stale" : isStrictBlocker(c, false) ? "no-content-check" : "low-confidence",
         why: this.causalChain(c.id),
       });
     }
+    const moved = (entry: string, now: readonly string[]): boolean => onlyMoved(entry, now, renames, opts.diffStatus?.folderGone ?? (() => false));
     // The rules of the base count too: a change can't drop a rule and break it in one go.
-    const { enforce, changes: ruleChanges } = judgeRuleFiles(opts.diffStatus?.rules ?? [], (id) => this.allRecs("constraints").find((c) => c.id === id));
-    for (const { rule, how } of enforce) {
+    const { enforce, changes: ruleChanges } = judgeRuleFiles(opts.diffStatus?.rules ?? [], (id) => this.allRecs("constraints").find((c) => c.id === id), moved);
+    for (const { rule: asWritten, how } of enforce) {
+      const rule = this.readRenamed(asWritten);
       const forbids = effectiveForbids(rule);
       if (!forbids || directReport.some((d) => d.id === rule.id && d.strictBlocks)) continue;
-      const covered = files.filter((f) => rule.scope.some((g) => pathMatchesGlob(f, g)));
+      const covered = files.filter((f) => judged(rule, f) && scopeCovers(f, rule.scope));
       const hit = this.judgeRule(content, rule, forbids, covered, missingContent);
       if (!hit) continue;
       const at = directReport.findIndex((d) => d.id === rule.id);
@@ -2839,9 +2949,10 @@ export class HunchStore {
       directReport.push({ ...hit, ruleChange: how });
     }
     // So do its signed decisions: what they rejected stays rejected in the change that drops them.
-    const signed = judgeDecisionFiles(opts.diffStatus?.decisions ?? [], (id) => this.allRecs("decisions").find((d) => d.id === id));
+    const signed = judgeDecisionFiles(opts.diffStatus?.decisions ?? [], (id) => this.allRecs("decisions").find((d) => d.id === id), moved);
     ruleChanges.push(...signed.changes);
-    for (const { decision, how } of signed.enforce) {
+    for (const { decision: asWritten, how } of signed.enforce) {
+      const decision = this.readRenamed(asWritten);
       const stale = opts.lastChange ? new Set(this.staleness(opts.lastChange, new Set([decision.id]), [decision]).map((s) => s.id)) : undefined;
       for (const hit of this.vetoHits(content, files, stale, undefined, [decision])) {
         const at = vetoes.findIndex((v) => v.decision === hit.decision && v.alternative === hit.alternative);
@@ -2852,7 +2963,7 @@ export class HunchStore {
     }
     const unreadable = [this.json, ...(this.suppressPrivate ? [] : [this.privateJson, this.personalJson()])].flatMap((home) => home?.unreadableRecordFiles("constraints") ?? []);
     return {
-      fileCount: files.length,
+      fileCount: files.filter((f) => !isMemoryFile(f)).length,
       ...(files.some(unreadLanguage) ? { unread: files.filter(unreadLanguage) } : {}),
       strict: opts.strict,
       ...(ruleChanges.length ? { ruleChanges } : {}),
@@ -2876,7 +2987,7 @@ export class HunchStore {
   private judgeRule(content: ChangeContent, c: Constraint, forbids: Forbids, files: string[], missing: DiffContentGaps | null): CheckDirect | null {
     const { broken, unseen } = content.judge(forbids, c.scope, files);
     const strictBlocks = isStrictBlocker(c, false);
-    const entry = { id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "", strictBlocks, ...draftMark(c), why: this.causalChain(c.id) };
+    const entry = { id: c.id, severity: c.severity ?? "advisory", statement: c.statement, rationale: c.rationale ?? "", strictBlocks, ...draftMark(c), ...(holdsEverywhere(c.scope) ? { everywhere: true as const } : {}), why: this.causalChain(c.id) };
     const downgrade = c.severity === "blocking" && !strictBlocks && c.status !== "draft" ? "low-confidence" as const : undefined;
     if (broken.length) return { ...entry, files: broken.map((b) => b.file), broken: broken.map((b) => ({ file: b.file, evidence: b.match.evidence })), downgrade };
     // When the diff is truncated, git could not produce it, or a file could not be read, "no
@@ -2963,6 +3074,8 @@ export class HunchStore {
    *  nullable return. Writes to whichever store already holds the record
    *  (`putWhereItLives`), so a public/private twin can never be forked. */
   retireConstraint(existing: Constraint): Constraint {
+    // What it was going to replace stands as before.
+    for (const old of replacedRules(this, existing.id)) this.putWhereItLives("constraints", { ...old, challenge: null });
     return this.putWhereItLives("constraints", retireRecord(existing, new Date().toISOString()));
   }
 
@@ -3006,6 +3119,8 @@ export class HunchStore {
       superseded_by: by.id,
       valid_to: old.valid_to ?? by.valid_from ?? null,
     };
+    // Two people had replaced each one by the other: the one picked now is in force again.
+    if (replacedInCircle([...json.loadAll("decisions").filter((d) => d.id !== by.id), by]).some((all) => all.some((d) => d.id === by.id) && all.some((d) => d.id === oldId))) json.put("decisions", reopened(by));
     json.put("decisions", closed);
     json.put("edges", supersedesEdge(by.id, oldId));
     return closed;
@@ -3217,18 +3332,31 @@ export class HunchStore {
     const asked = (id: string): boolean => !only || only.has(id);
     const all = new Set<string>();
     for (const d of this.allRecs("decisions")) if (asked(d.id) && d.provenance.last_verified) d.related_files.forEach((f) => all.add(f));
-    for (const c of this.allRecs("constraints")) if (asked(c.id) && c.provenance.last_verified) c.scope.forEach((f) => all.add(f));
+    for (const c of this.allRecs("constraints")) if (asked(c.id) && c.provenance.last_verified) this.filesNamedBy(c).forEach((f) => all.add(f));
     for (const f of this.allRecs("findings")) if (asked(f.id) && f.triage !== "resolved" && f.triage !== "stale") f.affected_files.forEach((x) => all.add(x));
     return [...all];
+  }
+
+  /** The files a rule names one by one. A rule for a folder or for everything is about whatever
+   *  comes there: any commit at all would make it look out of date. */
+  private filesNamedBy(c: Constraint): string[] {
+    return included(c.scope).filter((g) => !/[*?{]/.test(g) && !this.isFolder(g.replace(/\/+$/, "")));
   }
 
   /** Drift detection (DESIGN §9 "staleness kills trust"): a decision/constraint
    *  is STALE when a file in its scope changed AFTER it was last verified. The
    *  caller supplies `lastChange(file) -> ISO date | ""` (git-backed). `only` limits the
-   *  question to those ids. */
-  staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions")): StaleRecord[] {
+   *  question to those ids; `folders` also asks about the rules for a whole folder, as the strict check
+   *  does. A squash merge gives a branch's files a new date on the way in, and
+   *  the record came in the same commit: that is no change after it. */
+  staleness(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions"), folders = false): StaleRecord[] {
+    return this.changedSince(lastChange, only, decisions, folders).filter((s) => !cameAlong(s, lastChange));
+  }
+
+  /** The first half of `staleness`, by the records' own dates alone. */
+  changedSince(lastChange: (file: string) => string, only?: ReadonlySet<string>, decisions: readonly Decision[] = this.allRecs("decisions"), folders = false): StaleRecord[] {
     const out: StaleRecord[] = [];
-    const check = (kind: string, id: string, files: string[], verified: string | undefined) => {
+    const check = (kind: string, id: string, files: readonly string[], verified: string | undefined) => {
       if (only && !only.has(id)) return;
       if (!verified) return; // never verified → not flagged as drift (it's just new)
       const vt = Date.parse(verified);
@@ -3241,7 +3369,7 @@ export class HunchStore {
       if (newest) out.push({ kind, id, last_verified: verified, changed_at: newest, files: files.slice(0, 8) });
     };
     for (const d of decisions) check("decision", d.id, d.related_files, d.provenance.last_verified);
-    for (const c of this.allRecs("constraints")) check("constraint", c.id, c.scope, c.provenance.last_verified);
+    for (const c of this.allRecs("constraints")) check("constraint", c.id, folders ? included(c.scope) : this.filesNamedBy(c), c.provenance.last_verified);
     // A LIVE finding whose affected files changed after it was observed/verified may
     // be silently fixed (or worse) — flag for re-verification (re-run its method).
     for (const f of this.allRecs("findings")) {
@@ -3285,7 +3413,7 @@ export class HunchStore {
    *  shares a word with the phrase must not stand in for every decision and rule about it. */
   contextFor(target: string, budget = 1500, opts: { asOf?: string } = {}): { ctx: AssembledContext; hits: SearchHit[]; named: boolean; files?: string[] } {
     const ctx = this.assembleContext(target, budget, opts);
-    const named = !!(ctx.constraints.length || ctx.decisions.length || (ctx.bugs.length && !ctx.bugs_by_text) || ctx.blast_radius.length
+    const named = !!(ctx.constraints.some((c) => !holdsEverywhere(c.scope)) || ctx.decisions.length || (ctx.bugs.length && !ctx.bugs_by_text) || ctx.blast_radius.length
       || ctx.findings.length || ctx.landscape?.resources.length || ctx.landscape?.relationships.length);
     if (named || opts.asOf || this.isPathTarget(ctx.target)) return { ctx, hits: [], named };
     const files = promptPaths(target, this.paths.root).filter((f) => this.isKnownPath(f)).slice(0, 3);
@@ -3299,7 +3427,7 @@ export class HunchStore {
       files,
       ctx: {
         ...ctx,
-        constraints: found("constraints") as Constraint[],
+        constraints: [...new Map([...found("constraints") as Constraint[], ...ctx.constraints].map((c) => [c.id, c])).values()],
         decisions: found("decisions") as Decision[],
         bugs: found("bugs") as Bug[],
         findings: found("findings") as Finding[],
@@ -3332,6 +3460,13 @@ export class HunchStore {
   }
 
   /** Whether `target` names a place in the repository, on record or not, rather than text to search for. */
+  /** Whether a target is a word or a question: no file, symbol or component, so the rules for the
+   *  whole project are no answer to it. */
+  isQuestion(target: string, w: WhyResult): boolean {
+    return !w.byId && !w.decisions.length && !w.bugs.length && !w.symbols.length && !w.components.length
+      && w.constraints.every((c) => holdsEverywhere(c.scope)) && !this.isPathTarget(target) && !this.isFolder(target);
+  }
+
   private isPathTarget(target: string): boolean {
     if (target.length > MAX_PATH_CHARS || /\s/.test(target)) return false;
     return this.isKnownPath(target) || (target.includes("/") && (/\.[a-z0-9]{1,8}$/i.test(target) || existsSync(join(this.paths.root, target))));
@@ -3465,7 +3600,7 @@ const SEARCH_CONTEXT_FILE_CAP = 12;
  *  row back for embeddings and embedHash(), so FTS, vectors and the reconcile hash
  *  can never disagree — changing this text re-embeds on the next reindex. */
 export function decisionSearchBody(d: Decision, compNames: ReadonlyMap<string, string> = new Map()): string {
-  const prose = `${d.context} ${d.decision} ${d.consequences.join(" ")}`;
+  const prose = `${d.context} ${d.decision} ${d.consequences.join(" ")}${d.english ? ` ${d.english}` : ""}`;
   const ctx: string[] = [];
   if (d.topic) ctx.push(`Topic: ${d.topic}.`);
   const comps = [...new Set(d.related_components.map((id) => compNames.get(id) ?? id))];
@@ -3686,20 +3821,12 @@ function relevantHits(hits: SearchHit[]): SearchHit[] {
 const MAX_SEARCH_TERMS = 64;
 const MAX_COUNTED_TERMS = 5_000;
 
-/** Search words as a tolerant FTS5 MATCH expression, or null for none. */
-function toFtsQuery(terms: readonly string[]): string | null {
-  if (!terms.length) return null;
-  // Quoted, and OR-ed so recall is high. A prefix match is for partial words: on a word of up
-  // to three letters it finds a different one ("to" -> token, total).
-  return terms.flatMap(hebrewForms).map((t) => [...t].length > 3 ? `"${t}"*` : `"${t}"`).join(" OR ");
-}
-
 /** The words of a query worth looking up, once each: sentence words ("the", "should") and those
  *  that hand out a job ("add", "fix") say nothing about the subject. A query of only such words
  *  keeps them. */
 function searchTerms(q: string): string[] {
   // Unicode word chars so accented/non-Latin terms still tokenize for FTS.
-  const terms = [...new Set(q.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? [])];
+  const terms = [...new Set((q.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []).flatMap((term) => (isUnspaced(term) ? unspacedWords(term) : [term])))];
   const telling = terms.filter((t) => !SENTENCE_WORDS.has(t));
   return telling.length ? telling : terms;
 }

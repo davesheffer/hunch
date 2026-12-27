@@ -43,17 +43,18 @@ async function sharedSetup() {
   mkdirSync(join(overlay, "decisions"), { recursive: true });
   execFileSync("git", ["init", "-q", root]);
   writeLocalPointer(root, { privateDir: overlay, mode: "shared", autoCommit: false });
+  let opened: ReturnType<typeof buildServer> | undefined;
   return {
     root, overlay,
     connect: async () => {
-      const server = buildServer(root);
+      const server = opened = buildServer(root);
       const [ct, st] = InMemoryTransport.createLinkedPair();
       const client = new Client({ name: "test", version: "0.0.0" });
       await Promise.all([server.connect(st), client.connect(ct)]);
       return client;
     },
-    cleanup: (client?: Client) => {
-      void client?.close().catch(() => {});
+    cleanup: async (client?: Client) => {
+      await client?.close().catch(() => {}); await opened?.close().catch(() => {});
       if (prevEnv === undefined) delete process.env.HUNCH_PRIVATE_DIR;
       else process.env.HUNCH_PRIVATE_DIR = prevEnv;
       // Windows: the server's sqlite handle may still hold the dir; best-effort.
@@ -183,5 +184,5 @@ test("recording a decision asks whether it replaces a close one, and closes noth
     const other = await record(client, { title: "Log refunds in cents", decision: "Amounts are logged in cents.", related_files: ["src/pay.ts"], status: "accepted" });
     assert.doesNotMatch(other.text, /Does this replace/);
     assert.equal(JSON.parse(readFileSync(join(s.overlay, "decisions", "dec_retry_old.json"), "utf8")).superseded_by, null);
-  } finally { s.cleanup(client); }
+  } finally { await s.cleanup(client); }
 });

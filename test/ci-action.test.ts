@@ -9,7 +9,7 @@ import { HUNCH_PACKAGE_SPEC } from "../src/core/version.js";
 
 test("CI scaffold pins an engine-compatible Hunch release and keeps public output private-safe", () => {
   const yaml = ciWorkflowYaml();
-  assert.match(yaml, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.match(yaml, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| /);
   assert.match(yaml, /node-version: 22\.13\.0/);
   assert.ok(yaml.includes(`npm install -g ${HUNCH_PACKAGE_SPEC}`));
   assert.match(yaml, /HUNCH_PRIVATE_DIR: ""/);
@@ -82,7 +82,51 @@ for (const [name, yaml] of [
   });
 }
 
-test("the scaffold leaves drafts alone until they are ready", () => {
-  assert.match(ciWorkflowYaml(), /types: \[opened, synchronize, reopened, ready_for_review\]/);
-  assert.match(ciWorkflowYaml(), /if: \$\{\{ !github\.event\.pull_request\.draft \}\}/);
+// The workflow's own expressions, answered the way GitHub does: a missing property is empty.
+function ask(expression: string, github: object, cancelled = false): unknown {
+  const js = expression.replace(/\b(github(?:\.\w+)+)/g, (path) => path.replaceAll(".", "?."));
+  return new Function("github", "cancelled", "format", `return ${js}`)(github, () => cancelled, (f: string, a: string) => f.replace("{0}", a));
+}
+const expressionAfter = (yaml: string, before: string): string => {
+  const at = yaml.indexOf(before); assert.ok(at >= 0, `the workflow has ${before}`);
+  return /\$\{\{ (.*?) \}\}/.exec(yaml.slice(at + before.length))![1]!;
+};
+const pull = (action: string, more: object = {}, draft = false) => ({ event_name: "pull_request", base_ref: "main", run_id: 7, event: { action, pull_request: { number: 5, draft, head: { sha: "head" } }, ...more } });
+const queue = { event_name: "merge_group", base_ref: "", run_id: 8, event: { action: "checks_requested", merge_group: { head_sha: "queued", base_sha: "before" } } };
+const retarget = { changes: { base: { ref: { from: "main" }, sha: { from: "x" } } } }, retitle = { changes: { title: { from: "old" } } };
+
+test("the scaffold runs for what can be merged, and costs nothing for a changed title", () => {
+  const yaml = ciWorkflowYaml(), runs = (g: object) => !!ask(expressionAfter(yaml, "\n    if: "), g);
+  assert.match(yaml, /types: \[opened, synchronize, reopened, ready_for_review, edited\]/);
+  assert.match(yaml, /\n  merge_group:\n/);
+  assert.equal(runs(pull("opened")), true);
+  assert.equal(runs(pull("opened", {}, true)), false, "a draft waits until it is ready");
+  assert.equal(runs(pull("edited", retarget)), true, "another target branch is checked again");
+  assert.equal(runs(pull("edited", retitle)), false);
+  assert.equal(runs(queue), true, "a merge queue gets its answer");
+});
+
+test("a skipped title change never stands in for the required check or stops a running one", () => {
+  const yaml = ciWorkflowYaml(), name = (g: object) => ask(expressionAfter(yaml, "\n    name: "), g), group = (g: object) => ask(expressionAfter(yaml, "group: hunch-guard-"), g);
+  for (const g of [pull("opened"), pull("edited", retarget), queue]) assert.equal(name(g), "hunch-guard");
+  assert.notEqual(name(pull("edited", retitle)), "hunch-guard");
+  assert.equal(group(pull("synchronize")), 5);
+  assert.equal(group(pull("edited", retarget)), 5);
+  assert.equal(group(pull("edited", retitle)), 7);
+  assert.equal(group(queue), 8, "queue entries don't cancel each other");
+});
+
+test("the scaffold compares a queue entry with the commit before it", () => {
+  const yaml = ciWorkflowYaml(), at = (g: object) => [ask(expressionAfter(yaml, "ref: "), g), ask(expressionAfter(yaml, "BASE: "), g)];
+  assert.deepEqual(at(pull("opened")), ["head", "origin/main"]);
+  assert.deepEqual(at(queue), ["queued", "before"]);
+  assert.match(yaml, /--base "\$BASE"/);
+  assert.equal(!!ask(expressionAfter(yaml.slice(yaml.indexOf("- name: Fetch the PR base")), "if: "), queue), false);
+});
+
+test("a stopped run leaves no comment, and neither does a queue entry", () => {
+  const yaml = ciWorkflowYaml(), on = (g: object, cancelled = false) => ask(expressionAfter(yaml.slice(yaml.indexOf("- name: Comment on PR")), "if: "), g, cancelled);
+  assert.equal(on(pull("opened")), true);
+  assert.equal(on(pull("opened"), true), false);
+  assert.equal(on(queue), false);
 });

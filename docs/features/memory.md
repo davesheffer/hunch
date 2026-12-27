@@ -34,11 +34,13 @@ In Claude Code a rule is saved without an extra step. Your assistant ends its an
 Hunch rule: Dates are formatted with Intl, without a date library. Why: the last one doubled the bundle (src)
 ```
 
-What stands in the brackets is the file or folder it covers, or `everywhere`.
+What stands in the brackets is what it covers: a file or folder, several of them (`src/pay.js and src/queue.js`), or `everywhere`. When Hunch can't read the place, it asks your assistant instead of applying the rule to the whole project.
+
+A path means the one in the folder you work in. If you start your assistant or the terminal in `packages/api`, `src/config.ts` and `src/**` are the ones in that package. That goes for what you save and for what you ask. A path that only exists at the top of the repository means that one. If both exist, Hunch takes the one in your folder, says so, and tells you how to name the other.
 
 For a decision that matters, type `/capture` in Claude Code, or ask to be interviewed about it. Your assistant then asks one question at a time: the reason, the alternatives, what would break.
 
-Commits are remembered too. When you commit, Hunch drafts a decision from the message and the change. A commit message that says why gives a good one.
+Commits are remembered too. When you commit, Hunch drafts a decision from the message and the change. A commit message that says why gives a good one. A small change with a message like "tweak" leaves nothing behind.
 
 ## In the terminal
 
@@ -56,12 +58,18 @@ $ hunch new finding --title "Slow start" --text "The first page takes 4 s." --fi
 ✓ added finding fnd_92e85ab332
 ```
 
+`--scope` says which files a rule covers. A `!` in front leaves files out: `--scope "src/**,!src/old/**"`.
+
 `--feature` gives a decision a topic. A topic has one current decision, so two can't contradict each other:
 
 ```console
 $ hunch new decision --title "Cart kept for a week" --text "A cart is kept for 7 days." --feature cart-life
-error: topic "cart-life" already has a live decision: dec_e290237499 ("Cart kept for a day") — supersede it first
+error: topic "cart-life" already has a live decision: dec_e290237499 ("Cart kept for a day"). To replace it: add `--supersedes dec_e290237499`
 ```
+
+With `--supersedes`, the new decision takes over the topic and the old one becomes history.
+
+Without a topic, Hunch asks. When the new decision takes what another one on the same file turned down, it names that one and the command that replaces it. `hunch sync` and `hunch drift` keep naming the two until one replaces the other, or each has its own topic.
 
 ## Change your mind
 
@@ -70,8 +78,10 @@ Nothing is overwritten. The old answer stays readable as history.
 | You want to | Command |
 | --- | --- |
 | Correct the wording | `hunch edit <id> --text "..."` |
+| Make a memory in another language easier to find | `hunch edit <id> --english "<one line>"`. Your assistant may add it, and `hunch sync` names the ones without |
 | Connect it to a file or a topic | `hunch link <id> --add-file src/cart.js` |
-| Replace an old decision by a new one | `hunch supersede <old> --by <new>` |
+| Replace an old decision by a new one | `hunch new decision --supersedes <old> --title "..." --text "..."` |
+| Say that one saved decision replaced another | `hunch supersede <old> --by <new>` |
 | Retire a record | `hunch remove <id> --reason "..."` |
 | Bring it back | `hunch restore <id>` |
 | Say that a rule is wrong | `hunch challenge <id> --reason "..."` |
@@ -99,6 +109,10 @@ Some of these need a person once a record is signed. See [Sign-off](sign-off.md)
 
 Records are committed with your code or kept in a [shared memory](team.md). When two people change the same record at once, Hunch merges what it can and asks about the rest.
 
+## In any language
+
+Talk to your assistant in your own language. What it saves stays in your words, with one line in English beside it, so a teammate who asks in English finds it too. And when you write in another language, your assistant is told to look in English as well, because your words alone don't find a rule that was saved in English. Records from before 2.3 don't have that line; ask your assistant to save an important one again to add it.
+
 ## Limits
 
 - A draft made from a commit knows only what the commit says. It is marked as uncertain.
@@ -111,6 +125,6 @@ Records are committed with your code or kept in a [shared memory](team.md). When
 
 **The record is not in git.** In a new project it goes along with your next commit. See [Quiet git](quiet-git.md).
 
-**A record says `[secret]`.** The text held something that looks like a password or key. Hunch left it out and told you so.
+**A record says `[secret]`.** The text held something that looks like a password or key. Hunch left it out and told you so. That goes for everything it saves: what you say in chat, what you type, commit messages and the output of a failing test. A record from an earlier version stays as it was, so if a key stands in one, replace the key.
 
 **A warning says "publication risk".** The record holds a path on your machine or one of [your own words](../settings.md#words-that-should-not-be-published), and it would be committed. Change the text, or [keep it private](private-work.md).
