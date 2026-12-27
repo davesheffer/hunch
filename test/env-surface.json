@@ -157,26 +157,6 @@
       }
     ]
   },
-  "HTTPS_PROXY": {
-    "class": "network-passthrough",
-    "purpose": "Proxy forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
-  "HTTP_PROXY": {
-    "class": "network-passthrough",
-    "purpose": "Proxy forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
   "HUNCH_AUTO_COMMIT_DEFAULT_BRANCH": {
     "class": "hunch-config",
     "purpose": "Set to 1 to restore automatic public memory commits while the default branch is checked out (same as autoCommitDefaultBranch in .hunch/local.json)",
@@ -774,16 +754,6 @@
       }
     ]
   },
-  "NO_PROXY": {
-    "class": "network-passthrough",
-    "purpose": "Proxy bypass forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
   "NO_UPDATE_NOTIFIER": {
     "class": "platform",
     "purpose": "Conventional opt-out for the npm update check",
@@ -895,41 +865,6 @@
         "title": "opt-out gate holds for every location-taking option of every command (#458 class)"
       }
     ]
-  },
-  "http_proxy": {
-    "class": "network-passthrough",
-    "purpose": "Proxy forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
-  "https_proxy": {
-    "class": "network-passthrough",
-    "purpose": "Proxy forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
-  "no_proxy": {
-    "class": "network-passthrough",
-    "purpose": "Proxy bypass forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
-  "npm_config_registry": {
-    "class": "network-passthrough",
-    "purpose": "npm registry forwarded to isolated dependency snapshots",
-    "todo": "no test exercises this read yet (pre-existing gap when the gate landed)"
   },
   "GIT_DIR": {
     "class": "git",
