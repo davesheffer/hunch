@@ -19,6 +19,7 @@ import { renderPolicyEvaluations } from "../constitution/renderEvaluations.js";
 import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { renderProofCard } from "../constitution/card.js";
 import { HistoryDispositionClassificationSchema } from "../constitution/schema.js";
+import { GRAPH_KEPT_LOCAL, keepNewGraphLocal } from "../integrations/gitFootprint.js";
 import { dim } from "./invocation.js";
 import {
   storeFor, pumpMemoryHome, pumpMemoryHomes, gatePerson, fail,
@@ -197,6 +198,7 @@ export function registerPolicyCommands(program: Command): void {
       try {
         // Asked first: an unknown id must not index, commit, or create a .hunch/ folder.
         if (!new ConstitutionService(store, root).repository.homeOfPolicy(id)) return fail(`no policy ${id}`);
+        if (keepNewGraphLocal(store, root)) console.log(GRAPH_KEPT_LOCAL);
         indexRepo(store, root, { churn: false, requireClean: true, requireComplete: true });
         store.reindex();
         // The selected policy may be private. Keep its identifier in the exact
@@ -535,6 +537,7 @@ export function registerPolicyCommands(program: Command): void {
         const requested = Number(opts.maxCandidates);
         if (!Number.isFinite(requested) || requested <= 0) throw new Error("--max-candidates must be a positive number");
         if (opts.history) {
+          if (!opts.publicOnly && keepNewGraphLocal(store, root)) console.error(GRAPH_KEPT_LOCAL);
           indexRepo(store, root, { churn: false, requireClean: true });
           store.reindex();
           pumpMemoryHome(store, root, "public", "hunch: refresh Constitution history graph");

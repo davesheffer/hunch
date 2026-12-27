@@ -106,6 +106,9 @@ const IDX_MARK = "# >>> hunch local index (derived code graph; every clone rebui
 const IDX_END = "# <<< hunch local index <<<";
 const IDX_ENTRIES = [".hunch/symbols/", ".hunch/edges/"];
 
+/** A question to git that hangs (a stuck filesystem) must not hold its caller. */
+const GIT_ASK_TIMEOUT_MS = 5000;
+
 // The same entries for this clone, in the git dir's info/exclude: .gitignore leaves with its branch,
 // while the files stay on disk and Git would offer them for commit on a branch without Hunch.
 const CLONE_MARK = "# >>> hunch (this machine's files, kept out of every branch) >>>";
@@ -218,11 +221,44 @@ function appendBlock(root: string, mark: string, entries: string[], end: string,
 
 /** `upgradeExisting: false` only adds a missing block and never rewrites a present
  *  one — for `hunch index`, which also runs in CI and release gates where rewriting
- *  a tracked .gitignore would dirty the checkout. Setup and repair commands upgrade. */
+ *  a tracked .gitignore would dirty the checkout. Setup and repair commands upgrade.
+ *  Where the project keeps its code graph out of git, the graph's lines are committed here too:
+ *  this clone's own exclude file says nothing to the next clone. */
 export function ensureGitignore(root: string, opts: { upgradeExisting?: boolean } = {}): GitignoreResult {
-  const result = appendBlock(root, MARK, ENTRIES, END, opts.upgradeExisting ?? true);
+  const upgrade = opts.upgradeExisting ?? true;
+  const result = appendBlock(root, MARK, ENTRIES, END, upgrade);
+  let graph: GitignoreResult | null = null;
+  try {
+    if (readConfig(hunchPaths(root)).index === "local" && graphIgnore(root) !== "ignored") graph = appendBlock(root, IDX_MARK, IDX_ENTRIES, IDX_END, upgrade);
+  } catch { /* unreadable config: nothing says the graph is local */ }
   ensureCloneExclude(root);
-  return result;
+  if (!graph || graph.action === "unchanged") return result;
+  return { ...result, action: result.action === "unchanged" ? graph.action : result.action };
+}
+
+/** What git's ignore rules say about the derived code graph. "clone": only Hunch's own lines in this
+ *  clone's exclude file, which no other clone has. "kept": a rule that brings it back (`!…`), so
+ *  someone wants it committed. "unknown": git didn't answer. */
+export function graphIgnore(root: string): "ignored" | "clone" | "kept" | "none" | "unknown" {
+  const graph = IDX_ENTRIES.map((dir) => `${dir}index.json`);
+  const neighbour = ".hunch/hunch-probe/index.json";
+  const asked = spawnSync("git", ["check-ignore", "-z", "-v", "--no-index", "--stdin"], {
+    cwd: root, encoding: "utf8", windowsHide: true, timeout: GIT_ASK_TIMEOUT_MS, input: [...graph, neighbour].map((path) => `${path}\0`).join(""),
+  });
+  if (asked.status !== 0 && asked.status !== 1) return "unknown";
+  // Four fields a path: source, line, pattern, path. A path no rule names is left out.
+  const fields = (asked.stdout ?? "").split("\0");
+  const byPath = new Map<string, { source: string; pattern: string }>();
+  for (let i = 0; i + 3 < fields.length; i += 4) byPath.set(fields[i + 3]!, { source: fields[i]!, pattern: fields[i + 2]! });
+  const rules = graph.flatMap((path) => byPath.get(path) ?? []);
+  if (rules.some((rule) => rule.pattern.startsWith("!"))) return "kept";
+  if (rules.length < graph.length) {
+    // `.hunch/*` with `!.hunch/symbols/`: git names no rule for a file in a folder brought back, but
+    // the folder next to it is hidden.
+    const beside = byPath.get(neighbour);
+    return beside && !beside.pattern.startsWith("!") ? "kept" : "none";
+  }
+  return rules.some((rule) => !/(^|[\\/])\.gitignore$/.test(rule.source) && IDX_ENTRIES.includes(rule.pattern)) ? "clone" : "ignored";
 }
 
 /** The clone's exclude file: shared by its worktrees, never committed. "" where `root` is not the

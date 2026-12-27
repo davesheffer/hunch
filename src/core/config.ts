@@ -69,7 +69,7 @@ export interface HunchConfig {
   auto_commit?: unknown;
   /** Where the derived code graph (.hunch/symbols, .hunch/edges) lives: "local" keeps it
    *  gitignored and rebuilt per clone, so branches never conflict on it (#740). Absent = it
-   *  is committed with the rest of .hunch/. */
+   *  stays committed where git already has it; `hunch init` and `hunch index` set "local" elsewhere. */
   index?: "local";
   /** "shared" commits finished-task records (.hunch/tasks/) like any other memory; by default each machine keeps its own. */
   task_records?: "shared";

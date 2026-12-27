@@ -18,7 +18,7 @@ import { isGitRepo, logSince, revExists, isLinkedWorktree } from "../extractors/
 import { unconnectedTeam } from "../integrations/team.js";
 import { installPostCommitHook, installPreCommitHook, installPostMergeHook, installPostCheckoutHook, hookReport, preCommitFoldMissing, machineHooksLine, strictGuardSoftened, formatHookInstall, sharedHooksNote, type HookInstall } from "../integrations/hooks.js";
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
-import { localIndexBlocker, makeIndexLocal, useNextCommit } from "../integrations/gitFootprint.js";
+import { GRAPH_KEPT_LOCAL, keepNewGraphLocal, localIndexBlocker, makeIndexLocal, useNextCommit } from "../integrations/gitFootprint.js";
 import { graphRetryHeld, noteGraphFailure } from "../core/graphStatus.js";
 import { stowWaiting } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
@@ -208,7 +208,7 @@ export function registerSetupCommands(program: Command): void {
       if (firstInit && !localIndexBlocker(store)) {
         makeIndexLocal(root);
         say("  ✓ derived code graph kept out of git (every clone rebuilds it)");
-      }
+      } else if (!firstInit && keepNewGraphLocal(store, root)) say(`  ✓ ${GRAPH_KEPT_LOCAL}`);
       // A repo migrated to a private overlay by an older release: bring its private-only
       // block up to date (and stop publishing newly ignored memory dirs).
       for (const line of describeGitignoreUpgrade(upgradeManagedGitignore(root))) lines.push({ text: `  ✓ ${line}`, warn: line.includes("git index") });
@@ -536,6 +536,7 @@ export function registerSetupCommands(program: Command): void {
         installPostMergeHook(root, inv);
         installPostCheckoutHook(root, inv); // same upgrade path for the workspace-ledger hook
       }
+      if (!opts.publicOnly && keepNewGraphLocal(store, root)) console.log(GRAPH_KEPT_LOCAL);
       const res = indexRepo(store, root, { requireClean: true });
       const { counts } = store.reindex();
       try { learnStatedReasons(root, store.recs("decisions")); } catch { /* those drafts stay visible */ }

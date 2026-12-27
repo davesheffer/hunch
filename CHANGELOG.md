@@ -5,6 +5,7 @@
 - **What Hunch drafts from a commit is saved as a draft.** Until now it was saved as `accepted`, though nobody had read it, so a later `git add -A` committed a guess as if the team had decided it. Now it is saved as `proposed`. Your assistant still sees it, marked as a draft, and it blocks nothing. It becomes a decision when you accept it with `hunch review --accept <id>`, or when your assistant records the decision itself, as it could before.
 - `hunch adopt-drafts` accepts all waiting drafts at once. It now shows them and asks you first, and needs a person's yes like `hunch review --accept`. The VS Code extension opens it in a terminal for the same reason.
 - Drafts that were saved as `accepted` before 2.5.0 stay as they are. A change you cherry-pick brings its drafted decision along as a draft.
+- **The code graph stays out of git.** `.hunch/symbols/` and `.hunch/edges/` are rebuilt from your code and can run to megabytes. When git doesn't have them yet, `hunch index` now adds them to the committed `.gitignore`, so no clone or branch commits them by accident. A project that already commits its graph is left as it is; `hunch quiet --apply` takes it out.
 
 ## 2.4.2 — 2026-12-27
 

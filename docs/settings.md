@@ -94,7 +94,7 @@ A misspelled name or value is refused: Hunch then makes no commits and says so. 
 
 ### `index`
 
-Where the map of your code is kept. `"local"` keeps it out of git, and each copy of the project makes its own. Left out, the map is committed with the memory. A new project gets `"local"`.
+Where the map of your code is kept. `"local"` keeps it out of git, and each copy of the project makes its own. A new project gets `"local"`. Left out, a map that git already tracks is still committed with the memory; a map that git doesn't have yet is kept out, and `hunch index` writes `"local"` here. Your own line in `.gitignore` that brings the map back, such as `!.hunch/symbols/`, is respected.
 
 ### `task_records`
 

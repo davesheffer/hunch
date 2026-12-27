@@ -18,7 +18,7 @@ import { hunchPaths } from "../core/paths.js";
 import { gitTrackedPaths, gitUntrackCached, isGitRepo, revExists } from "../extractors/git.js";
 import { indexRepo, isExtractorEdge, LanguageUnreadableError } from "../extractors/indexer.js";
 import type { HunchStore } from "../store/hunchStore.js";
-import { ignoreLocalIndex, LOCAL_INDEX_DIRS } from "./gitignore.js";
+import { graphIgnore, ignoreLocalIndex, LOCAL_INDEX_DIRS } from "./gitignore.js";
 import { hasAnyHooks } from "./health.js";
 import { hookReport, installPreCommitHook, preCommitFoldMissing, type HookInstall, type HookReportEntry } from "./hooks.js";
 
@@ -66,6 +66,20 @@ export function makeIndexLocal(root: string): string[] {
   if (tracked.length) gitUntrackCached(root, LOCAL_INDEX_DIRS);
   return tracked;
 }
+
+/** Before the code is read: a graph that isn't in git yet stays out of it. Without this, the first
+ *  `hunch index` in a project set up by an older release put megabytes of generated files into a
+ *  commit. A graph the project already commits, or already ignores, stays as the team has it. */
+export function keepNewGraphLocal(store: HunchStore, root: string): boolean {
+  try {
+    if (!isGitRepo(root) || indexIsLocal(hunchPaths(root)) || gitTrackedPaths(root, LOCAL_INDEX_DIRS).length) return false;
+    if (!["none", "clone"].includes(graphIgnore(root)) || localIndexBlocker(store)) return false;
+    makeIndexLocal(root);
+    return true;
+  } catch { return false; } // an unreadable config is reported by the commands that need it
+}
+
+export const GRAPH_KEPT_LOCAL = "The code graph (.hunch/symbols, .hunch/edges) stays out of git; every clone rebuilds it. Commit .gitignore and .hunch/config.json so the whole team has this.";
 
 /** Set `auto_commit: "next-commit"`, but only where the installed pre-commit hook really
  *  carries held records: without the fold line they would never reach a commit. `awaited`: the

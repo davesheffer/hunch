@@ -10,12 +10,13 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { mkConstraint } from "./helpers.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { flushCapture, publicCommitHold } from "../src/integrations/sync.js";
 import { isDeployBranch } from "../src/extractors/git.js";
+import { ensureGitignore, graphIgnore } from "../src/integrations/gitignore.js";
 import { mergeHunchJson } from "../src/store/merge.js";
 
 const env: NodeJS.ProcessEnv = { ...isolatedCliEnv(), GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", HUNCH_PRIVATE_DIR: "", HUNCH_SYNTH_PROVIDER: "deterministic" };
@@ -46,6 +47,11 @@ function legacyRepo(t: TestContext): string {
   writeFileSync(join(root, ".gitignore"), ".hunch/*.sqlite*\n.hunch-cache/\n.hunch/local.json\n");
   const r = hunch(root, "index", "--no-auto-commit");
   assert.equal(r.status, 0, r.out);
+  // Today's index keeps a new graph out of git; undo that, as an older release never did it.
+  writeFileSync(join(root, ".hunch", "config.json"), '{ "firmness": "advisory", "future_key": 1 }\n');
+  const withoutGraph = (path: string): void => writeFileSync(path, readFileSync(path, "utf8").split("\n").filter((line) => !/^\.hunch\/(symbols|edges)\/$/.test(line) && !/hunch local index/.test(line)).join("\n"));
+  withoutGraph(join(root, ".gitignore"));
+  withoutGraph(join(root, ".git", "info", "exclude"));
   git(root, "add", "-A");
   git(root, "commit", "-q", "-m", "hunch: refresh index and correction reviews");
   assert.ok(git(root, "ls-files", ".hunch/symbols", ".hunch/edges").includes("index.json"));
@@ -157,6 +163,61 @@ test("a first init starts quiet; a re-init of an existing repository changes nei
   assert.equal(config(old).auto_commit, undefined);
   assert.equal(config(old).index, undefined);
   assert.notEqual(git(old, "ls-files", ".hunch/symbols"), "");
+});
+
+const GRAPH_LINES = /^\.hunch\/symbols\/\n\.hunch\/edges\/$/m;
+
+test("index keeps a graph git never had out of git, and the next clone has the same rule", t => {
+  const root = repo(t);
+  mkdirSync(join(root, ".hunch"));
+  writeFileSync(join(root, ".hunch", "config.json"), '{ "firmness": "advisory" }\n');
+  const r = hunch(root, "index");
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /Commit \.gitignore and \.hunch\/config\.json/);
+  assert.deepEqual(config(root), { firmness: "advisory", index: "local" });
+  assert.match(readFileSync(join(root, ".gitignore"), "utf8"), GRAPH_LINES);
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "set up");
+  assert.equal(git(root, "ls-files", ".hunch/symbols", ".hunch/edges"), "");
+
+  const clone = join(root, "..", `${basename(root)}-clone`);
+  t.after(() => cleanupDir(clone));
+  git(root, "clone", "-q", root, clone);
+  assert.match(git(clone, "check-ignore", "-v", ".hunch/symbols/index.json"), /^\.gitignore:/);
+  assert.equal(hunch(clone, "index").status, 0);
+  assert.equal(git(clone, "status", "--porcelain"), "");
+});
+
+test("index leaves the graph setting alone where the project already decided", t => {
+  const tracked = legacyRepo(t);
+  assert.equal(hunch(tracked, "index", "--no-auto-commit").status, 0);
+  assert.equal(config(tracked).index, undefined);
+  assert.doesNotMatch(readFileSync(join(tracked, ".gitignore"), "utf8"), GRAPH_LINES);
+
+  for (const rules of [".hunch/*\n!.hunch/config.json\n", ".hunch/*\n!.hunch/symbols/\n!.hunch/edges/\n"]) {
+    const root = repo(t);
+    mkdirSync(join(root, ".hunch"));
+    writeFileSync(join(root, ".hunch", "config.json"), "{}\n");
+    writeFileSync(join(root, ".gitignore"), rules);
+    const r = hunch(root, "index", "--no-auto-commit");
+    assert.equal(r.status, 0, r.out);
+    assert.equal(config(root).index, undefined, rules);
+    assert.doesNotMatch(readFileSync(join(root, ".gitignore"), "utf8"), GRAPH_LINES, rules);
+  }
+});
+
+test("a project that had the graph's lines only in this clone gets them in .gitignore on the next init", t => {
+  const root = repo(t);
+  mkdirSync(join(root, ".hunch"));
+  writeFileSync(join(root, ".hunch", "config.json"), '{ "index": "local" }\n');
+  writeFileSync(join(root, ".git", "info", "exclude"), ".hunch/symbols/\n.hunch/edges/\n");
+  assert.equal(graphIgnore(root), "clone");
+  ensureGitignore(root);
+  assert.equal(graphIgnore(root), "ignored");
+  const once = readFileSync(join(root, ".gitignore"), "utf8");
+  assert.match(once, GRAPH_LINES);
+  ensureGitignore(root);
+  assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), once);
 });
 
 test("a first init without the pre-commit hook does not choose next-commit, which would strand records", t => {
