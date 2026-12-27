@@ -12,6 +12,8 @@ import { readSynthesisPreference, resolveSynthesisProvider, SYNTH_PREFERENCES, w
 import { endpointLeftOut } from "../synthesis/openaiCompatEndpoint.js";
 import { isGitRepo, lastChangeDate } from "../extractors/git.js";
 import { rulesWithoutFiles } from "../extractors/moves.js";
+import { withHumanSignature } from "../core/countersign.js";
+import { machineMade } from "../core/statedReason.js";
 import { effectiveForbids } from "../core/constraintmatch.js";
 import { personTokenVerified } from "../core/personGate.js";
 import { replacedRules, appendRuleLog, challengeRule, clearChallenge, currentRunContext, replaceRule, ruleDetail, ruleView } from "../core/lifecycle.js";
@@ -96,6 +98,11 @@ async function runMemoryMove(
       if (opts.json) console.log(JSON.stringify({ changed: false, id, kind: target.kind, home, before: existing, after: existing, flush: null }));
       else console.log(`${id} unchanged — nothing to write.`);
       return;
+    }
+    // Accepting what a capture drafted is a person's to do, by whatever command.
+    if (verb === "restore" && target.collection === "decisions" && (result.record as Decision).status === "accepted" && machineMade(result.record as Decision)) {
+      if (!await gatePerson("bring a draft back as accepted (--status proposed brings it back as a draft)", id)) return;
+      result.record = { ...result.record, provenance: { ...result.record.provenance, source: withHumanSignature(result.record.provenance.source), confidence: 0.95 } };
     }
     const wasSigned = isHumanConfirmed(existing.provenance.source);
     if (byPerson && target.collection !== "constraints") signAs(signerName(root));

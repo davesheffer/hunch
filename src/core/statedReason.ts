@@ -58,7 +58,7 @@ export function withoutGaps(text: string): string {
 }
 
 /** Written by a capture alone: no person or assistant stood behind it. */
-const machineMade = (d: Decision): boolean => /\b(?:llm_draft|inferred)\b/.test(d.provenance.source) && !/\b(?:human_confirmed|agent_recorded)\b/.test(d.provenance.source);
+export const machineMade = (d: Decision): boolean => /\b(?:llm_draft|inferred)\b/.test(d.provenance.source) && !/\b(?:human_confirmed|agent_recorded)\b/.test(d.provenance.source);
 
 /** A captured draft that still waits for a person. One told as another branch's doesn't speak here. */
 export const awaitsPerson = (d: Decision): boolean => d.status === "proposed" && machineMade(d) && !elsewhere(d);

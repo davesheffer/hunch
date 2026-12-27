@@ -175,6 +175,16 @@ test("an unchanged CRLF checkout is clean when core.autocrlf comes from the user
   assert.equal(git(root, "diff", "--name-only"), "");
   utimesSync(file, new Date(), new Date(Date.now() + 10_000));
   assert.deepEqual(dirtyIndexedCodePaths(root), []);
+  // Every way Git lets you write it.
+  for (const line of ["autocrlf = yes", "autocrlf = On", "autocrlf = 1", "autocrlf", "autocrlf = input"]) {
+    writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[core]\n\t${line}\n`);
+    assert.deepEqual(dirtyIndexedCodePaths(root), [], line);
+  }
+  for (const line of ["autocrlf = no", "autocrlf ="]) {
+    writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[core]\n\t${line}\n`);
+    assert.deepEqual(dirtyIndexedCodePaths(root), ["a.ts"], line);
+  }
+  writeFileSync(process.env.GIT_CONFIG_GLOBAL, "[core]\n\tautocrlf = true\n");
 
   writeFileSync(file, "export const a = 2;\r\n");
   assert.deepEqual(dirtyIndexedCodePaths(root), ["a.ts"], "a real edit still counts");

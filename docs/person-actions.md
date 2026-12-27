@@ -7,7 +7,7 @@ An assistant may suggest, write drafts and object. A few things only you can do.
 | What | Command |
 | --- | --- |
 | Sign a record, or take the signature back | `hunch review --confirm <id>`, `--confirm-file <file>`, `--unconfirm <id>` |
-| Accept or drop a draft decision | `hunch review --accept <id>`, `--accept-verified`, `--reject <id>` |
+| Accept or drop a draft decision | `hunch review --accept <id>`, `--accept-verified`, `--reject <id>`, `hunch restore <id> --status accepted` |
 | Accept every waiting draft at once, as advice | `hunch adopt-drafts` |
 | Let Hunch accept or drop drafts for you | `hunch auto-review --apply` |
 | Settle imported decision documents and doubles | `hunch review --approve-import`, `--decline-import`, `--reject-duplicates` |

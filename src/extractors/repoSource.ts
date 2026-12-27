@@ -637,19 +637,25 @@ export function repoAuxiliarySource(
  * leaves out the system and global config, where Git for Windows sets core.autocrlf.
  * Without it an unchanged CRLF file looks modified as soon as Git compares content. */
 function lineEndingArgs(root: string): string[] {
-  return ([["core.autocrlf", /^(?:true|false|input)$/], ["core.eol", /^(?:lf|crlf|native)$/]] as const).flatMap(([key, allowed]) => {
+  const read = (key: string, ...type: string[]): string => {
     try {
-      const value = execFileSync("git", ["-C", root, "config", "--get", key], {
+      return execFileSync("git", ["-C", root, "config", ...type, "--get", key], {
         encoding: "utf8",
         env: foreignRepoEnv(process.env),
         stdio: ["ignore", "pipe", "ignore"],
         timeout: 15_000,
       }).trim().toLowerCase();
-      return allowed.test(value) ? ["-c", `${key}=${value}`] : [];
     } catch {
-      return []; // not set
+      return ""; // not set, or not of this type
     }
-  });
+  };
+  // Git also takes yes, on, 1 or the bare key for true, so it says which one it is. `input` is no boolean.
+  const autocrlf = read("core.autocrlf", "--type=bool") || read("core.autocrlf");
+  const eol = read("core.eol");
+  return [
+    ...(/^(?:true|false|input)$/.test(autocrlf) ? ["-c", `core.autocrlf=${autocrlf}`] : []),
+    ...(/^(?:lf|crlf|native)$/.test(eol) ? ["-c", `core.eol=${eol}`] : []),
+  ];
 }
 
 export function dirtyIndexedCodePaths(root: string): string[] {
