@@ -11,7 +11,8 @@ test("plugin branch: one commit per version, nothing twice, never back to an old
   const there = join(dir, "there.git"), built = join(dir, "built");
   const git = (...a: string[]) => { const r = spawnSync("git", ["-C", there, ...a], { encoding: "utf8" }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
   mkdirSync(there); git("init", "-q", "--bare", "-b", "main");
-  const make = (version: string, file: string) => { rmSync(built, { recursive: true, force: true }); mkdirSync(join(built, ".claude-plugin"), { recursive: true }); writeFileSync(join(built, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "hunch-global", version, description: "d", author: { name: "a" } })); writeFileSync(join(built, file), version); };
+  const make = (version: string, file: string) => { rmSync(built, { recursive: true, force: true }); // rmSync-ok: each version is built in an empty folder
+    mkdirSync(join(built, ".claude-plugin"), { recursive: true }); writeFileSync(join(built, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "hunch-global", version, description: "d", author: { name: "a" } })); writeFileSync(join(built, file), version); };
   const publish = (to = there) => spawnSync(process.execPath, [resolve("tooling/plugin-branch.mjs"), built, to], { encoding: "utf8" });
   const log = () => git("log", "--format=%s", "plugin").split("\n"), files = () => git("ls-tree", "-r", "--name-only", "plugin").split("\n");
 

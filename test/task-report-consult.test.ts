@@ -1,4 +1,4 @@
-import { cleanupDir } from "./fixtures.js";
+import { cleanupDir, tidyUp } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -17,6 +17,7 @@ import { hunchPaths } from "../src/core/paths.js";
 import { buildTaskRankingQuery } from "../src/core/taskQuery.js";
 import { closeHookTask, INFERRED_CONSULT_ACTION } from "../src/core/taskReportHook.js";
 import type { AssembledContext } from "../src/store/hunchStore.js";
+import { installClaudeHooks } from "../src/integrations/scaffold.js";
 import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 
 const cli = resolve("src/cli/index.ts");
@@ -85,8 +86,13 @@ test("no inference when the agent finished the task itself", t => {
   assert.equal(claimsOf(root, id).length, 0);
 });
 
-test("the scaffolded PostToolUse matcher observes hunch_why", () => {
-  assert.match(readFileSync(resolve("src/integrations/scaffold.ts"), "utf8"), /matcher: "Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\|PowerShell\|Skill\|AskUserQuestion\|mcp__hunch__hunch_why\|mcp__hunch__hunch_check_constraints"/);
+test("the hooks Hunch writes hear hunch_why, as commands and through the server", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-consult-hooks-")); tidyUp(t, root);
+  for (const server of [false, true]) {
+    installClaudeHooks(root, "npx hunch hook", server);
+    const all = JSON.parse(readFileSync(join(root, ".claude", "settings.json"), "utf8")).hooks.PostToolUse as Array<{ matcher: string }>;
+    for (const tool of ["hunch_why", "hunch_check_constraints"]) assert.equal(all.filter((e) => e.matcher.split("|").includes(`mcp__hunch__${tool}`)).length, 1);
+  }
 });
 
 test("host close with an inferred consult leaves the task completed by host and persistable", t => {
