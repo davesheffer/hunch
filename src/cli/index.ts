@@ -69,7 +69,7 @@ import { readTeamConfig, isTeamStoreTrusted } from "../integrations/team.js";
 import { displayId, finishReplaceHint, pendingReplaces } from "../core/lifecycle.js";
 import { hookStatus, hookReport, preCommitFoldMissing, hookInvocationLines } from "../integrations/hooks.js";
 import { gitFootprint } from "../integrations/gitFootprint.js";
-import { memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
+import { memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, ruleReference, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { npmMemoryLine } from "../integrations/npmPackage.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { configNeeds, readConfig, savingStopped, readAutoCommitPolicy, memoryPolicyProblem } from "../core/config.js";
@@ -330,7 +330,10 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
     console.error(`✗ hunch ${name} works in a Git project, and ${root} is not one.`);
     process.exit(1);
   }
-  if (READS_MEMORY.has(name) && !existsSync(hunchPaths(root).hunch) && !isSetUpHere(root)) console.error("· There is no Hunch memory in this project yet. `hunch init` sets it up.");
+  if (READS_MEMORY.has(name) && !existsSync(hunchPaths(root).hunch) && !isSetUpHere(root)) {
+    const ignored = memoryIgnoreRule(root);
+    console.error(`· There is no Hunch memory in this project yet. ${ignored ? describeMemoryIgnoreRule(ignored) : "`hunch init` sets it up."}`);
+  }
 });
 
 // Read an already-known update and schedule any registry refresh in a detached
@@ -584,7 +587,7 @@ program
       const ignored = memoryIgnoreRule(root);
       if (ignored) {
         say(`memory:     ⚠ ${describeMemoryIgnoreRule(ignored)}`);
-        bad(2, `Git ignores the memory (.hunch/), so only this computer has it`, `remove line ${ignored.line} (${ignored.pattern}) from ${ignored.source}`);
+        bad(2, `Git ignores the memory (.hunch/), so only this computer has it`, `remove ${ruleReference(ignored)}`);
       }
     }
     // Memory home policy (dec_66636a2b1b): a policy that refuses every capture, or that

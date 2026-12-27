@@ -85,6 +85,8 @@ function memoryOnly(root: string): void {
     writeConfig(hunchPaths(root), { auto_commit: "next-commit" });
   } finally { store.close(); }
   console.log(`✓ Hunch remembers in ${basename(root)} from now on. New: .hunch/ and its lines in .gitignore.`);
+  const ignored = store.privateDir ? null : memoryIgnoreRule(root);
+  if (ignored) console.log(`⚠ ${describeMemoryIgnoreRule(ignored)}`);
 }
 
 /** Removes the answer that kept Hunch out of this project; true if there was one. */

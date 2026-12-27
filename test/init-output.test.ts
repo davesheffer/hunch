@@ -61,7 +61,7 @@ test("hunch init warns when the repository's .gitignore keeps memory out of Git"
   try {
     const run = init();
     assert.equal(run.status, 0, run.stdout + run.stderr);
-    assert.match(run.stdout, /⚠ \.gitignore line 2 \(`\.hunch\/`\) ignores \.hunch\/, so captured memory is never committed or shared/);
+    assert.match(run.stdout, /⚠ `\.gitignore` line 2 \(`\.hunch\/`\) keeps Hunch.s records out of git, so other clones and cloud sessions start with no memory/);
   } finally {
     cleanupDir(dir);
   }
