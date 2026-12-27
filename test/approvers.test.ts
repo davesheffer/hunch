@@ -128,7 +128,7 @@ test("not on the list: one sentence, and every person-only command leaves things
   const before = r.git("status", "--porcelain");
   for (const args of [
     ["review", "--confirm", "con_a1"], ["review", "--unconfirm", "con_b2"], ["review", "--accept", "dec_a1"], ["review", "--reject", "dec_a1"],
-    ["retire-constraint", "con_b2"], ["edit", "con_b2", "--text", "something else"], ["remove", "con_b2"],
+    ["edit", "con_b2", "--text", "something else"], ["remove", "con_b2"],
     ["replace", "con_b2", "--with", "con_a1", "--reason", "x"], ["signoff", "--approvers", KIM], ["signoff", "--approvers", "none"],
   ]) {
     const no = r.hunch(...args);
@@ -259,7 +259,7 @@ test("CI: a rule signed, changed or dropped by somebody who isn't on the base's 
     return check();
   };
   // Dana's own work passes, a record touched without a change of meaning too.
-  const fine = on("dana", () => { assert.equal(r.hunch("review", "--confirm", "con_a1").status, 0); assert.equal(r.hunch("retire-constraint", "con_b2").status, 0); r.edit("con_d4", { rationale: "clearer" }); });
+  const fine = on("dana", () => { assert.equal(r.hunch("review", "--confirm", "con_a1").status, 0); assert.equal(r.hunch("remove", "con_b2").status, 0); r.edit("con_d4", { rationale: "clearer" }); });
   assert.equal(fine.status, 0, fine.out);
   assert.doesNotMatch(fine.out, /not signed off/i);
   // Kim takes the list off locally and signs.
@@ -291,6 +291,21 @@ test("CI: a rule signed, changed or dropped by somebody who isn't on the base's 
   rmSync(comment);
   assert.match(r.hunch("check", "--base", "main", "--public-only", "--format", "sarif").out, /con_f6[\s\S]*signed/);
   assert.match(r.hunch("check", "--base", "main", "--public-only", "--format", "markdown").out, /con_f6/);
+});
+
+test("CI: turning a blocking policy on or off takes somebody on the list, with --base and with --commit", (t) => {
+  const r = repo(t, [DANA]), file = join(r.root, ".hunch", "policies", "pol_a1a1a1a1a1.json");
+  const policy = JSON.parse(readFileSync(new URL("../.hunch/policies/pol_443e11b271.json", import.meta.url), "utf8")) as Record<string, unknown>;
+  const put = (state: string): void => { mkdirSync(join(file, ".."), { recursive: true }); writeFileSync(file, JSON.stringify({ ...policy, id: "pol_a1a1a1a1a1", state })); };
+  const on = (name: string, who: string, state: string): string[] => {
+    r.git("checkout", "-q", "main"); r.git("checkout", "-q", "-b", name); r.as(who); put(state); r.commit(name);
+    return [["--base", "main"], ["--commit", "HEAD"]].map((from) => r.hunch("check", ...from, "--strict", "--public-only").out);
+  };
+  for (const out of on("kim-on", KIM, "active_blocking")) assert.match(out, /kim@example\.com, who isn't on the list, turns a policy on/);
+  for (const out of on("dana-on", DANA, "active_blocking")) assert.doesNotMatch(out, /on the list|signed that off/);
+  for (const out of on("kim-draft", KIM, "draft")) assert.doesNotMatch(out, /on the list|signed that off/);
+  r.git("checkout", "-q", "main"); r.git("merge", "-q", "--no-edit", "dana-on");
+  for (const out of on("kim-off", KIM, "retired")) assert.match(out, /kim@example\.com, who isn't on the list, changes or ends an active policy/);
 });
 
 test("CI: only somebody on the base's list may change the list", (t) => {
