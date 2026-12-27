@@ -9,7 +9,7 @@
  */
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HUNCH_VERSION } from "../core/version.js";
+import { carriedByPlugin, HUNCH_VERSION } from "../core/version.js";
 import { writeFileAtomic } from "../core/io.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { checkoutCommonDir } from "../extractors/git.js";
@@ -46,7 +46,7 @@ function programsOf(root: string): string[] {
 /** Whether this version never looked at this clone, or the hooks lost their Node or Hunch: one
  *  small file, for every session start. */
 export function cloneHooksPending(root: string): boolean {
-  if (process.env.HUNCH_BY_PLUGIN || process.env.CI) return false;
+  if (process.env.HUNCH_BY_PLUGIN || carriedByPlugin() || process.env.CI) return false;
   const common = checkoutCommonDir(root);
   if (!common || !branchHasHunch(root)) return false;
   const last = lookedWith(common);

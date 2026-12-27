@@ -70,6 +70,10 @@ test("plugin directory: the Hunch in it runs by itself and names a version that 
 
   // The project's own Hunch makes up for what the plugin can't do: it has no parsers, and its folder doesn't stay.
   const own = (input: string, ...args: string[]) => { const x = spawnSync(process.execPath, hunchCliArgs(...args), { cwd: shop, encoding: "utf8", input, env: { ...env, CLAUDE_PROJECT_DIR: shop, HUNCH_HOOK_DAEMON: "0", HUNCH_SYNTH_PROVIDER: "deterministic", CI: "", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" } }); assert.equal(x.status, 0, x.stderr); };
+  // The plugin's tool server in the same session leaves that to it.
+  const start = JSON.stringify({ hook_event_name: "SessionStart", session_id: "p", source: "startup", cwd: shop });
+  spawnSync(process.execPath, [join(out, "app", "dist", "cli", "index.js"), "hook", "--provider", "claude"], { cwd: shop, encoding: "utf8", input: start, env: { ...env, CLAUDE_PROJECT_DIR: shop, HUNCH_HOOK_DAEMON: "0", CI: "" } });
+  assert.equal(existsSync(join(shop, ".git", "hunch", "git-hooks.json")), false, "not noted as looked at");
   own(JSON.stringify({ hook_event_name: "SessionStart", session_id: "s", source: "startup", cwd: shop }), "hook", "--provider", "claude");
   assert.ok(!readFileSync(join(shop, ".git", "hooks", "post-commit"), "utf8").includes(`hunch@${released}`), "the Git hooks run the installed copy");
   git("add", "-A"); spawnSync("git", ["-C", shop, "-c", "core.hooksPath=/dev/null", "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "Add Hunch"]);
