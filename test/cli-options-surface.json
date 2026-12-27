@@ -634,6 +634,14 @@
       }
     ]
   },
+  "doctor --details": {
+    "tests": [
+      {
+        "file": "test/plain-output.test.ts",
+        "title": "doctor: a few lines when all is well, everything behind --details; else only what is wrong, worst first"
+      }
+    ]
+  },
   "drift --fail-on": {
     "tests": [
       {
@@ -3408,6 +3416,14 @@
       {
         "file": "test/team-thinking.test.ts",
         "title": "two people think about one question at once, a third reads both, and a decision settles it"
+      }
+    ]
+  },
+  "uninstall --details": {
+    "tests": [
+      {
+        "file": "test/plain-output.test.ts",
+        "title": "uninstall says in short what went and what stayed; hunch init alone brings Hunch back"
       }
     ]
   },

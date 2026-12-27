@@ -64,8 +64,11 @@
 <h2 id="is-it-working">Is it working?<a class="anchor" href="#is-it-working" aria-label="Link to Is it working?">#</a></h2>
 <div class="tbl" tabindex="0" role="region" aria-label="Command, Answers"><table><thead><tr><th scope="col">Command</th><th scope="col">Answers</th></tr></thead><tbody><tr><td><code>hunch doctor</code></td><td>Is everything set up, and what repairs it?</td></tr><tr><td><code>hunch status</code></td><td>What is enforced, what waits for you, and what is out of date?</td></tr><tr><td><code>hunch integrations check</code></td><td>Does each assistant really get the memory?</td></tr><tr><td><code>hunch signoff --list</code></td><td>Is something waiting for me?</td></tr></tbody></table></div>
 <div class="code"><button type="button" class="copy" data-copy="hunch doctor">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch doctor</b>
-hooks:      ⚠ missing post-commit, post-merge — run `hunch init` for the full setup
-drift:      ✓ no stale refs, dangling supersedes, or stale &quot;proposed&quot; docs</code></pre></div>
+🧠 Hunch 2.4.0 in shop: 1 thing to put right
+  ⚠ Hunch's Git hooks don't run at your commits: post-commit, post-merge
+      → hunch init
+Every check: hunch doctor --details</code></pre></div>
+<p>When all is well it says so in a few lines.</p>
 <h2 id="is-the-memory-still-true">Is the memory still true?<a class="anchor" href="#is-the-memory-still-true" aria-label="Link to Is the memory still true?">#</a></h2>
 <p>Files are renamed, decisions replaced, documents forgotten. Hunch finds the places that no longer match:</p>
 <div class="code"><button type="button" class="copy" data-copy="hunch drift">Copy</button><pre tabindex="0"><code><i>$</i> <b>hunch drift</b>

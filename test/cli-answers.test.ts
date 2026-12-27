@@ -68,7 +68,7 @@ test("--json prints JSON alone, and piped output has no colour codes", () => {
   assert.equal(snap.status, 0, snap.stderr);
   assert.ok(JSON.parse(snap.stdout).machine);
   assert.match(snap.stderr, /No memory overlay is configured/);
-  const doctor = run(["doctor"]);
+  const doctor = run(["doctor", "--details"]);
   assert.doesNotMatch(doctor.stdout + doctor.stderr, /\u001b\[/);
 });
 
@@ -179,7 +179,7 @@ test("looking at a repository without Hunch leaves no file behind", () => {
   mkdirSync(plain);
   execFileSync("git", ["init", "-q"], { cwd: plain, env });
   writeFileSync(join(plain, "a.ts"), "export const a = 1;\n");
-  for (const args of [["report"], ["served"], ["doctor"], ["conform"]]) run(args, plain);
+  for (const args of [["report"], ["served"], ["doctor", "--details"], ["conform"]]) run(args, plain);
   assert.deepEqual(readdirSync(plain).sort(), [".git", "a.ts"]);
 });
 

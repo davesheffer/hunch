@@ -19,6 +19,7 @@ import { chmodSync, existsSync, lstatSync, statSync, readFileSync, readdirSync, 
 import { execFileSync, spawnSync } from "node:child_process";
 import { leftOutNote, recordWithoutSecrets, takeLeftOut } from "../core/redaction.js";
 import { homedir } from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
 import { tmpdir } from "node:os";
 import { Command } from "commander";
@@ -36,6 +37,8 @@ import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } fr
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
 import { noSuchFile, noSuchFileFor, whyLine } from "../core/whyNothing.js";
+import { plainError, plainWords } from "./plainError.js";
+import { assistantNames, assistantTroubles, doctorCard, type Trouble } from "./doctorCard.js";
 import { answeredAbove, hasMemory, homeCard, many } from "./homeCommand.js";
 import { notHereYet, putInOrder } from "./putInOrder.js";
 import { runDailyCheck } from "../core/leftovers.js";
@@ -118,7 +121,7 @@ import { keepOutOfNpm, npmMemoryLine } from "../integrations/npmPackage.js";
 import { learnStatedReasons } from "../integrations/statedReasons.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { bringRuleFiles } from "../integrations/historyNews.js";
-import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
+import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall, uninstallObstacle, uninstallSummary } from "../integrations/uninstall.js";
 import { claudeImportsAgents, memoryKeptElsewhere, updateClaudeMd, renderHunchSectionAs, HUNCH_START } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
 import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } from "../core/groundingLag.js";
@@ -141,7 +144,7 @@ import { discoverProjectDna, evaluateProjectDnaMatch, type ProjectDnaArtifact } 
 import { diffProjectDna } from "../core/projectDnaDelta.js";
 import { projectDnaDeliverySupplement } from "../core/projectDnaDelivery.js";
 import { HOOK_SWITCH_ENV, HOOK_SWITCH_NAMES, hookSwitch, ignoredHookSwitchValues, hookConfigProblems, parseHookSwitch, type HookSwitchName } from "../core/hookSwitches.js";
-import { readConfig, savingStopped, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
+import { configNeeds, readConfig, savingStopped, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
 import { readRepoProfile, resolveRepoProfile, removeRepoProfile, repoIdForgetConflict, repoProfileKey, repoIdOf, ensureRepoId, writeRepoProfileOrWarn, repoProfileFile } from "../core/repoProfile.js";
 import { moveCameBack, moveToOverlay } from "../integrations/homePolicy.js";
 import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
@@ -430,7 +433,10 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
   // closed, so a cwd inside a nested store is gated too), and the refusal names the
   // marker that actually gates it.
   const { targets, outputs, cwd } = optOutTargets(top, actionCommand);
+  // Typing `hunch init` in the project that said no is a yes: init itself takes the no back.
+  const own = join(realpathNorm(findRoot()), OPT_OUT_FILE);
   let marker = cwd ? markerFor(process.cwd()) : null;
+  if (name === "init" && marker && realpathNorm(marker) === realpathNorm(own)) marker = null;
   for (const target of targets) {
     if (marker) break;
     marker = optOutMarkerAt(realpathNorm(target));
@@ -632,6 +638,7 @@ function commitHabit(hunchDir: string, autoCommit: boolean, overlay: boolean, aw
 function memoryOnly(root: string): void {
   if (!isGitRepo(root)) return fail("Hunch keeps its memory in a git project, and this folder is not one.");
   if (memoryPolicyProblem(hunchPaths(root))) return fail(unreadablePolicyLine(memoryPolicyProblem(hunchPaths(root))!));
+  takeBackNo(root);
   if (hasMemory(root)) { console.log(`${basename(root)} has Hunch memory already.`); return; }
   const { store } = storeFor();
   try {
@@ -642,6 +649,13 @@ function memoryOnly(root: string): void {
     writeConfig(hunchPaths(root), { auto_commit: "next-commit" });
   } finally { store.close(); }
   console.log(`✓ Hunch remembers in ${basename(root)} from now on. New: .hunch/ and its lines in .gitignore.`);
+}
+
+/** Removes the answer that kept Hunch out of this project; true if there was one. */
+function takeBackNo(root: string): boolean {
+  if (!isOptedOut(root)) return false;
+  rmSync(join(root, OPT_OUT_FILE));
+  return true;
 }
 
 program
@@ -682,6 +696,7 @@ program
       console.log(unreadablePolicyLine(memoryPolicyProblem(paths) ?? ".hunch/config.json is not a JSON object"));
       return fail(`nothing was set up or changed: ${paths.config} can't be read. Fix or remove it, then re-run \`hunch init\`.`);
     }
+    const cameBack = takeBackNo(root);
     // A repository Hunch has never touched starts out of the way: no commits of its own, no
     // derived graph in git. An existing one keeps its behavior (`hunch quiet --apply`). A store some
     // other command made, or an init that was interrupted, is not one.
@@ -709,6 +724,7 @@ program
     };
     const summary = { index: "", commits: "", hooks: [] as string[], assistants: ["Claude Code"] as string[], skipped: [] as string[] };
     say(`🧠 Initializing Hunch at ${root}`);
+    if (cameBack) say(`  ✓ removed ${OPT_OUT_FILE}: Hunch is back in this project`);
 
     store.json.ensureDirs(); // stamps the manifest at the current version when fresh
     say(`  ✓ .hunch/ scaffolded (schema v${readManifest(paths).schema_version})`);
@@ -968,6 +984,7 @@ program
     if (summary.index) console.log(`  ✓ code index: ${summary.index}`);
     if (summary.hooks.length) console.log(`  ✓ git hooks: ${summary.hooks.join(", ")} (${summary.commits})`);
     else if (summary.commits) console.log(`  ✓ commits: ${summary.commits}`);
+    if (cameBack) console.log(`  ✓ back in this project: ${OPT_OUT_FILE} is gone; commit that too`);
     console.log(`  ✓ assistants: ${summary.assistants.join(", ")}`);
     if (summary.skipped.length) console.log(`    not found here, so not configured: ${summary.skipped.join(", ")} (add with --all-assistants)`);
     for (const l of lines) if (l.warn) console.log(l.text);
@@ -982,7 +999,8 @@ program
   .description("Remove what Hunch installed in this project. Your memory in `.hunch/` stays unless you ask otherwise.")
   .option("--dry-run", "print what would change and write nothing")
   .option("--purge", "also delete .hunch/ (the engineering memory), the derived cache, Hunch's .gitignore blocks and this clone's pointer in the git dir")
-  .action((opts: { dryRun?: boolean; purge?: boolean }) => {
+  .option("--details", "list every file that was changed or left alone")
+  .action((opts: { dryRun?: boolean; purge?: boolean; details?: boolean }) => {
     const root = findRoot();
     const plan = planUninstall(root, { purge: !!opts.purge });
     if (plan.refused.length) {
@@ -1000,16 +1018,20 @@ program
       : "Hunch uninstall: nothing was changed";
     console.log(`${header} at ${root}${opts.purge ? " (--purge)" : ""}`);
     if (!plan.steps.some((s) => s.kind !== "keep")) console.log("  nothing to remove — Hunch is not installed here");
-    for (const line of formatUninstallPlan({ ...plan, steps: applied }, !!opts.dryRun)) console.log(line);
+    // What a dry run is asked for is the list, and so it is where not everything worked.
+    const all = opts.details || opts.dryRun || failed.length > 0;
+    for (const line of all ? formatUninstallPlan({ ...plan, steps: applied }, !!opts.dryRun) : uninstallSummary(plan, applied)) console.log(line);
     if (failed.length) {
       console.error(`
-✗ ${failed.length} step(s) could not be applied — close running Hunch processes (\`hunch mcp\`, \`hunch serve\`, editors using them), then re-run \`hunch uninstall${opts.purge ? " --purge" : ""}\`:`);
-      for (const f of failed) console.error(`  ✗ ${f.path}: ${f.error}`);
+✗ ${uninstallObstacle(root, failed)}`);
+      // Where one sentence says it all, the system's own words are only for --details.
+      const plain = !opts.details && failed.every((f) => ["EROFS", "EACCES", "EPERM", "EBUSY"].includes(f.code ?? ""));
+      if (!plain || !failed.every((f) => f.code === "EROFS")) for (const f of failed) console.error(`  ✗ ${f.path}${plain ? "" : `: ${f.error}`}`);
       process.exitCode = 1;
       return;
     }
     if (!opts.dryRun && plan.steps.some((s) => s.path === OPT_OUT_FILE)) {
-      console.log(`\nCommit ${OPT_OUT_FILE} (and the removals) so every clone stays opted out. To reinstall later, delete ${OPT_OUT_FILE} and run \`hunch init\`.`);
+      console.log(`\n${isGitRepo(root) ? `Commit this, ${OPT_OUT_FILE} included, so that Hunch stays out of every copy of the project. ` : ""}To use it again: hunch init`);
     }
   });
 
@@ -1817,13 +1839,13 @@ function leftInCode(paths: ReturnType<typeof hunchPaths>): number {
 }
 
 /** Records on this machine that can't be read: which file, and how to get the last good copy back. */
-function brokenRecordLines(store: HunchStore): string[] {
+function brokenRecords(store: HunchStore): Array<{ what: string; todo: string }> {
   return store.damagedFiles().map(({ file, why, loads }) => {
     const dir = dirname(file), name = basename(file);
     const git = (...args: string[]): string => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env: foreignRepoEnv(process.env) }).stdout ?? "";
     // The committed copy may be the damaged one.
     const good = ["HEAD", ...git("log", "-n", "50", "--format=%h", "--", name).split("\n").filter(Boolean)].find((rev) => loads(git("show", `${rev}:./${name}`)));
-    return `${file} can't be read, so Hunch doesn't use it (${why}). ${good ? `Correct it, or get the last good copy back: git -C ${JSON.stringify(dir)} checkout ${good} -- ${name}` : "Git has no good copy of it: repair the JSON by hand"}`;
+    return { what: `${file} can't be read, so Hunch doesn't use it (${why})`, todo: good ? `Correct it, or get the last good copy back: git -C ${JSON.stringify(dir)} checkout ${good} -- ${name}` : "Git has no good copy of it: repair the JSON by hand" };
   });
 }
 
@@ -4513,6 +4535,7 @@ program
       if (!dir || !existsSync(join(root, dir))) {
         return fail(dirArg ? `ADR directory not found: ${dirArg}` : `no ADR corpus found (probed: ${ADR_DIR_CANDIDATES.join(", ")})`);
       }
+      if (!statSync(join(root, dir)).isDirectory()) return fail(`${dir} is a file, and import-adr reads a folder: hunch import-adr ${posix.dirname(dir)}`);
       const all = readdirSync(join(root, dir)).sort(), files = all.filter((f) => ADR_FILE_RE.test(f)), others = all.filter(looksLikeAdr);
       if (others.length) console.log(`  ⚠ not read, because the name isn't like 0001-use-postgres.md: ${others.slice(0, 5).join(", ")}${others.length > 5 ? ` and ${others.length - 5} more` : ""}`);
       if (!files.length) return fail(`no NNNN-slug.md ADR files in ${dir}`);
@@ -4558,14 +4581,15 @@ program
 
       if (opts.private && store.refusesPrivate) return fail(PRIVATE_IN_TEAM);
       store.json.ensureDirs();
-      let created = 0, updated = 0;
+      let created = 0, updated = 0, unchanged = 0;
       for (let index = 0; index < decisions.length; index++) {
         const candidate = decisions[index]!;
         const previous = opts.private ? store.getRec("decisions", candidate.id) : store.json.get("decisions", candidate.id);
         const d = carryImportedAdrReview(previous, candidate);
         decisions[index] = d;
-        if (previous) updated++;
-        else created++;
+        if (!previous) created++;
+        else if (isDeepStrictEqual(previous, d)) unchanged++;
+        else updated++;
         store.putCapture("decisions", d, opts.private);
       }
       store.reindex();
@@ -4573,13 +4597,14 @@ program
       if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
       const flush = flushCapture(store, hunchPaths(root).hunch, !!opts.private, `hunch: import ${decisions.length} ADR(s) from ${dir}`, undefined, undefined, "decisions");
       const live = decisions.filter((d) => d.status === "accepted").length, proposed = decisions.filter((d) => d.status === "proposed").length;
-      console.log(`✓ imported ${decisions.length} ADR(s) from ${dir} (${created} new, ${updated} updated; ${live} live, ${proposed ? `${proposed} proposed, ` : ""}${decisions.length - live - proposed} historical)${opts.private ? " [private overlay]" : ""}`);
+      if (unchanged === decisions.length) console.log(`✓ nothing changed: the memory already has ${unchanged === 1 ? "the ADR" : `all ${unchanged} ADRs`} from ${dir}`);
+      else console.log(`✓ imported ${decisions.length} ADR(s) from ${dir} (${[created && `${created} new`, updated && `${updated} updated`, unchanged && `${unchanged} unchanged`].filter(Boolean).join(", ")}; ${live} live, ${proposed ? `${proposed} proposed, ` : ""}${decisions.length - live - proposed} historical)${opts.private ? " [private overlay]" : ""}`);
       const pending = pendingImportedAdrReviews(decisions);
       if (pending.length) {
         console.log(`  ${pending.length} of them work as unsigned advice. To sign any: hunch signoff --all, or hunch review`);
       }
       if (flush === "pushed") console.log(`  ↳ ${store.unified ? "sent to the team: shared" : "private"} memory committed + pushed`);
-      if (flush === "held") console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
+      if (flush === "held" && unchanged < decisions.length) console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
     } finally {
       store.close();
     }
@@ -5648,6 +5673,8 @@ program
       else console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
       const nowhere = kind === "constraint" ? missingScopeNote(root, (after as Constraint).scope) : null;
       if (nowhere) console.log(`  ⚠ ${nowhere}`);
+      const gone = kind === "constraint" ? [] : opts.file.filter((f) => !/[*?[{]/.test(f) && !existsSync(resolve(root, f)));
+      if (gone.length) console.log(`  ⚠ there is no ${gone.join(" or ")} here yet; if that is a typing error: hunch edit ${after.id} --remove-file ${gone[0]}`);
       if (closed) console.log(`✓ ${closed.id} superseded by ${after.id}.${docEchoNote(root, closed, after as Decision)}`);
       if (kind === "decision") for (const l of watchLines(after as Decision)) console.log(`  watching for ${l}`);
       if (kind === "decision") {
@@ -5816,7 +5843,7 @@ program
     if (work) console.log(`  ${work}`);
     const waiting = unpushedLine(store);
     if (waiting) console.log(`  ⚠ ${waiting}\n`);
-    for (const line of brokenRecordLines(store)) console.log(`  ⚠ ${line}\n`);
+    for (const b of brokenRecords(store)) console.log(`  ⚠ ${b.what}. ${b.todo}\n`);
     console.log(`  firmness: ${firmness}   ← ${fnote[firmness] ?? ""}\n`);
     console.log(blocking.length ? `  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant` : "  · ARMED        no signed blocking rule yet");
     const empty = isGitRepo(root) ? rulesWithoutFiles(store, root) : [];
@@ -7619,7 +7646,8 @@ program
 program
   .command("doctor")
   .description("Check the setup and say what is missing.")
-  .action(async () => {
+  .option("--details", "print every check, not only what is wrong")
+  .action(async (opts: { details?: boolean }) => {
     const doctorRoot = findRoot();
     if (isOptedOut(doctorRoot)) {
       console.log(`Hunch: not installed (opted out — ${OPT_OUT_FILE} is present).`);
@@ -7628,7 +7656,7 @@ program
         console.log(`  ⚠ ${left.length} Hunch leftover(s) remain; \`hunch uninstall\` removes them:`);
         for (const s of left) console.log(`    - ${s.path}`);
       }
-      console.log(`  To reinstall: delete ${OPT_OUT_FILE}, then run \`hunch init\`.`);
+      console.log("  To use it again: hunch init");
       return;
     }
     const integrations = inspectIntegrations(doctorRoot);
@@ -7637,10 +7665,15 @@ program
       store.close();
       if (!elsewhere) { console.log(`Hunch is not set up in ${doctorRoot}: hunch init does it. There is nothing more to check here.`); return; }
     }
-    console.log(formatIntegrationHealth(integrations));
+    // `--details` prints every check as it goes; without it only what is wrong is kept, for one card at the end.
+    const say = (line: string): void => { if (opts.details) console.log(line); };
+    const wrong: Trouble[] = [], facts: string[] = [];
+    const bad = (rank: Trouble["rank"], what: string, todo: string): void => { wrong.push({ rank, what, todo }); };
+    say(formatIntegrationHealth(integrations));
+    wrong.push(...assistantTroubles(doctorRoot, integrations));
     try {
       const { store: rulesStore } = storeFor();
-      try { for (const p of pendingReplaces(rulesStore)) console.log(`WARN replace pending: ${displayId(p.old)} still active, superseded by ${displayId(p.next)}. Finish: ${finishReplaceHint(p.old, p.next)}`); } finally { rulesStore.close(); }
+      try { for (const p of pendingReplaces(rulesStore)) { bad(3, `Rule ${displayId(p.old)} was to be replaced by ${displayId(p.next)}, and both still count`, finishReplaceHint(p.old, p.next)); say(`WARN replace pending: ${displayId(p.old)} still active, superseded by ${displayId(p.next)}. Finish: ${finishReplaceHint(p.old, p.next)}`); } } finally { rulesStore.close(); }
     } catch { /* doctor must not fail on an unreadable store */ }
     // A pin npm cannot serve kills every npx launcher (hooks and MCP) before Hunch
     // runs, and the hosts report nothing. Name it here; bounded, offline-safe.
@@ -7649,26 +7682,35 @@ program
     const expectedUnpublished = published.get(integrations.expectedVersion) === "unpublished";
     for (const pin of integrations.pins) {
       if (published.get(pin.version) !== "unpublished") continue;
-      console.log(`ERROR ${pin.file}: pins Hunch ${pin.version}, which npm cannot serve (ETARGET) — every hook run and MCP launch from this file fails before Hunch starts, silently. Run \`hunch integrations repair-pins\`${expectedUnpublished ? " once the release publishes" : ""}.`);
+      say(`ERROR ${pin.file}: pins Hunch ${pin.version}, which npm cannot serve (ETARGET) — every hook run and MCP launch from this file fails before Hunch starts, silently. Run \`hunch integrations repair-pins\`${expectedUnpublished ? " once the release publishes" : ""}.`);
+      bad(2, `${pin.file} asks for Hunch ${pin.version}, which can't be downloaded, so your assistant works without Hunch`, `hunch integrations repair-pins${expectedUnpublished ? ", once that version is out" : ""}`);
       process.exitCode = 1;
     }
     if (expectedUnpublished && integrations.pins.every(p => p.version !== integrations.expectedVersion)) {
-      console.log(`note: package.json says ${integrations.expectedVersion}, which is not on npm yet; machine-local pins stay on the last published release until it is (then run \`hunch integrations repair-pins\`).`);
+      say(`note: package.json says ${integrations.expectedVersion}, which is not on npm yet; machine-local pins stay on the last published release until it is (then run \`hunch integrations repair-pins\`).`);
     }
     // A shared-memory or CLI-only checkout may intentionally have no local
     // assistant config. The explicit integrations check still fails that case.
     if (integrations.harnesses.length > 0 && integrationHealthFails(integrations)) process.exitCode = 1;
     const { store, root } = storeFor();
-    console.log(`Hunch root: ${root}`);
+    say(`Hunch root: ${root}`);
     const work = workLine(store, root);
-    if (work) console.log(work);
-    for (const line of brokenRecordLines(store)) console.log(`memory:     ⚠ ${line}`);
+    if (work) say(work);
+    const broken = brokenRecords(store);
+    for (const b of broken) say(`memory:     ⚠ ${b.what}. ${b.todo}`);
+    for (const b of broken.slice(0, 5)) bad(1, b.what, b.todo);
+    if (broken.length > 5) bad(1, `${many(broken.length - 5, "more saved record")} can't be read`, "hunch doctor --details");
     const npmLine = npmMemoryLine(root);
-    if (npmLine) console.log(`npm:        ⚠ ${npmLine}.`);
-    console.log(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? headSha(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : "(no commit yet)" : ""}`);
+    if (npmLine) {
+      say(`npm:        ⚠ ${npmLine}.`);
+      const [what, todo] = npmLine.split(/\. (?=Add )/);
+      bad(3, what!, `${todo![0]!.toLowerCase()}${todo!.slice(1)}`);
+    }
+    say(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? headSha(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : "(no commit yet)" : ""}`);
     // post-commit and post-merge are the two hooks every setup path installs; a repo
     // initialized before post-merge existed never got it and had no way to notice.
     // pre-commit is opt-out (--no-enforce), so its absence is informational only.
+    let hooksOff = false;
     if (isGitRepo(root)) {
       const report = hookReport(root);
       const hooks = hookStatus(root);
@@ -7702,18 +7744,23 @@ program
         unreachable.length ? `⚠ installed but unreachable: ${unreachable.map(([n]) => n).join(", ")} — ${unreachable.some(([, e]) => e.manager === "not-shell") ? "Hunch's shell lines sit in a hook that is not a shell script and break it; run \`hunch init\` to take them out" : "never runs; run \`hunch init\` to print the snippet for your hook manager"}` : "",
         stale.length ? `⚠ stale: ${stale.map(([n]) => n).join(", ")} — the hook's command is not a working Hunch launcher; run \`hunch init\` to regenerate it${staleKeep}` : "",
       ].filter(Boolean);
-      console.log(`hooks:      ${problems.length
+      say(`hooks:      ${problems.length
         ? problems.join("\n            ")
         : `post-commit, post-merge installed${hooks.preCommit ? " (+ pre-commit)" : ""}`}`);
+      // A project that gets Hunch from the plugin alone has no Git hooks of its own, and needs none.
+      const off = [...(integrations.harnesses.length ? missing : []), ...unreachable.map(([n]) => n), ...stale.map(([n]) => n)];
+      if (off.length && !off.includes("pre-commit") && readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit" && preCommitFoldMissing(root)) off.push("pre-commit");
+      hooksOff = off.length > 0;
+      if (off.length) bad(2, `Hunch's Git ${off.length === 1 ? "hook doesn't" : "hooks don't"} run at your commits: ${off.join(", ")}`, managedMissing || unreachable.length ? "hunch init, and add the lines it prints" : `hunch init${keep.length ? " --private-sync" : ""}`);
       for (const [name, e] of unreachable) {
-        console.log(dim(`            ↳ ${name}: ${e.reason ?? "the block sits where git never reaches it"} (${rel(root, e.path)})`));
+        say(dim(`            ↳ ${name}: ${e.reason ?? "the block sits where git never reaches it"} (${rel(root, e.path)})`));
       }
       for (const [name, e] of stale) {
-        console.log(dim(`            ↳ ${name}: ${e.reason ?? "the block's command is not a Hunch launcher"} (${rel(root, e.path)})`));
+        say(dim(`            ↳ ${name}: ${e.reason ?? "the block's command is not a Hunch launcher"} (${rel(root, e.path)})`));
       }
       // Where the live hooks point — informational (a hook may legitimately run
       // another install), but the fastest way to spot a stale/foreign launcher.
-      for (const line of hookInvocationLines(report, resolveInvocation().shell)) console.log(dim(`            ↳ ${line}`));
+      for (const line of hookInvocationLines(report, resolveInvocation().shell)) say(dim(`            ↳ ${line}`));
       // Workspace ledger: what this machine is called, whether its record is in memory,
       // and whether the checkout hook that keeps it fresh is installed.
       try {
@@ -7721,7 +7768,8 @@ program
         const stored = store.recs("workspaces").find((r) => r.machine.id === machine.id);
         const others = store.recs("workspaces").filter((r) => r.machine.id !== machine.id).length;
         const leak = labelLeaksIdentity(machine.label);
-        console.log(`workspaces: this machine is ${machine.label}${leak ? ` (⚠ label equals the ${leak})` : ""} · record in memory: ${stored ? `yes (${stored.observed_at})` : "no"} · ${others} other machine(s)` +
+        if (leak && stored) bad(4, `The shared memory shows this computer under your own ${leak === "hostname" ? "computer name" : "user name"} (${machine.label})`, "hunch workspaces label <another name>");
+        say(`workspaces: this machine is ${machine.label}${leak ? ` (⚠ label equals the ${leak})` : ""} · record in memory: ${stored ? `yes (${stored.observed_at})` : "no"} · ${others} other machine(s)` +
           `${hooks.postCheckout ? " · post-checkout hook installed" : report.postCheckout.state === "unreachable" ? " · ⚠ post-checkout hook unreachable" : report.postCheckout.state === "stale" ? " · ⚠ post-checkout hook stale" : hooks.postCommit ? " · post-checkout hook not installed (`hunch index` adds it)" : ""}`);
       } catch { /* no machine file writable: nothing to report */ }
     }
@@ -7733,18 +7781,19 @@ program
       : hunchPaths(root);
     const onDisk = readManifest(manifestPaths).schema_version;
     const schemaNote = onDisk === SCHEMA_VERSION ? "" : onDisk > SCHEMA_VERSION ? `  ⚠ newer than this Hunch (v${SCHEMA_VERSION}) — upgrade hunch` : `  ⚠ run \`hunch migrate\``;
-    console.log(`schema:     v${onDisk} (hunch v${SCHEMA_VERSION})${schemaNote}`);
+    say(`schema:     v${onDisk} (hunch v${SCHEMA_VERSION})${schemaNote}`);
+    if (onDisk !== SCHEMA_VERSION) onDisk > SCHEMA_VERSION ? bad(1, "The memory was written by a newer Hunch than this one", "hunch update") : bad(2, "The memory is still in an older format", "hunch migrate");
     const resolution = await resolveSynthesisProvider({ root });
     const provider = resolution.provider;
-    console.log(`synthesis:  ${provider.name} (${resolution.source})`);
+    say(`synthesis:  ${provider.name} (${resolution.source})`);
     // Synthesis uses the user's SUBSCRIPTION via a coding-assistant CLI or a
     // configured local/self-hosted endpoint. Public remotes require the named
     // metered opt-in. Surface which one — or what's missing (issue #9:
     // openai-compat has no `subscription` and must not fall through to the
     // "no assistant CLI found" branch).
-    for (const line of synthesisStatusLines(resolution, process.env)) console.log(line);
+    for (const line of synthesisStatusLines(resolution, process.env)) say(line);
     const ctxWarning = await maybeWarnOllamaContext(provider.name, process.env);
-    if (ctxWarning !== null) console.log(ctxWarning);
+    if (ctxWarning !== null) say(ctxWarning);
     // The native addons load on first PARSE, not at import, so no other command
     // that merely starts up proves the parser works. Doctor is the one place
     // that should pay the ~1.5s load: without this line a broken parser (an
@@ -7753,97 +7802,131 @@ program
     try {
       loadNativeTreeSitter();
       assertParserReads(store, root);
-      console.log(`parser:     native tree-sitter addons load`);
+      say(`parser:     native tree-sitter addons load`);
     } catch (e) {
-      console.log(`parser:     ⛔ ${(e as Error).message}`);
-      console.log(dim(`            \`hunch index\` refuses rather than replacing the graph after a parser failure`));
+      say(`parser:     ⛔ ${(e as Error).message}`);
+      bad(2, `Your code can't be read, so Hunch doesn't see what depends on what: ${(e as Error).message.split("\n")[0]}`, "put that right, then hunch index");
+      say(dim(`            \`hunch index\` refuses rather than replacing the graph after a parser failure`));
       process.exitCode = 1;
     }
     const c = store.reindex().counts;
-    console.log(`hunch:      ${c.symbols} symbols, ${c.edges} edges, ${c.components} components, ${c.decisions} decisions, ${c.bugs} bugs, ${c.constraints} constraints`);
+    say(`hunch:      ${c.symbols} symbols, ${c.edges} edges, ${c.components} components, ${c.decisions} decisions, ${c.bugs} bugs, ${c.constraints} constraints`);
     const noGraph = store.graphMissing();
-    if (noGraph) console.log(`code graph: ⚠ ${noGraph}`);
+    if (noGraph) {
+      say(`code graph: ⚠ ${noGraph}`);
+      bad(3, noGraph.replace(/ Run `hunch index`.*$/, ""), "hunch index");
+    }
     try {
       const policies = new ConstitutionService(store, root).list();
       const active = policies.filter((p) => p.state === "active_advisory" || p.state === "active_blocking").length;
       const proposed = policies.filter((p) => p.state === "proposed").length;
-      console.log(`constitution: ${policies.length} policies (${active} active, ${proposed} proposed)`);
+      say(`constitution: ${policies.length} policies (${active} active, ${proposed} proposed)`);
     } catch (e) {
-      console.log(`constitution: ⛔ ${(e as Error).message}`);
+      say(`constitution: ⛔ ${(e as Error).message}`);
+      bad(1, `The policies can't be read: ${(e as Error).message.split("\n")[0]}`, "correct or remove that file");
       process.exitCode = 1;
     }
     // Overlay status speaks the TRUE mode, and a dead pointer is a loud finding, not a
     // silent empty store: the JSON reader degrades to [] when the target dir is missing,
     // so this is the one place the loss is visible.
     if (store.privateDir && !existsSync(store.privateDir)) {
-      console.log(`overlay:    ⛔ POINTER IS DEAD → ${store.privateDir} does not exist — shared/private memory is NOT being read.`);
-      console.log(`            fix: re-run \`hunch ${store.mode === "shared" ? "shared" : "private"} --repo <url>\` (or restore the directory); the pointer lives in .hunch/local.json / the git common dir`);
+      bad(1, `The folder that holds ${store.mode === "shared" ? "your team's" : "your private"} memory is gone, so none of it is read: ${store.privateDir}`, `hunch ${store.mode === "shared" ? "shared" : "private"} --repo <its address>, or put the folder back`);
+      say(`overlay:    ⛔ POINTER IS DEAD → ${store.privateDir} does not exist — shared/private memory is NOT being read.`);
+      say(`            fix: re-run \`hunch ${store.mode === "shared" ? "shared" : "private"} --repo <url>\` (or restore the directory); the pointer lives in .hunch/local.json / the git common dir`);
     } else if (store.privateDir) {
-      console.log(store.mode === "shared"
+      say(store.mode === "shared"
         ? `shared:     on → ${store.privateDir} (UNIFIED — every capture routes here; one source of truth across branches, worktrees, teammates, agents; source: ${store.overlaySource})`
         : `private:    on → ${store.privateDir} (local overlay — unioned into queries; never committed or posted publicly; source: ${store.overlaySource})`);
       const waiting = unpushedLine(store);
-      if (waiting) console.log(`            ⚠ ${waiting}`);
+      if (waiting) {
+        say(`            ⚠ ${waiting}`);
+        const n = unpushedMemory(store.privateDir), replaced = replacedHistoryNote(store.privateDir, store.mode);
+        bad(replaced ? 1 : 3, replaced ? replaced.replace(/ Ask the team[^]*$/, "") : `${many(n, "saved change")} ${n === 1 ? "is" : "are"} only on this computer`, replaced ? "ask your team whether it was meant; hunch doctor --details has the commands for both answers" : "hunch sync");
+      }
     } else {
       const team = readTeamConfig(root);
-      console.log(team
+      if (team) bad(1, `This project's shared memory (${team.shared_repo}) isn't connected on this computer, so none of it is read`, isTeamStoreTrusted(root, team) ? "hunch init" : "if it is your team's: hunch shared --trust");
+      say(team
         ? `overlay:    off, but .hunch/team.json advertises the team store (${team.shared_repo}) — ${isTeamStoreTrusted(root, team) ? "run \`hunch init\` to auto-connect" : "if it is your team's store, run \`hunch shared --trust\` to connect"}`
         : dim(`private:    off — run \`hunch shared\` (or \`hunch private\`) to use one overlay repo across teammates/worktrees (or set HUNCH_PRIVATE_DIR)`));
       const ignored = memoryIgnoreRule(root);
-      if (ignored) console.log(`memory:     ⚠ ${describeMemoryIgnoreRule(ignored)}`);
+      if (ignored) {
+        say(`memory:     ⚠ ${describeMemoryIgnoreRule(ignored)}`);
+        bad(2, `Git ignores the memory (.hunch/), so only this computer has it`, `remove line ${ignored.line} (${ignored.pattern}) from ${ignored.source}`);
+      }
     }
     // Memory home policy (dec_66636a2b1b): a policy that refuses every capture, or that
     // needs a newer Hunch, fails doctor; the machine profile's part is reported beside it.
     const rawPolicy = readConfig(hunchPaths(root)).memory;
     const policyProblem = memoryPolicyProblem(hunchPaths(root));
     if (policyProblem) {
-      console.log(unreadablePolicyLine(policyProblem));
+      say(unreadablePolicyLine(policyProblem));
+      bad(1, `Nothing can be saved: ${policyProblem}`, "correct .hunch/config.json");
       process.exitCode = 1;
     } else if (rawPolicy) {
-      console.log(store.memoryPolicy.home === "overlay"
+      say(store.memoryPolicy.home === "overlay"
         ? `memory policy: home=overlay; public kinds: ${[...store.memoryPolicy.publicKinds].join(", ")}`
         : "memory policy: home=repo");
-      if (store.memoryPolicy.unknownKinds.length) console.log(unknownPublicKindsWarning(store.memoryPolicy.unknownKinds));
+      if (store.memoryPolicy.unknownKinds.length) bad(4, `.hunch/config.json names kinds of memory that don't exist: ${store.memoryPolicy.unknownKinds.join(", ")}`, "correct public_kinds there");
+      if (store.memoryPolicy.unknownKinds.length) say(unknownPublicKindsWarning(store.memoryPolicy.unknownKinds));
       const notCommitted = policyNotCommitted(root);
-      if (notCommitted) console.log(describePolicyNotCommitted(notCommitted));
+      if (notCommitted) {
+        say(describePolicyNotCommitted(notCommitted));
+        bad(3, "Where memory is kept is set on this computer only: .hunch/config.json isn't committed", `git add ${notCommitted.reason === "ignored" ? "-f " : ""}.hunch/config.json, then commit it`);
+      }
       if (store.memoryPolicy.home === "overlay" && !store.privateDir) {
-        console.log(NO_OVERLAY_POLICY_LINE);
+        say(NO_OVERLAY_POLICY_LINE);
+        if (!readTeamConfig(root)) bad(1, "This project keeps its memory in a private place that isn't connected on this computer, so nothing can be read from it or saved", "hunch private --repo <its address>, or hunch shared --repo <its address>");
         process.exitCode = 1;
       }
     }
     if (!policyProblem && store.mode === "private" && store.privateDir && store.memoryPolicy.home !== "overlay" && memoryIsUnpublished(root)) {
-      console.log("memory policy: ⚠ this repository was set up to publish no memory, but new records not marked private still land in its .hunch/, which git ignores, so nobody else gets them, and rule text can reach the committed AGENTS.md. Fix: run `hunch private --migrate` with the same directory or --repo as before; it moves them to the overlay and routes new ones there.");
+      bad(2, "This project was set up to publish no memory, but new records still land in its own .hunch/, which Git ignores", "hunch private --migrate, with the same folder or --repo as before");
+      say("memory policy: ⚠ this repository was set up to publish no memory, but new records not marked private still land in its .hunch/, which git ignores, so nobody else gets them, and rule text can reach the committed AGENTS.md. Fix: run `hunch private --migrate` with the same directory or --repo as before; it moves them to the overlay and routes new ones there.");
     }
     // The team auto-commit policy (sync.ts publicCommitHold): silent at the default; a bad
     // value warns rather than fails, since it fails closed (holds every public commit).
     const autoCommitPolicy = readAutoCommitPolicy(hunchPaths(root).hunch);
-    if (autoCommitPolicy.kind === "invalid") console.log(`auto-commit: ⚠ ${autoCommitPolicy.problem} — public memory is never auto-committed until it is fixed`);
-    else if (autoCommitPolicy.kind === "off") console.log("auto-commit: public memory is never auto-committed (.hunch/config.json \"auto_commit\": false)");
-    else if (autoCommitPolicy.kind === "next-commit") {
-      console.log("auto-commit: public memory is never committed by Hunch; the pre-commit hook stages it into your next commit (.hunch/config.json \"auto_commit\": \"next-commit\")");
-      if (isGitRepo(root) && preCommitFoldMissing(root)) console.log("auto-commit: ⚠ the installed pre-commit hook has no fold-held line (or there is no pre-commit hook), so held .hunch/ records never reach your commits — run `hunch init` to install it");
+    const said = savingStopped(hunchPaths(root)); // has its own line above and below
+    for (const need of policyProblem ? [] : configNeeds(hunchPaths(root)).filter((n) => n !== said)) {
+      const [what, todo] = need.split(/ To turn it on: /);
+      bad(1, what!, todo ?? "correct .hunch/config.json");
     }
-    else if (autoCommitPolicy.kind === "milestones") console.log("auto-commit: public memory is committed once, when an operation is finished (.hunch/config.json \"auto_commit\": \"milestones\")");
-    else if (autoCommitPolicy.kind === "branches") console.log(`auto-commit: public memory commits only on ${autoCommitPolicy.branches.length ? autoCommitPolicy.branches.join(", ") : "(no branch)"} (.hunch/config.json auto_commit.branches)`);
+    if (autoCommitPolicy.kind === "invalid") say(`auto-commit: ⚠ ${autoCommitPolicy.problem} — public memory is never auto-committed until it is fixed`);
+    else if (autoCommitPolicy.kind === "off") say("auto-commit: public memory is never auto-committed (.hunch/config.json \"auto_commit\": false)");
+    else if (autoCommitPolicy.kind === "next-commit") {
+      say("auto-commit: public memory is never committed by Hunch; the pre-commit hook stages it into your next commit (.hunch/config.json \"auto_commit\": \"next-commit\")");
+      if (isGitRepo(root) && preCommitFoldMissing(root)) {
+        if (!hooksOff && integrations.harnesses.length) bad(2, "New memory doesn't go along with your commits: the pre-commit hook lacks Hunch's lines", "hunch init");
+        say("auto-commit: ⚠ the installed pre-commit hook has no fold-held line (or there is no pre-commit hook), so held .hunch/ records never reach your commits — run `hunch init` to install it");
+      }
+    }
+    else if (autoCommitPolicy.kind === "milestones") say("auto-commit: public memory is committed once, when an operation is finished (.hunch/config.json \"auto_commit\": \"milestones\")");
+    else if (autoCommitPolicy.kind === "branches") say(`auto-commit: public memory commits only on ${autoCommitPolicy.branches.length ? autoCommitPolicy.branches.join(", ") : "(no branch)"} (.hunch/config.json auto_commit.branches)`);
     if (isGitRepo(root)) {
       const advice = footprintAdvice(gitFootprint(root));
-      if (advice) console.log(advice);
+      if (advice) say(advice);
     }
     if (typeof rawPolicy?.min_version === "string" && isNewerVersion(rawPolicy.min_version, HUNCH_VERSION)) {
-      console.log(`memory policy: ⛔ requires Hunch ${rawPolicy.min_version} or newer (this is ${HUNCH_VERSION}) — upgrade Hunch`);
+      bad(1, `This project needs Hunch ${rawPolicy.min_version} or newer, and this is ${HUNCH_VERSION}`, "hunch update");
+      say(`memory policy: ⛔ requires Hunch ${rawPolicy.min_version} or newer (this is ${HUNCH_VERSION}) — upgrade Hunch`);
       process.exitCode = 1;
     }
     if (!store.privateDir) {
       // Profile entries that matched but were set aside (another origin, split overlays): say why.
       const { conflict } = resolveRepoProfile(root);
-      if (conflict) console.log(`memory profile: ⚠ ${conflict}`);
+      if (conflict) {
+        say(`memory profile: ⚠ ${conflict}`);
+        bad(3, `This computer's own setting for the memory wasn't used: ${conflict}`, "hunch private or hunch shared, with the right place");
+      }
     }
     if (store.overlaySource === "machine-profile" && store.privateDir) {
-      console.log(`overlay: from this machine's profile → ${store.privateDir}; run hunch init to persist it in this checkout`);
+      say(`overlay: from this machine's profile → ${store.privateDir}; run hunch init to persist it in this checkout`);
     } else if (store.overlaySource === "local-config" && store.privateDir) {
       const profile = readRepoProfile(root);
       if (profile && !samePathLoose(store.privateDir, profile.privateDir)) {
-        console.log(`memory profile drift: checkout uses ${store.privateDir}, machine profile says ${profile.privateDir}; re-run hunch private/shared to update`);
+        bad(3, `This copy reads its memory from ${store.privateDir}, and your other copies from ${profile.privateDir}`, `hunch ${store.mode === "shared" ? "shared" : "private"} <the right folder>`);
+        say(`memory profile drift: checkout uses ${store.privateDir}, machine profile says ${profile.privateDir}; re-run hunch private/shared to update`);
       }
     }
     // Worktree posture: linked worktrees share ONE memory via the git common dir. Only
@@ -7852,7 +7935,7 @@ program
     if (isLinkedWorktree(root)) {
       const common = gitCommonDir(root);
       const sharedPtr = !!common && existsSync(join(common, "hunch", "local.json"));
-      console.log(store.privateDir
+      say(store.privateDir
         ? `worktree:   linked — sharing the repo's memory${sharedPtr ? " via the git common dir" : ""}`
         : dim(`worktree:   linked, but no overlay resolved here — run \`hunch shared\` (or \`hunch private\`) once (any worktree) so all worktrees share it`));
     }
@@ -7864,12 +7947,14 @@ program
       for (const s of scan.strays) byCheckout.set(s.checkout, (byCheckout.get(s.checkout) ?? 0) + 1);
       for (const [checkout, count] of byCheckout) {
         const where = samePathLoose(checkout, root) ? "this checkout" : `worktree ${checkout}`;
-        console.log(`strays:     ⚠ ${count} record(s) in ${where} not in the home — hunch memory-policy strays --import`);
+        bad(2, `${many(count, "record")} in ${where} ${count === 1 ? "isn't" : "aren't"} in the memory everybody reads`, "hunch memory-policy strays --import");
+        say(`strays:     ⚠ ${count} record(s) in ${where} not in the home — hunch memory-policy strays --import`);
       }
     } catch { /* a scan failure must not break doctor; `hunch memory-policy strays` reports it */ }
     for (const worktree of worktreePaths(root).slice(1)) {
       for (const link of outwardLinks(worktree)) {
-        console.log(`worktree:   ⚠ ${link.path} links outside the worktree (→ ${link.target}); before git worktree remove: ${unlinkHint(link.path)} (removes the link, not the target)`);
+        bad(4, `${link.path} is a link to a folder outside its worktree: removing the worktree could empty that folder`, `${unlinkHint(link.path)}, before you remove the worktree`);
+        say(`worktree:   ⚠ ${link.path} links outside the worktree (→ ${link.target}); before git worktree remove: ${unlinkHint(link.path)} (removes the link, not the target)`);
       }
     }
     // Semantic search is opt-in and local. Report availability + coverage without
@@ -7878,9 +7963,9 @@ program
     if (emb) {
       const cov = store.embeddingStats(emb.id);
       const hint = cov.embedded === 0 ? "  ⚠ run `hunch embed`" : cov.embedded < cov.total ? "  ⚠ stale — re-run `hunch embed`" : "";
-      console.log(`semantic:   ${emb.id} — ${cov.embedded}/${cov.total} docs embedded${hint}`);
+      say(`semantic:   ${emb.id} — ${cov.embedded}/${cov.total} docs embedded${hint}`);
     } else {
-      console.log(dim(`semantic:   off (keyword search only) — enable: npm i -g @huggingface/transformers && hunch embed`));
+      say(dim(`semantic:   off (keyword search only) — enable: npm i -g @huggingface/transformers && hunch embed`));
     }
     // Windows: detect/heal the Claude Code ~/.claude.json drive-letter case-split
     // that silently hides the hunch_* MCP tools. No-op (silent) off Windows.
@@ -7889,13 +7974,22 @@ program
     // docs still marked "proposed"). Never blocks; never auto-fixes.
     const drift = computeDrift(store, root);
     if (drift.findings.length) {
-      console.log(`drift:      ⚠ ${drift.findings.length} finding(s) — memory may be out of sync with the code:`);
-      for (const f of drift.findings.slice(0, 20)) console.log(`              · [${f.kind}] ${f.id} — ${f.detail}`);
-      if (drift.findings.length > 20) console.log(dim(`              … and ${drift.findings.length - 20} more`));
+      bad(3, `${many(drift.findings.length, "place")} where the memory and the code or documents no longer agree`, "hunch sync");
+      say(`drift:      ⚠ ${drift.findings.length} finding(s) — memory may be out of sync with the code:`);
+      for (const f of drift.findings.slice(0, 20)) say(`              · [${f.kind}] ${f.id} — ${f.detail}`);
+      if (drift.findings.length > 20) say(dim(`              … and ${drift.findings.length - 20} more`));
     } else {
-      console.log(`drift:      ✓ no stale refs, dangling supersedes, or stale "proposed" docs`);
+      say(`drift:      ✓ no stale refs, dangling supersedes, or stale "proposed" docs`);
     }
-    reportClaudeConfigHeal();
+    reportClaudeConfigHeal((text) => { if (opts.details || /[✓⚠]/.test(text)) console.log(text); });
+    if (!opts.details) {
+      const kept = [c.decisions && many(c.decisions, "decision"), c.constraints && many(c.constraints, "rule"), c.bugs && many(c.bugs, "bug")].filter(Boolean).join(", ");
+      facts.push(`✓ memory: ${kept || "nothing yet"}${store.privateDir ? store.mode === "shared" ? ", shared with your team" : ", with your private memory" : ""}${store.workingPrivately ? ". You are working privately: nothing new is shared (hunch work)" : ""}`,
+        integrations.harnesses.length ? `✓ assistants: ${assistantNames(integrations)}` : "· assistants: none set up in this project itself (hunch init does it)");
+      if (!isGitRepo(root)) facts.push("· no Git project, so nothing is learned from commits");
+      if (process.exitCode && !wrong.length) bad(1, "A check failed", "hunch doctor --details");
+      console.log(doctorCard(basename(root), HUNCH_VERSION, wrong, facts));
+    }
     store.close();
   });
 
@@ -8002,7 +8096,7 @@ personTokenCmd
   });
 
 function fail(msg: string): void {
-  console.error(`error: ${msg}`);
+  console.error(`error: ${plainWords(msg)}`);
   process.exitCode = 1;
 }
 
@@ -8028,7 +8122,6 @@ program.parseAsync(process.argv.length > 2 ? process.argv : [...process.argv, "h
   }
   // A refused value (a mistyped id, say) reads as its own sentence, not as a JSON dump.
   const issues = e instanceof z.ZodError ? e.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(": ")).join("; ") : "";
-  const io = e as NodeJS.ErrnoException, readOnly = (io?.code === "EROFS" || io?.code === "EACCES") && io.path;
-  console.error(`hunch: ${readOnly ? `not done: ${dirname(readOnly)} can't be written to (${io.code === "EROFS" ? "it is read-only" : "no permission"})` : isLocked(e) ? "not done: another Hunch process is using this project's index. Try again in a moment" : issues || (e instanceof Error ? e.message : String(e))}`);
+  console.error(`hunch: ${isLocked(e) ? "not done: another Hunch process is using this project's index. Try again in a moment" : issues || plainError(e)}`);
   process.exit(1);
 });

@@ -116,7 +116,7 @@ test("index CLI and doctor report the all-files condition without replacing stor
   writeFileSync(join(root, "alpha.ts"), "export function (");
   git("add", "alpha.ts");
   git("-c", "core.hooksPath=", "commit", "-qm", "broken source");
-  for (const args of [["index", "--no-auto-commit"], ["doctor"]]) {
+  for (const args of [["index", "--no-auto-commit"], ["doctor", "--details"]]) {
     const result = cli(...args);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout + result.stderr, /typescript.*alpha\.ts/);

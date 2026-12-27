@@ -38,7 +38,7 @@ test("ordinary hook reads reuse a pull of the last minute; strict reads always a
     renameSync(away, team.memory);
     writeFileSync(note, JSON.stringify({ ...JSON.parse(readFileSync(note, "utf8")), at: Date.now() - 61_000 }));
     assert.equal(pullHunchStatusDetailed(dir, { remote, reuseWithinMs: 60_000 }).status, "current", "an old note is not used");
-    assert.doesNotMatch(cli(eli, ["doctor"], { status: 0 }), /hunch-last-pull/);
+    assert.doesNotMatch(cli(eli, ["doctor", "--details"], { status: 0 }), /hunch-last-pull/);
   } finally { cleanupDir(team.base); }
 });
 

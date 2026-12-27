@@ -207,7 +207,7 @@ It is a warning. The record is saved. If the list itself is sensitive, put it in
 | File | What it is |
 | --- | --- |
 | `.hunch/team.json` | The address of the team's memory. `hunch shared` writes it; commit it |
-| `.hunch-removed` | Hunch was removed here on purpose, and no command sets it up again. Delete the file to go back |
+| `.hunch-removed` | Hunch was removed here on purpose, or you said no to it. Nothing sets it up again by itself; `hunch init` does |
 
 ## Environment variables
 
