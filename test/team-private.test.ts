@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { cleanupDir } from "./fixtures.js";
@@ -48,11 +48,15 @@ test("with shared team memory a record marked private is kept on this machine an
 });
 
 test("every CLI command that captures with --private checks for shared memory first", () => {
-  const src = readFileSync(join(import.meta.dirname, "../src/cli/index.ts"), "utf8");
-  for (const m of src.matchAll(/\.option\("--private", "(write|capture|keep)[^"]*"/g)) {
-    // The policy commands work on records that already live in the overlay.
-    if (/policy\/proof|correction-derived/.test(m[0])) continue;
-    const body = src.slice(m.index, src.indexOf("\nprogram\n", m.index));
-    assert.match(body, /PRIVATE_IN_TEAM/, m[0]);
+  const cli = join(import.meta.dirname, "../src/cli"); let checked = 0;
+  for (const file of readdirSync(cli).filter((f) => f === "index.ts" || f.endsWith("Commands.ts"))) {
+    const src = readFileSync(join(cli, file), "utf8").replace(/\r\n/g, "\n");
+    for (const m of src.matchAll(/\.option\("--private", "(write|capture|keep)[^"]*"/g)) {
+      // The policy commands work on records that already live in the overlay.
+      if (/policy\/proof|correction-derived/.test(m[0])) continue;
+      const end = src.slice(m.index).search(/\n *program\n/), body = end < 0 ? src.slice(m.index) : src.slice(m.index, m.index + end);
+      assert.match(body, /PRIVATE_IN_TEAM/, `${file}: ${m[0]}`); checked++;
+    }
   }
+  assert.ok(checked >= 8, `only ${checked} commands found`);
 });

@@ -8,7 +8,8 @@
  */
 import { fileURLToPath } from "node:url";
 import type { Invocation } from "../integrations/scaffold.js";
-import { probeOllamaNumCtx, type ProviderResolution } from "../synthesis/provider.js";
+import { endpointStatusLine, probeOllamaNumCtx } from "../synthesis/openaiCompatEndpoint.js";
+import type { ProviderResolution } from "../synthesis/provider.js";
 import { carriedByPlugin, HUNCH_NPX_PACKAGE_SPEC } from "../core/version.js";
 
 export interface ResolvedInvocation {
@@ -66,12 +67,7 @@ export function synthesisStatusLines(resolution: ProviderResolution, env: NodeJS
   if (status?.subscription) {
     return [`            ↳ LLM synthesis uses your ${status.subscription}; provider API credentials are not used.`];
   }
-  if (provider.name === "openai-compat") {
-    const base = env.HUNCH_SYNTH_BASE_URL || "(unset)";
-    const model = env.HUNCH_SYNTH_MODEL || "(unset)";
-    const keyNote = env.HUNCH_SYNTH_API_KEY ? " (HUNCH_SYNTH_API_KEY set)" : " (no API key)";
-    return [`            ↳ LLM synthesis via local/self-hosted endpoint ${base} (model: ${model})${keyNote}`];
-  }
+  if (provider.name === "openai-compat") return [endpointStatusLine(env)];
   if (resolution.source === "ambiguous") {
     const names = resolution.statuses.filter((s) => s.available && s.name !== "deterministic").map((s) => s.name);
     return [

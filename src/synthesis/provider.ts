@@ -24,7 +24,6 @@
  * (or cares) which one ran.
  */
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { boundedSpawn } from "../core/boundedSpawn.js";
@@ -34,8 +33,11 @@ import { languageFor } from "../extractors/languages.js";
 import { codeLanguage } from "../core/codeFiles.js";
 import type { Decision } from "../core/types.js";
 import { assertInitiatorProvider, currentInitiator, initiatorChildEnv } from "./initiator.js";
+import { askEndpoint, endpointAllowed } from "./openaiCompatEndpoint.js";
 import { discoverAgentClis, readAgentCliConfig, type AgentCliAdapter } from "./cliAdapter.js";
 import type { PrContext } from "./prContext.js";
+
+export { meteredHostsAllowed, probeOllamaNumCtx } from "./openaiCompatEndpoint.js";
 
 const IS_WIN = process.platform === "win32";
 
@@ -621,79 +623,11 @@ class CursorCliProvider extends PromptSynthProvider {
 // fields, avoiding a stale value in the module-level registry singleton, which is
 // created once at import time.
 // --------------------------------------------------------------------------
-// con_2ce3f2a547's boundary is "never silently bill." A denylist cannot enforce
-// that boundary: new OpenAI-compatible paid providers appear continually, and a
-// fully-qualified trailing DNS dot can even evade a naive exact-host comparison.
-// Fail closed instead. Loopback, private/link-local IPs, and conventional LAN DNS
-// names work without ceremony; every public remote requires the deliberate,
-// named HUNCH_SYNTH_ALLOW_METERED=1 opt-in. Publicly hosted self-managed servers
-// use that same flag because billing cannot be inferred reliably from a hostname.
-function normalizedHostname(url: URL): string {
-  return url.hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-}
-
-/** Parse the exact base-URL shape this provider can safely compose with
- * `/chat/completions`. Credentials belong in HUNCH_SYNTH_API_KEY; query strings
- * and fragments are rejected because appending a path to either is ambiguous. */
-function parseOpenAICompatBaseUrl(baseUrl: string): URL | null {
-  try {
-    const url = new URL(baseUrl);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    if (!url.hostname || url.username || url.password || url.search || url.hash) return null;
-    return url;
-  } catch {
-    return null;
-  }
-}
-
-function isPrivateIpv4(hostname: string): boolean {
-  const [a = -1, b = -1] = hostname.split(".").map(Number);
-  return a === 0
-    || a === 10
-    || a === 127
-    || (a === 100 && b >= 64 && b <= 127) // shared space, including common tailnets
-    || (a === 169 && b === 254)
-    || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 168);
-}
-
-function isPrivateIpv6(hostname: string): boolean {
-  const host = hostname.toLowerCase();
-  if (host === "::" || host === "::1") return true;
-  if (host.startsWith("::ffff:")) {
-    const mapped = host.slice("::ffff:".length);
-    return isIP(mapped) === 4 && isPrivateIpv4(mapped);
-  }
-  const first = host.split(":", 1)[0] ?? "";
-  return first.startsWith("fc")
-    || first.startsWith("fd")
-    || /^fe[89ab]/.test(first);
-}
-
-function isLocalOrPrivateHost(hostname: string): boolean {
-  if (isIP(hostname) === 4) return isPrivateIpv4(hostname);
-  if (isIP(hostname) === 6) return isPrivateIpv6(hostname);
-  if (hostname === "localhost" || !hostname.includes(".")) return true;
-  return [".localhost", ".local", ".lan", ".internal", ".home.arpa"].some((suffix) => hostname.endsWith(suffix));
-}
-
-function requiresMeteredOptIn(url: URL): boolean {
-  return !isLocalOrPrivateHost(normalizedHostname(url));
-}
-
-/** True only when the user explicitly opted in to public (possibly metered) hosts. */
-export function meteredHostsAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.HUNCH_SYNTH_ALLOW_METERED === "1";
-}
-
 export class OpenAICompatProvider extends PromptSynthProvider {
   readonly name = "openai-compat";
 
   async available(): Promise<boolean> {
-    const baseUrl = process.env.HUNCH_SYNTH_BASE_URL;
-    const endpoint = baseUrl ? parseOpenAICompatBaseUrl(baseUrl) : null;
-    if (!endpoint || !safeModel(process.env.HUNCH_SYNTH_MODEL, undefined)) return false;
-    return meteredHostsAllowed() || !requiresMeteredOptIn(endpoint);
+    return !!safeModel(process.env.HUNCH_SYNTH_MODEL, undefined) && endpointAllowed(process.env.HUNCH_SYNTH_BASE_URL);
   }
 
   protected async run(prompt: string, output: PromptOutput = "json"): Promise<string> {
@@ -702,78 +636,13 @@ export class OpenAICompatProvider extends PromptSynthProvider {
     if (!baseUrl || !model) {
       throw new Error("openai-compat: HUNCH_SYNTH_BASE_URL and HUNCH_SYNTH_MODEL are not set");
     }
-    const endpoint = parseOpenAICompatBaseUrl(baseUrl);
-    if (!endpoint) {
-      throw new Error("openai-compat: HUNCH_SYNTH_BASE_URL must be an http(s) base URL without credentials, a query, or a fragment");
-    }
-    if (requiresMeteredOptIn(endpoint) && !meteredHostsAllowed()) {
-      throw new Error(
-        `openai-compat: refusing to call public remote ${normalizedHostname(endpoint)} — it may be metered, and con_2ce3f2a547 blocks silent pay-per-token billing. Set HUNCH_SYNTH_ALLOW_METERED=1 if this is deliberate.`,
-      );
-    }
-    endpoint.pathname = `${endpoint.pathname.replace(/\/+$/, "")}/chat/completions`;
-    const apiKey = process.env.HUNCH_SYNTH_API_KEY;
-    const timeoutMs = safeTimeout(process.env.HUNCH_SYNTH_TIMEOUT_MS, 300000);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: "user", content: prompt }],
-          ...(output === "json" ? { response_format: { type: "json_object" } } : {}),
-          stream: false,
-          max_tokens: safeMaxTokens(process.env.HUNCH_SYNTH_MAX_TOKENS, 2048),
-        }),
-        signal: controller.signal,
-      });
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(`openai-compat: ${endpoint.origin}${endpoint.pathname} returned HTTP ${res.status}: ${text.slice(0, 300)}`);
-      }
-      const json = (await res.json()) as { choices?: Array<{ message?: { content?: unknown } }> };
-      const content = json.choices?.[0]?.message?.content;
-      if (typeof content !== "string" || !content) {
-        throw new Error("openai-compat: endpoint returned no message content");
-      }
-      return content;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-}
-
-/** Best-effort: does the configured openai-compat endpoint look like Ollama with
- *  an UNSET num_ctx? Returns
- *  a warning string when the model does not pin num_ctx, or null when the
- *  endpoint is unreachable, does not look like Ollama's /api/show response shape,
- *  or already has num_ctx set. Diagnostics only: it never throws and never blocks.
- *  Deliberately does NOT try to
- *  report the model's effective context length: modern Ollama defaults may come
- *  from server configuration or VRAM tiers, and model_info keys are not a stable
- *  parse target. We therefore report only the observed fact — whether num_ctx is
- *  pinned in the model — without guessing an effective token count. */
-export async function probeOllamaNumCtx(baseUrl: string, model: string): Promise<string | null> {
-  try {
-    const root = baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
-    const res = await fetch(`${root}/api/show`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: model }),
-      signal: AbortSignal.timeout(5000),
+    return askEndpoint(prompt, {
+      baseUrl,
+      model,
+      json: output === "json",
+      timeoutMs: safeTimeout(process.env.HUNCH_SYNTH_TIMEOUT_MS, 300000),
+      maxTokens: safeMaxTokens(process.env.HUNCH_SYNTH_MAX_TOKENS, 2048),
     });
-    if (!res.ok) return null;
-    const json = (await res.json()) as { parameters?: unknown };
-    if (typeof json.parameters !== "string") return null;
-    if (/^num_ctx\s+\d+/m.test(json.parameters)) return null;
-    return "⚠ This Ollama model does not pin num_ctx; its effective context depends on server/VRAM defaults. For stable large-diff synthesis, see https://www.hunchmemory.com/cookbook and pin num_ctx via a custom Modelfile.";
-  } catch {
-    return null;
   }
 }
 
