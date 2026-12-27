@@ -2,6 +2,7 @@
 
 ## 2.4.0 — unreleased
 
+- Files opened many at a time bring their rules and decisions too: `cat */*.py`, a loop over files, and `cat $(git ls-files '*.py')`.
 - **`hunch drift` is the one command for what is out of date.** `hunch drift --stale` lists the records whose files changed after they were last checked, and `hunch drift --resync` drafts the decisions among them again. `hunch stale` is gone. Drift itself only counts those records and does not fail for them.
 - **Two current decisions on one topic: `hunch drift` finds them too, and fails in CI as before.** `hunch reconcile-topics` still works, with the same exit code, and says to use `hunch drift`.
 - **`hunch remove <id>` retires a rule.** `hunch retire-constraint` did the same in other words and is gone. A person still has to do it, and the rule stays in the history with your reason.
