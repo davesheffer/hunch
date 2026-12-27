@@ -104,7 +104,7 @@
       "tests": [
         {
           "file": "test/constitution.test.ts",
-          "title": "MD-1a upgrades one exact top-level package correction"
+          "title": "Gate G1: decision -> must-pass-through policy"
         }
       ]
     },
@@ -121,14 +121,6 @@
         {
           "file": "test/constitution.test.ts",
           "title": "Gate G1: decision -> must-pass-through policy"
-        }
-      ]
-    },
-    "constitution->synthesis": {
-      "tests": [
-        {
-          "file": "test/experiment.test.ts",
-          "title": "EXP-01 runner uses a fresh worktree"
         }
       ]
     },
@@ -437,6 +429,14 @@
         {
           "file": "test/hunch-only-commits.test.ts",
           "title": "install, update and migrate commits make no decision; the person's part of the same files does"
+        }
+      ]
+    },
+    "mcp->cli": {
+      "tests": [
+        {
+          "file": "test/mcp-hook.test.ts",
+          "title": "the server answers each event as the hook command does"
         }
       ]
     }

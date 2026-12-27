@@ -195,47 +195,11 @@ describe("cli flags: governance commands", { timeout: 900_000 }, () => {
     refused(f, /Git revision .no-such-ref-xyz. does not name a commit/, "dna", "match", "--kind", "commit", "--title", "fix: x", "--ref", "no-such-ref-xyz");
   });
 
-  test("constitution ingest --instructions adds committed instruction evidence; --max-events is validated", () => {
-    refused(f, /--max-events must be a positive number/, "constitution", "ingest", "--max-events", "0");
-    write(f, "AGENTS.md", "# Agents\n\nControllers must never call the database client directly; go through OrderService.\n");
-    commit(f, "docs: agent instructions");
-    const scanned = (r: Run) => Number(/scanned (\d+) record/.exec(r.stdout)?.[1] ?? NaN);
-    const plain = ok(f, "constitution", "ingest", "--max-events", "5");
-    const withInstr = ok(f, "constitution", "ingest", "--instructions", "--max-events", "5");
-    assert.ok(scanned(withInstr) > scanned(plain), `--instructions must scan more:\n${plain.stdout}\n${withInstr.stdout}`);
-    commit(f, "chore: ingest");
-  });
-
   test("constitution bootstrap --history switches to the exact first-parent history bootstrap", () => {
     assert.match(ok(f, "constitution", "bootstrap").stdout, /^Constitution bootstrap: /m);
     commit(f, "chore: bootstrap");
     assert.match(ok(f, "constitution", "bootstrap", "--history").stdout, /^Constitution history bootstrap: /m);
     commit(f, "chore: history bootstrap");
-  });
-
-  test("constitution g2 action flags are validated before any private write", () => {
-    const g2 = (pattern: RegExp, ...args: string[]) => refused(f, pattern, "constitution", "g2", ...args);
-    g2(/choose only one G2/, "--plan", "plan.json", "--observe");
-    g2(/choose only one G2/, "--backfill", "3", "--drill", "all");
-    g2(/--drill must be all or one of/, "--drill", "bogus");
-    g2(/--behavior-decision requires a behavior candidate/, "--behavior-decision", DEC);
-    g2(/--behavior-candidates does not accept --behavior-review-hash/, "--behavior-candidates", "5", "--behavior-review-hash", "h");
-    g2(/--behavior-replay requires --behavior-review-hash/, "--behavior-replay", "cand_x");
-    g2(/--behavior-deps requires --behavior-review-hash/, "--behavior-deps", "cand_x", "--dependency-timeout-ms", "1000");
-    g2(/--behavior-attest requires --disposition selected\|rejected/, "--behavior-attest", "cand_x", "--behavior-review-hash", "h");
-    g2(/--behavior-policy-materialize accepts no human evidence/, "--behavior-policy-materialize", "--result", "passed");
-    g2(/--rehearse requires --result passed\|failed/, "--rehearse", "rb_x");
-    g2(/--rehearse requires --actor/, "--rehearse", "rb_x", "--result", "passed");
-    g2(/--rehearse requires at least one --evidence/, "--rehearse", "rb_x", "--result", "passed", "--actor", HUMAN);
-    g2(/--rehearse requires --notes/, "--rehearse", "rb_x", "--result", "passed", "--actor", HUMAN, "--evidence", "a".repeat(40));
-    g2(/human evidence options require --rehearse/, "--supersedes", "rh_x");
-    g2(/human evidence options require --rehearse/, "--notes", "n");
-  });
-
-  test("constitution g3 action flags are mutually exclusive", () => {
-    const msg = /choose only one G3 preregistration, plan, proof review, or adapter-conformance action/;
-    refused(f, msg, "constitution", "g3", "--plan", "plan.json", "--review", "review.json");
-    refused(f, msg, "constitution", "g3", "--conformance", "--timeout-ms", "1000", "--experiment", "exp.json");
   });
 
   test("review-memory auto validates --limit, --private/--public/--dry-run and the --initiator binding before reading --from", () => {

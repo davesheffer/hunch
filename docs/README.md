@@ -31,7 +31,7 @@ The memory lives in your git repository, as files. It works with Claude Code, Co
 | [One install for every project](features/plugin.md) | Brings each project's memory to every Claude Code session, and connects your projects |
 | [Private work](features/private-work.md) | Keeps unfinished or sensitive memory to yourself |
 | [Quiet git](features/quiet-git.md) | Decides how memory gets into your git history |
-| [Project DNA and footprint](features/dna-and-footprint.md) | Shows the project's habits, and how much text Hunch adds |
+| [Project DNA and footprint](features/dna-and-footprint.md) | One card: how the project is built, why, and what the memory costs |
 | [Designs and documents](features/designs-and-documents.md) | Reads your designs and decision documents, and writes new ones |
 | [Smart testing](features/smart-testing.md) | Runs the tests a change can affect, and remembers failures |
 | [Policies](features/policies.md) | Keeps the structure of your code the way you decided |
@@ -47,3 +47,4 @@ The memory lives in your git repository, as files. It works with Claude Code, Co
 | [Reference](reference.md) | Every command and every assistant tool |
 | [Which actions need a person](person-actions.md) | The full list, and how Hunch checks it |
 | [The life of a rule](rule-lifecycle.md) | Draft, active, challenged and retired |
+| [Privacy](privacy.md) | What Hunch reads, keeps and sends, and how to delete it |

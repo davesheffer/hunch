@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { tempStore, prov, tsxLoaderUrl } from "./helpers.js";
-import { writeLocalPointer } from "./fixtures.js";
+import { cleanupDir, writeLocalPointer } from "./fixtures.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { computeDrift } from "../src/core/drift.js";
 import { hunchPaths } from "../src/core/paths.js";
@@ -313,4 +314,42 @@ test("drift dead-ref: a decision may name the file its own commit renamed; a lat
   assert.deepEqual(dead(), []);
   git("rm", "-q", "basket.js"); git("commit", "-qm", "gone", "--no-verify");
   assert.deepEqual(dead(), ["dec_confirmed basket.js"], "a draft is the note of one commit: nobody has to repair it");
+});
+
+test("drift counts the records whose files changed later, --stale lists them, --resync takes the decisions and leaves the rest; none of it fails a gate", (t) => {
+  const { store, root, cleanup } = tempStore();
+  t.after(cleanup);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, HUNCH_SYNC: "1" } });
+  git("init", "-q"); git("config", "user.email", "t@example.com"); git("config", "user.name", "T"); git("config", "commit.gpgsign", "false");
+  mkdirSync(join(root, "src"));
+  writeFileSync(join(root, "src", "pay.ts"), "export const pay = 1;\n");
+  git("add", "-A"); git("commit", "-qm", "pay");
+  const old = { ...prov(), last_verified: "2020-01-01T00:00:00.000Z" };
+  store.json.put("decisions", DEC({ id: "dec_old_check", related_files: ["src/pay.ts"], provenance: old }) as never);
+  store.json.put("constraints", { id: "con_old_check", type: "architecture", statement: "Pay in cents", scope: ["src/pay.ts"], severity: "warning", enforcement: "advisory_v1", match: null, forbids: null, rationale: "", source_decision: null, violations: [], status: "active", valid_to: null, provenance: old } as never);
+  store.json.put("findings", { id: "fnd_old_check", title: "Rounding", observation: "observed", severity: "low", triage: "open", affected_files: ["src/pay.ts"], affected_symbols: [], evidence: [], observed_at: "2020-01-01T00:00:00.000Z", provenance: old } as never);
+  store.close();
+  const run = (cwd: string, ...args: string[]) => {
+    const r = spawnSync(process.execPath, hunchCliArgs("drift", ...args), { cwd, encoding: "utf8", env: { ...process.env, HUNCH_SYNTH_PROVIDER: "deterministic" } });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+  const plain = run(root);
+  assert.equal(plain.status, 0, plain.out);
+  assert.match(plain.out, /3 record\(s\) name files that changed after they were last checked: `hunch drift --stale` lists them/);
+  assert.doesNotMatch(plain.out, /con_old_check/);
+  const listed = run(root, "--stale");
+  assert.equal(listed.status, 0, listed.out);
+  for (const line of [/decision dec_old_check\n +verified 2020-01-01 · changed \d{4}-\d\d-\d\d · src\/pay\.ts/, /constraint con_old_check/, /finding fnd_old_check/, /hunch drift --resync/]) assert.match(listed.out, line);
+  const resynced = run(root, "--resync");
+  assert.equal(resynced.status, 0, resynced.out);
+  assert.match(resynced.out, /constraint con_old_check — manual/);
+  assert.match(resynced.out, /dec_old_check — skipped \(no source commit\)/);
+  assert.match(resynced.out, /re-synthesized 0 stale decision\(s\), 3 left for manual review/);
+  // A clone without the history dates every file to its first commit there.
+  git("add", "-A"); git("commit", "-qm", "memory");
+  const shallow = join(root, "..", `${basename(root)}-shallow`);
+  t.after(() => cleanupDir(shallow));
+  execFileSync("git", ["clone", "-q", "--depth", "1", pathToFileURL(root).href, shallow], { stdio: "ignore" });
+  assert.doesNotMatch(run(shallow).out, /last checked: /);
+  assert.match(run(shallow, "--stale").out, /lacks part of the history/);
 });

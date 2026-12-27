@@ -30,7 +30,7 @@ function session(clone, c) {
   const fire = (hook_event_name, more = {}) => {
     for (const g of hooks[hook_event_name] ?? []) {
       if (g.matcher && more.tool_name && !g.matcher.split("|").includes(more.tool_name)) continue;
-      for (const h of g.hooks) spawnSync(h.command, { shell: true, cwd: clone.root, env, input: JSON.stringify({ hook_event_name, session_id, cwd: clone.root, ...more }) });
+      for (const h of g.hooks) spawnSync(h.command ?? hooks.Stop[0].hooks[0].command, { shell: true, cwd: clone.root, env, input: JSON.stringify({ hook_event_name, session_id, cwd: clone.root, ...more }) });
     }
   };
   const file_path = join(clone.root, c.file);

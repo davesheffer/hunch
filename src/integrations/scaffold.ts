@@ -8,7 +8,8 @@ import { writeFileAtomic } from "../core/io.js";
 import { lineEolAt, withEol } from "../core/eol.js";
 import { keepBom, withoutBom } from "../core/jsonc.js";
 import { join, dirname } from "node:path";
-import { isHunchHookCommand } from "./hookmatch.js";
+import { isHunchHookCommand, isServerHook } from "./hookmatch.js";
+import { COMMAND_BESIDE, dropStandIn, SERVER_HOOKS, serverHook, usesServerHooks, wantsServerHooks } from "./serverHooks.js";
 
 export interface Invocation {
   command: string;
@@ -168,7 +169,7 @@ export interface ClaudeHookInstall {
 
 interface HookEntry {
   matcher?: string;
-  hooks?: Array<{ type?: string; command?: string }>;
+  hooks?: Array<{ type?: string; command?: string; [k: string]: unknown }>;
 }
 
 /** Strip Hunch's own commands out of one settings.json hook entry, matching with
@@ -187,9 +188,38 @@ function withoutHunchCommands(entry: HookEntry, hookCmd: string): HookEntry | nu
   if (!Array.isArray(hooks)) return entry;
   // The command being installed is ours by definition, whatever shape a future
   // launcher takes — so a re-run stays idempotent even if the matcher lags it.
-  const kept = hooks.filter((h) => !(typeof h?.command === "string" && (h.command === hookCmd || isHunchHookCommand(h.command, false))));
+  const kept = hooks.filter((h) => !isServerHook(h) && !(typeof h?.command === "string" && (h.command === hookCmd || isHunchHookCommand(h.command, false))));
   if (kept.length === hooks.length) return entry;
   return kept.length ? { ...entry, hooks: kept } : null;
+}
+
+/** Hunch's entries for each event. */
+function hunchEntries(hookCmd: string, viaServer: boolean): Record<string, HookEntry[]> {
+  const run = (matcher?: string): HookEntry => ({ ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command: hookCmd }] });
+  const ask = (matcher: string): HookEntry => ({ matcher, hooks: [serverHook()] });
+  return {
+    // Shell tools too: their PreToolUse takes the baseline a shell write is measured from.
+    PreToolUse: viaServer ? [run(COMMAND_BESIDE.PreToolUse), ask(SERVER_HOOKS.PreToolUse)] : [run("Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|AskUserQuestion")],
+    UserPromptSubmit: [run()],
+    // Orientation at session start: recent decisions + the live roadmap, injected
+    // once, so the agent begins already knowing where the work stands.
+    SessionStart: [run()],
+    // Delegated agents start with no session grounding (orientation never fired
+    // inside them); compaction summarizes injected grounding away while the dedup
+    // map still says "delivered". These two events keep delivery alive across the
+    // whole session lifecycle, not just its first context window.
+    SubagentStart: [run()],
+    PreCompact: [run()],
+    // Verification pipeline (core/pipeline.ts): PostToolUse records observable
+    // facts (edits, verify commands); Stop refuses to end a turn with unverified
+    // product edits at firm/strict firmness. Delivery is enforced, not hoped for.
+    PostToolUse: viaServer ? [run(COMMAND_BESIDE.PostToolUse), ask(SERVER_HOOKS.PostToolUse)]
+      : [run("Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Skill|AskUserQuestion|mcp__hunch__hunch_why|mcp__hunch__hunch_check_constraints")],
+    // Modern Claude Code separates failed tools from PostToolUse. Observe that
+    // event too so a failed test cannot be mistaken for a completed proof.
+    PostToolUseFailure: [viaServer ? ask(SERVER_HOOKS.PostToolUseFailure) : run("Bash|PowerShell")],
+    Stop: [run()],
+  };
 }
 
 /**
@@ -202,8 +232,9 @@ function withoutHunchCommands(entry: HookEntry, hookCmd: string): HookEntry | nu
  * at run time — so changing firmness needs no settings.json edit. We own only our
  * commands (matched by isHunchHookCommand): other hooks and settings are preserved, and a
  * non-empty file we cannot parse THROWS rather than clobbering the user's config.
+ * `viaServer`: the hooks that rarely speak ask the running tool server instead (serverHooks.ts).
  */
-export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookInstall {
+export function installClaudeHooks(root: string, hookCmd: string, viaServer = false): ClaudeHookInstall {
   const file = join(root, ".claude", "settings.json");
   const existed = existsSync(file);
   let json: { hooks?: Record<string, HookEntry[]>; [k: string]: unknown } = {};
@@ -234,57 +265,31 @@ export function installClaudeHooks(root: string, hookCmd: string): ClaudeHookIns
   const keep = (arr?: HookEntry[]) =>
     (Array.isArray(arr) ? arr.map((entry) => withoutHunchCommands(entry, hookCmd)).filter((e): e is HookEntry => e !== null) : []);
 
-  // Shell tools too: their PreToolUse takes the baseline a shell write is measured from.
-  json.hooks.PreToolUse = [
-    ...keep(json.hooks.PreToolUse),
-    { matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|AskUserQuestion", hooks: [{ type: "command", command: hookCmd }] },
-  ];
-  json.hooks.UserPromptSubmit = [
-    ...keep(json.hooks.UserPromptSubmit),
-    { hooks: [{ type: "command", command: hookCmd }] },
-  ];
-  // Orientation at session start: recent decisions + the live roadmap, injected
-  // once, so the agent begins already knowing where the work stands.
-  json.hooks.SessionStart = [
-    ...keep(json.hooks.SessionStart),
-    { hooks: [{ type: "command", command: hookCmd }] },
-  ];
-  // Delegated agents start with no session grounding (orientation never fired
-  // inside them); compaction summarizes injected grounding away while the dedup
-  // map still says "delivered". These two events keep delivery alive across the
-  // whole session lifecycle, not just its first context window.
-  json.hooks.SubagentStart = [
-    ...keep(json.hooks.SubagentStart),
-    { hooks: [{ type: "command", command: hookCmd }] },
-  ];
-  json.hooks.PreCompact = [
-    ...keep(json.hooks.PreCompact),
-    { hooks: [{ type: "command", command: hookCmd }] },
-  ];
-  // Verification pipeline (core/pipeline.ts): PostToolUse records observable
-  // facts (edits, verify commands); Stop refuses to end a turn with unverified
-  // product edits at firm/strict firmness. Delivery is enforced, not hoped for.
-  json.hooks.PostToolUse = [
-    ...keep(json.hooks.PostToolUse),
-    { matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Skill|AskUserQuestion|mcp__hunch__hunch_why|mcp__hunch__hunch_check_constraints", hooks: [{ type: "command", command: hookCmd }] },
-  ];
-  // Modern Claude Code separates failed tools from PostToolUse. Observe that
-  // event too so a failed test cannot be mistaken for a completed proof.
-  json.hooks.PostToolUseFailure = [
-    ...keep(json.hooks.PostToolUseFailure),
-    { matcher: "Bash|PowerShell", hooks: [{ type: "command", command: hookCmd }] },
-  ];
-  json.hooks.Stop = [
-    ...keep(json.hooks.Stop),
-    { hooks: [{ type: "command", command: hookCmd }] },
-  ];
+  for (const [event, entries] of Object.entries(hunchEntries(hookCmd, viaServer))) json.hooks[event] = [...keep(json.hooks[event]), ...entries];
 
+  // These commands do that work again: a stand-in for the server would do it twice.
+  if (!viaServer) dropStandIn(root);
   const next = keepBom(before, JSON.stringify(json, null, 2) + "\n");
   // A CRLF checkout (core.autocrlf) of the same settings is unchanged.
   if (existed && before.replace(/\r\n/g, "\n") === next) return { path: file, action: "unchanged" };
   mkdirSync(dirname(file), { recursive: true });
   writeFileAtomic(file, next);
   return { path: file, action: existed ? "updated" : "created" };
+}
+
+/** Bring settings Hunch wrote to the hooks this machine's Claude Code can use: through the tool
+ *  server, or as commands. Settings somebody arranged differently stay as they are. */
+export function renewClaudeHooks(root: string): string[] {
+  const file = join(root, ".claude", "settings.json");
+  if (!existsSync(file) || [dirname(file), file].some((p) => lstatSync(p).isSymbolicLink())) return [];
+  let hooks: Record<string, HookEntry[]>;
+  try { hooks = (JSON.parse(withoutBom(readFileSync(file, "utf8"))) as { hooks?: typeof hooks }).hooks ?? {}; } catch { return []; }
+  const command = Array.isArray(hooks.SessionStart) ? hooks.SessionStart.flatMap((e) => e?.hooks ?? []).find((h) => typeof h?.command === "string" && isHunchHookCommand(h.command, false))?.command : undefined;
+  if (!command) return [];
+  const now = usesServerHooks(root), ours = (entries: HookEntry[] | undefined): string => JSON.stringify((Array.isArray(entries) ? entries : []).filter((e) => withoutHunchCommands(e, command) !== e));
+  if (Object.entries(hunchEntries(command, now)).some(([event, entries]) => ours(hooks[event]) !== JSON.stringify(entries))) return [];
+  const want = wantsServerHooks(root);
+  return want !== now && installClaudeHooks(root, command, want).action !== "unchanged" ? [".claude/settings.json"] : [];
 }
 
 /** Ownership marker for generated slash commands: its presence means Hunch may

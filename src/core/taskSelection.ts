@@ -311,6 +311,10 @@ const META_DOMAIN_MIN_RECORDS = 3;
 const META_DOMAIN_RATIO = 0.05;
 
 const termTokens = (text: string): Set<string> => new Set([...lexicalTokens(text), ...identifierTokens(text), ...acronymTokens(text)]);
+/** The records' words by their text, for a process that answers more than one prompt: reading them
+ *  is most of the work, and few records change in between. Holds what the last selection used. */
+let recordWords = new Map<string, ReadonlySet<string>>();
+const MAX_KEPT_RECORDS = 5_000;
 
 /** The option a rejected alternative names, without its reason: "Kafka: too heavy" -> "Kafka". */
 const optionName = (alternative: string): string => alternative.split(/:\s|\s[-\u2013\u2014]\s|\s\(|\bbecause\b/)[0]!.trim();
@@ -423,7 +427,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   const said = stripHostBlocks(promptText ?? "").replace(/```[\s\S]*?(?:```|$)/g, " ").trim();
   const own = said.length <= PROPOSAL_CHARS ? said : "";
   // Tokenize every record once: the same tokens feed the document frequency and the score.
-  const candidates: Array<Omit<Scored, "pathHits" | "termScore"> & { tokens: Set<string>; anchors: readonly string[]; proposed?: boolean; order?: number; subject?: ReadonlySet<string> }> = [];
+  const candidates: Array<Omit<Scored, "pathHits" | "termScore"> & { tokens: ReadonlySet<string>; anchors: readonly string[]; proposed?: boolean; order?: number; subject?: ReadonlySet<string> }> = [];
   const orders = OPERATIONS.filter(([order]) => order.test(own)).map(([, about]) => about);
   // 2: what the order does, 3: also where it goes. Another place than the one named is no help.
   const answersOrder = (text: string): number => {
@@ -431,8 +435,11 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
     const named = ENVIRONMENTS.filter((e) => e.test(own)), here = ENVIRONMENTS.filter((e) => e.test(text));
     return !named.length || !here.length ? 2 : here.some((e) => named.includes(e)) ? 3 : 0;
   };
+  const used = new Map<string, ReadonlySet<string>>();
   const consider = (id: string, kind: TaskSelectionKind, title: string, text: string[], anchors: readonly string[], priority: number, listable: boolean) => {
-    candidates.push({ id, kind, title, tokens: termTokens(text.join(" ")), anchors, priority, listable });
+    const words = text.join(" "), tokens = recordWords.get(words) ?? termTokens(words);
+    used.set(words, tokens);
+    candidates.push({ id, kind, title, tokens, anchors, priority, listable });
   };
   for (const c of records.constraints) {
     consider(c.id, "constraint", c.statement, [c.statement, c.rationale, c.english ?? ""], c.scope,
@@ -472,6 +479,7 @@ export function selectForTask(records: TaskSelectionRecords, promptText: string,
   }
   const dfCap = Math.max(MIN_DF_CAP, Math.ceil(DF_CAP_RATIO * candidates.length));
   const df = new Map<string, number>();
+  if (used.size <= MAX_KEPT_RECORDS) recordWords = used;
   for (const c of candidates) for (const term of c.tokens) df.set(term, (df.get(term) ?? 0) + 1);
   // A camel compound in many records is a brand (GitHub, PowerShell, GitHubActions): in a record
   // holding it, its parts count as one word. A near-unique one (df <= MIN_DF_CAP, e.g. QuotaReaper)

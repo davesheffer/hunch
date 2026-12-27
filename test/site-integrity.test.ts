@@ -68,6 +68,11 @@ test("every locale ships the same pages as each other, each with an English coun
     const locale = localeOf(rel);
     if (locale !== "en") byLocale.set(locale, [...(byLocale.get(locale) ?? []), rel.slice(locale.length + 1)].sort());
   }
+  // The documentation is there in Hebrew only, beside the English; its page list is the generator's to keep.
+  const docs = (rel: string): boolean => /^docs[./]/.test(rel), hebrewDocs = (byLocale.get("he") ?? []).filter(docs);
+  byLocale.set("he", (byLocale.get("he") ?? []).filter((rel) => !docs(rel)));
+  for (const rel of hebrewDocs) assert.deepEqual([...idsOf(read(join(SITE_ROOT, "he", rel)))].sort(), [...idsOf(read(join(SITE_ROOT, rel)))].sort(), `he/${rel} keeps the English anchors`);
+  assert.ok(hebrewDocs.length > 20);
   const reference = byLocale.get("he") ?? [];
   assert.ok(reference.length >= 4);
   const problems: string[] = [];

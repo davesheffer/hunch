@@ -106,7 +106,7 @@ export function joinTeam(team) {
 function timeHooks(root, log) {
   const file = join(root, ".claude", "settings.json"), settings = JSON.parse(readFileSync(file, "utf8"));
   const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
-  for (const groups of Object.values(settings.hooks)) for (const g of groups) for (const h of g.hooks) h.command = [process.execPath, join(HERE, "timed-hook.mjs"), log, h.command].map(quote).join(" ");
+  for (const groups of Object.values(settings.hooks)) for (const g of groups) for (const h of g.hooks) if (h.command) h.command = [process.execPath, join(HERE, "timed-hook.mjs"), log, h.command].map(quote).join(" ");
   writeFileSync(file, `${JSON.stringify(settings, null, 2)}\n`);
 }
 

@@ -5,6 +5,9 @@ import { blogLocales } from "./blog-locales.mjs";
 import { changelogLocales, countChangelogRows } from "./changelog-locales.mjs";
 import { homepageLocales } from "./homepage-locales.mjs";
 
+/** The documentation is in Hebrew too, so the Hebrew pages lead there. */
+const writePage = (file, html) => writeFile(file, html.includes('<html lang="he"') ? html.replaceAll('href="/docs', 'href="/he/docs') : html, "utf8");
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const sourcePath = path.join(repoRoot, "site", "index.html");
 const siteOrigin = "https://www.hunchmemory.com";
@@ -73,7 +76,7 @@ for (const [locale, copy] of Object.entries(homepageLocales)) {
 
   const targetDir = path.join(repoRoot, "site", locale);
   await mkdir(targetDir, { recursive: true });
-  await writeFile(path.join(targetDir, "index.html"), html, "utf8");
+  await writePage(path.join(targetDir, "index.html"), html);
   console.log(`generated site/${locale}/index.html (${copy.dir}, ${copy.hunks.length} hunks)`);
 }
 
@@ -198,9 +201,9 @@ for (const [locale, copy] of Object.entries(blogLocales)) {
     if (visibleIndex.includes(phrase)) throw new Error(`[${locale}/blog] untranslated visible phrase: ${phrase}`);
   }
   await Promise.all([
-    writeFile(path.join(targetDir, "index.html"), indexHtml, "utf8"),
-    writeFile(path.join(targetDir, "post.html"), postHtml, "utf8"),
-    writeFile(path.join(postTargetDir, "index.html"), postHtml, "utf8"),
+    writePage(path.join(targetDir, "index.html"), indexHtml),
+    writePage(path.join(targetDir, "post.html"), postHtml),
+    writePage(path.join(postTargetDir, "index.html"), postHtml),
   ]);
   console.log(`generated site/${locale}/blog/index.html and post/index.html (${copy.dir})`);
 }
@@ -250,7 +253,7 @@ function localizeChangelogTemplate(source, locale, copy) {
   html = replaceRequired(html, '<h1>Every release, since <em>v0.1</em>.</h1>', `<h1>${ui.heading}</h1>`, `${locale}/changelog`);
   html = replaceRequired(html, '<p>From Git-native engineering memory to shared deterministic state — the whole arc, newest first.</p>', `<p>${ui.intro}</p>`, `${locale}/changelog`);
   html = replaceRequired(html, '<span>© Hunch — shared records for AI agents.</span>', `<span>${ui.footer}</span>`, `${locale}/changelog`);
-  html = replaceRequired(html, '<span><a href="/">Home</a> · <a href="/docs">Docs</a> · <a href="/blog">Blog</a> · <a href="https://github.com/davesheffer/hunch/releases" target="_blank" rel="noopener">GitHub releases</a></span>', `<span><a href="/${locale}">${ui.home}</a> · <a href="/docs">${ui.docs}</a> · <a href="/${locale}/blog">${ui.blog}</a> · <a href="https://github.com/davesheffer/hunch/releases" target="_blank" rel="noopener">${ui.githubReleases}</a></span>`, `${locale}/changelog`);
+  html = replaceRequired(html, '<span><a href="/">Home</a> · <a href="/docs">Docs</a> · <a href="/blog">Blog</a> · <a href="https://github.com/davesheffer/hunch/releases" target="_blank" rel="noopener">GitHub releases</a> · <a href="/docs/privacy">Privacy</a></span>', `<span><a href="/${locale}">${ui.home}</a> · <a href="/docs">${ui.docs}</a> · <a href="/${locale}/blog">${ui.blog}</a> · <a href="https://github.com/davesheffer/hunch/releases" target="_blank" rel="noopener">${ui.githubReleases}</a> · <a href="/docs/privacy">Privacy</a></span>`, `${locale}/changelog`);
 
   let titleIndex = 0;
   html = html.replace(changelogRowPattern, (_row, version) => `<div class="clog-row"><span class="rel-tag">${version}</span><span class="clog-t"><b>${escapeVisible(copy.titles[titleIndex++])}</b></span></div>`);
@@ -272,6 +275,6 @@ console.log("generated site/changelog/index.html");
 for (const [locale, copy] of Object.entries(changelogLocales)) {
   const targetDir = path.join(repoRoot, "site", locale, "changelog");
   await mkdir(targetDir, { recursive: true });
-  await writeFile(path.join(targetDir, "index.html"), localizeChangelogTemplate(changelogSource, locale, copy), "utf8");
+  await writePage(path.join(targetDir, "index.html"), localizeChangelogTemplate(changelogSource, locale, copy));
   console.log(`generated site/${locale}/changelog/index.html (${copy.dir})`);
 }

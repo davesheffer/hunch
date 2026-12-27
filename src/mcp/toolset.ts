@@ -13,16 +13,10 @@ import { STATE_KINDS } from "../core/stateDelivery.js";
 export const MCP_TOOL_GROUPS = {
   /** nuryel.state/1 — the state-partition contract (Sofia-style agents). */
   nuryel: ["nuryel_capabilities", "nuryel_read", "nuryel_write", "nuryel_capture", "nuryel_capture_batch", "nuryel_subscribe", "nuryel_records"],
-  /** Constitution G2/G3 experiment-track tools; the CLI remains the primary surface. */
-  "constitution-experiments": [
-    "hunch_constitution_g2_readiness", "hunch_constitution_g3_readiness", "hunch_constitution_g2_shadow_queue",
-    "hunch_constitution_g2_operational_drill", "hunch_constitution_g2_candidates", "hunch_constitution_g2_behavior_candidates",
-    "hunch_constitution_g2_behavior_replay", "hunch_constitution_g2_behavior_materialization", "hunch_constitution_g2_behavior_policy_materialize",
-  ],
   /** Constitution policy review; on by default once the repo holds a policy. */
   policy: [
     "hunch_policy", "hunch_policy_candidates", "hunch_policy_plan", "hunch_policy_card", "hunch_policy_shadow",
-    "hunch_policy_proof", "hunch_policy_evaluate", "hunch_policy_upgrade_correction",
+    "hunch_policy_proof", "hunch_policy_evaluate",
   ],
   /** Research, audit and sealed-proof tools outside the everyday loop; opt-in only. */
   analysis: [
@@ -55,7 +49,6 @@ export const MCP_RARE_TOOLS: Readonly<Record<string, string>> = {
   hunch_report: "hunch report",
   hunch_now: "hunch now",
   hunch_policy_plan: "hunch policy plan",
-  hunch_policy_upgrade_correction: "hunch policy upgrade-correction",
   /** Listed while an imported design is not approved yet (server.ts). */
   hunch_hld: "hunch import-hld",
   /** Listed while an imported ADR waits for the user's answer (server.ts). */
@@ -100,7 +93,7 @@ export function rootStoresState(root: string): boolean {
  * how state partitions are served — including a brand-new partition that has no
  * state records yet and could never receive its first nuryel_write otherwise.
  * `hasPolicies` is the caller's policy evidence (public or private overlay); the
- * first policy comes from `hunch index` or `hunch policy upgrade-correction`. The
+ * first policy comes from `hunch policy compile` or `hunch constitution bootstrap`. The
  * grounding block counts public policies only, so private-only policies register
  * the tools without advertising them. The set is resolved once per process; a
  * re-homed server keeps it until restart, as with the nuryel group. */

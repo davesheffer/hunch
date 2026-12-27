@@ -41,7 +41,7 @@ const changes = (i: Ids): string[][] => [
   ["link", i.dec, "--add-file", `src/${secret}.ts`], ["link", i.con, "--add-file", `src/${secret}.ts`],
   ["remove", i.fnd, "--reason", secret], ["remove", i.dec2, "--reason", secret], ["remove", i.con, "--reason", secret],
   ["supersede", i.dec, "--by", i.dec2], ["challenge", i.con, "--reason", secret],
-  ["replace", i.con, "--with", i.con2, "--reason", secret], ["retire-constraint", i.con, "--reason", secret],
+  ["replace", i.con, "--with", i.con2, "--reason", secret],
   ["repair-ref", i.dec, "--from", "src/pay.ts", "--to", "src/mail.ts"],
 ];
 /** Everything else that writes: it lands with the person, or nowhere. */
@@ -52,7 +52,7 @@ const others = (i: Ids): string[][] => [
   ["record-constraint", `Always ${secret}`, "--scope", "src/pay.ts"], ["record-constraint", `Sometimes ${secret}`, "--scope", "src/pay.ts", "--private"],
   ["record-bug", "--test", secret, "--message", secret], ["runbook", "HEAD~1..HEAD", "--task", secret],
   ["import-adr", "docs/adr"], ["import-hld", "docs/hld.md"], ["capture-comments"], ["derive-rules", "docs/rules.md"],
-  ["repair"], ["repair-provenance"], ["heal"], ["sync", "--force"], ["index"], ["backfill"], ["workspaces", "snapshot"], ["adopt-drafts"],
+  ["repair"], ["repair-provenance"], ["heal"], ["drift", "--resync"], ["sync", "--force"], ["index"], ["backfill"], ["workspaces", "snapshot"], ["adopt-drafts"],
   ["migrate"], ["compact"], ["milestone", secret], ["signoff"], ["wiki", "--private", "--no-llm"], ["wiki", "--no-llm"], ["log"], ["constitution", "bootstrap"],
   ["private", "--sync"], ["shared", "--sync"],
 ];
@@ -142,8 +142,8 @@ test("working privately in one repository: no command, tool or hook changes its 
 // Files that write without the atomic writers. Each writes nothing a team shares: caches, scratch
 // folders, locks, this machine's own files, files outside .hunch/. A memory write belongs in
 // JsonStore or writeFileAtomic, which ask privateGate; so a new name here is a question, not a chore.
-const RAW_WRITERS = new Set(`cli/hookDaemon cli/index cli/teamStore cli/testTrace cli/verify constitution/basePolicies constitution/behaviorEvaluator constitution/behaviorWorkspace constitution/experimentRunner
-  constitution/g2BehaviorCandidates constitution/g2BehaviorDependencies constitution/g2Candidates constitution/g2Drills constitution/g3Conformance constitution/replay constitution/replayCache
+const RAW_WRITERS = new Set(`cli/hookDaemon cli/index cli/teamStore cli/testTrace cli/verify constitution/basePolicies constitution/behaviorEvaluator constitution/behaviorWorkspace
+  constitution/behaviorDependencies constitution/replay constitution/replayCache
   constitution/replayWorker constitution/repository constitution/safeCheckout constitution/sourceMutation core/chatNotes core/cochange core/events core/footprint core/graphStatus core/hld core/hookHold core/hookcache
   core/inferredApplications core/io core/leftovers core/lifecycle core/machine core/personGate core/pipeline core/safeRepoFile core/saveNudge core/served core/shellwrites core/taskRecord store/keptRecords core/taskReport
   core/updatecheck extractors/git extractors/moves extractors/nativeTreeSitter extractors/parseAhead integrations/ciAction integrations/claudeConfig integrations/findingState integrations/gitignore integrations/health integrations/hookLauncher integrations/hooks integrations/madrManifest

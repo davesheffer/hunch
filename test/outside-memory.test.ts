@@ -164,7 +164,7 @@ test("a record that is not JSON any more is never sent over the good one, and st
     assert.ok(sharedHistory(team).includes("okapi-other"), added);
     assert.ok(!sharedHistory(team).includes("{ broken"));
     assert.equal(readFileSync(file, "utf8"), "{ broken", "and it is not deleted either");
-    for (const command of ["status", "doctor"]) assert.match(cli(dana, [command]), new RegExp(`${id}\\.json can't be read[^\\n]*git -C "[^"]+" checkout HEAD -- ${id}\\.json`), command);
+    for (const command of ["status", "doctor --details"]) assert.match(cli(dana, command.split(" ")), new RegExp(`${id}\\.json can't be read[^\\n]*git -C "[^"]+" checkout HEAD -- ${id}\\.json`), command);
     // Someone else's news still arrives.
     cli(eli, ["new", "decision", "--title", "From Eli", "--text", "lemur-news", "--file", "src/mail.ts"]);
     assert.match(cli(dana, ["now"]), /From Eli/);

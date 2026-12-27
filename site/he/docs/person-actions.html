@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/person-actions.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>אילו פעולות דורשות אדם — התיעוד של Hunch</title>
+<meta name="description" content="הרשימה המלאה, ואיך Hunch בודק את זה." />
+<meta property="og:title" content="אילו פעולות דורשות אדם" />
+<meta property="og:description" content="הרשימה המלאה, ואיך Hunch בודק את זה." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/person-actions" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/person-actions" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/person-actions" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/person-actions" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>אילו פעולות דורשות אדם</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions" aria-current="page">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">כשמחפשים משהו</p>
+<h1 id="which-actions-need-a-person">אילו פעולות דורשות אדם<a class="anchor" href="#which-actions-need-a-person" aria-label="קישור אל אילו פעולות דורשות אדם">#</a></h1>
+<p>עוזר יכול להציע, לכתוב טיוטות ולהתנגד. כמה דברים רק אתם יכולים לעשות. כאן נמצאת הרשימה, וגם איך Hunch יודע שזה אתם.</p>
+<h2 id="the-list">הרשימה<a class="anchor" href="#the-list" aria-label="קישור אל הרשימה">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="מה, פקודה"><table><thead><tr><th scope="col">מה</th><th scope="col">פקודה</th></tr></thead><tbody><tr><td>לאשר רשומה, או לבטל את האישור</td><td><code>hunch review --confirm &lt;id&gt;</code>, <code>--confirm-file &lt;file&gt;</code>, <code>--unconfirm &lt;id&gt;</code></td></tr><tr><td>לקבל או לזרוק טיוטה של החלטה</td><td><code>hunch review --accept &lt;id&gt;</code>, <code>--accept-verified</code>, <code>--reject &lt;id&gt;</code></td></tr><tr><td>לתת ל-Hunch לקבל או לזרוק טיוטות במקומכם</td><td><code>hunch auto-review --apply</code></td></tr><tr><td>לסגור עניין של מסמכי החלטות שיובאו ושל כפילויות</td><td><code>hunch review --approve-import</code>, <code>--decline-import</code>, <code>--reject-duplicates</code></td></tr><tr><td>לשנות, להסיר או להחזיר כלל</td><td><code>hunch edit</code>, <code>hunch link</code>, <code>hunch remove</code>, <code>hunch restore</code>, <code>hunch replace</code></td></tr><tr><td>לרשום כלל, או בדיקת מבנה, שכבר קיימים</td><td><code>hunch record-constraint</code>, <code>hunch conform --add</code></td></tr><tr><td>לסיים התנגדות לכלל</td><td><code>hunch challenge clear &lt;id&gt;</code></td></tr><tr><td>לקבל, לשנות או לזרוק כללים שנלקחו ממסמכים</td><td><code>hunch derive-rules --accept</code>, <code>--accept-changes</code>, <code>--drop</code></td></tr><tr><td>להפעיל מדיניות, להחליש אותה, לסיים אותה או לקשר לה חריג</td><td><code>hunch policy accept</code>, <code>demote</code>, <code>withdraw</code>, <code>retire</code>, <code>exception</code></td></tr><tr><td>לנעול קובץ תכנון, לפתוח את הנעילה או לאשר אותו</td><td><code>hunch lock</code>, <code>hunch unlock</code>, <code>hunch hld-approve</code></td></tr><tr><td>לקבוע מי בצוות רשאי לאשר</td><td><code>hunch signoff --approvers &lt;list&gt;</code></td></tr><tr><td>להפסיק לעבוד בפרטיות, או לשתף רשומה פרטית</td><td><code>hunch work shared</code>, <code>hunch work share &lt;id&gt;</code></td></tr></tbody></table></div>
+<p>בפרויקט <a href="/he/docs/sign-off#who-may-sign">שקבע מי רשאי לאשר</a>, הפקודות האלה בודקות גם שאתם ברשימה שלו, חוץ מרשומות שנמצאות רק אצלכם.</p>
+<p>מה שעוזר כותב בלעדיכם הוא טיוטה. אפשר לקרוא אותה והיא יכולה להזהיר. היא אף פעם לא חוסמת.</p>
+<p>מה פתוח לעוזרים: לשמור החלטות, ממצאים וטיוטות של כללים, להתנגד לכלל עם <code>hunch challenge</code>, להוסיף לכלל שורה באנגלית שחסרה לו (<code>hunch edit &lt;id&gt; --english</code>), ולעבור לעבודה פרטית.</p>
+<p>כשעוזר או סקריפט מריץ אחת מהפקודות האלה, שום דבר לא משתנה. הפקודה אומרת למה ומסתיימת בקוד יציאה 4 (פקודות התכנון עם 1):</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch review --confirm con_0442e056c6">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch review --confirm con_0442e056c6</b>
+error: Only a person can approve a draft or countersign a record. Run this in your own terminal …</code></pre></div>
+<h2 id="three-ways-to-show-it-is-you">שלוש דרכים להראות שזה אתם<a class="anchor" href="#three-ways-to-show-it-is-you" aria-label="קישור אל שלוש דרכים להראות שזה אתם">#</a></h2>
+<ol><li><strong>להקליד את המזהה.</strong> מריצים את הפקודה בטרמינל שלכם. הרשומה מוצגת, ו-Hunch מבקש להקליד את המזהה שלה.</li><li><strong>טוקן.</strong> בשביל ה-shell שלכם, אם נמאס להקליד מזהים. ראו <a href="/he/docs/sign-off#why-your-assistant-cant-do-it">אישור</a>. הפקודה <code>hunch person-token init --rotate</code> מחליפה אותו, והישן מפסיק לעבוד.</li><li><strong>לענות בצ'אט.</strong> רק בשביל <a href="/he/docs/sign-off">אישור</a>: כללים והחלטות, אחד אחד או כמה יחד כתוכנית.</li></ol>
+<h2 id="several-records-at-once">כמה רשומות בבת אחת<a class="anchor" href="#several-records-at-once" aria-label="קישור אל כמה רשומות בבת אחת">#</a></h2>
+<p>מבקשים יותר מדבר אחד, למשל &quot;תוציא משימוש את ההחלטות הישנות על תשלומים, אבל תשאיר את זו על החזרים&quot;. מקבלים תוכנית ממוספרת. שום דבר לא נכתב עד שאתם עונים:</p>
+<div class="tbl" tabindex="0" role="region" aria-label="מה אומרים, מה קורה"><table><thead><tr><th scope="col">מה אומרים</th><th scope="col">מה קורה</th></tr></thead><tbody><tr><td><code>apply</code></td><td>כל הצעדים מתבצעים</td></tr><tr><td><code>apply except con_x and dec_y</code></td><td>שתי אלה נשארות כמו שהן</td></tr><tr><td><code>change: &lt;what should be different&gt;</code></td><td>שום דבר לא נכתב. מקבלים תוכנית חדשה</td></tr><tr><td><code>discard</code></td><td>התוכנית נזרקת</td></tr></tbody></table></div>
+<p>התשובה <code>undo sign-off</code> מבטלת את כל התוכנית.</p>
+<h2 id="in-everyday-words">במילים של יום-יום<a class="anchor" href="#in-everyday-words" aria-label="קישור אל במילים של יום-יום">#</a></h2>
+<p>בשביל החלטות, ובשביל כללים שרק מזכירים, לא צריך את המילים המדויקות. מיד אחרי השאלה אפשר להקליד או להכתיב, באנגלית או בעברית:</p>
+<ul><li><code>yes</code>, <code>keep both</code>, <code>keep the first, drop the second</code>, <code>drop rule 2 and keep the rest</code></li><li><code>כן</code>, <code>תשאיר את הראשון ותמחק את השני</code>, <code>תשאיר הכל חוץ מהשני</code></li></ul>
+<p>&quot;להשאיר&quot; מחיל ו&quot;למחוק&quot; זורק. צעד שלא הזכרתם נשאר כמו שהוא. אם Hunch לא מבין כל מילה, הוא לא רושם כלום: <code>keep both?</code>, <code>yes I think so</code> ו-<code>keep the first if CI passes</code> הן לא תשובות.</p>
+<p>כלל שחוסם, או שמפסיק לחסום, דורש עוד צעד אחד. בוחרים מהתפריט, או מקלידים בדיוק <code>apply</code>.</p>
+<h2 id="exact-words">מילים מדויקות<a class="anchor" href="#exact-words" aria-label="קישור אל מילים מדויקות">#</a></h2>
+<p>אלה עובדות תמיד. המזהה יכול לבוא בהתחלה או בסוף.</p>
+<ul><li><code>apply</code>, <code>apply con_x</code>, <code>apply as warning</code>, <code>apply as blocking</code></li><li><code>discard</code>, <code>discard: we dropped that service</code></li><li><code>archive</code>, <code>archive con_x</code></li><li><code>change con_x &lt;what to change&gt;</code></li><li><code>undo sign-off</code></li></ul>
+<h2 id="what-counts-as-your-answer">מה נחשב תשובה שלכם<a class="anchor" href="#what-counts-as-your-answer" aria-label="קישור אל מה נחשב תשובה שלכם">#</a></h2>
+<ul><li>הודעה שהקלדתם בצ'אט, מיד אחרי השאלה. בעוזרים שהם לא Claude Code מציינים גם את הרשומה: <code>apply con_x</code>.</li><li>בחירה בתפריט, או בטופס שהעוזר מציג.</li><li>תשובה ל-<code>hunch signoff</code> בטרמינל.</li></ul>
+<p>אלה לא נחשבים: כל מה שהעוזר כותב, טקסט במירכאות, בקוד או בקטע מודבק, והודעה מסוכן אחר. תשובה נדחית אם עברו יותר מ-12 שעות מאז השאלה, או אם הרשומה השתנתה אחרי ששאלו אתכם.</p>
+<h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
+<ul><li>זה מונע מעוזר לאשר בטעות או כבדרך אגב. זה לא עוצר תוכנה עוינת שרצה תחת חשבון המשתמש שלכם.</li><li>בצ'אט, העוזר הוא שמספר לכם מה כתוב ברשומה, והוא יכול לטעות. אחרי התשובה שלכם Hunch מראה מה נשמר. קראו את השורה הזאת.</li><li>לא כדאי לתזמן הודעה שכל מה שיש בה הוא <code>apply</code>. אין ל-Hunch דרך להבדיל בינה לבין הקלדה שלכם.</li></ul>
+<nav class="turn" aria-label="עוד עמודים"><a href="/docs/reference"><span>הקודם</span>רשימה מלאה</a><a class="next" href="/he/docs/rule-lifecycle"><span>הבא</span>החיים של כלל</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/person-actions.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#the-list">הרשימה</a><a href="#three-ways-to-show-it-is-you">שלוש דרכים להראות שזה אתם</a><a href="#several-records-at-once">כמה רשומות בבת אחת</a><a href="#in-everyday-words">במילים של יום-יום</a><a href="#exact-words">מילים מדויקות</a><a href="#what-counts-as-your-answer">מה נחשב תשובה שלכם</a><a href="#limits">מגבלות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

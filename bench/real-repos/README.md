@@ -123,6 +123,24 @@ Later the same day: the same 40 tasks three times each, memory learned again by 
 - **The task that went from 3 passes to 1** (`caddy-098cc69f`): the two failed changes do fix the bug, but read the port from another variable, one that the project's test sets differently.
 - **Not side by side:** 2.3.0 ran some hours after the others, so a change in the model or the machine would show up here too.
 
+### The same forty tasks with 2.4.0
+
+27 December 2026: the same 40 tasks three times each, memory learned again by 2.4.0 from the same 641 commits. 120 sessions, $24.45, and $1.47 for learning. The other two columns are the runs above.
+
+| 120 sessions each | No Hunch | 2.3.0 | 2.4.0 |
+| --- | --- | --- | --- |
+| Passes the project's tests | 74 | 75 | **77** |
+| Dollars per task | 0.217 | 0.206 | **0.204** |
+| ... with learning | 0.217 | 0.219 | **0.216** |
+| Turns per task | 9.0 | 8.5 | **8.4** |
+| Seconds, median | 92 | 67 | 79 |
+| Seconds, average | 168 | 115 | 117 |
+
+- **Against no Hunch:** 6% less money before learning (95% range 0% to 12%), about the same after it. Three passes more (range 0 to 7), 6% fewer turns (15% fewer to 3% more).
+- **Against 2.3.0: the same within chance.** Money 1% less (range 6% less to 3% more), turns 1% fewer (8% fewer to 6% more), two passes more.
+- **Seconds** depend on which test suites hang without a network. Without the three tasks of Nodemailer and pyenv where that happens, the averages are 126 without Hunch, 80 for 2.3.0 and 85 for 2.4.0.
+- **Not side by side:** 2.4.0 ran a day after the others, so a change in the model or the machine would show up here too.
+
 ### After cutting what the hooks say, on projects not used for it
 
 What the first round showed was changed in Hunch as general rules: no advice to look things up when the memory arrives by itself, no callers or headers at an edit, no "missing fix" from cleanups and features, and the tests that changed with a file are named when it is opened. Then nine tasks from three other projects, Axios, Stylelint and Mocha, chosen by the same rule. The money limit left three unfinished; six were done in both arms:

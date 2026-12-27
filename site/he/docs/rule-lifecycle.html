@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/rule-lifecycle.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>החיים של כלל — התיעוד של Hunch</title>
+<meta name="description" content="טיוטה, פעיל, במחלוקת ומחוץ לשימוש." />
+<meta property="og:title" content="החיים של כלל" />
+<meta property="og:description" content="טיוטה, פעיל, במחלוקת ומחוץ לשימוש." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/rule-lifecycle" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/rule-lifecycle" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/rule-lifecycle" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/rule-lifecycle" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>החיים של כלל</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle" aria-current="page">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">כשמחפשים משהו</p>
+<h1 id="the-life-of-a-rule">החיים של כלל<a class="anchor" href="#the-life-of-a-rule" aria-label="קישור אל החיים של כלל">#</a></h1>
+<p>כלל מתחיל כטיוטה, אדם מכניס אותו לתוקף, כל אחד יכול להתנגד לו, ויום אחד מחליפים אותו או מוציאים אותו משימוש.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="מצב, מה זה אומר, מה זה עושה"><table><thead><tr><th scope="col">מצב</th><th scope="col">מה זה אומר</th><th scope="col">מה זה עושה</th></tr></thead><tbody><tr><td>טיוטה</td><td>מישהו הציע אותו, הרבה פעמים העוזר שלכם</td><td>מזכיר. אף פעם לא חוסם</td></tr><tr><td>פעיל</td><td>בתוקף</td><td>מזכיר, מזהיר או חוסם, לפי מה שבחרתם</td></tr><tr><td>במחלוקת</td><td>מישהו חושב שהוא לא נכון</td><td>נשאר בתוקף עד שאדם מחליט</td></tr><tr><td>מחוץ לשימוש</td><td>הונח בצד או הוחלף</td><td>כלום. עדיין אפשר לקרוא אותו</td></tr></tbody></table></div>
+<h2 id="what-you-can-do">מה אפשר לעשות<a class="anchor" href="#what-you-can-do" aria-label="קישור אל מה אפשר לעשות">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="מה רוצים, מי, פקודה"><table><thead><tr><th scope="col">מה רוצים</th><th scope="col">מי</th><th scope="col">פקודה</th></tr></thead><tbody><tr><td>לראות את כל הכללים</td><td>כל אחד</td><td><code>hunch rules</code></td></tr><tr><td>לקרוא כלל אחד</td><td>כל אחד</td><td><code>hunch rule show &lt;id&gt;</code></td></tr><tr><td>להכניס טיוטה לתוקף</td><td>אדם</td><td><code>hunch review --confirm &lt;id&gt;</code></td></tr><tr><td>להתנגד</td><td>כל אחד</td><td><code>hunch challenge &lt;id&gt; --reason &quot;...&quot;</code></td></tr><tr><td>לסגור התנגדות, והכלל נשאר</td><td>אדם</td><td><code>hunch challenge clear &lt;id&gt; --reason &quot;...&quot;</code></td></tr><tr><td>להחליף אותו בכלל אחר</td><td>אדם</td><td><code>hunch replace &lt;old&gt; --with &lt;new&gt; --reason &quot;...&quot;</code></td></tr><tr><td>להוציא אותו משימוש</td><td>אדם</td><td><code>hunch remove &lt;id&gt; --reason &quot;...&quot;</code></td></tr><tr><td>להחזיר אותו</td><td>אדם</td><td><code>hunch restore &lt;id&gt;</code></td></tr></tbody></table></div>
+<p>אדם יכול לעשות את כל זה גם בצ'אט: &quot;הכלל על ניסיונות חוזרים נוקשה מדי, תהפוך אותו לאזהרה&quot;, או &quot;תחזיר את הכלל על המיגרציות&quot;. ראו <a href="/he/docs/sign-off">אישור</a>. הרשימה המלאה של מה שדורש אדם נמצאת בעמוד <a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a>.</p>
+<p>הסיבה שנתתם נשארת עם הכלל. כלל שמחזירים חוזר למצב שהיה בו: טיוטה חוזרת להיות טיוטה.</p>
+<h2 id="when-a-rule-stops-a-change">מתי כלל עוצר שינוי<a class="anchor" href="#when-a-rule-stops-a-change" aria-label="קישור אל מתי כלל עוצר שינוי">#</a></h2>
+<p>שינוי נעצר רק כשכל אלה מתקיימים:</p>
+<ul><li>הכלל חוסם, ואדם אישר אותו.</li><li>כתוב בו מה לחפש: <code>--forbid-dep</code> לחבילה, <code>--forbid-symbol</code> לשם בקוד, <code>--match</code> לקטע טקסט.</li><li>זה מופיע בשורות החדשות. שורות שהיו שם קודם לא נחשבות.</li></ul>
+<p>אז השינוי של העוזר נדחה ברמה <code>hunch firmness strict</code>, ו-commit או pull request נכשלים עם <code>hunch check --strict</code>. כלל שלא כתוב בו מה לחפש מוצג לכם, ואתם בודקים אותו בעצמכם.</p>
+<p>דוגמה עם פלט נמצאת בעמוד <a href="/he/docs/hunch-guard">Hunch Guard</a>.</p>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/person-actions"><span>הקודם</span>אילו פעולות דורשות אדם</a><a class="next" href="/he/docs/privacy"><span>הבא</span>פרטיות</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/rule-lifecycle.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#what-you-can-do">מה אפשר לעשות</a><a href="#when-a-rule-stops-a-change">מתי כלל עוצר שינוי</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

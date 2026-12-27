@@ -394,30 +394,42 @@ function spawnDaemonAfterExit(root: string, endpoint: { dir: string; spawned: st
 /** Run this hook through the daemon. True when its reply was written out; false
  *  means the caller runs the in-process handler, exactly as with no daemon. Never throws. */
 export async function tryHookDaemon(provider: string, payload: string): Promise<boolean> {
+  const reply = await askHookDaemon(provider, payload, { cwd: process.cwd(), env: process.env, start: spawnDaemonAfterExit });
+  if (!reply) return false;
+  if (reply.stdout) process.stdout.write(reply.stdout);
+  if (reply.stderr) process.stderr.write(reply.stderr);
+  if (reply.exitCode !== 0) process.exitCode = reply.exitCode;
+  return true;
+}
+
+interface HookCaller { cwd: string; env: NodeJS.ProcessEnv; start?: typeof spawnDaemonAfterExit }
+/** The daemon's reply to this hook, or null when nothing ran and the caller has to run it. `start` is
+ *  called where no daemon is up. Never throws. */
+export async function askHookDaemon(provider: string, payload: string, caller: HookCaller): Promise<HookReply | null> {
   try {
-    return await attempt(provider, payload);
+    return await attempt(provider, payload, caller);
   } catch (e) {
     debugLog(`client error ${e instanceof Error ? e.message : String(e)}`);
-    return false;
+    return null;
   }
 }
 
-async function attempt(provider: string, payload: string): Promise<boolean> {
+async function attempt(provider: string, payload: string, { cwd, env: from, start }: HookCaller): Promise<HookReply | null> {
   const build = buildId();
-  if (!build) return false;
-  const root = findRoot();
+  if (!build) return null;
+  const root = findRoot(cwd);
   const endpoint = endpointFor(root, build);
-  const fallback = (reason: string): false => {
+  const fallback = (reason: string): null => {
     debugLog(`fallback ${reason}`);
-    return false;
+    return null;
   };
   const dir = dirState(endpoint.dir);
   if (dir !== "ok") {
-    if (dir === "missing") spawnDaemonAfterExit(root, endpoint);
+    if (dir === "missing") start?.(root, endpoint);
     return fallback("dir");
   }
   if (!endpoint.path) {
-    spawnDaemonAfterExit(root, endpoint);
+    start?.(root, endpoint);
     return fallback("secret");
   }
   const busy = daemonBusy(endpoint.busy);
@@ -425,7 +437,7 @@ async function attempt(provider: string, payload: string): Promise<boolean> {
   const { socket, code } = await connectWithin(endpoint.path, CONNECT_BUDGET_MS);
   if (!socket) {
     // Nobody there (a busy marker's daemon included: it died mid-run): start one.
-    if (code === "ENOENT" || code === "ECONNREFUSED") spawnDaemonAfterExit(root, endpoint);
+    if (code === "ENOENT" || code === "ECONNREFUSED") start?.(root, endpoint);
     return fallback(`connect:${code}`);
   }
   // A long run is still a run: the endpoint answered, so the marker's daemon is alive.
@@ -441,8 +453,8 @@ async function attempt(provider: string, payload: string): Promise<boolean> {
   const want = Buffer.from(proofFor(token, nonce)), got = Buffer.from(typeof hello.proof === "string" ? hello.proof : "");
   if (want.length !== got.length || !timingSafeEqual(want, got)) { socket.destroy(); return fallback("proof"); }
   const env: Env = {};
-  for (const [name, value] of Object.entries(process.env)) if (value !== undefined && allowListed(name)) env[name] = value;
-  const request: HookRequest = { v: PROTOCOL, buildId: build, provider, cwd: process.cwd(), root, env, token, payload };
+  for (const [name, value] of Object.entries(from)) if (value !== undefined && allowListed(name)) env[name] = value;
+  const request: HookRequest = { v: PROTOCOL, buildId: build, provider, cwd, root, env, token, payload };
   socket.write(`${JSON.stringify(request)}\n`);
   const ready = await reader.next<{ ready?: boolean; error?: string }>(QUEUE_BUDGET_MS);
   if (!ready || ready.ready !== true) { socket.destroy(); return fallback(`queue:${ready?.error ?? "none"}`); }
@@ -454,15 +466,11 @@ async function attempt(provider: string, payload: string): Promise<boolean> {
   if (reply?.ran === false) return fallback(`notrun:${reply.error ?? ""}`);
   if (!reply || reply.error !== undefined || typeof reply.stdout !== "string" || typeof reply.stderr !== "string"
     || !Number.isInteger(reply.exitCode)) {
-    process.stderr.write("hunch: hook daemon lost the reply\n");
     debugLog(`lost reply:${reply?.error ?? "malformed"}`);
-    return true;
+    return { stdout: "", stderr: "hunch: hook daemon lost the reply\n", exitCode: 0 };
   }
-  if (reply.stdout) process.stdout.write(reply.stdout);
-  if (reply.stderr) process.stderr.write(reply.stderr);
-  if (reply.exitCode !== 0) process.exitCode = reply.exitCode;
   debugLog("served");
-  return true;
+  return reply;
 }
 
 // ---- daemon ------------------------------------------------------------------
@@ -501,7 +509,7 @@ export function idleExitMs(payload: string): number {
 
 /** `hook-daemon <root>`: serve full-handler hooks for one repository root until idle,
  *  a rebuild, or a lost single-instance bind. `handle` is the in-process hook handler. */
-export async function runHookDaemon(root: string, handle: HookHandler, idleFor: (payload: string) => number = idleExitMs): Promise<void> {
+export async function runHookDaemon(root: string, handle: HookHandler, idleFor: (payload: string) => number = idleExitMs, warmUp?: () => void): Promise<void> {
   const build = buildId();
   if (!build) return;
   const endpoint = endpointFor(root, build, true);
@@ -705,6 +713,12 @@ export async function runHookDaemon(root: string, handle: HookHandler, idleFor: 
       queue = queue.then(() => serve(socket, reader, request)).catch(() => {});
     })();
   });
+
+  // Before anybody can reach it: a hook that comes meanwhile runs in its own process, as it would while this one starts.
+  // Mostly the session has just begun and its user is typing.
+  const from = Date.now();
+  try { warmUp?.(); } catch { /* the hook itself says what is wrong */ }
+  debugLog(`warm ${Date.now() - from}ms`);
 
   if (process.platform === "win32") {
     // A pipe name is single-instance: losing the bind means another daemon serves it.

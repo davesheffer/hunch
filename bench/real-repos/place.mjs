@@ -17,9 +17,10 @@ export function helpers(dir) {
   if (!existsSync(to)) {
     for (const d of ["bin", "stub"]) cpSync(join(HERE, d), join(to, d), { recursive: true });
     cpSync(join(HERE, "..", "over-time", "tools", "timed-hook.mjs"), join(to, "timed-hook.mjs"));
+    cpSync(join(HERE, "..", "over-time", "tools", "timed-server.mjs"), join(to, "timed-server.mjs"));
     writeFileSync(join(to, "package.json"), '{ "type": "module" }\n');
   }
-  return { bin: join(to, "bin"), stub: join(to, "stub", "claude"), timer: join(to, "timed-hook.mjs") };
+  return { bin: join(to, "bin"), stub: join(to, "stub", "claude"), timer: join(to, "timed-hook.mjs"), server: join(to, "timed-server.mjs") };
 }
 const TOOLS = { helm: "helm.sh/helm/v3/cmd/helm@v3.19.0", actionlint: "github.com/rhysd/actionlint/cmd/actionlint@v1.7.12", unittest: "github.com/helm-unittest/helm-unittest@v1.3.0" };
 

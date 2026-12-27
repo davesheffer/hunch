@@ -507,7 +507,7 @@ test("CLI: hunch worktree records the new worktree; doctor and now report the le
     assert.equal(record.worktrees.length, 2);
     assert.ok(record.branches.some((b) => b.name === "feat/from-cli" && b.worktree !== null));
 
-    const doctor = cli(repo, env, "doctor");
+    const doctor = cli(repo, env, "doctor", "--details");
     assert.match(doctor.stdout, /workspaces: this machine is test-box · record in memory: yes \(\S+\) · 0 other machine\(s\)/);
     assert.match(doctor.stdout, /post-checkout hook not installed \(`hunch index` adds it\)|hooks:\s+⚠ missing/);
 

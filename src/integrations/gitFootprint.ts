@@ -19,7 +19,8 @@ import { gitTrackedPaths, gitUntrackCached, isGitRepo, revExists } from "../extr
 import { indexRepo, isExtractorEdge, LanguageUnreadableError } from "../extractors/indexer.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { ignoreLocalIndex, LOCAL_INDEX_DIRS } from "./gitignore.js";
-import { hookReport, installPreCommitHook, preCommitFoldMissing, type HookInstall } from "./hooks.js";
+import { hasAnyHooks } from "./health.js";
+import { hookReport, installPreCommitHook, preCommitFoldMissing, type HookInstall, type HookReportEntry } from "./hooks.js";
 
 export interface GitFootprint {
   autoCommit: AutoCommitPolicy;
@@ -110,17 +111,32 @@ export function memoryStranded(root: string): boolean {
     && readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit" && preCommitFoldMissing(root);
 }
 
+/** The file a person has to add Hunch's lines to, where a hook manager (husky, lefthook, …) runs the
+ *  hooks of this project and doesn't call Hunch: nothing learns from commits or goes along with
+ *  them, though nothing waits yet. Null where Hunch writes its hooks itself, or comes from the plugin. */
+export function hooksWaitForLines(root: string): { path: string; hook: string } | null {
+  if (!isGitRepo(root) || !hasAnyHooks(root)) return null;
+  const { preCommit, postCommit } = hookReport(root), carries = readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit";
+  const off = (h: HookReportEntry): boolean => h.manager !== "none" && h.state !== "installed";
+  // With memory riding the person's own commits the pre-commit hook is the one that counts; sync catches up on the rest.
+  if (carries) return off(preCommit) && (preCommit.state === "unreachable" || preCommitFoldMissing(root)) ? { path: preCommit.path, hook: "pre-commit" } : null;
+  return off(postCommit) ? { path: postCommit.path, hook: "post-commit" } : null;
+}
+
 /** Rebuild a local graph from HEAD: when it is missing (a fresh clone, a new worktree, or a
  *  merge that removed the once-tracked files), or always with `force` (HEAD moved). A no-op
  *  while the graph is committed, and for a day after an attempt failed: that is minutes of work
- *  in a large project, at every commit. Touches only ignored files. Returns whether it rebuilt. */
-export function refreshLocalIndex(store: HunchStore, root: string, opts: { force?: boolean } = {}): boolean {
+ *  in a large project, at every commit. Touches only ignored files; after the
+ *  user's own commit (`components`) also the components, where there are none yet: only looking at a project
+ *  leaves nothing in it. Returns whether it rebuilt. */
+export function refreshLocalIndex(store: HunchStore, root: string, opts: { force?: boolean; components?: boolean } = {}): boolean {
   if (!indexIsLocal(hunchPaths(root)) || !isGitRepo(root) || !revExists("HEAD", root)) return false;
   if (!opts.force && LOCAL_INDEX_DIRS.every((dir) => existsSync(join(root, dir, "index.json")))) return false;
   if (graphRetryHeld(root)) return false;
   store.json.ensureDirs();
   try {
-    indexRepo(store, root, { source: { kind: "commit", ref: "HEAD" }, churn: false, graphOnly: true });
+    // A setup that could not read the code yet (the plugin's, or one before the first commit) has no components either.
+    indexRepo(store, root, { source: { kind: "commit", ref: "HEAD" }, churn: false, graphOnly: !opts.components || !!store.privateDir || store.allRecs("components").length > 0 });
   } catch (error) {
     // A file that does not parse is fixed by the next commit, so that one is tried again.
     if (!(error instanceof LanguageUnreadableError) && !graphRetryHeld(root)) noteGraphFailure(root, (error as Error).message);

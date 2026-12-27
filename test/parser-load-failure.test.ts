@@ -24,10 +24,8 @@ import { hunchPaths } from "../src/core/paths.js";
 import { isParserLoadError } from "../src/extractors/nativeTreeSitter.js";
 import { ConstitutionService } from "../src/constitution/service.js";
 import { bootstrapStructuralPolicies } from "../src/constitution/structural.js";
-import { buildG2CandidateReview } from "../src/constitution/g2Candidates.js";
 import type { Decision } from "../src/core/types.js";
 import { cleanupDir } from "./helpers.js";
-import { writeLocalPointer } from "./fixtures.js";
 
 const projectRoot = process.cwd();
 const tsx = join(projectRoot, "node_modules/tsx/dist/cli.mjs");
@@ -151,58 +149,11 @@ test("doctor reports a parser that cannot load instead of a healthy environment"
   const fixture = indexedRepo();
   const broken = unwritableTmpdir();
   try {
-    const run = hunch(fixture.root, ["doctor"], broken.env);
+    const run = hunch(fixture.root, ["doctor", "--details"], broken.env);
     assert.match(run.out, /parser: +⛔ native tree-sitter parser unavailable/, run.out);
     assert.notEqual(run.status, 0, `doctor exited 0 with a dead parser:\n${run.out}`);
   } finally {
     broken.release();
-    fixture.cleanup();
-  }
-});
-
-/** A repo whose only interesting content is one VALID OpenSLO declaration —
- *  the discovery path that parses YAML through the native parser. */
-function sloRepo(): { root: string; cleanup: () => void } {
-  const root = mkdtempSync(join(tmpdir(), "hunch-parser-load-slo-"));
-  writeFileSync(join(root, "package.json"), `${JSON.stringify({ name: "probe", version: "1.0.0" }, null, 2)}\n`);
-  mkdirSync(join(root, "slos"));
-  writeFileSync(join(root, "slos", "checkout.yaml"),
-    "apiVersion: openslo/v1\nkind: SLO\nmetadata:\n  name: checkout-availability\nspec:\n  service: checkout\n");
-  git(root, "init", "-q", ".");
-  git(root, "config", "user.email", "t@example.com");
-  git(root, "config", "user.name", "Fixture");
-  git(root, "add", "-A");
-  git(root, "commit", "-qm", "init");
-  return { root, cleanup: () => cleanupDir(root) };
-}
-
-test("landscape review discovers a valid SLO declaration when the parser is healthy", () => {
-  const fixture = sloRepo();
-  try {
-    const run = hunch(fixture.root, ["landscape", "review"]);
-    assert.equal(run.status, 0, run.out);
-    assert.match(run.out, /slo:repository\/slos\/checkout\.yaml/, run.out);
-    assert.doesNotMatch(run.out, /slo_declaration_invalid/, run.out);
-  } finally {
-    fixture.cleanup();
-  }
-});
-
-// The control above is what a dead parser silently destroys: `validYamlOpenSlo`
-// parses through the native parser, and the swallowing catch turned a load
-// failure into "this file is invalid" — the resource dropped, the user's valid
-// file blamed, exit 0, and a ready-made `landscape adopt --acknowledge-issues`
-// line inviting a store write of that false verdict.
-test("landscape review refuses rather than calling a valid SLO invalid when the parser cannot load", () => {
-  const fixture = sloRepo();
-  const scratch = mkdtempSync(join(tmpdir(), "hunch-preload-addon-"));
-  try {
-    const run = hunch(fixture.root, ["landscape", "review"], deadParserEnv(scratch));
-    assert.notEqual(run.status, 0, `landscape review exited 0 with a dead parser:\n${run.out}`);
-    assert.match(run.out, /native tree-sitter parser unavailable/, run.out);
-    assert.doesNotMatch(run.out, /slo_declaration_invalid/, `a dead parser was reported as an invalid SLO file:\n${run.out}`);
-  } finally {
-    cleanupDir(scratch);
     fixture.cleanup();
   }
 });
@@ -245,11 +196,11 @@ function killParserInProcess(): void {
   createRequire(import.meta.url)("tree-sitter");
 }
 
-/** A repo with one fixing commit over a parseable source file — the state both
- *  constitution readers need before they parse. Deliberately NOT indexed: the
+/** A repo with one fixing commit over a parseable source file — the state the
+ *  bootstrap needs before it parses. Deliberately NOT indexed: the
  *  rethrow under test happens at the first structural parse, and indexing here
  *  would memoize a working parser that can no longer be killed. */
-function structuralRepo(opts: { emptyWorkingTree?: boolean } = {}):
+function structuralRepo():
 { root: string; store: HunchStore; commit: string; cleanup: () => void } {
   const root = mkdtempSync(join(tmpdir(), "hunch-parser-load-structural-"));
   const run = (...args: string[]): string =>
@@ -268,21 +219,13 @@ function structuralRepo(opts: { emptyWorkingTree?: boolean } = {}):
   run("add", "-A");
   run("commit", "-qm", "fix: charge must verify the session");
   const commit = run("rev-parse", "HEAD");
-  // The G2 reader indexes the WORKING TREE before it grounds decisions, and the
-  // indexer has a rethrow of its own. Removing the source afterwards leaves
-  // nothing for that scan to parse, so the first parse of the run is the one
-  // under test — the decision still points at the commit that holds the code.
-  if (opts.emptyWorkingTree) {
-    run("rm", "-q", "--", "src/charge.ts");
-    run("commit", "-qm", "chore: retire the fixture source");
-  }
   const store = new HunchStore(hunchPaths(root));
   store.json.ensureDirs();
   return { root, store, commit, cleanup: () => { store.close(); cleanupDir(root); } };
 }
 
-/** A commit-anchored, human-confirmed fixing decision: eligible for both the
- *  bootstrap compiler and the G2 private grounding pass. */
+/** A commit-anchored, human-confirmed fixing decision: eligible for the
+ *  bootstrap compiler. */
 function fixingDecision(id: string, commit: string, now: string): Decision {
   return {
     id,
@@ -331,40 +274,10 @@ test("constitution bootstrap rethrows a parser load failure instead of recording
   }
 });
 
-// A dead parser makes EVERY private decision look structurally unbindable, so
-// the review packet would silently downgrade exact human grounding to
-// unattested coincidence (src/constitution/g2Candidates.ts).
-test("G2 candidate grounding rethrows a parser load failure instead of under-attesting", () => {
-  const fixture = structuralRepo({ emptyWorkingTree: true });
-  const now = new Date().toISOString();
-  try {
-    fixture.store.close();
-    const privateRoot = join(fixture.root, "private-parser-load/.hunch");
-    mkdirSync(privateRoot, { recursive: true });
-    execFileSync("git", ["init", "-q", join(fixture.root, "private-parser-load")], { stdio: "ignore" });
-    writeLocalPointer(fixture.root, { privateDir: privateRoot, autoCommit: false, mode: "private" });
-    const store = new HunchStore(hunchPaths(fixture.root));
-    try {
-      store.putPrivate("decisions", fixingDecision("dec_parser_load_g2", fixture.commit, now));
-      store.reindex();
-      killParserInProcess();
-      assert.throws(
-        () => buildG2CandidateReview(store, fixture.root, { since: "3650d" }),
-        (error: Error) => isParserLoadError(error),
-        "a dead parser was swallowed into a missing grounding entry",
-      );
-    } finally {
-      store.close();
-    }
-  } finally {
-    fixture.cleanup();
-  }
-});
-
 test("doctor confirms the parser loads in a healthy environment", () => {
   const fixture = indexedRepo();
   try {
-    const run = hunch(fixture.root, ["doctor"]);
+    const run = hunch(fixture.root, ["doctor", "--details"]);
     assert.match(run.out, /parser: +native tree-sitter addons load/, run.out);
   } finally {
     fixture.cleanup();

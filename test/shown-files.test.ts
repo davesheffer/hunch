@@ -28,6 +28,16 @@ test("shown files: what a command prints, and nothing it writes or only searches
   assert.deepEqual(seen("cat src/api/{a,b,missing}.js {readme,x}.md"), ["src/api/a.js", "src/api/b.js", "readme.md"]);
   assert.deepEqual(seen("cat src/{api,ui}/*.js src/{a,{b"), ["src/api/a.js", "src/api/b.js", "src/ui/c d.js"]);
   assert.deepEqual(seen("cat src/api/a.js src/api/a.js missing.js src"), ["src/api/a.js"]);
+  // A pattern for the folder, a loop, and what Git lists: how agents open a small project at once.
+  assert.deepEqual(seen("ls -R . | head -30 && cat readme.md *.js */*/*.js 2>/dev/null").sort(), ["readme.md", "src/api/a.js", "src/api/b.js", "src/ui/c d.js"]);
+  assert.deepEqual(seen("cat s*/api/n*.md"), ["src/api/note.md"]);
+  assert.deepEqual(seen('for f in src/api/*.js readme.md; do echo "== $f"; cat "$f"; done; cat src/api/note.md'), ["src/api/a.js", "src/api/b.js", "readme.md", "src/api/note.md"]);
+  assert.deepEqual(seen("cd src; for f in a b; do sed -n '1,9p' api/${f}.js; done"), ["src/api/a.js", "src/api/b.js"]);
+  assert.deepEqual(seen("for f in readme; do cat $f.md; done"), ["readme.md"]);
+  assert.deepEqual(seen("cat readme.md $(git ls-files '*.js' | head -30)").sort(), ["readme.md", "src/api/a.js", "src/api/b.js", "src/ui/c d.js"]);
+  assert.deepEqual(seen("cat $(git ls-files src/api)"), ["src/api/a.js", "src/api/b.js", "src/api/note.md"]);
+  assert.deepEqual(seen("sed -n '/const a/,$p' src/api/a.js"), ["src/api/a.js"]);
+  assert.deepEqual(seen("for f in $(ls); do cat $f; done; for f in src/api/a.js; do wc -l $f; done"), []);
   for (const other of ["grep -rn a src/api/a.js", "sed -i s/a/b/ src/api/a.js", "cat src/api/a.js > src/api/b.js", "cat <<'E' > src/api/a.js\nx\nE", "cd $DIR && cat src/api/a.js", "cat $(ls src/api/*)", "node src/api/a.js", ""]) assert.deepEqual(seen(other), [], other);
 });
 

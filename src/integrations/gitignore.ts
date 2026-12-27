@@ -232,8 +232,9 @@ export function cloneExcludeFile(root: string): string {
 
 /** Keep Hunch's local files out of commits on every branch and worktree of this clone. The code
  *  graph and an unpublished memory tree join in when this checkout keeps them out of Git, and stay
- *  until a checkout that has Hunch says otherwise. Best effort: it never fails its caller. */
-export function ensureCloneExclude(root: string): void {
+ *  until a checkout that has Hunch says otherwise. `more`: files written on this machine only, which
+ *  stay once named. Best effort: it never fails its caller. */
+export function ensureCloneExclude(root: string, more: readonly string[] = []): void {
   try {
     const file = cloneExcludeFile(root);
     if (!file) return;
@@ -250,7 +251,8 @@ export function ensureCloneExclude(root: string): void {
     };
     let local = false;
     try { local = readConfig(paths).index === "local"; } catch { /* unreadable config: keep what is there */ }
-    const entries = [...new Set([...CLONE_ENTRIES, ...wanted(IDX_ENTRIES, local), ...wanted(MEM_ENTRIES, memoryIsUnpublished(root))])];
+    const named = span?.inner.filter((e) => e.startsWith(".claude/")) ?? [];
+    const entries = [...new Set([...CLONE_ENTRIES, ...named, ...more, ...wanted(IDX_ENTRIES, local), ...wanted(MEM_ENTRIES, memoryIsUnpublished(root))])];
     const block = [CLONE_MARK, ...entries, CLONE_END];
     const next = span
       ? [...lines.slice(0, span.start), ...block, ...lines.slice(span.end + 1)].join("\n")

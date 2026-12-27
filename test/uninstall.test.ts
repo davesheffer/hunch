@@ -66,7 +66,7 @@ test("init then uninstall --purge leaves only the user's files, and nothing re-i
     writeFileSync(join(root, ".git", "hunch", "kept", "root", "decisions", "dec_a.json"), "{}");
     const removed = hunch("uninstall", "--purge");
     assert.equal(removed.status, 0, out(removed));
-    assert.match(out(removed), /kept .*mcp_config\.json — Windsurf's global hunch MCP entry/, "a global registration it leaves alone is reported, not silently kept");
+    assert.match(out(removed), /Still there: .*mcp_config\.json — Windsurf's global hunch MCP entry/, "a global registration it leaves alone is reported, not silently kept");
 
     assert.equal(git("status", "--porcelain", "--untracked-files=all").trim(), `?? .hunch-removed`, "only the opt-out marker is new");
     for (const [rel, text] of Object.entries(USER_FILES)) assert.equal(readFileSync(join(root, rel), "utf8"), text, `${rel} is back to the user's bytes`);
@@ -90,7 +90,8 @@ test("init then uninstall --purge leaves only the user's files, and nothing re-i
     const doctor = hunch("doctor");
     assert.equal(doctor.status, 0, out(doctor));
     assert.match(out(doctor), /not installed \(opted out/);
-    for (const args of [["init"], ["update"], ["index"], ["mcp"]]) {
+    // Typing `hunch init` here is a yes: test/plain-output.test.ts.
+    for (const args of [["update"], ["index"], ["mcp"]]) {
       const r = hunch(...args);
       assert.equal(r.status, 1, `${args.join(" ")} refuses: ${out(r)}`);
       assert.match(String(r.stderr), /removed from this repository on purpose/);
@@ -119,7 +120,7 @@ test("uninstall without --purge keeps .hunch/ and its ignore block; --dry-run wr
     assert.ok(existsSync(join(root, ".hunch")), ".hunch/ (the memory) is kept");
     assert.match(readFileSync(join(root, ".gitignore"), "utf8"), /# >>> hunch/, "the ignore block still covers the kept .hunch/ runtime files");
     assert.equal(readFileSync(join(root, "CLAUDE.md"), "utf8"), USER_FILES["CLAUDE.md"]);
-    assert.match(out(removed), /kept \.hunch\/ — your engineering memory/);
+    assert.match(out(removed), /Your memory is kept in \.hunch\//);
   } finally { cleanupDir(base); }
 });
 
@@ -316,7 +317,7 @@ test("the opt-out gate judges the repository each location option acts on, and n
   } finally { cleanupDir(base); }
 });
 
-test("every command but uninstall/doctor/help refuses in an opted-out repo, and none writes (deny by default)", { timeout: 600_000 }, async () => {
+test("every command but init/uninstall/doctor/help refuses in an opted-out repo, and none writes (deny by default)", { timeout: 600_000 }, async () => {
   const { base, root, env, git, hunch } = fixture();
   try {
     assert.equal(hunch("init", "--no-index", "--no-providers").status, 0);
@@ -326,7 +327,7 @@ test("every command but uninstall/doctor/help refuses in an opted-out repo, and 
     const names = [...String(help.stdout).matchAll(/^ {2}([a-z][a-z0-9-]*)\b/gm)].map((m) => m[1]!).filter((n) => n !== "help");
     assert.ok(names.length > 30 && names.includes("ci") && names.includes("init"), `parsed the command list: ${names.join(" ")}`);
     const quiet = new Set(["hook", "sync", "check", "grounding", "repair-provenance", "workspaces"]);
-    const allowed = new Set(["uninstall", "doctor", "merge-driver", "merge-driver-grounding"]);
+    const allowed = new Set(["init", "uninstall", "doctor", "merge-driver", "merge-driver-grounding"]);
     const run = (name: string) => new Promise<{ name: string; status: number | null }>((resolve) => {
       const child = spawn(process.execPath, hunchCliArgs(name), { cwd: root, env, stdio: ["ignore", "ignore", "ignore"] });
       const timer = setTimeout(() => child.kill(), 120_000);
@@ -393,7 +394,8 @@ test("uninstall whose opt-out marker can't be written says nothing was changed, 
     assert.equal(r.status, 1, out(r));
     assert.doesNotMatch(String(r.stdout), /Hunch uninstalled|✓ (edited|deleted|created)/, "no step is claimed as done");
     assert.match(String(r.stdout), /Hunch uninstall: nothing was changed/);
-    assert.match(out(r), new RegExp(`✗ ${OPT_OUT_FILE.replace(".", "\\.")}:`));
+    assert.match(out(r), /✗ \.hunch-removed has to be a file, and a folder of that name stands there/);
+    assert.match(out(r), /  ✗ \.hunch-removed/);
     assert.match(readFileSync(join(root, "CLAUDE.md"), "utf8"), /HUNCH:START/, "really nothing was removed");
   } finally { cleanupDir(base); }
 });
@@ -574,6 +576,6 @@ test("a plugin's no is called a no, not a removal", (t) => {
   const dir = tempDir("hunch-said-no-"); t.after(() => cleanupDir(dir));
   const marker = join(dir, ".hunch-removed");
   writeFileSync(marker, "No Hunch in this project, said on 2026-01-02.\n");
-  assert.match(optOutMessage(marker), /^Hunch is off in this project: the answer to it was no, kept in .*\.hunch-removed\. To use it after all, delete that file and run `hunch init`\.$/);
+  assert.match(optOutMessage(marker), /^Hunch is off in this project: the answer to it was no, kept in .*\.hunch-removed\. To use it after all, run `hunch init` in .*\.$/);
   assert.match(optOutMessage(join(dir, "gone")), /was removed from this repository on purpose/);
 });

@@ -97,7 +97,7 @@ test("cli:quiet: reports the footprint, then --apply stops separate commits and 
   assert.equal(before.status, 0, before.out);
   assert.match(before.out, /1 of 2 non-merge commits were made by Hunch/);
   assert.match(before.out, /hunch quiet --apply/);
-  assert.match(hunch(root, "doctor").out, /git footprint: .*→ hunch quiet/);
+  assert.match(hunch(root, "doctor", "--details").out, /git footprint: .*→ hunch quiet/);
   assert.equal(git(root, "status", "--porcelain"), "", "the report changes nothing");
 
   const head = git(root, "rev-parse", "HEAD");
@@ -114,7 +114,7 @@ test("cli:quiet: reports the footprint, then --apply stops separate commits and 
   const ignore = readFileSync(join(root, ".gitignore"), "utf8");
   assert.equal(hunch(root, "quiet", "--apply").status, 0);
   assert.equal(readFileSync(join(root, ".gitignore"), "utf8"), ignore, "idempotent");
-  assert.doesNotMatch(hunch(root, "doctor").out, /git footprint/);
+  assert.doesNotMatch(hunch(root, "doctor", "--details").out, /git footprint/);
 });
 
 test("quiet --apply keeps an explicit team auto_commit choice and refuses an unparseable config", t => {

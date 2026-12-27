@@ -22,7 +22,7 @@ const INTERNAL_ENV = new Set([
   "HUNCH_MAX_PRIOR_SHIFT", "HUNCH_MEMORY_PRIOR_SHIFT", "HUNCH_PRIOR_SHIFT_SCALE", "HUNCH_RRF_K", "HUNCH_RRF_W_FTS",
   "HUNCH_RRF_W_GRAPH", "HUNCH_RRF_W_SEM", "HUNCH_STALE_DECISION_PRIOR_WEIGHT", "HUNCH_STATE_HISTORY_SCORE_FACTOR",
   // Set by Hunch for a child process, a git hook or a harness.
-  "HUNCH_BY_PLUGIN", "HUNCH_COMMIT", "HUNCH_COMMIT_BRANCH", "HUNCH_DATE", "HUNCH_EXECUTABLE_PROBES", "HUNCH_EXECUTION_OBLIGATIONS", "HUNCH_FOLDED",
+  "HUNCH_BY_PLUGIN", "HUNCH_CLAUDE_CODE_VERSION", "HUNCH_COMMIT", "HUNCH_COMMIT_BRANCH", "HUNCH_DATE", "HUNCH_EXECUTABLE_PROBES", "HUNCH_EXECUTION_OBLIGATIONS", "HUNCH_FOLDED",
   "HUNCH_SHELL_VETO_BUDGET_MS", "HUNCH_SYNC", "HUNCH_TEAM_REFRESH", "HUNCH_WITH_HELD",
   // Older names of HUNCH_CLI_CONFIG and HUNCH_INITIATOR.
   "HUNCH_REVIEW_CLI_CONFIG", "HUNCH_REVIEW_INITIATOR",
@@ -74,6 +74,7 @@ test("links in the README and the documentation lead to a page and a heading", (
   const headings = (path: string): Set<string> => new Set([...withoutCode(readFileSync(path, "utf8")).matchAll(/^#{1,6} (.+)$/gm)].map((m) => slug(m[1]!)));
   const broken: string[] = [];
   for (const file of ["README.md", ...filesUnder("docs", ".md")]) {
+    if (/^docs.he./.test(file)) continue; // written with the English pages' links; `npm run docs:site` checks them
     for (const [, target] of withoutCode(read(file)).matchAll(/\]\(([^)\s]+)\)/g)) {
       if (/^[a-z]+:/.test(target!)) continue;
       const [path, anchor] = target!.split("#") as [string, string?];

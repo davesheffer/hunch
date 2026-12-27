@@ -93,8 +93,7 @@ export async function renderReference() {
 
   const all = await tools("all");
   const everyday = new Set((await tools("core")).map((t) => t.name));
-  const experiments = new Set(MCP_TOOL_GROUPS["constitution-experiments"]);
-  const shown = all.filter((t) => !experiments.has(t.name) && !MCP_MERGED_TOOLS[t.name]);
+  const shown = all.filter((t) => !MCP_MERGED_TOOLS[t.name]);
   missing.push(...shown.filter((t) => !TOOLS[t.name]).map((t) => t.name));
   gone.push(...Object.keys(TOOLS).filter((n) => !shown.some((t) => t.name === n)));
   gone.push(...Object.keys(OPTIONS).filter((key) => {
@@ -116,7 +115,6 @@ export async function renderReference() {
     "# Commands", "",
     "`<name>` must be given, `[name]` may be left out. Many commands take `--json`, which prints the result for a program.", "",
     ...table(["For every command", "What it does"], root.options.filter((o) => !o.hidden).map((o) => [`\`${o.flags}\``, cell(`${OPTIONS[`hunch ${o.long}`] ?? plain(o.description)}.`)])), "",
-    "These leave in version 2.3 and are not described here: `hunch landscape`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.", "",
   ];
   for (const [title, list] of GROUPS) {
     lines.push(`## ${title}`, "");

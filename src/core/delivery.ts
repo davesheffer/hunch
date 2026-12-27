@@ -16,23 +16,14 @@ import type { AssembledContext } from "../store/hunchStore.js";
 import type { Component, Decision, Symbol } from "./types.js";
 import type { ExecutionObligation } from "./pipeline.js";
 import { expandBraces, included, pathMatchesGlob, pathsRelated } from "./glob.js";
+import { compareCodeUnits } from "./canonicalOrder.js";
 import { toPosixTarget } from "./paths.js";
 import { isInForce } from "./topics.js";
 import { bareTitle } from "./standing.js";
 import { isSigned, recordedAt } from "./recordOrder.js";
 import { contestedOn, isLive, renderGrounding, topicCollisions } from "./topics.js";
 import { quoteRecord, MEMORY_DATA_FRAMING } from "./injectionScan.js";
-import {
-  LANDSCAPE_FRAGMENT_SCHEMA_VERSION,
-  assertLandscapeDeliveryFragment,
-  createLandscapeDeliveryFragment,
-  landscapeFragmentHash,
-  type DeliveredLandscapeRelationship,
-  type DeliveredLandscapeResource,
-  type LandscapeDeliveryFragment,
-  type SelectedLandscapeRelationship,
-  type SelectedLandscapeResource,
-} from "./landscapeDelivery.js";
+import { createHash } from "node:crypto";
 
 export const DELIVERY_ENVELOPE_SCHEMA_VERSION = "hunch.delivery-envelope/1" as const;
 // Stamp stays /1 for now; it moves to /2 in a later release, once readers that accept /2 are deployed.
@@ -41,6 +32,8 @@ export const ACCEPTED_DELIVERY_PROFILE_POLICIES = ["hunch.delivery-profile/1", "
 export const DELIVERY_PROFILES = ["builder", "reviewer", "architect"] as const;
 export type DeliveryProfile = (typeof DELIVERY_PROFILES)[number];
 
+/** `resources` and `relationships` occur only in deliveries stored before 2.4.0, when the repository
+ *  landscape was delivered too. */
 export type DeliveryKind = "constraints" | "decisions" | "bugs" | "findings" | "resources" | "relationships";
 export type CommitReachability = "reachable" | "unreachable" | "unknown";
 
@@ -88,7 +81,7 @@ export interface DeliveredSupplement {
 
 export interface DeliveryOmission extends DeliveryRef {
   reason: "budget" | "stale-provenance" | "retired" | "actionability-cap"
-    | "endpoint-not-delivered" | "landscape-cap" | "profile-cap" | DeliveryAbstentionReason;
+    | "profile-cap" | DeliveryAbstentionReason;
   detail: string;
 }
 
@@ -132,11 +125,8 @@ export interface DeliveryEnvelope {
   obligations: ExecutionObligation[];
   supplements: DeliveredSupplement[];
   omitted: DeliveryOmission[];
-  /** Reviewed graph records delivered through this same budget and receipt. */
-  landscape: LandscapeDeliveryFragment | null;
   budget_tokens: number;
   used_chars: number;
-  /** Conservative text + structured landscape payload accounting. */
   accounted_chars: number;
   /** True only when the requested budget is mathematically too small to name
    * every active blocking invariant. Safety wins, and the overflow is explicit. */
@@ -203,10 +193,6 @@ interface Candidate {
   abstainDetail?: string;
   hypothesis?: Omit<DeliveryHypothesis, "rank">;
   relevanceTerms?: string[];
-  landscapeResource?: SelectedLandscapeResource;
-  landscapeRelationship?: SelectedLandscapeRelationship;
-  /** Conservative charge for text plus the structured graph record. */
-  accountedChars?: number;
   /** One-line statement repeated by the closing reminder when this is the top delivered record. */
   statement?: string;
 }
@@ -235,30 +221,24 @@ export const CLOSING_REMINDER_MIN_ITEMS = 3;
  *  because it is derived from line ORDER (which record ranked first). */
 export const CLOSING_REMINDER_PREFIX = "↩ Top priority (repeated from first item): ";
 const CLOSING_REMINDER_STATEMENT_CHARS = 160;
-export const PROFILE_BASE_SCORE: Record<DeliveryProfile, Record<DeliveryKind, number>> = {
+export const PROFILE_BASE_SCORE: Record<DeliveryProfile, Record<Exclude<DeliveryKind, "resources" | "relationships">, number>> = {
   builder: {
     constraints: 900,
     decisions: 800,
     bugs: 750,
     findings: 650,
-    resources: 550,
-    relationships: 525,
   },
   reviewer: {
     constraints: 800,
     decisions: 750,
     bugs: 900,
     findings: 850,
-    resources: 550,
-    relationships: 525,
   },
   architect: {
     constraints: 800,
     decisions: 900,
     bugs: 650,
     findings: 600,
-    resources: 850,
-    relationships: 825,
   },
 };
 export const TASK_STOP_WORDS = new Set([
@@ -788,10 +768,26 @@ function estimatedTokens(text: string): number {
   return Math.max(1, Math.ceil(charCount(text) / 4));
 }
 
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => compareCodeUnits(left, right))
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "undefined";
+}
+
+/** What a receipt id is made from. Stored receipts depend on it, so it never changes. */
+export function contentHash(value: unknown): string {
+  return `sha256:${createHash("sha256").update(canonical(value)).digest("hex")}`;
+}
+
 type UnsignedDeliveryEnvelope = Omit<DeliveryEnvelope, "receipt_id">;
 
 function finalizeDeliveryEnvelope(unsigned: UnsignedDeliveryEnvelope): DeliveryEnvelope {
-  const digest = landscapeFragmentHash(unsigned);
+  const digest = contentHash(unsigned);
   const envelope = {
     ...unsigned,
     receipt_id: `hdr_${digest.slice("sha256:".length, "sha256:".length + 24)}`,
@@ -818,38 +814,8 @@ export function assertDeliveryEnvelope(envelope: DeliveryEnvelope): void {
   if (!envelope.blocking_overflow && envelope.accounted_chars > envelope.budget_tokens * 4) {
     throw new Error("delivery envelope exceeds its hard caller budget");
   }
-  if (envelope.landscape) assertLandscapeDeliveryFragment(envelope.landscape);
-  const landscapeReceipts = new Map((envelope.landscape
-    ? [...envelope.landscape.resources, ...envelope.landscape.relationships]
-    : []).map((item) => [`${item.record.schema === "hunch.resource/1" ? "resources" : "relationships"}:${item.record.id}`, item]));
-  const deliveredLandscape = envelope.delivered.filter((item) => item.kind === "resources" || item.kind === "relationships");
-  if (deliveredLandscape.length !== landscapeReceipts.size) {
-    throw new Error("delivery envelope landscape receipts do not match delivered records");
-  }
-  const deliveredLandscapeKeys = new Set<string>();
-  for (const receipt of deliveredLandscape) {
-    const key = `${receipt.kind}:${receipt.record_id}`;
-    const nested = landscapeReceipts.get(key);
-    if (!nested || deliveredLandscapeKeys.has(key)
-      || nested.rank !== receipt.rank || nested.tokenCost !== receipt.token_cost
-      || nested.deliveryReason !== receipt.delivery_reason
-      || nested.provenanceStatus !== receipt.provenance_status) {
-      throw new Error("delivery envelope landscape receipt is inconsistent");
-    }
-    deliveredLandscapeKeys.add(key);
-  }
-  if (deliveredLandscapeKeys.size !== landscapeReceipts.size) {
-    throw new Error("delivery envelope landscape receipts are not one-to-one");
-  }
-  const deliveredRecordChars = envelope.landscape
-    ? [...envelope.landscape.resources, ...envelope.landscape.relationships]
-      .reduce((sum, item) => sum + charCount(JSON.stringify(item.record)), 0)
-    : 0;
-  if (envelope.accounted_chars < envelope.used_chars + deliveredRecordChars) {
-    throw new Error("delivery envelope undercounts its structured landscape records");
-  }
   const { receipt_id: _receiptId, ...unsigned } = envelope;
-  const expected = landscapeFragmentHash(unsigned);
+  const expected = contentHash(unsigned);
   if (envelope.receipt_id !== `hdr_${expected.slice("sha256:".length, "sha256:".length + 24)}`) {
     throw new Error("delivery envelope receipt does not match its content");
   }
@@ -1052,40 +1018,6 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     });
   }
 
-  for (const item of ctx.landscape?.resources ?? []) {
-    const record = item.record;
-    const reviewId = String(record.metadata.landscape_review_id);
-    const revision = record.currentness.source_revision ?? "unknown";
-    const line = `${record.id} | resource/${record.kind}/${record.lifecycle} | ${clipHeadline(record.name, 160)} | ${item.selectionReason} | current@${revision} | review ${reviewId}`;
-    candidates.push({
-      ref: { kind: "resources", record_id: record.id },
-      mandatory: false,
-      score: PROFILE_BASE_SCORE[profile].resources - item.selectionRank,
-      provenance: "current",
-      line,
-      landscapeResource: item,
-      // The structured record is part of what an MCP caller receives. Charge
-      // it conservatively instead of pretending only the duplicate headline
-      // consumes the caller's context budget.
-      accountedChars: charCount(line) + charCount(JSON.stringify(record)) + 240,
-    });
-  }
-  for (const item of ctx.landscape?.relationships ?? []) {
-    const record = item.record;
-    const reviewId = String(record.metadata.landscape_review_id);
-    const revision = record.currentness?.source_revision ?? "unknown";
-    const line = `${record.id} | relationship/${record.type} | ${record.from} -> ${record.to} | graph-connection | current@${revision} | review ${reviewId}`;
-    candidates.push({
-      ref: { kind: "relationships", record_id: record.id },
-      mandatory: false,
-      score: PROFILE_BASE_SCORE[profile].relationships - item.selectionRank,
-      provenance: "current",
-      line,
-      landscapeRelationship: item,
-      accountedChars: charCount(line) + charCount(JSON.stringify(record)) + 240,
-    });
-  }
-
   for (const dependent of ctx.blast_radius) {
     // `via` is "symbol @ file": a dependent inside the target file is already in front of the reader.
     if (dependent.via.endsWith(` @ ${ctx.target}`)) continue;
@@ -1096,7 +1028,6 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   }
 
   const hasAnything = candidates.length > 0
-    || (ctx.landscape?.omitted.length ?? 0) > 0
     || (options.supplements?.length ?? 0) > 0;
   if (!hasAnything) {
     const empty = `# Hunch context for "${clipHeadline(ctx.target, 200)}"\n\n(No recorded constraints/decisions/bugs for this target yet — Hunch is still learning it.)\n`;
@@ -1111,7 +1042,6 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       obligations: [],
       supplements: [],
       omitted: [],
-      landscape: null,
       budget_tokens: budget,
       used_chars: charCount(text),
       accounted_chars: charCount(text),
@@ -1120,12 +1050,7 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     });
   }
 
-  const omitted: DeliveryOmission[] = (ctx.landscape?.omitted ?? []).map((item) => ({
-    kind: item.kind,
-    record_id: item.recordId,
-    reason: item.reason,
-    detail: item.detail,
-  }));
+  const omitted: DeliveryOmission[] = [];
   const eligible: Candidate[] = [];
   for (const candidate of candidates) {
     if (candidate.retiredDetail && candidate.ref) {
@@ -1240,9 +1165,6 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   if (query.taskPhrase) {
     lines.push("Diagnostic loop: before editing, call hunch_context again with the first concrete failing assertion, stack frame, expected behavior, and API/code path you observe.");
   }
-  if ((ctx.landscape?.resources.length ?? 0) + (ctx.landscape?.relationships.length ?? 0) > 0) {
-    lines.push(`Landscape: only current human-reviewed ${LANDSCAPE_FRAGMENT_SCHEMA_VERSION} records may share this envelope and budget.`);
-  }
   let text = fitText(`${lines.join("\n")}\n`, cap);
   let accountedChars = charCount(text);
   const delivered: DeliveredItem[] = [];
@@ -1250,24 +1172,12 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   const obligations: ExecutionObligation[] = [];
   const supplements: DeliveredSupplement[] = [];
   let blockingOverflow = false;
-  const deliveredLandscapeResourceIds = new Set<string>();
   let topDelivered: Candidate | undefined;
   let itemCount = 0;
   const recordCap = options.brief && cap > 4 * MORE_LINE_CHARS ? cap - MORE_LINE_CHARS : cap;
   for (const [index, candidate] of recordCandidates.entries()) {
     const next = `- ${candidate.line}\n`;
-    if (candidate.landscapeRelationship) {
-      const relationship = candidate.landscapeRelationship.record;
-      if (!deliveredLandscapeResourceIds.has(relationship.from) || !deliveredLandscapeResourceIds.has(relationship.to)) {
-        omitted.push({
-          ...candidate.ref!,
-          reason: "endpoint-not-delivered",
-          detail: "reviewed relationship was withheld because both endpoint resources were not delivered in this budget",
-        });
-        continue;
-      }
-    }
-    const chargedChars = candidate.accountedChars ?? charCount(next);
+    const chargedChars = charCount(next);
     if (accountedChars + chargedChars <= recordCap || candidate.mandatory) {
       text += next;
       accountedChars += chargedChars;
@@ -1280,7 +1190,6 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
       });
       topDelivered ??= candidate;
       itemCount++;
-      if (candidate.landscapeResource) deliveredLandscapeResourceIds.add(candidate.landscapeResource.record.id);
       if (candidate.hypothesis) {
         hypotheses.push({ ...candidate.hypothesis, rank: index + 1 });
         obligations.push(...candidate.hypothesis.obligations);
@@ -1386,58 +1295,6 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
   }
   if (!blockingOverflow) text = fitText(text, cap);
   omitted.sort((left, right) => left.record_id.localeCompare(right.record_id) || left.reason.localeCompare(right.reason));
-  const deliveredById = new Map(delivered.map((item) => [`${item.kind}:${item.record_id}`, item]));
-  const landscapeResources: DeliveredLandscapeResource[] = (ctx.landscape?.resources ?? [])
-    .flatMap((selection) => {
-      const receipt = deliveredById.get(`resources:${selection.record.id}`);
-      if (!receipt) return [];
-      return [{
-        ...selection,
-        rank: receipt.rank,
-        deliveryReason: "ranked" as const,
-        required: false as const,
-        blocking: false as const,
-        provenanceStatus: "current" as const,
-        tokenCost: receipt.token_cost,
-      }];
-    });
-  const landscapeRelationships: DeliveredLandscapeRelationship[] = (ctx.landscape?.relationships ?? [])
-    .flatMap((selection) => {
-      const receipt = deliveredById.get(`relationships:${selection.record.id}`);
-      if (!receipt) return [];
-      return [{
-        ...selection,
-        rank: receipt.rank,
-        deliveryReason: "ranked" as const,
-        required: false as const,
-        blocking: false as const,
-        provenanceStatus: "current" as const,
-        tokenCost: receipt.token_cost,
-      }];
-    });
-  const landscapeOmissions = omitted
-    .filter((item) => item.kind === "resources" || item.kind === "relationships")
-    .flatMap((item) => {
-      if (!["budget", "stale-provenance", "endpoint-not-delivered", "landscape-cap", "profile-cap"].includes(item.reason)) return [];
-      return [{
-        kind: item.kind as "resources" | "relationships",
-        recordId: item.record_id,
-        reason: (item.reason === "profile-cap" ? "landscape-cap" : item.reason) as "budget" | "stale-provenance" | "endpoint-not-delivered" | "landscape-cap",
-        detail: item.detail,
-      }];
-    });
-  const landscape = ctx.landscape && (
-    landscapeResources.length > 0
-    || landscapeRelationships.length > 0
-    || landscapeOmissions.length > 0
-  )
-    ? createLandscapeDeliveryFragment({
-      selection: ctx.landscape,
-      resources: landscapeResources,
-      relationships: landscapeRelationships,
-      omitted: landscapeOmissions,
-    })
-    : null;
   return finalizeDeliveryEnvelope({
     schema_version: DELIVERY_ENVELOPE_SCHEMA_VERSION,
     profile,
@@ -1448,7 +1305,6 @@ export function buildDeliveryEnvelope(ctx: AssembledContext, options: DeliveryOp
     obligations,
     supplements,
     omitted,
-    landscape,
     budget_tokens: budget,
     used_chars: charCount(text),
     accounted_chars: accountedChars,

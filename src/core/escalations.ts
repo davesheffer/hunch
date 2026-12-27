@@ -237,9 +237,9 @@ export function policyEscalations(policies: readonly PolicyLite[]): Escalation[]
           kind: "policy-proposal",
           topic: p.id,
           decisionIds: [p.id],
-          question: `Proposed rule "${clip(p.statement)}" (${p.id}) is ready for review but mechanically blocked from activation — keep it as evidence?`,
+          question: `Proposed rule "${clip(p.statement)}" (${p.id}) can never be activated — drop it?`,
           detail: `state proposed · ${p.proof ? `proof ${p.proof}` : "no proof"} · authority none · activation gate ${p.activation_gate.kind}`,
-          resolution: `inspect: hunch policy card ${p.id} — activation remains unavailable until the source-currentness gate is implemented and cleared`,
+          resolution: `${dropPolicy(p.id)} (details: hunch policy card ${p.id}). The correction it was drafted from stays an enforced rule`,
         });
         continue;
       }

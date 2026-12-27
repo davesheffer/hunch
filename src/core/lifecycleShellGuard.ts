@@ -120,6 +120,7 @@ function lifecycleSubcommand(args: string[]): boolean {
   if (sub === "record-constraint") return true;
   if (sub === "edit" || sub === "link") return pos.slice(1).some((a) => a.startsWith("con_"));
   if (sub === "review") return args.some((a) => a === "--confirm" || a.startsWith("--confirm=") || a === "--unconfirm" || a.startsWith("--unconfirm="));
+  if (sub === "signoff") return args.some((a, i) => a.startsWith("--approvers=") || (a === "--approvers" && !!args[i + 1] && !args[i + 1]!.startsWith("-")));
   if (sub === "remove" || sub === "restore") return pos.slice(1).some((a) => a.startsWith("con_"));
   return false;
 }

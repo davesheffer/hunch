@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "מהיר יותר, קצר יותר, וגם לצוותים",
       "מספיק כן אחד, והשאר קורה לבד",
       "הסוכן יודע לפני שהוא כותב",
       "סוכנים רבים, עצי עבודה רבים, פחות צעדים",
@@ -131,6 +132,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "Быстрее, короче и для команд",
       "Одно «да», и дальше всё само",
       "Агент знает заранее, до первой правки",
       "Много агентов, много рабочих деревьев, меньше шагов",
@@ -254,6 +256,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "أسرع وأقصر وللفِرق أيضًا",
       "«نعم» واحدة، والباقي يحدث وحده",
       "الوكيل يعرف قبل أن يكتب",
       "وكلاء كثيرون وأشجار عمل كثيرة وخطوات أقل",
@@ -377,6 +380,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "Más rápido, más breve y para equipos",
       "Un solo sí, y el resto va solo",
       "El agente lo sabe antes de escribir",
       "Muchos agentes, muchos árboles de trabajo, menos pasos",

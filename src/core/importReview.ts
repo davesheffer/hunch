@@ -7,6 +7,7 @@
  * person saw. Re-importing unchanged bytes preserves the answer; changed bytes
  * discard it and become reviewable again.
  */
+import { isSignoffMark } from "./approvers.js";
 import { bareTitle } from "./standing.js";
 import { createHash } from "node:crypto";
 import type { Decision } from "./types.js";
@@ -56,6 +57,7 @@ export function importedAdrSourceHash(decision: Decision): string | null {
 export function importedAdrReviewHash(decision: Decision): string {
   const evidence = decision.provenance.evidence.filter((item) =>
     !REVIEW_RECEIPT.test(item)
+    && !isSignoffMark(item)
     && !item.startsWith(REVIEW_HASH_PREFIX)
     && !item.startsWith(REVIEWER_PREFIX)
     && !item.startsWith(REVIEWED_AT_PREFIX));

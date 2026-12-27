@@ -9,7 +9,7 @@ import { MCP_RARE_TOOLS, MCP_TOOL_GROUPS, parseToolsetSpec, resolveMcpToolset, r
 import { importHld, writeDraft } from "../src/core/hld.js";
 import { tempStore } from "./helpers.js";
 
-const SPECIALIST = [...MCP_TOOL_GROUPS.nuryel, ...MCP_TOOL_GROUPS["constitution-experiments"], ...MCP_TOOL_GROUPS.policy, ...MCP_TOOL_GROUPS.analysis];
+const SPECIALIST = [...MCP_TOOL_GROUPS.nuryel, ...MCP_TOOL_GROUPS.policy, ...MCP_TOOL_GROUPS.analysis];
 
 async function toolNames(root: string, env: NodeJS.ProcessEnv): Promise<string[]> {
   const saved = process.env.HUNCH_MCP_TOOLS;
@@ -26,7 +26,7 @@ async function toolNames(root: string, env: NodeJS.ProcessEnv): Promise<string[]
 }
 
 test("spec grammar: all, core, and extra groups on top of core; unknown words are ignored", () => {
-  assert.deepEqual(parseToolsetSpec("all")?.sort(), ["analysis", "constitution-experiments", "nuryel", "policy"]);
+  assert.deepEqual(parseToolsetSpec("all")?.sort(), ["analysis", "nuryel", "policy"]);
   assert.deepEqual(parseToolsetSpec("core"), []);
   assert.deepEqual(parseToolsetSpec("core, nuryel"), ["nuryel"]);
   assert.deepEqual(parseToolsetSpec("Nuryel,bogus"), ["nuryel"]);
@@ -63,7 +63,7 @@ test("a root that stores nuryel state records is a state partition and exposes t
     assert.deepEqual(set.groups, ["nuryel"]);
     const names = await toolNames(root, {});
     for (const tool of MCP_TOOL_GROUPS.nuryel) assert.ok(names.includes(tool), tool);
-    for (const tool of MCP_TOOL_GROUPS["constitution-experiments"]) assert.ok(!names.includes(tool), `${tool} stays hidden`);
+    for (const tool of MCP_TOOL_GROUPS.analysis) assert.ok(!names.includes(tool), `${tool} stays hidden`);
   } finally { cleanup(); }
 });
 
@@ -91,7 +91,7 @@ test("a repo with policy evidence exposes the policy group by default but not an
 test("HUNCH_MCP_TOOLS=all and .hunch/config.json mcp_tools expose specialist groups; env wins over config", async () => {
   const { root, cleanup } = tempStore();
   try {
-    assert.deepEqual(resolveMcpToolset(root, { env: {}, configSpec: "core,constitution-experiments" }).groups, ["constitution-experiments"]);
+    assert.deepEqual(resolveMcpToolset(root, { env: {}, configSpec: "core,policy" }).groups, ["policy"]);
     assert.equal(resolveMcpToolset(root, { env: {}, configSpec: "all" }).source, "config");
     const env = resolveMcpToolset(root, { env: { HUNCH_MCP_TOOLS: "core" }, configSpec: "all" });
     assert.deepEqual(env.groups, []);
@@ -101,7 +101,19 @@ test("HUNCH_MCP_TOOLS=all and .hunch/config.json mcp_tools expose specialist gro
     writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ firmness: "advisory", mcp_tools: "core,nuryel" }));
     const fromConfig = await toolNames(root, {});
     for (const tool of MCP_TOOL_GROUPS.nuryel) assert.ok(fromConfig.includes(tool), tool);
-    for (const tool of MCP_TOOL_GROUPS["constitution-experiments"]) assert.ok(!fromConfig.includes(tool), tool);
+    for (const tool of MCP_TOOL_GROUPS.analysis) assert.ok(!fromConfig.includes(tool), tool);
+  } finally { cleanup(); }
+});
+
+test("a setting that still names the removed constitution-experiments group starts the server without it", async () => {
+  const { root, cleanup } = tempStore();
+  try {
+    const everyday = await toolNames(root, {});
+    assert.deepEqual(await toolNames(root, { HUNCH_MCP_TOOLS: "core,constitution-experiments" }), everyday);
+    writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ firmness: "advisory", mcp_tools: "core,constitution-experiments,nuryel" }));
+    const names = await toolNames(root, {});
+    for (const tool of MCP_TOOL_GROUPS.nuryel) assert.ok(names.includes(tool), `the other groups still count: ${tool}`);
+    assert.equal(names.length, everyday.length + MCP_TOOL_GROUPS.nuryel.length);
   } finally { cleanup(); }
 });
 

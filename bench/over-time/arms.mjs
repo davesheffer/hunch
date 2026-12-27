@@ -39,11 +39,11 @@ const quote = (s) => `'${s.replaceAll("'", `'\\''`)}'`;
  *  points at the bench, and the files Hunch writes into the project stay as they are. */
 export function tools(folder, pkg, hookLog) {
   mkdirSync(folder, { recursive: true });
-  for (const [from, to] of [["claude-cost.mjs", "claude"], ["timed-hook.mjs", "timed-hook.mjs"]]) copyFileSync(join(HERE, "tools", from), join(folder, to));
+  for (const [from, to] of [["claude-cost.mjs", "claude"], ["timed-hook.mjs", "timed-hook.mjs"], ["timed-server.mjs", "timed-server.mjs"]]) copyFileSync(join(HERE, "tools", from), join(folder, to));
   writeFileSync(join(folder, "node"), `#!/bin/sh\ncase "$1 $2" in "-e "*hunch-hook-launch*) exec ${quote(process.execPath)} ${quote(join(folder, "timed-hook.mjs"))} ${quote(hookLog)} "$@";; esac\nexec ${quote(process.execPath)} "$@"\n`);
   for (const name of ["claude", "node"]) chmodSync(join(folder, name), 0o755);
   // The server under test. The .mcp.json that Hunch wrote starts a published version with npx.
-  if (pkg) writeFileSync(mcpFile(folder), `${JSON.stringify({ mcpServers: { hunch: { command: process.execPath, args: [pkg.cli, "mcp"] } } })}\n`);
+  if (pkg) writeFileSync(mcpFile(folder), `${JSON.stringify({ mcpServers: { hunch: { command: process.execPath, args: [join(folder, "timed-server.mjs"), hookLog, pkg.cli, "mcp"] } } })}\n`);
   return [folder, ...(pkg ? [join(pkg.prefix, "bin")] : [])];
 }
 export const mcpFile = (folder) => join(folder, "servers.json");

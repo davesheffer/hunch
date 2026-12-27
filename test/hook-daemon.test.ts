@@ -109,6 +109,17 @@ test("first hook runs in-process and starts the daemon; the next is served with 
 });
 
 // Loop off (the default): a SessionStart the daemon serves is the in-process one, loop-free.
+test("a starting daemon reads the memory before it answers, and writes nothing in the project", { skip: !built, timeout: 60_000 }, async (t) => {
+  const { root, env, log } = fixture(t);
+  hook(root, env, payload(root, "warm"));
+  const all = () => (readdirSync(root, { recursive: true }) as string[]).filter((f) => !f.startsWith(".git")).map((f) => `${f} ${statSync(join(root, f)).mtimeMs}`).sort();
+  const before = all();
+  await until(() => daemons(log).length === 1);
+  const said = lines(log).map((l) => l.replace(/^\S+ \S+ /, ""));
+  assert.ok(said.findIndex((l) => /^warm \d+ms$/.test(l)) < said.indexOf("listening") && said.some((l) => l.startsWith("warm")), said.join("\n"));
+  assert.deepEqual(all(), before);
+});
+
 test("with HUNCH_LOOP unset a daemon-served SessionStart matches in-process and carries no loop", { skip: !built, timeout: 60_000 }, async (t) => {
   const f = fixture(t);
   const env = { ...f.env };

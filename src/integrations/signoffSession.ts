@@ -19,6 +19,8 @@ import {
   questionHash, resolveVerdict, revised, saveSignoff, signoffUsed, signoffBrief, signoffQueue, storedTerms, spokenVerdict, stripForUndo, touchesBlocking, twinFollows, UNDO_RE, VERDICTS,
   type Answer, type OpenPlan, type Outcome, type PlanAnswer, type PlanStep, type Revision, type SignoffItem, type SignoffRecord, type SignoffState,
 } from "../core/signoff.js";
+import { signingAs } from "../core/approvers.js";
+import { signerHere } from "./approval.js";
 import { refreshExistingGrounding } from "./providers.js";
 import { maybeMeantAsAnswer, parseSpoken, SPOKEN_UNDO, type SpokenVerb } from "../core/spokenAnswer.js";
 import { flushMemoryHome, heldNotice, inNextCommitMode, type MemoryHome } from "./sync.js";
@@ -40,10 +42,18 @@ function withBeside(store: HunchStore, item: SignoffItem): SignoffItem {
   return why.length ? { ...item, reason: "stale-decision", stale: { why, ...stillRight(item.record, env) } } : item;
 }
 
+/** Why the person here can't sign for these records, or null. What only they have is theirs to sign. */
+export function notTheirs(store: HunchStore, ids: readonly string[]): string | null {
+  const here = signerHere(store.paths.root);
+  return here.may || !ids.some((id) => !isPrivateRecord(store, id)) ? null : here.why;
+}
+/** The name that goes with what the person here signs, when the project has a list of approvers. */
+export const signerName = (root: string): string | null => { const here = signerHere(root); return here.may ? here.email : null; };
+
 /** Everything waiting, private records included: this is only read when a person asks for sign-off,
- *  never put in a chat unasked. The items are as stored, because the answer changes those; `title`
+ *  never put in a chat unasked. What only an approver of the project can sign is `elsewhere`. The items are as stored, because the answer changes those; `title`
  *  says how one stands in this checkout. What was reverted or never merged waits for nobody. */
-export function pendingSignoffs(store: HunchStore): { needed: SignoffItem[]; optional: SignoffItem[]; title: (item: SignoffItem) => string } {
+export function pendingSignoffs(store: HunchStore): { needed: SignoffItem[]; optional: SignoffItem[]; title: (item: SignoffItem) => string; elsewhere?: { items: SignoffItem[]; who: string } } {
   const decisions = store.allRecs("decisions");
   const told = new Map(store.told(decisions).map((d) => [d.id, d]));
   // The decisions whose reason ran out, as `hunch escalations` counts them.
@@ -54,8 +64,12 @@ export function pendingSignoffs(store: HunchStore): { needed: SignoffItem[]; opt
     return item?.stale ? [item] : [];
   });
   const isStale = new Set(stale.map((i) => i.record.id));
-  const queue = [...stale, ...signoffQueue({ constraints: store.allRecs("constraints"), decisions: decisions.filter((d) => !isLive(d) || !/^(?:superseded|rejected)$/.test(told.get(d.id)!.status)) }).filter((i) => !isStale.has(i.record.id))];
+  const all = [...stale, ...signoffQueue({ constraints: store.allRecs("constraints"), decisions: decisions.filter((d) => !isLive(d) || !/^(?:superseded|rejected)$/.test(told.get(d.id)!.status)) }).filter((i) => !isStale.has(i.record.id))];
+  const here = all.length ? signerHere(store.paths.root) : null;
+  const queue = here && !here.may ? all.filter((i) => isPrivateRecord(store, i.record.id)) : all;
+  const items = queue === all ? [] : all.filter((i) => isNeeded(i) && !queue.includes(i));
   return {
+    ...(here && !here.may && items.length ? { elsewhere: { items, who: here.who } } : {}),
     needed: queue.filter(isNeeded), optional: queue.filter((i) => !isNeeded(i)),
     title: (i) => (i.kind === "constraint" ? i.record.statement : told.get(i.record.id)?.title ?? i.record.title),
   };
@@ -128,6 +142,8 @@ export function openSignoff(store: HunchStore, root: string, opts: { id?: string
     item = found?.ok ? found.value : next;
   }
   if (!item) return { ok: true, value: null };
+  const theirs = notTheirs(store, [item.record.id]);
+  if (theirs) return { ok: false, reason: `${theirs}, so ${item.record.id} stays as it is and waits for them` };
   const state = loadSignoff(root);
   const id = item.record.id;
   if (opts.revision) {
@@ -195,6 +211,8 @@ interface Ready extends Todo { next: SignoffRecord; closes?: string; twin?: Cons
 /** Work out every record an answer leaves behind, or the first reason it can't. Writes nothing.
  *  `spared`: records the person said to leave alone. */
 function prepare(store: HunchStore, todo: readonly Todo[], now: string, spared: readonly string[] = []): Outcome<Ready[]> {
+  const theirs = notTheirs(store, todo.flatMap((t) => [t.item.record.id, ...(t.item.replaces ?? []).map((c) => c.id)]));
+  if (theirs) return { ok: false, reason: `${theirs}, so nothing was signed and it waits for them` };
   const leaving = new Set(todo.filter((t) => t.answer.verdict !== "apply").map((t) => t.item.record.id));
   const topics = new Map<string, string>();
   const out: Ready[] = [];
@@ -240,10 +258,11 @@ export interface Settled { id: string; changed: boolean; line: string; note?: st
 function carryOut(store: HunchStore, root: string, state: SignoffState, ready: readonly Ready[], message: string): { lines: string[]; pending: string } {
   const homes = new Set<MemoryHome>();
   const closed = new Map<string, Decision>();
+  const name = signerName(root);
   for (const r of ready) {
     const was = r.closes ? store.getRec("decisions", r.closes) : undefined;
     if (was) closed.set(r.item.record.id, was);
-    for (const home of put(store, r.next, { closes: r.closes, twin: r.twin, beside: r.beside })) homes.add(home);
+    for (const home of signingAs(name, () => put(store, r.next, { closes: r.closes, twin: r.twin, beside: r.beside }))) homes.add(home);
     if (r.item.kind === "constraint" && r.item.record.challenge && r.answer.verdict === "apply") {
       const ctx = currentRunContext();
       try { appendRuleLog(root, { kind: "challenge_clear", at: new Date().toISOString(), rule_id: r.item.record.id, reason: "kept at sign-off", session_id: ctx.session_id, run_id: ctx.run_id }); } catch { /* the log is optional */ }
@@ -418,6 +437,8 @@ export function undoSignoff(store: HunchStore, root: string): Outcome<Settled> {
   const last = state.last;
   if (!last?.length) return { ok: false, reason: "there is no sign-off to undo" };
   const ids = last.map((e) => e.id);
+  const theirs = notTheirs(store, ids);
+  if (theirs) return { ok: false, reason: theirs };
   const back: Array<{ rec: SignoffRecord; reopens?: Decision; twin?: Constraint; beside?: Constraint[] }> = [];
   for (const entry of last) {
     const current = find(store, entry.id);
@@ -431,7 +452,7 @@ export function undoSignoff(store: HunchStore, root: string): Outcome<Settled> {
     }
     back.push({ rec: before, ...(entry.closed ? { reopens: entry.closed } : {}), ...(entry.twin ? { twin: entry.twin } : {}), ...(entry.beside ? { beside: entry.beside.map((b) => b.before) } : {}) });
   }
-  const homes = new Set(back.flatMap((b) => put(store, b.rec, { reopens: b.reopens, twin: b.twin, beside: b.beside })));
+  const homes = signingAs(signerName(root), () => new Set(back.flatMap((b) => put(store, b.rec, { reopens: b.reopens, twin: b.twin, beside: b.beside }))));
   finish(store, root, homes, ids.length === 1 ? `hunch: restore ${ids[0]}` : `hunch: undo sign-off of ${ids.length} record(s)`);
   delete state.last;
   saveSignoff(root, state);

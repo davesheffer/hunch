@@ -67,6 +67,22 @@ Median milliseconds on Linux, 4 cores, a project with 651 records, both versions
 
 An edit takes 15 milliseconds longer because more is looked at there: the folder's memory, notebooks, scripts, several files at once. 2.1.0 needed 200 for a start, 640 for a message and 300 for an edit, and its tool list was 31,322 characters.
 
+### A whole short session, 2.3.0 and 2.4.0
+
+Start, one message, a file read, an edit, a test, the end: what a person waits for in all, added up. Medians of 3 rounds in turn, 27 December 2026, on a quiet machine about a third slower than the one above, so compare the columns with each other and not with that table. `session.mjs` measures it.
+
+| Milliseconds | 2.3.0 | 2.4.0 | 2.4.0 with a recent Claude Code |
+| --- | --- | --- | --- |
+| Project with 651 records: first message | 346 | **196** | 203 |
+| ... the whole session | 1,373 | 1,241 | **919** |
+| Small project: first message | 148 | 116 | **115** |
+| ... the whole session | 984 | 924 | **570** |
+
+- **A recent Claude Code** (2.1.354 or later) asks Hunch's running server about commands and finished steps, so no program is started for them. `hunch init` and `hunch update` set that up.
+- **Without the background process** 2.4.0 is no faster than 2.3.0: 2 to 5% slower over two rounds, within what the machine varies by.
+- **Commands** are a little faster: `hunch check` 286 against 313, `hunch query` 341 against 359.
+- **What it finds and what it notices** is the same as in 2.3.0, exam by exam.
+
 ## A huge project
 
 Kubernetes: 32,133 files, 224,756 symbols. 2.1.0 could not set it up; it ran out of memory.
@@ -79,7 +95,9 @@ Kubernetes: 32,133 files, 224,756 symbols. 2.1.0 could not set it up; it ran out
 | Edit | 651 ms | **237 ms** |
 | End of a turn | 101 ms | 103 ms |
 
-The start takes longer, once per session, because the project's documents are looked through for specifications.
+2.4.0 takes as long as 2.3.0 here (measured again side by side: 290 and 288 for a start, 277 and 277 for a message, 288 and 286 for an edit).
+
+The start takes longer than in 2.2.0, once per session, because the project's documents are looked through for specifications.
 
 ## What it can't show
 

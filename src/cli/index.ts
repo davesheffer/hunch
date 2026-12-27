@@ -19,16 +19,17 @@ import { chmodSync, existsSync, lstatSync, statSync, readFileSync, readdirSync, 
 import { execFileSync, spawnSync } from "node:child_process";
 import { leftOutNote, recordWithoutSecrets, takeLeftOut } from "../core/redaction.js";
 import { homedir } from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { HOOK_LAUNCHER_FILE, hunchPaths, hunchPathsForDir, type HunchPaths, findRoot, toPosixTarget, isDir, realpathNorm, repoRelativeTarget, safeRepoScope } from "../core/paths.js";
 import { writeFileAtomic } from "../core/io.js";
 import { boundedSpawnSync } from "../core/boundedSpawn.js";
 import { looksLikeCorrection, sameRule, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
-import { HUNCH_VERSION } from "../core/version.js";
+import { carriedByPlugin, HUNCH_VERSION } from "../core/version.js";
+import { lookAgain } from "../integrations/cloneHooks.js";
 import { registerIntegrationCommands } from "./integrations.js";
 import { recordCliTrace } from "./testTrace.js";
 import { registerTaskReportCommands } from "./taskReport.js";
@@ -37,6 +38,8 @@ import { DEFAULT_CONFIG as SERVE_DEFAULT_CONFIG_FILE, registerServeCommands } fr
 import { readServeConfig } from "../serve/config.js";
 import { registerRemovedCommands } from "./removed.js";
 import { noSuchFile, noSuchFileFor, whyLine } from "../core/whyNothing.js";
+import { plainError, plainWords } from "./plainError.js";
+import { assistantNames, assistantTroubles, doctorCard, type Trouble } from "./doctorCard.js";
 import { answeredAbove, hasMemory, homeCard, many } from "./homeCommand.js";
 import { notHereYet, putInOrder } from "./putInOrder.js";
 import { runDailyCheck } from "../core/leftovers.js";
@@ -44,7 +47,7 @@ import { shortenHelp } from "./seldomUsed.js";
 import { registerUpdateCommand } from "./update.js";
 import { registerVerifyCommand } from "./verify.js";
 import { registerSpecsCommand } from "./specsCommand.js";
-import { driftLines } from "../core/driftAdvice.js";
+import { TOPIC_ADVICE, driftLines } from "../core/driftAdvice.js";
 import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
 import { findingsWait, settledLine, settleFindings, settleWaiting, settleWithNextCommit } from "../integrations/findingState.js";
@@ -110,8 +113,9 @@ import { registerWorkCommand, workLine } from "./workCommand.js";
 import { registerThoughtsCommand } from "./thoughtsCommand.js";
 import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
-import { pendingSignoffs } from "../integrations/signoffSession.js";
-import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
+import { isPrivateRecord, notTheirs, pendingSignoffs, signerName } from "../integrations/signoffSession.js";
+import { signerHere } from "../integrations/approval.js";
+import { signAs } from "../core/approvers.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, commitsSomething, foldHeldCaptures, foldsMemory, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, publishHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
@@ -120,12 +124,13 @@ import { keepOutOfNpm, npmMemoryLine } from "../integrations/npmPackage.js";
 import { learnStatedReasons } from "../integrations/statedReasons.js";
 import { replacedHistoryNote } from "../integrations/replacedHistory.js";
 import { bringRuleFiles } from "../integrations/historyNews.js";
-import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall } from "../integrations/uninstall.js";
+import { applyUninstall, formatUninstallPlan, isOptedOut, OPT_OUT_FILE, optOutMarkerAt, optOutMessage, planUninstall, uninstallObstacle, uninstallSummary } from "../integrations/uninstall.js";
 import { claudeImportsAgents, memoryKeptElsewhere, updateClaudeMd, renderHunchSectionAs, HUNCH_START } from "../integrations/claudemd.js";
 import { HOOK_REMINDER } from "../core/hookText.js";
 import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } from "../core/groundingLag.js";
 import { mergeGroundingFile } from "../core/groundingMerge.js";
 import { writeMcpJson, writeSlashCommands, installClaudeHooks } from "../integrations/scaffold.js";
+import { wantsServerHooks } from "../integrations/serverHooks.js";
 import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
 import { scaffoldProviders, detectAssistants, hasClaudeCode, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, writeKeepingCounts, takeGroundingSkipNotice, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
 import { refreshGroundingAfterMove, type GroundingMoveRefresh } from "../integrations/movedRecords.js";
@@ -143,7 +148,7 @@ import { discoverProjectDna, evaluateProjectDnaMatch, type ProjectDnaArtifact } 
 import { diffProjectDna } from "../core/projectDnaDelta.js";
 import { projectDnaDeliverySupplement } from "../core/projectDnaDelivery.js";
 import { HOOK_SWITCH_ENV, HOOK_SWITCH_NAMES, hookSwitch, ignoredHookSwitchValues, hookConfigProblems, parseHookSwitch, type HookSwitchName } from "../core/hookSwitches.js";
-import { readConfig, savingStopped, indexIsLocal, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
+import { configNeeds, readConfig, savingStopped, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
 import { readRepoProfile, resolveRepoProfile, removeRepoProfile, repoIdForgetConflict, repoProfileKey, repoIdOf, ensureRepoId, writeRepoProfileOrWarn, repoProfileFile } from "../core/repoProfile.js";
 import { moveCameBack, moveToOverlay } from "../integrations/homePolicy.js";
 import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
@@ -195,7 +200,6 @@ import { loadGoldenSet, evaluateRetrieval, evaluateTraversalLift } from "../eval
 import { loadGuardCases, evalGuards, generateGuardCases } from "../eval/guards.js";
 import { loadGroundingCases, evaluateGroundingSelection } from "../eval/grounding.js";
 import { DRIFT_KINDS, computeDrift, docsLeftBehind } from "../core/drift.js";
-import { renderCompilerScorecard, scoreCompilerCaseBank } from "../constitution/scorecard.js";
 import { generateWiki, wikiIsHere, wikiStatus, wikiPrompt, publicHome, privateHome, readWikiManifestAt, nowData, unconfirmedRoadmapMarker, type WikiPack } from "../wiki/wiki.js";
 import { adoptProsePrompt } from "../wiki/adopt.js";
 import { canReplace, topicCollisions, isInForce, liveForTopic } from "../core/topics.js";
@@ -222,12 +226,6 @@ import { inEveryFolder, pathMatchesGlob } from "../core/glob.js";
 import { listUnread, notIndexed, unreadLanguages } from "../extractors/unread.js";
 import { refreshShellBaseline, shellWrittenFiles } from "../core/shellwrites.js";
 import { compareCandidates } from "../core/compare.js";
-import { compareCodeUnits } from "../core/canonicalOrder.js";
-import {
-  MAX_LANDSCAPE_REFRESH_REVISIONS,
-  planLandscapeAdoption,
-} from "../core/landscapeAdoption.js";
-import { discoverRepositoryLandscape } from "../extractors/landscapeDiscovery.js";
 import { judgeDecisionFiles } from "../core/ruleChanges.js";
 import { checkConformance } from "../core/conformance.js";
 import { basePolicies } from "../constitution/basePolicies.js";
@@ -237,10 +235,6 @@ import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { renderProofCard } from "../constitution/card.js";
 import { movePolicyArtifactsToPrivate } from "../constitution/repository.js";
 import { HistoryDispositionClassificationSchema } from "../constitution/schema.js";
-import { G2_RUNBOOK_CATEGORIES, type CompileG2PlanInput } from "../constitution/g2.js";
-import type { CompileExperimentPreregistrationInput, CompileG3PlanInput } from "../constitution/g3.js";
-import { subscriptionCliVersion } from "../constitution/experimentRunner.js";
-import type { CompileExperimentCaseBankInput } from "../constitution/experiment.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
 import { armTripwires, isEmpty, tripwiresOf, uncheckable, watchLines } from "../core/tripwires.js";
 import { constraintId } from "../core/ids.js";
@@ -327,7 +321,7 @@ registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
     if (existing) throw new Error(`constraint ${record.id} already exists; use the existing correction review flow to change it`);
   }
   // Without a verified person the captured rules are drafts: they warn but never block until approved.
-  const byPerson = personTokenVerified();
+  const byPerson = tokenSigns(store, privateOnly);
   const written = records.map((record) => byPerson ? record : { ...record, status: "draft" as const });
   for (const record of written) store.putCapture("constraints", record, privateOnly);
   store.reindex();
@@ -443,7 +437,10 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
   // closed, so a cwd inside a nested store is gated too), and the refusal names the
   // marker that actually gates it.
   const { targets, outputs, cwd } = optOutTargets(top, actionCommand);
+  // Typing `hunch init` in the project that said no is a yes: init itself takes the no back.
+  const own = join(realpathNorm(findRoot()), OPT_OUT_FILE);
   let marker = cwd ? markerFor(process.cwd()) : null;
+  if (name === "init" && marker && realpathNorm(marker) === realpathNorm(own)) marker = null;
   for (const target of targets) {
     if (marker) break;
     marker = optOutMarkerAt(realpathNorm(target));
@@ -502,7 +499,7 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
 /** Commands about a change in Git or the memory of a Git project. Elsewhere an empty answer would look like a pass. */
 const NEEDS_GIT = new Set(["check", "veto", "impact", "conform", "shared", "private"]);
 /** Commands that answer from the memory. */
-const READS_MEMORY = new Set(["check", "veto", "impact", "why", "query", "context", "now", "log", "timeline", "fragile", "stats", "rules", "rule", "findings", "thoughts", "status", "drift", "stale", "escalations", "signoff", "review", "conform", "locks", "hld", "served", "ci"]);
+const READS_MEMORY = new Set(["check", "veto", "impact", "why", "query", "context", "now", "log", "timeline", "fragile", "stats", "rules", "rule", "findings", "thoughts", "status", "drift", "escalations", "signoff", "review", "conform", "locks", "hld", "served", "ci"]);
 program.hook("preAction", (_thisCommand, actionCommand) => {
   let top = actionCommand;
   while (top.parent && top.parent !== program) top = top.parent;
@@ -645,6 +642,7 @@ function commitHabit(hunchDir: string, autoCommit: boolean, overlay: boolean, aw
 function memoryOnly(root: string): void {
   if (!isGitRepo(root)) return fail("Hunch keeps its memory in a git project, and this folder is not one.");
   if (memoryPolicyProblem(hunchPaths(root))) return fail(unreadablePolicyLine(memoryPolicyProblem(hunchPaths(root))!));
+  takeBackNo(root);
   if (hasMemory(root)) { console.log(`${basename(root)} has Hunch memory already.`); return; }
   const { store } = storeFor();
   try {
@@ -655,6 +653,13 @@ function memoryOnly(root: string): void {
     writeConfig(hunchPaths(root), { auto_commit: "next-commit" });
   } finally { store.close(); }
   console.log(`✓ Hunch remembers in ${basename(root)} from now on. New: .hunch/ and its lines in .gitignore.`);
+}
+
+/** Removes the answer that kept Hunch out of this project; true if there was one. */
+function takeBackNo(root: string): boolean {
+  if (!isOptedOut(root)) return false;
+  rmSync(join(root, OPT_OUT_FILE));
+  return true;
 }
 
 program
@@ -695,6 +700,7 @@ program
       console.log(unreadablePolicyLine(memoryPolicyProblem(paths) ?? ".hunch/config.json is not a JSON object"));
       return fail(`nothing was set up or changed: ${paths.config} can't be read. Fix or remove it, then re-run \`hunch init\`.`);
     }
+    const cameBack = takeBackNo(root);
     // A repository Hunch has never touched starts out of the way: no commits of its own, no
     // derived graph in git. An existing one keeps its behavior (`hunch quiet --apply`). A store some
     // other command made, or an init that was interrupted, is not one.
@@ -722,6 +728,7 @@ program
     };
     const summary = { index: "", commits: "", hooks: [] as string[], assistants: ["Claude Code"] as string[], skipped: [] as string[] };
     say(`🧠 Initializing Hunch at ${root}`);
+    if (cameBack) say(`  ✓ removed ${OPT_OUT_FILE}: Hunch is back in this project`);
 
     store.json.ensureDirs(); // stamps the manifest at the current version when fresh
     say(`  ✓ .hunch/ scaffolded (schema v${readManifest(paths).schema_version})`);
@@ -774,7 +781,11 @@ program
     }
 
     if (opts.index !== false) {
-      if (isGitRepo(root) && revExists("HEAD", root)) {
+      if (carriedByPlugin()) {
+        // It has no parsers: the project's own Hunch builds the graph, with the next commit at the latest.
+        store.reindex();
+        say("  ✓ code graph: built with your next commit");
+      } else if (isGitRepo(root) && revExists("HEAD", root)) {
         // Without a graph the rest of Hunch still works, so a project that cannot be indexed
         // gets its hooks and assistants all the same.
         let res: ReturnType<typeof indexRepo> | null = null;
@@ -868,6 +879,7 @@ program
       sayHook(formatHookInstall(root, "post-checkout hook", pc, " (workspace ledger: records this machine's branches + worktrees on checkout)"), "post-checkout");
       const m = installMergeDriver(root, inv.shell);
       say(`  ✓ team merge driver ${m.action}`);
+      if (carriedByPlugin()) lookAgain(root);
       // Auto-install the pre-commit guard by default (advisory: flags invariants
       // touched directly OR via blast radius, never blocks). Opt out with
       // --no-enforce; --enforce-strict makes a broken blocking invariant fail the commit.
@@ -923,7 +935,7 @@ program
       // setup says to commit all of it.
       const hookCmd = claudeAgentHookCommand(root, inv, (text) => lines.push({ text, warn: !firstInit || text.includes("⚠") }), gitIgnored(root, [HOOK_LAUNCHER_FILE]).length > 0);
       try {
-        const a = installClaudeHooks(root, hookCmd);
+        const a = installClaudeHooks(root, hookCmd, wantsServerHooks(root));
         say(`  ✓ Claude Code agent hooks ${a.action} (firmness: ${firmness} — change with \`hunch firmness <level>\`)`);
       } catch (e) {
         unfinished.push(`Claude Code hooks: ${(e as Error).message}`);
@@ -981,6 +993,7 @@ program
     if (summary.index) console.log(`  ✓ code index: ${summary.index}`);
     if (summary.hooks.length) console.log(`  ✓ git hooks: ${summary.hooks.join(", ")} (${summary.commits})`);
     else if (summary.commits) console.log(`  ✓ commits: ${summary.commits}`);
+    if (cameBack) console.log(`  ✓ back in this project: ${OPT_OUT_FILE} is gone; commit that too`);
     console.log(`  ✓ assistants: ${summary.assistants.join(", ")}`);
     if (summary.skipped.length) console.log(`    not found here, so not configured: ${summary.skipped.join(", ")} (add with --all-assistants)`);
     for (const l of lines) if (l.warn) console.log(l.text);
@@ -995,7 +1008,8 @@ program
   .description("Remove what Hunch installed in this project. Your memory in `.hunch/` stays unless you ask otherwise.")
   .option("--dry-run", "print what would change and write nothing")
   .option("--purge", "also delete .hunch/ (the engineering memory), the derived cache, Hunch's .gitignore blocks and this clone's pointer in the git dir")
-  .action((opts: { dryRun?: boolean; purge?: boolean }) => {
+  .option("--details", "list every file that was changed or left alone")
+  .action((opts: { dryRun?: boolean; purge?: boolean; details?: boolean }) => {
     const root = findRoot();
     const plan = planUninstall(root, { purge: !!opts.purge });
     if (plan.refused.length) {
@@ -1013,16 +1027,20 @@ program
       : "Hunch uninstall: nothing was changed";
     console.log(`${header} at ${root}${opts.purge ? " (--purge)" : ""}`);
     if (!plan.steps.some((s) => s.kind !== "keep")) console.log("  nothing to remove — Hunch is not installed here");
-    for (const line of formatUninstallPlan({ ...plan, steps: applied }, !!opts.dryRun)) console.log(line);
+    // What a dry run is asked for is the list, and so it is where not everything worked.
+    const all = opts.details || opts.dryRun || failed.length > 0;
+    for (const line of all ? formatUninstallPlan({ ...plan, steps: applied }, !!opts.dryRun) : uninstallSummary(plan, applied)) console.log(line);
     if (failed.length) {
       console.error(`
-✗ ${failed.length} step(s) could not be applied — close running Hunch processes (\`hunch mcp\`, \`hunch serve\`, editors using them), then re-run \`hunch uninstall${opts.purge ? " --purge" : ""}\`:`);
-      for (const f of failed) console.error(`  ✗ ${f.path}: ${f.error}`);
+✗ ${uninstallObstacle(root, failed)}`);
+      // Where one sentence says it all, the system's own words are only for --details.
+      const plain = !opts.details && failed.every((f) => ["EROFS", "EACCES", "EPERM", "EBUSY"].includes(f.code ?? ""));
+      if (!plain || !failed.every((f) => f.code === "EROFS")) for (const f of failed) console.error(`  ✗ ${f.path}${plain ? "" : `: ${f.error}`}`);
       process.exitCode = 1;
       return;
     }
     if (!opts.dryRun && plan.steps.some((s) => s.path === OPT_OUT_FILE)) {
-      console.log(`\nCommit ${OPT_OUT_FILE} (and the removals) so every clone stays opted out. To reinstall later, delete ${OPT_OUT_FILE} and run \`hunch init\`.`);
+      console.log(`\n${isGitRepo(root) ? `Commit this, ${OPT_OUT_FILE} included, so that Hunch stays out of every copy of the project. ` : ""}To use it again: hunch init`);
     }
   });
 
@@ -1055,7 +1073,6 @@ program
     const res = indexRepo(store, root, { requireClean: true });
     const { counts } = store.reindex();
     try { learnStatedReasons(root, store.recs("decisions")); } catch { /* those drafts stay visible */ }
-    const correctionSweep = store.workingPrivately ? { scanned: 0, proved: 0, already_proved: 0, pending: 0, legacy_only: 0, conflicted: 0, failed: [] } : new ConstitutionService(store, root).upgradeCorrections();
     const shouldAutoCommit = opts.autoCommit !== false && !opts.publicOnly && store.autoCommit;
     // With auto-commit on, the central public flush must perform the refresh
     // while the docs are still Git-clean so it can stage them atomically with
@@ -1068,16 +1085,13 @@ program
       const reasons = Object.entries(item.reasons).map(([reason, count]) => `${reason}:${count}`).join(", ");
       console.log(`  coverage ${item.language}: ${item.eligible} eligible · ${item.parsed} parsed · ${item.skipped} skipped${reasons ? ` (${reasons})` : ""}`);
     }
-    if (correctionSweep.scanned) {
-      console.log(`  correction reviews: ${correctionSweep.proved} proved · ${correctionSweep.already_proved} current · ${correctionSweep.pending} pending · ${correctionSweep.legacy_only} legacy-only · ${correctionSweep.conflicted} conflicted · ${correctionSweep.failed.length} failed; authority none`);
-    }
     if (healed.length) console.log(`  grounding refreshed: ${healed.join(", ")}`);
     if (res.skipped) console.log(`  ⚠ ${res.skipped} file(s) could not be parsed (skipped)`);
     sayUnread(root, console.log);
     for (const line of describeUnreadLanguages(res)) console.log(`  ⚠ ${line}`);
     if (shouldAutoCommit) {
       pumpMemoryHomes(store, root, store.privateDir ? ["public", "private"] : ["public"],
-        "hunch: refresh index and correction reviews");
+        "hunch: refresh index");
     }
     store.close();
   });
@@ -1406,51 +1420,11 @@ program
     } catch (e) {
       if (!opts.quiet) console.log(`  ↳ ADR corpus refresh skipped safely: ${(e as Error).message}`);
     }
-    let graphRefreshed = false;
-    let publicCorrectionQueued = false;
-    let privateCorrectionQueued = false;
-    let g2Recorded = 0;
-    if (!alone) try {
-      publicCorrectionQueued = store.recsInHome("constraints", "public").some(mayCompileCorrection);
-      privateCorrectionQueued = store.recsInHome("constraints", "private").some(mayCompileCorrection);
-      if (publicCorrectionQueued || privateCorrectionQueued) {
-        // A captured Constraint is the durable correction-review queue. Refresh
-        // and retry even when synthesis skipped, so fixing the code is enough.
-        indexRepo(store, root, { churn: false, requireClean: true });
-        store.reindex();
-        graphRefreshed = true;
-        const correctionSweep = new ConstitutionService(store, root).upgradeCorrections();
-        if (correctionSweep.scanned && !opts.quiet) {
-          console.log(`  ↳ correction reviews: ${correctionSweep.proved} proved · ${correctionSweep.already_proved} current · ${correctionSweep.pending} pending · ${correctionSweep.legacy_only} legacy-only · ${correctionSweep.conflicted} conflicted · ${correctionSweep.failed.length} failed; authority none`);
-        }
-      }
-    } catch (e) {
-      // Post-commit learning is background/best-effort and never changes source
-      // commit success, constraint enforcement, or policy authority.
-      if (!opts.quiet) console.log(`  ↳ correction reviews skipped safely: ${(e as Error).message}`);
-    }
-    if (!alone) try {
-      const constitution = new ConstitutionService(store, root);
-      if (constitution.g2Repository.currentPlan()) {
-        if (!graphRefreshed) {
-          indexRepo(store, root, { churn: false, requireClean: true });
-          store.reindex();
-          graphRefreshed = true;
-        }
-        const sweep = constitution.g2ShadowSweep();
-        g2Recorded = sweep.recorded.length;
-        if (!opts.quiet) {
-          console.log(`  ↳ G2 shadow: ${sweep.recorded.length} recorded · ${sweep.existing.length} existing · ${sweep.failures.length} failed${sweep.retired.length ? ` · ${sweep.retired.length} retired (skipped)` : ""}; authority none`);
-        }
-      }
-    } catch (e) {
-      if (!opts.quiet) console.log(`  ↳ G2 shadow skipped safely: ${(e as Error).message}`);
-    }
     // A local graph follows HEAD here; it is gitignored, so it never needs a commit.
-    if (opts.fromHook && !graphRefreshed) {
-      try { refreshLocalIndex(store, root, { force: true }); } catch { /* the next commit retries */ }
+    if (opts.fromHook) {
+      try { refreshLocalIndex(store, root, { force: true, components: true }); } catch { /* the next commit retries */ }
     }
-    // Refresh grounding once, after every capture/review/shadow write, then fold
+    // Refresh grounding once, after every capture, then fold
     // each home's artifacts into at most one memory commit.
     // The home syncCommit wrote, not the flag: a memory policy can home decisions in the
     // overlay without --private, and a public commit there would land nothing but grounding.
@@ -1458,7 +1432,7 @@ program
     const writtenPrivate = written.filter((x) => x.home === "private" && !store.keepsPersonal("decisions")); // kept on this machine: nothing to push
     const publicCapture = writtenPublic.length > 0;
     const privateCapture = writtenPrivate.length > 0;
-    const publicNeedsFlush = publicCapture || graphRefreshed || publicRepairTouched;
+    const publicNeedsFlush = publicCapture || publicRepairTouched;
     // The auto-commit policy hold (publicCommitHold) covers the post-commit hook too. Its
     // baked-in --commit is the installed auto-commit default, so only a --commit typed by
     // hand overrides it.
@@ -1468,13 +1442,13 @@ program
     // next-commit (#729): the hook never touches a grounding doc, whatever this machine's autoCommit says.
     const hookInNextCommit = !!opts.fromHook && inNextCommitMode(hunchPaths(root).hunch);
     const groundingToStage = publicNeedsFlush && !publicHeld && !hookInNextCommit ? refreshCommittableGrounding(root, store) : [];
-    if (!opts.fromHook && (written.length > 0 || graphRefreshed || publicRepairTouched)) {
+    if (!opts.fromHook && (written.length > 0 || publicRepairTouched)) {
       const healed = refreshExistingGrounding(root, store);
       const refreshed = [...new Set([...groundingToStage.map((file) => relative(root, file)), ...healed])];
       if (refreshed.length && !opts.quiet) console.log(`  ↳ grounding refreshed: ${refreshed.join(", ")}`);
     }
     if (doCommit) {
-      const privateNeedsFlush = privateCapture || (privateCorrectionQueued && graphRefreshed) || g2Recorded > 0 || privateRepairTouched;
+      const privateNeedsFlush = privateCapture || privateRepairTouched;
       // Record what the hold leaves behind, so a later state write does not sweep it in.
       if (publicHeld) recordHeldCaptures(hunchPaths(root).hunch);
       if (publicHeld && !opts.quiet) console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
@@ -1483,9 +1457,7 @@ program
             hunchPaths(root).hunch,
             publicCapture
               ? captureMessage(writtenPublic)
-              : graphRefreshed
-                ? "hunch: refresh derived graph and correction reviews"
-                : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
+              : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
             { push: false, alsoStage: groundingToStage },
           )
         : null;
@@ -1494,11 +1466,7 @@ program
             store.privateDir,
             privateCapture
               ? captureMessage(writtenPrivate)
-              : g2Recorded
-                ? `hunch: record ${g2Recorded} G2 shadow observation(s) and correction reviews`
-                : privateCorrectionQueued && graphRefreshed
-                  ? "hunch: refresh correction review proposals"
-                  : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
+              : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
             {
               push: true,
               protectedRepoRoot: root,
@@ -1880,13 +1848,13 @@ function leftInCode(paths: ReturnType<typeof hunchPaths>): number {
 }
 
 /** Records on this machine that can't be read: which file, and how to get the last good copy back. */
-function brokenRecordLines(store: HunchStore): string[] {
+function brokenRecords(store: HunchStore): Array<{ what: string; todo: string }> {
   return store.damagedFiles().map(({ file, why, loads }) => {
     const dir = dirname(file), name = basename(file);
     const git = (...args: string[]): string => spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env: foreignRepoEnv(process.env) }).stdout ?? "";
     // The committed copy may be the damaged one.
     const good = ["HEAD", ...git("log", "-n", "50", "--format=%h", "--", name).split("\n").filter(Boolean)].find((rev) => loads(git("show", `${rev}:./${name}`)));
-    return `${file} can't be read, so Hunch doesn't use it (${why}). ${good ? `Correct it, or get the last good copy back: git -C ${JSON.stringify(dir)} checkout ${good} -- ${name}` : "Git has no good copy of it: repair the JSON by hand"}`;
+    return { what: `${file} can't be read, so Hunch doesn't use it (${why})`, todo: good ? `Correct it, or get the last good copy back: git -C ${JSON.stringify(dir)} checkout ${good} -- ${name}` : "Git has no good copy of it: repair the JSON by hand" };
   });
 }
 
@@ -2085,7 +2053,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   if (!isGitRepoRoot(overlayRoot) || sameGitPublication(overlayRoot, root)) {
     return fail("the private/shared overlay must be a standalone Git repository distinct from the code repository");
   }
-  installMergeDriver(overlayRoot, inv.shell);
+  installMergeDriver(overlayRoot, inv.own);
   // The overlay can itself host a Hunch CLI process (most notably Git invoking
   // `hunch merge-driver` with the overlay as cwd). Keep its derived SQLite files
   // out of the memory repo, or the next JSON-only auto-flush correctly refuses
@@ -3036,7 +3004,7 @@ program
     if (opts.private && store.refusesPrivate) { store.close(); return fail(PRIVATE_IN_TEAM); }
     const intents = extractInlineIntent(root);
     // Rules from comments enforce only when a person ran this; otherwise they land as unapproved drafts.
-    const byPerson = intents.some((i) => i.kind !== "why") ? (await requirePerson("capture rules from comments", "capture-comments")).ok : false;
+    const byPerson = intents.some((i) => i.kind !== "why") ? await signsNew(store, "constraints", opts.private, "capture rules from comments", "capture-comments") : false;
     let heldBack = 0;
     const now = new Date().toISOString();
     // Decisions and constraints can have different homes under a memory policy, so each
@@ -3248,7 +3216,7 @@ program
         if (prev.scope.join(",") !== next.scope.join(",")) console.log(dim(`      scope: ${prev.scope.join(",")} → ${next.scope.join(",")}`));
         if (prev.type !== next.type) console.log(dim(`      type: ${prev.type} → ${next.type}`));
       }
-      for (const c of plan.orphaned) console.log(`  ? ${c.id} marker gone from its doc — retire with \`hunch retire-constraint ${c.id}\` or restore the marker: ${c.statement}`);
+      for (const c of plan.orphaned) console.log(`  ? ${c.id} marker gone from its doc — retire with \`hunch remove ${c.id}\` or restore the marker: ${c.statement}`);
       for (const c of plan.malformed) console.log(`  ? ${c.id} marker present but malformed (see issue above) — fix the marker: ${c.statement}`);
       for (const { rule, reason } of plan.conflicts) console.log(`  ✗ ${rule.file}:${rule.line} ${reason}`);
 
@@ -3279,7 +3247,7 @@ program
         for (const x of plan.changed) if (!await gatePerson("edit a rule", x.next.id)) return;
       }
       const needsPerson = plan.create.length > 0 || plan.moved.length > 0 || (opts.acceptChanges && plan.held.length > 0);
-      const byPerson = needsPerson ? (await requirePerson("derive rules from docs", "derive-rules")).ok : false;
+      const byPerson = needsPerson ? await signsNew(store, "constraints", opts.private, "derive rules from docs", "derive-rules") : false;
       const written = new Set<string>();
       let drafted = 0;
       for (const rec of writes) {
@@ -3345,7 +3313,7 @@ program
       if (store.getRec("decisions", decision)) {
         if (!await gatePerson("re-record an existing rule", decision)) { store.close(); return; }
         byPerson = true;
-      } else byPerson = (await requirePerson("record an architecture rule", decision)).ok;
+      } else byPerson = await signsNew(store, "decisions", false, "record an architecture rule", decision);
       store.json.ensureDirs();
       const now = new Date().toISOString();
       const arrow = opts.assert.startsWith("not-") ? "↛" : "→";
@@ -3542,64 +3510,6 @@ policyCmd
   });
 
 policyCmd
-  .command("upgrade-correction")
-  .description("Make a tested draft from a correction.")
-  .argument("<constraint-id>", "captured correction constraint id")
-  .option("--public-only", "read and write only the public correction home")
-  .option("--private", "keep correction-derived artifacts private; refresh the public source-code graph before proof")
-  .option("--json", "emit the complete deterministic upgrade result")
-  .action((constraintId: string, opts: { publicOnly?: boolean; private?: boolean; json?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      if (opts.publicOnly && opts.private) throw new Error("choose only one of --public-only or --private");
-      // Correction upgrades must classify a supported uncommitted fix as
-      // pending evidence. Refresh the durable graph from immutable HEAD so no
-      // checkout bytes can leak, then let the correction materializer inspect
-      // only its exact scoped dirty path.
-      indexRepo(store, root, { churn: false, source: { kind: "commit", ref: "HEAD" } });
-      store.reindex();
-      // A private/shared correction id must never enter the public code history
-      // through an otherwise-derived graph commit message.
-      pumpMemoryHome(store, root, "public", "hunch: refresh derived graph and correction reviews");
-      const service = new ConstitutionService(store, root);
-      const upgrade = service.upgradeCorrection(constraintId, {
-        publicOnly: opts.publicOnly,
-        privateOnly: opts.private,
-      });
-      // The proof packet is memory too. Persist it through the same one-home funnel as
-      // captures so a shared/private proposal cannot remain stranded in one teammate's
-      // overlay after the command reports success. Proposed stays non-authoritative.
-      const artifactHome = upgrade.policy
-        ? service.repository.homeOfPolicy(upgrade.policy.id)
-        : opts.publicOnly ? "public"
-          : opts.private || store.unified || upgrade.evidence.data_class === "private" ? "private" : "public";
-      pumpMemoryHome(store, root, artifactHome ?? "private", `hunch: prove correction ${constraintId}`);
-      if (opts.json) {
-        console.log(JSON.stringify(upgrade, null, 2));
-      } else if (upgrade.review && upgrade.policy) {
-        console.log(`READY FOR REVIEW  ${upgrade.policy.id}`);
-        console.log(`  rule: ${upgrade.review.rule}`);
-        console.log(`  meaning: ${upgrade.review.meaning}`);
-        console.log(`  why: ${upgrade.review.why}`);
-        console.log(`  catches: ${upgrade.review.catches}`);
-        console.log(`  does not catch: ${upgrade.review.does_not_catch}`);
-        console.log(`  authority: ${upgrade.review.authority} — this operation did not activate anything`);
-        console.log(`  next: ${upgrade.review.next_action}`);
-        console.log(`  details: hunch policy card ${upgrade.policy.id}`);
-      } else {
-        console.log(`CORRECTION ${upgrade.status.toUpperCase().replaceAll("_", " ")}  ${upgrade.correction_id}`);
-        console.log(`  reason: ${upgrade.reason}`);
-        console.log("  immediate legacy guard: retained");
-        console.log("  authority: none — no policy was activated");
-      }
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-policyCmd
   .command("plan")
   .description("Show how a draft would be tested.")
   .argument("<id>", "policy id")
@@ -3658,7 +3568,7 @@ policyCmd
       console.log(`  mutations: ${proof.mutations.violated}/${proof.mutations.total} caught · ${Object.keys(proof.mutations.operator_coverage).join(", ") || "none"}`);
       for (const limitation of proof.limitations) console.log(`  limitation: ${limitation}`);
       console.log(policy.activation_gate?.status === "blocked"
-        ? `  next: inspect hunch policy card ${policy.id}; activation is blocked until source-currentness is implemented and cleared`
+        ? `  next: inspect hunch policy card ${policy.id}; this draft can never be activated; drop it with hunch policy retire ${policy.id} --actor human:<you> --reason "..."`
         : "  next: hunch policy accept " + policy.id + " --advisory|--blocking --actor human:<identity>");
     } catch (e) {
       fail((e as Error).message);
@@ -3957,83 +3867,12 @@ policyCmd
     }
   });
 
+registerRemovedCommands(policyCmd, "policy");
+
 // ---- constitution (deterministic evidence -> candidate bootstrap) --------
 const constitutionCmd = program
   .command("constitution")
   .description("Look for policy drafts in what is already recorded.");
-
-constitutionCmd
-  .command("scorecard")
-  .description("Score a file of test cases for drafting. For Hunch's own development.")
-  .argument("[file]", "path to a version-1 EXP-03 JSON case bank", join(dirname(fileURLToPath(import.meta.url)), "../../bench/constitution-exp03-v1.json"))
-  .option("--json", "emit the canonical scorecard as JSON")
-  .action((file: string, opts: { json?: boolean }) => {
-    try {
-      const scorecard = scoreCompilerCaseBank(JSON.parse(readFileSync(resolve(file), "utf8")));
-      console.log(opts.json ? JSON.stringify(scorecard, null, 2) : renderCompilerScorecard(scorecard));
-      if (!scorecard.passed) process.exitCode = 1;
-    } catch (e) {
-      fail((e as Error).message);
-    }
-  });
-
-constitutionCmd
-  .command("ingest")
-  .description("Collect corrections, failures and documents to draft from.")
-  .option("--since <duration>", "evidence window, e.g. 90d or 12w", "90d")
-  .option("--max-events <n>", "maximum events normalized in one run (hard-capped at 200)", "100")
-  .option("--instructions", "hash-normalize bounded committed instruction and ADR markdown")
-  .option("--from <files...>", "strict local review/conversation/PR export JSON file(s)")
-  .option("--public-only", "read/write only public records")
-  .option("--private", "read/write only the configured private overlay")
-  .action((opts: { since: string; maxEvents: string; instructions?: boolean; from?: string[]; publicOnly?: boolean; private?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      const maxEvents = Number(opts.maxEvents);
-      if (!Number.isFinite(maxEvents) || maxEvents <= 0) throw new Error("--max-events must be a positive number");
-      const report = new ConstitutionService(store, root).ingest({
-        since: opts.since,
-        maxEvents,
-        instructions: opts.instructions,
-        importFiles: opts.from,
-        publicOnly: opts.publicOnly,
-        privateOnly: opts.private,
-      });
-      console.log(`Constitution evidence ingest: scanned ${report.scanned} record(s), ${report.eligible} eligible`);
-      console.log(`  ${report.normalized} normalized · ${report.existing} existing · ${report.covered} covered · ${report.uncompilable} uncompilable · ${report.excluded} excluded`);
-      for (const event of report.events) {
-        console.log(`  ${event.id} [${event.kind}/${event.compiler?.status ?? "normalized"}] ${event.text_ref ?? ""}`);
-      }
-      console.log("  authority: none; ingestion never proves, proposes, activates, or blocks.");
-      const homes: MemoryHome[] = opts.publicOnly ? ["public"] : opts.private ? ["private"] : store.unified ? ["private"] : store.privateDir ? ["public", "private"] : ["public"];
-      pumpMemoryHomes(store, root, homes, "hunch: ingest Constitution evidence");
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-constitutionCmd
-  .command("delta")
-  .description("Show what a fix changed, and which policies it could become.")
-  .argument("<decision-id>", "git-anchored decision id")
-  .option("--public-only", "read only the public decision and graph")
-  .option("--private", "read only the configured private overlay decision and union graph")
-  .action((decisionId: string, opts: { publicOnly?: boolean; private?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      const inspection = new ConstitutionService(store, root).inspectStructural(decisionId, {
-        publicOnly: opts.publicOnly,
-        privateOnly: opts.private,
-      });
-      console.log(JSON.stringify(inspection, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
 
 constitutionCmd
   .command("bootstrap")
@@ -4076,535 +3915,19 @@ constitutionCmd
     }
   });
 
-constitutionCmd
-  .command("g2")
-  .description("Inspect exact private G2 evidence; optionally append a human plan, runbook rehearsal, or candidate review. Never grants policy authority.")
-  .option("--plan <file>", "append a private human-selected G2 plan from JSON")
-  .option("--rehearse <runbook-id>", "append a rehearsal receipt for the exact current private runbook content")
-  .option("--attest <candidate-id>", "append an exact private human selection or rejection for one reviewed candidate")
-  .option("--observe", "record at most one private shadow observation per selected policy for the current real HEAD/graph")
-  .option("--backfill <n>", "atomically record shadow observations across up to n real first-parent commits after an all-policy preflight")
-  .option("--drill <category>", "execute one exact selected operational runbook drill, or all seven with category=all; writes no evidence")
-  .option("--queue <limit>", "return the bounded current-proof queue of unclassified G2 shadow violations")
-  .option("--candidates <limit>", "return a bounded read-only review packet of exact fix-history candidates requiring human attestation")
-  .option("--behavior-candidates <limit>", "derive bounded behavior-level candidates from rejected grounded proxies plus newly added regression tests")
-  .option("--behavior-decision <decision-id>", "scope behavior review/replay/materialization to one exact current human-confirmed decision")
-  .option("--behavior-replay <candidate-id>", "run one exact behavior candidate in disposable known-bad/good worktrees")
-  .option("--behavior-deps <candidate-id>", "explicitly build or validate content-addressed historical dependency snapshots for one behavior candidate")
-  .option("--behavior-attest <candidate-id>", "append an exact private human selection or rejection bound to a snapshot-backed behavior replay")
-  .option("--behavior-materialize", "assess current selected behavior attestations against the exact supported Policy IR without creating artifacts")
-  .option("--behavior-policy-materialize", "materialize and P3-prove every current selected behavior as a private non-authoritative policy proposal")
-  .option("--behavior-review-hash <hash>", "exact behavior-candidate review content hash being replayed or provisioned")
-  .option("--allow-install-script <packages...>", "dependency packages explicitly allowed to run lifecycle scripts while building --behavior-deps")
-  .option("--dependency-timeout-ms <n>", "timeout for each npm dependency snapshot operation", "300000")
-  .option("--candidate-since <window>", "git history window for candidate review or attestation", "180d")
-  .option("--candidate-commits <n>", "maximum fix-labeled commits inspected for candidate review or attestation", "100")
-  .option("--candidate-limit <n>", "exact review-packet limit used by --attest or --behavior-replay", "30")
-  .option("--review-hash <hash>", "exact candidate review content hash being attested")
-  .option("--disposition <value>", "candidate disposition: selected | rejected")
-  .option("--result <result>", "rehearsal result: passed | failed")
-  .option("--actor <actor>", "explicit human actor (human:, github:, or git:)")
-  .option("--evidence <hashes...>", "one or more sha1 evidence hashes for a rehearsal")
-  .option("--notes <text>", "rehearsal evidence notes")
-  .option("--reason <text>", "candidate selection or rejection rationale")
-  .option("--supersedes <id>", "current rehearsal or candidate attestation corrected by this append-only receipt")
-  .option("--strict", "exit nonzero while the packet is not eligible for explicit human G2 signoff")
-  .action((opts: { plan?: string; rehearse?: string; attest?: string; observe?: boolean; backfill?: string; drill?: string; queue?: string; candidates?: string; behaviorCandidates?: string; behaviorDecision?: string; behaviorReplay?: string; behaviorDeps?: string; behaviorAttest?: string; behaviorMaterialize?: boolean; behaviorPolicyMaterialize?: boolean; behaviorReviewHash?: string; allowInstallScript?: string[]; dependencyTimeoutMs: string; candidateSince: string; candidateCommits: string; candidateLimit: string; reviewHash?: string; disposition?: string; result?: string; actor?: string; evidence?: string[]; notes?: string; reason?: string; supersedes?: string; strict?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      const queueRequested = opts.queue !== undefined;
-      const candidatesRequested = opts.candidates !== undefined;
-      const behaviorCandidatesRequested = opts.behaviorCandidates !== undefined;
-      const behaviorReplayRequested = opts.behaviorReplay !== undefined;
-      const behaviorDepsRequested = opts.behaviorDeps !== undefined;
-      const behaviorAttestRequested = opts.behaviorAttest !== undefined;
-      const behaviorMaterializeRequested = opts.behaviorMaterialize === true;
-      const behaviorPolicyMaterializeRequested = opts.behaviorPolicyMaterialize === true;
-      const backfillRequested = opts.backfill !== undefined;
-      const drillRequested = opts.drill !== undefined;
-      const behaviorActionRequested = behaviorCandidatesRequested || behaviorReplayRequested || behaviorDepsRequested
-        || behaviorAttestRequested || behaviorMaterializeRequested || behaviorPolicyMaterializeRequested;
-      const attestRequested = opts.attest !== undefined;
-      const actions = [!!opts.plan, !!opts.rehearse, attestRequested, !!opts.observe, backfillRequested, drillRequested, queueRequested, candidatesRequested, behaviorCandidatesRequested, behaviorReplayRequested, behaviorDepsRequested, behaviorAttestRequested, behaviorMaterializeRequested, behaviorPolicyMaterializeRequested].filter(Boolean).length;
-      const writesPrivateMemory = !!opts.plan || !!opts.rehearse || attestRequested || !!opts.observe
-        || backfillRequested || behaviorAttestRequested || behaviorPolicyMaterializeRequested;
-      if (actions > 1) throw new Error("choose only one G2 plan, rehearsal, structural attestation, observation, historical backfill, operational drill, queue, structural candidate, behavior candidate, behavior replay, dependency snapshot, behavior attestation, behavior assessment, or behavior policy materialization action");
-      if (opts.allowInstallScript && !behaviorDepsRequested && !behaviorPolicyMaterializeRequested) throw new Error("--allow-install-script requires --behavior-deps or --behavior-policy-materialize");
-      if (opts.behaviorDecision && !behaviorActionRequested) throw new Error("--behavior-decision requires a behavior candidate, replay, dependency, attestation, assessment, or materialization action");
-      const service = new ConstitutionService(store, root);
-      let output: unknown;
-      if (opts.plan) {
-        const appended = service.createG2Plan(JSON.parse(readFileSync(resolve(opts.plan), "utf8")) as CompileG2PlanInput);
-        output = { appended, readiness: service.g2Readiness() };
-      } else if (attestRequested) {
-        if (opts.result || opts.evidence || opts.notes) throw new Error("--attest does not accept rehearsal --result, --evidence, or --notes");
-        if (!opts.reviewHash) throw new Error("--attest requires --review-hash");
-        if (opts.disposition !== "selected" && opts.disposition !== "rejected") throw new Error("--attest requires --disposition selected|rejected");
-        if (!opts.actor) throw new Error("--attest requires --actor");
-        if (!opts.reason) throw new Error("--attest requires --reason");
-        const reviewOptions = {
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-        };
-        const appended = service.attestG2Candidate(opts.attest!, opts.reviewHash, opts.disposition, opts.actor, opts.reason, {
-          ...reviewOptions,
-          supersedes: opts.supersedes,
-        });
-        output = { appended, review: service.g2CandidateReview(reviewOptions) };
-      } else if (opts.rehearse) {
-        if (opts.reviewHash || opts.disposition || opts.reason) throw new Error("--rehearse does not accept candidate --review-hash, --disposition, or --reason");
-        if (opts.result !== "passed" && opts.result !== "failed") throw new Error("--rehearse requires --result passed|failed");
-        if (!opts.actor) throw new Error("--rehearse requires --actor");
-        if (!opts.evidence?.length) throw new Error("--rehearse requires at least one --evidence sha1 hash");
-        if (!opts.notes) throw new Error("--rehearse requires --notes");
-        const appended = service.recordRunbookRehearsal(opts.rehearse, opts.result, opts.actor, opts.evidence, opts.notes, { supersedes: opts.supersedes });
-        output = { appended, readiness: service.g2Readiness() };
-      } else if (opts.observe) {
-        indexRepo(store, root, { churn: false, requireClean: true });
-        store.reindex();
-        pumpMemoryHome(store, root, "public", "hunch: refresh Constitution G2 observation graph");
-        output = { sweep: service.g2ShadowSweep(), readiness: service.g2Readiness() };
-      } else if (backfillRequested) {
-        output = { backfill: service.g2ShadowBackfill(Number(opts.backfill)), readiness: service.g2Readiness() };
-      } else if (drillRequested) {
-        const categories = opts.drill === "all" ? [...G2_RUNBOOK_CATEGORIES] : G2_RUNBOOK_CATEGORIES.filter((category) => category === opts.drill);
-        if (!categories.length) throw new Error(`--drill must be all or one of: ${G2_RUNBOOK_CATEGORIES.join(", ")}`);
-        output = { drills: categories.map((category) => service.g2OperationalDrill(category)), readiness: service.g2Readiness() };
-      } else if (queueRequested) {
-        output = service.g2ShadowQueue(Number(opts.queue));
-      } else if (candidatesRequested) {
-        output = service.g2CandidateReview({ since: opts.candidateSince, maxCommits: Number(opts.candidateCommits), limit: Number(opts.candidates) });
-      } else if (behaviorCandidatesRequested) {
-        if (opts.behaviorReviewHash) throw new Error("--behavior-candidates does not accept --behavior-review-hash");
-        output = service.g2BehaviorCandidateReview({ since: opts.candidateSince, maxCommits: Number(opts.candidateCommits), limit: Number(opts.behaviorCandidates), decisionId: opts.behaviorDecision });
-      } else if (behaviorReplayRequested) {
-        if (!opts.behaviorReviewHash) throw new Error("--behavior-replay requires --behavior-review-hash");
-        if (opts.result || opts.actor || opts.evidence || opts.notes || opts.reason || opts.reviewHash || opts.disposition || opts.supersedes || opts.allowInstallScript) {
-          throw new Error("--behavior-replay accepts no human evidence or structural-attestation options");
-        }
-        output = service.g2BehaviorCandidateReplay(opts.behaviorReplay!, opts.behaviorReviewHash, {
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-          decisionId: opts.behaviorDecision,
-        });
-      } else if (behaviorDepsRequested) {
-        if (!opts.behaviorReviewHash) throw new Error("--behavior-deps requires --behavior-review-hash");
-        if (opts.result || opts.actor || opts.evidence || opts.notes || opts.reason || opts.reviewHash || opts.disposition || opts.supersedes) {
-          throw new Error("--behavior-deps accepts no human evidence or structural-attestation options");
-        }
-        output = service.g2BehaviorDependencySnapshots(opts.behaviorDeps!, opts.behaviorReviewHash, {
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-          decisionId: opts.behaviorDecision,
-          allowInstallScripts: opts.allowInstallScript ?? [],
-          timeoutMs: Number(opts.dependencyTimeoutMs),
-        });
-      } else if (behaviorAttestRequested) {
-        if (!opts.behaviorReviewHash) throw new Error("--behavior-attest requires --behavior-review-hash");
-        if (opts.disposition !== "selected" && opts.disposition !== "rejected") throw new Error("--behavior-attest requires --disposition selected|rejected");
-        if (!opts.actor) throw new Error("--behavior-attest requires --actor");
-        if (!opts.reason) throw new Error("--behavior-attest requires --reason");
-        if (opts.result || opts.evidence || opts.notes || opts.reviewHash || opts.allowInstallScript) {
-          throw new Error("--behavior-attest accepts no rehearsal, structural-review, or dependency-install options");
-        }
-        const reviewOptions = {
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-          decisionId: opts.behaviorDecision,
-        };
-        const appended = service.attestG2BehaviorCandidate(
-          opts.behaviorAttest!,
-          opts.behaviorReviewHash,
-          opts.disposition,
-          opts.actor,
-          opts.reason,
-          { ...reviewOptions, supersedes: opts.supersedes },
-        );
-        output = { appended, review: service.g2BehaviorCandidateReview(reviewOptions) };
-      } else if (behaviorMaterializeRequested) {
-        if (opts.result || opts.actor || opts.evidence || opts.notes || opts.reason || opts.reviewHash || opts.disposition || opts.supersedes || opts.behaviorReviewHash || opts.allowInstallScript) {
-          throw new Error("--behavior-materialize accepts no human evidence, review-hash, or dependency-install options");
-        }
-        output = service.g2BehaviorMaterializationAssessment({
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-          decisionId: opts.behaviorDecision,
-        });
-      } else if (behaviorPolicyMaterializeRequested) {
-        if (opts.result || opts.actor || opts.evidence || opts.notes || opts.reason || opts.reviewHash || opts.disposition || opts.supersedes || opts.behaviorReviewHash) {
-          throw new Error("--behavior-policy-materialize accepts no human evidence or review-hash options");
-        }
-        output = service.g2BehaviorPolicyMaterialize({
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-          decisionId: opts.behaviorDecision,
-          allowInstallScripts: opts.allowInstallScript ?? [],
-          dependencyTimeoutMs: Number(opts.dependencyTimeoutMs),
-        });
-      } else if (opts.result || opts.actor || opts.evidence || opts.notes || opts.reason || opts.reviewHash || opts.disposition || opts.supersedes || opts.behaviorReviewHash || opts.allowInstallScript) {
-        throw new Error("human evidence options require --rehearse <runbook-id> or --attest <candidate-id>");
-      } else {
-        output = service.g2Readiness();
-      }
-      const readiness = service.g2Readiness();
-      if (writesPrivateMemory) pumpMemoryHome(store, root, "private", "hunch: update Constitution G2 evidence");
-      console.log(JSON.stringify(output, null, 2));
-      if (opts.strict && readiness.recommendation !== "eligible_for_human_g2_signoff") process.exitCode = 1;
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-constitutionCmd
-  .command("g3")
-  .description("Inspect exact private G3 advisory evidence; optionally append a preregistration, human plan, proof review, or executable adapter receipt. Never signs off G3.")
-  .option("--experiment <file>", "append an immutable private EXP-01 or EXP-03 preregistration from JSON")
-  .option("--plan <file>", "append a private human-selected G3 plan bound to exact G2 readiness and experiment records")
-  .option("--review <file>", "append a measured human proof-card review for one plan-selected policy")
-  .option("--conformance", "execute and append the exact current plan's supported three-client adapter fixture")
-  .option("--timeout-ms <n>", "timeout for the executable adapter conformance fixture", "180000")
-  .option("--strict", "exit nonzero while the packet is not eligible for explicit human G3 signoff")
-  .action((opts: { experiment?: string; plan?: string; review?: string; conformance?: boolean; timeoutMs: string; strict?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      const actions = [!!opts.experiment, !!opts.plan, !!opts.review, !!opts.conformance].filter(Boolean).length;
-      if (actions > 1) throw new Error("choose only one G3 preregistration, plan, proof review, or adapter-conformance action");
-      const service = new ConstitutionService(store, root);
-      let output: unknown;
-      if (opts.experiment) {
-        const appended = service.registerG3Experiment(JSON.parse(readFileSync(resolve(opts.experiment), "utf8")) as CompileExperimentPreregistrationInput);
-        output = { appended, readiness: service.g3Readiness() };
-      } else if (opts.plan) {
-        const appended = service.createG3Plan(JSON.parse(readFileSync(resolve(opts.plan), "utf8")) as CompileG3PlanInput);
-        output = { appended, readiness: service.g3Readiness() };
-      } else if (opts.review) {
-        const input = JSON.parse(readFileSync(resolve(opts.review), "utf8")) as Parameters<ConstitutionService["recordG3ProofReview"]>[0];
-        const appended = service.recordG3ProofReview(input);
-        output = { appended, readiness: service.g3Readiness() };
-      } else if (opts.conformance) {
-        const appended = service.g3AdapterConformance({ timeoutMs: Number(opts.timeoutMs) });
-        output = { appended, readiness: service.g3Readiness() };
-      } else {
-        output = service.g3Readiness();
-      }
-      const readiness = service.g3Readiness();
-      if (actions) pumpMemoryHome(store, root, "private", "hunch: update Constitution G3 evidence");
-      console.log(JSON.stringify(output, null, 2));
-      if (opts.strict && readiness.recommendation !== "eligible_for_human_g3_signoff") process.exitCode = 1;
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-// ---- experiment (fresh preregistration-bound execution) -----------------
-const experimentCmd = program
-  .command("experiment")
-  .description("Lock, execute, review, and report fresh private preregistered experiments. No result grants policy authority.");
-
-experimentCmd
-  .command("validate")
-  .description("Validate and content-address a draft case bank against the current preregistration without writing it.")
-  .argument("<file>", "case bank JSON input")
-  .action((file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as CompileExperimentCaseBankInput;
-      console.log(JSON.stringify(new ConstitutionService(store, root).validateExperimentCaseBank(input), null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("prepare")
-  .description("Lock a fresh private case bank to the exact current preregistration before assignment.")
-  .argument("<file>", "case bank JSON input")
-  .action((file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as CompileExperimentCaseBankInput;
-      const service = new ConstitutionService(store, root);
-      const bank = service.lockExperimentCaseBank(input);
-      pumpMemoryHome(store, root, "private", "hunch: prepare Constitution experiment");
-      console.log(JSON.stringify(bank, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("create")
-  .description("Create one immutable balanced assignment manifest; one run is allowed per preregistration.")
-  .argument("<case-bank-id>", "locked private case bank id")
-  .requiredOption("--sample-per-arm <n>", "full preregistered target per arm; the minimum is only a checkpoint")
-  .requiredOption("--actor <actor>", "explicit owner (human:, git:, or github:)")
-  .requiredOption("--reason <text>", "why this exact run manifest is being created")
-  .option("--provider <provider>", "EXP-01 subscription CLI: claude-cli | codex-cli")
-  .option("--model <model>", "exact EXP-01 model version or alias")
-  .option("--max-turns <n>", "maximum agent turns for every EXP-01 assignment", "40")
-  .action((caseBankId: string, opts: { samplePerArm: string; actor: string; reason: string; provider?: string; model?: string; maxTurns: string }) => {
-    const { store, root } = storeFor();
-    try {
-      const service = new ConstitutionService(store, root);
-      const bank = service.experimentRepository.listCaseBanks().find((item) => item.id === caseBankId);
-      if (!bank) throw new Error(`unknown private experiment case bank: ${caseBankId}`);
-      if (bank.experiment === "EXP-01" && opts.provider !== "claude-cli" && opts.provider !== "codex-cli") {
-        throw new Error("EXP-01 run creation requires explicit --provider claude-cli|codex-cli; Hunch never chooses which subscription to spend");
-      }
-      if (bank.experiment === "EXP-01" && !opts.model) throw new Error("EXP-01 run creation requires an exact --model stratum");
-      if (bank.experiment === "EXP-03" && (opts.provider || opts.model)) throw new Error("EXP-03 is a human-review experiment and accepts no model provider");
-      const provider = opts.provider as "claude-cli" | "codex-cli" | undefined;
-      const appended = service.createExperimentRun(caseBankId, {
-        sample_per_arm: Number(opts.samplePerArm),
-        ...(provider ? { provider, provider_version: subscriptionCliVersion(provider), model_version: opts.model, max_turns: Number(opts.maxTurns) } : {}),
-        actor: opts.actor,
-        reason: opts.reason,
-      });
-      pumpMemoryHome(store, root, "private", `hunch: create Constitution experiment ${appended.id}`);
-      console.log(JSON.stringify({ appended, report: service.experimentReport(appended.id) }, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("run")
-  .description("Execute the next pending EXP-01 assignments with the manifest-selected subscription CLI.")
-  .argument("<run-id>", "immutable experiment run id")
-  .option("--limit <n>", "maximum assignments to execute in this invocation", "1")
-  .option("--timeout-ms <n>", "per-assignment subscription CLI timeout", "1800000")
-  .action((runId: string, opts: { limit: string; timeoutMs: string }) => {
-    const { store, root } = storeFor();
-    try {
-      const service = new ConstitutionService(store, root);
-      const executed = service.executeExperimentRun(runId, {
-        limit: Number(opts.limit),
-        timeoutMs: Number(opts.timeoutMs),
-      });
-      pumpMemoryHome(store, root, "private", `hunch: execute Constitution experiment ${runId}`);
-      console.log(JSON.stringify(executed, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("qualify")
-  .description("Record a passing excluded comprehension check before an EXP-03 revision-2 timed review.")
-  .argument("<file>", "reviewer qualification JSON")
-  .action((file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as Parameters<ConstitutionService["qualifyExperimentReviewer"]>[0];
-      const service = new ConstitutionService(store, root);
-      const qualification = service.qualifyExperimentReviewer(input);
-      pumpMemoryHome(store, root, "private", "hunch: qualify Constitution experiment reviewer");
-      console.log(JSON.stringify(qualification, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("next")
-  .description("Start or resume the next randomized EXP-03 human review and return only its assigned treatment.")
-  .argument("<run-id>", "immutable experiment run id")
-  .requiredOption("--reviewer <actor>", "explicit human reviewer")
-  .action((runId: string, opts: { reviewer: string }) => {
-    const { store, root } = storeFor();
-    try {
-      const service = new ConstitutionService(store, root);
-      const review = service.nextExperimentReview(runId, opts.reviewer);
-      pumpMemoryHome(store, root, "private", `hunch: start Constitution experiment review ${runId}`);
-      console.log(JSON.stringify(review, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("submit")
-  .description("Complete a machine-timed EXP-03 review; duration is derived from the append-only start record.")
-  .argument("<run-id>", "immutable experiment run id")
-  .argument("<assignment-id>", "assignment returned by experiment next")
-  .argument("<file>", "review outcome JSON without a duration field")
-  .action((runId: string, assignmentId: string, file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as Parameters<ConstitutionService["submitExperimentReview"]>[2];
-      const service = new ConstitutionService(store, root);
-      const appended = service.submitExperimentReview(runId, assignmentId, input);
-      pumpMemoryHome(store, root, "private", `hunch: submit Constitution experiment review ${runId}`);
-      console.log(JSON.stringify({ appended, report: service.experimentReport(runId) }, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("respond")
-  .description("Complete a revision-2 EXP-03 review with the standardized plain-language response: one choice, the rule you keep (accept/edit), one sentence of reasoning. Duration derives from the append-only start record; metrics are mapped deterministically — never hand-crafted.")
-  .argument("<run-id>", "immutable experiment run id")
-  .argument("<assignment-id>", "assignment returned by experiment next")
-  .requiredOption("--reviewer <actor>", "explicit human reviewer (human:name)")
-  .requiredOption("--choice <choice>", "accept | edit | reject | cannot_decide")
-  .requiredOption("--reason <text>", "one plain-language sentence")
-  .option("--rule <text>", "the rule exactly as it should be recorded (required for accept/edit)")
-  .option("--rule-file <file>", "read the rule text from a file instead of --rule")
-  .option("--inspected", "arm C only: you looked at the supporting checks before answering")
-  .option("--confirmed-private-leak", "record an independently confirmed private leak incident")
-  .option("--data-loss", "record a data loss/corruption incident")
-  .option("--unsafe-evaluator", "record unsafe evaluator behavior")
-  .action((runId: string, assignmentId: string, opts: { reviewer: string; choice: string; reason: string; rule?: string; ruleFile?: string; inspected?: boolean; confirmedPrivateLeak?: boolean; dataLoss?: boolean; unsafeEvaluator?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      if (opts.rule && opts.ruleFile) throw new Error("pass --rule or --rule-file, not both");
-      const rule = opts.ruleFile ? readFileSync(resolve(opts.ruleFile), "utf8") : opts.rule ?? null;
-      const service = new ConstitutionService(store, root);
-      const appended = service.respondExperimentReview(runId, assignmentId, {
-        reviewer: opts.reviewer,
-        choice: opts.choice as "accept" | "edit" | "reject" | "cannot_decide",
-        rule_text: rule,
-        reason: opts.reason,
-        inspected_supporting_checks: !!opts.inspected,
-        confirmed_private_leak: !!opts.confirmedPrivateLeak,
-        data_loss_or_corruption: !!opts.dataLoss,
-        unsafe_evaluator_behavior: !!opts.unsafeEvaluator,
-      });
-      pumpMemoryHome(store, root, "private", `hunch: respond to Constitution experiment ${runId}`);
-      console.log(JSON.stringify({ appended, report: service.experimentReport(runId) }, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("followup")
-  .description("Append the preregistered seven-day EXP-03 reversal measurement.")
-  .argument("<run-id>", "immutable experiment run id")
-  .argument("<assignment-id>", "completed review assignment")
-  .argument("<file>", "follow-up JSON")
-  .action((runId: string, assignmentId: string, file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as Parameters<ConstitutionService["recordExperimentFollowup"]>[2];
-      const service = new ConstitutionService(store, root);
-      const appended = service.recordExperimentFollowup(runId, assignmentId, input);
-      pumpMemoryHome(store, root, "private", `hunch: follow up Constitution experiment ${runId}`);
-      console.log(JSON.stringify({ appended, report: service.experimentReport(runId) }, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("stop")
-  .description("Irreversibly stop a run for a preregistered safety/privacy or provider-wide inability condition.")
-  .argument("<run-id>", "immutable experiment run id")
-  .argument("<file>", "stop receipt JSON with category, actor, reason, and evidence_hashes")
-  .action((runId: string, file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as Parameters<ConstitutionService["stopExperiment"]>[1];
-      const service = new ConstitutionService(store, root);
-      const appended = service.stopExperiment(runId, input);
-      pumpMemoryHome(store, root, "private", `hunch: stop Constitution experiment ${runId}`);
-      console.log(JSON.stringify({ appended, report: service.experimentReport(runId) }, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-for (const command of ["status", "report"] as const) {
-  experimentCmd
-    .command(command)
-    .description(command === "status" ? "Show raw denominators and remaining assignments." : "Emit the deterministic preregistration-bound analysis receipt.")
-    .argument("<run-id>", "immutable experiment run id")
-    .action((runId: string) => {
-      const { store, root } = storeFor();
-      try {
-        console.log(JSON.stringify(new ConstitutionService(store, root).experimentReport(runId), null, 2));
-      } catch (e) {
-        fail((e as Error).message);
-      } finally {
-        store.close();
-      }
-    });
-}
-
-// ---- landscape (review + explicitly adopt exact repository candidates) ---
-const landscapeCmd = program
-  .command("landscape")
-  .description("Review exact-revision Engineering Landscape candidates and explicitly adopt them into the graph.");
-
-landscapeCmd
-  .command("review")
-  .description("Discover a read-only, hash-bound candidate set. This command never writes graph authority.")
-  .option("--ref <ref>", "Git commit/ref to inspect", "HEAD")
-  .option("--json", "emit the complete machine-readable discovery envelope")
-  .action((opts: { ref: string; json?: boolean }) => {
-    const root = findRoot();
-    const discovery = discoverRepositoryLandscape(root, opts.ref);
-    if (opts.json) {
-      console.log(JSON.stringify(discovery, null, 2));
-      return;
-    }
-    console.log(`Landscape candidates at ${discovery.sourceRevision}`);
-    console.log(`Discovery: ${discovery.discoveryHash}`);
-    console.log(`Repository identity: ${discovery.repositoryRootIdentity}\n`);
-    console.log(`RESOURCES (${discovery.resources.length})`);
-    for (const candidate of discovery.resources) {
-      console.log(`  ${candidate.candidateHash}  ${candidate.record.id}  ${candidate.record.name}`);
-    }
-    console.log(`\nRELATIONSHIPS (${discovery.relationships.length})`);
-    for (const candidate of discovery.relationships) {
-      console.log(`  ${candidate.candidateHash}  ${candidate.record.from} --${candidate.record.type}--> ${candidate.record.to}`);
-    }
-    if (discovery.issues.length) {
-      console.log(`\nISSUES (${discovery.issues.length})`);
-      for (const issue of discovery.issues) {
-        console.log(`  ${issue.code}  ${issue.sourcePath}${issue.sourceField ? `#${issue.sourceField}` : ""} — ${issue.detail}`);
-      }
-    }
-    console.log("\nNothing was written. Review the candidates, then adopt all of them with:");
-    console.log(`  hunch landscape adopt --ref ${discovery.sourceRevision} --expected ${discovery.discoveryHash} --all --reviewed-by <you>${discovery.issues.length ? " --acknowledge-issues" : ""}`);
-    console.log("Or pass --candidate <hash...> to adopt an explicit subset; relationships require both endpoint resources.");
-  });
+registerRemovedCommands(constitutionCmd, "constitution");
 
 // ---- dna (read-only, exact-revision repository convention profile) -------
 const dnaCmd = program
   .command("dna")
-  .description("See the project's habits.");
+  .description("The project on one card: why it is the way it is, how the team writes, and what Hunch takes.")
+  .action(async () => {
+    const [{ dnaCard }, { measureFootprint }] = await Promise.all([import("./dnaCard.js"), import("../core/footprint.js")]);
+    const root = findRoot();
+    if (!hasMemory(root)) return void answeredAbove(root, ["dna"]);
+    const footprint = await measureFootprint(root), { store } = storeFor();
+    try { console.log(dnaCard(store, root, footprint)); } finally { store.close(); }
+  });
 
 dnaCmd
   .command("inspect")
@@ -4703,84 +4026,6 @@ dnaCmd
       console.log("Observation only; no Project DNA profile or graph authority was rewritten.");
     } catch (error) {
       fail(error instanceof Error ? error.message : String(error));
-    }
-  });
-
-landscapeCmd
-  .command("adopt")
-  .description("Human-confirm a reviewed candidate set and write only those exact records through Hunch's normal graph boundary.")
-  .option("--ref <ref>", "exact Git commit/ref that was reviewed", "HEAD")
-  .requiredOption("--expected <hash>", "discovery hash printed by landscape review")
-  .requiredOption("--reviewed-by <label>", "credential-free operator/reviewer label")
-  .option("--all", "adopt every candidate in the reviewed discovery")
-  .option("--candidate <hashes...>", "adopt only these candidate hashes")
-  .option("--acknowledge-issues", "confirm that the printed discovery issues were reviewed")
-  .option("--refresh-reviewed", "replace only byte-proven records from an older reviewed exact revision")
-  .action((opts: {
-    ref: string;
-    expected: string;
-    reviewedBy: string;
-    all?: boolean;
-    candidate?: string[];
-    acknowledgeIssues?: boolean;
-    refreshReviewed?: boolean;
-  }) => {
-    if (opts.all && opts.candidate?.length) return fail("choose either --all or --candidate, not both");
-    if (!opts.all && !opts.candidate?.length) return fail("choose --all or name reviewed hashes with --candidate <hashes...>");
-    if (opts.refreshReviewed && !opts.all) return fail("--refresh-reviewed requires --all so the complete prior review can be proven");
-    const { store, root } = storeFor();
-    try {
-      const discovery = discoverRepositoryLandscape(root, opts.ref);
-      const existingResources = store.recs("resources");
-      const existingRelationships = store.recs("edges");
-      const selectedHashes = new Set(opts.all
-        ? [...discovery.resources, ...discovery.relationships].map((candidate) => candidate.candidateHash)
-        : opts.candidate!);
-      const selectedIds = new Set(
-        [...discovery.resources, ...discovery.relationships]
-          .filter((candidate) => selectedHashes.has(candidate.candidateHash))
-          .map((candidate) => candidate.record.id),
-      );
-      const previousRevisions = opts.refreshReviewed
-        ? [...new Set([...existingResources, ...existingRelationships]
-          .filter((record) => selectedIds.has(record.id))
-          .map((record) => record.currentness?.source_revision)
-          .filter((revision): revision is string => Boolean(revision) && revision !== discovery.sourceRevision))]
-          .sort(compareCodeUnits)
-        : [];
-      if (previousRevisions.length > MAX_LANDSCAPE_REFRESH_REVISIONS) {
-        return fail(`reviewed refresh needs ${previousRevisions.length} prior revisions; the safe limit is ${MAX_LANDSCAPE_REFRESH_REVISIONS}`);
-      }
-      const previousDiscoveries = previousRevisions.map((revision) => discoverRepositoryLandscape(root, revision));
-      const plan = planLandscapeAdoption({
-        discovery,
-        expectedDiscoveryHash: opts.expected,
-        reviewer: opts.reviewedBy,
-        candidateHashes: opts.all ? "all" : opts.candidate!,
-        acknowledgeIssues: opts.acknowledgeIssues,
-        existingResources,
-        existingRelationships,
-        refreshReviewed: opts.refreshReviewed,
-        previousDiscoveries,
-      });
-      // Reviewed relationships are stored in the edges index and nowhere else, so a gitignored
-      // index would lose them on the next clone.
-      if (plan.relationshipsToWrite.length && store.captureHome(false, "edges") === "public" && indexIsLocal(hunchPaths(root))) {
-        return fail("this repository keeps .hunch/edges out of git (\"index\": \"local\" in .hunch/config.json), so reviewed relationships would be lost on the next clone. Remove that setting and the hunch local index block in .gitignore first.");
-      }
-      for (const resource of plan.resourcesToWrite) store.putCapture("resources", resource);
-      for (const relationship of plan.relationshipsToWrite) store.putCapture("edges", relationship);
-      store.reindex();
-      if (plan.resourcesToWrite.length || plan.relationshipsToWrite.length) {
-        pumpMemoryHome(store, root, store.captureHome(false, "resources"), "hunch: adopt reviewed Engineering Landscape candidates");
-      }
-      console.log(JSON.stringify(plan.receipt, null, 2));
-      const refreshed = plan.refreshedResourceIds.length + plan.refreshedRelationshipIds.length;
-      console.log(`✓ accepted ${plan.receipt.acceptedResourceIds.length} resource(s) and ${plan.receipt.acceptedRelationshipIds.length} relationship(s); wrote ${plan.resourcesToWrite.length + plan.relationshipsToWrite.length} (${refreshed} refreshed), reused ${plan.receipt.reusedResourceIds.length + plan.receipt.reusedRelationshipIds.length}.`);
-    } catch (error) {
-      fail(error instanceof Error ? error.message : String(error));
-    } finally {
-      store.close();
     }
   });
 
@@ -4949,7 +4194,7 @@ program
     if (opts.private && !store.readsPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
     if (opts.private && store.refusesPrivate) { store.close(); return fail(PRIVATE_IN_TEAM); }
     store.json.ensureDirs();
-    const r = await recordFailure(store, root, { test: opts.test, message: opts.message }, { private: opts.private, byPerson: personTokenVerified() });
+    const r = await recordFailure(store, root, { test: opts.test, message: opts.message }, { private: opts.private, byPerson: tokenSigns(store, opts.private) });
     store.reindex();
     pumpMemoryHomes(store, root, r.touchedHomes, `hunch: capture ${r.bug.id}`);
     console.log(`✓ recorded bug ${r.bug.id} via ${r.provider}: "${r.bug.title}"${opts.private ? " [private overlay; local-only synthesis]" : ""}`);
@@ -4964,6 +4209,8 @@ program
  *  terminal, so an agent's shell can never approve its own change. */
 async function confirmHuman(question: string): Promise<boolean> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return false;
+  const here = signerHere(findRoot());
+  if (!here.may) throw new Error(`${here.why}; nothing was changed`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const answer = (await rl.question(`${question} [y/N] `)).trim().toLowerCase();
@@ -5299,6 +4546,7 @@ program
       if (!dir || !existsSync(join(root, dir))) {
         return fail(dirArg ? `ADR directory not found: ${dirArg}` : `no ADR corpus found (probed: ${ADR_DIR_CANDIDATES.join(", ")})`);
       }
+      if (!statSync(join(root, dir)).isDirectory()) return fail(`${dir} is a file, and import-adr reads a folder: hunch import-adr ${posix.dirname(dir)}`);
       const all = readdirSync(join(root, dir)).sort(), files = all.filter((f) => ADR_FILE_RE.test(f)), others = all.filter(looksLikeAdr);
       if (others.length) console.log(`  ⚠ not read, because the name isn't like 0001-use-postgres.md: ${others.slice(0, 5).join(", ")}${others.length > 5 ? ` and ${others.length - 5} more` : ""}`);
       if (!files.length) return fail(`no NNNN-slug.md ADR files in ${dir}`);
@@ -5344,14 +4592,15 @@ program
 
       if (opts.private && store.refusesPrivate) return fail(PRIVATE_IN_TEAM);
       store.json.ensureDirs();
-      let created = 0, updated = 0;
+      let created = 0, updated = 0, unchanged = 0;
       for (let index = 0; index < decisions.length; index++) {
         const candidate = decisions[index]!;
         const previous = opts.private ? store.getRec("decisions", candidate.id) : store.json.get("decisions", candidate.id);
         const d = carryImportedAdrReview(previous, candidate);
         decisions[index] = d;
-        if (previous) updated++;
-        else created++;
+        if (!previous) created++;
+        else if (isDeepStrictEqual(previous, d)) unchanged++;
+        else updated++;
         store.putCapture("decisions", d, opts.private);
       }
       store.reindex();
@@ -5359,13 +4608,14 @@ program
       if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
       const flush = flushCapture(store, hunchPaths(root).hunch, !!opts.private, `hunch: import ${decisions.length} ADR(s) from ${dir}`, undefined, undefined, "decisions");
       const live = decisions.filter((d) => d.status === "accepted").length, proposed = decisions.filter((d) => d.status === "proposed").length;
-      console.log(`✓ imported ${decisions.length} ADR(s) from ${dir} (${created} new, ${updated} updated; ${live} live, ${proposed ? `${proposed} proposed, ` : ""}${decisions.length - live - proposed} historical)${opts.private ? " [private overlay]" : ""}`);
+      if (unchanged === decisions.length) console.log(`✓ nothing changed: the memory already has ${unchanged === 1 ? "the ADR" : `all ${unchanged} ADRs`} from ${dir}`);
+      else console.log(`✓ imported ${decisions.length} ADR(s) from ${dir} (${[created && `${created} new`, updated && `${updated} updated`, unchanged && `${unchanged} unchanged`].filter(Boolean).join(", ")}; ${live} live, ${proposed ? `${proposed} proposed, ` : ""}${decisions.length - live - proposed} historical)${opts.private ? " [private overlay]" : ""}`);
       const pending = pendingImportedAdrReviews(decisions);
       if (pending.length) {
         console.log(`  ${pending.length} of them work as unsigned advice. To sign any: hunch signoff --all, or hunch review`);
       }
       if (flush === "pushed") console.log(`  ↳ ${store.unified ? "sent to the team: shared" : "private"} memory committed + pushed`);
-      if (flush === "held") console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
+      if (flush === "held" && unchanged < decisions.length) console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
     } finally {
       store.close();
     }
@@ -5492,7 +4742,7 @@ program
       if (!await gatePerson("re-record an existing rule", newId)) { store.close(); return; }
       byPerson = true;
     } else {
-      byPerson = (await requirePerson("record a rule", newId)).ok;
+      byPerson = await signsNew(store, "constraints", opts.private, "record a rule", newId);
     }
     const c = store.putCapture("constraints", {
       id: newId,
@@ -5581,7 +4831,7 @@ program
       return;
     }
 
-    const cap = await captureTestRun(store, root, { report, status: run.status, cmd: cmdStr, output, private: opts.private, byPerson: personTokenVerified() });
+    const cap = await captureTestRun(store, root, { report, status: run.status, cmd: cmdStr, output, private: opts.private, byPerson: tokenSigns(store, opts.private) });
     for (const { bug, constraint, constraintKept } of cap.results) {
       if (constraint && constraintKept) console.log(`  ⚠ ${bug.id} "${bug.title}" → kept existing guard ${constraint.id} unchanged (${constraint.status})`);
       else if (constraint) console.log(`  ⚠ ${bug.id} "${bug.title}" → promoted constraint ${constraint.id} [${constraint.severity}]${constraint.status === "draft" ? ` as a DRAFT: approve with \`hunch review --confirm ${constraint.id}\` to activate` : ""}`);
@@ -5596,47 +4846,6 @@ program
     console.log(`
 ${testCaptureSummary(cap.results, cap.fixed.length, run.status)}`);
     if (run.status !== 0) process.exitCode = 1; // preserve CI semantics
-  });
-
-// ---- stale (drift detection) ----------------------------------------------
-program
-  .command("stale")
-  .description("List records whose files changed since they were last checked.")
-  .option("--resync", "re-synthesize stale decisions from their commit via the LLM (drift repair)")
-  .action(async (opts: { resync?: boolean }) => {
-    const { store, root } = storeFor();
-    const stale = await staleBatched(store, root);
-    if (!stale.length) {
-      console.log("✓ No drift detected — every verified decision/constraint is current.");
-      store.close();
-      return;
-    }
-    if (!opts.resync) {
-      console.log(`⚠ ${stale.length} record(s) may be stale (a file in scope changed after last verification):\n`);
-      for (const s of stale) {
-        console.log(`  ${s.kind} ${s.id}\n      verified ${s.last_verified.slice(0, 10)} · changed ${s.changed_at.slice(0, 10)} · ${s.files.join(", ")}`);
-      }
-      console.log(`\nRepair: hunch stale --resync  (re-synthesize from commits)  ·  or  hunch review --accept <id>`);
-      store.close();
-      return;
-    }
-    // --resync: regenerate each stale DECISION from its commit. Constraints have no
-    // commit to replay, so they're reported as needing manual review instead.
-    let resynced = 0, skipped = 0;
-    const touchedHomes = new Set<MemoryHome>();
-    for (const s of stale) {
-      if (!s.kind.startsWith("decision")) { skipped++; console.log(`  · ${s.kind} ${s.id} — manual (no commit to replay)`); continue; }
-      const d = store.getRec("decisions", s.id);
-      if (!d?.commit) { skipped++; console.log(`  · ${s.id} — skipped (no source commit)`); continue; }
-      const home = decisionMemoryHome(store, d.id);
-      const r = await syncCommit(store, root, d.commit, { force: true, home });
-      if (r.status === "written") { touchedHomes.add(home); resynced++; console.log(`  ↻ ${s.id} ← ${d.commit.slice(0, 8)} (${r.provider})`); }
-      else { skipped++; console.log(`  · ${s.id} — skipped: ${r.reason}`); }
-    }
-    store.reindex();
-    if (touchedHomes.size) pumpMemoryHomes(store, root, touchedHomes, `hunch: resync ${resynced} stale decision(s)`);
-    store.close();
-    console.log(`\n✓ re-synthesized ${resynced} stale decision(s), ${skipped} left for manual review.`);
   });
 
 // ---- check (constraint enforcement) ---------------------------------------
@@ -5927,7 +5136,7 @@ const vetoCmd = program
     }
     // Render ONLY the veto class — zero the other sections so the shared renderer
     // shows just the rejected-alternative reversals (the rest is `hunch check`).
-    const vetoOnly: CheckReport = { ...full, direct: [], near: [], regressions: [], redundant: [], ruleChanges: [], unreadable: [], strictBlockers: 0, regBlocking: 0 };
+    const vetoOnly: CheckReport = { ...full, direct: [], near: [], regressions: [], redundant: [], ruleChanges: [], signoffs: [], unreadable: [], strictBlockers: 0, regBlocking: 0 };
     console.log(markdown ? renderMarkdown(vetoOnly) : renderText(vetoOnly));
     if (markdown && showsOverlayMemory(store, renderMarkdown(vetoOnly))) console.log(`\n> ${KEEP_OUT}`);
     if (reportFailsStrict(vetoOnly)) process.exitCode = 1;
@@ -6178,43 +5387,6 @@ program
     store.close();
   });
 
-// ---- retire-constraint -----------------------------------------------------
-program
-  .command("retire-constraint")
-  .description("Retire a rule, so it is no longer checked.")
-  .argument("<id>", "constraint id (con_*)")
-  .option("--reason <text>", "why it's being retired — kept on the record and in the commit's text")
-  .action(async (id: string, opts: { reason?: string }) => {
-    if (!await gatePerson("retire a rule", id)) return;
-    const { store, root } = storeFor();
-    const existing = store.getRec("constraints", id);
-    if (!existing) { store.close(); return fail(`constraint "${id}" not found`); }
-    if (existing.status === "retired") {
-      store.close();
-      return fail(`constraint "${id}" is already retired — window closed at ${existing.valid_to?.slice(0, 10) ?? "unknown"}.`);
-    }
-    // Which store already holds the record decides where the close is written —
-    // same rule supersede applies to a decision's home (decisionMemoryHome).
-    const home: MemoryHome = store.getPrivateRec("constraints", id) ? "private" : "public";
-    const retired = store.retireConstraint(withReason(existing, "retired", opts.reason));
-    store.reindex();
-    // Public grounding docs (CLAUDE.md's Top invariants list) are a publishable
-    // artifact: flushMemoryHome regenerates them on the SAME commit when auto-commit
-    // is on, but no commit happens to carry that refresh when it's off, so do it here
-    // too — otherwise a retired constraint keeps showing as enforced on disk (the same
-    // gap record-constraint and `conform --add` close for their own capture path).
-    if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
-    // `--reason` goes in the commit BODY, never the subject: `hunch log`'s move
-    // classifier (src/core/memorylog.ts) regexes the commit SUBJECT for keywords
-    // like "supersed"/"repair"/"adopt"/"capture", so free-form reason text landing
-    // in the subject could accidentally match one and misclassify the move.
-    const message = `hunch: retire constraint ${id}${opts.reason ? `\n\n${opts.reason}` : ""}`;
-    const flush = pumpMemoryHome(store, root, home, message);
-    console.log(`✓ ${retired.id} retired — window closed at ${retired.valid_to?.slice(0, 10)}.`);
-    publicCopyNote(store, id);
-    store.close();
-  });
-
 // ---- edit / link / remove / restore (one memory record, human channel) -----
 /** A shared record while this clone works privately. The write itself would be refused too
  *  (privateGate.ts); this says so before a lookup or a question that no longer matters. */
@@ -6241,7 +5413,7 @@ async function runMemoryMove(
     if (heldByAll(store, target.collection, id)) return fail(SEEN_BY_ALL);
     // Rules (constraints) are person-only: decided by the resolved record, not the id's spelling. Gate before any write.
     // A verified person's edit is their own wording, so their signature stays on it.
-    const byPerson = target.collection === "constraints" ? true : verb === "edit" && personTokenVerified();
+    const byPerson = target.collection === "constraints" ? true : verb === "edit" && personTokenVerified() && !notTheirs(store, [id]);
     // A missing English line only helps to find the rule, so an assistant may add it.
     const findable = opts.english !== undefined && !(existing as Constraint).english;
     if (target.collection === "constraints" && !findable && !await gatePerson(verb === "edit" ? "edit a rule (a signature on it stays, now on your new text)" : `${verb} a rule`, id)) return;
@@ -6254,6 +5426,7 @@ async function runMemoryMove(
       return;
     }
     const wasSigned = isHumanConfirmed(existing.provenance.source);
+    if (byPerson && target.collection !== "constraints") signAs(signerName(root));
     if (verb === "edit" && byPerson && wasSigned && !isHumanConfirmed(result.record.provenance.source)) {
       result.record = resign(target.kind, existing, result.record);
     }
@@ -6261,8 +5434,8 @@ async function runMemoryMove(
     // What a removed rule was going to replace stands as before.
     if (verb === "remove" && target.collection === "constraints") for (const old of replacedRules(store, id)) store.putWhereItLives("constraints", { ...old, challenge: null });
     store.reindex();
-    // Same grounding gap retire-constraint closes: a public flush that won't commit the
-    // tracked grounding docs must still refresh them on disk.
+    // A public flush that won't commit the tracked grounding docs must still refresh them on disk,
+    // or a retired rule keeps showing as enforced.
     if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
     const flush = pumpMemoryHome(store, root, home, `hunch: ${verb} ${id}${opts.reason ? `\n\n${opts.reason}` : ""}`);
     const uncommitted = commitFailed(store, root, home, flush);
@@ -6474,10 +5647,10 @@ program
     if (leftOut.size) console.error(leftOutNote(leftOut));
     const collection = `${kind}s` as "decisions" | "constraints" | "findings";
     // A rule enforces only once a person added it; otherwise it lands as an unapproved draft.
-    const byPerson = kind === "constraint" ? (await requirePerson("add a rule", constraintId(text))).ok : false;
     const { store, root } = storeFor();
     try {
       const home = store.captureHome(false, collection);
+      const byPerson = kind === "constraint" ? await signsNew(store, "constraints", false, "add a rule", constraintId(text)) : false;
       const said = kind === "constraint" ? sameRule(store.allRecs("constraints"), text) : undefined;
       if (said) return fail(`${said.id} already exists ("${said.statement}") — edit it instead of adding it again`);
       if (opts.supersedes && heldByAll(store, "decisions", opts.supersedes)) return fail(SEEN_BY_ALL);
@@ -6512,6 +5685,8 @@ program
       else console.log(`✓ added ${kind} ${after.id} (unconfirmed). To sign it as yours: ${confirmCommand(after.id, { private: home === "private" })}`);
       const nowhere = kind === "constraint" ? missingScopeNote(root, (after as Constraint).scope) : null;
       if (nowhere) console.log(`  ⚠ ${nowhere}`);
+      const gone = kind === "constraint" ? [] : opts.file.filter((f) => !/[*?[{]/.test(f) && !existsSync(resolve(root, f)));
+      if (gone.length) console.log(`  ⚠ there is no ${gone.join(" or ")} here yet; if that is a typing error: hunch edit ${after.id} --remove-file ${gone[0]}`);
       if (closed) console.log(`✓ ${closed.id} superseded by ${after.id}.${docEchoNote(root, closed, after as Decision)}`);
       if (kind === "decision") for (const l of watchLines(after as Decision)) console.log(`  watching for ${l}`);
       if (kind === "decision") {
@@ -6680,7 +5855,7 @@ program
     if (work) console.log(`  ${work}`);
     const waiting = unpushedLine(store);
     if (waiting) console.log(`  ⚠ ${waiting}\n`);
-    for (const line of brokenRecordLines(store)) console.log(`  ⚠ ${line}\n`);
+    for (const b of brokenRecords(store)) console.log(`  ⚠ ${b.what}. ${b.todo}\n`);
     console.log(`  firmness: ${firmness}   ← ${fnote[firmness] ?? ""}\n`);
     console.log(blocking.length ? `  ✓ ARMED        ${blocking.length} confirmed blocking invariant(s) — held against every assistant` : "  · ARMED        no signed blocking rule yet");
     const empty = isGitRepo(root) ? rulesWithoutFiles(store, root) : [];
@@ -6972,7 +6147,7 @@ program
       if (!batch.ready.length) { store.close(); console.log("Nothing left to sign."); return; }
       console.log(`\n${batch.ready.length} to sign:`);
       for (const x of batch.ready) console.log(`  ${x.id}  ${x.label}`);
-      if (!await gatePerson(`sign these ${batch.ready.length} record(s)`, `sign-${batch.ready.length}`)) { store.close(); return; }
+      if (!await gatePerson(`sign these ${batch.ready.length} record(s)`, `sign-${batch.ready.length}`, batch.ready.map((x) => x.id))) { store.close(); return; }
       const now = new Date().toISOString();
       const homes = new Map<MemoryHome, number>();
       for (const x of batch.ready) {
@@ -7081,7 +6256,7 @@ program
       store.reindex();
       console.log(`✓ rejected ${d.id} (lifecycle retained for history and team sync)`);
     } else if (opts.rejectDuplicates) {
-      if (!await gatePerson("reject duplicate drafts", "reject-duplicates")) { store.close(); return; }
+      if (!await gatePerson("reject duplicate drafts", "reject-duplicates", decisions().filter((d) => d.status === "proposed").map((d) => d.id))) { store.close(); return; }
       // Deterministic hygiene, not a trust decision (dec_a466655539 stays intact):
       // only drafts, only against ACCEPTED records, conservative threshold.
       const all = decisions();
@@ -7102,7 +6277,7 @@ program
         console.log(`\n✓ Rejected ${rejected} duplicate draft(s). Accepted records untouched.`);
       }
     } else if (opts.acceptVerified) {
-      if (!await gatePerson("accept verified drafts", "accept-verified")) { store.close(); return; }
+      if (!await gatePerson("accept verified drafts", "accept-verified", decisions().filter((d) => d.status === "proposed").map((d) => d.id))) { store.close(); return; }
       // Batch path: only Critic-verified, well-grounded drafts qualify — still the
       // human-driven accept gate (the operator runs this), just over a safe subset.
       const proposed = decisions().filter((d) => d.status === "proposed");
@@ -7266,7 +6441,7 @@ program
       // plan is a person act exactly like `review --accept-verified` /
       // `--reject-duplicates`. Gate BEFORE any store mutation; an empty plan
       // changes nothing and needs no person.
-      if (planMutations(plan) && !await gatePerson("apply an auto-review plan (accept/reject drafts)", "auto-review")) return;
+      if (planMutations(plan) && !await gatePerson("apply an auto-review plan (accept/reject drafts)", "auto-review", [...plan.accept, ...plan.rejectDuplicate, ...plan.rejectIrrelevant].map((e) => e.d.id))) return;
 
       // Apply: accept the verified+relevant, lifecycle-reject duplicates + irrelevant.
       let accepted = 0, rejected = 0, armedTotal = 0, publicAccepted = false;
@@ -7367,10 +6542,13 @@ program
   });
 
 // ---- reconcile-topics (decision-grounding §4 Enforcement) -----------------
+// Part of `hunch drift` since 2.4.0. The docs told people to put this one in CI and in Git hooks of
+// their own, so the old name keeps its answer and its exit code.
 program
-  .command("reconcile-topics")
-  .description("Find topics with two current decisions.")
+  .command("reconcile-topics", { hidden: true })
+  .description("Find topics with two current decisions. `hunch drift` does this now.")
   .action(() => {
+    console.error("hunch reconcile-topics is part of `hunch drift` now; put that in its place.");
     const { store } = storeFor();
     try {
       const collisions = topicCollisions(store.told());
@@ -7383,7 +6561,7 @@ program
         console.error(`  topic "${topic}":`);
         for (const d of decs) console.error(`    - ${d.id} — "${bareTitle(d.title)}" (${d.status})`);
       }
-      console.error(`\nResolve: re-record one with supersedes:<other-id> to link it over the other, or give one a distinct topic to split.`);
+      console.error(`\n${TOPIC_ADVICE}`);
       process.exitCode = 1;
     } finally {
       store.close();
@@ -7918,16 +7096,50 @@ program
   });
 
 // ---- drift (doc≠graph detector; advisory + CI-gateable) -------------------
+/** Records whose files changed after they were last checked. Often nothing is wrong with them, so
+ *  `hunch drift` only counts them and never fails for them. */
+async function staleRecords(store: HunchStore, root: string, resync: boolean): Promise<void> {
+  if (!isCompleteRepo(root)) console.log("· This clone lacks part of the history, so the dates of changes can be wrong here.");
+  const stale = await staleBatched(store, root);
+  if (!stale.length) return console.log("✓ No record is older than the files it names.");
+  if (!resync) {
+    console.log(`${stale.length} record(s) name files that changed after they were last checked:\n`);
+    for (const s of stale) console.log(`  ${s.kind} ${s.id}\n      verified ${s.last_verified.slice(0, 10)} · changed ${s.changed_at.slice(0, 10)} · ${s.files.join(", ")}`);
+    console.log("\nHeal: `hunch review --accept <id>` if it still holds, or `hunch drift --resync` to write the decisions again from their commits.");
+    return;
+  }
+  // Only a decision has a commit to read again; the rest is listed for a person.
+  let resynced = 0, skipped = 0;
+  const touchedHomes = new Set<MemoryHome>();
+  for (const s of stale) {
+    if (!s.kind.startsWith("decision")) { skipped++; console.log(`  · ${s.kind} ${s.id} — manual (no commit to replay)`); continue; }
+    const d = store.getRec("decisions", s.id);
+    if (!d?.commit) { skipped++; console.log(`  · ${s.id} — skipped (no source commit)`); continue; }
+    const home = decisionMemoryHome(store, d.id);
+    const r = await syncCommit(store, root, d.commit, { force: true, home });
+    if (r.status === "written") { touchedHomes.add(home); resynced++; console.log(`  ↻ ${s.id} ← ${d.commit.slice(0, 8)} (${r.provider})`); }
+    else { skipped++; console.log(`  · ${s.id} — skipped: ${r.reason}`); }
+  }
+  store.reindex();
+  if (touchedHomes.size) pumpMemoryHomes(store, root, touchedHomes, `hunch: resync ${resynced} stale decision(s)`);
+  console.log(`\n✓ re-synthesized ${resynced} stale decision(s), ${skipped} left for manual review.`);
+}
+
 program
   .command("drift")
   .description("List places where the memory and the code or documents disagree, with what to do about each.")
   .option("--fail-on <kinds>", `comma-separated drift kinds that also fail the gate (${DRIFT_KINDS.join(", ")})`)
   .option("--public-only", "check only the records committed here; the shared or private memory is neither needed nor read")
-  .action((opts: { failOn?: string; publicOnly?: boolean }) => {
+  .option("--stale", "list every record whose files changed after it was last checked")
+  .option("--resync", "write the decisions among those again from their commits")
+  .action(async (opts: { failOn?: string; publicOnly?: boolean; stale?: boolean; resync?: boolean }) => {
     const failOn = new Set((opts.failOn ?? "").split(",").map((k) => k.trim()).filter(Boolean));
     for (const kind of failOn) if (!(DRIFT_KINDS as readonly string[]).includes(kind)) return fail(`--fail-on: unknown drift kind "${kind}" (known: ${DRIFT_KINDS.join(", ")})`);
     const { store, root } = storeFor();
     if (opts.publicOnly && memoryKeptElsewhere(root)) console.log(NOT_CHECKED);
+    if (opts.stale || opts.resync) {
+      try { return await staleRecords(store, root, !!opts.resync); } finally { store.close(); }
+    }
     try {
       const { findings, early } = computeDrift(store, root);
       if (early.length) console.log(`· ${notHereYet(early.length)}: ${early.join(", ")}`);
@@ -7944,12 +7156,16 @@ program
       const replayCount = replay && !replay.ok ? Math.max(1, replayFailing.length) : 0;
       const noGraph = store.graphMissing();
       if (noGraph) console.log(`· ${noGraph}`);
+      // Every date comes from Git; a clone without the whole history would call everything outdated.
+      const older = isCompleteRepo(root) ? (await staleBatched(store, root)).length : 0;
+      if (older) console.log(`· ${older} record(s) name files that changed after they were last checked: \`hunch drift --stale\` lists them.`);
       if (!findings.length && collisions.size === 0 && !replayCount) {
         console.log(`✓ No drift — memory is in sync with the code/docs.${replay ? ` Replay OK: ${scopePath(own)} ledger head ${replay.ledger.head_seq}, ${replay.records.verified + replay.records.verified_by_idempotency} record(s) verified.` : ""}`);
         return;
       }
       for (const line of driftLines(findings)) console.log(line);
-      for (const [topic, decs] of collisions) console.log(`· [topic-collision] "${topic}" has ${decs.length} live decisions: ${decs.map((d) => d.id).join(", ")} — run \`hunch reconcile-topics\``);
+      for (const [topic, decs] of collisions) console.log(`· [topic-collision] "${topic}" has ${decs.length} live decisions: ${decs.map((d) => d.id).join(", ")}`);
+      if (collisions.size) console.log(`  ${TOPIC_ADVICE}`);
       for (const d of replay?.divergences ?? []) console.log(`· [replay-${d.kind}] ${d.record_id} — ${d.detail}`);
       if (replayCount && !replayFailing.length) console.log(`· [replay-fingerprint] ${scopePath(own)}: ledger fold ${replay!.replay_hash} ≠ stored ${replay!.stored_hash}`);
       const anchor = findings.filter((f) => f.kind === "anchor-stale" || f.kind === "doc-anchor-stale").length;
@@ -8442,7 +7658,8 @@ program
 program
   .command("doctor")
   .description("Check the setup and say what is missing.")
-  .action(async () => {
+  .option("--details", "print every check, not only what is wrong")
+  .action(async (opts: { details?: boolean }) => {
     const doctorRoot = findRoot();
     if (isOptedOut(doctorRoot)) {
       console.log(`Hunch: not installed (opted out — ${OPT_OUT_FILE} is present).`);
@@ -8451,7 +7668,7 @@ program
         console.log(`  ⚠ ${left.length} Hunch leftover(s) remain; \`hunch uninstall\` removes them:`);
         for (const s of left) console.log(`    - ${s.path}`);
       }
-      console.log(`  To reinstall: delete ${OPT_OUT_FILE}, then run \`hunch init\`.`);
+      console.log("  To use it again: hunch init");
       return;
     }
     const integrations = inspectIntegrations(doctorRoot);
@@ -8460,10 +7677,15 @@ program
       store.close();
       if (!elsewhere) { console.log(`Hunch is not set up in ${doctorRoot}: hunch init does it. There is nothing more to check here.`); return; }
     }
-    console.log(formatIntegrationHealth(integrations));
+    // `--details` prints every check as it goes; without it only what is wrong is kept, for one card at the end.
+    const say = (line: string): void => { if (opts.details) console.log(line); };
+    const wrong: Trouble[] = [], facts: string[] = [];
+    const bad = (rank: Trouble["rank"], what: string, todo: string): void => { wrong.push({ rank, what, todo }); };
+    say(formatIntegrationHealth(integrations));
+    wrong.push(...assistantTroubles(doctorRoot, integrations));
     try {
       const { store: rulesStore } = storeFor();
-      try { for (const p of pendingReplaces(rulesStore)) console.log(`WARN replace pending: ${displayId(p.old)} still active, superseded by ${displayId(p.next)}. Finish: ${finishReplaceHint(p.old, p.next)}`); } finally { rulesStore.close(); }
+      try { for (const p of pendingReplaces(rulesStore)) { bad(3, `Rule ${displayId(p.old)} was to be replaced by ${displayId(p.next)}, and both still count`, finishReplaceHint(p.old, p.next)); say(`WARN replace pending: ${displayId(p.old)} still active, superseded by ${displayId(p.next)}. Finish: ${finishReplaceHint(p.old, p.next)}`); } } finally { rulesStore.close(); }
     } catch { /* doctor must not fail on an unreadable store */ }
     // A pin npm cannot serve kills every npx launcher (hooks and MCP) before Hunch
     // runs, and the hosts report nothing. Name it here; bounded, offline-safe.
@@ -8472,26 +7694,35 @@ program
     const expectedUnpublished = published.get(integrations.expectedVersion) === "unpublished";
     for (const pin of integrations.pins) {
       if (published.get(pin.version) !== "unpublished") continue;
-      console.log(`ERROR ${pin.file}: pins Hunch ${pin.version}, which npm cannot serve (ETARGET) — every hook run and MCP launch from this file fails before Hunch starts, silently. Run \`hunch integrations repair-pins\`${expectedUnpublished ? " once the release publishes" : ""}.`);
+      say(`ERROR ${pin.file}: pins Hunch ${pin.version}, which npm cannot serve (ETARGET) — every hook run and MCP launch from this file fails before Hunch starts, silently. Run \`hunch integrations repair-pins\`${expectedUnpublished ? " once the release publishes" : ""}.`);
+      bad(2, `${pin.file} asks for Hunch ${pin.version}, which can't be downloaded, so your assistant works without Hunch`, `hunch integrations repair-pins${expectedUnpublished ? ", once that version is out" : ""}`);
       process.exitCode = 1;
     }
     if (expectedUnpublished && integrations.pins.every(p => p.version !== integrations.expectedVersion)) {
-      console.log(`note: package.json says ${integrations.expectedVersion}, which is not on npm yet; machine-local pins stay on the last published release until it is (then run \`hunch integrations repair-pins\`).`);
+      say(`note: package.json says ${integrations.expectedVersion}, which is not on npm yet; machine-local pins stay on the last published release until it is (then run \`hunch integrations repair-pins\`).`);
     }
     // A shared-memory or CLI-only checkout may intentionally have no local
     // assistant config. The explicit integrations check still fails that case.
     if (integrations.harnesses.length > 0 && integrationHealthFails(integrations)) process.exitCode = 1;
     const { store, root } = storeFor();
-    console.log(`Hunch root: ${root}`);
+    say(`Hunch root: ${root}`);
     const work = workLine(store, root);
-    if (work) console.log(work);
-    for (const line of brokenRecordLines(store)) console.log(`memory:     ⚠ ${line}`);
+    if (work) say(work);
+    const broken = brokenRecords(store);
+    for (const b of broken) say(`memory:     ⚠ ${b.what}. ${b.todo}`);
+    for (const b of broken.slice(0, 5)) bad(1, b.what, b.todo);
+    if (broken.length > 5) bad(1, `${many(broken.length - 5, "more saved record")} can't be read`, "hunch doctor --details");
     const npmLine = npmMemoryLine(root);
-    if (npmLine) console.log(`npm:        ⚠ ${npmLine}.`);
-    console.log(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? headSha(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : "(no commit yet)" : ""}`);
+    if (npmLine) {
+      say(`npm:        ⚠ ${npmLine}.`);
+      const [what, todo] = npmLine.split(/\. (?=Add )/);
+      bad(3, what!, `${todo![0]!.toLowerCase()}${todo!.slice(1)}`);
+    }
+    say(`git repo:   ${isGitRepo(root) ? "yes" : "no"}  ${isGitRepo(root) ? headSha(root) ? `(HEAD ${headSha(root).slice(0, 8)})` : "(no commit yet)" : ""}`);
     // post-commit and post-merge are the two hooks every setup path installs; a repo
     // initialized before post-merge existed never got it and had no way to notice.
     // pre-commit is opt-out (--no-enforce), so its absence is informational only.
+    let hooksOff = false;
     if (isGitRepo(root)) {
       const report = hookReport(root);
       const hooks = hookStatus(root);
@@ -8525,18 +7756,23 @@ program
         unreachable.length ? `⚠ installed but unreachable: ${unreachable.map(([n]) => n).join(", ")} — ${unreachable.some(([, e]) => e.manager === "not-shell") ? "Hunch's shell lines sit in a hook that is not a shell script and break it; run \`hunch init\` to take them out" : "never runs; run \`hunch init\` to print the snippet for your hook manager"}` : "",
         stale.length ? `⚠ stale: ${stale.map(([n]) => n).join(", ")} — the hook's command is not a working Hunch launcher; run \`hunch init\` to regenerate it${staleKeep}` : "",
       ].filter(Boolean);
-      console.log(`hooks:      ${problems.length
+      say(`hooks:      ${problems.length
         ? problems.join("\n            ")
         : `post-commit, post-merge installed${hooks.preCommit ? " (+ pre-commit)" : ""}`}`);
+      // A project that gets Hunch from the plugin alone has no Git hooks of its own, and needs none.
+      const off = [...(integrations.harnesses.length ? missing : []), ...unreachable.map(([n]) => n), ...stale.map(([n]) => n)];
+      if (off.length && !off.includes("pre-commit") && readAutoCommitPolicy(hunchPaths(root).hunch).kind === "next-commit" && preCommitFoldMissing(root)) off.push("pre-commit");
+      hooksOff = off.length > 0;
+      if (off.length) bad(2, `Hunch's Git ${off.length === 1 ? "hook doesn't" : "hooks don't"} run at your commits: ${off.join(", ")}`, managedMissing || unreachable.length ? "hunch init, and add the lines it prints" : `hunch init${keep.length ? " --private-sync" : ""}`);
       for (const [name, e] of unreachable) {
-        console.log(dim(`            ↳ ${name}: ${e.reason ?? "the block sits where git never reaches it"} (${rel(root, e.path)})`));
+        say(dim(`            ↳ ${name}: ${e.reason ?? "the block sits where git never reaches it"} (${rel(root, e.path)})`));
       }
       for (const [name, e] of stale) {
-        console.log(dim(`            ↳ ${name}: ${e.reason ?? "the block's command is not a Hunch launcher"} (${rel(root, e.path)})`));
+        say(dim(`            ↳ ${name}: ${e.reason ?? "the block's command is not a Hunch launcher"} (${rel(root, e.path)})`));
       }
       // Where the live hooks point — informational (a hook may legitimately run
       // another install), but the fastest way to spot a stale/foreign launcher.
-      for (const line of hookInvocationLines(report, resolveInvocation().shell)) console.log(dim(`            ↳ ${line}`));
+      for (const line of hookInvocationLines(report, resolveInvocation().shell)) say(dim(`            ↳ ${line}`));
       // Workspace ledger: what this machine is called, whether its record is in memory,
       // and whether the checkout hook that keeps it fresh is installed.
       try {
@@ -8544,7 +7780,8 @@ program
         const stored = store.recs("workspaces").find((r) => r.machine.id === machine.id);
         const others = store.recs("workspaces").filter((r) => r.machine.id !== machine.id).length;
         const leak = labelLeaksIdentity(machine.label);
-        console.log(`workspaces: this machine is ${machine.label}${leak ? ` (⚠ label equals the ${leak})` : ""} · record in memory: ${stored ? `yes (${stored.observed_at})` : "no"} · ${others} other machine(s)` +
+        if (leak && stored) bad(4, `The shared memory shows this computer under your own ${leak === "hostname" ? "computer name" : "user name"} (${machine.label})`, "hunch workspaces label <another name>");
+        say(`workspaces: this machine is ${machine.label}${leak ? ` (⚠ label equals the ${leak})` : ""} · record in memory: ${stored ? `yes (${stored.observed_at})` : "no"} · ${others} other machine(s)` +
           `${hooks.postCheckout ? " · post-checkout hook installed" : report.postCheckout.state === "unreachable" ? " · ⚠ post-checkout hook unreachable" : report.postCheckout.state === "stale" ? " · ⚠ post-checkout hook stale" : hooks.postCommit ? " · post-checkout hook not installed (`hunch index` adds it)" : ""}`);
       } catch { /* no machine file writable: nothing to report */ }
     }
@@ -8556,18 +7793,19 @@ program
       : hunchPaths(root);
     const onDisk = readManifest(manifestPaths).schema_version;
     const schemaNote = onDisk === SCHEMA_VERSION ? "" : onDisk > SCHEMA_VERSION ? `  ⚠ newer than this Hunch (v${SCHEMA_VERSION}) — upgrade hunch` : `  ⚠ run \`hunch migrate\``;
-    console.log(`schema:     v${onDisk} (hunch v${SCHEMA_VERSION})${schemaNote}`);
+    say(`schema:     v${onDisk} (hunch v${SCHEMA_VERSION})${schemaNote}`);
+    if (onDisk !== SCHEMA_VERSION) onDisk > SCHEMA_VERSION ? bad(1, "The memory was written by a newer Hunch than this one", "hunch update") : bad(2, "The memory is still in an older format", "hunch migrate");
     const resolution = await resolveSynthesisProvider({ root });
     const provider = resolution.provider;
-    console.log(`synthesis:  ${provider.name} (${resolution.source})`);
+    say(`synthesis:  ${provider.name} (${resolution.source})`);
     // Synthesis uses the user's SUBSCRIPTION via a coding-assistant CLI or a
     // configured local/self-hosted endpoint. Public remotes require the named
     // metered opt-in. Surface which one — or what's missing (issue #9:
     // openai-compat has no `subscription` and must not fall through to the
     // "no assistant CLI found" branch).
-    for (const line of synthesisStatusLines(resolution, process.env)) console.log(line);
+    for (const line of synthesisStatusLines(resolution, process.env)) say(line);
     const ctxWarning = await maybeWarnOllamaContext(provider.name, process.env);
-    if (ctxWarning !== null) console.log(ctxWarning);
+    if (ctxWarning !== null) say(ctxWarning);
     // The native addons load on first PARSE, not at import, so no other command
     // that merely starts up proves the parser works. Doctor is the one place
     // that should pay the ~1.5s load: without this line a broken parser (an
@@ -8576,97 +7814,131 @@ program
     try {
       loadNativeTreeSitter();
       assertParserReads(store, root);
-      console.log(`parser:     native tree-sitter addons load`);
+      say(`parser:     native tree-sitter addons load`);
     } catch (e) {
-      console.log(`parser:     ⛔ ${(e as Error).message}`);
-      console.log(dim(`            \`hunch index\` refuses rather than replacing the graph after a parser failure`));
+      say(`parser:     ⛔ ${(e as Error).message}`);
+      bad(2, `Your code can't be read, so Hunch doesn't see what depends on what: ${(e as Error).message.split("\n")[0]}`, "put that right, then hunch index");
+      say(dim(`            \`hunch index\` refuses rather than replacing the graph after a parser failure`));
       process.exitCode = 1;
     }
     const c = store.reindex().counts;
-    console.log(`hunch:      ${c.symbols} symbols, ${c.edges} edges, ${c.components} components, ${c.decisions} decisions, ${c.bugs} bugs, ${c.constraints} constraints`);
+    say(`hunch:      ${c.symbols} symbols, ${c.edges} edges, ${c.components} components, ${c.decisions} decisions, ${c.bugs} bugs, ${c.constraints} constraints`);
     const noGraph = store.graphMissing();
-    if (noGraph) console.log(`code graph: ⚠ ${noGraph}`);
+    if (noGraph) {
+      say(`code graph: ⚠ ${noGraph}`);
+      bad(3, noGraph.replace(/ Run `hunch index`.*$/, ""), "hunch index");
+    }
     try {
       const policies = new ConstitutionService(store, root).list();
       const active = policies.filter((p) => p.state === "active_advisory" || p.state === "active_blocking").length;
       const proposed = policies.filter((p) => p.state === "proposed").length;
-      console.log(`constitution: ${policies.length} policies (${active} active, ${proposed} proposed)`);
+      say(`constitution: ${policies.length} policies (${active} active, ${proposed} proposed)`);
     } catch (e) {
-      console.log(`constitution: ⛔ ${(e as Error).message}`);
+      say(`constitution: ⛔ ${(e as Error).message}`);
+      bad(1, `The policies can't be read: ${(e as Error).message.split("\n")[0]}`, "correct or remove that file");
       process.exitCode = 1;
     }
     // Overlay status speaks the TRUE mode, and a dead pointer is a loud finding, not a
     // silent empty store: the JSON reader degrades to [] when the target dir is missing,
     // so this is the one place the loss is visible.
     if (store.privateDir && !existsSync(store.privateDir)) {
-      console.log(`overlay:    ⛔ POINTER IS DEAD → ${store.privateDir} does not exist — shared/private memory is NOT being read.`);
-      console.log(`            fix: re-run \`hunch ${store.mode === "shared" ? "shared" : "private"} --repo <url>\` (or restore the directory); the pointer lives in .hunch/local.json / the git common dir`);
+      bad(1, `The folder that holds ${store.mode === "shared" ? "your team's" : "your private"} memory is gone, so none of it is read: ${store.privateDir}`, `hunch ${store.mode === "shared" ? "shared" : "private"} --repo <its address>, or put the folder back`);
+      say(`overlay:    ⛔ POINTER IS DEAD → ${store.privateDir} does not exist — shared/private memory is NOT being read.`);
+      say(`            fix: re-run \`hunch ${store.mode === "shared" ? "shared" : "private"} --repo <url>\` (or restore the directory); the pointer lives in .hunch/local.json / the git common dir`);
     } else if (store.privateDir) {
-      console.log(store.mode === "shared"
+      say(store.mode === "shared"
         ? `shared:     on → ${store.privateDir} (UNIFIED — every capture routes here; one source of truth across branches, worktrees, teammates, agents; source: ${store.overlaySource})`
         : `private:    on → ${store.privateDir} (local overlay — unioned into queries; never committed or posted publicly; source: ${store.overlaySource})`);
       const waiting = unpushedLine(store);
-      if (waiting) console.log(`            ⚠ ${waiting}`);
+      if (waiting) {
+        say(`            ⚠ ${waiting}`);
+        const n = unpushedMemory(store.privateDir), replaced = replacedHistoryNote(store.privateDir, store.mode);
+        bad(replaced ? 1 : 3, replaced ? replaced.replace(/ Ask the team[^]*$/, "") : `${many(n, "saved change")} ${n === 1 ? "is" : "are"} only on this computer`, replaced ? "ask your team whether it was meant; hunch doctor --details has the commands for both answers" : "hunch sync");
+      }
     } else {
       const team = readTeamConfig(root);
-      console.log(team
+      if (team) bad(1, `This project's shared memory (${team.shared_repo}) isn't connected on this computer, so none of it is read`, isTeamStoreTrusted(root, team) ? "hunch init" : "if it is your team's: hunch shared --trust");
+      say(team
         ? `overlay:    off, but .hunch/team.json advertises the team store (${team.shared_repo}) — ${isTeamStoreTrusted(root, team) ? "run \`hunch init\` to auto-connect" : "if it is your team's store, run \`hunch shared --trust\` to connect"}`
         : dim(`private:    off — run \`hunch shared\` (or \`hunch private\`) to use one overlay repo across teammates/worktrees (or set HUNCH_PRIVATE_DIR)`));
       const ignored = memoryIgnoreRule(root);
-      if (ignored) console.log(`memory:     ⚠ ${describeMemoryIgnoreRule(ignored)}`);
+      if (ignored) {
+        say(`memory:     ⚠ ${describeMemoryIgnoreRule(ignored)}`);
+        bad(2, `Git ignores the memory (.hunch/), so only this computer has it`, `remove line ${ignored.line} (${ignored.pattern}) from ${ignored.source}`);
+      }
     }
     // Memory home policy (dec_66636a2b1b): a policy that refuses every capture, or that
     // needs a newer Hunch, fails doctor; the machine profile's part is reported beside it.
     const rawPolicy = readConfig(hunchPaths(root)).memory;
     const policyProblem = memoryPolicyProblem(hunchPaths(root));
     if (policyProblem) {
-      console.log(unreadablePolicyLine(policyProblem));
+      say(unreadablePolicyLine(policyProblem));
+      bad(1, `Nothing can be saved: ${policyProblem}`, "correct .hunch/config.json");
       process.exitCode = 1;
     } else if (rawPolicy) {
-      console.log(store.memoryPolicy.home === "overlay"
+      say(store.memoryPolicy.home === "overlay"
         ? `memory policy: home=overlay; public kinds: ${[...store.memoryPolicy.publicKinds].join(", ")}`
         : "memory policy: home=repo");
-      if (store.memoryPolicy.unknownKinds.length) console.log(unknownPublicKindsWarning(store.memoryPolicy.unknownKinds));
+      if (store.memoryPolicy.unknownKinds.length) bad(4, `.hunch/config.json names kinds of memory that don't exist: ${store.memoryPolicy.unknownKinds.join(", ")}`, "correct public_kinds there");
+      if (store.memoryPolicy.unknownKinds.length) say(unknownPublicKindsWarning(store.memoryPolicy.unknownKinds));
       const notCommitted = policyNotCommitted(root);
-      if (notCommitted) console.log(describePolicyNotCommitted(notCommitted));
+      if (notCommitted) {
+        say(describePolicyNotCommitted(notCommitted));
+        bad(3, "Where memory is kept is set on this computer only: .hunch/config.json isn't committed", `git add ${notCommitted.reason === "ignored" ? "-f " : ""}.hunch/config.json, then commit it`);
+      }
       if (store.memoryPolicy.home === "overlay" && !store.privateDir) {
-        console.log(NO_OVERLAY_POLICY_LINE);
+        say(NO_OVERLAY_POLICY_LINE);
+        if (!readTeamConfig(root)) bad(1, "This project keeps its memory in a private place that isn't connected on this computer, so nothing can be read from it or saved", "hunch private --repo <its address>, or hunch shared --repo <its address>");
         process.exitCode = 1;
       }
     }
     if (!policyProblem && store.mode === "private" && store.privateDir && store.memoryPolicy.home !== "overlay" && memoryIsUnpublished(root)) {
-      console.log("memory policy: ⚠ this repository was set up to publish no memory, but new records not marked private still land in its .hunch/, which git ignores, so nobody else gets them, and rule text can reach the committed AGENTS.md. Fix: run `hunch private --migrate` with the same directory or --repo as before; it moves them to the overlay and routes new ones there.");
+      bad(2, "This project was set up to publish no memory, but new records still land in its own .hunch/, which Git ignores", "hunch private --migrate, with the same folder or --repo as before");
+      say("memory policy: ⚠ this repository was set up to publish no memory, but new records not marked private still land in its .hunch/, which git ignores, so nobody else gets them, and rule text can reach the committed AGENTS.md. Fix: run `hunch private --migrate` with the same directory or --repo as before; it moves them to the overlay and routes new ones there.");
     }
     // The team auto-commit policy (sync.ts publicCommitHold): silent at the default; a bad
     // value warns rather than fails, since it fails closed (holds every public commit).
     const autoCommitPolicy = readAutoCommitPolicy(hunchPaths(root).hunch);
-    if (autoCommitPolicy.kind === "invalid") console.log(`auto-commit: ⚠ ${autoCommitPolicy.problem} — public memory is never auto-committed until it is fixed`);
-    else if (autoCommitPolicy.kind === "off") console.log("auto-commit: public memory is never auto-committed (.hunch/config.json \"auto_commit\": false)");
-    else if (autoCommitPolicy.kind === "next-commit") {
-      console.log("auto-commit: public memory is never committed by Hunch; the pre-commit hook stages it into your next commit (.hunch/config.json \"auto_commit\": \"next-commit\")");
-      if (isGitRepo(root) && preCommitFoldMissing(root)) console.log("auto-commit: ⚠ the installed pre-commit hook has no fold-held line (or there is no pre-commit hook), so held .hunch/ records never reach your commits — run `hunch init` to install it");
+    const said = savingStopped(hunchPaths(root)); // has its own line above and below
+    for (const need of policyProblem ? [] : configNeeds(hunchPaths(root)).filter((n) => n !== said)) {
+      const [what, todo] = need.split(/ To turn it on: /);
+      bad(1, what!, todo ?? "correct .hunch/config.json");
     }
-    else if (autoCommitPolicy.kind === "milestones") console.log("auto-commit: public memory is committed once, when an operation is finished (.hunch/config.json \"auto_commit\": \"milestones\")");
-    else if (autoCommitPolicy.kind === "branches") console.log(`auto-commit: public memory commits only on ${autoCommitPolicy.branches.length ? autoCommitPolicy.branches.join(", ") : "(no branch)"} (.hunch/config.json auto_commit.branches)`);
+    if (autoCommitPolicy.kind === "invalid") say(`auto-commit: ⚠ ${autoCommitPolicy.problem} — public memory is never auto-committed until it is fixed`);
+    else if (autoCommitPolicy.kind === "off") say("auto-commit: public memory is never auto-committed (.hunch/config.json \"auto_commit\": false)");
+    else if (autoCommitPolicy.kind === "next-commit") {
+      say("auto-commit: public memory is never committed by Hunch; the pre-commit hook stages it into your next commit (.hunch/config.json \"auto_commit\": \"next-commit\")");
+      if (isGitRepo(root) && preCommitFoldMissing(root)) {
+        if (!hooksOff && integrations.harnesses.length) bad(2, "New memory doesn't go along with your commits: the pre-commit hook lacks Hunch's lines", "hunch init");
+        say("auto-commit: ⚠ the installed pre-commit hook has no fold-held line (or there is no pre-commit hook), so held .hunch/ records never reach your commits — run `hunch init` to install it");
+      }
+    }
+    else if (autoCommitPolicy.kind === "milestones") say("auto-commit: public memory is committed once, when an operation is finished (.hunch/config.json \"auto_commit\": \"milestones\")");
+    else if (autoCommitPolicy.kind === "branches") say(`auto-commit: public memory commits only on ${autoCommitPolicy.branches.length ? autoCommitPolicy.branches.join(", ") : "(no branch)"} (.hunch/config.json auto_commit.branches)`);
     if (isGitRepo(root)) {
       const advice = footprintAdvice(gitFootprint(root));
-      if (advice) console.log(advice);
+      if (advice) say(advice);
     }
     if (typeof rawPolicy?.min_version === "string" && isNewerVersion(rawPolicy.min_version, HUNCH_VERSION)) {
-      console.log(`memory policy: ⛔ requires Hunch ${rawPolicy.min_version} or newer (this is ${HUNCH_VERSION}) — upgrade Hunch`);
+      bad(1, `This project needs Hunch ${rawPolicy.min_version} or newer, and this is ${HUNCH_VERSION}`, "hunch update");
+      say(`memory policy: ⛔ requires Hunch ${rawPolicy.min_version} or newer (this is ${HUNCH_VERSION}) — upgrade Hunch`);
       process.exitCode = 1;
     }
     if (!store.privateDir) {
       // Profile entries that matched but were set aside (another origin, split overlays): say why.
       const { conflict } = resolveRepoProfile(root);
-      if (conflict) console.log(`memory profile: ⚠ ${conflict}`);
+      if (conflict) {
+        say(`memory profile: ⚠ ${conflict}`);
+        bad(3, `This computer's own setting for the memory wasn't used: ${conflict}`, "hunch private or hunch shared, with the right place");
+      }
     }
     if (store.overlaySource === "machine-profile" && store.privateDir) {
-      console.log(`overlay: from this machine's profile → ${store.privateDir}; run hunch init to persist it in this checkout`);
+      say(`overlay: from this machine's profile → ${store.privateDir}; run hunch init to persist it in this checkout`);
     } else if (store.overlaySource === "local-config" && store.privateDir) {
       const profile = readRepoProfile(root);
       if (profile && !samePathLoose(store.privateDir, profile.privateDir)) {
-        console.log(`memory profile drift: checkout uses ${store.privateDir}, machine profile says ${profile.privateDir}; re-run hunch private/shared to update`);
+        bad(3, `This copy reads its memory from ${store.privateDir}, and your other copies from ${profile.privateDir}`, `hunch ${store.mode === "shared" ? "shared" : "private"} <the right folder>`);
+        say(`memory profile drift: checkout uses ${store.privateDir}, machine profile says ${profile.privateDir}; re-run hunch private/shared to update`);
       }
     }
     // Worktree posture: linked worktrees share ONE memory via the git common dir. Only
@@ -8675,7 +7947,7 @@ program
     if (isLinkedWorktree(root)) {
       const common = gitCommonDir(root);
       const sharedPtr = !!common && existsSync(join(common, "hunch", "local.json"));
-      console.log(store.privateDir
+      say(store.privateDir
         ? `worktree:   linked — sharing the repo's memory${sharedPtr ? " via the git common dir" : ""}`
         : dim(`worktree:   linked, but no overlay resolved here — run \`hunch shared\` (or \`hunch private\`) once (any worktree) so all worktrees share it`));
     }
@@ -8687,12 +7959,14 @@ program
       for (const s of scan.strays) byCheckout.set(s.checkout, (byCheckout.get(s.checkout) ?? 0) + 1);
       for (const [checkout, count] of byCheckout) {
         const where = samePathLoose(checkout, root) ? "this checkout" : `worktree ${checkout}`;
-        console.log(`strays:     ⚠ ${count} record(s) in ${where} not in the home — hunch memory-policy strays --import`);
+        bad(2, `${many(count, "record")} in ${where} ${count === 1 ? "isn't" : "aren't"} in the memory everybody reads`, "hunch memory-policy strays --import");
+        say(`strays:     ⚠ ${count} record(s) in ${where} not in the home — hunch memory-policy strays --import`);
       }
     } catch { /* a scan failure must not break doctor; `hunch memory-policy strays` reports it */ }
     for (const worktree of worktreePaths(root).slice(1)) {
       for (const link of outwardLinks(worktree)) {
-        console.log(`worktree:   ⚠ ${link.path} links outside the worktree (→ ${link.target}); before git worktree remove: ${unlinkHint(link.path)} (removes the link, not the target)`);
+        bad(4, `${link.path} is a link to a folder outside its worktree: removing the worktree could empty that folder`, `${unlinkHint(link.path)}, before you remove the worktree`);
+        say(`worktree:   ⚠ ${link.path} links outside the worktree (→ ${link.target}); before git worktree remove: ${unlinkHint(link.path)} (removes the link, not the target)`);
       }
     }
     // Semantic search is opt-in and local. Report availability + coverage without
@@ -8701,9 +7975,9 @@ program
     if (emb) {
       const cov = store.embeddingStats(emb.id);
       const hint = cov.embedded === 0 ? "  ⚠ run `hunch embed`" : cov.embedded < cov.total ? "  ⚠ stale — re-run `hunch embed`" : "";
-      console.log(`semantic:   ${emb.id} — ${cov.embedded}/${cov.total} docs embedded${hint}`);
+      say(`semantic:   ${emb.id} — ${cov.embedded}/${cov.total} docs embedded${hint}`);
     } else {
-      console.log(dim(`semantic:   off (keyword search only) — enable: npm i -g @huggingface/transformers && hunch embed`));
+      say(dim(`semantic:   off (keyword search only) — enable: npm i -g @huggingface/transformers && hunch embed`));
     }
     // Windows: detect/heal the Claude Code ~/.claude.json drive-letter case-split
     // that silently hides the hunch_* MCP tools. No-op (silent) off Windows.
@@ -8712,13 +7986,22 @@ program
     // docs still marked "proposed"). Never blocks; never auto-fixes.
     const drift = computeDrift(store, root);
     if (drift.findings.length) {
-      console.log(`drift:      ⚠ ${drift.findings.length} finding(s) — memory may be out of sync with the code:`);
-      for (const f of drift.findings.slice(0, 20)) console.log(`              · [${f.kind}] ${f.id} — ${f.detail}`);
-      if (drift.findings.length > 20) console.log(dim(`              … and ${drift.findings.length - 20} more`));
+      bad(3, `${many(drift.findings.length, "place")} where the memory and the code or documents no longer agree`, "hunch sync");
+      say(`drift:      ⚠ ${drift.findings.length} finding(s) — memory may be out of sync with the code:`);
+      for (const f of drift.findings.slice(0, 20)) say(`              · [${f.kind}] ${f.id} — ${f.detail}`);
+      if (drift.findings.length > 20) say(dim(`              … and ${drift.findings.length - 20} more`));
     } else {
-      console.log(`drift:      ✓ no stale refs, dangling supersedes, or stale "proposed" docs`);
+      say(`drift:      ✓ no stale refs, dangling supersedes, or stale "proposed" docs`);
     }
-    reportClaudeConfigHeal();
+    reportClaudeConfigHeal((text) => { if (opts.details || /[✓⚠]/.test(text)) console.log(text); });
+    if (!opts.details) {
+      const kept = [c.decisions && many(c.decisions, "decision"), c.constraints && many(c.constraints, "rule"), c.bugs && many(c.bugs, "bug")].filter(Boolean).join(", ");
+      facts.push(`✓ memory: ${kept || "nothing yet"}${store.privateDir ? store.mode === "shared" ? ", shared with your team" : ", with your private memory" : ""}${store.workingPrivately ? ". You are working privately: nothing new is shared (hunch work)" : ""}`,
+        integrations.harnesses.length ? `✓ assistants: ${assistantNames(integrations)}` : "· assistants: none set up in this project itself (hunch init does it)");
+      if (!isGitRepo(root)) facts.push("· no Git project, so nothing is learned from commits");
+      if (process.exitCode && !wrong.length) bad(1, "A check failed", "hunch doctor --details");
+      console.log(doctorCard(basename(root), HUNCH_VERSION, wrong, facts));
+    }
     store.close();
   });
 
@@ -8798,9 +8081,42 @@ function keepLifecycle(prev: Constraint | undefined): Partial<Constraint> {
   if (prev.source_run !== undefined) keep.source_run = prev.source_run;
   return keep;
 }
+/** Whether all of these are records only this person has, which need no approver of the project. */
+function allPrivate(ids: readonly string[]): boolean {
+  const store = new HunchStore(hunchPaths(findRoot()));
+  const privatePolicy = (id: string): boolean => !store.unified && !!store.privateDir && existsSync(join(store.privateDir, "policies", `${id}.json`));
+  try { return ids.length > 0 && ids.every((id) => isPrivateRecord(store, id) || privatePolicy(id)); } finally { store.close(); }
+}
+/** Whether this person signs what they save now; if not, a sentence that says who does. */
+function signsOwn(store: HunchStore, kind: "constraints" | "decisions", isPrivate: boolean | undefined): string | null {
+  const here = signerHere(findRoot());
+  return here.may || store.keepsPersonal(kind, isPrivate) || (!store.unified && store.captureHome(!!isPrivate, kind) === "private") ? null : here.why;
+}
+/** Whether a record saved now is signed: by a person, and where the project says who signs, by one
+ *  of those. Otherwise it is kept as a draft. */
+async function signsNew(store: HunchStore, kind: "constraints" | "decisions", isPrivate: boolean | undefined, action: string, id: string): Promise<boolean> {
+  const others = signsOwn(store, kind, isPrivate);
+  if (others) { console.error(`· ${others}: this is kept as a draft and waits for them`); return false; }
+  const person = (await requirePerson(action, id)).ok;
+  if (person) signAs(signerName(findRoot()));
+  return person;
+}
+/** The same where nobody is asked: only a person's token counts. */
+function tokenSigns(store: HunchStore, isPrivate: boolean | undefined): boolean {
+  if (!personTokenVerified() || signsOwn(store, "constraints", isPrivate)) return false;
+  signAs(signerName(findRoot()));
+  return true;
+}
 /** Gate a person-only action inside the CLI; call BEFORE any store mutation. False means refused (exit 4). */
-async function gatePerson(action: string, ruleId: string): Promise<boolean> {
+async function gatePerson(action: string, ruleId: string, touches: readonly string[] = [ruleId]): Promise<boolean> {
+  const here = signerHere(findRoot());
+  if (!here.may && !allPrivate(touches)) {
+    console.error(`error: ${here.why}; nothing was changed, and it waits for them`);
+    process.exitCode = EXIT_PERSON_REQUIRED;
+    return false;
+  }
   const r = await requirePerson(action, ruleId);
+  if (here.may && r.ok) signAs(here.email);
   if (r.ok) return true;
   console.error(`error: ${r.message}`);
   process.exitCode = EXIT_PERSON_REQUIRED;
@@ -8825,7 +8141,7 @@ personTokenCmd
   });
 
 function fail(msg: string): void {
-  console.error(`error: ${msg}`);
+  console.error(`error: ${plainWords(msg)}`);
   process.exitCode = 1;
 }
 
@@ -8851,7 +8167,6 @@ program.parseAsync(process.argv.length > 2 ? process.argv : [...process.argv, "h
   }
   // A refused value (a mistyped id, say) reads as its own sentence, not as a JSON dump.
   const issues = e instanceof z.ZodError ? e.issues.map((i) => [i.path.join("."), i.message].filter(Boolean).join(": ")).join("; ") : "";
-  const io = e as NodeJS.ErrnoException, readOnly = (io?.code === "EROFS" || io?.code === "EACCES") && io.path;
-  console.error(`hunch: ${readOnly ? `not done: ${dirname(readOnly)} can't be written to (${io.code === "EROFS" ? "it is read-only" : "no permission"})` : isLocked(e) ? "not done: another Hunch process is using this project's index. Try again in a moment" : issues || (e instanceof Error ? e.message : String(e))}`);
+  console.error(`hunch: ${isLocked(e) ? "not done: another Hunch process is using this project's index. Try again in a moment" : issues || plainError(e)}`);
   process.exit(1);
 });

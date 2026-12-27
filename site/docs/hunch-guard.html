@@ -10,6 +10,8 @@
 <meta property="og:description" content="Checks commits and pull requests." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
 <link rel="canonical" href="https://www.hunchmemory.com/docs/hunch-guard" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/hunch-guard" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/hunch-guard" />
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,6 +35,7 @@
       <a href="/blog" class="hide-xs">Blog</a>
       <a href="/changelog" class="hide-s">Changelog</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/he/docs/hunch-guard" lang="he" hreflang="he">עברית</a>
       <a class="btn" href="/#start">Get started</a>
     </div>
   </div>
@@ -43,7 +46,7 @@
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
 <div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard" aria-current="page">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
-<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a><a href="/docs/privacy">Privacy</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
 <p class="where">The parts</p>
@@ -88,8 +91,11 @@ git add .github/workflows/hunch-guard.yml</code></pre></div>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>## Hunch: 1 thing worth a look
 - Goes back to an approach that was turned down: …</code></pre></div>
 <h2 id="what-fails-and-what-warns">What fails and what warns<a class="anchor" href="#what-fails-and-what-warns" aria-label="Link to What fails and what warns">#</a></h2>
-<div class="tbl" tabindex="0" role="region" aria-label="Situation, Result"><table><thead><tr><th scope="col">Situation</th><th scope="col">Result</th></tr></thead><tbody><tr><td>A signed blocking rule is broken, and Hunch can see it in the change</td><td>Fails with <code>--strict</code> and on the pull request</td></tr><tr><td>The change breaks something a person signed, and also takes it out of force</td><td>Fails with <code>--strict</code> and on the pull request</td></tr><tr><td>A signed rule covers a changed file, but can't be checked</td><td>Is mentioned</td></tr><tr><td>A draft rule is broken</td><td>Is mentioned, marked &quot;nobody signed it yet&quot;</td></tr><tr><td>A rejected approach comes back</td><td>Is mentioned. Fails only when a person accepted the decision as blocking</td></tr></tbody></table></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Situation, Result"><table><thead><tr><th scope="col">Situation</th><th scope="col">Result</th></tr></thead><tbody><tr><td>A signed blocking rule is broken, and Hunch can see it in the change</td><td>Fails with <code>--strict</code> and on the pull request</td></tr><tr><td>The change breaks something a person signed, and also takes it out of force</td><td>Fails with <code>--strict</code> and on the pull request</td></tr><tr><td>Somebody who <a href="#who-may-sign">may not sign</a> signs, changes or removes a blocking rule, or changes the list of who may</td><td>Fails with <code>--strict</code> and on the pull request</td></tr><tr><td>The same for a rule that only warns</td><td>Is mentioned</td></tr><tr><td>A signed rule covers a changed file, but can't be checked</td><td>Is mentioned</td></tr><tr><td>A draft rule is broken</td><td>Is mentioned, marked &quot;nobody signed it yet&quot;</td></tr><tr><td>A rejected approach comes back</td><td>Is mentioned. Fails only when a person accepted the decision as blocking</td></tr></tbody></table></div>
 <p>Tell your assistant a rule in chat and it saves it, or write one yourself in the terminal with <code>hunch record-constraint</code>. It can be checked when it names what is forbidden: <code>--forbid-dep</code> for packages, <code>--forbid-symbol</code> for names in the code, <code>--match</code> for a piece of text.</p>
+<h2 id="who-may-sign">Who may sign<a class="anchor" href="#who-may-sign" aria-label="Link to Who may sign">#</a></h2>
+<p>When the project <a href="/docs/sign-off#who-may-sign">says who may sign</a>, the check compares a change with the list on the branch it goes into. A change can't add its own author. The name comes from the record, or from the commit when a rule is deleted or the list changes.</p>
+<ul><li>Changes made on the GitHub website carry the address GitHub uses for you, for example <code>123+dana@users.noreply.github.com</code>. Put that on the list too.</li><li>The names are what Git says, and Git believes everybody. For certainty, make this check required on the main branch, and require a review from the same people for <code>.hunch/</code> with a <code>CODEOWNERS</code> file.</li></ul>
 <h2 id="settings">Settings<a class="anchor" href="#settings" aria-label="Link to Settings">#</a></h2>
 <p><code>hunch firmness strict</code> does the same one step earlier: your assistant's change is refused before it is made. See <a href="/docs/assistant-help#how-firm-hunch-is">Help for your assistant</a>.</p>
 <h2 id="in-a-team">In a team<a class="anchor" href="#in-a-team" aria-label="Link to In a team">#</a></h2>
@@ -101,11 +107,11 @@ git add .github/workflows/hunch-guard.yml</code></pre></div>
 <h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
 <p><strong>The pull request check passes although a rule is broken.</strong> Look at the rule with <code>hunch rules</code>. A draft warns. A rule without something to look for can only be mentioned.</p>
 <nav class="turn" aria-label="More pages"><a href="/docs/veto"><span>Before</span>Veto</a><a class="next" href="/docs/tasks"><span>Next</span>Tasks</a></nav>
-<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/hunch-guard.md">This page on GitHub</a></p>
+<p class="edit">For version 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/features/hunch-guard.md">This page on GitHub</a></p>
 </main>
-<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#when-you-use-it">When you use it</a><a href="#at-the-commit">At the commit</a><a href="#on-pull-requests">On pull requests</a><a href="#example">Example</a><a href="#what-fails-and-what-warns">What fails and what warns</a><a href="#settings">Settings</a><a href="#in-a-team">In a team</a><a href="#common-problems">Common problems</a></nav>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#when-you-use-it">When you use it</a><a href="#at-the-commit">At the commit</a><a href="#on-pull-requests">On pull requests</a><a href="#example">Example</a><a href="#what-fails-and-what-warns">What fails and what warns</a><a href="#who-may-sign">Who may sign</a><a href="#settings">Settings</a><a href="#in-a-team">In a team</a><a href="#common-problems">Common problems</a></nav>
 </div>
-<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="/docs/privacy">Privacy</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
 </body>

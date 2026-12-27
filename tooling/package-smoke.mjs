@@ -56,7 +56,7 @@ function claudeHook(root, event, payload, matcher) {
   for (const group of settings.hooks?.[event] ?? []) {
     if (matcher && group.matcher && !new RegExp(`^(${group.matcher})$`).test(matcher)) continue;
     for (const hook of group.hooks) {
-      const command = hook.command.replaceAll("$CLAUDE_PROJECT_DIR", root).replaceAll("${CLAUDE_PROJECT_DIR}", root);
+      const command = (hook.command ?? settings.hooks.Stop[0].hooks[0].command).replaceAll("$CLAUDE_PROJECT_DIR", root).replaceAll("${CLAUDE_PROJECT_DIR}", root);
       const r = spawnSync(command, hook.args ?? [], { cwd: root, env: { ...env, CLAUDE_PROJECT_DIR: root }, input: JSON.stringify({ session_id: "s1", cwd: root, hook_event_name: event, ...payload }), encoding: "utf8", shell: win && !hook.args ? (process.env.HUNCH_SMOKE_BASH || "bash") : !hook.args, timeout: 60_000, windowsHide: true });
       if (r.error || r.status !== 0) throw new Error(`${event} hook: ${r.error?.message ?? `exit ${r.status}`}\n${command}\n${r.stderr}`);
       text += r.stdout;

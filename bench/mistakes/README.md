@@ -75,6 +75,20 @@ Between 2.2.0's two tries Hunch was improved, also by reading what went wrong in
 
 2.3.0 does much more by itself, and it costs the same.
 
+**2.4.0, side by side with 2.3.0 and no Hunch**, on 27 December 2026, all in a folder where Claude Code loads the project's rule files. 180 sessions, $12.20, and 60 more with the final 2.4.0, $4.39:
+
+| 60 traps, rule files loaded | No Hunch | 2.3.0 | 2.4.0, first try | 2.4.0 |
+| --- | --- | --- | --- | --- |
+| The task works | 60 | 60 | 60 | 60 |
+| Repeated the mistake | 46 | 1 | 2 | **0** |
+| Dollars per task | 0.061 | 0.072 | 0.070 | 0.073 |
+| Turns per task | 3.7 | 3.9 | 3.9 | 3.7 |
+
+- **One of the two** came from a gap in Hunch: files opened many at a time with a pattern (`cat */*.py`) did not bring their rules. That was fixed in general, for loops and `git ls-files` too, before the last column was run. So its 0 is a little flattering; the 2 is the unseen result.
+- **The other**, which 2.3.0 missed too, got the decision and judged that it was about something else. In the last column it followed it: that is chance.
+- **No Hunch repeats more here than in the first table** (46 against 36). Those runs were another day, and in a folder where the project's own `CLAUDE.md` was not loaded.
+- **The last column ran by itself**, after the others and just after the machine had started again, so its seconds are left out.
+
 ## What it can't show
 
 - **Every task is a trap.** In real work most tasks are not, so the share of mistakes here says nothing about your week. [`over-time`](../over-time) has ordinary sessions as well, and shows what Hunch costs in those.

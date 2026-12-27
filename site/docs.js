@@ -1,5 +1,8 @@
 /* The documentation pages: search, copying a command, where you are. Everything reads fine without it. */
 (() => {
+  const he = document.documentElement.lang === 'he';
+  const say = he ? { copy: 'העתקה', copied: 'הועתק', search: 'חיפוש בתיעוד', hint: 'פקודה, הגדרה, שאלה', results: 'תוצאות', none: 'לא נמצא כלום. נסו מילה אחת, למשל "צוות", או פקודה.', failed: 'החיפוש לא נטען. בדקו את החיבור ונסו שוב.' }
+    : { copy: 'Copy', copied: 'Copied', search: 'Search the docs', hint: 'A command, a setting, a question', results: 'Results', none: 'Nothing found. Try one word, like “undo”, “team” or a command.', failed: 'Search could not load. Check your connection and try again.' };
   // Links to the one long page that the docs used to be.
   if (location.pathname.replace(/\.html$/, '') === '/docs' && location.hash) {
     const moved = { 'quick-start': 'start', install: 'start', initialize: 'start', update: 'start#update', uninstall: 'start#remove', 'first-query': 'start', reload: 'start', windows: 'start', synthesis: 'settings', env: 'settings', mcp: 'assistant-help', private: 'private-work', 'memory-home': 'team', team: 'team', 'shared-state': 'state-server', 'project-dna': 'dna-and-footprint', 'task-reports': 'tasks', graph: 'memory', languages: 'ask-hunch', provenance: 'memory', 'time-travel': 'ask-hunch', grounding: 'designs-and-documents', wiki: 'designs-and-documents', 'memory-verbs': 'memory', 'mcp-tools': 'reference#tools-for-assistants', slash: 'assistant-help', firmness: 'settings', 'memory-loop': 'quiet-git', verify: 'smart-testing', 'never-twice': 'memory', 'derive-rules': 'designs-and-documents', 'merge-verdict': 'hunch-guard', veto: 'veto', regression: 'hunch-guard', redundancy: 'hunch-guard', ci: 'hunch-guard', cli: 'reference', recipes: 'start', storage: 'memory', doctor: 'health-and-care', maintenance: 'health-and-care' };
@@ -16,9 +19,9 @@
 
   document.querySelectorAll('.copy').forEach((button) => button.addEventListener('click', async () => {
     const code = button.parentElement.querySelector('code');
-    try { await navigator.clipboard.writeText(button.dataset.copy || code.textContent); button.textContent = 'Copied'; button.classList.add('done'); }
+    try { await navigator.clipboard.writeText(button.dataset.copy || code.textContent); button.textContent = say.copied; button.classList.add('done'); }
     catch { getSelection().selectAllChildren(code); }
-    setTimeout(() => { button.textContent = 'Copy'; button.classList.remove('done'); }, 1500);
+    setTimeout(() => { button.textContent = say.copy; button.classList.remove('done'); }, 1500);
   }));
 
   const toc = [...document.querySelectorAll('.toc a')], heads = toc.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1))));
@@ -28,8 +31,8 @@
 
   // Search over every page. The list is fetched the first time somebody searches.
   const dialog = document.createElement('dialog');
-  dialog.className = 'search'; dialog.setAttribute('aria-label', 'Search the docs');
-  dialog.innerHTML = '<input type="search" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search the docs" placeholder="A command, a setting, a question" autocomplete="off" spellcheck="false" /><div class="hits" id="hits" role="listbox" aria-label="Results"></div>';
+  dialog.className = 'search'; dialog.setAttribute('aria-label', say.search);
+  dialog.innerHTML = `<input type="search" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="${say.search}" placeholder="${say.hint}" autocomplete="off" spellcheck="false" /><div class="hits" id="hits" role="listbox" aria-label="${say.results}"></div>`;
   document.body.append(dialog);
   const input = dialog.querySelector('input'), hits = dialog.querySelector('.hits');
   let list = null, at = 0;
@@ -49,13 +52,13 @@
       return { item, points: matched * 2 >= words.length || words.length === 1 && matched ? points * matched / words.length : 0 };
     }).filter((f) => f.points).sort((a, b) => b.points - a.points).slice(0, 9);
     const light = (text) => safe(text).replace(new RegExp(`(${words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi'), '<mark>$1</mark>');
-    hits.innerHTML = found.map(({ item }, i) => `<a id="hit${i}" role="option" href="${safe(item.u)}"><strong>${light(item.t)}${item.p === item.t ? '' : `<small>${safe(item.p)}</small>`}</strong>${light(snippet(item.x, words))}</a>`).join('') || '<p>Nothing found. Try one word, like “undo”, “team” or a command.</p>';
+    hits.innerHTML = found.map(({ item }, i) => `<a id="hit${i}" role="option" href="${safe(item.u)}"><strong>${light(item.t)}${item.p === item.t ? '' : `<small>${safe(item.p)}</small>`}</strong>${light(snippet(item.x, words))}</a>`).join('') || `<p>${say.none}</p>`;
     choose(0);
   };
   const open = async () => {
     if (dialog.open) return;
     dialog.showModal(); input.select();
-    if (!list) { try { list = await (await fetch('/docs/index.json')).json(); show(); } catch { hits.innerHTML = '<p>Search could not load. Check your connection and try again.</p>'; } }
+    if (!list) { try { list = await (await fetch(he ? '/he/docs/index.json' : '/docs/index.json')).json(); show(); } catch { hits.innerHTML = `<p>${say.failed}</p>`; } }
   };
   document.querySelectorAll('.find').forEach((b) => b.addEventListener('click', open));
   input.addEventListener('input', show);

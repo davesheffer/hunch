@@ -18,7 +18,7 @@ The next time you work on that subject or that file, your assistant hears once w
 
 Changed your mind about something you ruled out? Say so, and it counts again.
 
-When you decide, say so. Your assistant then writes the decision and closes the thought. When it isn't sure that a decision answers an open thought, the thought stays open and your assistant is asked about it. If you throw the decision away later, the thought is open again.
+When you decide, say so. Your assistant then writes the decision and closes the thought. When Hunch can't tell whether a decision answers an open thought, the thought stays open and your assistant is asked about it. If you throw the decision away later, the thought is open again.
 
 > Forget the idea of keeping the cart.
 

@@ -10,6 +10,8 @@
 <meta property="og:description" content="Every setting, its default and its effect." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
 <link rel="canonical" href="https://www.hunchmemory.com/docs/settings" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/settings" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/settings" />
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,6 +35,7 @@
       <a href="/blog" class="hide-xs">Blog</a>
       <a href="/changelog" class="hide-s">Changelog</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/he/docs/settings" lang="he" hreflang="he">עברית</a>
       <a class="btn" href="/#start">Get started</a>
     </div>
   </div>
@@ -43,7 +46,7 @@
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
 <div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
-<div class="group"><h2>Look something up</h2><a href="/docs/settings" aria-current="page">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings" aria-current="page">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a><a href="/docs/privacy">Privacy</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
 <p class="where">Look something up</p>
@@ -69,7 +72,13 @@
 <div class="tbl" tabindex="0" role="region" aria-label="Value, Effect"><table><thead><tr><th scope="col">Value</th><th scope="col">Effect</th></tr></thead><tbody><tr><td><code>off</code></td><td>Hunch stays silent during the conversation. Signing off in chat doesn't work either</td></tr><tr><td><code>advisory</code></td><td>Memory is shown. Nothing is stopped</td></tr><tr><td><code>firm</code></td><td>The rules that cover a file are also named, and the assistant is asked to run a check before it stops</td></tr><tr><td><code>strict</code></td><td>An edit that breaks a signed blocking rule is refused</td></tr></tbody></table></div>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch firmness strict       <i># for the project</i>
 hunch firmness off --here   <i># only for your copy, on this machine</i></code></pre></div>
-<p><code>hunch firmness strict --here</code> works the same way with every level. Choose the project's level with <code>--here</code> to follow the project again. While Hunch is off, <code>hunch</code> and <code>hunch sync</code> say so.</p>
+<p><code>--here</code> works with every level. Choose the project's level with <code>--here</code> to follow the project again. While Hunch is off, <code>hunch</code> and <code>hunch sync</code> say so.</p>
+<h3 id="approvers"><code>approvers</code><a class="anchor" href="#approvers" aria-label="Link to approvers">#</a></h3>
+<p>Who may sign what counts for the whole project: a list of Git e-mail addresses. <code>*@example.com</code> means everyone at that company. Default: no list, and everybody can sign. Set it with <code>hunch signoff --approvers</code>; see <a href="/docs/sign-off#who-may-sign">Who may sign</a>.</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>{
+  &quot;approvers&quot;: [&quot;dana@example.com&quot;, &quot;lior@example.com&quot;]
+}</code></pre></div>
+<p>If the list can't be read, nobody can sign until it is corrected. Saving, editing and committing go on.</p>
 <h3 id="auto_commit"><code>auto_commit</code><a class="anchor" href="#auto_commit" aria-label="Link to auto_commit">#</a></h3>
 <p>Whether and where Hunch makes commits of its own for memory. Hunch never pushes your code repository because of this setting.</p>
 <div class="tbl" tabindex="0" role="region" aria-label="Value, Effect"><table><thead><tr><th scope="col">Value</th><th scope="col">Effect</th></tr></thead><tbody><tr><td><code>&quot;next-commit&quot;</code></td><td>Hunch makes no commits. New memory goes along with your next commit. <code>hunch init</code> chooses this in a new project</td></tr><tr><td><code>&quot;milestones&quot;</code></td><td>One commit when a piece of work is finished, never on the default or a deployment branch</td></tr><tr><td><code>{ &quot;milestones&quot;: [&quot;main&quot;, &quot;!release&quot;] }</code></td><td>The same, but allowed on <code>main</code> and never on <code>release</code></td></tr><tr><td><code>{ &quot;branches&quot;: [&quot;dev&quot;] }</code></td><td>A commit after each save, only on these branches</td></tr><tr><td><code>true</code>, or left out</td><td>A commit after each save, on every branch except the default and deployment branches</td></tr><tr><td><code>false</code></td><td>Never. You commit <code>.hunch/</code> yourself</td></tr></tbody></table></div>
@@ -93,7 +102,7 @@ hunch firmness off --here   <i># only for your copy, on this machine</i></code><
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>{ &quot;verify&quot;: { &quot;tests&quot;: &quot;test/*.test.js&quot;, &quot;command&quot;: &quot;node --test {files}&quot; } }</code></pre></div>
 <h3 id="mcp_tools"><code>mcp_tools</code><a class="anchor" href="#mcp_tools" aria-label="Link to mcp_tools">#</a></h3>
 <p>Which tools your assistant sees. Left out, it sees the everyday ones, plus those the project needs.</p>
-<div class="tbl" tabindex="0" role="region" aria-label="Value, Effect"><table><thead><tr><th scope="col">Value</th><th scope="col">Effect</th></tr></thead><tbody><tr><td><code>&quot;core&quot;</code></td><td>The everyday tools</td></tr><tr><td><code>&quot;all&quot;</code></td><td>Every tool. This makes each conversation longer</td></tr><tr><td><code>&quot;core,policy&quot;</code></td><td>The everyday tools and a group. Groups: <code>policy</code>, <code>nuryel</code> (shared state), <code>analysis</code>, and <code>constitution-experiments</code> (leaves in 2.3)</td></tr></tbody></table></div>
+<div class="tbl" tabindex="0" role="region" aria-label="Value, Effect"><table><thead><tr><th scope="col">Value</th><th scope="col">Effect</th></tr></thead><tbody><tr><td><code>&quot;core&quot;</code></td><td>The everyday tools</td></tr><tr><td><code>&quot;all&quot;</code></td><td>Every tool. This makes each conversation longer</td></tr><tr><td><code>&quot;core,policy&quot;</code></td><td>The everyday tools and a group. Groups: <code>policy</code>, <code>nuryel</code> (shared state) and <code>analysis</code></td></tr></tbody></table></div>
 <p>Restart the assistant after a change.</p>
 <h3 id="hooks"><code>hooks</code><a class="anchor" href="#hooks" aria-label="Link to hooks">#</a></h3>
 <p>Small switches for what Hunch does during a conversation. Set them with a command:</p>
@@ -102,6 +111,7 @@ hunch firmness off --here   <i># only for your copy, on this machine</i></code><
 <div class="tbl" tabindex="0" role="region" aria-label="Switch, When it is on, Default"><table><thead><tr><th scope="col">Switch</th><th scope="col">When it is on</th><th scope="col">Default</th></tr></thead><tbody><tr><td><code>lean_grounding</code></td><td>Hunch's note in <code>CLAUDE.md</code> and similar files is short. <code>preserve</code> keeps the form it has</td><td>on for a new note; an older note keeps its form</td></tr><tr><td><code>quiet_empty</code></td><td>Hunch says nothing when it has nothing to say</td><td>on</td></tr><tr><td><code>daemon</code></td><td>A small background program makes the answers faster</td><td>on</td></tr><tr><td><code>loop</code></td><td>Each conversation starts with a list of working steps for the assistant</td><td>off</td></tr><tr><td><code>rule_files</code></td><td>Rules are placed where Claude Code reads them by itself. Git ignores these files</td><td>on</td></tr><tr><td><code>chat_notes</code></td><td>The conversation is noted on this machine until the next commit, so the saved decision knows the reason</td><td>off</td></tr><tr><td><code>resume</code></td><td>When you return to a branch, the assistant gets a short reminder of what was decided there</td><td>on</td></tr><tr><td><code>resume_private</code></td><td>That reminder includes private records</td><td>on</td></tr><tr><td><code>save_nudge</code></td><td>After a long talk from which nothing was saved, the assistant is asked once to save a summary</td><td>on</td></tr><tr><td><code>daily_check</code></td><td>Once a day, Hunch looks for documents and files that still follow a replaced decision, and the assistant tells you once</td><td>on</td></tr></tbody></table></div>
 <p>In the file they look like this:</p>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>{ &quot;hooks&quot;: { &quot;resume&quot;: false } }</code></pre></div>
+<p>In Claude Code 2.1.354 or newer, the checks around commands go through Hunch's server, which saves time at every step. <code>hunch init</code>, <code>hunch update</code> and <code>hunch sync</code> set that up. Where the server isn't running, Hunch notices and goes back to its usual hooks on that computer.</p>
 <h3 id="repo_id"><code>repo_id</code><a class="anchor" href="#repo_id" aria-label="Link to repo_id">#</a></h3>
 <p>Written by Hunch so that every copy of the project finds the same memory. Don't change it.</p>
 <h2 id="this-machines-settings-hunchlocaljson">This machine's settings: <code>.hunch/local.json</code><a class="anchor" href="#this-machines-settings-hunchlocaljson" aria-label="Link to This machine's settings: .hunch/local.json">#</a></h2>
@@ -116,7 +126,7 @@ hunch firmness off --here   <i># only for your copy, on this machine</i></code><
   Re-record with private:true to route it to the overlay instead.</code></pre></div>
 <p>It is a warning. The record is saved. If the list itself is sensitive, put it in <code>.hunch/publication.local.json</code>, which git ignores.</p>
 <h2 id="other-files">Other files<a class="anchor" href="#other-files" aria-label="Link to Other files">#</a></h2>
-<div class="tbl" tabindex="0" role="region" aria-label="File, What it is"><table><thead><tr><th scope="col">File</th><th scope="col">What it is</th></tr></thead><tbody><tr><td><code>.hunch/team.json</code></td><td>The address of the team's memory. <code>hunch shared</code> writes it; commit it</td></tr><tr><td><code>.hunch-removed</code></td><td>Hunch was removed here on purpose, and no command sets it up again. Delete the file to go back</td></tr></tbody></table></div>
+<div class="tbl" tabindex="0" role="region" aria-label="File, What it is"><table><thead><tr><th scope="col">File</th><th scope="col">What it is</th></tr></thead><tbody><tr><td><code>.hunch/team.json</code></td><td>The address of the team's memory. <code>hunch shared</code> writes it; commit it</td></tr><tr><td><code>.hunch-removed</code></td><td>Hunch was removed here on purpose, or you said no to it. Nothing sets it up again by itself; <code>hunch init</code> does</td></tr></tbody></table></div>
 <h2 id="environment-variables">Environment variables<a class="anchor" href="#environment-variables" aria-label="Link to Environment variables">#</a></h2>
 <p>For a switch, <code>1</code>, <code>true</code> or <code>on</code> turns it on, and <code>0</code>, <code>false</code> or <code>off</code> turns it off.</p>
 <h3 id="assistants-and-drafting">Assistants and drafting<a class="anchor" href="#assistants-and-drafting" aria-label="Link to Assistants and drafting">#</a></h3>
@@ -130,11 +140,11 @@ hunch firmness off --here   <i># only for your copy, on this machine</i></code><
 <h3 id="the-rest">The rest<a class="anchor" href="#the-rest" aria-label="Link to The rest">#</a></h3>
 <div class="tbl" tabindex="0" role="region" aria-label="Variable, What it does"><table><thead><tr><th scope="col">Variable</th><th scope="col">What it does</th></tr></thead><tbody><tr><td><code>HUNCH_STATE_URL</code>, <code>HUNCH_STATE_TOKEN</code></td><td>The address of a <a href="/docs/state-server">state server</a>, and your token</td></tr><tr><td><code>HUNCH_EMBEDDER</code></td><td><code>none</code>: don't search by meaning</td></tr><tr><td><code>HUNCH_PARSE_CACHE</code></td><td><code>0</code>: read all code again each time</td></tr><tr><td><code>HUNCH_NO_UPDATE_CHECK</code>, <code>NO_UPDATE_NOTIFIER</code></td><td><code>1</code>: don't look for a new version once a day</td></tr><tr><td><code>NO_COLOR</code></td><td><code>1</code>: no colours</td></tr></tbody></table></div>
 <nav class="turn" aria-label="More pages"><a href="/docs/state-server"><span>Before</span>State server</a><a class="next" href="/docs/reference"><span>Next</span>Reference</a></nav>
-<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/settings.md">This page on GitHub</a></p>
+<p class="edit">For version 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/settings.md">This page on GitHub</a></p>
 </main>
 <nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#choices-at-setup">Choices at setup</a><a href="#the-teams-settings-hunchconfigjson">The team's settings: .hunch/config.json</a><a href="#this-machines-settings-hunchlocaljson">This machine's settings: .hunch/local.json</a><a href="#words-that-should-not-be-published">Words that should not be published</a><a href="#other-files">Other files</a><a href="#environment-variables">Environment variables</a></nav>
 </div>
-<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="/docs/privacy">Privacy</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
 </body>

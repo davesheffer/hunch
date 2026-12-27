@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/designs-and-documents.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>תכנונים ומסמכים — התיעוד של Hunch</title>
+<meta name="description" content="קורא את מסמכי התכנון וההחלטות שלכם, וכותב חדשים." />
+<meta property="og:title" content="תכנונים ומסמכים" />
+<meta property="og:description" content="קורא את מסמכי התכנון וההחלטות שלכם, וכותב חדשים." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/designs-and-documents" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/designs-and-documents" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/designs-and-documents" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/designs-and-documents" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>תכנונים ומסמכים</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents" aria-current="page">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="designs-and-documents">תכנונים ומסמכים<a class="anchor" href="#designs-and-documents" aria-label="קישור אל תכנונים ומסמכים">#</a></h1>
+<p>החלטות ותכנונים שכבר יש לכם, Hunch יודע לקרוא. הוא גם יודע לכתוב מסמכים מתוך הזיכרון שלו.</p>
+<h2 id="decision-documents">מסמכי החלטות<a class="anchor" href="#decision-documents" aria-label="קישור אל מסמכי החלטות">#</a></h2>
+<p>הרבה צוותים שומרים החלטות כקבצים, שנקראים בדרך כלל ADR, בתיקייה כמו <code>docs/adr</code>. אפשר לתת ל-Hunch לקרוא אותם:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch import-adr docs/adr --dry-run
+hunch import-adr docs/adr">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch import-adr docs/adr --dry-run</b>
+<i>$</i> <b>hunch import-adr docs/adr</b>
+✓ imported 2 ADR(s) … 2 of them work as unsigned advice</code></pre></div>
+<p>מכאן הן עובדות כמו כל החלטה אחרת: העוזר מכיר אותן, ועל מה שהן דחו <a href="/he/docs/veto">יש מעקב</a>.</p>
+<p>כשקובץ שיובא משתנה אחר כך:</p>
+<ul><li>סטטוס חדש, כמו &quot;Superseded by ADR-7&quot; או &quot;Rejected&quot;, נקלט ב-<code>hunch sync</code> אחרי שעשו לו commit. החלטה שאדם אישר נשארת כמו שהיא, ו-<code>hunch sync</code> מודיע לכם.</li><li>על טקסט חדש או קובץ חדש בתיקייה הזאת, <code>hunch sync</code> ו-<code>hunch drift</code> מודיעים. כדי לקלוט אותו מריצים שוב את הייבוא. מה שלא ייבאתם לא מתווסף מעצמו. כדי להשאיר מסמך בחוץ כותבים <code>hunch: no</code> ב-front matter שלו, והוא לא יוזכר שוב.</li></ul>
+<p>בכיוון ההפוך, <code>hunch export-adr docs/decisions</code> כותב את ההחלטות שלכם כקבצים כאלה. לא עורכים אותם ידנית. בפעם הבאה הם נכתבים מחדש.</p>
+<h2 id="rules-inside-your-documents">כללים בתוך המסמכים שלכם<a class="anchor" href="#rules-inside-your-documents" aria-label="קישור אל כללים בתוך המסמכים שלכם">#</a></h2>
+<p>מסמנים פסקה, והיא הופכת לכלל:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>&lt;!-- hunch:rule id=intl-dates scope=src/** severity=warning --&gt;
+Dates are formatted with Intl. We don't use a date library.</code></pre></div>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>git add docs/style.md
+hunch derive-rules docs</code></pre></div>
+<p>הפקודה <code>hunch derive-rules docs --check</code> נכשלת כשהמסמך והכלל כבר לא תואמים, וזה שימושי ב-CI. האפשרות <code>--accept-changes</code> קולטת את מה ששיניתם. רק אדם יכול להריץ אותה.</p>
+<h2 id="a-design">תכנון<a class="anchor" href="#a-design" aria-label="קישור אל תכנון">#</a></h2>
+<p>אפשר לתת ל-Hunch תכנון ב-Markdown עם תרשימי Mermaid, קובץ <code>.mmd</code> או תרשים draw.io. אחרי הקריאה הוא שואל על מה שהתכנון משאיר פתוח.</p>
+<p>בצ'אט: &quot;תייבא את design/checkout.md ותעבור איתי על השאלות הפתוחות.&quot;</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch import-hld design/checkout.md      # 4 components, 3 connections, 17 questions
+hunch hld design/checkout.md             # shows the questions
+hunch hld-answer design/checkout.md --question q_… &quot;Orders are kept for ten years&quot;
+hunch hld-answer design/checkout.md --question q_… --skip
+hunch hld-approve design/checkout.md     # when every question is answered">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch import-hld design/checkout.md      # 4 components, 3 connections, 17 questions</b>
+<i>$</i> <b>hunch hld design/checkout.md             # shows the questions</b>
+<i>$</i> <b>hunch hld-answer design/checkout.md --question q_… &quot;Orders are kept for ten years&quot;</b>
+<i>$</i> <b>hunch hld-answer design/checkout.md --question q_… --skip</b>
+<i>$</i> <b>hunch hld-approve design/checkout.md     # when every question is answered</b></code></pre></div>
+<p>רק אדם יכול לאשר תכנון, בטרמינל. אחרי האישור הקובץ ננעל.</p>
+<p>הפקודה <code>hunch export-hld</code> כותבת מסמך תכנון אחד מתוך הזיכרון, אל <code>docs/hld/HLD.md</code>. הפקודה <code>hunch export-hld --check</code> אומרת מתי הוא לא מעודכן, ו-<code>hunch sync</code> מעדכן אותו. מסמך שערכתם או נעלתם נשאר כמו שהוא.</p>
+<h2 id="lock-a-file">נעילת קובץ<a class="anchor" href="#lock-a-file" aria-label="קישור אל נעילת קובץ">#</a></h2>
+<p>נעילה קושרת קובץ לאישור שלכם. העוזר לא יכול לשנות אותו, וכל שינוי אחר מתגלה. האישור נושא את השם שלכם כפי שהוא מופיע ב-Git. כדי להשתמש בשם אחר מוסיפים <code>--reviewed-by &lt;name&gt;</code>.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="פקודה, מה היא עושה"><table><thead><tr><th scope="col">פקודה</th><th scope="col">מה היא עושה</th></tr></thead><tbody><tr><td><code>hunch lock design/checkout.md</code></td><td>נועלת אותו. שואלת אתכם בטרמינל</td></tr><tr><td><code>hunch locks --check</code></td><td>נכשלת כשקובץ נעול השתנה</td></tr><tr><td><code>hunch unlock design/checkout.md</code></td><td>משחררת אותו. שואלת אתכם בטרמינל</td></tr></tbody></table></div>
+<h2 id="specs">מפרטים<a class="anchor" href="#specs" aria-label="קישור אל מפרטים">#</a></h2>
+<p>מפרט הוא קובץ Markdown רגיל ב-repository שלכם. אין מה לייבא. שורה אחת בראש הקובץ מסמנת אותו:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>---
+hunch: spec
+---
+# Checkout</code></pre></div>
+<p>לא חייבים להוסיף את זה ידנית. כשיש בפרויקט מסמכים שנראים כמו מפרט, העוזר שואל אתכם פעם אחת אילו מהם עדיין תקפים, ומסמן אותם. אפשר גם לעשות את זה לבד:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch specs
+hunch specs --mark docs/checkout-design.md
+hunch specs">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch specs</b>
+No document is marked as a spec.
+
+These read like specs:
+  docs/checkout-design.md
+Mark the ones that still hold: hunch specs --mark &lt;files...&gt;
+
+<i>$</i> <b>hunch specs --mark docs/checkout-design.md</b>
+✓ docs/checkout-design.md
+
+<i>$</i> <b>hunch specs</b>
+Specs:
+  docs/checkout-design.md  (names 3 code files; last edited 2026-11-02, that code changed in 4 commits since)</code></pre></div>
+<p>מכאן, כשהעוזר פותח את <code>src/checkout/pay.js</code> והמפרט מזכיר את הקובץ הזה, הוא מקבל את המשפט שמזכיר אותו, עם הקובץ והשורה להמשך קריאה. לכן כדאי לכתוב את שם הקובץ במקום שבו מתארים מה הוא צריך לעשות.</p>
+<ul><li>קובץ שכבר יש לו <code>type: spec</code> ב-front matter נחשב גם הוא.</li><li>קובץ עם תאריך בשם, <a href="#decision-documents">מסמך החלטה</a> ממוספר, או קובץ עם <code>status: draft</code>, <code>superseded</code> או <code>shipped</code>, נחשב היסטוריה ונשאר שקט. בקובץ עם תאריך, <code>hunch: spec</code> גובר על התאריך.</li><li>כשיותר משני מפרטים מזכירים קובץ, העוזר מקבל את אלה שעוסקים בהכי מעט קבצים, החדשים קודם, ואת השמות של האחרים.</li><li>כשמשנים שם של קובץ, המפרט ממשיך לעבוד עם השם הישן. הפקודה <code>hunch drift</code> אומרת באיזו שורה צריך את השם החדש.</li><li>קבצי <code>.md</code> ו-<code>.mdx</code> נחשבים, בכל תיקייה. לא נכללים קבצים ש-Git מתעלם מהם, תיקיות מוסתרות וקוד של אחרים, כמו <code>vendor/</code> או <code>node_modules/</code>.</li><li>הפקודה <code>hunch specs</code> מציגה גם מסמכים מסומנים שנשארים שקטים בגלל הסטטוס שלהם, ו-<code>hunch specs --mark</code> אומרת את זה מיד.</li><li>מפרט מיידע, הוא לא חוסם. דבר שאסור שיקרה אף פעם הופכים <a href="/he/docs/memory">לכלל</a>.</li></ul>
+<h2 id="when-a-decision-changes">כשהחלטה משתנה<a class="anchor" href="#when-a-decision-changes" aria-label="קישור אל כשהחלטה משתנה">#</a></h2>
+<p>מסמכים חוזרים על החלטות, ומתיישנים כשהחלטה מוחלפת. כשהעוזר מחליף החלטה, Hunch אומר לו מיד אילו שורות נכתבו עבור הישנה. הוא מציע את הטקסט החדש, ואתם אומרים כן:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch supersede dec_e290237499 --by dec_a97788f0df">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch supersede dec_e290237499 --by dec_a97788f0df</b>
+✓ dec_e290237499 superseded by dec_a97788f0df …
+Written for the replaced decision:
+- docs/cart.md:3 &quot;A cart is kept for a day.&quot;</code></pre></div>
+<p>שורה מתגלה כשהיא מזכירה את ההחלטה, או כשהיא נכתבה באותו commit ואומרת את אותו דבר. לפי הנושא לבדו Hunch לא מנחש.</p>
+<p>אם השורה נשארת כמו שהיא, תשמעו עליה שוב:</p>
+<ul><li>במשך חודש היא מופיעה ב-<code>hunch drift</code> וב-<code>hunch sync</code>, גם כשמישהו אחר בצוות החליף את ההחלטה. שורה שעדיין נכונה יכולה להישאר; אחרי החודש הזה אף אחד לא מזכיר אותה.</li><li>כשיש שורה כזאת במפרט, העוזר קורא לידה שמאז התקבלה החלטה חדשה יותר.</li></ul>
+<p>אותו דבר נכון להחלטה שמבטלים עם <code>hunch remove</code>. הפקודה מציגה את השורות שנכתבו עבורה, ו-<code>hunch drift</code> ממשיך לציין מסמך שמזכיר את ההחלטה, עד שכתוב בטקסט שהיא ירדה מהפרק.</p>
+<h2 id="keep-a-document-true">לשמור על מסמך נכון<a class="anchor" href="#keep-a-document-true" aria-label="קישור אל לשמור על מסמך נכון">#</a></h2>
+<p>שמים סימון מעל פסקה שחוזרת על החלטה:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>&lt;!-- hunch:topic cart-life dec_e290237499 --&gt;
+We keep a cart for 24 hours.
+&lt;!-- /hunch:topic --&gt;</code></pre></div>
+<p>כשההחלטה מוחלפת, שומעים על זה:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch drift">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch drift</b>
+· docs.md — line 3: prose pinned to superseded dec_e290237499 (topic &quot;cart-life&quot;);
+  the current decision is dec_a97788f0df — &quot;Cart kept for a week&quot;.
+  Reconcile the prose with it, then re-pin.</code></pre></div>
+<p>את הטקסט שלכם Hunch לא משנה.</p>
+<h2 id="a-wiki">ויקי<a class="anchor" href="#a-wiki" aria-label="קישור אל ויקי">#</a></h2>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch wiki --no-llm</code></pre></div>
+<p>הפקודה כותבת ויקי קטן אל <code>wiki/</code>: סקירה, מה בתוקף עכשיו, עמוד לכל חלק בקוד ומפה שאפשר לפתוח בדפדפן. בלי <code>--no-llm</code>, המנוי של העוזר כותב את ההקדמות. הפקודה <code>hunch wiki --check</code> אומרת אילו עמודים לא מעודכנים, ו-<code>hunch wiki --heal</code> כותבת אותם מחדש.</p>
+<p>כדאי לעבור עליו לפני שמפרסמים. יש בו מה שיש בזיכרון שלכם.</p>
+<h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
+<ul><li>מסמך שיובא הוא בגדר עצה עד שאדם מאשר אותו.</li><li>קובץ עם סימוני כללים נקרא רק אחרי שהוסיפו אותו ל-Git.</li><li>תרשימים נקראים כטקסט. תמונה Hunch לא יכול לקרוא.</li></ul>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/dna-and-footprint"><span>הקודם</span>ה-DNA של הפרויקט וטביעת הרגל</a><a class="next" href="/he/docs/smart-testing"><span>הבא</span>בדיקות חכמות</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/designs-and-documents.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#decision-documents">מסמכי החלטות</a><a href="#rules-inside-your-documents">כללים בתוך המסמכים שלכם</a><a href="#a-design">תכנון</a><a href="#lock-a-file">נעילת קובץ</a><a href="#specs">מפרטים</a><a href="#when-a-decision-changes">כשהחלטה משתנה</a><a href="#keep-a-document-true">לשמור על מסמך נכון</a><a href="#a-wiki">ויקי</a><a href="#limits">מגבלות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

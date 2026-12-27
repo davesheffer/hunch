@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Command } from "commander";
+import { withoutBom } from "../core/jsonc.js";
 import { findRoot } from "../core/paths.js";
 import { HUNCH_PACKAGE_NAME } from "../core/version.js";
 import { inspectIntegrations } from "../integrations/health.js";
@@ -18,7 +19,10 @@ export function runNpm(root: string, args: string[], capture = false): string {
   const result = spawnSync(windows ? `npm ${args.join(" ")}` : "npm", windows ? [] : args, {
     cwd: root, shell: windows, windowsHide: true,
     encoding: "utf8", stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
+    // npm's own news is not what the person asked about.
+    env: { ...process.env, npm_config_update_notifier: "false", npm_config_fund: "false", npm_config_audit: "false" },
   });
+  if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT") throw new Error("npm can't be found on this computer; it comes with Node.js");
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`npm ${args.join(" ")} failed (${result.status ?? result.signal})${result.stderr ? `: ${result.stderr.trim()}` : ""}`);
   return result.stdout ?? "";
@@ -68,6 +72,17 @@ export function runningFromGlobalInstall(root: string, probe: Probe = probeGloba
   return null;
 }
 
+const OFFLINE = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ERR_SOCKET_TIMEOUT|network/i;
+/** Why an npm step failed, without its command line and its stack. */
+function reason(e: unknown): string {
+  const said = (e as Error).message.replace(/^npm .*? failed \((\w+)\)(?:: )?/, "");
+  const code = /\b(EACCES|EPERM|EROFS)\b/.exec(said)?.[1];
+  if (code) return `no permission to write where npm keeps it (${code})`;
+  if (OFFLINE.test(said)) return "npm could not be reached";
+  return said.split("\n").map((l) => l.replace(/^npm (?:error|ERR!) ?/, "").trim()).filter((l) => l && !/^A complete log/.test(l)).slice(0, 2).join(", ");
+}
+const commandLine = (args: string[]): string => `npm ${args.join(" ")}`;
+
 /** Fail unless npm's global tree now holds exactly the target version. */
 function verifyGlobalVersion(run: Run, version: string): void {
   let installed: unknown;
@@ -84,7 +99,9 @@ function verifyGlobalVersion(run: Run, version: string): void {
  * old modules loaded after npm replaces its installation. */
 export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (args, capture) => runNpm(root, args, capture), log: (line: string) => void = console.log, globalOwner: () => Manager | null = () => runningFromGlobalInstall(root)): void {
   const file = join(root, "package.json");
-  const manifest = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  let manifest;
+  try { manifest = existsSync(file) ? JSON.parse(withoutBom(readFileSync(file, "utf8"))) : {}; }
+  catch (e) { throw new Error("package.json has a typing error. Correct it, then run hunch update again. Nothing was changed.", { cause: e }); }
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) throw new Error("package.json must contain an object");
   if (manifest.name === HUNCH_PACKAGE_NAME) throw new Error("Run hunch update in a consumer repository, not Hunch's own source checkout.");
   const sections = ["dependencies", "devDependencies", "optionalDependencies"] as const;
@@ -99,7 +116,7 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   }
   let latest: string;
   try { latest = run(["view", `${HUNCH_PACKAGE_NAME}@latest`, "version", "--json"], true); } catch (e) {
-    const said = (e as Error).message, offline = /ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ERR_SOCKET_TIMEOUT|network/i.test(said);
+    const said = (e as Error).message, offline = OFFLINE.test(said);
     throw new Error(offline ? "npm could not be reached. Nothing was changed." : `${said.split("\n")[0]!}\nNothing was changed.`, { cause: e });
   }
   const version: unknown = JSON.parse(latest);
@@ -120,40 +137,46 @@ export function updateHunch(root: string, opts: UpdateOptions = {}, run: Run = (
   // leave package.json bumped while the pins are still stale. Global-only has nothing local to strand.
   if (global && !declared.length) commands.push(globalInstall);
   // The alias prevents npm exec from substituting a stale local hunch binary.
-  commands.push(["exec", "--yes", `--package=hunch-exact@npm:${spec}`, "--", "hunch", "integrations", "repair-pins"]);
+  const bringAlong = ["exec", "--yes", `--package=hunch-exact@npm:${spec}`, "--", "hunch", "integrations", "repair-pins"];
+  commands.push(bringAlong);
   if (global && declared.length) commands.push(globalInstall);
-  log(`${opts.dryRun ? "Preview" : "Updating"}: Hunch ${version} for ${root}`);
-  const foreignHint = foreign ? `The running Hunch is a ${foreign} global install, which update does not upgrade. Run: ${GLOBAL_UPGRADE[foreign]} ${HUNCH_PACKAGE_NAME}@latest` : null;
-  if (foreignHint) log(foreignHint);
+  log(opts.dryRun ? `The latest Hunch is ${version}. hunch update would bring to it:` : `Updating Hunch to ${version}. This can take a minute.`);
+  const foreignHint = foreign ? `The Hunch you run was installed with ${foreign}, so ${foreign} has to update it. Run: ${GLOBAL_UPGRADE[foreign]} ${HUNCH_PACKAGE_NAME}@latest` : null;
   const finishGlobal = (): void => {
     try {
-      run(globalInstall);
+      run(globalInstall, true);
       verifyGlobalVersion(run, version);
     } catch (e) {
-      log(`Repository dependency is updated to ${version}, but the global CLI was not: ${(e as Error).message}`);
-      log(`Run this to finish: npm ${globalInstall.join(" ")}`);
+      log(`This project is on Hunch ${version}, but the Hunch on this computer was not updated: ${reason(e)}`);
+      log(`Run this to finish: ${commandLine(globalInstall)}`);
       throw e;
     }
   };
   for (const args of commands) {
-    log(`npm ${args.join(" ")}`);
+    log(`  · ${args === globalInstall ? "the Hunch on this computer" : args === bringAlong ? "what Hunch set up in this project" : "the Hunch in this project's package.json"}`);
     if (opts.dryRun) continue;
-    if (args === globalInstall && declared.length) { finishGlobal(); continue; }
+    if (args === globalInstall && declared.length) {
+      try { finishGlobal(); } catch (e) { throw new Error(`the Hunch on this computer was not updated: ${reason(e)}`, { cause: e }); }
+      continue;
+    }
     try {
-      run(args);
+      // The new release says itself what it changed; npm's own output is kept for a failure.
+      run(args, args !== bringAlong);
       if (args === globalInstall) verifyGlobalVersion(run, version);
     } catch (e) {
+      const why = reason(e);
+      if (args !== bringAlong) throw new Error(`Hunch was not updated: ${why}\nRun this yourself to see all of it${/\((?:EACCES|EPERM)\)/.test(why) && args === globalInstall && process.platform !== "win32" ? ", with sudo in front if npm belongs to the system" : ""}: ${commandLine(args)}`, { cause: e });
+      const behind = `not everything in this project could be brought to Hunch ${version}${why ? ` (${why})` : ", for the reason above"}`;
       // A failed repair-pins (e.g. drift it never fixes) must not strand a pending global install.
-      if (args[0] === "exec" && global && declared.length) {
-        log(`npm ${globalInstall.join(" ")}`);
+      if (global && declared.length) {
         try { finishGlobal(); } catch (g) {
-          throw new Error(`repair-pins failed (${(e as Error).message}) and the global install failed (${(g as Error).message})`, { cause: e });
+          throw new Error(`${behind}, and the Hunch on this computer was not updated (${reason(g)})`, { cause: e });
         }
       }
-      throw e;
+      throw new Error(`${behind}. Put that right, then run hunch update again`, { cause: e });
     }
   }
-  if (foreignHint) log(foreignHint); // again, so it is not lost above npm output
+  if (foreignHint) log(foreignHint);
   if (!opts.dryRun) {
     // What was changed, Codex's own step included, is said by the new release above.
     log(declared.length || inspectIntegrations(root).harnesses.length
@@ -166,6 +189,6 @@ export function registerUpdateCommand(program: Command): void {
   program.command("update")
     .description("Update Hunch, and everything it set up in this project, to the latest version.")
     .option("--global", "also update the global CLI when a repository dependency exists (done automatically when the running CLI is the global one); for a pnpm, Yarn or Bun global CLI, update prints that manager's command instead")
-    .option("--dry-run", "resolve latest and print commands without changing files")
+    .option("--dry-run", "say what would be updated, without changing anything")
     .action((opts: UpdateOptions) => updateHunch(findRoot(), opts));
 }

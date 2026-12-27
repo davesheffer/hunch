@@ -1,6 +1,6 @@
 {
   "name": "@davesheffer/hunch",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "mcpName": "io.github.davesheffer/hunch",
   "license": "FSL-1.1-ALv2",
   "author": "Dave Sheffer <dave.sheffer1@gmail.com>",
@@ -43,8 +43,6 @@
     "dist/**/*.d.ts",
     "contracts/change-proof/*.json",
     "server.json",
-    "bench/constitution-exp03-v1.json",
-    "tooling/md1-benchmark.mjs",
     "LICENSE",
     "NOTICE"
   ],
@@ -91,7 +89,6 @@
     "docs:site": "node tooling/generate-site-docs.mjs",
     "site:proof": "npm run build && node tooling/generate-public-proof.mjs",
     "site:sitemap": "node tooling/generate-sitemap.mjs",
-    "bench:md1": "node tooling/md1-benchmark.mjs",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {

@@ -45,7 +45,7 @@ Private means private: what was already recorded moves there, and nothing new is
 
 Give each project a repository or folder of its own. Hunch refuses to connect a second project to the same one.
 
-To keep the memory in this repository and only send what Hunch learns from commits and the records marked private, add `--keep-public`. A project whose `.hunch/config.json` already says [which kinds stay public](../settings.md#memory) keeps that choice; `--migrate` moves those out too.
+To keep the memory in this repository and only send what Hunch learns from commits and the records marked private, add `--keep-public`. A project whose `.hunch/config.json` already says [which kinds stay public](../settings.md#memory) keeps that choice. To move those out too, use `--migrate` instead.
 
 If the project is private already, `--keep-public` puts new records back into this repository. What moved out stays where it is, and your assistant still reads it.
 

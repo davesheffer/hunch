@@ -1,4 +1,4 @@
-import { basename } from "node:path";
+import { basename, relative } from "node:path";
 import { DRIFT_PLAIN } from "../core/driftAdvice.js";
 import { computeDrift, type DriftFinding } from "../core/drift.js";
 import { isImportedAdrDecision } from "../core/importReview.js";
@@ -6,6 +6,7 @@ import { collisionText } from "../core/leftovers.js";
 import { configNeeds, holdsEveryWrite, readAutoCommitPolicy, savingStopped } from "../core/config.js";
 import { cannotWriteIn } from "../core/io.js";
 import { hunchPaths } from "../core/paths.js";
+import { carriedByPlugin } from "../core/version.js";
 import { notEnglish } from "../core/saidRules.js";
 import { topicCollisions } from "../core/topics.js";
 import { isGitRepo, isLinkedWorktree, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
@@ -15,9 +16,10 @@ import { followAdrs } from "../integrations/adrFollow.js";
 import { refreshHlds } from "../integrations/generatedExports.js";
 import { cloneHooksLine } from "../integrations/cloneHooks.js";
 import { settledLine, settleFindings } from "../integrations/findingState.js";
-import { memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
+import { hooksWaitForLines, memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { assistantNeeds, hooksToRenew } from "../integrations/health.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
+import { renewClaudeHooks } from "../integrations/scaffold.js";
 import { mendLeftConflicts } from "../integrations/leftConflicts.js";
 import { bringBackEnglish } from "../integrations/lostEnglish.js";
 import { moveCameBack } from "../integrations/homePolicy.js";
@@ -62,9 +64,15 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
   if (git) await attempt("Git hooks", () => {
     // A clone, or a folder that became a Git project after the setup: what the first assistant session would do.
     if (cloneHooksLine(root, () => store)) { did.push("Added Hunch's Git hooks to this copy: what is saved here goes along with your commits"); return; }
-    if (isLinkedWorktree(root)) return;
+    // The plugin's own copy is not what this project's hooks should run.
+    if (isLinkedWorktree(root) || carriedByPlugin()) return;
     const fixed = refreshGitHooks(root, resolveInvocation().shell);
     if (fixed.length) did.push(`Brought Hunch's Git hooks up to date: ${fixed.join(", ")}`);
+  });
+
+  await attempt("Claude Code's hooks", () => {
+    const changed = renewClaudeHooks(root);
+    if (changed.length) did.push(`Fitted Hunch's hooks to your version of Claude Code: ${changed.join(", ")}`);
   });
 
   if (!stopped) await attempt("Records with two versions in them", () => {
@@ -141,7 +149,9 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
   const forAssistant = left.length > 0;
   for (const [topic, both] of topicCollisions(store.told())) left.push(`${collisionText(topic, both)}. Tell your assistant which one stands`);
   left.unshift(...configNeeds(paths));
-  if (memoryStranded(root)) left.push("New memory goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager");
+  const byHand = hooksWaitForLines(root);
+  if (byHand) left.push(`Hunch doesn't run at your commits yet, because another tool runs this project's Git hooks: hunch init prints the lines to add to ${relative(root, byHand.path)}`);
+  else if (memoryStranded(root)) left.push("New memory goes along only with your assistant's commits, not with yours: hunch init adds the Git hook, or prints the lines for your hook manager");
   const behind = assistantNeeds(root);
   left.push(...behind.map((n) => n[0]!.toUpperCase() + n.slice(1)));
   const older = behind.some((n) => n.endsWith("hunch update")) ? [] : hooksToRenew(root).map((name) => ({ cursor: "Cursor", vscode: "Copilot", antigravity: "Antigravity" })[name]);

@@ -7,18 +7,17 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { personTokenEnv, tempDir } from "./fixtures.js";
 // Spawned CLIs run person-only rule commands with a registered person token.
-Object.assign(process.env, personTokenEnv(tempDir("hunch-person-md1-")));
+Object.assign(process.env, personTokenEnv(tempDir("hunch-person-correction-")));
 // These suites exercise specialist MCP tool groups; the everyday default hides them (src/mcp/toolset.ts).
 process.env.HUNCH_MCP_TOOLS = "all";
 
@@ -35,24 +34,6 @@ type Fixture = {
   home: string;
   env: NodeJS.ProcessEnv;
   cleanup(): void;
-};
-
-type Upgrade = {
-  status: "proved" | "already_proved" | "legacy_only" | "pending" | "conflicted";
-  correction_id: string;
-  evidence: { id: string; data_class: string };
-  policy: null | {
-    id: string;
-    revision: number;
-    state: string;
-    authority: unknown;
-    proof: string | null;
-    activation_gate: null | { status: string; reason: string };
-    data_class: string;
-  };
-  plan: null | { id: string; content_hash: string; data_class: string };
-  proof: null | { id: string; content_hash: string; proof_class: string; data_class: string };
-  authority: string;
 };
 
 type EvaluationEnvelope = {
@@ -103,7 +84,7 @@ function hunchGitignore(): string {
 }
 
 function codeFixture(label: string, source = VIOLATING_SOURCE, dependencies = ["axios"]): Fixture {
-  const sandbox = mkdtempSync(join(tmpdir(), `hunch-md1-e2e-${label}-`));
+  const sandbox = mkdtempSync(join(tmpdir(), `hunch-correction-e2e-${label}-`));
   const root = join(sandbox, "code");
   const home = join(sandbox, "home");
   const hooks = join(sandbox, "empty-hooks");
@@ -112,12 +93,12 @@ function codeFixture(label: string, source = VIOLATING_SOURCE, dependencies = ["
   mkdirSync(hooks, { recursive: true });
   git(root, "init", "-q");
   git(root, "config", "user.email", "e2e@example.com");
-  git(root, "config", "user.name", "MD1 E2E Human");
+  git(root, "config", "user.name", "E2E Human");
   git(root, "config", "commit.gpgsign", "false");
   git(root, "config", "core.hooksPath", hooks);
   writeFileSync(join(root, ".gitignore"), hunchGitignore());
   writeFileSync(join(root, "package.json"), `${JSON.stringify({
-    name: `md1-${label}-fixture`,
+    name: `correction-${label}-fixture`,
     private: true,
     type: "module",
     dependencies: Object.fromEntries(dependencies.map((dependency) => [dependency, "1.0.0"])),
@@ -169,18 +150,18 @@ function jsonFiles(root: string, kind: string): string[] {
   return existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".json")).sort() : [];
 }
 
-function artifactSnapshot(root: string, upgrade: Upgrade): Record<string, string> {
-  assert.ok(upgrade.policy && upgrade.plan && upgrade.proof);
-  const paths = [
-    ["evidence", upgrade.evidence.id],
-    ["policies", upgrade.policy.id],
-    ["plans", upgrade.plan.id],
-    ["proofs", upgrade.proof.id],
-  ] as const;
-  return Object.fromEntries(paths.map(([kind, id]) => {
-    const file = join(root, ".hunch", kind, `${id}.json`);
-    return [`${kind}/${id}.json`, readFileSync(file, "utf8")];
-  }));
+/** The draft an earlier release made from exactly this rule ("never import axios" in src/api/orders.ts). */
+function writeStoredDraft(root: string): { policyId: string; proofHash: string; files: Record<string, string> } {
+  const records = (JSON.parse(readFileSync(new URL("./constitution-legacy-records.json", import.meta.url), "utf8")) as { public: Record<string, { id: string; content_hash?: string }> }).public;
+  const files: Record<string, string> = {};
+  for (const [file, record] of Object.entries(records)) {
+    if (file.startsWith("constraints/")) continue;
+    mkdirSync(dirname(join(root, ".hunch", file)), { recursive: true });
+    files[file] = `${JSON.stringify(record, null, 2)}\n`;
+    writeFileSync(join(root, ".hunch", file), files[file]!);
+  }
+  const of = (kind: string) => Object.entries(records).find(([file]) => file.startsWith(`${kind}/`))![1];
+  return { policyId: of("policies").id, proofHash: of("proofs").content_hash!, files };
 }
 
 async function mcpJson<T>(client: Client, name: string, args: Record<string, unknown>): Promise<T> {
@@ -199,7 +180,7 @@ function publishablePublicText(root: string): string {
   return files.map((file) => `${file}\0${readFileSync(join(root, file), "utf8")}`).join("\0");
 }
 
-test("MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI", { timeout: 120_000 }, async () => {
+test("a correction is captured once, guards at once, and a stored draft of it stays readable and powerless", { timeout: 120_000 }, async () => {
   const fixture = codeFixture("public");
   git(fixture.root, "checkout", "-q", "-b", "feat/test"); // capture auto-commits skip the default branch (1.47.1)
   let client: Client | null = null;
@@ -210,7 +191,7 @@ test("MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity
       cwd: fixture.root,
       env: fixture.env,
     });
-    client = new Client({ name: "md1-e2e-live-client", version: "1.0.0" });
+    client = new Client({ name: "correction-e2e-live-client", version: "1.0.0" });
     await client.connect(transport);
     assert.deepEqual(await mcpJson<EvaluationEnvelope[]>(client, "hunch_policy_evaluate", { public_only: true }), [],
       "a client connected before capture starts from an empty Constitution view");
@@ -239,126 +220,78 @@ test("MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity
       "capture never hides an in-process policy or authority grant");
     assert.deepEqual(jsonFiles(fixture.root, "policies"), []);
 
-    const committedViolation = jsonFromSuccessfulCli<Upgrade>(runCli(
-      fixture, "policy", "upgrade-correction", correctionId, "--public-only", "--json",
-    ));
-    assert.equal(committedViolation.status, "pending");
-    assert.equal(committedViolation.policy, null);
-    assert.match(JSON.stringify(committedViolation), /baseline.*violat|currently imports axios/i);
-    assert.deepEqual(jsonFiles(fixture.root, "policies"), [], "a currently violated baseline cannot mint a policy");
+    const captured = runCli(fixture, "check", "--working", "--strict", "--public-only");
+    assert.equal(captured.status, 0, `the rule fires on a change that breaks it, not on code already there:\n${output(captured)}`);
 
     writeFileSync(join(fixture.root, "src/api/orders.ts"), FIXED_SOURCE);
-    const uncommittedFix = jsonFromSuccessfulCli<Upgrade>(runCli(
-      fixture, "policy", "upgrade-correction", correctionId, "--public-only", "--json",
-    ));
-    assert.equal(uncommittedFix.status, "pending");
-    assert.equal(uncommittedFix.policy, null);
-    assert.deepEqual(jsonFiles(fixture.root, "policies"), [], "an uncommitted fix cannot mint a policy");
-
     commit(fixture.root, ["src/api/orders.ts"], "fix: remove direct axios import");
     const index = runCli(fixture, "index");
     assert.equal(index.status, 0, output(index));
-    assert.match(index.stdout, /correction reviews: 1 proved/);
+    assert.doesNotMatch(index.stdout, /correction reviews/);
+    assert.deepEqual(jsonFiles(fixture.root, "policies"), [], "indexing makes no draft from the correction");
 
-    const upgrade = jsonFromSuccessfulCli<Upgrade>(runCli(
-      fixture, "policy", "upgrade-correction", correctionId, "--public-only", "--json",
-    ));
-    assert.equal(upgrade.status, "already_proved");
-    assert.equal(upgrade.authority, "none");
-    assert.ok(upgrade.policy && upgrade.plan && upgrade.proof);
-    assert.equal(upgrade.policy.state, "proposed");
-    assert.equal(upgrade.policy.authority, null);
-    assert.equal(upgrade.policy.activation_gate?.status, "blocked");
-    assert.equal(upgrade.proof.proof_class, "P3");
-
-    const show = jsonFromSuccessfulCli<{
-      policy: Upgrade["policy"];
-      proof: NonNullable<Upgrade["proof"]>;
-    }>(runCli(fixture, "policy", "show", upgrade.policy.id, "--proof", "--public-only"));
-    assert.equal(show.policy?.id, upgrade.policy.id);
-    assert.equal(show.proof.content_hash, upgrade.proof.content_hash);
+    const stored = writeStoredDraft(fixture.root);
+    commit(fixture.root, [".hunch"], "fixture: draft stored by an earlier release");
+    const show = jsonFromSuccessfulCli<{ policy: { id: string }; proof: { content_hash: string } }>(
+      runCli(fixture, "policy", "show", stored.policyId, "--proof", "--public-only"));
+    assert.equal(show.policy.id, stored.policyId);
+    assert.equal(show.proof.content_hash, stored.proofHash);
     const cliCard = jsonFromSuccessfulCli<{ card_hash: string }>(runCli(
-      fixture, "policy", "card", upgrade.policy.id, "--public-only", "--json",
+      fixture, "policy", "card", stored.policyId, "--public-only", "--json",
     ));
     const cliBaseline = jsonFromSuccessfulCli<EvaluationEnvelope[]>(runCli(
-      fixture, "policy", "evaluate", upgrade.policy.id, "--public-only", "--json",
+      fixture, "policy", "evaluate", stored.policyId, "--public-only", "--json",
     ));
     assert.equal(cliBaseline[0]?.result, "satisfied");
     assert.match(cliBaseline[0]?.repository.head ?? "", /^working:sha1:[0-9a-f]{40}:sha1:[0-9a-f]{40}$/,
       "a live static evaluation binds exact working source bytes and topology, not a possibly different Git tree");
 
-    const beforeRetry = artifactSnapshot(fixture.root, upgrade);
     const headBeforeRetry = git(fixture.root, "rev-parse", "HEAD");
     const retryIndex = runCli(fixture, "index");
     assert.equal(retryIndex.status, 0, output(retryIndex));
-    assert.match(retryIndex.stdout, /correction reviews: 0 proved · 1 current/);
-    const headAfterRetry = git(fixture.root, "rev-parse", "HEAD");
-    assert.equal(headAfterRetry, headBeforeRetry,
-      "an unchanged retry pump must not invent a redundant memory commit");
-    const cliRetry = jsonFromSuccessfulCli<Upgrade>(runCli(
-      fixture, "policy", "upgrade-correction", correctionId, "--public-only", "--json",
-    ));
-    assert.equal(cliRetry.status, "already_proved");
-    assert.equal(cliRetry.policy?.id, upgrade.policy.id);
-    assert.equal(cliRetry.policy?.revision, upgrade.policy.revision);
-    const headAfterCliRetry = git(fixture.root, "rev-parse", "HEAD");
-    assert.equal(headAfterCliRetry, headAfterRetry,
-      `an idempotent CLI retry must not create another memory commit\n${git(fixture.root, "log", "-3", "--format=%H %s")}`);
-
-    const mcpRetry = await mcpJson<Upgrade>(client, "hunch_policy_upgrade_correction", {
-      constraint_id: correctionId,
-      public_only: true,
-      include_artifacts: true,
-    });
-    assert.equal(mcpRetry.status, "already_proved");
-    assert.equal(mcpRetry.policy?.id, upgrade.policy.id);
-    assert.equal(mcpRetry.evidence.id, upgrade.evidence.id);
-    assert.equal(mcpRetry.plan?.id, upgrade.plan.id);
-    assert.equal(mcpRetry.proof?.id, upgrade.proof.id);
-    const headAfterMcpRetry = git(fixture.root, "rev-parse", "HEAD");
-    assert.equal(headAfterMcpRetry, headAfterCliRetry,
-      `an idempotent MCP retry must not create another memory commit\n${git(fixture.root, "log", "-3", "--format=%H %s")}`);
-    assert.deepEqual(artifactSnapshot(fixture.root, mcpRetry), beforeRetry,
-      "index, CLI, and a long-lived MCP client converge without rewriting immutable artifacts");
+    assert.equal(git(fixture.root, "rev-parse", "HEAD"), headBeforeRetry, "an unchanged index must not invent a redundant memory commit");
+    for (const [file, body] of Object.entries(stored.files)) {
+      assert.equal(readFileSync(join(fixture.root, ".hunch", file), "utf8"), body, `${file} is untouched`);
+    }
     assert.deepEqual(
       readdirSync(join(fixture.root, ".hunch"), { recursive: true }).filter((name) => String(name).includes(".tmp")),
       [],
-      "successful retries leave no atomic-write temporary files",
+      "successful writes leave no atomic-write temporary files",
     );
 
     const mcpCard = await mcpJson<{ card_hash: string }>(client, "hunch_policy_card", {
-      policy_id: upgrade.policy.id,
+      policy_id: stored.policyId,
       public_only: true,
     });
     assert.equal(mcpCard.card_hash, cliCard.card_hash);
     const mcpProof = await mcpJson<{ content_hash: string }>(client, "hunch_policy_proof", {
-      policy_id: upgrade.policy.id,
+      policy_id: stored.policyId,
       public_only: true,
     });
-    assert.equal(mcpProof.content_hash, upgrade.proof.content_hash);
+    assert.equal(mcpProof.content_hash, stored.proofHash);
     const parityHead = git(fixture.root, "rev-parse", "HEAD");
-    assert.equal(parityHead, headAfterMcpRetry, "read-only card and proof views do not move HEAD");
+    assert.equal(parityHead, headBeforeRetry, "read-only card and proof views do not move HEAD");
     const mcpBaseline = await mcpJson<EvaluationEnvelope[]>(client, "hunch_policy_evaluate", {
-      policy_id: upgrade.policy.id,
+      policy_id: stored.policyId,
       public_only: true,
     });
     assert.equal(mcpBaseline[0]?.repository.head, cliBaseline[0]?.repository.head,
       "the long-lived MCP server evaluates the same content-identified checkout without restart");
     assert.equal(mcpBaseline[0]?.repository.graph_hash, cliBaseline[0]?.repository.graph_hash,
-      "idempotent retries leave the evaluated code graph unchanged");
+      "both adapters evaluate one code graph");
     assert.equal(mcpBaseline[0]?.deterministic_hash, cliBaseline[0]?.deterministic_hash,
-      "the original CLI receipt remains canonical after idempotent retries");
+      "the original CLI receipt remains canonical");
     const cliCurrentBaseline = jsonFromSuccessfulCli<EvaluationEnvelope[]>(runCli(
-      fixture, "policy", "evaluate", upgrade.policy.id, "--public-only", "--json",
+      fixture, "policy", "evaluate", stored.policyId, "--public-only", "--json",
     ));
     assert.equal(cliCurrentBaseline[0]?.repository.head, cliBaseline[0]?.repository.head);
     assert.deepEqual(mcpBaseline, cliCurrentBaseline,
       "CLI and MCP expose one byte-identical canonical evaluator envelope for the same HEAD");
 
-    const policyFile = join(fixture.root, ".hunch", "policies", `${upgrade.policy.id}.json`);
+    const policyFile = join(fixture.root, ".hunch", "policies", `${stored.policyId}.json`);
     for (const mode of ["advisory", "blocking"] as const) {
       const policyBefore = readFileSync(policyFile, "utf8");
-      const activation = runCli(fixture, "policy", "accept", upgrade.policy.id, `--${mode}`, "--actor", "human:md1-e2e-owner");
+      const activation = runCli(fixture, "policy", "accept", stored.policyId, `--${mode}`, "--actor", "human:e2e-owner");
       assert.notEqual(activation.status, 0, output(activation));
       assert.match(output(activation), /cannot activate.*MD-2/i);
       assert.equal(readFileSync(policyFile, "utf8"), policyBefore, `${mode} refusal is mutation-free`);
@@ -366,11 +299,11 @@ test("MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity
 
     writeFileSync(join(fixture.root, "src/api/orders.ts"), VIOLATING_SOURCE);
     const cliViolation = jsonFromSuccessfulCli<EvaluationEnvelope[]>(runCli(
-      fixture, "policy", "evaluate", upgrade.policy.id, "--working", "--public-only", "--json",
+      fixture, "policy", "evaluate", stored.policyId, "--working", "--public-only", "--json",
     ));
     assert.equal(cliViolation[0]?.result, "violated");
     const mcpViolation = await mcpJson<EvaluationEnvelope[]>(client, "hunch_policy_evaluate", {
-      policy_id: upgrade.policy.id,
+      policy_id: stored.policyId,
       public_only: true,
       workspace: "working",
     });
@@ -427,7 +360,7 @@ test("MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity
   }
 });
 
-test("MD-1a private cross-adapter journey keeps every sensitive token and artifact outside the public repo", { timeout: 90_000 }, async () => {
+test("a private correction keeps every sensitive token outside the public repo", { timeout: 90_000 }, async () => {
   const privateDependency = "@private-e2e/transport";
   const privateRule = `PRIVATE_E2E_RULE: never import ${privateDependency}`;
   const privateRationale = "PRIVATE_E2E_RATIONALE: route through the undisclosed transport boundary";
@@ -439,7 +372,7 @@ test("MD-1a private cross-adapter journey keeps every sensitive token and artifa
     mkdirSync(privateRoot, { recursive: true });
     git(overlayRoot, "init", "-q");
     git(overlayRoot, "config", "user.email", "e2e@example.com");
-    git(overlayRoot, "config", "user.name", "MD1 E2E Human");
+    git(overlayRoot, "config", "user.name", "E2E Human");
     git(overlayRoot, "config", "commit.gpgsign", "false");
     git(overlayRoot, "commit", "--allow-empty", "-qm", "fixture: private memory root");
     mkdirSync(join(fixture.root, ".hunch"), { recursive: true });
@@ -477,28 +410,9 @@ test("MD-1a private cross-adapter journey keeps every sensitive token and artifa
       cwd: fixture.root,
       env: fixture.env,
     });
-    client = new Client({ name: "md1-private-cross-adapter-e2e", version: "1.0.0" });
+    client = new Client({ name: "correction-private-e2e", version: "1.0.0" });
     await client.connect(transport);
-    const upgrade = await mcpJson<Upgrade>(client, "hunch_policy_upgrade_correction", {
-      constraint_id: correctionId,
-      private_only: true,
-      include_artifacts: true,
-    });
-    assert.equal(upgrade.status, "proved");
-    assert.equal(upgrade.authority, "none");
-    assert.ok(upgrade.policy && upgrade.plan && upgrade.proof);
-
-    const artifacts = [
-      ["constraints", correctionId],
-      ["evidence", upgrade.evidence.id],
-      ["policies", upgrade.policy.id],
-      ["plans", upgrade.plan.id],
-      ["proofs", upgrade.proof.id],
-    ] as const;
-    for (const [kind, id] of artifacts) {
-      assert.equal(existsSync(join(privateRoot, kind, `${id}.json`)), true, `${kind}/${id} exists privately`);
-      assert.equal(existsSync(join(fixture.root, ".hunch", kind, `${id}.json`)), false, `${kind}/${id} never exists publicly`);
-    }
+    assert.equal(existsSync(join(fixture.root, ".hunch", "constraints", `${correctionId}.json`)), false, "the rule never exists publicly");
 
     const publicList = runCli(fixture, "policy", "list", "--public-only", "--json");
     const publicEvaluation = runCli(fixture, "policy", "evaluate", "--public-only", "--json");
@@ -512,10 +426,6 @@ test("MD-1a private cross-adapter journey keeps every sensitive token and artifa
       privateDependency,
       privateRationale,
       correctionId,
-      upgrade.evidence.id,
-      upgrade.policy.id,
-      upgrade.plan.id,
-      upgrade.proof.id,
     ];
     const publicSurfaces = [
       publishablePublicText(fixture.root),
@@ -536,7 +446,7 @@ test("MD-1a private cross-adapter journey keeps every sensitive token and artifa
   }
 });
 
-test("MD-1a mixed dependency meaning stays legacy-only and never guesses a policy", { timeout: 60_000 }, () => {
+test("one rule can forbid several packages, and none of it becomes a policy", { timeout: 60_000 }, () => {
   const fixture = codeFixture("ambiguous", FIXED_SOURCE, ["axios", "got"]);
   try {
     const capture = runCli(
@@ -549,22 +459,13 @@ test("MD-1a mixed dependency meaning stays legacy-only and never guesses a polic
     assert.equal(capture.status, 0, output(capture));
     const correctionId = output(capture).match(/constraint (con_[a-f0-9]+)/)?.[1];
     assert.ok(correctionId, output(capture));
-
     const index = runCli(fixture, "index");
     assert.equal(index.status, 0, output(index));
-    assert.match(index.stdout, /1 legacy-only/);
-    const upgrade = jsonFromSuccessfulCli<Upgrade>(runCli(
-      fixture, "policy", "upgrade-correction", correctionId, "--public-only", "--json",
-    ));
-    assert.equal(upgrade.status, "legacy_only");
-    assert.equal(upgrade.policy, null);
-    assert.equal(upgrade.plan, null);
-    assert.equal(upgrade.proof, null);
-    assert.equal(upgrade.authority, "none");
-    assert.deepEqual(jsonFiles(fixture.root, "policies"), []);
-    assert.deepEqual(jsonFiles(fixture.root, "plans"), []);
-    assert.deepEqual(jsonFiles(fixture.root, "proofs"), []);
-    assert.deepEqual(jsonFromSuccessfulCli<unknown[]>(runCli(fixture, "policy", "list", "--public-only", "--json")), []);
+    for (const kind of ["policies", "plans", "proofs", "evidence"]) assert.deepEqual(jsonFiles(fixture.root, kind), []);
+    writeFileSync(join(fixture.root, "src/api/orders.ts"), `import got from "got";\n${FIXED_SOURCE}`);
+    const guard = runCli(fixture, "check", "--working", "--strict", "--public-only");
+    assert.equal(guard.status, 1, output(guard));
+    assert.match(output(guard), new RegExp(correctionId));
   } finally {
     fixture.cleanup();
   }

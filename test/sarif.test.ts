@@ -54,7 +54,7 @@ test("level mapping is severity truth: strict-blocking=error, downgraded=warning
   const byRule = new Map(doc.runs[0]!.results.map((x) => [x.ruleId, x]));
   assert.equal(byRule.get("con_aaa")!.level, "error");
   assert.equal(byRule.get("con_bbb")!.level, "warning");
-  assert.ok(byRule.get("con_bbb")!.message.text.includes("advisory under strict: stale"));
+  assert.ok(byRule.get("con_bbb")!.message.text.includes("only a reminder: its files have changed since it was last confirmed"));
   assert.equal(byRule.get("con_ccc")!.level, "note");
   assert.equal(byRule.get("con_ddd")!.level, "note");
   assert.equal(byRule.get("hunch/redundant-symbol")!.level, "note");

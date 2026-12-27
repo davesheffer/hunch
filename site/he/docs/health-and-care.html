@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/health-and-care.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>תקינות ותחזוקה — התיעוד של Hunch</title>
+<meta name="description" content="מוצא מה שבור או לא מעודכן." />
+<meta property="og:title" content="תקינות ותחזוקה" />
+<meta property="og:description" content="מוצא מה שבור או לא מעודכן." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/health-and-care" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/health-and-care" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/health-and-care" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/health-and-care" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>תקינות ותחזוקה</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care" aria-current="page">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="health-and-care">תקינות ותחזוקה<a class="anchor" href="#health-and-care" aria-label="קישור אל תקינות ותחזוקה">#</a></h1>
+<p>כך שומרים על Hunch ועל הזיכרון במצב טוב.</p>
+<h2 id="put-everything-in-order">לסדר הכול<a class="anchor" href="#put-everything-in-order" aria-label="קישור אל לסדר הכול">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch sync">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch sync</b>
+🧠 hunch sync in shop
+
+  ✓ Got your team's latest memory
+  ✓ Corrected 2 file names after a move
+
+  Needs you:
+  • A document still names a replaced decision: docs/cart.md, line 3: follows dec_e290237499, …</code></pre></div>
+<p>הפקודה <code>hunch sync</code> עושה את מה שיש לו רק תשובה נכונה אחת: מביאה ושולחת את זיכרון הצוות, מוסיפה commits שהתפספסו, מתקנת שמות של קבצים שעברו מקום, מאחדת רשומות שמיזוג ב-Git השאיר בהן שתי גרסאות, ומעדכנת את המסמכים ש-Hunch כותב בעצמו. על מה שדורש בחירה היא מספרת לכם, ולא נוגעת בו. בתיקייה שמעל הפרויקטים שלכם היא עוברת על כולם.</p>
+<p>כמעט אף פעם לא צריך להקליד אותה. פעם ביום Hunch מחפש מסמכים וקבצים שעדיין הולכים לפי החלטה שהוחלפה. כשיש כזה, העוזר מספר לכם פעם אחת, בסוף התשובה שלו, ומציע לתקן. הפקודה <code>hunch switches daily_check off</code> מפסיקה את זה.</p>
+<p>הפקודה <code>hunch</code> לבדה מראה מה Hunch זוכר, מה הוא עשה השבוע ומה מחכה לכם. מוצג רק מה שנספר בפועל.</p>
+<h2 id="is-it-working">זה עובד?<a class="anchor" href="#is-it-working" aria-label="קישור אל זה עובד?">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="פקודה, על מה היא עונה"><table><thead><tr><th scope="col">פקודה</th><th scope="col">על מה היא עונה</th></tr></thead><tbody><tr><td><code>hunch doctor</code></td><td>הכול מוגדר, ומה מתקן את מה שלא?</td></tr><tr><td><code>hunch status</code></td><td>מה נאכף, מה מחכה לכם ומה לא מעודכן?</td></tr><tr><td><code>hunch integrations check</code></td><td>האם כל עוזר באמת מקבל את הזיכרון?</td></tr><tr><td><code>hunch signoff --list</code></td><td>משהו מחכה לי?</td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy" data-copy="hunch doctor">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch doctor</b>
+🧠 Hunch 2.4.0 in shop: 1 thing to put right
+  ⚠ Hunch's Git hooks don't run at your commits: post-commit, post-merge
+      → hunch init
+Every check: hunch doctor --details</code></pre></div>
+<p>כשהכול תקין היא אומרת את זה בכמה שורות.</p>
+<h2 id="is-the-memory-still-true">הזיכרון עדיין נכון?<a class="anchor" href="#is-the-memory-still-true" aria-label="קישור אל הזיכרון עדיין נכון?">#</a></h2>
+<p>קבצים משנים שם, החלטות מוחלפות, מסמכים נשכחים. את המקומות שכבר לא תואמים Hunch מוצא:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch drift">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch drift</b>
+· [doc-names-replaced] docs/cart.md — line 3: follows dec_e290237499, which was replaced by dec_a97788f0df …
+  Heal: bring the text in line with the current decision and name that one instead.
+1 finding(s).</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="פקודה, מה היא עושה"><table><thead><tr><th scope="col">פקודה</th><th scope="col">מה היא עושה</th></tr></thead><tbody><tr><td><code>hunch drift</code></td><td>מציגה את מה שלא תואם, כולל כללים שכל הקבצים שלהם נעלמו ונושאים עם שתי החלטות בתוקף, ומה לעשות עם כל אחד. נכשלת על נושא כזה וכשמסמך או קובץ הולך לפי החלטה שהוחלפה, כך שאפשר להריץ אותה ב-CI</td></tr><tr><td><code>hunch drift --stale</code></td><td>רשומות שהקבצים שלהן השתנו מאז שנבדקו לאחרונה</td></tr><tr><td><code>hunch drift --resync</code></td><td>כותבת מחדש, עם העוזר, טיוטות להחלטות שביניהן, מתוך ה-commits שלהן</td></tr><tr><td><code>hunch repair-ref &lt;id&gt; --from old.js --to new.js</code></td><td>מתקנת שם קובץ בהחלטה</td></tr></tbody></table></div>
+<p><strong>כשמשנים שם של קובץ או תיקייה,</strong> הכללים, ההחלטות והבאגים הקודמים עוברים איתם. הם חלים על השם החדש מיד, וה-commit שמשנה את השם גם מתקן את הרשומות. אם מי ששינה את השם הוא חבר צוות בלי Hunch, העותק שלכם מתוקן אחרי ה-pull. אם רוב התיקייה עברה למקום חדש אחד וקובץ או שניים נשארו, כלל על התיקייה יכסה מעכשיו את שני המקומות. אם הקבצים התפזרו לכמה מקומות, Hunch לא מנחש: <code>hunch sync</code> מציין את הכלל ולאן הקבצים שלו הלכו, ואתם אומרים לאן הוא שייך.</p>
+<p><strong>כשעושים revert לשינוי,</strong> מה שהוחלט על העבודה הזאת יורד יחד איתו. כללים והחלטות על קבצים אחרים, שרק נכנסו באותו commit, נשארים. בעותק שבו הם חסרים, <code>hunch sync</code> מחזיר אותם ואומר את זה. הוא גם מציין כלל על הקבצים שעברו revert, עם הפקודה שמחזירה אותו אם הוא עדיין נכון.</p>
+<p><strong>כשרשומה שמורה נפגמת,</strong> למשל בגלל סימוני conflict או ערך עם שגיאת הקלדה, Hunch לא יכול להשתמש בה. הפקודות <code>hunch</code>, <code>hunch sync</code> ו-<code>hunch doctor</code> אומרות את זה. הפקודה <code>hunch doctor</code> אומרת מה לא תקין בכל קובץ ונותנת את הפקודה לעותק התקין האחרון. שום דבר לא נדרס עד שאתם עושים את זה.</p>
+<p>בצ'אט: <code>/heal</code>, או &quot;תבדוק אם המסמכים שלנו עדיין תואמים להחלטות&quot;.</p>
+<h2 id="look-for-problems">לחפש בעיות<a class="anchor" href="#look-for-problems" aria-label="קישור אל לחפש בעיות">#</a></h2>
+<p>הפקודה <code>/audit</code> ב-Claude Code נותנת לעוזר לעבור על הקוד ולשמור את מה שהוא מוצא, עם ראיות. הפקודה <code>hunch findings</code> מציגה את הרשימה.</p>
+<p>כשממצא נפתר, כותבים את זה ב-commit, ליד המזהה שלו. הוא נסגר עם ה-commit הבא שלכם, או מיד עם <code>hunch sync</code>:</p>
+<div class="code"><button type="button" class="copy" data-copy="git commit -m &quot;fix: hide the session token (fnd_251beba8aa)&quot;
+hunch sync">העתקה</button><pre tabindex="0"><code><i>$</i> <b>git commit -m &quot;fix: hide the session token (fnd_251beba8aa)&quot;</b>
+<i>$</i> <b>hunch sync</b>
+  ✓ Settled finding fnd_251beba8aa, fixed by commit 4be1c0d2: &quot;a.js leaks the session token into the log&quot;</code></pre></div>
+<ul><li>גם <code>fixes fnd_…</code>, <code>closes fnd_…</code> ו-<code>resolves fnd_…</code> עובדים, בכל מקום בהודעה. הניסוח &quot;Partly fixes&quot; או אזכור בלבד לא סוגרים כלום. אפשר גם פשוט להגיד לעוזר.</li><li>כשעושים revert ל-commit הזה, הממצא נפתח שוב.</li><li>כשהזיכרון נשמר מחוץ ל-repository, הממצא נסגר כשהתיקון נמצא ב-branch הראשי.</li><li>כשהקובץ השתנה מאז שמישהו הסתכל לאחרונה, ואף commit לא אומר שזה תוקן, העוזר קורא ליד הממצא את התאריך ושצריך לבדוק שוב.</li></ul>
+<p>הפקודה <code>hunch fragile</code> מציגה את החלקים שמשתנים הרבה, שמשתמשים בהם בהרבה מקומות ושהיו בהם באגים.</p>
+<h2 id="update-and-remove">עדכון והסרה<a class="anchor" href="#update-and-remove" aria-label="קישור אל עדכון והסרה">#</a></h2>
+<p>הפקודה <code>hunch update</code> מעדכנת הכול לגרסה האחרונה, ו-<code>hunch uninstall</code> מסירה את Hunch. שתיהן מוסברות <a href="/he/docs/start#update">בהתחלה</a>.</p>
+<h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
+<ul><li>את הקוד שלכם ואת המסמכים שכתבתם Hunch לא משנה. הוא אומר לעוזר מה לא מעודכן.</li><li>הבדיקה היומית מדווחת לכם בכל עוזר שמציג את ההודעות של Hunch, כלומר לא ב-Windsurf. בשיחה בענן היא מזכירה רק מה שהוחלף בשבוע האחרון.</li><li>&quot;השבוע&quot; סופר מה הגיע לעוזר במחשב הזה.</li><li>סתירה מתגלה רק במקום שבו רשומה מציינת קובץ או נושא.</li><li>הפקודה <code>hunch compact</code> מציגה טיוטות ישנות. היא עדיין לא יכולה למחוק אותן.</li></ul>
+<h2 id="common-problems">בעיות נפוצות<a class="anchor" href="#common-problems" aria-label="קישור אל בעיות נפוצות">#</a></h2>
+<p><strong>ההודעה &quot;config.json cannot be parsed&quot;.</strong> יש שגיאת הקלדה ב-<code>.hunch/config.json</code>. שום דבר לא נשמר עד שמתקנים אותה. ההודעה מציינת את השורה.</p>
+<p><strong>ההודעה &quot;This project asks for Hunch … or newer&quot;.</strong> הצוות שלכם קבע מה הגרסה הישנה ביותר שמותר לה לשמור כאן. מריצים <code>hunch update</code>. עד אז אפשר לקרוא את הזיכרון, ושום דבר שתשמרו לא יישמר.</p>
+<p><strong>לחבר צוות עדיין יש Hunch ישן יותר.</strong> מה ש-Hunch חדש יותר שמר ברשומה נשאר שם גם כשהישן משנה אותה. אם גרסה ישנה יותר השמיטה את השורה באנגלית מרשומה בשפה אחרת, <code>hunch sync</code> מחזיר אותה מ-Git.</p>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/policies"><span>הקודם</span>מדיניות</a><a class="next" href="/he/docs/devops"><span>הבא</span>קבצי DevOps</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/health-and-care.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#put-everything-in-order">לסדר הכול</a><a href="#is-it-working">זה עובד?</a><a href="#is-the-memory-still-true">הזיכרון עדיין נכון?</a><a href="#look-for-problems">לחפש בעיות</a><a href="#update-and-remove">עדכון והסרה</a><a href="#limits">מגבלות</a><a href="#common-problems">בעיות נפוצות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

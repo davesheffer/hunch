@@ -7,14 +7,14 @@ import { dirname, join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { parseJsonc, withoutBom } from "../core/jsonc.js";
 import { writeFileAtomic } from "../core/io.js";
-import { isNewerVersion } from "../core/updatecheck.js";
+import { isNewerVersion } from "../core/newerVersion.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { readConfig } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";
 import { readHookObservations, type HookObservation } from "../core/hookObservations.js";
 import { contextTiming, type HookProvider } from "../core/agenthook.js";
 import { HOOK_LAUNCHER_FILE, claudeHookLauncherCommand, HOOK_LAUNCHER_MARKER, LEGACY_HOOK_LAUNCHER_FILE, isLauncherHookCommand, isShape1LauncherHookCommand, isLegacyLauncherHookCommand, bootstrapRunsLauncher, declaredLauncherPin, launcherIsCurrent, launcherPinOf, ownsLauncherText, renderHookLauncher } from "./hookLauncher.js";
-import { isHunchHookCommand } from "./hookmatch.js";
+import { isHunchHookCommand, isServerHook } from "./hookmatch.js";
 
 /** Normalized hook events that prove each capability was delivered by the host. */
 const CAPABILITY_EVIDENCE: Record<Exclude<Capability, "mcp">, readonly string[]> = {
@@ -130,6 +130,9 @@ function hookCommands(value: unknown, includeDisabled = false): string[] {
     && /\s"?hook"?(?:\s+"?--provider"?\s+"?[a-z]+"?)?\s*$/.test(command);
   return [...(own ? [command] : []), ...(obj.hooks ? hookCommands(obj.hooks, includeDisabled) : [])];
 }
+
+/** Whether an event's entries ask Hunch's tool server (serverHooks.ts). */
+const asksServer = (entries: unknown): boolean => Array.isArray(entries) && entries.some((e) => Array.isArray((e as Obj | null)?.hooks) && ((e as Obj).hooks as unknown[]).some(isServerHook));
 
 /** The per-shell spellings of a Copilot hook's own command (providers.ts writeVscodeHooks). */
 function shellVariants(value: unknown): string[] {
@@ -329,7 +332,7 @@ export function inspectIntegrations(root: string, selected?: Harness): Integrati
       } else if (disabled || firmness === "off" || ((capability === "failure-capture") && process.env.HUNCH_PIPELINE === "0")) {
         status.status = "unsupported";
         status.detail = "Disabled by local hook settings, firmness, or HUNCH_PIPELINE";
-      } else if (!hookCommands(events[event]).some(matchesProvider)) {
+      } else if (!hookCommands(events[event]).some(matchesProvider) && !(harness === "claude" && asksServer(events[event]))) {
         if (hookCommands(events[event], true).some(matchesProvider)) {
           status.status = "unsupported";
           status.detail = `Hunch ${event} handler disabled by local hook settings`;

@@ -288,7 +288,7 @@ test("hunch doctor: both hooks missing points at hunch init, not hunch index (in
   try {
     // A clone of a project with Hunch: its memory came along, its Git hooks didn't.
     mkdirSync(join(r, ".hunch"), { recursive: true }); writeFileSync(join(r, ".hunch", "config.json"), "{}\n");
-    const run = runCli(r, "doctor");
+    const run = runCli(r, "doctor", "--details");
     const out = `${run.stdout}${run.stderr}`;
     assert.match(out, /hooks:[\s\S]*⚠[\s\S]*missing[\s\S]*post-commit[\s\S]*post-merge/);
     assert.match(out, /hunch init/);
@@ -299,7 +299,7 @@ test("hunch doctor: only post-merge missing points at hunch index, which will ac
   const r = committedRepo();
   try {
     installPostCommitHook(r, "hunch");
-    const run = runCli(r, "doctor");
+    const run = runCli(r, "doctor", "--details");
     assert.match(`${run.stdout}${run.stderr}`, /hooks:[\s\S]*⚠[\s\S]*missing[\s\S]*post-merge/);
     // Scoped to the `missing …` line itself: doctor also prints an informational
     // line naming post-commit (where the live hook points — issue #315).
@@ -315,7 +315,7 @@ test("hunch doctor reports hooks installed once post-commit and post-merge are p
   try {
     installPostCommitHook(r, "hunch");
     installPostMergeHook(r, "hunch");
-    const run = runCli(r, "doctor");
+    const run = runCli(r, "doctor", "--details");
     assert.match(run.stdout, /hooks:\s+post-commit, post-merge installed/);
     assert.doesNotMatch(`${run.stdout}${run.stderr}`, /⚠[^\n]*missing/);
   } finally { cleanupDir(r); }

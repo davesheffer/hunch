@@ -7,7 +7,7 @@ import { HUNCH_VERSION } from "../core/version.js";
 import { refreshCiWorkflows } from "../integrations/ciAction.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
 import { renewProviderHooks } from "../integrations/providers.js";
-import { refreshSlashCommands } from "../integrations/scaffold.js";
+import { refreshSlashCommands, renewClaudeHooks } from "../integrations/scaffold.js";
 import { publishedMcpInvocation, resolveInvocation } from "./invocation.js";
 import { describeGitignoreUpgrade, upgradeManagedGitignore } from "../integrations/gitignore.js";
 
@@ -64,6 +64,7 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
           catch (error) { console.log(`${file} not updated: ${(error as Error).message}`); }
         }
         if (renewed.length) console.log(`Updated hooks to what this version listens to: ${renewed.join(", ")}`);
+        refresh("Claude Code's hooks", () => renewClaudeHooks(root));
         refresh("slash commands", () => refreshSlashCommands(root));
         refresh("git hooks (this clone only)", () => refreshGitHooks(root, resolveInvocation().shell));
       }

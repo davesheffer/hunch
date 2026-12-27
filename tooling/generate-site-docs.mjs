@@ -1,7 +1,9 @@
 // Turns docs/ into the documentation pages of the website, so the site and the repository say the same.
 // docs/README.md gives the menu: its headings are the groups, its tables the pages.
-// Run: npm run docs:site
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+// docs/he/ holds the same pages in Hebrew, heading for heading; a page that isn't there leads to the English one.
+// Run: npm run docs:site. After a translation was brought up to date: npm run docs:site -- --translated
+import { createHash } from "node:crypto";
+import { existsSync,  mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,14 +13,33 @@ const read = (file) => lf(readFileSync(path.join(root, file), "utf8"));
 const origin = "https://www.hunchmemory.com";
 const version = JSON.parse(read("package.json")).version;
 const esc = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-const plain = (text) => text.replace(/`([^`]*)`/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*?/g, "").replace(/\\\|/g, "|").replace(/\s+/g, " ").trim();
+/** In Hebrew, code in a heading or a search result keeps its own direction. */
+let isolate = false;
+const plain = (text) => text.replace(/`([^`]*)`/g, isolate ? "\u2066$1\u2069" : "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*?/g, "").replace(/\\\|/g, "|").replace(/\s+/g, " ").trim();
 /** The anchor GitHub gives a heading, so a link works in both places. */
 const slug = (text) => plain(text).toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
 const cells = (row) => row.replace(/^\s*\||\|\s*$/g, "").split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll("\\|", "|"));
 
-const files = ["README.md", "start.md", "how-it-fits.md", "settings.md", "reference.md", "person-actions.md", "rule-lifecycle.md", ...readdirSync(path.join(root, "docs", "features")).filter((f) => f.endsWith(".md")).sort().map((f) => `features/${f}`)];
-const route = (file) => (file === "README.md" ? "/docs" : `/docs/${path.posix.basename(file, ".md")}`);
-const sources = new Map(files.map((file) => [file, read(`docs/${file}`)]));
+const files = ["README.md", "start.md", "how-it-fits.md", "settings.md", "reference.md", "person-actions.md", "rule-lifecycle.md", "privacy.md", ...readdirSync(path.join(root, "docs", "features")).filter((f) => f.endsWith(".md")).sort().map((f) => `features/${f}`)];
+const english = new Map(files.map((file) => [file, read(`docs/${file}`)]));
+/** Which English text a translation follows: its first line says so, and an older one is said on the page. */
+const stamp = (file) => `<!-- follows ${createHash("sha256").update(english.get(file)).digest("hex").slice(0, 12)} -->\n`;
+if (process.argv.includes("--translated")) for (const file of files) if (existsSync(path.join(root, "docs/he", file))) writeFileSync(path.join(root, "docs/he", file), stamp(file) + read(`docs/he/${file}`).replace(/^<!-- follows \w+ -->\n/, ""));
+
+const EN = { lang: "en", folder: "docs", base: "/docs", home: "/", dir: "", title: "Hunch documentation", tail: "Hunch docs", masthead: "What each part does and how you use it.", about: "What Hunch does and how to use it, part by part: memory, sign-off, guards, teams, settings and every command.",
+  search: "Search the docs", version: "For version", overview: "Overview", before: "Before", next: "Next", pages: "Documentation", more: "More pages", toc: "On this page", copy: "Copy", linkTo: "Link to", skip: "Skip to content", main: "Main",
+  how: "How it works", signoff: "Sign-off", docs: "Docs", blog: "Blog", changelog: "Changelog", start: "Get started", foot: "Hunch. Your project’s memory.", homeLink: "Home", compare: "Compare", privacy: "Privacy", github: "This page on GitHub", other: ["he", "עברית"] };
+const HE = { lang: "he", folder: "docs/he", base: "/he/docs", home: "/he", dir: ' dir="rtl"', title: "התיעוד של Hunch", tail: "התיעוד של Hunch", masthead: "מה עושה כל חלק ואיך משתמשים בו.", about: "מה Hunch עושה ואיך משתמשים בו, חלק אחר חלק: זיכרון, אישורים, שמירה על כללים, צוותים, הגדרות וכל הפקודות.",
+  search: "חיפוש בתיעוד", version: "לגרסה", overview: "סקירה", before: "הקודם", next: "הבא", pages: "התיעוד", more: "עוד עמודים", toc: "בעמוד הזה", copy: "העתקה", linkTo: "קישור אל", skip: "מעבר לתוכן", main: "ראשי",
+  how: "איך זה עובד", signoff: "אישורים", docs: "תיעוד", blog: "בלוג", changelog: "יומן שינויים", start: "מתחילים", foot: "Hunch. הזיכרון של הפרויקט שלכם.", homeLink: "דף הבית", compare: "השוואה", privacy: "פרטיות", github: "העמוד ב-GitHub", other: ["en", "English"],
+  behind: (to) => `<p class="behind">העמוד באנגלית עודכן מאז התרגום. <a href="${to}">לעמוד באנגלית</a></p>` };
+
+function build(L) {
+isolate = L === HE;
+const translated = new Set(files.filter((file) => L === EN || existsSync(path.join(root, L.folder, file))));
+const sources = new Map(files.map((file) => [file, translated.has(file) ? read(`${L.folder}/${file}`) : english.get(file)]));
+const under = (file, base) => (file === "README.md" ? base : `${base}/${path.posix.basename(file, ".md")}`), route = (file) => under(file, translated.has(file) ? L.base : EN.base);
+const current = (file) => L === EN || sources.get(file).startsWith(stamp(file));
 
 const menu = [];
 for (const line of sources.get("README.md").split("\n")) {
@@ -41,16 +62,25 @@ function anchorsOf(file) {
   }
   return all;
 }
-const anchors = new Map(files.map((file) => [file, anchorsOf(file)]));
+/** A translated page keeps the English anchors, so that a link leads to the same place in both. */
+function sameAnchors(file, all) {
+  if (L === EN || !translated.has(file)) return all;
+  const own = EN.anchors.get(file);
+  if (!current(file) && all.map((a) => a.level).join() !== own.map((a) => a.level).join()) return all;
+  all.forEach((a, i) => { if (a.level !== own[i]?.level) throw new Error(`${L.folder}/${file}: the heading "${a.text}" stands where docs/${file} has "${own[i]?.text ?? "none"}"`); a.id = own[i].id; });
+  if (all.length !== own.length) throw new Error(`${L.folder}/${file} lacks the heading "${own[all.length].text}"`);
+  return all;
+}
+const anchors = L.anchors = new Map(files.map((file) => [file, sameAnchors(file, anchorsOf(file))]));
 
 function link(target, from) {
   if (/^https?:/.test(target)) return target;
   const [where, hash] = target.split("#"), file = where ? path.posix.normalize(path.posix.join(path.posix.dirname(from), where)) : from;
   if (!sources.has(file)) {
     if (file.startsWith("../")) return `https://github.com/davesheffer/hunch/blob/main/${file.slice(3)}`;
-    throw new Error(`docs/${from} links to ${target}, which is not a page`);
+    throw new Error(`${L.folder}/${from} links to ${target}, which is not a page`);
   }
-  if (hash && !anchors.get(file).some((a) => a.id === hash)) throw new Error(`docs/${from} links to ${target}, and there is no such heading`);
+  if (hash && !anchors.get(file).some((a) => a.id === hash)) throw new Error(`${L.folder}/${from} links to ${target}, and there is no such heading`);
   return `${where ? route(file) : ""}${hash ? `#${hash}` : ""}`;
 }
 function inline(text, from) {
@@ -92,7 +122,7 @@ function render(text, from) {
     // In a session only what the reader types is copied.
     const typed = tag === "console" ? body.filter((l) => l.startsWith("$ ")).map((l) => l.slice(2)).join("\n") : "";
     const html = body.map((l) => (shell && l.startsWith("$ ") ? `<i>$</i> <b>${esc(l.slice(2))}</b>` : shell && /^\s*# /.test(l) ? `<i>${esc(l)}</i>` : shell && /\s# /.test(l) ? esc(l).replace(/(\s)(# .*)$/, "$1<i>$2</i>") : esc(l))).join("\n");
-    return `<div class="code"><button type="button" class="copy"${typed ? ` data-copy="${esc(typed)}"` : ""}>Copy</button><pre tabindex="0"><code>${html}</code></pre></div>`;
+    return `<div class="code"><button type="button" class="copy"${typed ? ` data-copy="${esc(typed)}"` : ""}>${L.copy}</button><pre tabindex="0"><code>${html}</code></pre></div>`;
   };
   while (i < lines.length) {
     const line = lines[i];
@@ -100,11 +130,11 @@ function render(text, from) {
     if (line.startsWith("<!--")) { while (!lines[i].includes("-->")) i++; i++; continue; }
     if (/^```/.test(line)) { out.push(code()); continue; }
     const heading = /^(#{1,4}) (.+)$/.exec(line);
-    if (heading) { const { id, text: words } = heads.shift(), n = heading[1].length; out.push(`<h${n} id="${esc(id)}">${inline(heading[2], from)}<a class="anchor" href="#${esc(id)}" aria-label="Link to ${esc(words)}">#</a></h${n}>`); i++; continue; }
+    if (heading) { const { id, text: words } = heads.shift(), n = heading[1].length; out.push(`<h${n} id="${esc(id)}">${inline(heading[2], from)}<a class="anchor" href="#${esc(id)}" aria-label="${L.linkTo} ${esc(words)}">#</a></h${n}>`); i++; continue; }
     if (line.startsWith("|")) {
       const rows = []; while (lines[i]?.startsWith("|")) rows.push(lines[i++]);
       const [head, , ...body] = rows.map(cells);
-      if (from === "README.md") { out.push(`<div class="cards">${body.map(([title, what]) => { const [, name, to] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(title); return `<a class="card" href="${link(to, from)}"><strong>${esc(name)}</strong><span>${inline(what, from)}</span></a>`; }).join("")}</div>`); continue; }
+      if (from === "README.md") { out.push(`<div class="cards">${body.map(([title, what]) => { const [, name, to] = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(title); return `<a class="card" href="${link(to, from)}"${L === EN || translated.has(to) ? "" : ' hreflang="en"'}><strong>${esc(name)}</strong><span>${inline(what, from)}</span></a>`; }).join("")}</div>`); continue; }
       out.push(`<div class="tbl" tabindex="0" role="region" aria-label="${esc(plain(head.filter(Boolean).join(", ")))}"><table><thead><tr>${head.map((c) => `<th scope="col">${inline(c, from)}</th>`).join("")}</tr></thead><tbody>${body.map((row) => `<tr>${row.map((c) => `<td>${inline(c, from)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`); continue;
     }
     if (line.startsWith(">")) { const quote = []; while (lines[i]?.startsWith(">")) quote.push(lines[i++].replace(/^> ?/, "")); out.push(chat(quote, from)); continue; }
@@ -129,27 +159,27 @@ function searchable(file, title) {
 
 const nav = (file) => menu.map((group) => `<div class="group"><h2>${esc(group.title)}</h2>${group.pages.map((page) => `<a href="${route(page.file)}"${page.file === file ? ' aria-current="page"' : ""}>${esc(page.title)}</a>`).join("")}</div>`).join("\n");
 function page(file) {
-  const at = pages.findIndex((p) => p.file === file), me = pages[at], home = file === "README.md", heads = anchors.get(file), title = home ? "Hunch documentation" : heads[0].text;
-  const text = sources.get(file), about = home ? "What Hunch does and how to use it, part by part: memory, sign-off, guards, teams, settings and every command." : `${plain(me.what)}.`.replace(/\.\.$/, ".");
-  const before = home ? null : pages[at - 1] ?? { title: "Overview", file: "README.md" }, after = home ? null : pages[at + 1];
+  const at = pages.findIndex((p) => p.file === file), me = pages[at], home = file === "README.md", heads = anchors.get(file), title = home ? L.title : heads[0].text;
+  const text = sources.get(file), about = home ? L.about : `${plain(me.what)}.`.replace(/\.\.$/, ".");
+  const before = home ? null : pages[at - 1] ?? { title: L.overview, file: "README.md" }, after = home ? null : pages[at + 1];
   const toc = heads.filter((h) => (file === "reference.md" ? h.level <= 2 : h.level === 2)).slice(file === "reference.md" ? 1 : 0);
-  const body = render(home ? text.replace(/^# .+\n/, "") : text, file);
+  const body = render(home ? text.replace(/^# .+\n/m, "") : text, file);
   return `<!DOCTYPE html>
-<!-- Written by \`npm run docs:site\` from docs/${file}. Change that file and run it again. -->
-<html lang="en">
+<!-- Written by \`npm run docs:site\` from ${L.folder}/${file}. Change that file and run it again. -->
+<html lang="${L.lang}"${L.dir}>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>${esc(home ? title : `${title} — Hunch docs`)}</title>
+<title>${esc(home ? title : `${title} — ${L.tail}`)}</title>
 <meta name="description" content="${esc(about)}" />
 <meta property="og:title" content="${esc(title)}" />
 <meta property="og:description" content="${esc(about)}" />
 <meta property="og:image" content="${origin}/hunch-og.png" />
-<link rel="canonical" href="${origin}${route(file)}" />
+<link rel="canonical" href="${origin}${route(file)}" />${HE.has?.has(file) ? `\n<link rel="alternate" hreflang="en" href="${origin}${under(file, EN.base)}" />\n<link rel="alternate" hreflang="he" href="${origin}${under(file, HE.base)}" />` : ""}
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />${L === HE ? '\n<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />' : ""}
 <link rel="stylesheet" href="/brand.css" />
 <link rel="stylesheet" href="/navigation.css" />
 <link rel="stylesheet" href="/night.css" />
@@ -158,34 +188,34 @@ function page(file) {
 <script defer src="/docs.js"></script>${home ? '\n<script defer src="/dna-hero.js?v=night-2"></script>' : ""}
 </head>
 <body class="docs${home ? " docs-home" : ""}">
-<a class="skip" href="#main">Skip to content</a>
-<nav class="nav" aria-label="Main">
+<a class="skip" href="#main">${L.skip}</a>
+<nav class="nav" aria-label="${L.main}">
   <div class="wrap nav-in">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <a class="brand" href="${L.home}"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
     <div class="nav-links">
-      <a href="/#how" class="hide-s">How it works</a>
-      <a href="/#signoff" class="hide-s">Sign-off</a>
-      <a href="/docs" class="hide-xs"${home ? ' aria-current="page"' : ' aria-current="true"'}>Docs</a>
-      <a href="/blog" class="hide-xs">Blog</a>
-      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="${L.home}#how" class="hide-s">${L.how}</a>
+      <a href="${L.home}#signoff" class="hide-s">${L.signoff}</a>
+      <a href="${L.base}" class="hide-xs"${home ? ' aria-current="page"' : ' aria-current="true"'}>${L.docs}</a>
+      <a href="${L === EN ? "" : L.home}/blog" class="hide-xs">${L.blog}</a>
+      <a href="${L === EN ? "" : L.home}/changelog" class="hide-s">${L.changelog}</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
-      <a class="btn" href="/#start">Get started</a>
+${HE.has?.has(file) ? `      <a href="${under(file, L === EN ? HE.base : EN.base)}" lang="${L.other[0]}" hreflang="${L.other[0]}">${L.other[1]}</a>\n` : ""}      <a class="btn" href="${L.home}#start">${L.start}</a>
     </div>
   </div>
 </nav>
-${home ? `<header class="masthead" data-pose="hero"><canvas id="dna" data-hold="hero" aria-hidden="true"></canvas><div class="wrap"><h1>Hunch documentation</h1><p>What each part does and how you use it.</p><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button><p class="ver">For version ${esc(version)}</p></div></header>
+${home ? `<header class="masthead" data-pose="hero"><canvas id="dna" data-hold="hero" aria-hidden="true"></canvas><div class="wrap"><h1>${L.title}</h1><p>${L.masthead}</p><button type="button" class="find"><span>${L.search}</span><kbd>/</kbd></button><p class="ver">${L.version} ${esc(version)}</p></div></header>
 ` : ""}<div class="shell">
-${home ? "" : `<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
-<details class="menu"><summary>${esc(me.title)}</summary><nav aria-label="Documentation">
-<a class="top" href="/docs">Overview</a>
+${home ? "" : `<aside class="side"><button type="button" class="find"><span>${L.search}</span><kbd>/</kbd></button>
+<details class="menu"><summary>${esc(me.title)}</summary><nav aria-label="${L.pages}">
+<a class="top" href="${L.base}">${L.overview}</a>
 ${nav(file)}
 </nav></details></aside>
 `}<main id="main" tabindex="-1">
-${home ? "" : `<p class="where">${esc(me.group)}</p>\n`}${body}
-${home ? "" : `<nav class="turn" aria-label="More pages">${before ? `<a href="${route(before.file)}"><span>Before</span>${esc(before.title)}</a>` : ""}${after ? `<a class="next" href="${route(after.file)}"><span>Next</span>${esc(after.title)}</a>` : ""}</nav>\n<p class="edit">For version ${esc(version)}. <a href="https://github.com/davesheffer/hunch/blob/main/docs/${file}">This page on GitHub</a></p>\n`}</main>
-${!home && toc.length > 1 ? `<nav class="toc" aria-label="On this page"><h2>On this page</h2>${toc.map((h) => `<a href="#${esc(h.id)}">${esc(h.text)}</a>`).join("")}</nav>` : ""}
+${home ? "" : `<p class="where">${esc(me.group)}</p>\n`}${current(file) ? "" : L.behind(under(file, EN.base))}${body}
+${home ? "" : `<nav class="turn" aria-label="${L.more}">${before ? `<a href="${route(before.file)}"><span>${L.before}</span>${esc(before.title)}</a>` : ""}${after ? `<a class="next" href="${route(after.file)}"><span>${L.next}</span>${esc(after.title)}</a>` : ""}</nav>\n<p class="edit">${L.version} ${esc(version)}. <a href="https://github.com/davesheffer/hunch/blob/main/${L.folder}/${file}">${L.github}</a></p>\n`}</main>
+${!home && toc.length > 1 ? `<nav class="toc" aria-label="${L.toc}"><h2>${L.toc}</h2>${toc.map((h) => `<a href="#${esc(h.id)}">${esc(h.text)}</a>`).join("")}</nav>` : ""}
 </div>
-<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<footer><div class="wrap"><span>© ${L.foot}</span><span><a href="${L.home}">${L.homeLink}</a> · <a href="${L === EN ? "" : L.home}/changelog">${L.changelog}</a> · <a href="/compare">${L.compare}</a> · <a href="${route("privacy.md")}">${L.privacy}</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
 </body>
@@ -193,13 +223,21 @@ ${!home && toc.length > 1 ? `<nav class="toc" aria-label="On this page"><h2>On t
 `;
 }
 
-const site = path.join(root, "site"), dir = path.join(site, "docs");
+const site = path.join(root, "site"), dir = path.join(site, L === EN ? "docs" : "he/docs"), mine = files.filter((file) => translated.has(file));
+if (!mine.length) return;
 mkdirSync(dir, { recursive: true });
 const written = new Set(["index.json"]);
-for (const file of files) {
+for (const file of mine) {
   const name = `${path.posix.basename(file, ".md")}.html`;
-  if (file === "README.md") writeFileSync(path.join(site, "docs.html"), page(file)); else { writeFileSync(path.join(dir, name), page(file)); written.add(name); }
+  if (file === "README.md") writeFileSync(`${dir}.html`, page(file)); else { writeFileSync(path.join(dir, name), page(file)); written.add(name); }
 }
-writeFileSync(path.join(dir, "index.json"), `${JSON.stringify(files.flatMap((file) => searchable(file, file === "README.md" ? "Overview" : pages.find((p) => p.file === file).title)))}\n`);
+writeFileSync(path.join(dir, "index.json"), `${JSON.stringify(files.flatMap((file) => searchable(file, file === "README.md" ? L.overview : pages.find((p) => p.file === file).title)))}\n`);
 for (const old of readdirSync(dir)) if (!written.has(old)) rmSync(path.join(dir, old));
-console.log(`site/docs: ${files.length} pages for ${version}`);
+const behind = mine.filter((file) => !current(file));
+console.log(`site/${L === EN ? "docs" : "he/docs"}: ${mine.length} pages for ${version}${behind.length ? `; behind the English: ${behind.join(", ")}` : ""}`);
+}
+
+HE.has = new Set(files.filter((file) => existsSync(path.join(root, HE.folder, file))));
+if (!HE.has.has("README.md")) HE.has.clear();
+build(EN);
+if (HE.has.size) build(HE);

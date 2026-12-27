@@ -12,7 +12,7 @@ import { ConstraintSchema, DecisionSchema, type Constraint, type Decision } from
 /** A blocking rule, decision or policy the change takes away or loosens, for a person to look at. */
 export interface RuleChange { id: string; statement: string; how: string }
 
-function parse<K extends "constraints" | "decisions">(kind: K, text: string, version: number): (K extends "decisions" ? Decision : Constraint) | null {
+export function parseRecord<K extends "constraints" | "decisions">(kind: K, text: string, version: number): (K extends "decisions" ? Decision : Constraint) | null {
   try {
     const r = (kind === "decisions" ? DecisionSchema : ConstraintSchema).safeParse(migrateRaw(kind, JSON.parse(withoutBom(text)), version));
     return r.success ? r.data as K extends "decisions" ? Decision : Constraint : null;
@@ -27,7 +27,7 @@ const leavesOutMore = (was: readonly string[], now: readonly string[], moved: On
   now.some((n) => isExclusion(n) && !was.some((w) => isExclusion(w) && (w === n || pathMatchesGlob(n.slice(1), w.slice(1)) || moved(w, [n]))));
 
 /** How `now` asks less than `was`, in words that follow "this change"; null when it does not. */
-function loosened(was: Constraint, now: Constraint, moved: OnlyMoved): string | null {
+export function loosened(was: Constraint, now: Constraint, moved: OnlyMoved): string | null {
   if (now.status === "retired") return "retires it";
   if (now.status === "draft") return "turns it back into a draft";
   if (now.severity !== "blocking") return `makes it ${now.severity === "warning" ? "a warning" : "advice"}`;
@@ -43,10 +43,10 @@ function loosened(was: Constraint, now: Constraint, moved: OnlyMoved): string | 
 export function judgeRuleFiles(files: readonly RuleFileChange[], current: (id: string) => Constraint | undefined, moved: OnlyMoved = () => false): { enforce: Array<{ rule: Constraint; how: string }>; changes: RuleChange[] } {
   const enforce: Array<{ rule: Constraint; how: string }> = [], changes: RuleChange[] = [];
   for (const f of files) {
-    const rule = parse("constraints", f.base, f.version);
+    const rule = parseRecord("constraints", f.base, f.version);
     if (!rule || !isStrictBlocker(rule, false)) continue;
     if (!f.touched) { enforce.push({ rule, how: "" }); continue; } // only the base moved on
-    const now = f.head.trim() ? parse("constraints", f.head, f.version) : null;
+    const now = f.head.trim() ? parseRecord("constraints", f.head, f.version) : null;
     // Its file is gone, but the same rule may still stand elsewhere (moved to a memory repository).
     const stands = now ?? (f.head.trim() ? null : current(rule.id) ?? null);
     const how = stands ? loosened(rule, stands, moved) : f.head.trim() ? "leaves its record unreadable" : "removes it";
@@ -58,8 +58,8 @@ export function judgeRuleFiles(files: readonly RuleFileChange[], current: (id: s
 }
 
 /** What a check holds a change to because a person signed it in this decision. */
-interface SignedPart { what: string; scope: readonly string[] }
-const signedParts = (d: Decision): SignedPart[] => [
+export interface SignedPart { what: string; scope: readonly string[] }
+export const signedParts = (d: Decision): SignedPart[] => [
   ...d.rejected_tripwires.filter((t) => isHumanConfirmed(t.provenance.source)).map((t) => ({ what: JSON.stringify([t.alternative, t.forbids]), scope: t.scope })),
   ...(isHumanConfirmed(d.provenance.source) && d.status !== "proposed" ? d.conformance ?? [] : []).map((p) => ({ what: JSON.stringify([p.assert, p.subject, p.object ?? null, p.transitive]), scope: [] })),
 ];
@@ -71,12 +71,12 @@ const stillThere = (part: SignedPart, now: readonly SignedPart[], moved: OnlyMov
 export function judgeDecisionFiles(files: readonly RuleFileChange[], current: (id: string) => Decision | undefined, moved: OnlyMoved = () => false): { enforce: Array<{ decision: Decision; how: string }>; changes: RuleChange[] } {
   const enforce: Array<{ decision: Decision; how: string }> = [], changes: RuleChange[] = [];
   for (const f of files) {
-    const was = parse("decisions", f.base, f.version);
+    const was = parseRecord("decisions", f.base, f.version);
     if (!was || !isInForce(was)) continue;
     const parts = signedParts(was);
     if (!parts.length) continue;
     if (!f.touched) { enforce.push({ decision: was, how: "" }); continue; }
-    const now = f.head.trim() ? parse("decisions", f.head, f.version) : current(was.id) ?? null;
+    const now = f.head.trim() ? parseRecord("decisions", f.head, f.version) : current(was.id) ?? null;
     const kept = now && isInForce(now) ? signedParts(now) : [];
     if (parts.every((p) => stillThere(p, kept, moved))) continue;
     const next = now?.superseded_by ? current(now.superseded_by) : undefined;

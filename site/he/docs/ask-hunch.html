@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/ask-hunch.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>לשאול את Hunch — התיעוד של Hunch</title>
+<meta name="description" content="עונה על שאלות על הקוד ועל ההיסטוריה שלו." />
+<meta property="og:title" content="לשאול את Hunch" />
+<meta property="og:description" content="עונה על שאלות על הקוד ועל ההיסטוריה שלו." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/ask-hunch" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/ask-hunch" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/ask-hunch" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/ask-hunch" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>לשאול את Hunch</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch" aria-current="page">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="ask-hunch">לשאול את Hunch<a class="anchor" href="#ask-hunch" aria-label="קישור אל לשאול את Hunch">#</a></h1>
+<p>שואלים על הקוד ועל ההיסטוריה שלו, ומקבלים את התשובה שנרשמה, עם המקור שלה.</p>
+<h2 id="in-chat">בצ'אט<a class="anchor" href="#in-chat" aria-label="קישור אל בצ'אט">#</a></h2>
+<blockquote><p>למה ה-session נשמר בשרת?</p></blockquote>
+<blockquote><p>מה תלוי ב-<code>formatPrice</code>? מה יכול להישבר אם אשנה אותו?</p></blockquote>
+<blockquote><p>כבר ראינו פעם את שגיאת העיגול הזאת?</p></blockquote>
+<blockquote><p>מה החלטנו השבוע?</p></blockquote>
+<blockquote><p>אילו פערים ידועים לנו בתשלום?</p></blockquote>
+<h2 id="in-the-terminal">בטרמינל<a class="anchor" href="#in-the-terminal" aria-label="קישור אל בטרמינל">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="שאלה, פקודה"><table><thead><tr><th scope="col">שאלה</th><th scope="col">פקודה</th></tr></thead><tbody><tr><td>למה הקובץ, הפונקציה או הרשומה האלה נראים ככה?</td><td><code>hunch why src/session.js</code></td></tr><tr><td>מה תקף עכשיו בנושא מסוים?</td><td><code>hunch why cart-life</code></td></tr><tr><td>איפה כתוב משהו על זה?</td><td><code>hunch query &quot;how do people sign out&quot;</code></td></tr><tr><td>מה כדאי לדעת לפני שמתחילים?</td><td><code>hunch context src/session.js</code></td></tr><tr><td>מה יש בפרויקט, בתיקייה או בקובץ הזה?</td><td><code>hunch structure src/session.js</code></td></tr><tr><td>איך חלק אחד מגיע לאחר?</td><td><code>hunch path checkout formatPrice</code></td></tr><tr><td>במה ה-branch שלי נוגע?</td><td><code>hunch impact main</code></td></tr><tr><td>מה חדש, ומה מתוכנן?</td><td><code>hunch now</code></td></tr><tr><td>מה השתנה בזיכרון?</td><td><code>hunch log</code></td></tr><tr><td>איך הגענו לכאן?</td><td><code>hunch timeline src/checkout.js</code></td></tr><tr><td>אילו פערים ידועים?</td><td><code>hunch findings</code></td></tr><tr><td>אילו כללים יש?</td><td><code>hunch rules</code></td></tr></tbody></table></div>
+<h2 id="example">דוגמה<a class="anchor" href="#example" aria-label="קישור אל דוגמה">#</a></h2>
+<div class="code"><button type="button" class="copy" data-copy="hunch structure src/session.js">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch structure src/session.js</b>
+<i># src/session.js — outline (3 symbol(s))</i>
+- readSession [function] loc 3, fan-in 1, fan-out 0
+    called by: checkout @ src/checkout.js
+- endSession [function] loc 3, fan-in 0, fan-out 0
+- startSession [function] loc 5, fan-in 0, fan-out 0</code></pre></div>
+<p>הערך &quot;fan-in&quot; אומר כמה מקומות משתמשים בזה, ו-&quot;fan-out&quot; אומר בכמה דברים זה משתמש בעצמו.</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch timeline src/checkout.js">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch timeline src/checkout.js</b>
+  • dec_a97788f0df [accepted] (2026-12-25 → now)
+      Cart kept for a week
+  • dec_e290237499 [superseded] (2026-12-25 → 2026-12-25) ↦ superseded by dec_a97788f0df
+      Cart kept for a day</code></pre></div>
+<p>כשיש טעות הקלדה בנתיב, <code>hunch why</code> אומר שאין קובץ כזה ומציע את הקרוב ביותר. כששואלים אותו שאלה, הוא מחפש בזיכרון:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch why src/sesion.js">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch why src/sesion.js</b>
+There is no src/sesion.js here. Did you mean src/session.js?</code></pre></div>
+<p>כדי לשאול מה חשבו פעם, מוסיפים commit, tag או branch: <code>hunch why src/session.js --as-of v1.4.0</code>.</p>
+<h2 id="plan-ahead">מתכננים קדימה<a class="anchor" href="#plan-ahead" aria-label="קישור אל מתכננים קדימה">#</a></h2>
+<p>החלטה עם <code>--status proposed</code> היא תוכנית. הפקודה <code>hunch now</code> מציגה תוכניות תחת &quot;Roadmap&quot;, בנפרד ממה שכבר סגור.</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch new decision --title &quot;Gift cards&quot; --text &quot;Sell gift cards from May.&quot; --status proposed</code></pre></div>
+<h2 id="recurring-work">עבודה שחוזרת על עצמה<a class="anchor" href="#recurring-work" aria-label="קישור אל עבודה שחוזרת על עצמה">#</a></h2>
+<p>שומרים את הצעדים של משימה שעשיתם, ומוצאים אותם בפעם הבאה:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch runbook main~3..main --task &quot;add a price rule&quot;
+hunch runbook --find &quot;price rule&quot;</code></pre></div>
+<p>העוזר מסתכל כאן לפני שהוא ממציא משהו מחדש.</p>
+<h2 id="search-by-meaning">חיפוש לפי משמעות<a class="anchor" href="#search-by-meaning" aria-label="קישור אל חיפוש לפי משמעות">#</a></h2>
+<p>חיפוש רגיל הולך לפי מילים. כדי למצוא גם רשומות שאומרות אותו דבר במילים אחרות, מתקינים פעם אחת את החבילה הנוספת ומכינים את החיפוש. הוא רץ על המחשב שלכם.</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>npm i -g @huggingface/transformers
+hunch embed
+hunch query &quot;how do people sign out&quot; --semantic</code></pre></div>
+<h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
+<ul><li>התשובות של Hunch באות ממה שנרשם. גם &quot;לא נרשם כלום&quot; היא תשובה.</li><li>מה תלוי במה ידוע רק לגבי קוד ש-Hunch יודע לקרוא: TypeScript, JavaScript, Python, Go, PHP, Elixir ו-YAML. בקבצים אחרים החלטות וכללים עובדים, אבל לא ידוע מה תלוי בהם. הפקודה <code>hunch index</code> מונה את הקבצים שהוא לא יודע לקרוא.</li><li>קריאות דרך מתודות של אובייקט עלולות להיות חסרות ברשימת התלויים.</li></ul>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/assistant-help"><span>הקודם</span>עזרה לעוזר</a><a class="next" href="/he/docs/sign-off"><span>הבא</span>אישור</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/ask-hunch.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#in-chat">בצ'אט</a><a href="#in-the-terminal">בטרמינל</a><a href="#example">דוגמה</a><a href="#plan-ahead">מתכננים קדימה</a><a href="#recurring-work">עבודה שחוזרת על עצמה</a><a href="#search-by-meaning">חיפוש לפי משמעות</a><a href="#limits">מגבלות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

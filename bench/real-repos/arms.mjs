@@ -142,10 +142,10 @@ export function useHunch(home, arm, at, log) {
   const r = spawnSync(process.execPath, [hunch.cli, "index"], { cwd: at.root, env, encoding: "utf8", timeout: 300_000 });
   if (r.status !== 0) throw new Error(`hunch index: ${(r.stderr || r.stdout).slice(-300)}`);
   // The hooks are timed by the `node` that starts them. A changed settings file would make Hunch warn that its hooks are missing.
-  const { bin, timer } = helpers(at.dir), quote = (x) => `'${x.replaceAll("'", `'\\''`)}'`, node = spawnSync("sh", ["-c", "command -v node"], { env: agent, encoding: "utf8" }).stdout.trim();
+  const { bin, timer, server: timed } = helpers(at.dir), quote = (x) => `'${x.replaceAll("'", `'\\''`)}'`, node = spawnSync("sh", ["-c", "command -v node"], { env: agent, encoding: "utf8" }).stdout.trim();
   writeFileSync(join(bin, "node"), `#!/bin/sh\ncase "$1 $2" in "-e "*hunch-hook-launch*) exec ${quote(node)} ${quote(timer)} ${quote(log)} "$@";; esac\nexec ${quote(node)} "$@"\n`, { mode: 0o755 });
   git(at.root, "-c", "core.hooksPath=/dev/null", "add", "-A");
   git(at.root, "-c", "core.hooksPath=/dev/null", "commit", "-q", "--amend", "--no-edit");
   const { hunch: server } = JSON.parse(readFileSync(join(at.root, ".mcp.json"), "utf8")).mcpServers;
-  return JSON.stringify({ mcpServers: { hunch: server } });
+  return JSON.stringify({ mcpServers: { hunch: { ...server, command: node, args: [timed, log, "--", server.command, ...(server.args ?? [])] } } });
 }

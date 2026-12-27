@@ -244,7 +244,7 @@ test("a misspelled top-level auto_commit key fails closed and names the key", t 
   assert.deepEqual(readAutoCommitPolicy(dir), { kind: "default" }, "a longer key is not a near miss");
 });
 
-test("retire-constraint --reason under a non-default hold says the policy held it, not the default branch; doctor shows the policy", t => {
+test("remove --reason under a non-default hold says the policy held it, not the default branch; doctor shows the policy", t => {
   isolateEnv(t);
   const { root, commits } = repo(t, { auto_commit: false });
   const seed = new HunchStore(hunchPaths(root));
@@ -259,12 +259,12 @@ test("retire-constraint --reason under a non-default hold says the policy held i
   const env: NodeJS.ProcessEnv = { ...gitEnv, HUNCH_PRIVATE_DIR: "", HUNCH_SYNTH_PROVIDER: "deterministic" };
   const run = (...args: string[]) => spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, ...args], { cwd: root, env, encoding: "utf8" });
 
-  const retire = run("retire-constraint", "con_old", "--reason", "superseded by the ledger");
+  const retire = run("remove", "con_old", "--reason", "superseded by the ledger");
   assert.equal(retire.status, 0, retire.stderr);
   assert.equal(commits(), 2, "auto_commit false holds the retire commit");
   assert.match(retire.stderr, /"auto_commit": false/, "the hold's real reason is printed");
   const reasonOn = (id: string): string => (JSON.parse(readFileSync(join(root, ".hunch", "constraints", `${id}.json`), "utf8")) as Constraint).provenance.evidence.at(-1)!;
-  assert.match(reasonOn("con_old"), /^retired .*: superseded by the ledger$/);
+  assert.match(reasonOn("con_old"), /^removed .*: superseded by the ledger$/);
   assert.doesNotMatch(retire.stdout + retire.stderr, /default branch/, "feat/x is not the default branch");
 
   const remove = run("remove", "con_two", "--reason", "gone");
@@ -273,17 +273,17 @@ test("retire-constraint --reason under a non-default hold says the policy held i
   assert.match(reasonOn("con_two"), /^removed .*: gone$/);
   assert.doesNotMatch(remove.stdout + remove.stderr, /default branch/);
 
-  const doctor = run("doctor");
+  const doctor = run("doctor", "--details");
   assert.equal(doctor.status, 0, "the policy line never fails doctor");
   assert.match(doctor.stdout, /auto-commit: public memory is never auto-committed \(\.hunch\/config\.json "auto_commit": false\)/);
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify(LEDGER));
-  assert.match(run("doctor").stdout, /auto-commit: public memory commits only on hunch\/ledger \(\.hunch\/config\.json auto_commit\.branches\)/);
+  assert.match(run("doctor", "--details").stdout, /auto-commit: public memory commits only on hunch\/ledger \(\.hunch\/config\.json auto_commit\.branches\)/);
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ autoCommit: false }));
-  const invalid = run("doctor");
+  const invalid = run("doctor", "--details");
   assert.equal(invalid.status, 0, "an invalid policy warns; it fails closed, so doctor does not fail");
   assert.match(invalid.stdout, /auto-commit: ⚠ \.hunch\/config\.json has a key "autoCommit"; .* — public memory is never auto-committed until it is fixed/);
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ firmness: "advisory" }));
-  assert.doesNotMatch(run("doctor").stdout, /auto-commit:/, "silent at the default policy");
+  assert.doesNotMatch(run("doctor", "--details").stdout, /auto-commit:/, "silent at the default policy");
 });
 
 // Issue #642: a state write under a capture hold must not sweep the held capture into its commit.

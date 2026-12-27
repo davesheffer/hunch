@@ -20,7 +20,7 @@ test("working privately in a team: everything new stays on this machine until th
   const team = makeTeam(["Dana", "Eli"]);
   try {
     const [dana, eli] = team.members as [Member, Member];
-    assert.doesNotMatch(cli(dana, ["doctor"], { status: 0 }), /WORKING PRIVATELY/, "never on by default");
+    assert.doesNotMatch(cli(dana, ["doctor", "--details"], { status: 0 }), /WORKING PRIVATELY/, "never on by default");
     await mcp(dana, [["hunch_record_decision", { decision: { title: "Payments go through one queue", topic: "pay-queue", decision: plain, related_files: ["src/pay.ts"] } }],
       ["hunch_record_finding", { finding: { title: "Known to all", observation: plain } }]]);
     assert.doesNotMatch(hook(dana, { hook_event_name: "SessionStart", source: "startup", session_id: randomUUID() }), /working privately/);

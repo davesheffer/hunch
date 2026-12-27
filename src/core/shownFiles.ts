@@ -4,8 +4,8 @@
  * would arrive only once the change is written. A missed file costs nothing: its rules then
  * arrive at the edit, as before.
  */
-import { readdirSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { readdirSync, statSync, type Dirent } from "node:fs";
+import { join, resolve } from "node:path";
 import { shellSegments } from "./observedCheck.js";
 import { pathMatchesGlob } from "./glob.js";
 
@@ -15,8 +15,8 @@ export const MAX_SHOWN_FILES = 24;
 /** A segment's words with their quotes removed. */
 export const shellWords = (text: string): string[] => [...text.matchAll(/(?:[^\s'"\\]|\\.|'[^']*'|"(?:\\.|[^"\\])*")+/g)]
   .map((m) => m[0].replace(/'([^']*)'|"((?:\\.|[^"\\])*)"|\\(.)/g, (_, a, b, c) => a ?? b ?? c));
-/** The same; null when one holds a variable. */
-const words = (text: string): string[] | null => (text.includes("$") ? null : shellWords(text));
+/** The same; null when one holds a variable. In single quotes a `$` is only a character: `sed -n '/x/,$p'`. */
+const words = (text: string): string[] | null => (text.replace(/'[^']*'/g, "").includes("$") ? null : shellWords(text));
 
 const isFile = (path: string): boolean => { try { return statSync(path).isFile(); } catch { return false; } };
 
@@ -33,13 +33,40 @@ function spelledOut(word: string): string[] {
   }
 }
 
-/** Files a word names: itself, or the matches of a `*` in its last part. */
+/** Folders nobody opens files in with a pattern, and that can hold thousands. */
+const SKIPPED = new Set(["node_modules", "vendor", "target"]);
+const MAX_FOLDERS = 200;
+const entries = (dir: string): Dirent[] => { try { return readdirSync(dir, { withFileTypes: true }).filter((e) => !e.name.startsWith(".")); } catch { return []; } };
+/** Folders under this one, itself first, as far as a look may go. */
+function foldersBelow(dir: string): string[] {
+  const all = [dir];
+  for (let i = 0; i < all.length && all.length < MAX_FOLDERS; i++) all.push(...entries(all[i]!).filter((e) => e.isDirectory() && !SKIPPED.has(e.name)).map((e) => join(all[i]!, e.name)));
+  return all.slice(0, MAX_FOLDERS);
+}
+
+/** Files a word names: itself, or what its patterns match. */
 function named(cwd: string, word: string): string[] {
   const path = resolve(cwd, word);
   if (!word.includes("*")) return isFile(path) ? [path] : [];
-  const dir = dirname(path), pattern = basename(path);
-  if (dir.includes("*")) return [];
-  try { return readdirSync(dir).filter((f) => !f.startsWith(".") && pathMatchesGlob(f, pattern)).map((f) => join(dir, f)).filter(isFile); } catch { return []; }
+  // Up to the first pattern the path is a plain folder.
+  const parts = path.split(/[\\/]/), first = parts.findIndex((p) => p.includes("*"));
+  let dirs = [parts.slice(0, first).join("/") || "/"];
+  for (const part of parts.slice(first, -1)) {
+    dirs = dirs.flatMap((dir) => part === "**" ? foldersBelow(dir) : !part.includes("*") ? [join(dir, part)] : entries(dir).filter((e) => e.isDirectory() && pathMatchesGlob(e.name, part)).map((e) => join(dir, e.name))).slice(0, MAX_FOLDERS);
+  }
+  const last = parts.at(-1)!;
+  return dirs.flatMap((dir) => last.includes("*") ? entries(dir).filter((e) => pathMatchesGlob(e.name, last)).map((e) => join(dir, e.name)) : [join(dir, last)]).filter(isFile);
+}
+
+/** `for f in a b; do cat $f.js; done` as `cat {a,b}.js`, and `$(git ls-files '*.js')` as the patterns it lists. */
+function plainly(command: string, cwd: string): string {
+  return command
+    .replace(/\$\(\s*git ls-files((?:\s+(?:--\s+)?(?:'[^'$]*'|"[^"$]*"|[^\s'"$()|;&<>]+))+)\s*(?:\|\s*head(?:\s+-n?\s*\d+)?\s*)?\)/g, (_, list: string) =>
+      shellWords(list).filter((w) => !w.startsWith("-")).map((w) => (w.includes("*") ? (w.includes("/") ? w : `**/${w}`) : isFile(resolve(cwd, w)) ? w : `${w.replace(/\/$/, "")}/**/*`)).join(" "))
+    .replace(/\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n$`(]+?)\s*[;\n]\s*do\b([\s\S]*?)[;\n]\s*done\b/g, (_, name: string, list: string, body: string) => {
+      const each = shellWords(list), one = each.length > 1 ? `{${each.join(",")}}` : each[0] ?? "";
+      return body.replace(new RegExp(`\\$(?:\\{${name}\\}|${name}\\b)`, "g"), () => one);
+    });
 }
 
 /** Absolute paths, in the order the command names them. */
@@ -47,7 +74,7 @@ export function shownFiles(command: string, cwd: string): string[] {
   if (command.length > 4_000 || !/\b(?:cat|head|tail|nl|less|more|bat|sed)\b/.test(command)) return [];
   const found = new Set<string>();
   let at = cwd;
-  for (const segment of shellSegments(command) ?? []) {
+  for (const segment of shellSegments(plainly(command, cwd)) ?? []) {
     const parts = words(segment.text.replace(/\d?>&\d|&?\d?>>?\s*\/dev\/null(?=\s|$)/g, ""));
     // An unknown folder makes every later relative path a guess.
     if (parts?.[0] === "cd" || (!parts && /^cd\s/.test(segment.text))) {

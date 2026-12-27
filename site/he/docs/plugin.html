@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/plugin.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>התקנה אחת לכל הפרויקטים — התיעוד של Hunch</title>
+<meta name="description" content="מביא את הזיכרון של כל פרויקט לכל שיחה ב-Claude Code, ומחבר בין הפרויקטים שלכם." />
+<meta property="og:title" content="התקנה אחת לכל הפרויקטים" />
+<meta property="og:description" content="מביא את הזיכרון של כל פרויקט לכל שיחה ב-Claude Code, ומחבר בין הפרויקטים שלכם." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/plugin" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/plugin" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/plugin" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/plugin" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>התקנה אחת לכל הפרויקטים</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin" aria-current="page">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="one-install-for-every-project">התקנה אחת לכל הפרויקטים<a class="anchor" href="#one-install-for-every-project" aria-label="קישור אל התקנה אחת לכל הפרויקטים">#</a></h1>
+<p>תוסף לחשבון Claude שלכם. מתקינים פעם אחת, ובכל שיחה ב-Claude Code יש את הזיכרון של הפרויקט שעובדים בו, במחשב שלכם ובענן.</p>
+<h2 id="get-it">איך מתקינים<a class="anchor" href="#get-it" aria-label="קישור אל איך מתקינים">#</a></h2>
+<ol><li>מורידים את <a href="https://github.com/davesheffer/hunch/releases/latest/download/hunch-global.zip">hunch-global.zip</a>.</li><li>מעלים אותו תחת <a href="https://claude.ai/customize/plugins">Plugins</a> בהגדרות של Claude.</li></ol>
+<p>מכאן והלאה הוא נמצא בכל שיחה חדשה, בכל מחשב שמחוברים בו לחשבון ובענן. לגרסה חדשה יותר, מעלים את הקובץ החדש במקום הישן.</p>
+<p>אפשר גם להתקין ב-Claude Code במחשב אחד, ושם אפשר גם לעדכן אותו:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>/plugin marketplace add davesheffer/hunch#plugin
+/plugin install hunch-global@hunch-account</code></pre></div>
+<p>לגרסה חדשה יותר מריצים <code>claude plugin marketplace update hunch-account</code> ואז <code>claude plugin update hunch-global@hunch-account</code>.</p>
+<p>התוסף מגיע עם עותק משלו של Hunch. הוא לא מוריד חבילות ואין בו טלמטריה. מה הוא קורא, שומר ושולח כתוב ב<a href="/he/docs/privacy">עמוד הפרטיות</a>.</p>
+<h2 id="when-you-use-it">מתי משתמשים<a class="anchor" href="#when-you-use-it" aria-label="קישור אל מתי משתמשים">#</a></h2>
+<ul><li>מפעילים את Claude Code בתיקייה שמעל הפרויקטים, ועובדים בכמה מהם במקביל.</li><li>פותחים שיחה בענן לפרויקט שאף אחד לא הריץ בו <code>hunch init</code>.</li><li>משהו שהחלטתם בפרויקט אחד חשוב גם באחר.</li></ul>
+<h2 id="what-you-notice">מה רואים<a class="anchor" href="#what-you-notice" aria-label="קישור אל מה רואים">#</a></h2>
+<p>עובדים כרגיל. העוזר הולך לפי הקובץ שהוא פותח, הפקודה שהוא מריץ או הפרויקט שהזכרתם, ומקבל את הזיכרון של אותו פרויקט.</p>
+<ul><li><strong>פרויקט עם Hunch משלו</strong> ממשיך להשתמש בו. שום דבר לא נאמר פעמיים.</li><li><strong>פרויקט בלי זיכרון של Hunch</strong> נשאר כמו שהוא עד שאומרים כן. שואלים אתכם פעם אחת.</li><li><strong>מה שאתם מחליטים</strong> נשמר בפרויקט שהחלטתם עבורו.</li></ul>
+<h2 id="adding-hunch-to-a-project">הוספת Hunch לפרויקט<a class="anchor" href="#adding-hunch-to-a-project" aria-label="קישור אל הוספת Hunch לפרויקט">#</a></h2>
+<p>אין מה להגדיר. כשעובדים בפרויקט שאין בו Hunch, העוזר קודם עושה את מה שביקשתם ואז שואל שאלה אחת:</p>
+<blockquote><p>ב-shop עוד אין Hunch, שזוכר את הסיבות שמאחורי הפרויקט לכל שיחה בהמשך. להוסיף אותו?</p></blockquote>
+<ul><li><strong>כן</strong> מגדיר הכול במקום: את הזיכרון, את ה-hooks והכלים לכל העוזרים הנתמכים (Claude Code, Cursor, VS Code, Codex, Windsurf, Antigravity ועוד) ואת ה-hooks של Git. זה עובד מיד, באותה שיחה, ומתעדכן מעצמו. עשו commit לקבצים, וגם לכל חבר צוות ולכל שיחה בענן יהיה Hunch, עם התוסף או בלעדיו. העוזרים מפעילים אז את ה-Hunch של הפרויקט עצמו, ש-<code>npx</code> מוריד בפעם הראשונה. מפת הקוד שלכם תגיע עם ה-commit הבא.</li><li><strong>לא</strong> משאיר קובץ קטן אחד, <code>.hunch-removed</code>, שיש בו רק את התשובה שלכם. עשו לו commit, ואף אחד לא יישאל שוב בפרויקט הזה, גם לא בענן. כדי לבטל את הסירוב מריצים <code>hunch init</code> בפרויקט, או אומרים &quot;כן&quot; בהמשך.</li><li><strong>בלי תשובה</strong> פירושו &quot;לא עכשיו&quot;. באותו מחשב לא ישאלו אתכם שוב. שיחה בענן מתחילה על מכונה חדשה, ולכן שם ייתכן שתישאלו פעם נוספת.</li></ul>
+<p>אפשר לשנות את דעתכם מתי שרוצים. שואלים &quot;יש לי כאן Hunch?&quot; והעוזר עונה, גם אם אמרתם לא בעבר. אז אומרים כן. אותו דבר בפרויקט שהסירו ממנו את Hunch: &quot;כן&quot; מחזיר אותו, עם הזיכרון שעדיין נמצא שם.</p>
+<p>בפרויקט שרק הורדתם כדי להסתכל בו לא שואלים אתכם, עד שמשהו בו משתנה.</p>
+<h2 id="decisions-that-reach-another-project">החלטות שמגיעות לפרויקט אחר<a class="anchor" href="#decisions-that-reach-another-project" aria-label="קישור אל החלטות שמגיעות לפרויקט אחר">#</a></h2>
+<p>מזכירים את הפרויקט האחר בזמן ההחלטה, והוא ישמע עליה:</p>
+<blockquote><p>תשמור כהחלטה: כל סכום בתשובה הוא בסנטים שלמים, ולכן billing-web מחלק ב-100.</p></blockquote>
+<p>ההחלטה נשארת בפרויקט שבו קיבלתם אותה. כשמישהו עורך את <code>billing-web</code>, העוזר שלו שומע:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>- billing-api decided: Every amount in a response is in whole cents, so billing-web divides by 100. (dec_1fc24ef10e)</code></pre></div>
+<p>הפרויקטים צריכים להיות באותה תיקייה, למשל <code>billing-api</code> ו-<code>billing-web</code> זה לצד זה. Hunch מקשיב לפרויקטים של אותו בעלים ולאלה שאתם עושים בהם commit במחשב הזה. הוא לא מקשיב לקוד של אחרים שרק הורדתם.</p>
+<p>פרויקט ששמו מילה יומיומית, כמו <code>web</code> או <code>docs</code>, מזוהה כשכותבים &quot;הפרויקט web&quot; (באנגלית: &quot;the web project&quot;) או <code>acme/web</code>.</p>
+<h2 id="keeping-hunch-up-to-date">איך Hunch נשאר מעודכן<a class="anchor" href="#keeping-hunch-up-to-date" aria-label="קישור אל איך Hunch נשאר מעודכן">#</a></h2>
+<p>כשמשנים משהו בפרויקט שה-Hunch שלו ישן יותר מזה שבתוסף, העוזר קודם עושה את העבודה שלכם ואז שואל פעם אחת אם לעדכן. יש שלוש תשובות:</p>
+<ul><li><strong>תמיד</strong> מעדכן את הפרויקט הזה, ומכאן והלאה גם כל פרויקט אחר שתעבדו בו במחשב הזה, בלי לשאול. הוא גם מוסיף מה שחסר בהתקנה ישנה יותר, למשל hooks לעוזר נוסף. רואים שורה אחת: &quot;Hunch updated to 2.4.0&quot;.</li><li><strong>כן</strong> מעדכן את הפרויקט הזה עכשיו ומראה לכם את הקבצים. את ה-commit עושים אתם.</li><li><strong>לא</strong>, או בלי תשובה, לא משנה כלום. במחשב שלכם לא ישאלו שוב עד הגרסה הבאה.</li></ul>
+<p>עם &quot;תמיד&quot;, כל עדכון מקבל commit קטן משלו. שום דבר לא נדחף, והשינויים שלכם שעוד לא גמורים נשארים מחוצה לו. ב-<code>main</code>, ב-branch שפורסים ממנו, או כשההגדרה <a href="/he/docs/settings#auto_commit"><code>auto_commit</code></a> של הפרויקט היא <code>false</code> או לא כוללת את ה-branch שלכם, אין commit נפרד: הקבצים מצטרפים ל-commit הבא שלכם.</p>
+<p>אם Hunch נמצא ב-<code>package.json</code> של הפרויקט, העוזר מריץ את העדכון עם מנהל החבילות של הפרויקט, כך שאתם רואים את הפקודה. הקבצים האלה מצטרפים ל-commit הבא שלכם.</p>
+<p>בפרויקט שה-Hunch שלו חדש יותר מהתוסף לא נוגעים.</p>
+<p>אם משהו דורש טיפול שלכם, למשל קובץ workflow ששיניתם בעצמכם, העוזר אומר במה מדובר ולא עושה commit לכלום.</p>
+<p>שיחה בענן מתחילה על מכונה חדשה. היא מכירה את ה&quot;תמיד&quot; שלכם מהפרויקט שבו אמרתם אותו, כי הוא נשמר שם כ-<code>&quot;update&quot;: &quot;always&quot;</code> בקובץ <code>.hunch/config.json</code>. זה תקף גם לחברי צוות שמשתמשים בתוסף. בפרויקט אחר היא שואלת פעם נוספת.</p>
+<p>שיניתם את דעתכם? אומרים &quot;תשאל אותי לפני שמעדכנים את Hunch&quot;.</p>
+<p>כדי שלא ישאלו אף פעם, מגדירים <code>HUNCH_NO_UPDATE_CHECK=1</code>.</p>
+<h2 id="good-to-know">כדאי לדעת<a class="anchor" href="#good-to-know" aria-label="קישור אל כדאי לדעת">#</a></h2>
+<ul><li>אף אחד לא צריך להריץ <code>hunch init</code> בעותק חדש של פרויקט. Git לא מעתיק את ה-hooks שלו כשעושים clone, ולכן השיחה הראשונה ב-Claude Code, או בעוזר אחר, מוסיפה אותם לעותק ואומרת זאת בשורה אחת. אם מוציאים אותם, הם נשארים בחוץ.</li><li>הבדיקה על pull requests ב-GitHub היא צעד נפרד, כי היא מוסיפה קובץ workflow: <code>hunch ci</code>. ברגע שהיא שם, &quot;תמיד&quot; מעדכן גם אותה.</li><li>כשמפעילים את העוזר מעל הפרויקטים, הוא יכול גם לשאול את הזיכרון של כל פרויקט ולשמור בו. אומרים לו לאיזה פרויקט הכוונה. הכלים שמשתמשים בהם פחות, כמו השוואת branches, זמינים כשהשיחה מתחילה בתוך פרויקט.</li><li>בשיחה בענן נמצאים רק הפרויקטים שהוספתם לאותה שיחה.</li><li>זיכרון ב-repository פרטי נפרד דורש <code>hunch shared --trust</code> פעם אחת בכל מכונה. שיחה בענן היא מכונה חדשה בכל פעם, ולכן <a href="/he/docs/start#in-claude-code-on-the-web">שמים את זה בסקריפט ההתקנה</a>.</li></ul>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/team"><span>הקודם</span>צוות</a><a class="next" href="/he/docs/private-work"><span>הבא</span>עבודה פרטית</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/plugin.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#get-it">איך מתקינים</a><a href="#when-you-use-it">מתי משתמשים</a><a href="#what-you-notice">מה רואים</a><a href="#adding-hunch-to-a-project">הוספת Hunch לפרויקט</a><a href="#decisions-that-reach-another-project">החלטות שמגיעות לפרויקט אחר</a><a href="#keeping-hunch-up-to-date">איך Hunch נשאר מעודכן</a><a href="#good-to-know">כדאי לדעת</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

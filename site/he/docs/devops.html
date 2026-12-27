@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/devops.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>קבצי DevOps — התיעוד של Hunch</title>
+<meta name="description" content="אותו זיכרון, גם לקונטיינרים, ל-pipelines ולתשתיות." />
+<meta property="og:title" content="קבצי DevOps" />
+<meta property="og:description" content="אותו זיכרון, גם לקונטיינרים, ל-pipelines ולתשתיות." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/devops" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/devops" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/devops" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/devops" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>קבצי DevOps</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops" aria-current="page">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="devops-files">קבצי DevOps<a class="anchor" href="#devops-files" aria-label="קישור אל קבצי DevOps">#</a></h1>
+<p>החלטות על איך התוכנה שלכם רצה נשמרות כמו כל החלטה אחרת: קונטיינרים, pipelines, תשתית ושינויים במסד הנתונים.</p>
+<h2 id="when-you-use-it">מתי משתמשים בזה<a class="anchor" href="#when-you-use-it" aria-label="קישור אל מתי משתמשים בזה">#</a></h2>
+<ul><li>מישהו שואל בלילה למה נבחר דווקא ה-base image הזה.</li><li>העוזר רוצה להוסיף שירות שהחלטתם לוותר עליו.</li><li>יש ל-pipeline כלל שאי אפשר לראות מתוך הקובץ.</li><li>אתם אומרים לעוזר לעשות deploy. עוד לפני שהוא מתחיל, הוא שומע מה רשמתם על deploy.</li></ul>
+<h2 id="in-chat">בצ'אט<a class="anchor" href="#in-chat" aria-label="קישור אל בצ'אט">#</a></h2>
+<blockquote><p>תשמור כהחלטה: התור נשאר ב-Postgres ואנחנו לא מריצים Redis. שירות אחד פחות לטפל בו בלילה.</p></blockquote>
+<blockquote><p>כל action מקבעים לגרסה שיצאה, אף פעם לא ל-branch. תזכור את זה.</p></blockquote>
+<h2 id="example">דוגמה<a class="anchor" href="#example" aria-label="קישור אל דוגמה">#</a></h2>
+<p>הודעת commit שמסבירה את עצמה מספיקה כדי להתחיל:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch why Dockerfile
+hunch why dec_1fc24ef10e">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch why Dockerfile</b>
+DECISIONS:
+  • dec_1fc24ef10e [accepted] Run the shop in containers
+
+<i>$</i> <b>hunch why dec_1fc24ef10e</b>
+  context: We use Alpine images because the registry quota is small. Debian images were turned down for their size.
+  files: .github/workflows/deploy.yml, Dockerfile, compose.yaml, infra/main.tf, migrations/001_cents.sql</code></pre></div>
+<p>שירות חדש שמחזיר משהו שנדחה:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch check --working">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch check --working</b>
+  ⚠ “One Postgres, no Redis” (dec_f5b7209041) (a warning)
+      rejected: Redis for the queue
+      seen in:  image redis:7, compose.yaml</code></pre></div>
+<p>והכלל של ה-pipeline:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch why .github/workflows/deploy.yml">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch why .github/workflows/deploy.yml</b>
+CONSTRAINTS (must not break):
+  • con_29042c8a63 [warning · draft, not in force] Pin every action to a released version, never to a branch</code></pre></div>
+<p>לפני שהעוזר מריץ פקודה כמו <code>terraform apply</code> או <code>docker compose up</code>, הוא שומע מה רשום על הקבצים שהפקודה משתמשת בהם:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>Hunch: what is recorded for the files this command uses.
+- Decided: We stay on one db.t3.small. Rejected: Redis for the queue. (dec_c7d5e4fed3)</code></pre></div>
+<h2 id="how-to-do-it">איך עושים את זה<a class="anchor" href="#how-to-do-it" aria-label="קישור אל איך עושים את זה">#</a></h2>
+<p>הכול עובד כמו בעמודים האחרים: <a href="/he/docs/memory">שומרים</a>, <a href="/he/docs/ask-hunch">שואלים</a>, <a href="/he/docs/sign-off">מאשרים</a>, <a href="/he/docs/hunch-guard">בודקים</a>. נותנים לכלל את הקבצים שהוא עוסק בהם, למשל <code>--scope &quot;infra/**&quot;</code> או <code>--scope &quot;.github/workflows/**&quot;</code>.</p>
+<p>כדי לשמור את השלבים של release או של שחזור, שומרים <a href="/he/docs/ask-hunch#recurring-work">runbook</a>.</p>
+<h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
+<ul><li>החלטות, כללים ובדיקות עובדים לכל קובץ. ב-Dockerfiles, ב-SQL וב-Terraform Hunch לא יודע מה תלוי במה. ב-YAML הוא יודע יותר. הפקודה <code>hunch index</code> מציגה את הקבצים שהוא לא יכול לקרוא.</li><li>רק על קבצים Hunch מסתכל. הוא לא רואה את השרתים שלכם, את חשבון הענן או את מה שנמצא ב-deploy.</li><li>אף פעם לא שמים סיסמה או מפתח ברשומה. מה שנראה כמו סוד Hunch משמיט, וכותב במקומו <code>[secret]</code>, אבל הוא עלול לפספס.</li></ul>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/health-and-care"><span>הקודם</span>תקינות ותחזוקה</a><a class="next" href="/he/docs/state-server"><span>הבא</span>שרת המצב</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/devops.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#when-you-use-it">מתי משתמשים בזה</a><a href="#in-chat">בצ'אט</a><a href="#example">דוגמה</a><a href="#how-to-do-it">איך עושים את זה</a><a href="#limits">מגבלות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

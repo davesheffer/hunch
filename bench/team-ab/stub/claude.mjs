@@ -21,7 +21,7 @@ let told = "";
 function fire(hook_event_name, more = {}) {
   for (const group of hooks[hook_event_name] ?? []) {
     if (group.matcher && more.tool_name && !group.matcher.split("|").includes(more.tool_name)) continue;
-    for (const h of group.hooks) told += spawnSync(h.command, { shell: true, cwd: root, env: { ...process.env, CLAUDE_PROJECT_DIR: root }, encoding: "utf8", input: JSON.stringify({ hook_event_name, session_id, cwd: root, ...more }) }).stdout ?? "";
+    for (const h of group.hooks) told += spawnSync(h.command ?? hooks.Stop[0].hooks[0].command, { shell: true, cwd: root, env: { ...process.env, CLAUDE_PROJECT_DIR: root }, encoding: "utf8", input: JSON.stringify({ hook_event_name, session_id, cwd: root, ...more }) }).stdout ?? "";
   }
 }
 if (!c) throw new Error("The stub knows only the bench's own prompts");

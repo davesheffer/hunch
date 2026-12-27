@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { foreignRepoEnv, type CommitMeta } from "../extractors/git.js";
+import { foreignRepoEnv } from "../extractors/git.js";
 
 /** Constitution proof identity is the repository's real object graph, never a
  * clone-local `refs/replace/*` or legacy graft view. Keep this environment
@@ -39,14 +39,6 @@ export function replacementFreeExactCommit(root: string, ref: string): string | 
 export function replacementFreeCommitFiles(root: string, commit: string): string[] {
   const out = gitTextSafe(root, ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", commit]);
   return out ? out.split("\n").filter(Boolean) : [];
-}
-
-export function replacementFreeCommitMeta(root: string, commit: string): CommitMeta | null {
-  const raw = gitTextSafe(root, ["show", "-s", "--format=%H%x1f%h%x1f%s%x1f%b%x1f%an%x1f%aI", commit]);
-  if (!raw) return null;
-  const [sha = "", shortSha = "", subject = "", body = "", author = "", date = ""] = raw.split("\x1f");
-  if (!/^[0-9a-f]{40,64}$/i.test(sha)) return null;
-  return { sha, shortSha, subject, body, author, date, files: replacementFreeCommitFiles(root, sha) };
 }
 
 /** Exact introducing commit for a Git-native policy record. */

@@ -63,7 +63,19 @@ hunch firmness strict       # for the project
 hunch firmness off --here   # only for your copy, on this machine
 ```
 
-`hunch firmness strict --here` works the same way with every level. Choose the project's level with `--here` to follow the project again. While Hunch is off, `hunch` and `hunch sync` say so.
+`--here` works with every level. Choose the project's level with `--here` to follow the project again. While Hunch is off, `hunch` and `hunch sync` say so.
+
+### `approvers`
+
+Who may sign what counts for the whole project: a list of Git e-mail addresses. `*@example.com` means everyone at that company. Default: no list, and everybody can sign. Set it with `hunch signoff --approvers`; see [Who may sign](features/sign-off.md#who-may-sign).
+
+```json
+{
+  "approvers": ["dana@example.com", "lior@example.com"]
+}
+```
+
+If the list can't be read, nobody can sign until it is corrected. Saving, editing and committing go on.
 
 ### `auto_commit`
 
@@ -137,7 +149,7 @@ Which tools your assistant sees. Left out, it sees the everyday ones, plus those
 | --- | --- |
 | `"core"` | The everyday tools |
 | `"all"` | Every tool. This makes each conversation longer |
-| `"core,policy"` | The everyday tools and a group. Groups: `policy`, `nuryel` (shared state), `analysis`, and `constitution-experiments` (leaves in 2.3) |
+| `"core,policy"` | The everyday tools and a group. Groups: `policy`, `nuryel` (shared state) and `analysis` |
 
 Restart the assistant after a change.
 
@@ -169,6 +181,8 @@ In the file they look like this:
 ```json
 { "hooks": { "resume": false } }
 ```
+
+In Claude Code 2.1.354 or newer, the checks around commands go through Hunch's server, which saves time at every step. `hunch init`, `hunch update` and `hunch sync` set that up. Where the server isn't running, Hunch notices and goes back to its usual hooks on that computer.
 
 ### `repo_id`
 
@@ -207,7 +221,7 @@ It is a warning. The record is saved. If the list itself is sensitive, put it in
 | File | What it is |
 | --- | --- |
 | `.hunch/team.json` | The address of the team's memory. `hunch shared` writes it; commit it |
-| `.hunch-removed` | Hunch was removed here on purpose, and no command sets it up again. Delete the file to go back |
+| `.hunch-removed` | Hunch was removed here on purpose, or you said no to it. Nothing sets it up again by itself; `hunch init` does |
 
 ## Environment variables
 

@@ -34,7 +34,7 @@ export function cliCommand(): string {
 
 /** Run `hunch <args...>` in `root`. Resolves (never rejects) so callers branch on `.ok`.
  *  The spawn strategy (Windows npm-shim handling, quoting, result shape) lives in
- *  spawnCore.runHunchWith — the exact seam the G3 vscode-client conformance fixture
+ *  spawnCore.runHunchWith — the exact seam test/behavior-workspace.test.ts
  *  executes headlessly, so what gets certified IS what the panel runs. */
 export function runHunch(root: string, args: string[], timeoutMs = 120_000): Promise<CliResult> {
   return runHunchWith(cliCommand(), root, args, timeoutMs);

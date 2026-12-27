@@ -103,16 +103,14 @@ interface LockImpl {
 
 let alive: ReturnType<typeof spawn> | undefined;
 let alivePid = 0;
-let deadPid = 0;
+/** Above what Linux, macOS and Windows give out. The number of a process that ended a while ago
+ *  is no proof: Windows soon gives it to another one, and the lock is then rightly refused. */
+const deadPid = 0x7ffffff0;
 
-before(async () => {
+before(() => {
   alive = spawn(process.execPath, ["-e", "setTimeout(()=>{},120000)"], { stdio: "ignore" });
   if (typeof alive.pid !== "number") throw new Error("sleeper did not start");
   alivePid = alive.pid;
-  const child = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-  deadPid = child.pid!;
-  await new Promise<void>((resolve) => child.on("exit", () => resolve()));
-  await new Promise<void>((resolve) => setTimeout(resolve, 100)); // let the kernel reap it
 });
 
 after(() => {

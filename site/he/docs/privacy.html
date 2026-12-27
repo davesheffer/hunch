@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/privacy.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>פרטיות — התיעוד של Hunch</title>
+<meta name="description" content="מה Hunch קורא, שומר ושולח, ואיך מוחקים." />
+<meta property="og:title" content="פרטיות" />
+<meta property="og:description" content="מה Hunch קורא, שומר ושולח, ואיך מוחקים." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/privacy" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/privacy" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/privacy" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/privacy" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>פרטיות</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy" aria-current="page">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">כשמחפשים משהו</p>
+<h1 id="privacy">פרטיות<a class="anchor" href="#privacy" aria-label="קישור אל פרטיות">#</a></h1>
+<p><strong>הכול רץ על המחשב שלכם. אנחנו לא מפעילים שרת, אין חשבון ואין טלמטריה.</strong> מה שהוא זוכר נמצא בקבצים בפרויקט שלכם. אנחנו לא מקבלים את הקוד, את ההודעות או את הזיכרון שלכם, ולא יכולים לראות מי משתמש ב-Hunch.</p>
+<p>העמוד הזה מדבר על Hunch עצמו, על התוסף שלו ל-Claude, על ההרחבה שלו ל-VS Code ועל האתר הזה.</p>
+<h2 id="where-your-memory-is">איפה הזיכרון שלכם<a class="anchor" href="#where-your-memory-is" aria-label="קישור אל איפה הזיכרון שלכם">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="מה, איפה"><table><thead><tr><th scope="col">מה</th><th scope="col">איפה</th></tr></thead><tbody><tr><td>החלטות, כללים, באגים וממצאים</td><td>בתיקייה <code>.hunch/</code> בפרויקט. הם נכנסים להיסטוריה של Git, ומגיעים לכל מי שיכול לקרוא את ה-repository</td></tr><tr><td>זיכרון פרטי וזיכרון של צוות</td><td>ב-Git repository נפרד שאתם קובעים. ראו <a href="/he/docs/private-work">עבודה פרטית</a> ו<a href="/he/docs/team">צוות</a></td></tr><tr><td>אינדקס החיפוש, ויומן של הזיכרון שהוצג לעוזר</td><td>בתיקייה <code>.hunch-cache/</code> ובקבצים ב-<code>.hunch/</code> ש-git מתעלם מהם. הם לא נכנסים ל-commit. ביומן מופיעים שמות של קבצים, פקודות ורשומות, בלי טקסט מההודעות שלכם. פרטים של משימה נמחקים אחרי 90 יום</td></tr><tr><td>הערות לעותק הזה של הפרויקט</td><td>בתיקייה <code>.git/hunch/</code></td></tr><tr><td>התשובות שלכם, כמו &quot;לעדכן תמיד&quot;, בדיקת הגרסה האחרונה ושם אקראי למחשב הזה</td><td>בתיקייה <code>hunch</code> בתוך תיקיית ה-cache של המשתמש ובתוך תיקיית ההגדרות של המשתמש: <code>~/.cache/hunch</code> ו-<code>~/.config/hunch</code> ב-Linux</td></tr><tr><td>הערות קצרות לשיחות פעילות</td><td>בתיקייה הזמנית של המערכת</td></tr></tbody></table></div>
+<p>מה שנראה כמו סיסמה או מפתח לא נכנס לרשומה.</p>
+<p>חוץ ממה שנשמר כזיכרון, Hunch לא שומר את מה שאתם כותבים בשיחה. שתי הגדרות משנות את זה, ושתיהן כבויות עד שמפעילים אותן. עם <a href="/he/docs/settings"><code>chat_notes</code></a> ההודעות שלכם נשמרות במחשב הזה עד ה-commit הבא, לכל היותר שלושה ימים, כדי שההחלטה שנשמרת תדע את הסיבה. עם <code>&quot;taskTitles&quot;: &quot;prompt&quot;</code> ב-<code>.hunch/local.json</code>, משימה מקבלת את השם שלה מהשורה הראשונה בהודעה שלכם.</p>
+<h2 id="what-hunch-reads">מה Hunch קורא<a class="anchor" href="#what-hunch-reads" aria-label="קישור אל מה Hunch קורא">#</a></h2>
+<p>את הזיכרון, את קובצי הפרויקט ואת ההיסטוריה שלו ב-Git. כשהעוזר מודיע ל-Hunch על אירוע, Hunch מקבל גם את ההודעה שלכם, ואת הכלי שבשימוש עם הקלט והתוצאה שלו. כשצריך, הוא קורא את הסוף של קובץ השיחה שהעוזר שומר אצלכם בדיסק. כל זה קורה על המחשב שלכם.</p>
+<h2 id="what-leaves-your-computer">מה יוצא מהמחשב שלכם<a class="anchor" href="#what-leaves-your-computer" aria-label="קישור אל מה יוצא מהמחשב שלכם">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="מה, מתי, לאן, איך מכבים"><table><thead><tr><th scope="col">מה</th><th scope="col">מתי</th><th scope="col">לאן</th><th scope="col">איך מכבים</th></tr></thead><tbody><tr><td>שאלה מה הגרסה החדשה ביותר. מופיע בה שם החבילה <code>@davesheffer/hunch</code>, ושום דבר עליכם או על הפרויקט</td><td>לכל היותר פעם ביום, כשמריצים בטרמינל <code>hunch</code> מותקן, וגם עם <code>hunch doctor</code> ו-<code>hunch update</code></td><td>למאגר של npm</td><td>לבדיקה היומית: <code>HUNCH_NO_UPDATE_CHECK=1</code></td></tr><tr><td>ההורדה של Hunch</td><td>בפעם הראשונה ש-<code>npx</code> מריץ גרסה, ועם <code>hunch update</code></td><td>למאגר של npm</td><td>מתקינים את Hunch בפרויקט</td></tr><tr><td>הזיכרון שלכם</td><td>רק אם נתתם לו repository משלו: כשמשהו נשמר, וכשמעדכנים אותו</td><td>ל-repository הזה, עם הגישה שלכם ל-Git</td><td>משאירים את הזיכרון בפרויקט</td></tr><tr><td>השינוי וההודעה של commit, כדי לנסח מהם טיוטה של החלטה. אם <code>chat_notes</code> פועל, גם מה שאמרתם לפני כן</td><td>כשעושים commit מתוך Claude Code או Codex, או אם קבעתם עוזר לזה</td><td>לעוזר הזה, שרץ על המחשב שלכם עם המנוי שלכם</td><td><code>hunch provider deterministic</code></td></tr><tr><td>שאלה על ה-pull request ש-commit מזכיר, כדי לקרוא את הטקסט שלו בשביל הטיוטה</td><td>עם טיוטות כאלה, אם <code>gh</code> של GitHub מותקן</td><td>ל-GitHub, עם ההתחברות שלכם ב-<code>gh</code></td><td><code>HUNCH_PR_CONTEXT=0</code></td></tr><tr><td>אותו טקסט לטיוטה</td><td>רק אם הגדרתם <code>HUNCH_SYNTH_BASE_URL</code></td><td>לכתובת שהגדרתם</td><td>מוחקים את ההגדרה</td></tr><tr><td>ההורדה של מודל שפה</td><td>רק אם התקנתם את החבילה הנוספת בשביל <a href="/he/docs/ask-hunch#search-by-meaning">חיפוש לפי משמעות</a>, בשימוש הראשון בו</td><td>ל-Hugging Face. החיפוש עצמו רץ על המחשב שלכם</td><td>מסירים את החבילה</td></tr></tbody></table></div>
+<p>בנוסף, Hunch נותן זיכרון לעוזר שלכם. בשביל זה הוא קיים. הזיכרון הופך לחלק מהשיחה, ולכן חלים עליו התנאים של יצרן העוזר.</p>
+<p>כל אחד מהשירותים האלה רואה את כתובת האינטרנט שלכם, כמו בכל בקשה, ויש לו תנאי פרטיות משלו.</p>
+<h2 id="the-plugin-for-claude">התוסף ל-Claude<a class="anchor" href="#the-plugin-for-claude" aria-label="קישור אל התוסף ל-Claude">#</a></h2>
+<p><a href="/he/docs/plugin">התוסף</a> מביא איתו עותק משלו של Hunch. הוא לא שואל אם יש גרסה חדשה ולא מוריד חבילות. הוא עובד על המחשב שלכם, או על המחשב בענן שבו רצה השיחה. אם אומרים כן להוספת Hunch לפרויקט, הקבצים שהוא כותב מפעילים את Hunch של הפרויקט דרך <code>npx</code>, כמו בטבלה למעלה.</p>
+<h2 id="this-website">האתר הזה<a class="anchor" href="#this-website" aria-label="קישור אל האתר הזה">#</a></h2>
+<p>באתר אין הרשמה ואין טפסים. הוא מאוחסן אצל Vercel, שמטפלת בבקשות. הוא משתמש ב-Vercel Web Analytics וב-Speed Insights, שסופרים צפיות בעמודים ומודדים כמה מהר עמודים נטענים. הגופנים מגיעים מ-Google Fonts, ולכן הדפדפן שלכם מבקש אותם מ-Google.</p>
+<h2 id="how-long-things-are-kept-and-how-to-delete-them">כמה זמן דברים נשמרים, ואיך מוחקים<a class="anchor" href="#how-long-things-are-kept-and-how-to-delete-them" aria-label="קישור אל כמה זמן דברים נשמרים, ואיך מוחקים">#</a></h2>
+<p>הזיכרון שלכם נשאר עד שמוחקים אותו. הערות קצרות לשיחות נמחקות על ידי Hunch או על ידי המערכת.</p>
+<ul><li><strong>בפרויקט:</strong> הפקודה <code>hunch uninstall</code> מסירה את מה ש-Hunch הגדיר, ו-<code>hunch uninstall --purge</code> מסירה גם את הזיכרון. מה שכבר נכנס ל-commit נשאר בהיסטוריה של Git.</li><li><strong>במחשב:</strong> מוחקים את שתי התיקיות <code>hunch</code> שמופיעות למעלה.</li><li><strong>התוסף:</strong> מסירים אותו בהגדרות של Claude, או עם <code>/plugin</code> ב-Claude Code.</li></ul>
+<p>אנחנו לא מחזיקים מידע עליכם, ולכן אין לנו מה לחפש או למחוק.</p>
+<h2 id="children">ילדים<a class="anchor" href="#children" aria-label="קישור אל ילדים">#</a></h2>
+<p>הכלי מיועד לאנשים שכותבים תוכנה. הוא לא מיועד לילדים.</p>
+<h2 id="questions-and-changes">שאלות ושינויים<a class="anchor" href="#questions-and-changes" aria-label="קישור אל שאלות ושינויים">#</a></h2>
+<p>שואלים ב-<a href="https://github.com/davesheffer/hunch/issues">issues ב-GitHub</a>, שפתוחים לציבור. כשמשהו בעמוד הזה משתנה, <a href="https://github.com/davesheffer/hunch/commits/main/docs/privacy.md">ההיסטוריה של הקובץ</a> מראה מה השתנה ומתי.</p>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/rule-lifecycle"><span>הקודם</span>החיים של כלל</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/privacy.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#where-your-memory-is">איפה הזיכרון שלכם</a><a href="#what-hunch-reads">מה Hunch קורא</a><a href="#what-leaves-your-computer">מה יוצא מהמחשב שלכם</a><a href="#the-plugin-for-claude">התוסף ל-Claude</a><a href="#this-website">האתר הזה</a><a href="#how-long-things-are-kept-and-how-to-delete-them">כמה זמן דברים נשמרים, ואיך מוחקים</a><a href="#children">ילדים</a><a href="#questions-and-changes">שאלות ושינויים</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

@@ -34,7 +34,7 @@ test("strict + blocking without a content check → both renderers ask the reade
     direct: [{ id: "con_y", severity: "blocking", statement: "Y", rationale: "", files: ["a.ts"], strictBlocks: false, downgrade: "no-content-check" }],
   });
   assert.equal(reportFailsStrict(r), false);
-  assert.match(renderText(r), /Y.*\(check it yourself: no content check\)/s);
+  assert.match(renderText(r), /Y.*\(please check: Hunch can't tell from the diff whether this holds\)/s);
   assert.match(renderMarkdown(r), /please check: Hunch can't tell from the diff whether this holds/);
 });
 
@@ -45,8 +45,8 @@ test("strict + blocking but STALE → downgraded to advisory, NOT failing", () =
     strictBlockers: 0,
   });
   assert.equal(reportFailsStrict(r), false);
-  assert.match(renderText(r), /\(advisory: stale\)/);
-  assert.match(renderMarkdown(r), /advisory: record is stale/);
+  assert.match(renderText(r), /\(only a reminder: its files have changed since it was last confirmed\)/);
+  assert.match(renderMarkdown(r), /_\(only a reminder: its files have changed since it was last confirmed\)_/);
   assert.match(renderMarkdown(r), /not blocking/i);
 });
 

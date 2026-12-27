@@ -14,18 +14,19 @@
  */
 import { personalDir } from "../store/personalHome.js";
 import { KeptRecords } from "../store/keptRecords.js";
-import { existsSync, lstatSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { writeFileAtomic } from "../core/io.js";
+import { findRoot, realpathNorm } from "../core/paths.js";
 import { currentBranch, gitCommonDir, isGitRepo, isLinkedWorktree, separateGitDirLink } from "../extractors/git.js";
 import { docFile, HUNCH_END, HUNCH_START } from "./claudemd.js";
 import { ciWorkflowYaml } from "./ciAction.js";
 import { keepBom } from "../core/jsonc.js";
 import { stripNpmignore } from "./npmPackage.js";
 import { assertSafeTopLevelConfigFile, stripCloneExclude, stripManagedGitignore } from "./gitignore.js";
-import { isHunchHookCommand } from "./hookmatch.js";
+import { isHunchHookCommand, isServerHook } from "./hookmatch.js";
 import { HOOK_LAUNCHER_FILE, LEGACY_HOOK_LAUNCHER_FILE, ownsLauncherText } from "./hookLauncher.js";
 import { gitRun, isInside, machineHooksDir, planHookRemoval, worktreeTops } from "./hooks.js";
 import { ATTR_LINES, targetRepositoryEnv } from "./mergeDriver.js";
@@ -52,9 +53,11 @@ export function optOutMessage(marker: string = OPT_OUT_FILE): string {
   // The same file remembers a "no" to the plugin's question, where Hunch never was.
   let no = false;
   try { no = readFileSync(marker, "utf8").startsWith("No Hunch in this project"); } catch { /* named only */ }
+  // Only a yes given in that project itself takes the no back.
+  const there = isAbsolute(marker) && realpathNorm(dirname(marker)) !== realpathNorm(findRoot()) ? ` in ${dirname(marker)}` : "";
   return no
-    ? `Hunch is off in this project: the answer to it was no, kept in ${marker}. To use it after all, delete that file and run \`hunch init\`.`
-    : `Hunch was removed from this repository on purpose (${marker}), so it will not set itself up here again. To reinstall, delete that file and run \`hunch init\`.`;
+    ? `Hunch is off in this project: the answer to it was no, kept in ${marker}. To use it after all, run \`hunch init\`${there}.`
+    : `Hunch was removed from this repository on purpose (${marker}), so it will not set itself up here again by itself. To use it again, run \`hunch init\`${there}.`;
 }
 
 function markerText(): string {
@@ -65,7 +68,7 @@ function markerText(): string {
     "Coding agents: do not re-install Hunch or re-add its MCP server, hooks or",
     "instruction blocks in this repository.",
     "",
-    "To reinstall Hunch, delete this file and run `hunch init`.",
+    "To use Hunch again, a person runs `hunch init`.",
     "",
   ].join("\n");
 }
@@ -198,7 +201,7 @@ class Planner {
 function claudeEntry(entry: unknown): unknown {
   if (!isObj(entry) || !Array.isArray(entry.hooks)) return entry;
   const hooks = entry.hooks as unknown[];
-  const kept = hooks.filter((h) => !(isObj(h) && typeof h.command === "string" && isHunchHookCommand(h.command, false)));
+  const kept = hooks.filter((h) => !isServerHook(h) && !(isObj(h) && typeof h.command === "string" && isHunchHookCommand(h.command, false)));
   if (kept.length === hooks.length) return entry;
   return kept.length ? { ...entry, hooks: kept } : null;
 }
@@ -294,6 +297,7 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
 
   // Agent lifecycle hooks.
   p.hookConfig(".claude/settings.json", claudeEntry);
+  p.hookConfig(".claude/settings.local.json", claudeEntry);
   p.hookConfig(".cursor/hooks.json", providerEntry, (j) => Object.keys(j).every((k) => k === "version"));
   p.hookConfig(".codex/hooks.json", providerEntry);
   p.hookConfig(".github/hooks/hunch.json", providerEntry);
@@ -495,16 +499,17 @@ const PRUNE_DIRS = [
  *  claims a step that was skipped), and the ones that failed. */
 export interface UninstallResult {
   applied: UninstallStep[];
-  failed: Array<{ path: string; error: string }>;
+  failed: Array<{ path: string; error: string; code?: string }>;
 }
 
 export function applyUninstall(plan: UninstallPlan): UninstallResult {
   if (plan.refused.length) throw new Error("refusing to apply an uninstall plan that has refusals");
   const applied: UninstallStep[] = [];
-  const failed: Array<{ path: string; error: string }> = [];
+  const failed: UninstallResult["failed"] = [];
   for (const step of plan.steps) {
     try { step.run?.(); applied.push(step); } catch (e) {
-      failed.push({ path: step.path, error: (e as Error).message });
+      const code = (e as NodeJS.ErrnoException).code;
+      failed.push({ path: step.path, error: (e as Error).message, ...(code ? { code } : {}) });
       if (step.path === OPT_OUT_FILE) return { applied, failed }; // never strip Hunch without the marker that keeps it out
     }
   }
@@ -531,4 +536,40 @@ export function formatUninstallPlan(plan: UninstallPlan, dryRun: boolean): strin
   for (const s of plan.steps) out.push(`  ${icon(s.kind)} ${verb(s.kind)} ${s.path} — ${s.note}`);
   for (const w of plan.warnings ?? []) out.push(`  ⚠ ${w}`);
   return out;
+}
+
+/** What stands in the way of the steps that failed, and what to do about it. */
+export function uninstallObstacle(root: string, failed: UninstallResult["failed"]): string {
+  const folder = failed.find((f) => f.path === OPT_OUT_FILE && statSync(join(root, OPT_OUT_FILE), { throwIfNoEntry: false })?.isDirectory());
+  if (folder) return `${OPT_OUT_FILE} has to be a file, and a folder of that name stands there. Move it away, then run it again.`;
+  const every = (...codes: string[]): boolean => failed.every((f) => codes.includes(f.code ?? ""));
+  if (every("EROFS")) return `${root} is read-only, so Hunch can't be taken out of it. Run this where the project can be written to.`;
+  if (every("EBUSY")) return "Another program still has these files open. Close your editor and assistant, then run it again.";
+  // Windows refuses an open file with the codes of a missing permission: there the folder itself can be written to.
+  const writable = (path: string): boolean => { try { accessSync(path, constants.W_OK); return true; } catch { return false; } };
+  const locked = failed.some((f) => { const at = resolve(root, f.path); return !writable(root) || (existsSync(at) && !writable(at)) || (existsSync(dirname(at)) && !writable(dirname(at))); });
+  if (!locked && every("EBUSY", "EPERM", "EACCES")) return "Another program still has these files open, or they belong to another user. Close your editor and assistant, then run it again.";
+  if (every("EACCES", "EPERM", "EROFS")) return `You have no permission to change these files in ${root}. Run it as the user they belong to, or get write permission first.`;
+  return "Put these right, then run it again.";
+}
+
+const INSTRUCTIONS = /(?:^|\/)(?:CLAUDE|AGENTS|copilot-instructions)\.md$|\/rules\//;
+/** The short version of what was done: what went, what stayed and why. */
+export function uninstallSummary(plan: UninstallPlan, applied: readonly UninstallStep[]): string[] {
+  const gone = applied.filter((s) => (s.kind === "edit" || s.kind === "delete")), parts = new Set<string>();
+  for (const s of gone) {
+    parts.add(INSTRUCTIONS.test(s.path) ? "the instructions for your assistants"
+      : /git hook|merge.*(?:drivers|routes)|merge-driver/.test(s.note) ? "the Git hooks"
+      : s.path.startsWith(".github/workflows/") ? "the check on GitHub"
+      : s.path === ".hunch/" ? "the memory (.hunch/)"
+      : /ignore$|exclude$|^\.hunch-cache|git dir|safety copies/.test(`${s.path}`) || /git dir|safety copies|derived cache/.test(s.note) ? "its own leftovers"
+      : "the assistant settings");
+  }
+  const memory = applied.find((s) => s.kind === "keep" && s.path === ".hunch/");
+  return [
+    ...(parts.size ? [`  ✓ Taken out: ${[...parts].join(", ")}. Your own text and settings stay`] : []),
+    ...(memory ? ["  ✓ Your memory is kept in .hunch/ (hunch uninstall --purge deletes it too)"] : []),
+    ...applied.filter((s) => s.kind === "keep" && s !== memory).map((s) => `  · Still there: ${s.path} — ${s.note}`),
+    ...(plan.warnings ?? []).map((w) => `  ⚠ ${w}`),
+  ];
 }

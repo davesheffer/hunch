@@ -230,7 +230,7 @@ test("hunch, doctor and sync name the same damaged records and the last copy tha
   const damaged = ids.map((id) => text(id));
 
   assert.match(p.hunch([]), /3 saved records can't be read and are not used/);
-  const doctor = p.hunch(["doctor"]);
+  const doctor = p.hunch(["doctor", "--details"]);
   for (const id of ids.slice(0, 3)) assert.match(doctor, new RegExp(`${id}\\.json can't be read[^\\n]*checkout ${good} -- ${id}\\.json`));
   assert.match(doctor, /con_typo\.json can't be read[^\n]*\(severity: /);
   assert.doesNotMatch(doctor, /con_(?:bom|slash)\.json can't/);

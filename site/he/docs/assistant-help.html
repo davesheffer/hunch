@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/features/assistant-help.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>עזרה לעוזר — התיעוד של Hunch</title>
+<meta name="description" content="נותן לעוזר את הזיכרון הנכון, בלי שצריך לבקש." />
+<meta property="og:title" content="עזרה לעוזר" />
+<meta property="og:description" content="נותן לעוזר את הזיכרון הנכון, בלי שצריך לבקש." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/assistant-help" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/assistant-help" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/assistant-help" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/assistant-help" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>עזרה לעוזר</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help" aria-current="page">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">החלקים</p>
+<h1 id="help-for-your-assistant">עזרה לעוזר<a class="anchor" href="#help-for-your-assistant" aria-label="קישור אל עזרה לעוזר">#</a></h1>
+<p>העוזר מקבל לבד את החלק הנכון מהזיכרון, ברגע שזה חשוב. לא צריך להזכיר לו.</p>
+<h2 id="what-arrives-and-when">מה מגיע, ומתי<a class="anchor" href="#what-arrives-and-when" aria-label="קישור אל מה מגיע, ומתי">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="רגע, מה העוזר מקבל"><table><thead><tr><th scope="col">רגע</th><th scope="col">מה העוזר מקבל</th></tr></thead><tbody><tr><td>שואלים משהו</td><td>את ההחלטות והכללים שמתאימים למילים שלכם, וחדשות מהצוות</td></tr><tr><td>חוזרים ל-branch</td><td>מה הוחלט בו, ומה עוד פתוח</td></tr><tr><td>הוא פותח או משנה קובץ</td><td>את הכללים, ההחלטות, באגי העבר והממצאים של הקובץ</td></tr><tr><td>הוא מריץ פקודה שמחילה קבצים, כמו <code>terraform apply</code></td><td>אותו דבר, לגבי הקבצים שהפקודה משתמשת בהם</td></tr><tr><td>שינוי מפר כלל, או מחזיר משהו שדחיתם</td><td>אזהרה, או סירוב אם <a href="#how-firm-hunch-is">בחרתם בזה</a></td></tr><tr><td>אתם מתקנים אותו, או אומרים לו כלל</td><td>בקשה לשמור את זה ככלל. ב-Claude Code זו שורה אחת בסוף התשובה שלו, <code>Hunch rule: ...</code></td></tr><tr><td>כלל או החלטה שהוא קרא משתנים בשיחה אחרת</td><td>שורה אחת על מה שקרה להם, עם ההודעה הבאה שלכם</td></tr><tr><td>ההקשר שלו נדחס</td><td>את הכללים החוסמים, את המשימה הפתוחה ואיך שומרים כלל</td></tr><tr><td>הוא שינה קוד, אף בדיקה לא הורצה ואתם כותבים שוב</td><td>תזכורת אחת להריץ בדיקה. היא נפסקת אחרי שהשינוי נכנס ל-commit</td></tr><tr><td>הטיפול בהודעה שלכם נגמר</td><td>שורה אחת בשבילכם, אם משהו נשמר, נעצר או נכשל</td></tr></tbody></table></div>
+<h2 id="example">דוגמה<a class="anchor" href="#example" aria-label="קישור אל דוגמה">#</a></h2>
+<p>בפרויקט הוחלט נגד טוקנים חתומים. שבועות אחר כך עוזר עומד לייבא את <code>jsonwebtoken</code>, וקודם מקבל את זה:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>⚠ This project decided against &quot;jsonwebtoken: signed tokens stay valid until they expire&quot;,
+and this change to src/session.js brings it back (jsonwebtoken).
+Chosen instead: A session lives on the server and is ended there. The browser only keeps its id.
+Keep to that choice. If bringing it back is on purpose, ask the user first,
+then record a new decision that supersedes dec_4729ea9f4a.</code></pre></div>
+<p>ואחרי יום בלי לגעת ב-branch:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>🧠 Hunch - picking up gift-cards (1 commit, last under an hour ago).
+Decided since this branch started:
+- Add gift cards (dec_71172a60c8)</code></pre></div>
+<h2 id="which-assistants">אילו עוזרים<a class="anchor" href="#which-assistants" aria-label="קישור אל אילו עוזרים">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="עוזר, איך הזיכרון מגיע"><table><thead><tr><th scope="col">עוזר</th><th scope="col">איך הזיכרון מגיע</th></tr></thead><tbody><tr><td>Claude Code, Codex</td><td>עם ההודעה שלכם, ולפני כל שינוי</td></tr><tr><td>Cursor, VS Code עם Copilot</td><td>עם התשובה הראשונה של כלי אחרי ההודעה שלכם, כשקובץ נפתח, ומיד אחרי שינוי</td></tr><tr><td>Antigravity</td><td>עם ההודעה שלכם, כשקובץ נפתח, ומיד אחרי שינוי</td></tr><tr><td>Windsurf</td><td>דרך קובץ הכללים שלו, וכשהעוזר שואל את Hunch</td></tr><tr><td>עוזר אחר עם כלי MCP</td><td>כשהוא שואל את Hunch</td></tr></tbody></table></div>
+<p>אחרי פקודה, Windsurf לא יכול להראות כלום לעוזר שלו. עריכה נבדקת שם כמו בכל מקום אחר, אבל כשפקודה כותבת קבצים, למשל מחולל קוד, לא נאמר כלום על בחירה שנדחתה וחוזרת. הבדיקה ב-commit שלכם עדיין מוצאת את זה.</p>
+<p>בכל מקרה העוזר יכול גם לשאול מיוזמתו. הפקודה <code>hunch integrations check</code> מראה מה כבר נראה עובד אצלכם במחשב.</p>
+<h2 id="ready-made-commands-in-claude-code">פקודות מוכנות ב-Claude Code<a class="anchor" href="#ready-made-commands-in-claude-code" aria-label="קישור אל פקודות מוכנות ב-Claude Code">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="מקלידים, בשביל"><table><thead><tr><th scope="col">מקלידים</th><th scope="col">בשביל</th></tr></thead><tbody><tr><td><code>/hunch-why &lt;file&gt;</code></td><td>לשמוע למה קובץ נראה כמו שהוא נראה</td></tr><tr><td><code>/hunch-fix</code></td><td>לתקן באג כשההיסטוריה שלו מול העיניים</td></tr><tr><td><code>/hunch-fragile</code></td><td>לראות את נקודות התורפה</td></tr><tr><td><code>/capture</code></td><td>לעבור ראיון על החלטה</td></tr><tr><td><code>/signoff</code></td><td>לעבור על מה שמחכה לכם</td></tr><tr><td><code>/audit</code></td><td>לחפש בעיות ולשמור אותן כממצאים</td></tr><tr><td><code>/heal</code></td><td>לתקן מסמכים שכבר לא מתאימים לזיכרון</td></tr><tr><td><code>/worktrees</code></td><td>לראות אילו worktrees ו-branches פתוחים</td></tr></tbody></table></div>
+<h2 id="how-firm-hunch-is">כמה Hunch תקיף<a class="anchor" href="#how-firm-hunch-is" aria-label="קישור אל כמה Hunch תקיף">#</a></h2>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch firmness advisory</code></pre></div>
+<div class="tbl" tabindex="0" role="region" aria-label="רמה, מה היא עושה"><table><thead><tr><th scope="col">רמה</th><th scope="col">מה היא עושה</th></tr></thead><tbody><tr><td><code>off</code></td><td>שקט</td></tr><tr><td><code>advisory</code></td><td>מיידע. זו ברירת המחדל</td></tr><tr><td><code>firm</code></td><td>גם מציין את הכללים של קובץ, ומבקש מהעוזר להריץ בדיקה לפני שהוא מסיים</td></tr><tr><td><code>strict</code></td><td>מסרב לשינוי שמפר כלל חוסם שאדם אישר</td></tr></tbody></table></div>
+<p>סירוב נראה ככה:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>Hunch: this edit of src/store/notes.ts breaks a BLOCKING invariant …</code></pre></div>
+<p>כשאתם עורכים קובץ בעצמכם בזמן שהעוזר מריץ את הבדיקות, השורות שלכם לא נזקפות לחובתו: הוא מתבקש לא לגעת בהן ולספר לכם. מה שהוא כבר נתן עליו תשובה פעם אחת לא עוצר אותו שוב אחרי ההודעה הבאה שלכם, כל עוד הקובץ לא השתנה.</p>
+<p>הרמה שייכת לפרויקט וחלה על כל הצוות אחרי שעושים commit ל-<code>.hunch/config.json</code>. בשביל שעה שקטה במחשב שלכם יש <code>hunch firmness off --here</code>. הפקודה <code>hunch</code> אומרת שהוא כבוי ואיך מפעילים אותו שוב. המתגים הקטנים יותר נמצאים ב<a href="/he/docs/settings#hooks">הגדרות</a>.</p>
+<h2 id="limits">מגבלות<a class="anchor" href="#limits" aria-label="קישור אל מגבלות">#</a></h2>
+<ul><li>הזיכרון מגיע לעוזר, אבל Hunch לא יכול להכריח אותו לפעול לפיו. מה שחייב להתקיים צריך להיות בכלל מאושר וב-<a href="/he/docs/hunch-guard">Hunch Guard</a>.</li><li>רק מה שנרשם יכול להגיע.</li></ul>
+<h2 id="common-problems">בעיות נפוצות<a class="anchor" href="#common-problems" aria-label="קישור אל בעיות נפוצות">#</a></h2>
+<p><strong>נראה שהעוזר שלי לא יודע כלום.</strong> מפעילים אותו מחדש אחרי <code>hunch init</code>. ב-Codex פותחים את <code>/hooks</code> ומאשרים שסומכים על הפקודות. אחר כך מריצים <code>hunch doctor</code>.</p>
+<p><strong>אצלי זה עובד, ואצל מישהו אחר בצוות לא.</strong> שם צריך לעשות pull לקובצי ההגדרה ולפתוח שיחה חדשה. ב-Codex צריך גם לאשר את ה-hooks פעם אחת, ב-<code>/hooks</code>. אם זה עדיין לא עובד, <code>hunch doctor</code> אומר מה חסר.</p>
+<p><strong>השיחה מרגישה כבדה.</strong> בעמוד <a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a> רואים איך מודדים את זה.</p>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/thinking"><span>הקודם</span>מחשבות פתוחות</a><a class="next" href="/he/docs/ask-hunch"><span>הבא</span>לשאול את Hunch</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/features/assistant-help.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#what-arrives-and-when">מה מגיע, ומתי</a><a href="#example">דוגמה</a><a href="#which-assistants">אילו עוזרים</a><a href="#ready-made-commands-in-claude-code">פקודות מוכנות ב-Claude Code</a><a href="#how-firm-hunch-is">כמה Hunch תקיף</a><a href="#limits">מגבלות</a><a href="#common-problems">בעיות נפוצות</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

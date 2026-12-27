@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/start.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>מתחילים בחמש דקות — התיעוד של Hunch</title>
+<meta name="description" content="מאפס ועד ההחלטה הראשונה שהעוזר מכיר. לעבודה לבד, לצוות ול-Claude Code בדפדפן." />
+<meta property="og:title" content="מתחילים בחמש דקות" />
+<meta property="og:description" content="מאפס ועד ההחלטה הראשונה שהעוזר מכיר. לעבודה לבד, לצוות ול-Claude Code בדפדפן." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/start" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/start" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/start" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/start" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>מתחילים בחמש דקות</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start" aria-current="page">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">מתחילים כאן</p>
+<h1 id="start-in-five-minutes">מתחילים בחמש דקות<a class="anchor" href="#start-in-five-minutes" aria-label="קישור אל מתחילים בחמש דקות">#</a></h1>
+<p>צריך <a href="https://nodejs.org">Node</a> בגרסה 22.13 ומעלה, ופרויקט ב-git.</p>
+<p><strong>עובדים עם Claude Code?</strong> <a href="/he/docs/plugin#get-it">התוסף</a> עושה את השלב הזה בשבילכם: הוא שואל פעם אחת בכל פרויקט אם להוסיף את Hunch, ו&quot;כן&quot; אחד מגדיר הכול, גם בענן.</p>
+<h2 id="1-set-it-up">1. מגדירים<a class="anchor" href="#1-set-it-up" aria-label="קישור אל 1. מגדירים">#</a></h2>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>npm i -g @davesheffer/hunch
+cd your-project
+hunch init</code></pre></div>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>🧠 Hunch is set up in /home/dana/shop
+  ✓ memory: .hunch/
+  ✓ code index: indexed committed HEAD (5 files, 5 symbols)
+  ✓ git hooks: post-commit, post-merge, post-checkout, pre-commit guard (advisory)
+  ✓ assistants: Claude Code, any tool that reads AGENTS.md
+    not found here, so not configured: Cursor, VS Code (Copilot), Codex CLI, Windsurf, Google Antigravity (add with --all-assistants)</code></pre></div>
+<p>מוגדרים העוזרים ש-Hunch מוצא. ההגדרות הקיימות שלכם נשארות. בפרויקט חדש שום דבר לא נעצר ולא נחסם: Hunch רק מיידע.</p>
+<p>אם הטרמינל לא מוצא את <code>hunch</code>, מריצים בפרויקט <code>npx -y @davesheffer/hunch@latest init</code>.</p>
+<p>אחר כך <strong>מפעילים את העוזר מחדש</strong>, כדי שיראה את Hunch. ב-Codex פותחים את <code>/hooks</code>, עוברים על הפקודות החדשות ומאשרים שסומכים עליהן.</p>
+<p>אם Claude Code שואל אם להשתמש בשרת <code>hunch</code>, עונים כן: ככה הוא עונה מהר יותר.</p>
+<h2 id="2-remember-something">2. שומרים משהו<a class="anchor" href="#2-remember-something" aria-label="קישור אל 2. שומרים משהו">#</a></h2>
+<p>אומרים לעוזר, במילים שלכם ובכל שפה:</p>
+<blockquote><p>את ה-sessions אנחנו מחזיקים בשרת. אנחנו לא רוצים טוקנים חתומים בדפדפן, כי הם תקפים עד שפג התוקף שלהם. תשמור את זה כהחלטה.</p></blockquote>
+<p>או רושמים לבד:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch new decision --title &quot;Sessions stay on the server&quot; \">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch new decision --title &quot;Sessions stay on the server&quot; \</b>
+    --text &quot;A session lives on the server and is ended there. The browser only keeps its id.&quot; \
+    --rejected &quot;Signed tokens in the browser: they stay valid until they expire&quot; \
+    --file src/session.js
+✓ added decision dec_4729ea9f4a (unconfirmed).</code></pre></div>
+<h2 id="3-see-that-your-assistant-knows">3. רואים שהעוזר יודע<a class="anchor" href="#3-see-that-your-assistant-knows" aria-label="קישור אל 3. רואים שהעוזר יודע">#</a></h2>
+<p>פותחים שיחה חדשה ושואלים:</p>
+<blockquote><p>למה אנחנו מחזיקים את ה-sessions בשרת, ועל מה צריך לשים לב כשמשנים את זה?</p></blockquote>
+<p>העוזר עונה לפי ההחלטה. אפשר לשאול אותו דבר גם בטרמינל:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch why src/session.js">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch why src/session.js</b>
+DECISIONS:
+  • dec_4729ea9f4a [accepted] Sessions stay on the server
+      A session lives on the server and is ended there. The browser only keeps its id.</code></pre></div>
+<h2 id="4-commit">4. עושים commit<a class="anchor" href="#4-commit" aria-label="קישור אל 4. עושים commit">#</a></h2>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>git add -A
+git commit -m &quot;Set up Hunch&quot;</code></pre></div>
+<p>קודם מסתכלים ב-<code>git status</code>. אמורים להופיע שם <code>.hunch/</code>, <code>.gitignore</code>, <code>.gitattributes</code>, קובצי ההוראות <code>AGENTS.md</code> ו-<code>CLAUDE.md</code>, וההגדרות של העוזר שלכם, למשל <code>.claude/</code> ו-<code>.mcp.json</code>.</p>
+<p>מעכשיו זיכרון חדש נכנס יחד עם ה-commits שלכם. אין commits ש-Hunch עושה על דעת עצמו, אלא אם <a href="/he/docs/quiet-git">בחרתם בזה</a>.</p>
+<h2 id="the-commands-you-need">הפקודות שצריך<a class="anchor" href="#the-commands-you-need" aria-label="קישור אל הפקודות שצריך">#</a></h2>
+<p>את השאר עושה העוזר. בטרמינל מספיקות אלה:</p>
+<div class="tbl" tabindex="0" role="region" aria-label="פקודה, מה היא עושה"><table><thead><tr><th scope="col">פקודה</th><th scope="col">מה היא עושה</th></tr></thead><tbody><tr><td><code>hunch</code></td><td>מראה מה הוא זוכר, מה הוא עשה השבוע ומה מחכה לכם</td></tr><tr><td><code>hunch sync</code></td><td>עושה סדר בזיכרון, במסמכים ובצוות</td></tr><tr><td><code>hunch why &lt;file&gt;</code></td><td>אומר למה קובץ נראה כמו שהוא נראה</td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy" data-copy="hunch">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch</b>
+🧠 Hunch in shop
+
+  Remembers    14 decisions, 3 rules
+  This week    4 saved, 9 shown to your assistant in 6 conversations, 1 change stopped
+  Needs you    1 rule and 1 decision to sign: tell your assistant &quot;what needs my sign-off?&quot;
+
+  hunch sync         put everything in order
+  hunch why &lt;file&gt;   why it is the way it is</code></pre></div>
+<h2 id="does-your-project-have-a-history-already">לפרויקט כבר יש היסטוריה?<a class="anchor" href="#does-your-project-have-a-history-already" aria-label="קישור אל לפרויקט כבר יש היסטוריה?">#</a></h2>
+<p>אפשר לתת ל-Hunch לנסח ממנה טיוטות של החלטות:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch backfill --since 90d">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch backfill --since 90d</b>
+Backfilling from 3 commit(s) since 90d…
+  ✓ 10a4a733 fix: show a comma in prices
+  ✓ 6714d502 Free shipping from 50 euro
+  ✓ 71c6ef3b Small shop: sessions, prices, checkout
+Done: 3 decision(s) seeded (0 via LLM, 3 heuristic), 0 skipped.</code></pre></div>
+<p>אלה טיוטות ברמת ודאות נמוכה. הן טובות בדיוק כמו הודעות ה-commit שלכם. אם יש במחשב הזה עוזר קוד עם מנוי, Hunch יכול להיעזר בו כדי לכתוב טיוטות טובות יותר: ראו <code>hunch provider</code>.</p>
+<h2 id="for-a-public-project">בפרויקט ציבורי<a class="anchor" href="#for-a-public-project" aria-label="קישור אל בפרויקט ציבורי">#</a></h2>
+<p>הזיכרון הוא חלק מה-repository, ולכן כולם יכולים לקרוא אותו. הרבה פעמים זה בדיוק מה שרוצים. שני דברים שכדאי לדעת:</p>
+<ul><li>מה שנראה כמו סיסמה או מפתח נשאר בחוץ, ועל נתיב מהמחשב שלכם מופיעה אזהרה. מה רגיש מבחינה עסקית, Hunch לא יכול לדעת.</li><li>כדי שהזיכרון לא ייכנס ל-repository הציבורי, נותנים לו <a href="/he/docs/private-work#keep-the-whole-memory-elsewhere">מקום משלו</a>: <code>hunch private --repo &lt;address of a private repository&gt;</code>. גם מה שכבר נרשם עובר לשם.</li></ul>
+<h2 id="for-a-team">בצוות<a class="anchor" href="#for-a-team" aria-label="קישור אל בצוות">#</a></h2>
+<p><strong>הדרך הפשוטה:</strong> עושים commit לקבצים משלב 4 ו-push. שאר הצוות צריך רק לעשות pull. בעותק חדש של הפרויקט, השיחה הראשונה עם העוזר מוסיפה את ה-Git hooks לבד. הזיכרון עובר עם הקוד, branch אחרי branch.</p>
+<p><strong>זיכרון אחד לכולם, מיד:</strong> שמים את הזיכרון ב-repository פרטי משלו. כך החלטה מגיעה לאחרים בלי לחכות למיזוג. מי שמתחיל מחבר אותו, לפני <code>hunch init</code>:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch shared --repo git@github.com:acme/shop-memory.git
+hunch init
+git add -A
+git commit -m &quot;Set up Hunch with a shared memory&quot;
+git push</code></pre></div>
+<p>כל אחד ואחת בצוות עושים את זה פעם אחת בכל מחשב:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch shared --trust
+hunch init</code></pre></div>
+<p>עוד על זה בעמוד <a href="/he/docs/team">צוות</a>.</p>
+<h2 id="in-claude-code-on-the-web">ב-Claude Code בדפדפן<a class="anchor" href="#in-claude-code-on-the-web" aria-label="קישור אל ב-Claude Code בדפדפן">#</a></h2>
+<p>שיחה בדפדפן עובדת על עותק טרי של ה-repository. כדי ש-Hunch יעבוד שם צריך שני דברים:</p>
+<ol><li><strong>לעשות commit לקבצים משלב 4</strong>, כולל <code>.claude/</code> ו-<code>.mcp.json</code>. אז השיחה מוצאת את Hunch לבד ומורידה אותו מ-npm. הרשאות הרשת של השיחה צריכות לאפשר גישה ל-npm.</li><li><strong>בשביל החלק של git, מוסיפים את זה ל-setup script</strong> של סביבת הענן שלכם, עם שם התיקייה של הפרויקט במקום <code>shop</code>:</li></ol>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>npm i -g @davesheffer/hunch
+if [ -d shop ]; then (cd shop &amp;&amp; hunch init); fi</code></pre></div>
+<p>בלי השלב השני העוזר עדיין מקבל את הזיכרון ויכול להוסיף לו, אבל commits שנעשים בשיחה לא נבדקים ולא לוקחים איתם זיכרון שמחכה.</p>
+<p>אם הזיכרון של הפרויקט נמצא ב-<a href="/he/docs/team">repository משותף</a>, ה-setup script מחבר אותו קודם. השיחה צריכה גישה גם ל-repository הזה:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>npm i -g @davesheffer/hunch
+if [ -d shop ]; then (cd shop &amp;&amp; hunch shared --trust &amp;&amp; hunch init); fi</code></pre></div>
+<p>בלי <code>--trust</code>, הפקודה <code>hunch init</code> עדיין מגדירה את השיחה, אבל לא מראה שום דבר מהזיכרון של הצוות.</p>
+<p>זיכרון שנשמר בשיחה בדפדפן צריך commit ו-push בדיוק כמו הקוד, אחרת הוא נעלם כשהשיחה נגמרת. זיכרון משותף עולה לבד.</p>
+<h2 id="check-that-it-works">בודקים שזה עובד<a class="anchor" href="#check-that-it-works" aria-label="קישור אל בודקים שזה עובד">#</a></h2>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch doctor</code></pre></div>
+<p>כשהכול תקין, מקבלים כמה שורות. אחרת מופיע רק מה שלא בסדר, מהחמור לקל, ולכל דבר הפעולה האחת שצריך לעשות. הפקודה <code>hunch doctor --details</code> מדפיסה את כל הבדיקות. כדי לראות את זה לפי עוזר:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch integrations check</code></pre></div>
+<p>עוזר נחשב &quot;verified&quot; רק אחרי ש-Hunch ראה אותו עובד, אז קודם משתמשים בו פעם אחת.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="מה רואים, מה עושים"><table><thead><tr><th scope="col">מה רואים</th><th scope="col">מה עושים</th></tr></thead><tbody><tr><td>העוזר Claude Code לא קורא אף הגדרה של הפרויקט, כולל הרשאות</td><td>הגרסה שלו ישנה מדי בשביל זה, והשרת של Hunch אומר את זה. מריצים <code>claude update</code></td></tr><tr><td>העוזר לא מכיר את Hunch</td><td>מפעילים אותו מחדש. ב-Codex מאשרים את הפקודות ב-<code>/hooks</code></td></tr><tr><td>ההודעה &quot;Hunch's Git hooks don't run at your commits&quot;</td><td>מריצים <code>hunch init</code>. ה-Git hooks לא מועתקים ב-clone. אם husky או כלי אחר מריץ את ה-hooks שלכם, הפקודה מדפיסה את השורות שצריך להוסיף</td></tr><tr><td>העוזר שלכם מופיע תחת &quot;not configured&quot;</td><td>מריצים <code>hunch init --all-assistants</code></td></tr><tr><td>ההודעה &quot;Hunch is off&quot; בתחילת שיחה</td><td>גרסת ה-Node שלכם ישנה מ-22.13. מעדכנים ופותחים שיחה חדשה</td></tr><tr><td>הפקודה <code>npm publish</code> הייתה מכניסה את הזיכרון לחבילה</td><td>רושמים מה מפרסמים תחת <code>&quot;files&quot;</code> ב-<code>package.json</code>, או קובעים <code>&quot;private&quot;: true</code> אם אף פעם לא מפרסמים אותה</td></tr><tr><td>לא נמצא כלום על קובץ</td><td>עוד לא נרשם עליו כלום. שומרים החלטה או מריצים <code>hunch backfill</code></td></tr></tbody></table></div>
+<h2 id="update">מעדכנים<a class="anchor" href="#update" aria-label="קישור אל מעדכנים">#</a></h2>
+<p>בכל פרויקט שמשתמש ב-Hunch:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch update</code></pre></div>
+<p>זה מעדכן את Hunch ואת כל מה שהוא הגדיר בפרויקט. אם הגרסה החדשה מקשיבה ליותר אירועים בעוזר שכבר עובד אצלכם עם Hunch, גם זה מתווסף. בעוזרים אחרים לא נוגעים, וההגדרות שלכם נשארות. עושים commit לקבצים שהשתנו ומפעילים את העוזר מחדש. הפקודה <code>hunch update --dry-run</code> אומרת מה היה מתעדכן. אפשר גם לבקש מהעוזר &quot;תעדכן את Hunch&quot;.</p>
+<h2 id="remove">מסירים<a class="anchor" href="#remove" aria-label="קישור אל מסירים">#</a></h2>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch uninstall --dry-run   <i># shows what would go</i>
+hunch uninstall             <i># removes Hunch, keeps your memory in .hunch/</i>
+hunch uninstall --purge     <i># removes the memory too</i></code></pre></div>
+<p>הטקסט שלכם בקבצים משותפים נשאר. עם <code>--details</code> רואים את כל הקבצים. הפקודה משאירה קובץ קטן, <code>.hunch-removed</code>, כדי ששום דבר לא יגדיר כאן שוב את Hunch. עושים לו commit. כדי לחזור מריצים <code>hunch init</code>: הזיכרון עדיין שם. עם <a href="/he/docs/plugin">התוסף</a> אפשר גם לבקש מהעוזר להחזיר את Hunch.</p>
+<p>הלאה: <a href="/he/docs/how-it-fits">איך הכול מתחבר</a>.</p>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs"><span>הקודם</span>סקירה</a><a class="next" href="/he/docs/how-it-fits"><span>הבא</span>איך הכול מתחבר</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/start.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#1-set-it-up">1. מגדירים</a><a href="#2-remember-something">2. שומרים משהו</a><a href="#3-see-that-your-assistant-knows">3. רואים שהעוזר יודע</a><a href="#4-commit">4. עושים commit</a><a href="#the-commands-you-need">הפקודות שצריך</a><a href="#does-your-project-have-a-history-already">לפרויקט כבר יש היסטוריה?</a><a href="#for-a-public-project">בפרויקט ציבורי</a><a href="#for-a-team">בצוות</a><a href="#in-claude-code-on-the-web">ב-Claude Code בדפדפן</a><a href="#check-that-it-works">בודקים שזה עובד</a><a href="#update">מעדכנים</a><a href="#remove">מסירים</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

@@ -10,6 +10,8 @@
 <meta property="og:description" content="From nothing to the first decision your assistant knows about. For yourself, for a team and in Claude Code on the web." />
 <meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
 <link rel="canonical" href="https://www.hunchmemory.com/docs/start" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/start" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/start" />
 <link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -33,6 +35,7 @@
       <a href="/blog" class="hide-xs">Blog</a>
       <a href="/changelog" class="hide-s">Changelog</a>
       <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/he/docs/start" lang="he" hreflang="he">עברית</a>
       <a class="btn" href="/#start">Get started</a>
     </div>
   </div>
@@ -43,7 +46,7 @@
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start" aria-current="page">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
 <div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
-<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a><a href="/docs/privacy">Privacy</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
 <p class="where">Start here</p>
@@ -63,6 +66,7 @@ hunch init</code></pre></div>
 <p>Hunch sets up the assistants it finds. Your existing settings stay. Nothing is stopped or blocked in a new project: Hunch only informs.</p>
 <p>If your terminal can't find <code>hunch</code>, run <code>npx -y @davesheffer/hunch@latest init</code> in the project.</p>
 <p>Then <strong>restart your assistant</strong>, so that it sees Hunch. In Codex, open <code>/hooks</code>, look at the new commands and trust them.</p>
+<p>If Claude Code asks whether to use the <code>hunch</code> server, say yes: it answers faster that way.</p>
 <h2 id="2-remember-something">2. Remember something<a class="anchor" href="#2-remember-something" aria-label="Link to 2. Remember something">#</a></h2>
 <p>Tell your assistant, in your own words and in any language:</p>
 <blockquote><p>We keep sessions on the server. We don't want signed tokens in the browser, because they stay valid until they expire. Save that as a decision.</p></blockquote>
@@ -134,26 +138,26 @@ if [ -d shop ]; then (cd shop &amp;&amp; hunch shared --trust &amp;&amp; hunch i
 <p>Memory saved in a web session has to be committed and pushed like your code, or it is gone when the session ends. Shared memory is pushed by itself.</p>
 <h2 id="check-that-it-works">Check that it works<a class="anchor" href="#check-that-it-works" aria-label="Link to Check that it works">#</a></h2>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch doctor</code></pre></div>
-<p>It names what is missing and the command that repairs it. To see it per assistant:</p>
+<p>When all is well that is a few lines. Otherwise it names only what is wrong, the worst first, each with the one thing to do. <code>hunch doctor --details</code> prints every check. To see it per assistant:</p>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch integrations check</code></pre></div>
 <p>An assistant is called &quot;verified&quot; only after Hunch saw it work, so use it once first.</p>
-<div class="tbl" tabindex="0" role="region" aria-label="What you see, What to do"><table><thead><tr><th scope="col">What you see</th><th scope="col">What to do</th></tr></thead><tbody><tr><td>The assistant doesn't know about Hunch</td><td>Restart it. In Codex, trust the commands in <code>/hooks</code></td></tr><tr><td><code>missing post-commit, post-merge</code></td><td>Run <code>hunch init</code>. Git hooks are not copied when you clone</td></tr><tr><td>Your assistant is under &quot;not configured&quot;</td><td>Run <code>hunch init --all-assistants</code></td></tr><tr><td>&quot;Hunch is off&quot; at the start of a session</td><td>Your Node is older than 22.13. Update it and start a new session</td></tr><tr><td><code>npm publish</code> would put the memory into the package</td><td>List what you publish under <code>&quot;files&quot;</code> in <code>package.json</code>, or set <code>&quot;private&quot;: true</code> if you never publish it</td></tr><tr><td>Nothing is found for a file</td><td>Nothing is recorded about it yet. Save a decision or run <code>hunch backfill</code></td></tr></tbody></table></div>
+<div class="tbl" tabindex="0" role="region" aria-label="What you see, What to do"><table><thead><tr><th scope="col">What you see</th><th scope="col">What to do</th></tr></thead><tbody><tr><td>Claude Code reads none of the project's settings, permissions included</td><td>It is too old for them, and Hunch's server says so. Run <code>claude update</code></td></tr><tr><td>The assistant doesn't know about Hunch</td><td>Restart it. In Codex, trust the commands in <code>/hooks</code></td></tr><tr><td>&quot;Hunch's Git hooks don't run at your commits&quot;</td><td>Run <code>hunch init</code>. Git hooks are not copied when you clone. Where husky or another tool runs your hooks, it prints the lines to add</td></tr><tr><td>Your assistant is under &quot;not configured&quot;</td><td>Run <code>hunch init --all-assistants</code></td></tr><tr><td>&quot;Hunch is off&quot; at the start of a session</td><td>Your Node is older than 22.13. Update it and start a new session</td></tr><tr><td><code>npm publish</code> would put the memory into the package</td><td>List what you publish under <code>&quot;files&quot;</code> in <code>package.json</code>, or set <code>&quot;private&quot;: true</code> if you never publish it</td></tr><tr><td>Nothing is found for a file</td><td>Nothing is recorded about it yet. Save a decision or run <code>hunch backfill</code></td></tr></tbody></table></div>
 <h2 id="update">Update<a class="anchor" href="#update" aria-label="Link to Update">#</a></h2>
 <p>In each project that uses Hunch:</p>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch update</code></pre></div>
-<p>This updates Hunch and everything it set up in the project. When the new version listens to more in an assistant you already use with Hunch, that is added too. Other assistants are left alone, and your own settings stay. Commit the changed files and restart your assistant. <code>hunch update --dry-run</code> shows what would happen. You can also ask your assistant to &quot;update Hunch&quot;.</p>
+<p>This updates Hunch and everything it set up in the project. When the new version listens to more in an assistant you already use with Hunch, that is added too. Other assistants are left alone, and your own settings stay. Commit the changed files and restart your assistant. <code>hunch update --dry-run</code> says what would be updated. You can also ask your assistant to &quot;update Hunch&quot;.</p>
 <h2 id="remove">Remove<a class="anchor" href="#remove" aria-label="Link to Remove">#</a></h2>
 <div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>hunch uninstall --dry-run   <i># shows what would go</i>
 hunch uninstall             <i># removes Hunch, keeps your memory in .hunch/</i>
 hunch uninstall --purge     <i># removes the memory too</i></code></pre></div>
-<p>Your own text in shared files stays. The command leaves a small file, <code>.hunch-removed</code>, so that nothing sets Hunch up here again. Commit it. To come back, delete it and run <code>hunch init</code>. With the <a href="/docs/plugin">plugin</a> you can also ask your assistant to add Hunch back.</p>
+<p>Your own text in shared files stays. <code>--details</code> lists every file. The command leaves a small file, <code>.hunch-removed</code>, so that nothing sets Hunch up here again. Commit it. To come back, run <code>hunch init</code>: your memory is still there. With the <a href="/docs/plugin">plugin</a> you can also ask your assistant to add Hunch back.</p>
 <p>Next: <a href="/docs/how-it-fits">How Hunch fits together</a>.</p>
 <nav class="turn" aria-label="More pages"><a href="/docs"><span>Before</span>Overview</a><a class="next" href="/docs/how-it-fits"><span>Next</span>How Hunch fits together</a></nav>
-<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/start.md">This page on GitHub</a></p>
+<p class="edit">For version 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/start.md">This page on GitHub</a></p>
 </main>
 <nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#1-set-it-up">1. Set it up</a><a href="#2-remember-something">2. Remember something</a><a href="#3-see-that-your-assistant-knows">3. See that your assistant knows</a><a href="#4-commit">4. Commit</a><a href="#the-commands-you-need">The commands you need</a><a href="#does-your-project-have-a-history-already">Does your project have a history already?</a><a href="#for-a-public-project">For a public project</a><a href="#for-a-team">For a team</a><a href="#in-claude-code-on-the-web">In Claude Code on the web</a><a href="#check-that-it-works">Check that it works</a><a href="#update">Update</a><a href="#remove">Remove</a></nav>
 </div>
-<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="/docs/privacy">Privacy</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
 </body>

@@ -3,9 +3,10 @@
  * `hunch help --all` prints. The rest comes from the code too (tooling/docs-reference.mjs). */
 
 /** Commands that leave in 2.3, or that no person runs: the reference says so in one line. */
-export const LEAVING = ["experiment", "landscape", "constitution g2", "constitution g3"];
+export const LEAVING = [];
 /** Kept only to print where their work went, or started by Hunch itself. */
-export const INTERNAL = ["heal", "spec-sync", "ui", "shortlist", "evidence-map", "team-refresh", "daily-check", "home"];
+export const INTERNAL = ["heal", "spec-sync", "landscape", "stale", "retire-constraint", "reconcile-topics", "team-refresh", "daily-check", "home",
+  "experiment", "constitution g2", "constitution g3", "constitution scorecard", "constitution ingest", "constitution delta", "policy upgrade-correction"];
 
 export const GROUPS = [
   ["Set up, update and remove", [
@@ -20,7 +21,7 @@ export const GROUPS = [
     "review-memory auto", "review-memory prepare", "review-memory capture",
   ]],
   ["Change memory", [
-    "edit", "link", "supersede", "remove", "restore", "replace", "retire-constraint", "challenge", "rules", "rule", "rule show", "repair-ref",
+    "edit", "link", "supersede", "remove", "restore", "replace", "challenge", "rules", "rule", "rule show", "repair-ref",
     "adopt-drafts",
   ]],
   ["Sign off", [
@@ -45,13 +46,13 @@ export const GROUPS = [
     "import-adr", "export-adr", "import-hld", "hld", "hld-answer", "hld-approve", "export-hld", "derive-rules", "lock", "unlock", "locks", "wiki",
   ]],
   ["Health and care", [
-    "drift", "specs", "stale", "index", "embed", "grounding", "reconcile-topics", "repair", "repair-provenance", "migrate", "compact", "eval",
+    "drift", "specs", "index", "embed", "grounding", "repair", "repair-provenance", "migrate", "compact", "eval",
   ]],
   ["Policies", [
-    "policy", "policy list", "policy show", "policy card", "policy compile", "policy upgrade-correction", "policy plan", "policy prove",
+    "policy", "policy list", "policy show", "policy card", "policy compile", "policy plan", "policy prove",
     "policy history", "policy shadow", "policy corpus", "policy accept", "policy withdraw", "policy retire", "policy demote", "policy exception",
-    "policy relations", "policy consolidation", "policy evaluate", "constitution", "constitution scorecard", "constitution ingest",
-    "constitution delta", "constitution bootstrap",
+    "policy relations", "policy consolidation", "policy evaluate", "constitution",
+    "constitution bootstrap",
   ]],
   ["Project DNA", [
     "dna", "dna inspect", "dna context", "dna match", "dna diff",
@@ -88,7 +89,6 @@ export const TOOLS = {
   hunch_review_imported_adr: "Record the person's answer about an imported decision document.",
   hunch_policy: "Read the policies: the list, one card, its test results, or the verdicts.",
   hunch_policy_plan: "How a policy draft would be tested.",
-  hunch_policy_upgrade_correction: "Make a tested policy draft from a correction.",
   hunch_project_dna: "The project's habits.",
   hunch_project_dna_delta: "How the habits changed between two versions.",
   hunch_project_match: "Score a title or message against the habits.",
@@ -215,7 +215,6 @@ export const OPTIONS = {
   "restore --status": "The state it goes back to",
   "restore --clear-superseded-by": "Also forget which decision replaced it",
   "replace --with": "The rule that replaces it",
-  "retire-constraint --reason": "Why. Kept in the commit message, when Hunch makes the commit",
   "rules --status": "Only `draft`, `active`, `challenged` or `retired` rules",
   "repair-ref --from": "The old path",
   "repair-ref --to": "The new path",
@@ -324,7 +323,8 @@ export const OPTIONS = {
   "wiki --private-prose": "Let your assistant's provider see private records to write text about them",
   "specs --mark": "Mark these documents as specs: adds `hunch: spec` at the top",
   "drift --fail-on": "Also fail on these kinds, separated by commas",
-  "stale --resync": "Draft outdated decisions again with your assistant",
+  "drift --stale": "List every record whose files changed after it was last checked",
+  "drift --resync": "Draft the decisions among those again with your assistant",
   "index --no-auto-commit": "Don't commit the result",
   "embed --batch": "How many records at a time",
   "grounding --refresh": "Write the note again",
@@ -370,10 +370,6 @@ export const OPTIONS = {
   "policy evaluate --working": "Look at everything not committed yet. This is the normal choice",
   "policy evaluate --commit": "Look at one commit",
   "policy evaluate --strict": "Fail when a blocking policy is broken",
-  "constitution ingest --since": "How far back, for example `90d`",
-  "constitution ingest --max-events": "How many to collect, at most 200",
-  "constitution ingest --instructions": "Include instruction files and decision documents",
-  "constitution ingest --from": "Files with exported reviews or conversations",
   "constitution bootstrap --since": "How far back, for example `90d`",
   "constitution bootstrap --max-candidates": "How many to propose, at most 3",
   "constitution bootstrap --history": "Draft from the commits of confirmed fixes",

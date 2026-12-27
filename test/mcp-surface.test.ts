@@ -25,14 +25,11 @@ const VERSION = (JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "ut
 
 const EXPECTED_TOOLS = [
   "hunch_blast_radius", "hunch_bug_lineage", "hunch_capture_decision", "hunch_challenge", "hunch_change_identity", "hunch_change_proof",
-  "hunch_check_constraints", "hunch_compare", "hunch_conformance", "hunch_constitution_g2_behavior_candidates",
-  "hunch_constitution_g2_behavior_materialization", "hunch_constitution_g2_behavior_policy_materialize",
-  "hunch_constitution_g2_behavior_replay", "hunch_constitution_g2_candidates", "hunch_constitution_g2_operational_drill",
-  "hunch_constitution_g2_readiness", "hunch_constitution_g2_shadow_queue", "hunch_constitution_g3_readiness",
+  "hunch_check_constraints", "hunch_compare", "hunch_conformance",
   "hunch_context", "hunch_current_decision", "hunch_escalations", "hunch_findings",
   "hunch_get_dependents", "hunch_hld", "hunch_merge_verdict", "hunch_now", "hunch_path", "hunch_policy", "hunch_policy_candidates",
   "hunch_policy_card", "hunch_policy_evaluate", "hunch_policy_plan", "hunch_policy_proof", "hunch_policy_shadow",
-  "hunch_policy_upgrade_correction", "hunch_pr_impact", "hunch_project_dna", "hunch_project_dna_delta",
+  "hunch_pr_impact", "hunch_project_dna", "hunch_project_dna_delta",
   "hunch_project_match", "hunch_query", "hunch_record_correction", "hunch_record_decision", "hunch_record_finding",
   "hunch_report", "hunch_review_imported_adr", "hunch_runbook", "hunch_signoff", "hunch_structure", "hunch_task",
   "hunch_timeline", "hunch_why", "hunch_wiki_status", "hunch_workspaces",
@@ -154,7 +151,6 @@ const VALID: Record<string, Case> = {
   },
   nuryel_records: { args: (ctx) => ({ principal: ctx.principal, scope: ctx.repo, ids: [ctx.receiptId] }), check: (ctx, t) => assert.ok(t.includes(ctx.receiptId), t) },
   hunch_findings: { args: () => ({ all: true }), check: (ctx, t) => assert.ok(t.includes(ctx.findingId), "seeded finding listed") },
-  hunch_policy_upgrade_correction: { args: (ctx) => ({ constraint_id: ctx.constraintId }) },
   hunch_merge_verdict: { args: () => ({ base: "HEAD~1" }) },
   hunch_structure: { args: () => ({}) },
   hunch_pr_impact: { args: () => ({ base: "HEAD~1" }) },
@@ -167,19 +163,7 @@ const VALID: Record<string, Case> = {
   hunch_policy_shadow: { args: (ctx) => ({ policy_id: ctx.policyId }) },
   hunch_policy_proof: { args: (ctx) => ({ policy_id: ctx.policyId }) },
   hunch_policy_evaluate: { args: () => ({}) },
-  hunch_constitution_g2_readiness: { args: () => ({}) },
-  hunch_constitution_g3_readiness: { args: () => ({}) },
-  hunch_constitution_g2_shadow_queue: { args: () => ({ limit: 5 }) },
-  hunch_constitution_g2_operational_drill: { args: () => ({ category: "evaluator_error" }), refuses: /No current private G2 plan/ },
-  hunch_constitution_g2_candidates: { args: () => ({ max_commits: 5, limit: 5 }) },
   hunch_conformance: { args: () => ({}) },
-  hunch_constitution_g2_behavior_candidates: { args: () => ({ max_commits: 5, limit: 5 }) },
-  hunch_constitution_g2_behavior_replay: {
-    args: () => ({ candidate_id: "g2behavior_0000000000", review_hash: `sha1:${"0".repeat(40)}`, max_commits: 5 }),
-    refuses: /candidate|not found|unknown|no /i,
-  },
-  hunch_constitution_g2_behavior_materialization: { args: () => ({ max_commits: 5, limit: 5 }), refuses: /human disposition/ },
-  hunch_constitution_g2_behavior_policy_materialize: { args: () => ({ max_commits: 5, limit: 5 }), refuses: /private Hunch overlay/ },
 };
 
 /** Tools whose valid-argument call is a real bug today: kept, reported, not hidden. */

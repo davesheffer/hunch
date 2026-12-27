@@ -81,7 +81,7 @@ test("preview only reads the registry", () => {
   try {
     updateHunch(f.root, { dryRun: true }, f.run, f.log, () => null);
     assert.equal(f.calls.length, 1);
-    assert.ok(f.logs.some(line => line.includes("repair-pins")));
+    assert.deepEqual(f.logs, ["The latest Hunch is 9.8.7. hunch update would bring to it:", "  · the Hunch on this computer", "  · what Hunch set up in this project"]);
     assert.ok(!f.logs.some(line => line.includes("check passed")));
   } finally { f.cleanup(); }
 });
@@ -316,7 +316,7 @@ test("a pnpm global CLI gets the pnpm command and no npm global install", () => 
     const f = fixture(manifest);
     try {
       updateHunch(f.root, { global: true }, f.run, f.log, () => "pnpm");
-      assert.equal(f.logs.filter(l => l.includes(`Run: pnpm add -g ${pkg}@latest`)).length, 2);
+      assert.equal(f.logs.filter(l => l.includes(`Run: pnpm add -g ${pkg}@latest`)).length, 1);
       assert.match(f.logs.at(-2)!, /pnpm add -g/);
       assert.ok(!f.calls.some(c => c.includes("--global")));
       assert.ok(f.calls.some(c => c[0] === "exec"));

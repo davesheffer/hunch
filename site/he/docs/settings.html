@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/he/settings.md. Change that file and run it again. -->
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>הגדרות — התיעוד של Hunch</title>
+<meta name="description" content="כל הגדרה, ברירת המחדל שלה ומה היא משנה." />
+<meta property="og:title" content="הגדרות" />
+<meta property="og:description" content="כל הגדרה, ברירת המחדל שלה ומה היא משנה." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/he/docs/settings" />
+<link rel="alternate" hreflang="en" href="https://www.hunchmemory.com/docs/settings" />
+<link rel="alternate" hreflang="he" href="https://www.hunchmemory.com/he/docs/settings" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">מעבר לתוכן</a>
+<nav class="nav" aria-label="ראשי">
+  <div class="wrap nav-in">
+    <a class="brand" href="/he"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/he#how" class="hide-s">איך זה עובד</a>
+      <a href="/he#signoff" class="hide-s">אישורים</a>
+      <a href="/he/docs" class="hide-xs" aria-current="true">תיעוד</a>
+      <a href="/he/blog" class="hide-xs">בלוג</a>
+      <a href="/he/changelog" class="hide-s">יומן שינויים</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a href="/docs/settings" lang="en" hreflang="en">English</a>
+      <a class="btn" href="/he#start">מתחילים</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>חיפוש בתיעוד</span><kbd>/</kbd></button>
+<details class="menu"><summary>הגדרות</summary><nav aria-label="התיעוד">
+<a class="top" href="/he/docs">סקירה</a>
+<div class="group"><h2>מתחילים כאן</h2><a href="/he/docs/start">מתחילים בחמש דקות</a><a href="/he/docs/how-it-fits">איך הכול מתחבר</a></div>
+<div class="group"><h2>החלקים</h2><a href="/he/docs/memory">זיכרון</a><a href="/he/docs/thinking">מחשבות פתוחות</a><a href="/he/docs/assistant-help">עזרה לעוזר</a><a href="/he/docs/ask-hunch">לשאול את Hunch</a><a href="/he/docs/sign-off">אישור</a><a href="/he/docs/veto">הווטו</a><a href="/he/docs/hunch-guard">Hunch Guard</a><a href="/he/docs/tasks">משימות</a><a href="/he/docs/team">צוות</a><a href="/he/docs/plugin">התקנה אחת לכל הפרויקטים</a><a href="/he/docs/private-work">עבודה פרטית</a><a href="/he/docs/quiet-git">Git שקט</a><a href="/he/docs/dna-and-footprint">ה-DNA של הפרויקט וטביעת הרגל</a><a href="/he/docs/designs-and-documents">תכנונים ומסמכים</a><a href="/he/docs/smart-testing">בדיקות חכמות</a><a href="/he/docs/policies">מדיניות</a><a href="/he/docs/health-and-care">תקינות ותחזוקה</a><a href="/he/docs/devops">קבצי DevOps</a><a href="/he/docs/state-server">שרת המצב</a></div>
+<div class="group"><h2>כשמחפשים משהו</h2><a href="/he/docs/settings" aria-current="page">הגדרות</a><a href="/docs/reference">רשימה מלאה</a><a href="/he/docs/person-actions">אילו פעולות דורשות אדם</a><a href="/he/docs/rule-lifecycle">החיים של כלל</a><a href="/he/docs/privacy">פרטיות</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">כשמחפשים משהו</p>
+<h1 id="settings">הגדרות<a class="anchor" href="#settings" aria-label="קישור אל הגדרות">#</a></h1>
+<p>אפשר לעבוד עם Hunch בלי לשנות כאן כלום. ההגדרות נמצאות בארבעה מקומות:</p>
+<ul><li><strong>בחירות בזמן ההתקנה</strong>: האפשרויות של <a href="#choices-at-setup"><code>hunch init</code></a>.</li><li><strong>ההגדרות של הצוות</strong>: <a href="#the-teams-settings-hunchconfigjson"><code>.hunch/config.json</code></a>. עושים לקובץ הזה commit, וכולם עובדים עם אותן הגדרות.</li><li><strong>ההגדרות של המחשב הזה</strong>: <a href="#this-machines-settings-hunchlocaljson"><code>.hunch/local.json</code></a>. הקובץ לא נכנס ל-Git.</li><li><strong>משתני סביבה</strong>: <a href="#environment-variables">לטרמינל אחד, למחשב אחד או ל-CI</a>.</li></ul>
+<p>משתנה סביבה גובר על הקובץ.</p>
+<p>אם אי אפשר לקרוא את <code>.hunch/config.json</code>, למשל בגלל פסיק חסר, Hunch לא שומר כלום ולא עושה commit עד שמתקנים אותו. הפקודות <code>hunch</code> ו-<code>hunch sync</code> אומרות מה הבעיה.</p>
+<p>יחד עם ה-commits שלכם Hunch מצרף רק את הרשומות שלו. שינוי בקובץ הזה, ידני או דרך <code>hunch firmness</code> או <code>hunch switches</code>, יחול על כולם אחרי שתעשו לו commit.</p>
+<h2 id="choices-at-setup">בחירות בזמן ההתקנה<a class="anchor" href="#choices-at-setup" aria-label="קישור אל בחירות בזמן ההתקנה">#</a></h2>
+<p>אפשר להריץ שוב את <code>hunch init</code> בכל רגע. מה שלא מציינים נשאר כמו שהיה.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="אפשרות, מה היא עושה"><table><thead><tr><th scope="col">אפשרות</th><th scope="col">מה היא עושה</th></tr></thead><tbody><tr><td><code>--firmness &lt;level&gt;</code></td><td>כמה Hunch תקיף לפני עריכה. ראו <a href="#firmness"><code>firmness</code></a></td></tr><tr><td><code>--enforce-strict</code>, <code>--no-enforce-strict</code></td><td>האם לעצור commit ששובר כלל חוסם מאושר. בדרך כלל יש רק אזהרה</td></tr><tr><td><code>--no-enforce</code></td><td>לא לבדוק commits בכלל</td></tr><tr><td><code>--no-auto-commit</code>, <code>--auto-commit</code></td><td>האם מותר ל-Hunch לעשות commit לזיכרון במחשב הזה</td></tr><tr><td><code>--all-assistants</code></td><td>להגדיר את כל העוזרים ש-Hunch מכיר, גם כאלה שלא נמצאו במחשב הזה</td></tr><tr><td><code>--no-providers</code></td><td>להגדיר רק את Claude Code</td></tr><tr><td><code>--memory-only</code></td><td>רק תיקיית הזיכרון, בלי hooks: לפרויקט שמקבל את Hunch <a href="/he/docs/plugin">מהתוסף</a></td></tr><tr><td><code>--no-agent-hooks</code></td><td>לא להתחבר לאירועים של העוזר. העוזר יקבל זיכרון רק כשהוא מבקש</td></tr><tr><td><code>--no-index</code></td><td>לא לקרוא את הקוד עכשיו. מריצים <code>hunch index</code> אחר כך</td></tr><tr><td><code>--private-sync</code>, <code>--shared-sync</code></td><td>לשמור את מה שנלמד מ-commits בזיכרון שמחוץ ל-repository הזה. הפקודות <code>hunch private</code> ו-<code>hunch shared</code> מגדירות את זה בשבילכם</td></tr><tr><td><code>--details</code></td><td>להציג כל שלב</td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch init --firmness firm --all-assistants</code></pre></div>
+<h2 id="the-teams-settings-hunchconfigjson">ההגדרות של הצוות: <code>.hunch/config.json</code><a class="anchor" href="#the-teams-settings-hunchconfigjson" aria-label="קישור אל ההגדרות של הצוות: ⁦.hunch/config.json⁩">#</a></h2>
+<p>זה מה ש-<code>hunch init</code> כותב בפרויקט חדש:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>{
+  &quot;firmness&quot;: &quot;advisory&quot;,
+  &quot;index&quot;: &quot;local&quot;,
+  &quot;auto_commit&quot;: &quot;next-commit&quot;
+}</code></pre></div>
+<h3 id="firmness"><code>firmness</code><a class="anchor" href="#firmness" aria-label="קישור אל ⁦firmness⁩">#</a></h3>
+<p>כמה Hunch תקיף לפני שהעוזר עורך קובץ. ברירת המחדל: <code>advisory</code>.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="ערך, מה קורה"><table><thead><tr><th scope="col">ערך</th><th scope="col">מה קורה</th></tr></thead><tbody><tr><td><code>off</code></td><td>שקט מצד Hunch לאורך כל השיחה. גם אישור בצ'אט לא עובד</td></tr><tr><td><code>advisory</code></td><td>הזיכרון מוצג. שום דבר לא נעצר</td></tr><tr><td><code>firm</code></td><td>גם הכללים שחלים על הקובץ מוזכרים בשמם, והעוזר מתבקש להריץ בדיקה לפני שהוא מסיים</td></tr><tr><td><code>strict</code></td><td>עריכה ששוברת כלל חוסם מאושר נדחית</td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>hunch firmness strict       <i># for the project</i>
+hunch firmness off --here   <i># only for your copy, on this machine</i></code></pre></div>
+<p>האפשרות <code>--here</code> עובדת עם כל רמה. כדי לחזור לרמה של הפרויקט, בוחרים אותה עם <code>--here</code>. כש-Hunch כבוי, <code>hunch</code> ו-<code>hunch sync</code> אומרים את זה.</p>
+<h3 id="approvers"><code>approvers</code><a class="anchor" href="#approvers" aria-label="קישור אל ⁦approvers⁩">#</a></h3>
+<p>מי רשאי לאשר את מה שחל על כל הפרויקט: רשימה של כתובות מייל מ-Git. הכתובת <code>*@example.com</code> פירושה כל מי שבחברה הזאת. ברירת המחדל: אין רשימה, וכולם יכולים לאשר. קובעים אותה עם <code>hunch signoff --approvers</code>; ראו <a href="/he/docs/sign-off#who-may-sign">מי רשאי לאשר</a>.</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>{
+  &quot;approvers&quot;: [&quot;dana@example.com&quot;, &quot;lior@example.com&quot;]
+}</code></pre></div>
+<p>אם אי אפשר לקרוא את הרשימה, אף אחד לא יכול לאשר עד שמתקנים אותה. אפשר להמשיך לשמור, לערוך ולעשות commit.</p>
+<h3 id="auto_commit"><code>auto_commit</code><a class="anchor" href="#auto_commit" aria-label="קישור אל ⁦auto_commit⁩">#</a></h3>
+<p>האם ואיפה Hunch עושה commits משלו לזיכרון. ההגדרה הזאת אף פעם לא גורמת ל-Hunch לעשות push ל-repository של הקוד.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="ערך, מה קורה"><table><thead><tr><th scope="col">ערך</th><th scope="col">מה קורה</th></tr></thead><tbody><tr><td><code>&quot;next-commit&quot;</code></td><td>אין commits מצד Hunch. זיכרון חדש נכנס יחד עם ה-commit הבא שלכם. זה מה ש-<code>hunch init</code> בוחר בפרויקט חדש</td></tr><tr><td><code>&quot;milestones&quot;</code></td><td>יש commit אחד כשחלק מהעבודה מסתיים, אף פעם לא על ה-branch של ברירת המחדל או על branch של deployment</td></tr><tr><td><code>{ &quot;milestones&quot;: [&quot;main&quot;, &quot;!release&quot;] }</code></td><td>אותו דבר, אבל מותר על <code>main</code> ואף פעם לא על <code>release</code></td></tr><tr><td><code>{ &quot;branches&quot;: [&quot;dev&quot;] }</code></td><td>יש commit אחרי כל שמירה, רק על ה-branches האלה</td></tr><tr><td><code>true</code>, או כשלא מציינים</td><td>יש commit אחרי כל שמירה, על כל branch חוץ מה-branch של ברירת המחדל ומ-branches של deployment</td></tr><tr><td><code>false</code></td><td>אף פעם. אתם עושים commit ל-<code>.hunch/</code> בעצמכם</td></tr></tbody></table></div>
+<p>שם או ערך עם שגיאת כתיב לא מתקבלים: Hunch לא עושה commits ואומר את זה. ראו <a href="/he/docs/quiet-git">Git שקט</a>.</p>
+<h3 id="index"><code>index</code><a class="anchor" href="#index" aria-label="קישור אל ⁦index⁩">#</a></h3>
+<p>איפה נשמרת מפת הקוד. הערך <code>&quot;local&quot;</code> משאיר אותה מחוץ ל-Git, וכל עותק של הפרויקט בונה מפה משלו. כשלא מציינים, המפה נכנסת ל-commit יחד עם הזיכרון. פרויקט חדש מקבל <code>&quot;local&quot;</code>.</p>
+<h3 id="task_records"><code>task_records</code><a class="anchor" href="#task_records" aria-label="קישור אל ⁦task_records⁩">#</a></h3>
+<p>הערך <code>&quot;shared&quot;</code> מכניס ל-commit רשומה קצרה על כל משימה שהסתיימה, כדי שגם שאר הצוות יקבל אותה. כשלא מציינים, כל מחשב שומר את שלו. ראו <a href="/he/docs/tasks">משימות</a>.</p>
+<h3 id="update"><code>update</code><a class="anchor" href="#update" aria-label="קישור אל ⁦update⁩">#</a></h3>
+<p>הערך <code>&quot;always&quot;</code> מאפשר <a href="/he/docs/plugin#keeping-hunch-up-to-date">לתוסף</a> לעדכן את Hunch בפרויקט הזה בלי לשאול. כשלא מציינים, העוזר שואל פעם אחת לכל גרסה.</p>
+<h3 id="memory"><code>memory</code><a class="anchor" href="#memory" aria-label="קישור אל ⁦memory⁩">#</a></h3>
+<p>איפה הרשומות נשמרות כשלפרויקט יש גם <a href="/he/docs/team">זיכרון פרטי או משותף</a>. הפקודות <code>hunch private</code> ו-<code>hunch shared --migrate</code> כותבות את זה בשבילכם.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="שם, מה הוא עושה, ברירת מחדל"><table><thead><tr><th scope="col">שם</th><th scope="col">מה הוא עושה</th><th scope="col">ברירת מחדל</th></tr></thead><tbody><tr><td><code>home</code></td><td>הערך <code>&quot;repo&quot;</code>: ב-repository הזה. הערך <code>&quot;overlay&quot;</code>: בזיכרון הפרטי או המשותף</td><td><code>&quot;repo&quot;</code></td></tr><tr><td><code>public_kinds</code></td><td>סוגי הרשומות שנשארים ב-repository הזה כש-<code>home</code> הוא <code>&quot;overlay&quot;</code></td><td><code>[&quot;constraints&quot;, &quot;components&quot;]</code></td></tr><tr><td><code>min_version</code></td><td>הגרסה הישנה ביותר של Hunch שמותר לה לשמור כאן. גרסאות ישנות יותר מסרבות ומבקשות <code>hunch update</code>. הקריאה ממשיכה לעבוד. גרסאות לפני 2.3 לא מסתכלות על זה</td><td>אין</td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>{ &quot;memory&quot;: { &quot;home&quot;: &quot;overlay&quot;, &quot;public_kinds&quot;: [&quot;constraints&quot;] } }</code></pre></div>
+<h3 id="workspaces"><code>workspaces</code><a class="anchor" href="#workspaces" aria-label="קישור אל ⁦workspaces⁩">#</a></h3>
+<p>מה חברי הצוות רואים זה על המחשב של זה. ראו <a href="/he/docs/team">צוות</a>.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="שם, מה הוא עושה, ברירת מחדל"><table><thead><tr><th scope="col">שם</th><th scope="col">מה הוא עושה</th><th scope="col">ברירת מחדל</th></tr></thead><tbody><tr><td><code>publish</code></td><td>הערך <code>&quot;branches&quot;</code>: שמות ה-branches והמצב שלהם. הערך <code>&quot;full&quot;</code>: גם נתיבי תיקיות. הערך <code>&quot;off&quot;</code>: כלום</td><td><code>&quot;branches&quot;</code></td></tr><tr><td><code>stale_after_days</code></td><td>אחרי כמה ימים דיווח ממחשב אחר נחשב ישן</td><td><code>7</code></td></tr><tr><td><code>publish_public</code></td><td>לשמור את הדיווחים האלה גם כשלפרויקט אין זיכרון פרטי או משותף</td><td><code>false</code></td></tr></tbody></table></div>
+<h3 id="verify"><code>verify</code><a class="anchor" href="#verify" aria-label="קישור אל ⁦verify⁩">#</a></h3>
+<p>עבור <a href="/he/docs/smart-testing">בדיקות חכמות</a>.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="שם, מה הוא עושה, ברירת מחדל"><table><thead><tr><th scope="col">שם</th><th scope="col">מה הוא עושה</th><th scope="col">ברירת מחדל</th></tr></thead><tbody><tr><td><code>tests</code></td><td>אילו קבצים הם טסטים</td><td><code>&quot;test/**/*.test.ts&quot;</code></td></tr><tr><td><code>command</code></td><td>איך מריצים אותם. במקום <code>{files}</code> נכנסים הקבצים שנבחרו</td><td><code>&quot;node --test {files}&quot;</code></td></tr></tbody></table></div>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>{ &quot;verify&quot;: { &quot;tests&quot;: &quot;test/*.test.js&quot;, &quot;command&quot;: &quot;node --test {files}&quot; } }</code></pre></div>
+<h3 id="mcp_tools"><code>mcp_tools</code><a class="anchor" href="#mcp_tools" aria-label="קישור אל ⁦mcp_tools⁩">#</a></h3>
+<p>אילו כלים העוזר רואה. כשלא מציינים, הוא רואה את הכלים היומיומיים, ועוד את אלה שהפרויקט צריך.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="ערך, מה קורה"><table><thead><tr><th scope="col">ערך</th><th scope="col">מה קורה</th></tr></thead><tbody><tr><td><code>&quot;core&quot;</code></td><td>הכלים היומיומיים</td></tr><tr><td><code>&quot;all&quot;</code></td><td>כל הכלים. זה מאריך כל שיחה</td></tr><tr><td><code>&quot;core,policy&quot;</code></td><td>הכלים היומיומיים ועוד קבוצה. הקבוצות: <code>policy</code>, <code>nuryel</code> (מצב משותף) ו-<code>analysis</code></td></tr></tbody></table></div>
+<p>אחרי שינוי צריך להפעיל מחדש את העוזר.</p>
+<h3 id="hooks"><code>hooks</code><a class="anchor" href="#hooks" aria-label="קישור אל ⁦hooks⁩">#</a></h3>
+<p>מתגים קטנים שקובעים מה Hunch עושה במהלך שיחה. משנים אותם בפקודה:</p>
+<div class="code"><button type="button" class="copy" data-copy="hunch switches resume off">העתקה</button><pre tabindex="0"><code><i>$</i> <b>hunch switches resume off</b></code></pre></div>
+<p>הבחירות הן <code>on</code>, <code>off</code> ו-<code>default</code>. בלי שם, <code>hunch switches</code> מציג את כולם.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="מתג, מה קורה כשהוא דלוק, ברירת מחדל"><table><thead><tr><th scope="col">מתג</th><th scope="col">מה קורה כשהוא דלוק</th><th scope="col">ברירת מחדל</th></tr></thead><tbody><tr><td><code>lean_grounding</code></td><td>ההערה של Hunch ב-<code>CLAUDE.md</code> ובקבצים דומים קצרה. הערך <code>preserve</code> משאיר אותה בצורה שלה</td><td>דלוק בהערה חדשה; הערה ישנה שומרת על הצורה שלה</td></tr><tr><td><code>quiet_empty</code></td><td>כשאין מה להגיד, Hunch לא אומר כלום</td><td>דלוק</td></tr><tr><td><code>daemon</code></td><td>תוכנית רקע קטנה מזרזת את התשובות</td><td>דלוק</td></tr><tr><td><code>loop</code></td><td>כל שיחה מתחילה ברשימה של שלבי עבודה לעוזר</td><td>כבוי</td></tr><tr><td><code>rule_files</code></td><td>הכללים מונחים במקום ש-Claude Code קורא לבד. הקבצים האלה לא נכנסים ל-Git</td><td>דלוק</td></tr><tr><td><code>chat_notes</code></td><td>השיחה נרשמת במחשב הזה עד ה-commit הבא, כדי שההחלטה שנשמרת תדע את הסיבה</td><td>כבוי</td></tr><tr><td><code>resume</code></td><td>כשחוזרים ל-branch, העוזר מקבל תזכורת קצרה על מה שהוחלט שם</td><td>דלוק</td></tr><tr><td><code>resume_private</code></td><td>התזכורת הזאת כוללת גם רשומות פרטיות</td><td>דלוק</td></tr><tr><td><code>save_nudge</code></td><td>אחרי שיחה ארוכה שלא נשמר ממנה כלום, העוזר מתבקש פעם אחת לשמור סיכום</td><td>דלוק</td></tr><tr><td><code>daily_check</code></td><td>פעם ביום Hunch מחפש מסמכים וקבצים שעדיין הולכים לפי החלטה שהוחלפה, והעוזר מספר לכם פעם אחת</td><td>דלוק</td></tr></tbody></table></div>
+<p>בקובץ זה נראה כך:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>{ &quot;hooks&quot;: { &quot;resume&quot;: false } }</code></pre></div>
+<p>החל מ-Claude Code 2.1.354, הבדיקות סביב פקודות עוברות דרך השרת של Hunch, וזה חוסך זמן בכל צעד. הפקודות <code>hunch init</code>, <code>hunch update</code> ו-<code>hunch sync</code> מגדירות את זה. במחשב שבו השרת לא רץ, Hunch שם לב וחוזר ל-hooks הרגילים שלו.</p>
+<h3 id="repo_id"><code>repo_id</code><a class="anchor" href="#repo_id" aria-label="קישור אל ⁦repo_id⁩">#</a></h3>
+<p>את זה Hunch כותב, כדי שכל עותק של הפרויקט ימצא את אותו זיכרון. לא משנים אותו.</p>
+<h2 id="this-machines-settings-hunchlocaljson">ההגדרות של המחשב הזה: <code>.hunch/local.json</code><a class="anchor" href="#this-machines-settings-hunchlocaljson" aria-label="קישור אל ההגדרות של המחשב הזה: ⁦.hunch/local.json⁩">#</a></h2>
+<p>את הקובץ הזה כותבות הפקודות <code>hunch init</code>, <code>hunch private</code>, <code>hunch shared</code> ו-<code>hunch work</code>. כדאי להכיר שלושה ערכים:</p>
+<div class="tbl" tabindex="0" role="region" aria-label="שם, מה הוא עושה"><table><thead><tr><th scope="col">שם</th><th scope="col">מה הוא עושה</th></tr></thead><tbody><tr><td><code>autoCommit</code></td><td>הערך <code>false</code>: אין commits של Hunch במחשב הזה. כמו <code>hunch init --no-auto-commit</code></td></tr><tr><td><code>firmness</code></td><td>הרמה לעותק הזה בלבד. נכתב על ידי <code>hunch firmness &lt;level&gt; --here</code></td></tr><tr><td><code>autoCommitDefaultBranch</code></td><td>הערך <code>true</code>: מותר ל-Hunch לעשות commit גם על ה-branch של ברירת המחדל. נחשב רק כשהצוות לא בחר <code>auto_commit</code></td></tr></tbody></table></div>
+<h2 id="words-that-should-not-be-published">מילים שלא צריכות להתפרסם<a class="anchor" href="#words-that-should-not-be-published" aria-label="קישור אל מילים שלא צריכות להתפרסם">#</a></h2>
+<p>מה שנראה כמו סיסמה או מפתח לא נכנס לרשומה. כשהעוזר שומר רשומה שתיכנס ל-commit ויש בה נתיב מהמחשב שלכם, Hunch מזהיר. אפשר להוסיף מילים משלכם, כביטויים רגולריים, ב-<code>.hunch/publication.json</code>:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>{ &quot;vocabulary&quot;: [&quot;acquisition&quot;] }</code></pre></div>
+<p>שמירה של החלטה עם המילה הזאת תציג:</p>
+<div class="code"><button type="button" class="copy">העתקה</button><pre tabindex="0"><code>⚠ PUBLICATION RISK: this record would publish with the repo:
+  market-vocabulary in title: &quot;Wait with the acquisition&quot;
+  Re-record with private:true to route it to the overlay instead.</code></pre></div>
+<p>זאת אזהרה בלבד. הרשומה נשמרת. אם הרשימה עצמה רגישה, שמים אותה ב-<code>.hunch/publication.local.json</code>, שלא נכנס ל-Git.</p>
+<h2 id="other-files">קבצים נוספים<a class="anchor" href="#other-files" aria-label="קישור אל קבצים נוספים">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="קובץ, מה הוא"><table><thead><tr><th scope="col">קובץ</th><th scope="col">מה הוא</th></tr></thead><tbody><tr><td><code>.hunch/team.json</code></td><td>הכתובת של זיכרון הצוות. נכתב על ידי <code>hunch shared</code>; עושים לו commit</td></tr><tr><td><code>.hunch-removed</code></td><td>הסירו כאן את Hunch בכוונה, או שאמרתם לו לא. שום דבר לא יתקין אותו שוב מעצמו; <code>hunch init</code> כן</td></tr></tbody></table></div>
+<h2 id="environment-variables">משתני סביבה<a class="anchor" href="#environment-variables" aria-label="קישור אל משתני סביבה">#</a></h2>
+<p>במתגים, <code>1</code>, <code>true</code> או <code>on</code> מדליקים, ו-<code>0</code>, <code>false</code> או <code>off</code> מכבים.</p>
+<h3 id="assistants-and-drafting">עוזרים וכתיבת טיוטות<a class="anchor" href="#assistants-and-drafting" aria-label="קישור אל עוזרים וכתיבת טיוטות">#</a></h3>
+<p>אפשר לתת למנוי של העוזר שלכם לכתוב טיוטות טובות יותר מתוך commits. מעצמו, Hunch אף פעם לא משתמש ב-API בתשלום.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="משתנה, מה הוא עושה"><table><thead><tr><th scope="col">משתנה</th><th scope="col">מה הוא עושה</th></tr></thead><tbody><tr><td><code>HUNCH_SYNTH_PROVIDER</code></td><td>מי כותב טיוטות: <code>claude-cli</code>, <code>codex-cli</code>, <code>cursor-agent</code>, <code>kimi-cli</code>, <code>openai-compat</code> או <code>deterministic</code> (בלי עוזר). הפקודה <code>hunch provider &lt;name&gt;</code> קובעת את אותו דבר באופן קבוע</td></tr><tr><td><code>HUNCH_SYNTH_BASE_URL</code></td><td>עבור <code>openai-compat</code>: הכתובת של מודל במחשב או ברשת שלכם</td></tr><tr><td><code>HUNCH_SYNTH_MODEL</code></td><td>עבור <code>openai-compat</code>: שם המודל</td></tr><tr><td><code>HUNCH_SYNTH_API_KEY</code></td><td>עבור <code>openai-compat</code>: המפתח שלו, אם צריך</td></tr><tr><td><code>HUNCH_SYNTH_ALLOW_METERED</code></td><td>הערך <code>1</code> מתיר כתובת שגובה תשלום לפי שימוש. בלעדיו Hunch מסרב</td></tr><tr><td><code>HUNCH_SYNTH_TIMEOUT_MS</code></td><td>כמה זמן לחכות לטיוטה. ברירת המחדל: <code>300000</code></td></tr><tr><td><code>HUNCH_SYNTH_MAX_TOKENS</code></td><td>כמה ארוכה יכולה להיות טיוטה. ברירת המחדל: <code>2048</code></td></tr><tr><td><code>HUNCH_CODEX_MODEL</code>, <code>HUNCH_CURSOR_MODEL</code></td><td>באיזה מודל העוזר הזה ישתמש</td></tr><tr><td><code>HUNCH_INITIATOR</code></td><td>איזה עוזר התחיל את העבודה, כדי להשתמש בחשבון שלו. כמו <code>--initiator</code></td></tr><tr><td><code>HUNCH_CLI_CONFIG</code></td><td>קובץ שמתאר את שורת הפקודה של עוזר אחר. כמו <code>--cli-config</code></td></tr><tr><td><code>HUNCH_PR_CONTEXT</code></td><td>הערך <code>0</code>: לא לקרוא את ה-pull request ששייך ל-commit</td></tr><tr><td><code>HUNCH_SIG_MIN_LINES</code></td><td>מכמה שורות שהשתנו שווה לשאול את העוזר על commit בלי הסבר. ברירת המחדל: <code>12</code></td></tr></tbody></table></div>
+<h3 id="memory-git-and-people">זיכרון, Git ואנשים<a class="anchor" href="#memory-git-and-people" aria-label="קישור אל זיכרון, Git ואנשים">#</a></h3>
+<div class="tbl" tabindex="0" role="region" aria-label="משתנה, מה הוא עושה"><table><thead><tr><th scope="col">משתנה</th><th scope="col">מה הוא עושה</th></tr></thead><tbody><tr><td><code>HUNCH_PRIVATE_DIR</code></td><td>להשתמש בתיקייה הזאת בתור הזיכרון הפרטי או המשותף</td></tr><tr><td><code>HUNCH_AUTO_COMMIT_DEFAULT_BRANCH</code></td><td>הערך <code>1</code>: כמו <code>autoCommitDefaultBranch</code> למעלה</td></tr><tr><td><code>HUNCH_PERSON_TOKEN</code></td><td>מאפשר ל-shell שלכם לפעול בשמכם. ראו <a href="/he/docs/sign-off">אישור</a></td></tr><tr><td><code>HUNCH_PULL_GIT_TIMEOUT_MS</code></td><td>כמה זמן לחכות לחדשות מזיכרון הצוות. ברירת המחדל: <code>5000</code></td></tr><tr><td><code>HUNCH_COMMIT_GIT_TIMEOUT_MS</code></td><td>כמה זמן מותר ל-commit של זיכרון לקחת</td></tr><tr><td><code>HUNCH_TEAM_CLONE_TIMEOUT_MS</code></td><td>כמה זמן מותר להורדה הראשונה של זיכרון הצוות לקחת</td></tr><tr><td><code>HUNCH_WORKSPACE_REFRESH</code></td><td>הערך <code>0</code>: לא לרענן ברקע את רשימת ה-worktrees</td></tr></tbody></table></div>
+<h3 id="conversation">שיחה<a class="anchor" href="#conversation" aria-label="קישור אל שיחה">#</a></h3>
+<p>המשתנים האלה גוברים על המתגים ב-<code>hooks</code>: <code>HUNCH_LEAN_GROUNDING</code>, <code>HUNCH_QUIET_EMPTY</code>, <code>HUNCH_HOOK_DAEMON</code>, <code>HUNCH_LOOP</code>, <code>HUNCH_RULE_FILES</code>, <code>HUNCH_CHAT_NOTES</code>, <code>HUNCH_RESUME</code>, <code>HUNCH_RESUME_PRIVATE</code>, <code>HUNCH_SAVE_NUDGE</code>, <code>HUNCH_DAILY_CHECK</code>.</p>
+<div class="tbl" tabindex="0" role="region" aria-label="משתנה, מה הוא עושה"><table><thead><tr><th scope="col">משתנה</th><th scope="col">מה הוא עושה</th></tr></thead><tbody><tr><td><code>HUNCH_MCP_TOOLS</code></td><td>כמו <code>mcp_tools</code> למעלה</td></tr><tr><td><code>HUNCH_PIPELINE</code></td><td>הערך <code>0</code>: לא לעקוב אחרי משימות ובדיקות</td></tr><tr><td><code>HUNCH_TASK_SELECTION</code></td><td>הערך <code>0</code>: לא לבחור זיכרון לפי המילים בבקשה שלכם</td></tr><tr><td><code>HUNCH_HOOK_DEDUP</code></td><td>הערך <code>0</code>: לחזור על זיכרון שכבר הוצג בשיחה הזאת</td></tr><tr><td><code>HUNCH_WORKTREE_OVERLAP</code></td><td>הערך <code>0</code>: לא להזכיר ש-worktree אחר משנה את אותו קובץ</td></tr><tr><td><code>HUNCH_HOOK_NPX_TIMEOUT_MS</code></td><td>כמה זמן לחכות כשצריך קודם להוריד את Hunch</td></tr><tr><td><code>HUNCH_HOOK_DAEMON_LOG</code></td><td>קובץ להודעות של תוכנית הרקע, כדי לאתר תקלה</td></tr><tr><td><code>HUNCH_RUN_ID</code></td><td>שם שתבחרו להרצה הזאת, שנרשם עם כללים חדשים</td></tr></tbody></table></div>
+<h3 id="the-rest">כל השאר<a class="anchor" href="#the-rest" aria-label="קישור אל כל השאר">#</a></h3>
+<div class="tbl" tabindex="0" role="region" aria-label="משתנה, מה הוא עושה"><table><thead><tr><th scope="col">משתנה</th><th scope="col">מה הוא עושה</th></tr></thead><tbody><tr><td><code>HUNCH_STATE_URL</code>, <code>HUNCH_STATE_TOKEN</code></td><td>הכתובת של <a href="/he/docs/state-server">שרת מצב</a>, והטוקן שלכם</td></tr><tr><td><code>HUNCH_EMBEDDER</code></td><td>הערך <code>none</code>: לא לחפש לפי משמעות</td></tr><tr><td><code>HUNCH_PARSE_CACHE</code></td><td>הערך <code>0</code>: לקרוא את כל הקוד מחדש בכל פעם</td></tr><tr><td><code>HUNCH_NO_UPDATE_CHECK</code>, <code>NO_UPDATE_NOTIFIER</code></td><td>הערך <code>1</code>: לא לחפש גרסה חדשה פעם ביום</td></tr><tr><td><code>NO_COLOR</code></td><td>הערך <code>1</code>: בלי צבעים</td></tr></tbody></table></div>
+<nav class="turn" aria-label="עוד עמודים"><a href="/he/docs/state-server"><span>הקודם</span>שרת המצב</a><a class="next" href="/docs/reference"><span>הבא</span>רשימה מלאה</a></nav>
+<p class="edit">לגרסה 2.4.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/he/settings.md">העמוד ב-GitHub</a></p>
+</main>
+<nav class="toc" aria-label="בעמוד הזה"><h2>בעמוד הזה</h2><a href="#choices-at-setup">בחירות בזמן ההתקנה</a><a href="#the-teams-settings-hunchconfigjson">ההגדרות של הצוות: ⁦.hunch/config.json⁩</a><a href="#this-machines-settings-hunchlocaljson">ההגדרות של המחשב הזה: ⁦.hunch/local.json⁩</a><a href="#words-that-should-not-be-published">מילים שלא צריכות להתפרסם</a><a href="#other-files">קבצים נוספים</a><a href="#environment-variables">משתני סביבה</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. הזיכרון של הפרויקט שלכם.</span><span><a href="/he">דף הבית</a> · <a href="/he/changelog">יומן שינויים</a> · <a href="/compare">השוואה</a> · <a href="/he/docs/privacy">פרטיות</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>
