@@ -16,7 +16,7 @@ import { addStandIn, claudeCodeVersion, hasStandIn, SERVER_HOOKS, serverHook, to
 import { planUninstall } from "../src/integrations/uninstall.js";
 import { hookPayload } from "../src/mcp/hookTool.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { cleanupDir } from "./fixtures.js";
+import { closeFirst, tidyUp } from "./fixtures.js";
 import { mkConstraint, tsxLoaderUrl } from "./helpers.js";
 
 type T = { after: (f: () => void | Promise<void>) => void };
@@ -28,7 +28,7 @@ const NEW = "2.1.354";
 
 function project(t: T, opts: { firmness?: string } = {}): { root: string; env: Record<string, string>; git: (...args: string[]) => string } {
   const top = realpathSync(mkdtempSync(join(tmpdir(), "hunch-mcphook-"))), root = join(top, "repo"), tmp = join(top, "tmp");
-  t.after(() => cleanupDir(top));
+  tidyUp(t, top);
   mkdirSync(join(root, "src"), { recursive: true }); mkdirSync(join(root, "docs")); mkdirSync(tmp);
   const git = (...args: string[]): string => execFileSync("git", ["-C", root, ...args], { env: gitEnv, encoding: "utf8" });
   git("init", "-q");
@@ -58,7 +58,7 @@ async function serve(t: T, p: { root: string; env: Record<string, string> }, cli
   await c.connect(transport);
   let open = true;
   const close = async (): Promise<void> => { if (open) { open = false; await c.close(); } };
-  t.after(close);
+  closeFirst(t, close);
   const ask = async (event: Json): Promise<Json> => {
     const { content } = await c.callTool({ name: "hunch_hook", arguments: template(event) }) as { content: Array<{ type: string; text: string }> };
     assert.equal(content.length, 1);
@@ -119,7 +119,7 @@ const withVersion = <R>(version: string, run: () => R): R => {
 };
 function repo(t: T): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "hunch-serverhooks-")));
-  t.after(() => cleanupDir(root));
+  tidyUp(t, root);
   execFileSync("git", ["-C", root, "init", "-q"]);
   writeMcpJson(root, { command: "node", args: ["/abs/dist/cli/index.js"] });
   return root;
