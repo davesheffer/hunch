@@ -1169,7 +1169,7 @@ function sayUnconnected(root: string, provider: HookProvider, evt: HunchHookInpu
  *  git: a fresh clone gets none of them. Silent once there is anything to show. */
 function hiddenMemoryLine(root: string, store?: HunchStore): string {
   try {
-    if (store && (store.privateDir || (["decisions", "constraints", "bugs", "findings"] as const).some((kind) => store.advisoryRecs(kind).length))) return "";
+    if (store && (store.privateDir || (["decisions", "constraints", "bugs", "components", "findings"] as const).some((kind) => store.advisoryRecs(kind).length))) return "";
     const rule = memoryIgnoreRule(root);
     return rule ? `Hunch has no memory here. Tell the user: ${describeMemoryIgnoreRule(rule)}` : "";
   } catch { return ""; }

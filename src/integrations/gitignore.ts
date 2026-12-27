@@ -427,8 +427,17 @@ export function memoryIgnoreRule(root: string): MemoryIgnoreRule | null {
 }
 
 /** One line telling the user their memory will not reach Git, and how to fix it. */
+/** Where a rule stands and what it says, for a person and for a model's context. The repository
+ *  writes both, so only a plain path and pattern are quoted: anything else (a character class can
+ *  hold any text, a directory any name) is named by its place alone, never shown. */
+export function ruleReference(rule: MemoryIgnoreRule): string {
+  const source = /^[\w./\\:~ -]{1,160}$/.test(rule.source) ? rule.source : "an ignore file";
+  const line = Number.isInteger(rule.line) && rule.line > 0 ? ` line ${rule.line}` : "";
+  return /^[\w.*/!-]{1,80}$/.test(rule.pattern) ? `${source}${line} (\`${rule.pattern}\`)` : `${source}${line}`;
+}
+
 export function describeMemoryIgnoreRule(rule: MemoryIgnoreRule): string {
-  return `${rule.source} line ${rule.line} (\`${rule.pattern}\`) keeps Hunch's records out of git, so other clones and cloud sessions start with no memory. Remove it, or run \`hunch private\` if that is intended.`;
+  return `${ruleReference(rule)} keeps Hunch's records out of git, so other clones and cloud sessions start with no memory. Remove it, or run \`hunch private\` if that is intended.`;
 }
 
 export type PolicyNotCommitted =
@@ -503,7 +512,7 @@ export function describePolicyNotCommitted(p: PolicyNotCommitted): string {
   const fix = p.dirIgnored
     ? "add it anyway with `git add -f .hunch/config.json` (a `!` line cannot re-include a file inside an ignored directory)"
     : "re-include it with `!.hunch/config.json`";
-  return `memory policy: ⚠ .hunch/config.json is gitignored (${p.rule.source} line ${p.rule.line}: \`${p.rule.pattern}\`) — ${routes} Commit it: ${fix}.`;
+  return `memory policy: ⚠ .hunch/config.json is gitignored (${ruleReference(p.rule)}) — ${routes} Commit it: ${fix}.`;
 }
 
 /** Whether `.gitignore` carries Hunch's private-only block: `hunch private --migrate` ran here. */
