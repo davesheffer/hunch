@@ -30,6 +30,14 @@ function note(common: string, runs: string[] = []): void {
   mkdirSync(join(common, "hunch"), { recursive: true });
   writeFileAtomic(noted(common), `${JSON.stringify({ version: HUNCH_VERSION, runs })}\n`);
 }
+/** The project's own Hunch looks at the hooks once more, for a setup that could only name a pinned download. */
+export function lookAgain(root: string): void {
+  try {
+    const common = checkoutCommonDir(root);
+    // The note stays, so that hooks somebody took out are not put back.
+    if (common && lookedWith(common)) writeFileAtomic(noted(common), "{}\n");
+  } catch { /* the next version looks */ }
+}
 /** The Node and the Hunch that the working hooks name by full path: an upgrade can take them away. */
 function programsOf(root: string): string[] {
   return [...new Set(Object.values(hookReport(root) as unknown as Record<string, { state: string; invocation?: string }>).filter((h) => h.state === "installed").flatMap((h) => (h.invocation ?? "").split(" · ").flatMap(programFiles)))];

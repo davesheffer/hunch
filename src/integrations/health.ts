@@ -7,7 +7,7 @@ import { dirname, join, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { parseJsonc, withoutBom } from "../core/jsonc.js";
 import { writeFileAtomic } from "../core/io.js";
-import { isNewerVersion } from "../core/updatecheck.js";
+import { isNewerVersion } from "../core/newerVersion.js";
 import { HUNCH_VERSION } from "../core/version.js";
 import { readConfig } from "../core/config.js";
 import { hunchPaths } from "../core/paths.js";

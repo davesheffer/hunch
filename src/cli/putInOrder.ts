@@ -6,6 +6,7 @@ import { collisionText } from "../core/leftovers.js";
 import { configNeeds, holdsEveryWrite, readAutoCommitPolicy, savingStopped } from "../core/config.js";
 import { cannotWriteIn } from "../core/io.js";
 import { hunchPaths } from "../core/paths.js";
+import { carriedByPlugin } from "../core/version.js";
 import { notEnglish } from "../core/saidRules.js";
 import { topicCollisions } from "../core/topics.js";
 import { isGitRepo, isLinkedWorktree, syncExistingHunch, unpushedMemory } from "../extractors/git.js";
@@ -62,7 +63,8 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
   if (git) await attempt("Git hooks", () => {
     // A clone, or a folder that became a Git project after the setup: what the first assistant session would do.
     if (cloneHooksLine(root, () => store)) { did.push("Added Hunch's Git hooks to this copy: what is saved here goes along with your commits"); return; }
-    if (isLinkedWorktree(root)) return;
+    // The plugin's own copy is not what this project's hooks should run.
+    if (isLinkedWorktree(root) || carriedByPlugin()) return;
     const fixed = refreshGitHooks(root, resolveInvocation().shell);
     if (fixed.length) did.push(`Brought Hunch's Git hooks up to date: ${fixed.join(", ")}`);
   });

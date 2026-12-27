@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!-- Written by `npm run docs:site` from docs/privacy.md. Change that file and run it again. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Privacy — Hunch docs</title>
+<meta name="description" content="What Hunch reads, keeps and sends, and how to delete it." />
+<meta property="og:title" content="Privacy" />
+<meta property="og:description" content="What Hunch reads, keeps and sends, and how to delete it." />
+<meta property="og:image" content="https://www.hunchmemory.com/hunch-og.png" />
+<link rel="canonical" href="https://www.hunchmemory.com/docs/privacy" />
+<link rel="icon" href="/hunch-mark.svg" type="image/svg+xml" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/brand.css" />
+<link rel="stylesheet" href="/navigation.css" />
+<link rel="stylesheet" href="/night.css" />
+<link rel="stylesheet" href="/docs.css" />
+<script defer src="/navigation.js"></script>
+<script defer src="/docs.js"></script>
+</head>
+<body class="docs">
+<a class="skip" href="#main">Skip to content</a>
+<nav class="nav" aria-label="Main">
+  <div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>hunch</a>
+    <div class="nav-links">
+      <a href="/#how" class="hide-s">How it works</a>
+      <a href="/#signoff" class="hide-s">Sign-off</a>
+      <a href="/docs" class="hide-xs" aria-current="true">Docs</a>
+      <a href="/blog" class="hide-xs">Blog</a>
+      <a href="/changelog" class="hide-s">Changelog</a>
+      <a href="https://github.com/davesheffer/hunch" class="hide-s">GitHub</a>
+      <a class="btn" href="/#start">Get started</a>
+    </div>
+  </div>
+</nav>
+<div class="shell">
+<aside class="side"><button type="button" class="find"><span>Search the docs</span><kbd>/</kbd></button>
+<details class="menu"><summary>Privacy</summary><nav aria-label="Documentation">
+<a class="top" href="/docs">Overview</a>
+<div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
+<div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a><a href="/docs/privacy" aria-current="page">Privacy</a></div>
+</nav></details></aside>
+<main id="main" tabindex="-1">
+<p class="where">Look something up</p>
+<h1 id="privacy">Privacy<a class="anchor" href="#privacy" aria-label="Link to Privacy">#</a></h1>
+<p><strong>Hunch runs on your computer. It has no server, no account and no telemetry.</strong> What it remembers is in files in your own project. We don't receive your code, your messages or your memory, and we can't see who uses Hunch.</p>
+<p>This page covers Hunch itself, its plugin for Claude, its extension for VS Code, and this website.</p>
+<h2 id="where-your-memory-is">Where your memory is<a class="anchor" href="#where-your-memory-is" aria-label="Link to Where your memory is">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="What, Where"><table><thead><tr><th scope="col">What</th><th scope="col">Where</th></tr></thead><tbody><tr><td>Decisions, rules, bugs and findings</td><td><code>.hunch/</code> in your project. They go into your Git history, and to everyone who can read the repository</td></tr><tr><td>Private and team memory</td><td>A separate Git repository that you name. See <a href="/docs/private-work">Private work</a> and <a href="/docs/team">Team</a></td></tr><tr><td>The search index, and a log of which memory your assistant was shown</td><td><code>.hunch-cache/</code> and ignored files in <code>.hunch/</code>. They are not committed. The log names files, commands and records, with no text of your messages. Details of a task go after 90 days</td></tr><tr><td>Notes for this copy of the project</td><td><code>.git/hunch/</code></td></tr><tr><td>Your answers, such as &quot;always update&quot;, the last version check, and a random name for this computer</td><td>A folder <code>hunch</code> in your user's cache folder and in your user's settings folder: <code>~/.cache/hunch</code> and <code>~/.config/hunch</code> on Linux</td></tr><tr><td>Short notes for running sessions</td><td>The system's temporary folder</td></tr></tbody></table></div>
+<p>What looks like a password or key is left out of a record.</p>
+<p>Apart from what is saved as memory, Hunch does not keep what you write in a conversation. Two settings change that, and both are off until you turn them on. With <a href="/docs/settings"><code>chat_notes</code></a>, your messages are kept on this computer until your next commit, for at most three days, so that the saved decision knows the reason. With <code>&quot;taskTitles&quot;: &quot;prompt&quot;</code> in <code>.hunch/local.json</code>, a task is named after the first line of your message.</p>
+<h2 id="what-hunch-reads">What Hunch reads<a class="anchor" href="#what-hunch-reads" aria-label="Link to What Hunch reads">#</a></h2>
+<p>The memory, your project's files and its Git history. When your assistant tells Hunch about an event, Hunch also gets your message, and the tool that is used with its input and result. Where needed it reads the end of the conversation file that your assistant keeps on your disk. All of this happens on your computer.</p>
+<h2 id="what-leaves-your-computer">What leaves your computer<a class="anchor" href="#what-leaves-your-computer" aria-label="Link to What leaves your computer">#</a></h2>
+<div class="tbl" tabindex="0" role="region" aria-label="What, When, Where it goes, Turn it off"><table><thead><tr><th scope="col">What</th><th scope="col">When</th><th scope="col">Where it goes</th><th scope="col">Turn it off</th></tr></thead><tbody><tr><td>A question for the newest version. It names the package <code>@davesheffer/hunch</code> and nothing about you or your project</td><td>At most once a day, when you run an installed <code>hunch</code> in a terminal, and with <code>hunch doctor</code> and <code>hunch update</code></td><td>The npm registry</td><td><code>HUNCH_NO_UPDATE_CHECK=1</code> for the daily one</td></tr><tr><td>The download of Hunch</td><td>The first time <code>npx</code> runs a version, and with <code>hunch update</code></td><td>The npm registry</td><td>Install Hunch in the project</td></tr><tr><td>Your memory</td><td>Only if you gave it a repository of its own: when something is saved, and when it is brought up to date</td><td>That repository, with your own Git access</td><td>Keep the memory in the project</td></tr><tr><td>The change and message of a commit, to draft a decision from it. With <code>chat_notes</code> on, also what you said before it</td><td>When you commit from Claude Code or Codex, or named an assistant for it</td><td>That assistant, run on your computer with your own subscription</td><td><code>hunch provider deterministic</code></td></tr><tr><td>A question for the pull request that a commit names, to read its text for the draft</td><td>With such drafts, if GitHub's <code>gh</code> is installed</td><td>GitHub, with your own <code>gh</code> sign-in</td><td><code>HUNCH_PR_CONTEXT=0</code></td></tr><tr><td>The same text for a draft</td><td>Only if you set <code>HUNCH_SYNTH_BASE_URL</code></td><td>The address you set</td><td>Take the setting out</td></tr><tr><td>The download of a language model</td><td>Only if you installed the extra package for <a href="/docs/ask-hunch#search-by-meaning">search by meaning</a>, at its first use</td><td>Hugging Face. The search itself runs on your computer</td><td>Take the package out</td></tr></tbody></table></div>
+<p>Hunch also gives memory to your assistant. That is what it is for. The memory becomes part of the conversation, so the terms of your assistant's maker apply to it.</p>
+<p>Each of these services sees your internet address, as with any request, and has its own privacy terms.</p>
+<h2 id="the-plugin-for-claude">The plugin for Claude<a class="anchor" href="#the-plugin-for-claude" aria-label="Link to The plugin for Claude">#</a></h2>
+<p><a href="/docs/plugin">The plugin</a> carries its own copy of Hunch. It asks for no newer version and downloads no packages. It works on your computer, or on the cloud machine of your session. If you say yes to adding Hunch to a project, the files it writes start the project's own Hunch through <code>npx</code>, as in the table above.</p>
+<h2 id="this-website">This website<a class="anchor" href="#this-website" aria-label="Link to This website">#</a></h2>
+<p>The website has no sign-up and no forms. It is hosted by Vercel, which handles the requests. It uses Vercel Web Analytics and Speed Insights, which count page views and measure how fast pages load. The fonts come from Google Fonts, so your browser asks Google for them.</p>
+<h2 id="how-long-things-are-kept-and-how-to-delete-them">How long things are kept, and how to delete them<a class="anchor" href="#how-long-things-are-kept-and-how-to-delete-them" aria-label="Link to How long things are kept, and how to delete them">#</a></h2>
+<p>Your memory stays until you delete it. Short notes for sessions are cleared by Hunch or by your system.</p>
+<ul><li><strong>In a project:</strong> <code>hunch uninstall</code> removes what Hunch set up, and <code>hunch uninstall --purge</code> the memory too. What was committed stays in your Git history.</li><li><strong>On your computer:</strong> delete the two <code>hunch</code> folders named above.</li><li><strong>The plugin:</strong> remove it in your Claude settings, or with <code>/plugin</code> in Claude Code.</li></ul>
+<p>We hold no data about you, so there is nothing we could look up or delete.</p>
+<h2 id="children">Children<a class="anchor" href="#children" aria-label="Link to Children">#</a></h2>
+<p>Hunch is a tool for people who write software. It is not meant for children.</p>
+<h2 id="questions-and-changes">Questions and changes<a class="anchor" href="#questions-and-changes" aria-label="Link to Questions and changes">#</a></h2>
+<p>Ask in the <a href="https://github.com/davesheffer/hunch/issues">issues on GitHub</a>, which are public. When something on this page changes, the <a href="https://github.com/davesheffer/hunch/commits/main/docs/privacy.md">history of the file</a> shows what and when.</p>
+<nav class="turn" aria-label="More pages"><a href="/docs/rule-lifecycle"><span>Before</span>The life of a rule</a></nav>
+<p class="edit">For version 2.3.0. <a href="https://github.com/davesheffer/hunch/blob/main/docs/privacy.md">This page on GitHub</a></p>
+</main>
+<nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#where-your-memory-is">Where your memory is</a><a href="#what-hunch-reads">What Hunch reads</a><a href="#what-leaves-your-computer">What leaves your computer</a><a href="#the-plugin-for-claude">The plugin for Claude</a><a href="#this-website">This website</a><a href="#how-long-things-are-kept-and-how-to-delete-them">How long things are kept, and how to delete them</a><a href="#children">Children</a><a href="#questions-and-changes">Questions and changes</a></nav>
+</div>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="/docs/privacy">Privacy</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>

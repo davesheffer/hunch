@@ -47,3 +47,4 @@ The memory lives in your git repository, as files. It works with Claude Code, Co
 | [Reference](reference.md) | Every command and every assistant tool |
 | [Which actions need a person](person-actions.md) | The full list, and how Hunch checks it |
 | [The life of a rule](rule-lifecycle.md) | Draft, active, challenged and retired |
+| [Privacy](privacy.md) | What Hunch reads, keeps and sends, and how to delete it |

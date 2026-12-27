@@ -129,5 +129,5 @@ if (mode === "mcp") {
   // No memory here yet: the tools come when it is added, without a new session.
   else require("./above.cjs").above(APP, () => (here ? [here] : inside(home).map((d) => P.join(home, d.name))).filter(hasMemory).slice(0, 40), !!here);
 } else if (mode === "add" || mode === "no") require("./offer.cjs").settle(mode, process.argv[3]).then((code) => { process.exitCode = code; });
-else if (["update", "always", "ask"].includes(mode)) require("./update.cjs").update(mode, process.argv[3], process.argv[4]).then((code) => { process.exitCode = code; });
+else if (["update", "always", "ask"].includes(mode)) require("./update.cjs").update(mode, process.argv[3]).then((code) => { process.exitCode = code; });
 else { let text = ""; process.stdin.setEncoding("utf8").on("data", (c) => (text += c)).on("end", () => { hook(text).catch((x) => log("error " + x.message)); }); }

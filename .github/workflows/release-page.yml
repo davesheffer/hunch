@@ -1,5 +1,7 @@
 # After a version is on npm: its page on GitHub, with the notes from the changelog and the plugin
-# for a Claude account (hunch-global.zip) to download. Publishes nothing to npm.
+# for a Claude account (hunch-global.zip) to download. The same plugin goes to the branch `plugin`,
+# where Claude can install it from. Publishes nothing to npm. No workflow listens to that branch, and
+# a push with this job's own token starts none.
 name: Release page
 
 on:
@@ -14,6 +16,11 @@ on:
 
 permissions:
   contents: read
+
+# Two releases close together take turns on the branch.
+concurrency:
+  group: release-page
+  cancel-in-progress: false
 
 jobs:
   page:
@@ -40,7 +47,6 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: npm ci
-      - run: npm run build
       - name: Put the plugin together
         run: |
           node tooling/build-plugin.mjs "$RUNNER_TEMP/plugin"
@@ -53,3 +59,9 @@ jobs:
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
           gh release upload "$TAG" "$RUNNER_TEMP/hunch-global.zip" --clobber
+      - name: Bring the plugin branch up to date
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          node tooling/plugin-branch.mjs "$RUNNER_TEMP/plugin" "https://github.com/$GITHUB_REPOSITORY.git"

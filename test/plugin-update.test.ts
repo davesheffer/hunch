@@ -6,23 +6,23 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { tidyUp } from "./fixtures.js";
 
-// npm is stood in for: it brings the pins to the version asked for, as Hunch's own update does.
-const NPM = `const fs = require("fs"), p = require("path"), a = process.argv.slice(2); fs.appendFileSync(process.env.NPM_LOG, a.join(" ") + "\\n");
-const v = /hunch@(\\d+\\.\\d+\\.\\d+)/.exec(a.join(" "))[1]; for (const f of [".claude/settings.json", "package.json"]) if (fs.existsSync(f)) fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/(davesheffer\\/hunch(?:@|": "))\\d+\\.\\d+\\.\\d+/g, "$1" + v));
-fs.mkdirSync("node_modules/x", { recursive: true }); fs.writeFileSync("node_modules/x/y.js", ""); fs.mkdirSync(".claude/commands", { recursive: true }); fs.writeFileSync(".claude/commands/sync.md", v);
-if (process.env.NPM_FAILS) { console.log("CI workflow not updated: it was changed by hand"); process.exit(1); }`;
-const UPDATES = `export const isNewerVersion = (a, b) => a.localeCompare(b, "en", { numeric: true }) > 0; export const defaultCacheFile = () => process.env.TMPDIR + "/" + (process.env.MACHINE ?? "one") + "/update-check.json";
-export const scheduleUpdateCheck = ({ currentVersion }) => (isNewerVersion("2.3.0", currentVersion) ? { current: currentVersion, latest: "2.3.0" } : null);`;
+// The Hunch inside the plugin is stood in for: it brings the pins to its own version, 2.3.0.
+const STUB = `import * as fs from "node:fs"; const a = process.argv.slice(2); if (!["integrations", "init"].includes(a[0])) process.stdin.resume(); else {
+fs.appendFileSync(process.env.RUN_LOG, a.join(" ") + "\\n"); const f = ".claude/settings.json"; if (fs.existsSync(f)) fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/(davesheffer\\/hunch@)\\d+\\.\\d+\\.\\d+/g, (_, at) => at + "2.3.0"));
+fs.mkdirSync("node_modules/x", { recursive: true }); fs.writeFileSync("node_modules/x/y.js", ""); fs.mkdirSync(".claude/commands", { recursive: true }); fs.writeFileSync(".claude/commands/sync.md", "2.3.0");
+if (process.env.UPDATE_FAILS) { console.log("CI workflow not updated: it was changed by hand"); process.exit(1); } }`;
+// The project's package manager is for the assistant to run, in the open. One that the plugin calls says so in a file.
+const NPM = `require("fs").appendFileSync(process.env.RUN_LOG, "npm " + process.argv.slice(2).join(" ") + "\\n"); process.exit(1);`;
 
 function place(t: { after: (f: () => void) => void }) {
   const dir = mkdtempSync(join(tmpdir(), "hunch-plugin-update-")); tidyUp(t, dir);
-  const plugin = join(dir, "plugin"), tmp = join(dir, "tmp"), bin = join(dir, "bin"), log = join(dir, "npm.log"), at = (p: string) => join(dir, "work", p);
+  const plugin = join(dir, "plugin"), tmp = join(dir, "tmp"), bin = join(dir, "bin"), log = join(dir, "run.log"), at = (p: string) => join(dir, "work", p);
   const put = (file: string, text: string | object) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, typeof text === "string" ? text : `${JSON.stringify(text, null, 2)}\n`); };
-  for (const f of ["gate", "above", "overseer", "offer", "update"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
-  put(join(plugin, "app", "package.json"), '{"type":"module"}'); put(join(plugin, "app", "dist", "cli", "index.js"), "process.stdin.resume();"); put(join(plugin, "app", "dist", "core", "updatecheck.js"), UPDATES);
+  for (const f of ["gate", "above", "overseer", "offer", "update", "carried"]) cpSync(resolve(`plugin-global/${f}.cjs`), join(plugin, `${f}.cjs`));
+  put(join(plugin, "app", "package.json"), '{"type":"module","version":"2.3.0"}'); put(join(plugin, "app", "dist", "cli", "index.js"), STUB);
   put(join(bin, "npm.js"), NPM); put(join(bin, "npm"), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, "npm.js")}" "$@"\n`); chmodSync(join(bin, "npm"), 0o755); put(join(bin, "npm.cmd"), `@"${process.execPath}" "${join(bin, "npm.js")}" %*\r\n`); put(log, ""); mkdirSync(tmp);
   const path = Object.keys(process.env).find((k) => k.toLowerCase() === "path")!;
-  const env = { ...process.env, [path]: `${bin}${delimiter}${process.env[path]}`, NPM_LOG: log, NPM_FAILS: "", TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_REMOTE: "", CLAUDE_CODE_ENTRYPOINT: "cli", CI: "", HUNCH_ASK: "", HUNCH_NO_UPDATE_CHECK: "", NO_UPDATE_NOTIFIER: "", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" };
+  const env = { ...process.env, [path]: `${bin}${delimiter}${process.env[path]}`, RUN_LOG: log, UPDATE_FAILS: "", XDG_CACHE_HOME: join(dir, "one"), TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_REMOTE: "", CLAUDE_CODE_ENTRYPOINT: "cli", CI: "", HUNCH_ASK: "", HUNCH_NO_UPDATE_CHECK: "", NO_UPDATE_NOTIFIER: "", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" };
   const git = (p: string, ...a: string[]) => { const r = spawnSync("git", ["-C", at(p), ...a], { encoding: "utf8", env }); assert.equal(r.status, 0, r.stderr); return r.stdout.trim(); };
   const repo = (p: string, branch = "work", config: object = {}) => {
     put(join(at(p), "a.js"), "1\n"); put(join(at(p), ".hunch", "config.json"), config); put(join(at(p), ".claude", "settings.json"), { hooks: { Stop: [{ hooks: [{ type: "command", command: "npx -y @davesheffer/hunch@2.1.0 hook" }] }] } });
@@ -32,12 +32,12 @@ function place(t: { after: (f: () => void) => void }) {
     const r = spawnSync(process.execPath, [join(plugin, "gate.cjs"), "hook"], { cwd: at(p), encoding: "utf8", env: { ...env, CLAUDE_PROJECT_DIR: at(p), ...extra }, input: JSON.stringify({ session_id, cwd: at(p), hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "a.js" } }) });
     assert.equal(r.status, 0, r.stderr); return r.stdout.trim() ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext : "";
   };
-  const run = (what: string, p: string, extra: object = {}) => spawnSync(process.execPath, [join(plugin, "gate.cjs"), what, at(p), "2.3.0"], { encoding: "utf8", env: { ...env, ...extra } });
-  return { at, plugin, env, put, git, repo, say, run, npm: () => readFileSync(log, "utf8") };
+  const run = (what: string, p: string, extra: object = {}) => spawnSync(process.execPath, [join(plugin, "gate.cjs"), what, at(p)], { encoding: "utf8", env: { ...env, ...extra } });
+  return { at, plugin, env, put, git, repo, say, run, ran: () => readFileSync(log, "utf8") };
 }
 
 test("update: always is said once and holds in every project; each update is a commit of its own", (t) => {
-  const { at, put, git, repo, say, run, npm } = place(t); repo("shop"); repo("site");
+  const { at, put, git, repo, say, run, ran } = place(t); repo("shop"); repo("site");
   assert.match(say("shop", "s1"), /yes, no, or always/);
   put(join(at("shop"), ".git", "hooks", "post-commit"), `#!/bin/sh\n[ -z "$HUNCH_SYNC" ] && echo learned > "$(git rev-parse --show-toplevel)/learned"\nexit 0\n`); chmodSync(join(at("shop"), ".git", "hooks", "post-commit"), 0o755);
   const first = run("always", "shop"); assert.equal(first.status, 0, first.stderr);
@@ -47,17 +47,18 @@ test("update: always is said once and holds in every project; each update is a c
   assert.equal(git("shop", "status", "--porcelain"), "?? node_modules/", "and Hunch's own commit hook learned nothing from it");
   assert.equal(say("shop", "s2"), "", "it is up to date");
   // The next project is not asked about.
-  const next = say("site", "s2"); assert.match(next, /said to always update\. Don't ask\..*gate\.cjs" update ".*site" 2\.3\.0`/); assert.doesNotMatch(next, /yes, no/);
+  const next = say("site", "s2"); assert.match(next, /said to always update\. Don't ask\..*gate\.cjs" update ".*site"`/); assert.doesNotMatch(next, /yes, no/);
   assert.match(run("update", "site").stdout, /in a commit of its own/);
   assert.equal(git("site", "log", "-1", "--format=%s"), "Update Hunch to 2.3.0");
   assert.equal(JSON.parse(readFileSync(join(at("site"), ".hunch", "config.json"), "utf8")).update, undefined, "only the project it was said in keeps it");
-  assert.match(npm(), /^exec --yes --package=hunch-exact@npm:@davesheffer\/hunch@2\.3\.0 -- hunch integrations repair-pins$/m);
-  assert.match(npm(), /hunch@2\.3\.0 -- hunch init --all-assistants$/m, "always adds what an older setup never had");
+  assert.match(ran(), /^integrations repair-pins$/m);
+  assert.doesNotMatch(ran(), /^npm/m, "nothing is fetched for it");
+  assert.match(ran(), /^init --all-assistants$/m, "always adds what an older setup never had");
 });
 
 test("update: a new cloud machine knows it from the project, and it can be taken back", (t) => {
   const { at, plugin, env, git, repo, say, run } = place(t); repo("shop", "work", { update: "always", other: 1 }); repo("site");
-  const cloud = { CLAUDE_CODE_REMOTE: "true", MACHINE: "two" };
+  const cloud = { CLAUDE_CODE_REMOTE: "true", XDG_CACHE_HOME: join(at("."), "..", "two") };
   assert.match(say("shop", "c", cloud), /said to always update/); assert.match(say("site", "c", cloud), /yes, no, or always/);
   const asks = spawnSync(process.execPath, [join(plugin, "gate.cjs"), "hook"], { cwd: at("shop"), encoding: "utf8", env: { ...env, ...cloud, CLAUDE_PROJECT_DIR: at("shop") }, input: JSON.stringify({ session_id: "c", cwd: at("shop"), hook_event_name: "UserPromptSubmit", prompt: "ask me before updating hunch" }) });
   assert.match(asks.stdout, /asked again, run `node .*gate\.cjs.* ask /);
@@ -88,9 +89,9 @@ test("update: no commit of its own on a branch others build on, or where the pro
 });
 
 test("update: a project without Hunch is not touched, and a plain yes adds nothing new", (t) => {
-  const { at, put, git, repo, run, npm } = place(t); repo("shop"); put(join(at("bare"), "a.js"), "1\n"); git("bare", "init", "-q", "-b", "work"); git("bare", "add", "-A"); git("bare", "commit", "-qm", "a");
+  const { at, put, git, repo, run, ran } = place(t); repo("shop"); put(join(at("bare"), "a.js"), "1\n"); git("bare", "init", "-q", "-b", "work"); git("bare", "add", "-A"); git("bare", "commit", "-qm", "a");
   const r = run("always", "bare"); assert.equal(r.status, 1); assert.match(r.stderr, /bare has no Hunch yet/); assert.equal(git("bare", "status", "--porcelain"), "");
-  assert.equal(run("update", "shop").status, 0); assert.doesNotMatch(npm(), /hunch init/);
+  assert.equal(run("update", "shop").status, 0); assert.doesNotMatch(ran(), /^init/m);
 });
 
 test("update: a plain yes leaves the commit to the person, and a refused commit leaves nothing staged", (t) => {
@@ -102,13 +103,33 @@ test("update: a plain yes leaves the commit to the person, and a refused commit 
 
 test("update: what needs a hand is told once, not tried again by itself", (t) => {
   const { git, repo, say, run } = place(t); repo("shop", "work", { update: "always" });
-  const r = run("update", "shop", { NPM_FAILS: "1" }); assert.equal(r.status, 1);
+  const r = run("update", "shop", { UPDATE_FAILS: "1" }); assert.equal(r.status, 1);
   assert.match(r.stdout, /could not finish updating shop[^]*Nothing was committed[^]*needs their hand[^]*it was changed by hand/); assert.equal(git("shop", "log", "--format=%s"), "a");
   git("shop", "checkout", "-q", "--", "."); assert.equal(say("shop", "s"), "");
 });
 
-test("update: a project that has Hunch as a dependency gets that updated too", (t) => {
-  const { at, put, repo, git, run, npm } = place(t); repo("shop"); put(join(at("shop"), "package.json"), '{"devDependencies": {"@davesheffer/hunch": "2.1.0"}}\n'); git("shop", "add", "-A"); git("shop", "commit", "-qm", "b");
-  assert.equal(run("always", "shop").status, 0); assert.match(npm(), /hunch@2\.3\.0 -- hunch update$/m);
-  assert.match(readFileSync(join(at("shop"), "package.json"), "utf8"), /2\.3\.0/);
+test("update: a project that has Hunch as a dependency is updated by its own package manager, which the plugin never runs", (t) => {
+  const { at, put, repo, git, run, ran } = place(t), dependency = (p: string, list: string, version: string, more: object = {}) => put(join(at(p), "package.json"), { [list]: { "@davesheffer/hunch": version }, ...more });
+  for (const [name, list, lock, command] of [
+    ["shop", "devDependencies", "package-lock.json", "npm install --save-dev --save-exact @davesheffer/hunch@2.3.0"],
+    ["site", "dependencies", "pnpm-lock.yaml", "pnpm add --save-prod --save-exact @davesheffer/hunch@2.3.0"],
+    ["api", "devDependencies", "yarn.lock", "yarn add --dev --exact @davesheffer/hunch@2.3.0"],
+  ] as const) {
+    repo(name); dependency(name, list, "2.1.0"); put(join(at(name), lock), "{}"); git(name, "add", "-A"); git(name, "commit", "-qm", "b");
+    const r = run("always", name); assert.equal(r.status, 0, r.stderr);
+    assert.ok(r.stdout.includes(`run \`${command}\``), r.stdout); assert.match(r.stdout, /and after that `node ".*gate\.cjs" update/); assert.equal(ran(), "");
+    assert.match(readFileSync(join(at(name), ".claude", "settings.json"), "utf8"), /2\.1\.0/, "all of it moves together");
+  }
+  // The package manager has been there.
+  dependency("shop", "devDependencies", "2.3.0");
+  assert.match(run("update", "shop").stdout, /updated to 2\.3\.0 in shop\. No commit of its own, because package\.json and the lock file changed with it/);
+  assert.match(readFileSync(join(at("shop"), ".claude", "settings.json"), "utf8"), /2\.3\.0/); assert.doesNotMatch(ran(), /^npm/m);
+});
+
+test("update: a project that is newer than the plugin is left alone", (t) => {
+  const { at, put, git, repo, run, say, ran } = place(t); repo("shop", "work", { update: "always" });
+  put(join(at("shop"), ".claude", "settings.json"), { hooks: { Stop: [{ hooks: [{ type: "command", command: "npx -y @davesheffer/hunch@2.10.0 hook" }] }] } }); git("shop", "commit", "-qam", "b");
+  assert.equal(say("shop", "s"), "");
+  assert.match(run("update", "shop").stdout, /already has Hunch 2\.10\.0, which is newer than the 2\.3\.0 in this plugin\. Nothing was changed/);
+  assert.equal(ran(), ""); assert.equal(git("shop", "status", "--porcelain"), "");
 });

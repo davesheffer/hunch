@@ -1,0 +1,84 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, resolve } from "node:path";
+import { cleanupDir } from "./helpers.js";
+import { hunchCliArgs } from "./cli-invocation.js";
+import { tidyUp } from "./fixtures.js";
+// @ts-expect-error build tooling is plain JavaScript
+import { releasedVersion } from "../tooling/bundle-parts.mjs";
+
+// The folder that people install and that the plugin directory reads, held to the directory's rules that can be checked here.
+const dir = mkdtempSync(join(tmpdir(), "hunch-plugin-dir-")), out = join(dir, "plugin");
+after(() => cleanupDir(dir));
+const build = (to: string) => spawnSync(process.execPath, [resolve("tooling/build-plugin.mjs"), to], { encoding: "utf8" });
+const built = build(out);
+const files = built.status === 0 ? (readdirSync(out, { recursive: true, withFileTypes: true })).map((e) => ({ e, path: relative(out, join(e.parentPath, e.name)).replace(/\\/g, "/") })) : [];
+const text = (f: string) => readFileSync(join(out, f), "utf8");
+const MiB = 1024 * 1024;
+
+test("plugin directory: it builds into a new folder and never writes over one", () => {
+  assert.equal(built.status, 0, built.stderr);
+  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "LICENSE", "NOTICE", "README.md", "THIRD-PARTY-LICENSES.txt", "above.cjs", "app", "carried.cjs", "gate.cjs", "hooks", "offer.cjs", "overseer.cjs", "update.cjs"]);
+  assert.match(build(out).stderr, /exists already/);
+});
+
+test("plugin directory: few, small, plain files and no secrets, links or packages", () => {
+  const plain = files.filter(({ e }) => !e.isDirectory());
+  assert.ok(plain.length > 10 && plain.length <= 400, `${plain.length} files`);
+  for (const { path } of plain) {
+    const at = lstatSync(join(out, path)); assert.ok(at.isFile(), path); assert.ok(at.size <= 4.5 * MiB, `${path}: ${at.size}`);
+    assert.doesNotMatch(path, /(?:^|\/)(?:node_modules|\.git|\.env[^/]*|\.npmrc|\.DS_Store|CLAUDE\.md|\.gitattributes)(?:\/|$)|\.(?:node|exe|dll|so|dylib|zip|tgz|pem|key|map)$/);
+  }
+});
+
+test("plugin directory: its page says who made it and where to read on", () => {
+  const p = JSON.parse(text(".claude-plugin/plugin.json"));
+  assert.equal(p.name, "hunch-global", "a new upload takes the place of the old one"); assert.equal(p.displayName, "Hunch");
+  assert.equal(p.version, JSON.parse(readFileSync("package.json", "utf8")).version);
+  assert.ok(p.description.length > 40 && p.author.name && p.license); for (const url of [p.homepage, p.privacyPolicyUrl, p.repository]) assert.match(url, /^https:\/\//);
+  const readme = text("README.md"); assert.ok(readme.split(/\s+/).length >= 40); assert.match(readme, /privacy/i);
+  for (const f of ["LICENSE", "NOTICE"]) assert.equal(text(f), readFileSync(f, "utf8"));
+  const icon = readFileSync(join(out, ".claude-plugin", "icon.png"));
+  assert.equal(icon.subarray(1, 4).toString(), "PNG"); assert.equal(icon.readUInt32BE(16), 1024); assert.equal(icon.readUInt32BE(20), 1024); assert.ok(icon.length < 2 * MiB);
+});
+
+test("plugin directory: its own scripts start no package manager and reach no address", () => {
+  for (const { path } of files.filter((f) => /^[^/]+\.cjs$/.test(f.path))) {
+    const code = text(path);
+    assert.doesNotMatch(code, /(?:spawn|exec|fork)\w*\(\s*["'`](?:npm|npx|pnpm|yarn|bun|bunx|curl|wget)\b/, path);
+    assert.doesNotMatch(code, /https?:\/\/|fetch\(|require\("(?:node:)?(?:https?|net|dgram)"\)/, path);
+  }
+  for (const f of files.filter((x) => x.path.endsWith(".js"))) assert.doesNotMatch(text(f.path), /https:\/\/registry\.npmjs\.org/, f.path);
+  assert.doesNotMatch(text(".mcp.json") + text("hooks/hooks.json"), /\bnp[mx]\b|\.\.\//);
+});
+
+test("plugin directory: the Hunch in it runs by itself and names a version that npm has", (t) => {
+  const project = mkdtempSync(join(tmpdir(), "hunch-plugin-run-")); tidyUp(t, project);
+  const shop = join(project, "shop"), git = (...a: string[]) => spawnSync("git", ["-C", shop, "-c", "user.name=T", "-c", "user.email=t@example.com", ...a], { encoding: "utf8" });
+  mkdirSync(join(shop, "src"), { recursive: true }); git("init", "-q", "-b", "main"); writeFileSync(join(shop, "src", "a.ts"), "export function a() { return 1; }\n"); git("add", "-A"); git("commit", "-qm", "a");
+  // No package manager to be found, and nowhere to fetch from.
+  const env = { ...process.env, HOME: project, USERPROFILE: project, XDG_CACHE_HOME: join(project, "cache"), XDG_CONFIG_HOME: join(project, "config"), npm_config_registry: "http://127.0.0.1:9", HUNCH_BY_PLUGIN: "" };
+  const r = spawnSync(process.execPath, [join(out, "gate.cjs"), "add", shop], { encoding: "utf8", env });
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`); assert.match(r.stdout, /for every assistant and every teammate/);
+  const released = JSON.parse(text("app/package.json")).version, pinned = readFileSync(join(shop, ".mcp.json"), "utf8");
+  assert.match(released, /^\d+\.\d+\.\d+$/); assert.ok(pinned.includes(`@davesheffer/hunch@${released}`), pinned); assert.ok(!pinned.includes(out), "nothing names this computer's plugin folder");
+  for (const f of [".claude/settings.json", ".cursor/mcp.json", ".codex/config.toml", "AGENTS.md", "CLAUDE.md"]) assert.ok(existsSync(join(shop, f)), f);
+  const hook = readFileSync(join(shop, ".git", "hooks", "post-commit"), "utf8"); assert.ok(hook.includes(`hunch@${released}`)); assert.ok(!hook.includes(out));
+
+  // The project's own Hunch makes up for what the plugin can't do: it has no parsers, and its folder doesn't stay.
+  const own = (input: string, ...args: string[]) => { const x = spawnSync(process.execPath, hunchCliArgs(...args), { cwd: shop, encoding: "utf8", input, env: { ...env, CLAUDE_PROJECT_DIR: shop, HUNCH_HOOK_DAEMON: "0", HUNCH_SYNTH_PROVIDER: "deterministic", CI: "", GIT_AUTHOR_NAME: "T", GIT_AUTHOR_EMAIL: "t@example.com", GIT_COMMITTER_NAME: "T", GIT_COMMITTER_EMAIL: "t@example.com" } }); assert.equal(x.status, 0, x.stderr); };
+  own(JSON.stringify({ hook_event_name: "SessionStart", session_id: "s", source: "startup", cwd: shop }), "hook", "--provider", "claude");
+  assert.ok(!readFileSync(join(shop, ".git", "hooks", "post-commit"), "utf8").includes(`hunch@${released}`), "the Git hooks run the installed copy");
+  git("add", "-A"); spawnSync("git", ["-C", shop, "-c", "core.hooksPath=/dev/null", "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "Add Hunch"]);
+  own("", "sync", "--from-hook", "--quiet");
+  assert.ok(existsSync(join(shop, ".hunch", "symbols", "index.json")), "the first commit brings the graph");
+  assert.ok(readdirSync(join(shop, ".hunch", "components")).length > 0, "and the components");
+});
+
+test("plugin directory: a pre-release sets projects up with the last released version", () => {
+  const log = "# Changelog\n\n## 2.4.0 — not out yet\n\n## 2.3.0 — 2026-12-26\n\n## 2.2.0 — 2026-12-20\n";
+  assert.equal(releasedVersion("2.4.0-beta.1", log), "2.3.0"); assert.equal(releasedVersion("2.4.0", log), "2.4.0"); assert.equal(releasedVersion("1.0.0-beta.1", "# Changelog\n"), null);
+});
