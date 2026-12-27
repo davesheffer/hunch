@@ -994,7 +994,7 @@ test("§9 memory-policy migrate in a linked worktree with an untracked .hunch/ s
     assert.equal(r.status, 1, r.out);
     assert.match(r.stdout, /CLAUDE\.md STILL PUBLISHES private record\(s\): con_mpc674moved/);
     assert.match(r.stdout, /remove those rule lines by hand/);
-    const forced = cli(f, ["grounding", "--refresh", "--force"], { HUNCH_PRIVATE_DIR: overlay }, linked);
+    const forced = cli(f, ["grounding", "--refresh", "--force"], { HUNCH_PRIVATE_DIR: overlay, HUNCH_SYNC: "" }, linked);
     assert.match(readFileSync(join(linked, "CLAUDE.md"), "utf8"), /con_mpc674moved/, `a forced refresh does nothing here, so it is not advised: ${forced.out}`);
     // Follow the advice.
     const file = join(linked, "CLAUDE.md");

@@ -114,7 +114,7 @@ test("merge lag: identical count lines merge silently, the doc lags by one, and 
     git("add", "-A");
     git("commit", "-qm", "chore(grounding): regenerate");
 
-    // Local merges heal themselves: the post-merge hook regenerates when .hunch/ moved.
+    // A local merge leaves the tracked docs alone, so nothing that runs after it finds changed files.
     const invocation = `${JSON.stringify(process.execPath)} ${JSON.stringify(TSX)} ${JSON.stringify(CLI)}`;
     assert.equal(installPostMergeHook(root, invocation).action, "created");
     git("checkout", "-qb", "feat2");
@@ -123,8 +123,11 @@ test("merge lag: identical count lines merge silently, the doc lags by one, and 
     capture("dec_e", "fifth");
     assert.match(countsLine(root), /^\*\*4 decisions/);
     git("merge", "-q", "--no-edit", "feat2");
-    assert.match(countsLine(root), /^\*\*5 decisions/, "the post-merge hook re-synced the doc to the merged store");
-    assert.equal(git("status", "--porcelain"), "M CLAUDE.md", "left for the developer's next commit, never auto-committed");
+    assert.match(countsLine(root), /^\*\*4 decisions/, "the post-merge hook does not rewrite the doc");
+    assert.equal(git("status", "--porcelain"), "", "the merge leaves a clean checkout");
+    assert.equal(hunch("grounding").status, 0, "the lag is reported, never a failure");
+    assert.equal(hunch("grounding", "--refresh").status, 0);
+    assert.match(countsLine(root), /^\*\*5 decisions/, "a hand-typed refresh catches up");
 
     // A merge that brings no memory in leaves the docs alone (no needless rewrite).
     git("add", "-A");

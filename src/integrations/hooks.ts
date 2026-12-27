@@ -1069,7 +1069,9 @@ const ACTION_RANK: Record<HookInstall["action"], number> = { created: 3, appende
 const writes = (h: HookInstall): boolean => h.action !== "managed-elsewhere" && h.action !== "unreachable" && h.action !== "opted-out";
 
 /** Install the post-merge hook. It carries two independently managed blocks:
- *  - grounding: re-syncs committed grounding docs when a merge brought in memory.
+ *  - grounding: when a merge brought in memory, takes back what an older branch moved and
+ *    updates the local rule files. It leaves the committed grounding docs alone, so the
+ *    checkout stays clean after a merge.
  *    Guarded by HUNCH_SYNC, runs in the foreground, never fails the merge.
  *  - repair: detects a decision's commit provenance being orphaned by a
  *    squash-merge (including a fast-forward from `git pull`) and queues the match
