@@ -57,7 +57,7 @@ const registry = JSON.parse(readFileSync(join(ROOT, "test/env-surface.json"), "u
 /** Frozen: shrink only. A variable may be `todo` only if it was untested when this gate landed. */
 const TODO_BASELINE = new Set([
   "SystemRoot", "WINDIR",
-  "npm_config_registry", "HUNCH_GRAPH_GAMMA", "HUNCH_GRAPH_MAX_DEPTH", "HUNCH_GRAPH_NODE_CAP", "HUNCH_GRAPH_TOKEN_CAP",
+  "HUNCH_GRAPH_GAMMA", "HUNCH_GRAPH_MAX_DEPTH", "HUNCH_GRAPH_NODE_CAP", "HUNCH_GRAPH_TOKEN_CAP",
   "HUNCH_MEMORY_PRIOR_SHIFT", "HUNCH_RRF_K", "HUNCH_RRF_W_FTS", "HUNCH_RRF_W_GRAPH", "HUNCH_RRF_W_SEM",
   "HUNCH_STALE_DECISION_PRIOR_WEIGHT", "HUNCH_STATE_HISTORY_SCORE_FACTOR", "HUNCH_TEAM_CLONE_DEBUG",
   "HUNCH_TEAM_CLONE_TIMEOUT_MS",

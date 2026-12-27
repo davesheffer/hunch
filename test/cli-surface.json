@@ -78,10 +78,6 @@
   "ci": {
     "tests": [
       {
-        "file": "test/g3.test.ts",
-        "title": "G3 adapter conformance executes the real CLI/MCP/CI fixture and rejects unsupported client profiles"
-      },
-      {
         "file": "test/uninstall.test.ts",
         "title": "init then uninstall --purge leaves only the user's files, and nothing re-installs Hunch"
       }
@@ -122,12 +118,12 @@
   "constitution": {
     "tests": [
       {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2S G2 candidate attestations are exact, append-only, private, and non-authoritative"
+        "file": "test/bundle-cli.test.ts",
+        "title": "hook startup: the hook-only entry's static import closure never reaches the CLI program or commander, and reaches the constitution only through the grounding-block writer"
       },
       {
-        "file": "test/g3.test.ts",
-        "title": "CLI and read-only client-neutral MCP expose the identical fail-closed G3 receipt"
+        "file": "test/cli-flags-governance.test.ts",
+        "title": "constitution bootstrap --history switches to the exact first-parent history bootstrap"
       }
     ]
   },
@@ -476,10 +472,6 @@
       {
         "file": "test/cold-start.test.ts",
         "title": "the addon probe observes the addons when a command really parses"
-      },
-      {
-        "file": "test/constitution.test.ts",
-        "title": "MD-1a capture survives a dirty baseline and ordinary index retries it after the fix"
       }
     ]
   },
@@ -588,10 +580,6 @@
       {
         "file": "test/autoreview-cli.test.ts",
         "title": "auto-review applies accept and append-only reject, then pumps both lifecycle updates"
-      },
-      {
-        "file": "test/constitution.test.ts",
-        "title": "MD-1a normal public sync folds capture, correction review, graph, and grounding into one clean memory commit"
       }
     ]
   },
@@ -750,8 +738,12 @@
   "policy accept": {
     "tests": [
       {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
+        "file": "test/cli-flags-governance.test.ts",
+        "title": "policy accept --advisory activates a proved policy as advisory; --advisory with --blocking is refused"
+      },
+      {
+        "file": "test/guard-change.test.ts",
+        "title": "without a person nothing gets signed: conform --add leaves a draft that fails nothing, policy accept is refused whatever --actor says"
       }
     ]
   },
@@ -760,10 +752,6 @@
       {
         "file": "test/constitution.test.ts",
         "title": "Gate G1 adapter contract: CLI, MCP, and strict CI share one source-byte-identified working receipt"
-      },
-      {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
       }
     ]
   },
@@ -830,12 +818,12 @@
   "policy list": {
     "tests": [
       {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
+        "file": "test/cli-flags-governance.test.ts",
+        "title": "policy list --state filters by lifecycle state"
       },
       {
-        "file": "test/private-correction-interfaces.test.ts",
-        "title": "MD-1a private CLI upgrade writes only to a standalone overlay and public CLI output/history stay sentinel-clean"
+        "file": "test/constitution-records.test.ts",
+        "title": "records of the removed trial and of drafted corrections load without loss and stay byte-identical"
       }
     ]
   },
@@ -887,7 +875,7 @@
     "tests": [
       {
         "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
+        "title": "a correction is captured once, guards at once, and a stored draft of it stays readable and powerless"
       }
     ]
   },
@@ -937,10 +925,6 @@
   },
   "push": {
     "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "MD-1a private proof packet is byte-reusable across ordinary clones after origin is renamed"
-      },
       {
         "file": "test/hook-shared-worktree.test.ts",
         "title": "13. a BARE repo's worktrees share the hooks dir, and the bare entry is not a worktree"
@@ -1080,10 +1064,6 @@
       {
         "file": "test/capture-authority.test.ts",
         "title": "hunch review --confirm: a human countersigns a correction (granting severity) and a decision (keeping status)"
-      },
-      {
-        "file": "test/constitution.test.ts",
-        "title": "MD-1a capture survives a dirty baseline and ordinary index retries it after the fix"
       }
     ]
   },
@@ -1154,10 +1134,6 @@
   "runbook": {
     "tests": [
       {
-        "file": "test/g2.test.ts",
-        "title": "runbook rehearsal binds the exact runbook content and corrections retract eligibility"
-      },
-      {
         "file": "test/runbook-capture.test.ts",
         "title": "hunch runbook over a range interleaving capture commits records only the real procedure"
       }
@@ -1222,10 +1198,6 @@
   "shared": {
     "tests": [
       {
-        "file": "test/mcp-mutator-pump.test.ts",
-        "title": "MCP shared mode keeps a legacy public correction upgrade in its actual public home"
-      },
-      {
         "file": "test/overlay-commit-guard.test.ts",
         "title": "commitAndPushHunch REFUSES a linked worktree .hunch from the protected public repository"
       }
@@ -1265,10 +1237,6 @@
   },
   "stale": {
     "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2R G2 candidate review separates human grounding from structural coincidence without writes"
-      },
       {
         "file": "test/hook-invocation-health.test.ts",
         "title": "a block rewritten into an arbitrary probe command is stale, not installed"
@@ -1381,10 +1349,6 @@
   },
   "sync": {
     "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2Q G2 shadow sweep is real-state deduplicated, retry-safe, private, and review-bounded"
-      },
       {
         "file": "test/hook-shared-worktree.test.ts",
         "title": "26. a re-run that adds nothing never rewrites the shared block, and an add keeps every line's options"
@@ -1509,10 +1473,6 @@
   },
   "test": {
     "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2Q G2 shadow sweep is real-state deduplicated, retry-safe, private, and review-bounded"
-      },
       {
         "file": "test/integration-cli-commands-b.test.ts",
         "title": "cli:test: a failing TAP run is captured as a bug and keeps a non-zero exit; --dry-run writes nothing"
