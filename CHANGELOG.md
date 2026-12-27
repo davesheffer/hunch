@@ -2,6 +2,8 @@
 
 ## 2.4.1 — 2026-12-27
 
+When git leaves the memory behind, Hunch says why.
+
 - **A `.gitignore` line that hides the memory is named in more places.** A line such as `.hunch/` keeps your records out of git, so other clones and cloud sessions start with no memory. `hunch init` and `hunch doctor` already said so. Now `hunch update`, `hunch init --memory-only`, a session that starts with no memory and "There is no Hunch memory in this project yet" say it too, with the file, the line and the rule.
 - A line that hides only one kind of record, for example `.hunch/findings/`, is reported as well. Before, only decisions were checked.
 - Hunch's lock files are now ignored by the `.gitignore` block itself, so they stay out of commits in every clone. `hunch update` adds the lines.

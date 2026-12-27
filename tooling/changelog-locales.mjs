@@ -8,6 +8,7 @@ export const changelogLocales = {
       footer: "© Hunch — תיעוד משותף לסוכני AI.", home: "בית", githubReleases: "גרסאות ב-GitHub"
     },
     titles: [
+      "כש-git משאיר את הזיכרון מאחור, Hunch אומר למה",
       "מהיר יותר, קצר יותר, וגם לצוותים",
       "מספיק כן אחד, והשאר קורה לבד",
       "הסוכן יודע לפני שהוא כותב",
@@ -132,6 +133,7 @@ export const changelogLocales = {
       footer: "© Hunch — общие записи для ИИ-агентов.", home: "Главная", githubReleases: "Релизы на GitHub"
     },
     titles: [
+      "Если git оставляет память позади, Hunch скажет почему",
       "Быстрее, короче и для команд",
       "Одно «да», и дальше всё само",
       "Агент знает заранее, до первой правки",
@@ -256,6 +258,7 @@ export const changelogLocales = {
       footer: "© Hunch — سجل مشترك لوكلاء الذكاء الاصطناعي.", home: "الرئيسية", githubReleases: "الإصدارات على GitHub"
     },
     titles: [
+      "حين يترك git الذاكرة خلفه، يخبرك Hunch بالسبب",
       "أسرع وأقصر وللفِرق أيضًا",
       "«نعم» واحدة، والباقي يحدث وحده",
       "الوكيل يعرف قبل أن يكتب",
@@ -380,6 +383,7 @@ export const changelogLocales = {
       footer: "© Hunch — un registro compartido para agentes de IA.", home: "Inicio", githubReleases: "Versiones en GitHub"
     },
     titles: [
+      "Si git deja la memoria atrás, Hunch dice por qué",
       "Más rápido, más breve y para equipos",
       "Un solo sí, y el resto va solo",
       "El agente lo sabe antes de escribir",
