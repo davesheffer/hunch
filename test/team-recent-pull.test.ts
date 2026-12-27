@@ -50,7 +50,7 @@ test("a repeat edit asks Git few questions, and a changed memory remote is still
     const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
     mkdirSync(bin);
     writeFileSync(join(bin, "git"), `#!/bin/sh\necho "$*" >> "${log}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
-    const edit = (session: string): string => hook(eli, { hook_event_name: "PreToolUse", session_id: `${session}-${team.base}`, tool_name: "Edit", tool_input: { file_path: join(eli.root, "src/pay.ts"), old_string: "n;", new_string: "n + 0;" } }, { PATH: `${bin}${delimiter}${process.env.PATH}` });
+    const edit = (session: string): string => hook(eli, { hook_event_name: "PreToolUse", session_id: `${session}-${team.base}`, tool_name: "Edit", tool_input: { file_path: join(eli.root, "src/pay.ts"), old_string: "n;", new_string: "n + 0;" } }, { PATH: `${bin}${delimiter}${process.env.PATH}`, HUNCH_HOOK_DAEMON: "0" }); // one edit alone, without what a starting helper reads
     await mcp(dana, [["hunch_record_finding", { finding: { title: "Alpha finding", observation: "alpha", affected_files: ["src/pay.ts"], severity: "high" } }]]);
     pullHunchStatusDetailed(join(overlay, ".hunch"), { remote: teamRemoteContract(eli.root, overlay)! });
     assert.match(edit("s1"), /Alpha finding/);

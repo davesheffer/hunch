@@ -540,6 +540,8 @@ export function formatUninstallPlan(plan: UninstallPlan, dryRun: boolean): strin
 
 /** What stands in the way of the steps that failed, and what to do about it. */
 export function uninstallObstacle(root: string, failed: UninstallResult["failed"]): string {
+  const folder = failed.find((f) => f.path === OPT_OUT_FILE && statSync(join(root, OPT_OUT_FILE), { throwIfNoEntry: false })?.isDirectory());
+  if (folder) return `${OPT_OUT_FILE} has to be a file, and a folder of that name stands there. Move it away, then run it again.`;
   const every = (...codes: string[]): boolean => failed.every((f) => codes.includes(f.code ?? ""));
   if (every("EROFS")) return `${root} is read-only, so Hunch can't be taken out of it. Run this where the project can be written to.`;
   if (every("EBUSY")) return "Another program still has these files open. Close your editor and assistant, then run it again.";

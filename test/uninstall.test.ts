@@ -394,7 +394,8 @@ test("uninstall whose opt-out marker can't be written says nothing was changed, 
     assert.equal(r.status, 1, out(r));
     assert.doesNotMatch(String(r.stdout), /Hunch uninstalled|✓ (edited|deleted|created)/, "no step is claimed as done");
     assert.match(String(r.stdout), /Hunch uninstall: nothing was changed/);
-    assert.match(out(r), new RegExp(`✗ ${OPT_OUT_FILE.replace(".", "\\.")}:`));
+    assert.match(out(r), /✗ \.hunch-removed has to be a file, and a folder of that name stands there/);
+    assert.match(out(r), /  ✗ \.hunch-removed/);
     assert.match(readFileSync(join(root, "CLAUDE.md"), "utf8"), /HUNCH:START/, "really nothing was removed");
   } finally { cleanupDir(base); }
 });
