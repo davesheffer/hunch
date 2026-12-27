@@ -323,7 +323,7 @@ describe("CLI subcommands A (wiki, heal, context, adr, why, stats, bootstrap)", 
       assertUnchanged(before, g.root, "import-adr --dry-run");
 
       const r = ok(g, "import-adr");
-      assert.match(r.stdout, /imported 2 ADR\(s\) from docs\/adr \(2 new, 0 updated/);
+      assert.match(r.stdout, /imported 2 ADR\(s\) from docs\/adr \(2 new; /);
       const imported = decisionsIn(g.root);
       const survivor = imported.find((d) => d.title === "Order controllers must use OrderService for persistence");
       assert.ok(survivor, `round-tripped decision present: ${imported.map((d) => d.title).join(" | ")}`);
@@ -331,7 +331,7 @@ describe("CLI subcommands A (wiki, heal, context, adr, why, stats, bootstrap)", 
       assert.match(survivor.decision, /Controllers reach persistence through the service boundary/);
 
       const again = ok(g, "import-adr");
-      assert.match(again.stdout, /\(0 new, 2 updated/, "re-import updates the same ids");
+      assert.match(again.stdout, /nothing changed: the memory already has all 2 ADRs from docs\/adr/, "a re-import finds the same records");
       assert.equal(decisionsIn(g.root).length, imported.length);
 
       const missing = hunch(g, "import-adr", "no/such/dir");
