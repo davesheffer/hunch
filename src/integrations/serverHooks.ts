@@ -169,7 +169,7 @@ export function dropNeedlessStandIn(root: string): void {
 }
 
 /** A server started through npx can need a while; until then a missed hook says nothing about it. */
-const STARTING_MS = 20_000;
+const STARTING_MS = 10_000;
 /** The tools that ran in this session although the server heard of none, or null when all is well.
  *  `gone`: the server had time enough to start. */
 export function unheardTools(root: string, session: string | undefined, transcript: string | undefined): { shell: boolean; gone: boolean } | null {

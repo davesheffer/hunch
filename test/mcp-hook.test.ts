@@ -126,7 +126,9 @@ function repo(t: T): string {
 }
 
 test("only a Claude Code that is new enough gets the server's hooks", (t) => {
-  const root = repo(t), wants = (v: string): boolean => withVersion(v, () => wantsServerHooks(root));
+  const root = repo(t), before = process.env.HUNCH_CLAUDE_CODE_VERSION;
+  t.after(() => { if (before === undefined) delete process.env.HUNCH_CLAUDE_CODE_VERSION; else process.env.HUNCH_CLAUDE_CODE_VERSION = before; });
+  const wants = (v: string): boolean => { process.env.HUNCH_CLAUDE_CODE_VERSION = v; return wantsServerHooks(root); };
   assert.equal(withVersion("2.1.358 (Claude Code)", claudeCodeVersion), "2.1.358");
   assert.deepEqual(["2.1.358 (Claude Code)", NEW, "2.1.353", "2.1.100", "", "what"].map(wants), [true, true, false, false, false, false]);
   installClaudeHooks(root, HOOK, true);
@@ -221,10 +223,10 @@ test("the server tells a Claude Code that is too old, and only that one", { time
   assert.doesNotMatch((await serve(t, p)).c.getInstructions() ?? "", /too old/);
 });
 
-/** A transcript in which a command ran `after` ms from now. */
-function transcript(root: string, after: number, name = "Bash"): string {
-  const file = join(root, "..", `t-${after}-${name}.jsonl`);
-  writeFileSync(file, `${JSON.stringify({ type: "assistant", timestamp: new Date(Date.now() + after).toISOString(), message: { content: [{ type: "tool_use", name, input: {} }] } })}\n`);
+/** A transcript in which a command ran `after` ms from `since`. */
+function transcript(root: string, after: number, since = Date.now()): string {
+  const file = join(root, "..", `t-${after}.jsonl`);
+  writeFileSync(file, `${JSON.stringify({ type: "assistant", timestamp: new Date(since + after).toISOString(), message: { content: [{ type: "tool_use", name: "Bash", input: {} }] } })}\n`);
   return file;
 }
 
@@ -238,13 +240,14 @@ test("without the server, a command's writes are judged when the turn ends, and 
   store.reindex(); store.close();
   const base = { session_id: "alone", cwd: p.root, prompt_id: "p" };
   run(p, { ...base, hook_event_name: "SessionStart", source: "startup" });
+  const started = Date.now();
   run(p, { ...base, hook_event_name: "UserPromptSubmit", prompt: "change the payments" });
   writeFileSync(join(p.root, "src", "new.ts"), "export const n = parseFloat('1');\n");
-  const held = run(p, { ...base, hook_event_name: "Stop", transcript_path: transcript(p.root, 0) });
+  const held = run(p, { ...base, hook_event_name: "Stop", transcript_path: transcript(p.root, 0, started) });
   assert.equal(held.decision, "block", JSON.stringify(held));
   assert.match(held.reason, /src\/new\.ts/);
   writeFileSync(join(p.root, "src", "new.ts"), "export const n = 1;\n");
-  const early = run(p, { ...base, hook_event_name: "Stop", transcript_path: transcript(p.root, 1_000) });
+  const early = run(p, { ...base, hook_event_name: "Stop", transcript_path: transcript(p.root, 1_000, started) });
   assert.doesNotMatch(JSON.stringify(early), /tool server/, "it may still be starting");
   assert.ok(!hasStandIn(p.root));
 

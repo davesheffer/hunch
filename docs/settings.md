@@ -170,6 +170,8 @@ In the file they look like this:
 { "hooks": { "resume": false } }
 ```
 
+In Claude Code 2.1.354 or newer, the checks around commands go through Hunch's server, which saves time at every step. `hunch init`, `hunch update` and `hunch sync` set that up. Where the server isn't running, Hunch notices and goes back to its usual hooks on that computer.
+
 ### `repo_id`
 
 Written by Hunch so that every copy of the project finds the same memory. Don't change it.

@@ -27,6 +27,8 @@ If your terminal can't find `hunch`, run `npx -y @davesheffer/hunch@latest init`
 
 Then **restart your assistant**, so that it sees Hunch. In Codex, open `/hooks`, look at the new commands and trust them.
 
+If Claude Code asks whether to use the `hunch` server, say yes: it answers faster that way.
+
 ## 2. Remember something
 
 Tell your assistant, in your own words and in any language:
@@ -177,6 +179,7 @@ An assistant is called "verified" only after Hunch saw it work, so use it once f
 
 | What you see | What to do |
 | --- | --- |
+| Claude Code reads none of the project's settings, permissions included | It is too old for them, and Hunch's server says so. Run `claude update` |
 | The assistant doesn't know about Hunch | Restart it. In Codex, trust the commands in `/hooks` |
 | `missing post-commit, post-merge` | Run `hunch init`. Git hooks are not copied when you clone |
 | Your assistant is under "not configured" | Run `hunch init --all-assistants` |
