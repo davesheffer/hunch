@@ -38,6 +38,7 @@ import { included, pathMatchesGlob, scopeCovers } from "../core/glob.js";
 import { clearTaskSelection, findRelaySelection, injectionMode, KNEW_HOW_TO_SAVE, sessionNote, loadTaskSelection, noteOpened, noteSessionFiles, resetSessionInjections, sessionSince, saveTaskSelection, sessionFiles, taskSelectionEnabled, unopened } from "../core/hookcache.js";
 import { holdContext, isOwnStopReason, noteStopReason, takeHeld } from "../core/hookHold.js";
 import { hasOwnHooks } from "../integrations/health.js";
+import { addStandIn, dropNeedlessStandIn, unheardTools } from "../integrations/serverHooks.js";
 import { postCompactRules } from "../core/compactRules.js";
 import { answerFromPrompt, answersFromMenu, type HumanReply } from "../integrations/signoffSession.js";
 import { brokenRuleNote, signedRuleNote } from "../core/hookpolicy.js";
@@ -324,12 +325,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
       if (postTool && evt.session_id && pipelineEnabled()) {
         let st = loadPipelineState(evt.session_id);
         if (recall.bugs.length) st = { ...st, recalled: [...st.recalled, ...recall.bugs.map((id) => `${recallScope}${id}`)] };
-        if (shellWritten.length) {
-          const abs = shellWritten.map((f) => resolve(root, f).replace(/\\/g, "/"));
-          const fold = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
-          const fresh = new Set(abs.map(fold));
-          st = { ...st, shellWritten: [...(st.shellWritten ?? []).filter((f) => !fresh.has(fold(f))), ...abs].slice(-MAX_SHELL_WRITTEN) };
-        }
+        st = withShellWritten(st, root, shellWritten);
         // Committed, the file is clean against HEAD: the Stop gate needs to know where to judge it from.
         if (committedHit) st = { ...st, committedHits: [...(st.committedHits ?? []), { file: resolve(root, committedHit.file).replace(/\\/g, "/"), base: committedHit.base }].slice(-MAX_COMMITTED_HITS) };
         // A host that cannot show a post-tool block was never told: nothing to log.
@@ -382,6 +378,14 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // Bounded like the other Stop gates (two blocks per turn), then fail-open.
         // A turn the user canceled is over: nothing is asked of it.
         const gates = !evt.interrupted && pipelineEnabled();
+        // The tool server heard none of this session's hooks: what its commands wrote is judged below, all at once.
+        const project = process.env.CLAUDE_PROJECT_DIR || processRoot;
+        const unheard = provider === "claude" ? unheardTools(project, evt.session_id, evt.transcript_path) : null;
+        if (unheard?.shell && evt.session_id && gates) {
+          const { files, base } = shellWrites(root, evt.session_id, evt.agent_id);
+          const st = withShellWritten(loadPipelineState(evt.session_id), root, files);
+          if (files.length) savePipelineState(evt.session_id, base ? { ...st, committedHits: [...(st.committedHits ?? []), ...files.map((f) => ({ file: resolve(root, f).replace(/\\/g, "/"), base }))].slice(-MAX_COMMITTED_HITS) } : st);
+        }
         if (evt.session_id && gates) {
           const st = loadPipelineState(evt.session_id);
           if (st.blocks < 2) {
@@ -478,7 +482,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // The same words again are a new prompt from here on.
         if (provider === "antigravity") injectionMode(evt.session_id, "turn-prompt", "\0");
         const report = provider === "claude" || provider === "codex" ? stopHookReport(root, provider, evt, source) : null;
-        const shown = [leftOut && `Hunch: ${leftOut}`, report?.systemMessage].filter(Boolean).join("\n");
+        const alone = !unheard?.gone ? "" : addStandIn(project) ? "Hunch: its tool server didn't answer in this session, so commands were not checked as they ran. From the next session on they are, without it. To connect it: /mcp"
+          : injectionMode(evt.session_id, "server-gone", "1") === "full" ? "Hunch: its tool server didn't answer in this session, so commands are not checked as they run. To connect it: /mcp" : "";
+        const shown = [leftOut && `Hunch: ${leftOut}`, alone, report?.systemMessage].filter(Boolean).join("\n");
         if (provider === "claude" || provider === "codex") { if (shown) console.log(JSON.stringify({ systemMessage: shown })); }
         else if (leftOut) holdContext(evt.session_id, evt.agent_id, `Tell the user: Hunch: ${leftOut}`);
         return;
@@ -751,6 +757,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         // against grounding and task rules the agent no longer has.
         if (evt.source === "compact" || evt.source === "clear") resetSessionInjections(evt.session_id);
         sessionSince(evt.session_id, evt.source === "clear");
+        if (provider === "claude") dropNeedlessStandIn(process.env.CLAUDE_PROJECT_DIR || processRoot);
         // Orientation at the moment it matters: what just happened + what's next,
         // straight from the graph — the agent sits down already knowing where it
         // is instead of pulling (or worse, grepping) for it. Cheap reads only
@@ -1083,6 +1090,15 @@ function takeCarried(): string {
   const said = carried.filter((a) => a.context.length).map((a) => `Hunch: ${toRepoRel(findRoot(), a.dir)} has its own memory. Paths below are from that folder.\n${a.context.join("\n\n")}`).join("\n\n");
   carried = carried.filter((a) => a.block).map((a) => ({ ...a, context: [] }));
   return said;
+}
+
+/** Remembers what a shell command wrote, for the check at the turn's end. */
+function withShellWritten(st: PipelineState, root: string, files: readonly string[]): PipelineState {
+  if (!files.length) return st;
+  const abs = files.map((f) => resolve(root, f).replace(/\\/g, "/"));
+  const fold = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
+  const fresh = new Set(abs.map(fold));
+  return { ...st, shellWritten: [...(st.shellWritten ?? []).filter((f) => !fresh.has(fold(f))), ...abs].slice(-MAX_SHELL_WRITTEN) };
 }
 
 /** Save the rules the assistant stated this turn, each once a session, whichever message has them

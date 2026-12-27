@@ -141,7 +141,7 @@ export const sessionSince = (sessionId: string | undefined, cleared = false): nu
   Number((cleared ? undefined : sessionNote(sessionId, SINCE)) ?? sessionNote(sessionId, SINCE, String(Date.now())) ?? 0);
 
 /** What a session did, unlike what it was told, still holds after a compaction. */
-const DONE = /^(?:said:|saved-here$|since$)/;
+const DONE = /^(?:said:|saved-here$|since$|via-server$)/;
 /** Set by a reset: the session knew how to save a rule, and has to hear it again. */
 export const KNEW_HOW_TO_SAVE = "knew-how-to-save";
 /** Forget everything injected into a session. Compaction summarizes injected

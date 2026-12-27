@@ -25,7 +25,7 @@ import { ciWorkflowYaml } from "./ciAction.js";
 import { keepBom } from "../core/jsonc.js";
 import { stripNpmignore } from "./npmPackage.js";
 import { assertSafeTopLevelConfigFile, stripCloneExclude, stripManagedGitignore } from "./gitignore.js";
-import { isHunchHookCommand } from "./hookmatch.js";
+import { isHunchHookCommand, isServerHook } from "./hookmatch.js";
 import { HOOK_LAUNCHER_FILE, LEGACY_HOOK_LAUNCHER_FILE, ownsLauncherText } from "./hookLauncher.js";
 import { gitRun, isInside, machineHooksDir, planHookRemoval, worktreeTops } from "./hooks.js";
 import { ATTR_LINES, targetRepositoryEnv } from "./mergeDriver.js";
@@ -198,7 +198,7 @@ class Planner {
 function claudeEntry(entry: unknown): unknown {
   if (!isObj(entry) || !Array.isArray(entry.hooks)) return entry;
   const hooks = entry.hooks as unknown[];
-  const kept = hooks.filter((h) => !(isObj(h) && typeof h.command === "string" && isHunchHookCommand(h.command, false)));
+  const kept = hooks.filter((h) => !isServerHook(h) && !(isObj(h) && typeof h.command === "string" && isHunchHookCommand(h.command, false)));
   if (kept.length === hooks.length) return entry;
   return kept.length ? { ...entry, hooks: kept } : null;
 }
@@ -294,6 +294,7 @@ export function planUninstall(root: string, opts: { purge?: boolean } = {}): Uni
 
   // Agent lifecycle hooks.
   p.hookConfig(".claude/settings.json", claudeEntry);
+  p.hookConfig(".claude/settings.local.json", claudeEntry);
   p.hookConfig(".cursor/hooks.json", providerEntry, (j) => Object.keys(j).every((k) => k === "version"));
   p.hookConfig(".codex/hooks.json", providerEntry);
   p.hookConfig(".github/hooks/hunch.json", providerEntry);
