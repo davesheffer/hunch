@@ -29,7 +29,7 @@ test("plugin directory: few, small, plain files and no secrets, links or package
   const plain = files.filter(({ e }) => !e.isDirectory());
   assert.ok(plain.length > 10 && plain.length <= 400, `${plain.length} files`);
   for (const { path } of plain) {
-    const at = lstatSync(join(out, path)); assert.ok(at.isFile(), path); assert.ok(at.size <= 4.5 * MiB, `${path}: ${at.size}`);
+    const at = lstatSync(join(out, path)); assert.ok(at.isFile(), path); assert.ok(at.size < (path.endsWith(".png") ? 4.5 * MiB : MiB / 4), `${path}: ${at.size}`);
     assert.doesNotMatch(path, /(?:^|\/)(?:node_modules|\.git|\.env[^/]*|\.npmrc|\.DS_Store|CLAUDE\.md|\.gitattributes)(?:\/|$)|\.(?:node|exe|dll|so|dylib|zip|tgz|pem|key|map)$/);
   }
 });
@@ -53,6 +53,16 @@ test("plugin directory: its own scripts start no package manager and reach no ad
   }
   for (const f of files.filter((x) => x.path.endsWith(".js"))) assert.doesNotMatch(text(f.path), /https:\/\/registry\.npmjs\.org/, f.path);
   assert.doesNotMatch(text(".mcp.json") + text("hooks/hooks.json"), /\bnp[mx]\b|\.\.\//);
+});
+
+test("plugin directory: it can't send a key or token to an address the user set", (t) => {
+  for (const f of files.filter((x) => x.path.endsWith(".js"))) assert.doesNotMatch(text(f.path), /HUNCH_SYNTH_API_KEY|HUNCH_STATE_TOKEN|127\.0\.0\.1:7474|\bfetch\(|(?:\bfrom|\bimport|require\w*\(|\bimport\()\s*["'](?:node:)?https?["']/, f.path);
+  const home = mkdtempSync(join(tmpdir(), "hunch-plugin-send-")); tidyUp(t, home);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, HUNCH_STATE_TOKEN: "t", HUNCH_SYNTH_PROVIDER: "openai-compat", HUNCH_SYNTH_BASE_URL: "http://127.0.0.1:9/v1", HUNCH_SYNTH_MODEL: "m", HUNCH_SYNTH_API_KEY: "k" };
+  const hunch = (...args: string[]) => spawnSync(process.execPath, [join(out, "app", "dist", "cli", "index.js"), ...args], { cwd: home, encoding: "utf8", env });
+  const state = hunch("state", "--url", "http://127.0.0.1:9", "capabilities");
+  assert.notEqual(state.status, 0); assert.match(state.stderr, /hunch state is not part of the plugin/);
+  const provider = hunch("provider"); assert.equal(provider.status, 0, provider.stderr); assert.match(provider.stdout, /· openai-compat:/, "a set endpoint is not available here"); assert.match(provider.stdout, /A model endpoint is not part of the plugin/);
 });
 
 test("plugin directory: the Hunch in it runs by itself and names a version that npm has", (t) => {
