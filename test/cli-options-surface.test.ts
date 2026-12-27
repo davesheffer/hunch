@@ -58,11 +58,8 @@ const NO_TEST_TODO = "no test passes this flag to this command";
  *  then delete its key here. A new option cannot be parked as a todo; it must ship with a test. */
 const FROZEN_TODOS: readonly string[] = [
   "constitution bootstrap --private",
-  "constitution delta --private",
-  "constitution ingest --private",
   "integrations check --probe",
   "integrations check --require",
-  "landscape adopt --acknowledge-issues",
   "policy compile --private",
   "policy shadow --max-unknown-error-rate",
   "policy shadow --min-applicable",

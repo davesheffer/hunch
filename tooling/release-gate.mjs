@@ -42,22 +42,19 @@ export const RELEASE_GATES = Object.freeze([
 ]);
 
 export const RELEASE_TEST_COVERAGE = Object.freeze({
-  legacy_receipt_compatibility: ["test/migrate.test.ts", "test/constitution.test.ts"],
+  legacy_receipt_compatibility: ["test/migrate.test.ts", "test/constitution.test.ts", "test/constitution-records.test.ts"],
   compiler_golden_set: ["test/constitution.test.ts"],
   evaluator_fixture_matrix: ["test/constitution.test.ts"],
   adapter_certification: ["test/constitution.test.ts", "test/agenthook.test.ts"],
   private_leak_suite: ["test/private-overlay.test.ts", "test/private-correction-interfaces.test.ts", "test/md1-e2e.test.ts", "test/team-matrix-e2e.test.ts", "test/constitution.test.ts", "test/wiki.test.ts"],
   replay_isolation: ["test/constitution.test.ts", "test/dependency-snapshot-isolation.test.ts", "tooling/constitution-clean-rehearsal.mjs"],
   proof_version_invalidation: ["test/constitution.test.ts"],
-  g2_readiness: ["test/g2.test.ts", "test/constitution.test.ts"],
-  g3_readiness: ["test/g3.test.ts", "test/behavior-workspace.test.ts"],
+  executable_behavior: ["test/constitution-records.test.ts", "test/behavior-workspace.test.ts"],
   md1_correction_bridge: [
     "test/constitution.test.ts",
     "test/private-correction-interfaces.test.ts",
     "test/record-constraint-cli.test.ts",
     "test/md1-e2e.test.ts",
-    "test/md1-benchmark.test.ts",
-    "tooling/md1-benchmark.mjs",
   ],
   correction_retry_durability: ["test/sync-repair-commit.test.ts", "test/sync.test.ts"],
   overlay_publication_safety: ["test/overlay-commit-guard.test.ts", "test/singlesource.test.ts", "test/worktree.test.ts", "test/team-matrix-e2e.test.ts"],

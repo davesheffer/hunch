@@ -13,6 +13,7 @@
  * rejected_tripwires keep their own provenance: an edit never touches the alternatives
  * they guard. last_verified is stamped on every change.
  */
+import { withoutSignoffMark } from "./approvers.js";
 import type { Bug, Constraint, Decision, Finding } from "./types.js";
 import { safeRepoScope, safeScopeEntry, toPosixTarget } from "./paths.js";
 import { isExclusion } from "./glob.js";
@@ -117,6 +118,7 @@ export function unsign<R extends MemoryRecord>(rec: R, rationaleEdited: boolean)
     provenance: {
       ...rec.provenance,
       source: withoutHumanSignature(rec.provenance.source),
+      evidence: withoutSignoffMark(rec.provenance.evidence),
       confidence: Math.min(rec.provenance.confidence ?? TESTIMONY_CONFIDENCE, TESTIMONY_CONFIDENCE),
     },
   };
@@ -236,8 +238,7 @@ export function linkRecord(kind: MemoryKind, rec: MemoryRecord, change: LinkChan
 
 // ---- remove / restore ------------------------------------------------------
 
-/** Retire a record without deleting it. Constraints are retired by the store
- *  (`retireConstraint`); this mirrors that result so the CLI can refuse uniformly.
+/** Retire a record without deleting it.
  *  A record whose validity window already closed is refused: `restore` reopens the
  *  window, so removing it would not round-trip. */
 export interface RemoveChange {
@@ -268,7 +269,7 @@ export function removeRecord(kind: MemoryKind, rec: MemoryRecord, now: string, c
   }
   if (kind === "constraint") {
     const con = rec as Constraint;
-    if (con.status === "retired") return refuse(`constraint "${con.id}" is already retired`);
+    if (con.status === "retired") return refuse(`constraint "${con.id}" is already retired${con.valid_to ? ` — it stopped applying on ${con.valid_to.slice(0, 10)}` : ""}`);
     if (con.valid_to) return refuse(`constraint "${con.id}" already stopped applying on ${con.valid_to}`);
     return { ok: true, changed: true, record: stamp(retireRecord(con, now), {}, now) };
   }

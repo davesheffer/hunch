@@ -1,5 +1,30 @@
 # Changelog
 
+## 2.4.0 — unreleased
+
+- **`hunch drift` is the one command for what is out of date.** `hunch drift --stale` lists the records whose files changed after they were last checked, and `hunch drift --resync` drafts the decisions among them again. `hunch stale` is gone. Drift itself only counts those records and does not fail for them.
+- **Two current decisions on one topic: `hunch drift` finds them too, and fails in CI as before.** `hunch reconcile-topics` still works, with the same exit code, and says to use `hunch drift`.
+- **`hunch remove <id>` retires a rule.** `hunch retire-constraint` did the same in other words and is gone. A person still has to do it, and the rule stays in the history with your reason.
+- **`hunch landscape` is gone.** What you adopted with it stays in `.hunch/` as it was, but no longer comes along with a file.
+- `hunch ui`, `hunch shortlist` and `hunch evidence-map` no longer answer with a hint.
+- `hunch dna` alone prints one card: how your project is built, why, and what the memory costs in each session.
+- Removed: `hunch experiment` and `hunch constitution g2`, `g3`, `scorecard`, `ingest` and `delta`. They were trial tools for Hunch's own development. For this version each still answers with what to use instead. Your records stay on disk, untouched.
+- `hunch constitution bootstrap` and everything under `hunch policy` stay, and policies you turned on are still checked. If a policy can no longer be checked, Hunch says so and a strict check fails; it never passes in silence.
+- A correction is a rule from the moment it is recorded, as before. Hunch no longer also makes a policy draft from it that nobody could ever turn on, so `hunch policy upgrade-correction` and its assistant tool are gone. To drop an old draft, run the command `hunch escalations` prints for it.
+- The tool group `constitution-experiments` is gone from `mcp_tools`. An old setting that names it is ignored.
+- When you run `hunch sync` yourself, it no longer saves the refreshed code graph in some repositories only; all repositories now behave the same.
+- `hunch doctor` is a few lines when all is well. When something is wrong it names only that, the worst first, each with the one thing to do. `hunch doctor --details` prints every check as before. A script that reads doctor's lines needs `--details`; the exit codes are the same.
+- `hunch uninstall` says in short what went, that your memory is kept and how to come back. `--details` lists every file. In a folder that can't be written to it says so, instead of asking you to close programs.
+- `hunch init` alone brings Hunch back after `hunch uninstall` or a no. There is no file to delete first.
+- `hunch update` says in plain words what it updates. You see an npm command only when a step failed and you have to run it yourself.
+- `hunch sync` and `hunch doctor` tell you when husky, lefthook or another tool runs your Git hooks and Hunch's lines are not in them yet, and which file they belong in.
+- `hunch import-adr` says which documents are unchanged, and "nothing changed" when none did.
+- `hunch check` and the pull request report say in words why a blocking rule only reminds, for example "its files have changed since it was last confirmed".
+- A mistyped file name gets one plain sentence instead of the system's error. `hunch new … --file` tells you when the file isn't there.
+- A team can say who may sign: `hunch signoff --approvers dana@example.com,lior@example.com`. Rules saved by anybody else stay drafts and wait for them. Without a list everybody signs, as before.
+- `hunch why <id>` shows who signed a rule or decision in a project with such a list.
+- The pull request check fails when somebody who may not sign signs, changes or removes a blocking rule, or changes the list.
+
 ## 2.3.0 — 2026-12-26
 
 One yes, and it takes care of itself.

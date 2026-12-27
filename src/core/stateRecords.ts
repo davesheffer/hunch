@@ -7,7 +7,7 @@ import { RecordVisibilitySchema } from "./recordVisibility.js";
  * this module imports only zod, the id helpers and the provenance leaf, so there is no cycle.
  *
  * Facets here: done (ActionReceipt), committed (Commitment), current (DerivedState with
- * mandatory dependencies), entity / relationship (external, Landscape-shaped), plus the
+ * mandatory dependencies), entity / relationship (external, resource-shaped), plus the
  * credential-free ExternalRef ("changed") and DependencyRef they share. Scope is the one
  * graph's partition: organization › team › user › repository.
  */
@@ -182,7 +182,7 @@ export type DerivedState = z.infer<typeof DerivedStateSchema>;
 
 const AttributeValue = z.union([z.string().max(2048), z.number().finite(), z.boolean(), z.null()]);
 
-/** entity — a customer, an incident, a thread: a non-code node, Landscape-shaped (kind-qualified
+/** entity — a customer, an incident, a thread: a non-code node, resource-shaped (kind-qualified
  *  id, lifecycle, provenance), with provenance pointers instead of mirrored content. Stored in
  *  an index file, like resources, because kind-qualified ids are not safe file names. */
 export const ExternalEntitySchema = z.object({

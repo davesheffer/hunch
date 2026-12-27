@@ -1,9 +1,9 @@
-import type { G2BehaviorAttestation } from "./g2BehaviorAttestation.js";
+import type { BehaviorAttestation } from "./behaviorAttestation.js";
 import type { PolicySpec } from "./schema.js";
 
 export function executableBehaviorAttestationError(
   policy: PolicySpec,
-  currentAttestations: G2BehaviorAttestation[],
+  currentAttestations: BehaviorAttestation[],
 ): string | null {
   if (policy.assertion.kind !== "executable-behavior") return null;
   const binding = policy.assertion.attestation;

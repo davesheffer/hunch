@@ -234,15 +234,3 @@ test("context --as-of refuses an unresolvable ref; context --task records the de
     cleanupDir(f.sandbox);
   }
 });
-
-test("landscape adopt --candidate is refused together with --all, and --all/--candidate absence is refused", () => {
-  const f = makeRepo("landscape");
-  try {
-    refused(hunch(f, {}, "landscape", "adopt", "--expected", "abc", "--reviewed-by", "tester", "--all", "--candidate", "deadbeef"),
-      /choose either --all or --candidate, not both/, "landscape adopt --all --candidate");
-    refused(hunch(f, {}, "landscape", "adopt", "--expected", "abc", "--reviewed-by", "tester"),
-      /choose --all or name reviewed hashes with --candidate/, "landscape adopt without a selection");
-  } finally {
-    cleanupDir(f.sandbox);
-  }
-});

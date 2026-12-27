@@ -1,8 +1,7 @@
 import { cleanupDir, isolatedCliEnv, tempDir } from "./fixtures.js";
 /**
- * Black-box CLI coverage for Project DNA, the Constitution policy lifecycle
- * (corpus, history, demote, withdraw, exception, relations, consolidation) and
- * the read-only constitution delta/scorecard commands. One temp git repo after
+ * Black-box CLI coverage for Project DNA and the Constitution policy lifecycle
+ * (corpus, history, demote, withdraw, exception, relations, consolidation). One temp git repo after
  * `hunch init --no-providers`, records seeded as JSON (the source of truth),
  * deterministic synthesis, no network. Each command gets an observable effect
  * plus one refusal path that must write nothing.
@@ -149,7 +148,7 @@ function policyIds(f: Fixture): string[] {
 const GOOD_API = 'import { fetchOrders } from "../services/orders.js";\nexport function listOrders(u: string) { return fetchOrders(u); }\n';
 const BAD_API = 'import { dbQuery } from "../db/client.js";\nexport function listOrders(u: string) { return dbQuery(u); }\n';
 
-describe("CLI dna, policy lifecycle and constitution inspection", () => {
+describe("CLI dna and policy lifecycle", () => {
   let f: Fixture;
   let firstSha = "";
   let knownBad = "";
@@ -221,12 +220,14 @@ describe("CLI dna, policy lifecycle and constitution inspection", () => {
 
   // ---- dna ---------------------------------------------------------------
 
-  test("cli:dna: bare group prints its subcommands; an unknown subcommand is refused", () => {
+  test("cli:dna: alone it prints the card and writes nothing; an unknown subcommand is refused", () => {
+    ok(f, "dna"); // what is only worked out once goes to .hunch-cache now
     const before = snapshot(f.root);
-    const bare = hunch(f, "dna");
-    const text = bare.stdout + bare.stderr;
-    for (const sub of ["inspect", "match", "context", "diff"]) assert.match(text, new RegExp(`\\b${sub}\\b`), text);
-    refused(f, /unknown command 'bogus'/, "dna", "bogus");
+    const card = ok(f, "dna").stdout;
+    for (const part of ["Why", "How", "Footprint"]) assert.match(card, new RegExp(`^  ${part} `, "m"), card);
+    const help = ok(f, "dna", "--help").stdout;
+    for (const sub of ["inspect", "match", "context", "diff"]) assert.match(help, new RegExp(`\\b${sub}\\b`), help);
+    refused(f, /too many arguments for 'dna'/, "dna", "bogus");
     assertUnchanged(before, f.root, "dna help/unknown");
   });
 
@@ -409,35 +410,5 @@ describe("CLI dna, policy lifecycle and constitution inspection", () => {
     }
     refused(f, /policy pol_0000000000 not found/, "policy", "consolidation", "pol_0000000000");
     assertUnchanged(before, f.root, "consolidation");
-  });
-
-  // ---- constitution ------------------------------------------------------
-
-  test("cli:constitution delta: inspects the exact fix-commit structural delta; an unanchored decision is refused", () => {
-    const before = snapshot(f.root);
-    const r = ok(f, "constitution", "delta", DEC_HIST, "--public-only");
-    const inspection = JSON.parse(r.stdout) as { kind: string; delta: { calls: { added: unknown[]; removed: unknown[] } }; candidates: { assertion: { kind: string } }[] };
-    assert.equal(inspection.kind, "bug_fix");
-    assert.equal(inspection.delta.calls.added.length, 1);
-    assert.equal(inspection.delta.calls.removed.length, 0);
-    assert.equal(inspection.candidates[0]?.assertion.kind, "reaches");
-    refused(f, new RegExp(`decision ${DEC_LAYER} has no commit anchor`), "constitution", "delta", DEC_LAYER);
-    refused(f, /decision dec_0000000000 not found/, "constitution", "delta", "dec_0000000000", "--public-only");
-    assertUnchanged(before, f.root, "constitution delta");
-  });
-
-  test("cli:constitution scorecard: scores the shipped EXP-03 bank; a malformed bank is refused", () => {
-    const before = snapshot(f.root);
-    const human = ok(f, "constitution", "scorecard");
-    assert.ok(human.stdout.trim().length > 0);
-    const json = JSON.parse(ok(f, "constitution", "scorecard", "--json").stdout) as { passed: boolean };
-    assert.equal(json.passed, true);
-    const bad = join(f.sandbox, "bank.json");
-    writeFileSync(bad, JSON.stringify({ version: 99, cases: "nope" }));
-    const r = hunch(f, "constitution", "scorecard", bad);
-    assert.notEqual(r.status, 0, r.stdout + r.stderr);
-    assert.ok(r.stderr.trim().length > 0, "a refused bank explains itself");
-    refused(f, /ENOENT|no such file/i, "constitution", "scorecard", join(f.sandbox, "missing.json"));
-    assertUnchanged(before, f.root, "constitution scorecard");
   });
 });

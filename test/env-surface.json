@@ -38,10 +38,6 @@
     "purpose": "Detects Claude Code as the invoking agent (initiator binding)",
     "tests": [
       {
-        "file": "test/experiment.test.ts",
-        "title": "EXP-01 runner uses a fresh worktree, strips ambient instructions, and scores only with a hidden external evaluator"
-      },
-      {
         "file": "test/fixture-environment.test.ts",
         "title": "fixture CLI environment drops every inherited initiator and preserves explicit fixture choices"
       }
@@ -158,26 +154,6 @@
       {
         "file": "test/dependency-snapshot-isolation.test.ts",
         "title": "behavior execution cannot mutate its shared dependency snapshot and ordinary-file tampering invalidates reuse"
-      }
-    ]
-  },
-  "HTTPS_PROXY": {
-    "class": "network-passthrough",
-    "purpose": "Proxy forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
-  "HTTP_PROXY": {
-    "class": "network-passthrough",
-    "purpose": "Proxy forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
       }
     ]
   },
@@ -778,16 +754,6 @@
       }
     ]
   },
-  "NO_PROXY": {
-    "class": "network-passthrough",
-    "purpose": "Proxy bypass forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
   "NO_UPDATE_NOTIFIER": {
     "class": "platform",
     "purpose": "Conventional opt-out for the npm update check",
@@ -899,41 +865,6 @@
         "title": "opt-out gate holds for every location-taking option of every command (#458 class)"
       }
     ]
-  },
-  "http_proxy": {
-    "class": "network-passthrough",
-    "purpose": "Proxy forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
-  "https_proxy": {
-    "class": "network-passthrough",
-    "purpose": "Proxy forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
-  "no_proxy": {
-    "class": "network-passthrough",
-    "purpose": "Proxy bypass forwarded to isolated npm dependency snapshots",
-    "tests": [
-      {
-        "file": "test/team-route-contract.test.ts",
-        "title": "a CLI command refuses all handlers when its route changes during the startup pull"
-      }
-    ]
-  },
-  "npm_config_registry": {
-    "class": "network-passthrough",
-    "purpose": "npm registry forwarded to isolated dependency snapshots",
-    "todo": "no test exercises this read yet (pre-existing gap when the gate landed)"
   },
   "GIT_DIR": {
     "class": "git",

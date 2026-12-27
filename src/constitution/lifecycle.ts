@@ -3,7 +3,7 @@ import { assessHistoryDispositions } from "./disposition.js";
 import { type HistoryDisposition, type PolicyProof, type PolicySpec, type ProofClass } from "./schema.js";
 import { evaluatorForPolicy, mutationEngineForPolicy } from "./policyRuntime.js";
 import { executableBehaviorAttestationError } from "./behaviorAttestationBinding.js";
-import type { G2BehaviorAttestation } from "./g2BehaviorAttestation.js";
+import type { BehaviorAttestation } from "./behaviorAttestation.js";
 
 function isHumanActor(actor: string): boolean {
   return /^(human|github|git):[^\s]+$/i.test(actor);
@@ -30,14 +30,15 @@ export function blockingEvidenceError(proof: PolicyProof, dispositions: HistoryD
 
 const proofRank: Record<ProofClass, number> = { P0: 0, P1: 1, P2: 2, P3: 3, P4: 4, P5: 5 };
 
-/** Activation is a runtime property, not merely an approval-time check. The
+/** Hunch no longer drafts policies from corrections; the drafts earlier releases left can never be
+ * activated. That is a runtime property, not merely an approval-time check. The
  * audit fallback keeps correction policies compiled before `origin` was added
  * fail-closed after they are loaded by the current schema. */
 export function activationGateError(policy: PolicySpec): string | null {
   const isMd1Correction = policy.origin === "correction_md1a"
     || policy.audit.some((event) => event.action === "compiled" && event.actor === "hunch:correction-policy-materializer");
   if (isMd1Correction && policy.activation_gate?.status !== "blocked") {
-    return "MD-1a correction policy is missing its required source-currentness activation gate";
+    return "correction draft is missing its required activation gate; it can never be activated";
   }
   return policy.activation_gate?.status === "blocked" ? policy.activation_gate.reason : null;
 }
@@ -49,7 +50,7 @@ export function blockingProofError(
   proof: PolicyProof | undefined,
   dispositions: HistoryDisposition[] = [],
   composition: PolicySpec[] = [],
-  currentBehaviorAttestations: G2BehaviorAttestation[] = [],
+  currentBehaviorAttestations: BehaviorAttestation[] = [],
 ): string | null {
   if (policy.state !== "active_blocking") return null;
   const activationError = activationGateError(policy);
@@ -89,7 +90,7 @@ function requireCurrentProof(policy: PolicySpec, proof: PolicyProof, composition
   if (proof.current.satisfied !== 1 || proof.current.error || proof.current.unknown) throw new Error(`proof ${proof.id} has no clean satisfied baseline`);
 }
 
-export function proposeProvedPolicy(policy: PolicySpec, proof: PolicyProof, at: string, composition: PolicySpec[] = [], currentBehaviorAttestations: G2BehaviorAttestation[] = []): PolicySpec {
+export function proposeProvedPolicy(policy: PolicySpec, proof: PolicyProof, at: string, composition: PolicySpec[] = [], currentBehaviorAttestations: BehaviorAttestation[] = []): PolicySpec {
   const behaviorAttestationError = executableBehaviorAttestationError(policy, currentBehaviorAttestations);
   if (behaviorAttestationError) throw new Error(behaviorAttestationError);
   if (policy.state !== "compiled" && policy.state !== "validating" && policy.state !== "proposed") throw new Error(`cannot attach proof while policy is ${policy.state}`);
@@ -113,7 +114,7 @@ export function approvePolicy(
   at: string,
   dispositions: HistoryDisposition[] = [],
   composition: PolicySpec[] = [],
-  currentBehaviorAttestations: G2BehaviorAttestation[] = [],
+  currentBehaviorAttestations: BehaviorAttestation[] = [],
 ): PolicySpec {
   const activationError = activationGateError(policy);
   if (activationError) throw new Error(`policy ${policy.id} cannot activate: ${activationError}`);

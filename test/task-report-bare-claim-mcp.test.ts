@@ -83,10 +83,10 @@ test("hunch_task applications schema is a typed union and an empty bare action i
 
 test("a stored delivery with ranking policy /2 is recorded and read back; an unknown policy is refused", async (t) => {
   const { root } = await setup(t);
-  const { landscapeFragmentHash } = await import("../src/core/landscapeDelivery.js");
+  const { contentHash } = await import("../src/core/delivery.js");
   const reseal = (policy: string) => {
     const { receipt_id: _id, ...unsigned } = { ...envelope(), ranking_policy: policy as never };
-    return { ...unsigned, receipt_id: `hdr_${landscapeFragmentHash(unsigned).slice("sha256:".length, "sha256:".length + 24)}` };
+    return { ...unsigned, receipt_id: `hdr_${contentHash(unsigned).slice("sha256:".length, "sha256:".length + 24)}` };
   };
   const task = startReportTask(root, "Policy read task");
   for (const policy of ["hunch.delivery-profile/1", "hunch.delivery-profile/2"]) {

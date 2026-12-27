@@ -31,8 +31,6 @@ Every command and every assistant tool. To learn what to use when, start with th
 | `--initiator <name>` | Which assistant started this command, so that its account is used for any drafting. |
 | `--cli-config <file>` | A file that describes another assistant's command line. |
 
-These leave in version 2.3 and are not described here: `hunch landscape`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.
-
 ## Set up, update and remove
 
 ### hunch init
@@ -634,18 +632,6 @@ hunch replace <old> [options]
 | `--with <new>` | The rule that replaces it. |
 | `--reason <text>` | Why. |
 
-### hunch retire-constraint
-
-Retire a rule, so it is no longer checked.
-
-```
-hunch retire-constraint <id> [options]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--reason <text>` | Why. Kept in the commit message, when Hunch makes the commit. |
-
 ### hunch challenge
 
 Dispute a rule. It stays in force until a person decides.
@@ -729,6 +715,7 @@ hunch signoff [id] [options]
 | `--list` | Only list what is waiting. |
 | `--all` | Include records that only inform or remind. |
 | `--json` | Print the result as JSON, for a program. |
+| `--approvers [list]` | Who may sign in this project: show it, set it (a@x.com,b@y.com or *@x.com), or `none` for everybody. |
 
 ### hunch review
 
@@ -1537,6 +1524,8 @@ hunch drift [options]
 | --- | --- |
 | `--fail-on <kinds>` | Also fail on these kinds, separated by commas. |
 | `--public-only` | Use only what is committed in this repository, not the shared or private memory. |
+| `--stale` | List every record whose files changed after it was last checked. |
+| `--resync` | Draft the decisions among those again with your assistant. |
 
 ### hunch specs
 
@@ -1550,18 +1539,6 @@ hunch specs [options]
 | --- | --- |
 | `--mark <files...>` | Mark these documents as specs: adds `hunch: spec` at the top. |
 | `--json` | Print the result as JSON, for a program. |
-
-### hunch stale
-
-List records whose files changed since they were last checked.
-
-```
-hunch stale [options]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--resync` | Draft outdated decisions again with your assistant. |
 
 ### hunch index
 
@@ -1602,14 +1579,6 @@ hunch grounding [options]
 | `--force` | With `--refresh`: write it even when a newer Hunch wrote the present one. |
 | `--json` | Print the result as JSON, for a program. |
 | `--quiet` | Print nothing when all is well. |
-
-### hunch reconcile-topics
-
-Find topics with two current decisions.
-
-```
-hunch reconcile-topics
-```
 
 ### hunch repair
 
@@ -1739,20 +1708,6 @@ hunch policy compile <decision-id> [options]
 | --- | --- |
 | `--through <selector>` | Say that calls must pass through this function. |
 | `--private` | Work with the private or shared memory outside this repository. |
-
-#### hunch policy upgrade-correction
-
-Make a tested draft from a correction.
-
-```
-hunch policy upgrade-correction <constraint-id> [options]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--public-only` | Use only what is committed in this repository, not the shared or private memory. |
-| `--private` | Work with the private or shared memory outside this repository. |
-| `--json` | Print the result as JSON, for a program. |
 
 #### hunch policy plan
 
@@ -1941,48 +1896,6 @@ hunch policy evaluate [id] [options]
 
 Look for policy drafts in what is already recorded.
 
-#### hunch constitution scorecard
-
-Score a file of test cases for drafting. For Hunch's own development.
-
-```
-hunch constitution scorecard [file] [options]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--json` | Print the result as JSON, for a program. |
-
-#### hunch constitution ingest
-
-Collect corrections, failures and documents to draft from.
-
-```
-hunch constitution ingest [options]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--since <duration>` | How far back, for example `90d`. Default: `90d`. |
-| `--max-events <n>` | How many to collect, at most 200. Default: `100`. |
-| `--instructions` | Include instruction files and decision documents. |
-| `--from <files...>` | Files with exported reviews or conversations. |
-| `--public-only` | Use only what is committed in this repository, not the shared or private memory. |
-| `--private` | Work with the private or shared memory outside this repository. |
-
-#### hunch constitution delta
-
-Show what a fix changed, and which policies it could become.
-
-```
-hunch constitution delta <decision-id> [options]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--public-only` | Use only what is committed in this repository, not the shared or private memory. |
-| `--private` | Work with the private or shared memory outside this repository. |
-
 #### hunch constitution bootstrap
 
 Propose at most three policy drafts.
@@ -2003,7 +1916,7 @@ hunch constitution bootstrap [options]
 
 ### hunch dna
 
-See the project's habits.
+The project on one card: why it is the way it is, how the team writes, and what Hunch takes.
 
 #### hunch dna inspect
 
@@ -2388,12 +2301,6 @@ Record the person's answer about an imported decision document.
 Takes: `decision_id` (needed), `expected_source_hash` (needed), `expected_review_hash` (needed), `disposition` (needed), `reviewed_by`.
 
 ## Policies (`policy`)
-
-### hunch_policy_upgrade_correction
-
-Make a tested policy draft from a correction.
-
-Takes: `constraint_id` (needed), `public_only`, `private_only`, `include_artifacts`.
 
 ### hunch_policy
 

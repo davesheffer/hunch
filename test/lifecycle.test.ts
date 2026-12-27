@@ -9,7 +9,7 @@ import { JsonStore } from "../src/store/jsonStore.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { displayState, challengeRule, clearChallenge, activateRule, replaceRule, pendingReplaces, finishReplaceHint, displayId, ruleView, ruleDetail, appendRuleLog, currentRunContext } from "../src/core/lifecycle.js";
 import { cleanupDir } from "./helpers.js";
-import { restoreRecord } from "../src/core/memoryEdit.js";
+import { removeRecord, restoreRecord } from "../src/core/memoryEdit.js";
 
 function con(id: string, extra: Partial<Constraint> = {}): Constraint {
   return {
@@ -112,10 +112,12 @@ test("grounding lists a draft rule (marked) and omits a retired one", async () =
   } finally { store.close(); cleanupDir(root); }
 });
 
-test("retireConstraint and replaceRule record retired_from; restore returns to it", () => {
+test("removeRecord and replaceRule record retired_from; restore returns to it", () => {
   const { root, store } = setup();
   try {
-    const retired = store.retireConstraint(store.recs("constraints").find((c) => c.id === "con_b")!);
+    const removed = removeRecord("constraint", store.recs("constraints").find((c) => c.id === "con_b")!, new Date().toISOString());
+    assert.ok(removed.ok);
+    const retired = (removed as { record: Constraint }).record;
     assert.equal(retired.status, "retired");
     assert.equal(retired.retired_from, "draft");
     const r1 = restoreRecord("constraint", retired, {}, new Date().toISOString());

@@ -174,7 +174,7 @@ test("shared CLI mutators pump their actual home and rejection leaves the next c
     await new Promise((done) => setTimeout(done, 1100));
     writeFileSync(join(architect.root, "src/app.ts"), `${readFileSync(join(architect.root, "src/app.ts"), "utf8")}// later\n`);
     git(architect.root, "commit", "-qam", "chore: a later change");
-    expectCli(architect, "stale", "--resync");
+    expectCli(architect, "drift", "--resync");
     assert.equal(existsSync(join(overlayRoot(architect), `.hunch/decisions/${staleId}.json`)), false,
       "shared resync cannot duplicate a public input into the overlay");
     assert.notEqual((JSON.parse(readFileSync(join(architect.root, `.hunch/decisions/${staleId}.json`), "utf8")) as Decision).provenance.last_verified,

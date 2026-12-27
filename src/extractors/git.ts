@@ -8,6 +8,7 @@ import { mkdtempSync, openSync, closeSync, readSync, mkdirSync, rmSync, statSync
 import { fileURLToPath } from "node:url";
 import { withoutBom } from "../core/jsonc.js";
 import { BASELINE_VERSION } from "../core/migrate.js";
+import { approversIn } from "../core/approvers.js";
 import { MEMLOG_FORMAT } from "../core/memorylog.js";
 import { HUNCH_COMMIT_SUBJECT, HUNCH_MANAGED_FILES, configListingFromZ } from "../core/taskTouched.js";
 import { boundedExecFileSync } from "../core/boundedSpawn.js";
@@ -18,7 +19,7 @@ import { ownConfigChange } from "../core/config.js";
 import { samePlace } from "../core/paths.js";
 import { diffWithoutSecrets } from "../core/redaction.js";
 import { notebookSource } from "../core/codeFiles.js";
-import { DIFF_TRUNCATED_LINE, type DiffStatus, type RuleFileChange } from "./diff.js";
+import { DIFF_TRUNCATED_LINE, type DiffStatus, type RuleFileChange, type SignoffFacts } from "./diff.js";
 import type { ChangeTexts } from "../core/changeContent.js";
 import { initiatorChildEnv } from "../synthesis/initiator.js";
 
@@ -3135,6 +3136,10 @@ export function gitUserName(cwd: string): string {
   return process.env.GIT_AUTHOR_NAME?.trim() || gitSafe(["config", "--get", "user.name"], cwd);
 }
 
+export function gitUserEmail(cwd: string): string {
+  return gitSafe(["config", "--get", "user.email"], cwd).trim();
+}
+
 export function currentBranch(cwd: string): string {
   const b = gitSafe(["rev-parse", "--abbrev-ref", "HEAD"], cwd);
   return b === "HEAD" ? "" : b; // detached HEAD reports "HEAD" — treat as no branch
@@ -3986,13 +3991,13 @@ export function readGate({ commit, base, working, head = "HEAD" }: GateSource, c
   if (commit) {
     const files = gitOutputOrNull(commitFilesArgs(commit), cwd);
     if (files === null) throw new Error(`git could not list what commit ${commit} changed. ${FETCH_ALL}`);
-    return { files: nulPaths(files), gate: { ...commitGateDiff(commit, cwd), texts: changeTexts(cwd, `${commit}^`, commit), folderGone: folderGone(cwd, commit), ...recordFileChanges(`${commit}^`, commit, `${commit}^`, cwd) } };
+    return { files: nulPaths(files), gate: { ...commitGateDiff(commit, cwd), texts: changeTexts(cwd, `${commit}^`, commit), folderGone: folderGone(cwd, commit), ...recordFileChanges(`${commit}^`, commit, `${commit}^`, cwd), signoffs: () => signoffFacts(`${commit}^`, commit, `${commit}^`, cwd) } };
   }
   if (base) {
     const start = gitSafe(["merge-base", base, head], cwd);
     const files = start ? rangeFilesOrNull(base, cwd, head) : null;
     if (files === null) throw new Error(`git could not compare ${head} with ${base}: this checkout does not hold their common history. ${FETCH_ALL}`);
-    return { files, gate: { ...rangeGateDiff(base, cwd, head), texts: changeTexts(cwd, start, head), folderGone: folderGone(cwd, head), ...recordFileChanges(base, head, start, cwd) } };
+    return { files, gate: { ...rangeGateDiff(base, cwd, head), texts: changeTexts(cwd, start, head), folderGone: folderGone(cwd, head), ...recordFileChanges(base, head, start, cwd), signoffs: () => signoffFacts(base, head, start, cwd) } };
   }
   if (working) return { files: workingFiles(cwd), gate: { ...workingGateDiff(cwd), texts: changeTexts(cwd, "HEAD", null), folderGone: (folder) => !existsSync(join(cwd, folder)) } };
   const staged = gitOutputOrNull(stagedFilesArgs, cwd);
@@ -4075,19 +4080,45 @@ export function blobTexts(rev: string, files: readonly string[], cwd: string): M
   return out;
 }
 
+const RECORD_DIRS = [".hunch/constraints/", ".hunch/decisions/", ".hunch/policies/"];
+/** Record file ("constraints/con_1.json") -> its blob, at a revision. */
+const recordsAt = (rev: string, cwd: string): Map<string, string> => new Map(nulPaths(gitOutputOrNull(["ls-tree", "-z", rev, "--", ...RECORD_DIRS], cwd))
+  .flatMap((row) => { const m = /^\d+ blob ([0-9a-f]+)\t(?:.*\/)?([^/]+\/[^/]+\.json)$/.exec(row); return m ? [[m[2]!, m[1]!] as const] : []; }));
+
+function schemaVersionAt(rev: string, cwd: string): number {
+  try { return (JSON.parse(fileAtRef(rev, "./.hunch/manifest.json", cwd) ?? "") as { schema_version?: number }).schema_version ?? BASELINE_VERSION; }
+  catch { return BASELINE_VERSION; /* a store from before the manifest */ }
+}
+
+/** See SignoffFacts. A project without a list on the base costs one look at its settings. */
+function signoffFacts(base: string, head: string, start: string, cwd: string): SignoffFacts | null {
+  const CONFIG = "./.hunch/config.json", list = fileAtRef(base, CONFIG, cwd);
+  if (!approversIn(list)) return null;
+  const by = (...args: string[]): string[] => gitSafe(["log", "--format=%H %ae", ...args], cwd).split("\n").filter(Boolean);
+  const was = recordsAt(base, cwd), began = recordsAt(start, cwd), is = recordsAt(head, cwd);
+  const names = [...is.keys()].filter((n) => !was.has(n) && began.get(n) !== is.get(n)), path = (n: string): string => `./.hunch/${n}`;
+  const texts = blobTexts(head, names.map(path), cwd), version = names.length ? schemaVersionAt(head, cwd) : BASELINE_VERSION;
+  return {
+    config: { base: list, start: start === base ? list : fileAtRef(start, CONFIG, cwd), head: fileAtRef(head, CONFIG, cwd) },
+    configCommits: by(`${start}..${head}`, "--", CONFIG).map((row) => {
+      const [sha, email = ""] = row.split(" ");
+      return { before: fileAtRef(`${sha}^`, CONFIG, cwd), after: fileAtRef(sha!, CONFIG, cwd), by: email };
+    }),
+    added: names.map((n) => ({ kind: n.split("/")[0]!, name: n.split("/")[1]!, base: "", head: texts.get(path(n)) ?? "", touched: true, version })),
+    lastBy: (name) => by("-1", `${start}..${head}`, "--", path(name))[0]?.split(" ")[1] ?? null,
+  };
+}
+
 /** The rules, decisions and policies that differ between `base` and `head`. `start`: where the
  *  change began, so a record only the base changed since is told apart from one this change touched. */
 function recordFileChanges(base: string, head: string, start: string, cwd: string): Pick<DiffStatus, "rules" | "decisions" | "policies" | "baseRev"> {
-  const at = (rev: string): Map<string, string> => new Map(nulPaths(gitOutputOrNull(["ls-tree", "-z", rev, "--", ".hunch/constraints/", ".hunch/decisions/", ".hunch/policies/"], cwd))
-    .flatMap((row) => { const m = /^\d+ blob ([0-9a-f]+)\t(?:.*\/)?([^/]+\/[^/]+\.json)$/.exec(row); return m ? [[m[2]!, m[1]!] as const] : []; }));
-  const was = at(base), is = at(head);
+  const was = recordsAt(base, cwd), is = recordsAt(head, cwd);
   const names = [...was.keys()].filter((n) => was.get(n) !== is.get(n));
   if (!names.length) return {};
-  const began = start === base ? was : at(start);
+  const began = start === base ? was : recordsAt(start, cwd);
   const path = (name: string): string => `./.hunch/${name}`;
   const before = blobTexts(base, names.map(path), cwd), after = blobTexts(head, names.filter((n) => is.has(n)).map(path), cwd);
-  let version = BASELINE_VERSION;
-  try { version = (JSON.parse(fileAtRef(base, "./.hunch/manifest.json", cwd) ?? "") as { schema_version?: number }).schema_version ?? version; } catch { /* a store from before the manifest */ }
+  const version = schemaVersionAt(base, cwd);
   const of = (kind: string): RuleFileChange[] => names.filter((n) => n.startsWith(`${kind}/`))
     .map((n) => ({ name: n.slice(kind.length + 1), base: before.get(path(n)) ?? "", head: after.get(path(n)) ?? "", touched: began.get(n) !== is.get(n), version }));
   return { rules: of("constraints"), decisions: of("decisions"), policies: of("policies"), baseRev: base };
@@ -4573,15 +4604,6 @@ function windowArgs(spec: string, max: number): string[] {
 /** Recent commits (newest-first) for backfill. */
 export function logSince(spec: string, cwd: string, max = 200): string[] {
   const out = gitSafe(["log", ...windowArgs(spec, max), "--format=%H"], cwd);
-  return out ? out.split("\n").filter(Boolean) : [];
-}
-
-/** Commits that look like bug fixes (for backfill bug seeding). */
-export function fixCommits(spec: string, cwd: string, max = 200): string[] {
-  const out = gitSafe(
-    ["log", ...windowArgs(spec, max), "--format=%H", "--grep=fix", "--grep=bug", "--grep=hotfix", "-i"],
-    cwd,
-  );
   return out ? out.split("\n").filter(Boolean) : [];
 }
 

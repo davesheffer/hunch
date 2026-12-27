@@ -31,7 +31,7 @@ export function policySemanticHash(policy: PolicySpec): string {
   return canonicalHash({
     id: policy.id,
     // Preserve existing generic-policy hashes while binding the correction
-    // compiler's provenance and permanent MD-1a activation gate into every
+    // compiler's provenance and permanent activation gate into every
     // correction proof. Removing either makes that proof stale.
     ...(policy.origin !== "generic" ? { origin: policy.origin } : {}),
     ...(policy.activation_gate ? { activation_gate: policy.activation_gate } : {}),

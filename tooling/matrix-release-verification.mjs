@@ -814,7 +814,7 @@ function actorEnvironment(home, name, isolationEnv, extra = {}, { person = true 
   if (!isolationEnv?.NODE_OPTIONS) {
     throw new Error("Matrix actor environment requires the installed Node network guard");
   }
-  // The matrix actors stand in for a person: rule writes and policy upgrades are person-only (draft otherwise).
+  // The matrix actors stand in for a person: rule writes are person-only (draft otherwise).
   // Register a token store outside the actor's home and point the CLI's os.userInfo() at it through the same
   // test-only preload the test suite uses; the person gate itself is unchanged.
   const personHome = `${home}-person`;
@@ -1095,7 +1095,7 @@ function runAnonymousLane(temp, codeRemote, memoryRemote, candidate, env, active
     "record-constraint", COMPAT_CANDIDATE,
     "--scope", "src/service.ts", "--severity", "warning", "--type", "correctness",
   ]);
-  const retire = refused(["retire-constraint", activeRuleId, "--reason", "anonymous lane"]);
+  const retire = refused(["remove", activeRuleId, "--reason", "anonymous lane"]);
   const confirm = refused(["review", "--confirm", draftId]);
   const probes = [rerecord, retire, confirm];
   return {
@@ -1111,6 +1111,57 @@ function runAnonymousLane(temp, codeRemote, memoryRemote, candidate, env, active
     draft_state_preserved: remoteFile(memoryRemote, draftPath, env) === draftBytesBefore,
     no_remote_commit_from_refusals: gitBare(memoryRemote, ["rev-parse", "main"], env) === headBefore,
   };
+}
+
+/** Releases before 2.4.0 drafted a policy from a correction and gated it for good. The candidate no
+ *  longer writes one, so the lane stores such a draft as those releases did and publishes it. */
+function publishGatedDraft(actor, correctionId) {
+  const { privateDir } = JSON.parse(readFileSync(join(actor.root, ".hunch", "local.json"), "utf8"));
+  const memory = resolve(actor.root, privateDir);
+  const id = `pol_${createHash("sha1").update(correctionId).digest("hex").slice(0, 10)}`;
+  const at = "2026-07-19T12:00:00.000Z";
+  mkdirSync(join(memory, "policies"), { recursive: true });
+  writeFileSync(join(memory, "policies", `${id}.json`), `${JSON.stringify({
+    id,
+    topic: `correction.${correctionId}`,
+    origin: "correction_md1a",
+    ir_version: 3,
+    revision: 1,
+    state: "compiled",
+    statement: COMPAT_POLICY,
+    rationale: "Stored by an earlier release.",
+    scope: { repos: [], paths: ["src/service.ts"], components: [] },
+    assertion: {
+      kind: "not-reaches",
+      subject: { selector: "symbol:src/service.ts:matrixReleaseFixture" },
+      relation: { edges: ["imports"], transitive: false, max_depth: 1 },
+      object: { selector: "external:axios" },
+    },
+    severity: "warning",
+    surfaces: ["cli", "mcp", "ci"],
+    authority: null,
+    activation_gate: {
+      kind: "source_currentness",
+      status: "blocked",
+      reason: "This correction draft has a source-currentness activation gate that was never cleared.",
+    },
+    evidence: [correctionId],
+    proof: null,
+    data_class: "private",
+    legacy_refs: [correctionId],
+    audit: [{
+      action: "compiled", actor_kind: "system", actor: "hunch:correction-policy-materializer", at,
+      reason: "Compiled from one correction.", proof: null,
+    }],
+    created_at: at,
+    updated_at: at,
+    provenance: { source: "derived", confidence: 1, evidence: [correctionId], last_verified: at },
+  }, null, 2)}\n`);
+  const overlayRoot = dirname(memory);
+  git(overlayRoot, ["add", `.hunch/policies/${id}.json`], actor.env);
+  git(overlayRoot, ["commit", "-qm", "fixture: draft stored by an earlier release"], actor.env);
+  git(overlayRoot, ["push", "-q", "origin", "HEAD:main"], actor.env);
+  return id;
 }
 
 function runCompatibilityLane(temp, codeRemote, memoryRemote, candidate, legacy, env) {
@@ -1136,22 +1187,18 @@ function runCompatibilityLane(temp, codeRemote, memoryRemote, candidate, legacy,
     "--forbid-dep", "axios",
   ]);
   const correctionId = constraintIdFromOutput(correctionWrite);
-  const upgradeOutcome = cliOutcome(actor, candidate, [
-    "policy", "upgrade-correction", correctionId, "--private", "--json",
-  ], { timeout: 180_000 });
-  const upgrade = parseCliJson(upgradeOutcome, "candidate correction upgrade");
-  if (!["proved", "already_proved"].includes(upgrade.status) || !upgrade.policy || !upgrade.proof) {
-    throw new Error(`candidate did not create a proved correction policy:\n${upgradeOutcome.stdout}${upgradeOutcome.stderr}`);
-  }
-  if (upgrade.policy.authority !== null || upgrade.policy.state !== "proposed") {
-    throw new Error("candidate correction upgrade unexpectedly granted authority or skipped proposed state");
-  }
-  const policyPath = `.hunch/policies/${upgrade.policy.id}.json`;
+  const policyId = publishGatedDraft(actor, correctionId);
+  const proveOutcome = cliText(actor, candidate, ["policy", "prove", policyId]);
+  if (!/state: proposed/.test(proveOutcome)) throw new Error(`candidate did not prove the stored draft:\n${proveOutcome}`);
+  const policyPath = `.hunch/policies/${policyId}.json`;
   const policyBytesBefore = remoteFile(memoryRemote, policyPath, env);
   const policyBefore = JSON.parse(policyBytesBefore);
+  if (policyBefore.authority !== null || policyBefore.state !== "proposed") {
+    throw new Error("proving a stored draft unexpectedly granted authority or skipped proposed state");
+  }
 
   const legacyApproval = cliOutcome(actor, legacy, [
-    "policy", "accept", upgrade.policy.id, "--advisory", "--actor", "human:matrix-legacy",
+    "policy", "accept", policyId, "--advisory", "--actor", "human:matrix-legacy",
   ], { allowFailure: true, timeout: 180_000 });
   const legacyCurrentProofApprovalRefused = isExpectedLegacyApprovalRefusal(legacyApproval);
 
@@ -1174,7 +1221,7 @@ function runCompatibilityLane(temp, codeRemote, memoryRemote, candidate, legacy,
   const upgradeRecordPublished = remoteStatementCount(memoryRemote, COMPAT_UPGRADE, env) === 1
     && remoteTree(memoryRemote, env).includes(`.hunch/constraints/${upgradeId}.json`);
   const legacyReproofAttack = runLegacyReproofAttack(
-    temp, codeRemote, memoryRemote, legacy, upgrade.policy.id, env,
+    temp, codeRemote, memoryRemote, legacy, policyId, env,
   );
   const policyBytesAfter = remoteFile(memoryRemote, policyPath, env);
   const policyAfter = JSON.parse(policyBytesAfter);

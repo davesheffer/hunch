@@ -57,15 +57,6 @@ type Actor = {
   env: NodeJS.ProcessEnv;
 };
 
-type CorrectionUpgrade = {
-  status: string;
-  evidence: { id: string; data_class: string };
-  policy: null | { id: string; state: string; authority: unknown };
-  plan: null | { id: string; content_hash: string };
-  proof: null | { id: string; content_hash: string; proof_class: string };
-  authority: string;
-};
-
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, {
     cwd,
@@ -443,12 +434,8 @@ test("team Matrix: three isolated clones share live memory, catch a bad branch, 
       "derived indexes created while exercising the driver must be ignored",
     );
 
-    // A BLOCKING correction that the Constitution can later upgrade into a policy
-    // candidate must be countersigned: hunch_policy_upgrade_correction requires
-    // human_confirmed provenance (bootstrap.ts), and an un-token'd correction is
-    // agent_recorded testimony capped at "warning". This models the real workflow —
-    // the architect was interviewed, then ran the printed `hunch review --confirm`
-    // (outside the agent channel) to give it blocking authority.
+    // Only a rule a person confirmed outside the agent channel may block. This models the real
+    // workflow: the architect was interviewed, then ran the printed `hunch review --confirm`.
     const correctionInterview = await mcpText(architectClient, "hunch_capture_decision", {
       topic: "transport.boundary",
       seed: TEAM_RULE,
@@ -476,21 +463,32 @@ test("team Matrix: three isolated clones share live memory, catch a bad branch, 
     const confirmed = runCli(architect, "review", ...confirmArgs);
     assert.equal(confirmed.status, 0, output(confirmed));
 
-    const upgrade = await mcpJson<CorrectionUpgrade>(architectClient, "hunch_policy_upgrade_correction", {
-      constraint_id: constraintId,
-      include_artifacts: true,
-    });
-    assert.equal(upgrade.status, "proved");
-    assert.equal(upgrade.authority, "none");
-    assert.ok(upgrade.policy && upgrade.plan && upgrade.proof);
-    assert.equal(upgrade.policy.state, "proposed");
-    assert.equal(upgrade.policy.authority, null);
-    assert.equal(upgrade.proof.proof_class, "P3");
+    // A policy draft: compiled from one decision that states what the code must keep, then proved.
+    const shapeId = "dec_matrix_order_shape";
+    writeFileSync(join(architectOverlayRoot, ".hunch", "decisions", `${shapeId}.json`), `${JSON.stringify({
+      ...architectureRecord,
+      id: shapeId,
+      topic: "matrix.order-shape",
+      title: "The orders module keeps listOrders",
+      conformance: [{ assert: "exists", subject: "src/orders.ts:listOrders" }],
+    }, null, 2)}\n`);
+    git(architectOverlayRoot, "add", `.hunch/decisions/${shapeId}.json`);
+    git(architectOverlayRoot, "commit", "-qm", "test: decision with a checkable claim");
+    git(architectOverlayRoot, "push", "-q", "origin", "main");
+    const policyId = expectCli(architect, ["policy", "compile", shapeId]).match(/compiled (pol_[a-f0-9]+)/)?.[1];
+    assert.ok(policyId);
+    const proofId = expectCli(architect, ["policy", "prove", policyId]).match(/proof: (proof_[a-f0-9]+)/)?.[1];
+    assert.ok(proofId);
+    const proved = remoteJson<{ state: string; authority: unknown }>(memoryRemote, `.hunch/policies/${policyId}.json`);
+    assert.equal(proved.state, "proposed");
+    assert.equal(proved.authority, null, "a proof never grants authority");
+    const remoteProof = remoteJson<{ content_hash: string; plan_hash: string }>(memoryRemote, `.hunch/proofs/${proofId}.json`);
+    assert.ok(remoteTree(memoryRemote).filter((path) => path.startsWith(".hunch/plans/"))
+      .some((path) => remoteJson<{ content_hash: string }>(memoryRemote, path).content_hash === remoteProof.plan_hash),
+      "the plan the proof is bound to must be pushed with it");
     const provedArtifactPaths = [
-      `.hunch/evidence/${upgrade.evidence.id}.json`,
-      `.hunch/policies/${upgrade.policy.id}.json`,
-      `.hunch/plans/${upgrade.plan.id}.json`,
-      `.hunch/proofs/${upgrade.proof.id}.json`,
+      `.hunch/policies/${policyId}.json`,
+      `.hunch/proofs/${proofId}.json`,
     ];
     const provedRemoteTree = remoteTree(memoryRemote);
     for (const path of provedArtifactPaths) {
@@ -504,7 +502,7 @@ test("team Matrix: three isolated clones share live memory, catch a bad branch, 
     const canonicalPlan = await mcpJson<{ id: string; content_hash: string }>(
       architectClient,
       "hunch_policy_plan",
-      { policy_id: upgrade.policy.id },
+      { policy_id: policyId },
     );
     const planRelative = `.hunch/plans/${canonicalPlan.id}.json`;
     assert.equal(remoteJson<{ content_hash: string }>(memoryRemote, planRelative).content_hash, canonicalPlan.content_hash,
@@ -518,7 +516,7 @@ test("team Matrix: three isolated clones share live memory, catch a bad branch, 
     const recreatedPlan = await mcpJson<{ id: string; content_hash: string }>(
       architectClient,
       "hunch_policy_plan",
-      { policy_id: upgrade.policy.id },
+      { policy_id: policyId },
     );
     assert.equal(recreatedPlan.id, canonicalPlan.id,
       "the exact deleted canonical plan ID must be recreated");
@@ -534,7 +532,7 @@ test("team Matrix: three isolated clones share live memory, catch a bad branch, 
     const teammatePlan = await mcpJson<{ id: string; content_hash: string }>(
       developerClient,
       "hunch_policy_plan",
-      { policy_id: upgrade.policy.id },
+      { policy_id: policyId },
     );
     assert.equal(teammatePlan.id, recreatedPlan.id);
     assert.equal(teammatePlan.content_hash, recreatedPlan.content_hash,
@@ -546,16 +544,15 @@ test("team Matrix: three isolated clones share live memory, catch a bad branch, 
     assert.match(liveConstraint, new RegExp(constraintId));
     assert.match(liveConstraint, /MATRIX_TEAM_RULE/);
     const developerProof = await mcpJson<{ content_hash: string }>(developerClient, "hunch_policy_proof", {
-      policy_id: upgrade.policy.id,
+      policy_id: policyId,
     });
-    assert.equal(developerProof.content_hash, upgrade.proof.content_hash,
-      "the connected teammate must receive the same immutable P3 proof without restart");
+    assert.equal(developerProof.content_hash, remoteProof.content_hash,
+      "the connected teammate must receive the same immutable proof without restart");
 
     // Exercise a core CLI lifecycle write through a separate process. The policy is
-    // activation-blocked but explicitly retireable while proposed, so this transition
-    // cannot grant authority or weaken the legacy blocking correction under review.
+    // explicitly retireable while proposed, so this transition cannot grant authority or weaken the legacy blocking correction under review.
     const retired = expectCli(architect, [
-      "policy", "retire", upgrade.policy.id,
+      "policy", "retire", policyId,
       "--actor", "human:matrix-architect",
       "--reason", "The Matrix fixture closes this proposal after proving cross-process lifecycle delivery.",
     ]);
@@ -564,7 +561,7 @@ test("team Matrix: three isolated clones share live memory, catch a bad branch, 
       state: string;
       valid_to: string | null;
       audit: Array<{ action: string; actor: string }>;
-    }>(memoryRemote, `.hunch/policies/${upgrade.policy.id}.json`);
+    }>(memoryRemote, `.hunch/policies/${policyId}.json`);
     assert.equal(remotePolicy.state, "retired",
       "the CLI lifecycle mutation must be present on the shared remote when the command returns");
     assert.ok(remotePolicy.valid_to);
@@ -573,9 +570,9 @@ test("team Matrix: three isolated clones share live memory, catch a bad branch, 
     const teammateCard = await mcpJson<{ policy: { id: string; state: string } }>(
       developerClient,
       "hunch_policy_card",
-      { policy_id: upgrade.policy.id },
+      { policy_id: policyId },
     );
-    assert.equal(teammateCard.policy.id, upgrade.policy.id);
+    assert.equal(teammateCard.policy.id, policyId);
     assert.equal(teammateCard.policy.state, "retired",
       "the already-running teammate MCP must refresh the CLI lifecycle mutation without restart");
     assert.equal(git(developer.root, "rev-parse", "HEAD"), git(developer.root, "rev-parse", "origin/main"),

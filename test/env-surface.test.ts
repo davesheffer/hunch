@@ -57,7 +57,7 @@ const registry = JSON.parse(readFileSync(join(ROOT, "test/env-surface.json"), "u
 /** Frozen: shrink only. A variable may be `todo` only if it was untested when this gate landed. */
 const TODO_BASELINE = new Set([
   "SystemRoot", "WINDIR",
-  "npm_config_registry", "HUNCH_GRAPH_GAMMA", "HUNCH_GRAPH_MAX_DEPTH", "HUNCH_GRAPH_NODE_CAP", "HUNCH_GRAPH_TOKEN_CAP",
+  "HUNCH_GRAPH_GAMMA", "HUNCH_GRAPH_MAX_DEPTH", "HUNCH_GRAPH_NODE_CAP", "HUNCH_GRAPH_TOKEN_CAP",
   "HUNCH_MEMORY_PRIOR_SHIFT", "HUNCH_RRF_K", "HUNCH_RRF_W_FTS", "HUNCH_RRF_W_GRAPH", "HUNCH_RRF_W_SEM",
   "HUNCH_STALE_DECISION_PRIOR_WEIGHT", "HUNCH_STATE_HISTORY_SCORE_FACTOR", "HUNCH_TEAM_CLONE_DEBUG",
   "HUNCH_TEAM_CLONE_TIMEOUT_MS",
@@ -272,7 +272,7 @@ test("env surface: each entry is documented and either tested or a baseline todo
 test("env surface: discovery sees aliases, helper reads and pass-through lists but not writes", () => {
   const discovered = discoverEnvReads();
   for (const name of ["HUNCH_SYNTH_PROVIDER", "HUNCH_MCP_TOOLS", "HUNCH_RRF_K", "TMPDIR", "CI"]) assert.ok(discovered.has(name), name);
-  // experimentRunner/cochange only assign these for a child; an assignment is not a read.
+  // cochange only assigns these for a child; an assignment is not a read.
   for (const name of ["CLAUDE_CODE_SAFE_MODE", "FORCE_COLOR", "GIT_TERMINAL_PROMPT"]) assert.ok(!discovered.has(name), name);
   for (const name of discovered.keys()) assert.match(name, /^[A-Z]|_proxy$|^npm_config_/, `${name}: not an env name`);
   // no truncated names from regex backtracking

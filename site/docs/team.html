@@ -91,7 +91,7 @@ laptop (this)  /work/shop-fix  fix     -      0 (here)  7m ago       live</code>
 <h2 id="settings">Settings<a class="anchor" href="#settings" aria-label="Link to Settings">#</a></h2>
 <p><code>workspaces</code> and <code>memory</code> in <a href="/docs/settings#memory">Settings</a>.</p>
 <h2 id="limits">Limits<a class="anchor" href="#limits" aria-label="Link to Limits">#</a></h2>
-<ul><li>Access to the shared memory is access to its git repository. Hunch has no user list of its own.</li><li>The <a href="/docs/hunch-guard#in-a-team">pull request check</a> doesn't read the shared memory. That section shows how to keep the rules in the code repository.</li></ul>
+<ul><li>Access to the shared memory is access to its git repository. Hunch has no user list of its own. Who may sign rules can be limited: see <a href="/docs/sign-off#who-may-sign">Who may sign</a>.</li><li>The <a href="/docs/hunch-guard#in-a-team">pull request check</a> doesn't read the shared memory, so it doesn't see who signed there. It does watch the list of who may sign. That section shows how to keep the rules in the code repository.</li></ul>
 <h2 id="common-problems">Common problems<a class="anchor" href="#common-problems" aria-label="Link to Common problems">#</a></h2>
 <p><strong>A teammate sees &quot;memory isn't connected&quot;.</strong> They run <code>hunch shared --trust</code>, then <code>hunch init</code>. <code>hunch init</code> alone sets up their copy, but doesn't connect the memory.</p>
 <p><strong>&quot;This is the memory of another project&quot;.</strong> Make an empty repository for this project and use its address.</p>

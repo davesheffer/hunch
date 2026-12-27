@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
+import { approversIn, type Approvers } from "./approvers.js";
 import { writeFileAtomic } from "./io.js";
 import type { HunchPaths } from "./paths.js";
 import { ENTITY_KINDS } from "./types.js";
@@ -74,6 +75,9 @@ export interface HunchConfig {
   task_records?: "shared";
   /** "always": the plugin for a Claude account updates this project's Hunch without asking. */
   update?: "always";
+  /** Who may sign what counts for everyone: Git e-mail addresses, or `*@company.com`. Absent =
+   *  everybody. Read as written; src/core/approvers.ts decides. */
+  approvers?: unknown;
 }
 
 /** The team's public auto-commit policy, from `auto_commit` in `.hunch/config.json`. */
@@ -274,11 +278,27 @@ export function savingStopped(paths: HunchPaths): string | null {
     : min ? `This project asks for Hunch ${min} or newer, and this is ${HUNCH_VERSION}. Nothing is saved until you run hunch update` : null;
 }
 
+/** Who may sign in this project; null when it has no list, which means everybody. */
+export function readApprovers(paths: HunchPaths): Approvers | null {
+  try { return approversIn(readFileSync(paths.config, "utf8")); }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : { list: [], problem: ".hunch/config.json can't be read" }; }
+}
+
+/** Set the list, or with null end it, touching nothing else in the file. */
+export function writeApprovers(paths: HunchPaths, list: readonly string[] | null): void {
+  const { approvers: _, ...rest } = readObject(paths.config);
+  mkdirSync(dirname(paths.config), { recursive: true });
+  writeFileAtomic(paths.config, JSON.stringify(list ? { ...rest, approvers: list } : rest, null, 2) + "\n");
+}
+
 /** What in the project's settings needs a person: saving stopped, commits that take no memory
  *  along, or Hunch switched off. */
 export function configNeeds(paths: HunchPaths): string[] {
   const stopped = savingStopped(paths), commits = readAutoCommitPolicy(paths.hunch);
   const out = stopped ? [stopped] : commits.kind === "invalid" ? [`${commits.problem}. No commit takes new memory along until this is fixed`] : [];
+  // An unreadable file is said above already.
+  const signers = memoryPolicyProblem(paths) ? null : readApprovers(paths);
+  if (signers?.problem) out.push(`${signers.problem}. ${signers.list.length ? "The others on the list can sign" : "Nobody can sign until this is fixed"}`);
   if (readConfig(paths).firmness === "off") {
     const shared = readSharedConfig(paths).firmness;
     out.push(shared === "off" ? "Hunch is off in this project, for everybody: your assistants are told nothing. To turn it on: hunch firmness advisory"
