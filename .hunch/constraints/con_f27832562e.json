@@ -1,0 +1,27 @@
+{
+  "id": "con_f27832562e",
+  "type": "correctness",
+  "statement": "Optimise for the product, not for a specific repo.",
+  "scope": [
+    "**"
+  ],
+  "severity": "warning",
+  "enforcement": "advisory_v1",
+  "match": null,
+  "forbids": null,
+  "rationale": "Hunch has to work for any project",
+  "source_decision": null,
+  "violations": [],
+  "status": "draft",
+  "challenge": null,
+  "source_session": null,
+  "source_run": null,
+  "valid_from": "2026-12-26T13:09:20.829Z",
+  "valid_to": null,
+  "provenance": {
+    "source": "agent_recorded",
+    "confidence": 0.75,
+    "evidence": [],
+    "last_verified": "2026-12-26T13:09:20.829Z"
+  }
+}
