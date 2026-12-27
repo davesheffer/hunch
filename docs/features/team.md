@@ -92,8 +92,8 @@ If you and another worktree change the same file, your assistant is told.
 
 ## Limits
 
-- Access to the shared memory is access to its git repository. Hunch has no user list of its own.
-- The [pull request check](hunch-guard.md#in-a-team) doesn't read the shared memory. That section shows how to keep the rules in the code repository.
+- Access to the shared memory is access to its git repository. Hunch has no user list of its own. Who may sign rules can be limited: see [Who may sign](sign-off.md#who-may-sign).
+- The [pull request check](hunch-guard.md#in-a-team) doesn't read the shared memory, so it doesn't see who signed there. It does watch the list of who may sign. That section shows how to keep the rules in the code repository.
 
 ## Common problems
 

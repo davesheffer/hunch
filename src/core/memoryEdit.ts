@@ -13,6 +13,7 @@
  * rejected_tripwires keep their own provenance: an edit never touches the alternatives
  * they guard. last_verified is stamped on every change.
  */
+import { withoutSignoffMark } from "./approvers.js";
 import type { Bug, Constraint, Decision, Finding } from "./types.js";
 import { safeRepoScope, safeScopeEntry, toPosixTarget } from "./paths.js";
 import { isExclusion } from "./glob.js";
@@ -117,6 +118,7 @@ export function unsign<R extends MemoryRecord>(rec: R, rationaleEdited: boolean)
     provenance: {
       ...rec.provenance,
       source: withoutHumanSignature(rec.provenance.source),
+      evidence: withoutSignoffMark(rec.provenance.evidence),
       confidence: Math.min(rec.provenance.confidence ?? TESTIMONY_CONFIDENCE, TESTIMONY_CONFIDENCE),
     },
   };

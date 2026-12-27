@@ -84,11 +84,20 @@ A change that only brings back something rejected, and that nobody signed, gets 
 | --- | --- |
 | A signed blocking rule is broken, and Hunch can see it in the change | Fails with `--strict` and on the pull request |
 | The change breaks something a person signed, and also takes it out of force | Fails with `--strict` and on the pull request |
+| Somebody who [may not sign](#who-may-sign) signs, changes or removes a blocking rule, or changes the list of who may | Fails with `--strict` and on the pull request |
+| The same for a rule that only warns | Is mentioned |
 | A signed rule covers a changed file, but can't be checked | Is mentioned |
 | A draft rule is broken | Is mentioned, marked "nobody signed it yet" |
 | A rejected approach comes back | Is mentioned. Fails only when a person accepted the decision as blocking |
 
 Tell your assistant a rule in chat and it saves it, or write one yourself in the terminal with `hunch record-constraint`. It can be checked when it names what is forbidden: `--forbid-dep` for packages, `--forbid-symbol` for names in the code, `--match` for a piece of text.
+
+## Who may sign
+
+When the project [says who may sign](sign-off.md#who-may-sign), the check compares a change with the list on the branch it goes into. A change can't add its own author. The name comes from the record, or from the commit when a rule is deleted or the list changes.
+
+- Changes made on the GitHub website carry the address GitHub uses for you, for example `123+dana@users.noreply.github.com`. Put that on the list too.
+- The names are what Git says, and Git believes everybody. For certainty, make this check required on the main branch, and require a review from the same people for `.hunch/` with a `CODEOWNERS` file.
 
 ## Settings
 

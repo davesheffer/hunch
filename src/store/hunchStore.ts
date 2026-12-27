@@ -60,6 +60,7 @@ import { UNDECIDED_TITLE, threadsOf, withoutUndone } from "../core/thoughts.js";
 import { effectiveForbids, type Forbids } from "../core/constraintmatch.js";
 import { ChangeContent, editContent, editsContent, strongestMatch, type EditedFile } from "../core/changeContent.js";
 import { draftGate } from "../core/tripwires.js";
+import { judgeSignoffs } from "../core/signoffCheck.js";
 import { comebacks, decidedBy, gainedFacts, type Gained } from "../core/comeback.js";
 import { isProse } from "../core/codeView.js";
 import { onlyMoved, readWithEarlierNames, type RenamePair } from "../core/repair.js";
@@ -2956,12 +2957,14 @@ export class HunchStore {
         vetoes.push({ ...hit, ruleChange: how });
       }
     }
+    const signoffs = judgeSignoffs(opts.diffStatus, moved);
     const unreadable = [this.json, ...(this.suppressPrivate ? [] : [this.privateJson, this.personalJson()])].flatMap((home) => home?.unreadableRecordFiles("constraints") ?? []);
     return {
       fileCount: files.filter((f) => !isMemoryFile(f)).length,
       ...(files.some(unreadLanguage) ? { unread: files.filter(unreadLanguage) } : {}),
       strict: opts.strict,
       ...(ruleChanges.length ? { ruleChanges } : {}),
+      ...(signoffs.length ? { signoffs } : {}),
       ...(unreadable.length ? { unreadable: [...new Set(unreadable)].map((name) => `.hunch/${name}`) } : {}),
       direct: directReport,
       near: [...near.values()].map(({ c, via }) => ({ id: c.id, severity: c.severity ?? "advisory", statement: c.statement, via, ...draftMark(c) })),

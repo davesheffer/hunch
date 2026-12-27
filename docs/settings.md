@@ -65,6 +65,18 @@ hunch firmness off --here   # only for your copy, on this machine
 
 `hunch firmness strict --here` works the same way with every level. Choose the project's level with `--here` to follow the project again. While Hunch is off, `hunch` and `hunch sync` say so.
 
+### `approvers`
+
+Who may sign what counts for the whole project: a list of Git e-mail addresses. `*@example.com` means everyone at that company. Default: no list, and everybody can sign. Set it with `hunch signoff --approvers`; see [Who may sign](features/sign-off.md#who-may-sign).
+
+```json
+{
+  "approvers": ["dana@example.com", "lior@example.com"]
+}
+```
+
+If the list can't be read, nobody can sign until it is corrected. Saving, editing and committing go on.
+
 ### `auto_commit`
 
 Whether and where Hunch makes commits of its own for memory. Hunch never pushes your code repository because of this setting.
