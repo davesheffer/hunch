@@ -431,8 +431,8 @@ export function memoryIgnoreRule(root: string): MemoryIgnoreRule | null {
  *  writes both, so only a plain path and pattern are quoted: anything else (a character class can
  *  hold any text, a directory any name) is named by its place alone, never shown. */
 export function ruleReference(rule: MemoryIgnoreRule): string {
-  const source = /^[\w./\\:~ -]{1,160}$/.test(rule.source) ? rule.source : "an ignore file";
-  const line = Number.isInteger(rule.line) && rule.line > 0 ? ` line ${rule.line}` : "";
+  const source = /^[\w./\\:~-]{1,120}$/.test(rule.source) ? `\`${rule.source}\`` : "an ignore file";
+  const line = Number.isInteger(rule.line) && rule.line > 0 && rule.line < 1e7 ? ` line ${rule.line}` : "";
   return /^[\w.*/!-]{1,80}$/.test(rule.pattern) ? `${source}${line} (\`${rule.pattern}\`)` : `${source}${line}`;
 }
 

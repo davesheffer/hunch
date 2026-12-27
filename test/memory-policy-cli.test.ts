@@ -442,7 +442,7 @@ test("§8 doctor + status warn when the policy file is not committed, so other c
     writeFileSync(join(f.root, ".gitignore"), ".hunch/\n");
     for (const args of [["doctor", "--details"], ["memory-policy", "status"]]) {
       const ignored = cli(f, args, { HUNCH_PRIVATE_DIR: overlay });
-      assert.match(ignored.out, /memory policy: ⚠ \.hunch\/config\.json is gitignored \(\.gitignore line 1: `\.hunch\/`\)[^\n]*git add -f/, `${args.join(" ")}:\n${ignored.out}`);
+      assert.match(ignored.out, /memory policy: ⚠ \.hunch\/config\.json is gitignored \(`\.gitignore` line 1 \(`\.hunch\/`\)\)[^\n]*git add -f/, `${args.join(" ")}:\n${ignored.out}`);
     }
     writeFileSync(join(f.root, ".gitignore"), "");
     git(f.root, f.env, "add", ".hunch/config.json");
