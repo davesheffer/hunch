@@ -11,6 +11,7 @@
 - **A merge leaves the instruction files alone.** When a merge brought in memory, Hunch updated the numbers in `CLAUDE.md`, `AGENTS.md` and the like right after it. That left changed files behind and stopped merge queues. They now catch up when you run `hunch grounding --refresh`, or with the next commit that Hunch makes itself. With `next-commit` Hunch makes none, so there it is only the command. Hooks that are already installed follow this too.
 - **The numbers in the instruction files say when they were counted.** `CLAUDE.md` and the like could say that the memory holds 26 decisions in a checkout that had none. They now say what the memory held when the file was last written.
 - **Smaller fixes from the 2.4.1 security review.** In a project inside a larger repository, Hunch now notices an ignore rule in the outer `.gitignore` that keeps its memory out of git. A warning about such a rule no longer repeats folder names from the repository. A git command that hangs no longer holds up these checks, and `hunch serve init` ignores two more kinds of lock file.
+- **`hunch index` works in a clean checkout on Windows.** It could refuse files you had not changed, because it didn't see the line-ending setting that Git for Windows keeps outside the repository (#771).
 
 ## 2.4.2 — 2026-12-27
 
