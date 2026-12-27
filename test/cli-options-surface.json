@@ -984,6 +984,14 @@
       }
     ]
   },
+  "doctor --details": {
+    "tests": [
+      {
+        "file": "test/plain-output.test.ts",
+        "title": "doctor: a few lines when all is well, everything behind --details; else only what is wrong, worst first"
+      }
+    ]
+  },
   "drift --fail-on": {
     "tests": [
       {
@@ -3957,6 +3965,14 @@
       {
         "file": "test/integration-cli-commands-b.test.ts",
         "title": "cli:embed: degrades with a clear message when no embedder is installed, keyword query still works, and a stub embedder embeds idempotently"
+      }
+    ]
+  },
+  "uninstall --details": {
+    "tests": [
+      {
+        "file": "test/plain-output.test.ts",
+        "title": "uninstall says in short what went and what stayed; hunch init alone brings Hunch back"
       }
     ]
   },

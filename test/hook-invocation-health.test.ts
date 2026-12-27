@@ -259,7 +259,7 @@ test("hunch doctor flags a dead strict pre-commit launcher as stale, and the pla
     // Never executed: doctor only reads the hook.
     const vanished = `${JSON.stringify(join(r, "vanished", "node"))} ${JSON.stringify(join(r, "vanished", "cli", "index.js"))}`;
     installPreCommitHook(r, vanished, true);
-    const run = spawnSync(process.execPath, [TSX, CLI, "doctor"], {
+    const run = spawnSync(process.execPath, [TSX, CLI, "doctor", "--details"], {
       cwd: r,
       env: { ...process.env, HUNCH_PRIVATE_DIR: "", HUNCH_SYNTH_PROVIDER: "deterministic", NO_COLOR: "1" },
       encoding: "utf8",
@@ -325,7 +325,7 @@ test("hunch doctor reports a post-commit hook whose Windows launcher is gone as 
     const node = "C:\\missing-hunch-runtime\\node.exe";
     const entry = "C:\\missing-hunch-runtime\\index.js";
     rewriteSyncLine(r, `  ( ${JSON.stringify(node)} ${JSON.stringify(entry)} sync --from-hook --quiet >/dev/null 2>&1 || true ) &`);
-    const run = spawnSync(process.execPath, [TSX, CLI, "doctor"], {
+    const run = spawnSync(process.execPath, [TSX, CLI, "doctor", "--details"], {
       cwd: r,
       env: { ...process.env, HUNCH_PRIVATE_DIR: "", HUNCH_SYNTH_PROVIDER: "deterministic", NO_COLOR: "1" },
       encoding: "utf8",

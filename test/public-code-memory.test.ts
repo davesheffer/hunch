@@ -87,7 +87,7 @@ test("after hunch private every new record goes to the overlay, and no rule text
       delete config.memory;
       writeFileSync(join(root, file), JSON.stringify(config));
     }
-    assert.match(cli("doctor").stdout, /set up to publish no memory, but new records/);
+    assert.match(cli("doctor", "--details").stdout, /set up to publish no memory, but new records/);
   } finally { cleanupDir(base); }
 });
 

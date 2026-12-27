@@ -85,14 +85,19 @@ hunch uninstall [options]
 | --- | --- |
 | `--dry-run` | Show what would happen and change nothing. |
 | `--purge` | Also delete the memory in `.hunch/`. |
+| `--details` | List every file that was changed or left alone. |
 
 ### hunch doctor
 
 Check the setup and say what is missing.
 
 ```
-hunch doctor
+hunch doctor [options]
 ```
+
+| Option | What it does |
+| --- | --- |
+| `--details` | Print every check, not only what is wrong. |
 
 ### hunch status
 

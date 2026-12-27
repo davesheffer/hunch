@@ -151,7 +151,7 @@ test("doctor reports a parser that cannot load instead of a healthy environment"
   const fixture = indexedRepo();
   const broken = unwritableTmpdir();
   try {
-    const run = hunch(fixture.root, ["doctor"], broken.env);
+    const run = hunch(fixture.root, ["doctor", "--details"], broken.env);
     assert.match(run.out, /parser: +⛔ native tree-sitter parser unavailable/, run.out);
     assert.notEqual(run.status, 0, `doctor exited 0 with a dead parser:\n${run.out}`);
   } finally {
@@ -364,7 +364,7 @@ test("G2 candidate grounding rethrows a parser load failure instead of under-att
 test("doctor confirms the parser loads in a healthy environment", () => {
   const fixture = indexedRepo();
   try {
-    const run = hunch(fixture.root, ["doctor"]);
+    const run = hunch(fixture.root, ["doctor", "--details"]);
     assert.match(run.out, /parser: +native tree-sitter addons load/, run.out);
   } finally {
     fixture.cleanup();

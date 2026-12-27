@@ -139,7 +139,7 @@ test("a graph that cannot be stored is not attempted again at each commit, and n
   const drift = cli(root, "drift");
   assert.match(drift.stdout, /no code graph for this project/);
   assert.match(cli(root, "structure", "src").stdout, /no code graph for this project/);
-  assert.match(cli(root, "doctor").stdout, /code graph: ⚠ There is no code graph/);
+  assert.match(cli(root, "doctor", "--details").stdout, /code graph: ⚠ There is no code graph/);
   // Asked for by name it always runs, and success clears the note.
   assert.equal(cli(root, "index", "--no-auto-commit").status, 0);
   assert.equal(graphMissing(root), null);

@@ -706,7 +706,7 @@ test("the pre-commit fold line spawns nothing outside next-commit mode or with n
 test("doctor and status warn when next-commit is on and the pre-commit hook lacks the fold line", t => {
   const warn = (hook: boolean, cmd: "doctor" | "status"): string => {
     const f = fixture(t, { auto_commit: "next-commit" }, { hook });
-    return spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, cmd], { cwd: f.root, env: baseEnv, encoding: "utf8" }).stdout;
+    return spawnSync(process.execPath, ["--import", tsxLoaderUrl(), cli, cmd, ...(cmd === "doctor" ? ["--details"] : [])], { cwd: f.root, env: baseEnv, encoding: "utf8" }).stdout;
   };
   assert.match(warn(false, "doctor"), /no fold-held line/);
   assert.match(warn(false, "status"), /no fold-held line/);

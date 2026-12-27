@@ -32,9 +32,13 @@ You rarely need to type it. Once a day Hunch looks for documents and files that 
 
 ```console
 $ hunch doctor
-hooks:      ⚠ missing post-commit, post-merge — run `hunch init` for the full setup
-drift:      ✓ no stale refs, dangling supersedes, or stale "proposed" docs
+🧠 Hunch 2.4.0 in shop: 1 thing to put right
+  ⚠ Hunch's Git hooks don't run at your commits: post-commit, post-merge
+      → hunch init
+Every check: hunch doctor --details
 ```
+
+When all is well it says so in a few lines.
 
 ## Is the memory still true?
 

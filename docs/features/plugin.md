@@ -30,7 +30,7 @@ There is nothing to set up. When you work in a project that has no Hunch, your a
 > shop has no Hunch yet, which remembers the reasons behind the project for every later session. Add it?
 
 - **Yes** sets up everything on the spot: the memory, the hooks and tools for every supported assistant (Claude Code, Cursor, VS Code, Codex, Windsurf, Antigravity and more) and the Git hooks. It works right away, in the same session, and keeps itself up to date. Commit the files, and every teammate and every cloud session has Hunch too, with or without the plugin. Without a network only the memory is added; your assistant tells you how to add the rest later.
-- **No** leaves one small file, `.hunch-removed`, that only holds your answer. Commit it, and nobody is asked again in that project, in the cloud either. You can delete it whenever you like.
+- **No** leaves one small file, `.hunch-removed`, that only holds your answer. Commit it, and nobody is asked again in that project, in the cloud either. `hunch init` in the project, or a later yes, takes the no back.
 - **No answer** counts as "not now". You are not asked again on that computer. A cloud session starts on a new machine, so it may ask once more there.
 
 You can change your mind whenever you like. Ask "do I have Hunch here?" and your assistant tells you, also that you said no before. Then say yes. The same goes for a project Hunch was removed from: a yes brings it back, with the memory that is still there.

@@ -218,7 +218,7 @@ test("§6 hunch private records a repo_id, so a clone from a local path finds th
     assert.match(status.out, /overlay: +\S.*source: machine-profile/, `a clone from a local path did not resolve the overlay by repo id:\n${status.out}`);
 
     git(clone.root, f.env, "remote", "set-url", "origin", origin("prof-id-fork"));
-    for (const args of [["memory-policy", "status"], ["doctor"]]) {
+    for (const args of [["memory-policy", "status"], ["doctor", "--details"]]) {
       const fork = cli(clone, args);
       assert.doesNotMatch(fork.out, /source: machine-profile/, `${args.join(" ")}: a different origin inherited the overlay:\n${fork.out}`);
       assert.match(fork.out, new RegExp(`⚠ repo id ${id} was recorded for \\S+, but this checkout's origin is \\S+prof-id-fork`), `${args.join(" ")}:\n${fork.out}`);
@@ -382,12 +382,12 @@ test("§7 hunch init with a parseable but typo'd policy finishes and prints the 
 test("§8 doctor: policy home=overlay with no overlay prints the policy and the ⛔ refusal line and exits 1", () => {
   const f = fixture("doctor-noov", null);
   try {
-    const control = cli(f, ["doctor"]);
+    const control = cli(f, ["doctor", "--details"]);
     assert.equal(control.status, 0, `control: doctor must pass on this fixture without a policy:\n${control.out}`);
     assert.doesNotMatch(control.out, /memory policy:/, "no policy → no policy line");
 
     setPolicy(f.root, { home: "overlay" });
-    const r = cli(f, ["doctor"]);
+    const r = cli(f, ["doctor", "--details"]);
     const line = /memory policy: home=overlay; public kinds: ([^\n]+)/.exec(r.out);
     assert.ok(line, `doctor printed no "memory policy: home=overlay; public kinds: …" line:\n${r.out}`);
     for (const kind of ["constraints", "components"]) assert.ok(line[1].includes(kind), `public kinds list names ${kind}: ${line[1]}`);
@@ -413,7 +413,7 @@ test("§8 doctor: policy with an overlay prints the policy line and passes; home
     const overlay = join(f.base, "overlay", ".hunch");
     mkdirSync(overlay, { recursive: true });
     setPolicy(f.root, { home: "overlay", public_kinds: ["constraints", "components", "tasks"] });
-    const r = cli(f, ["doctor"], { HUNCH_PRIVATE_DIR: overlay });
+    const r = cli(f, ["doctor", "--details"], { HUNCH_PRIVATE_DIR: overlay });
     const line = /memory policy: home=overlay; public kinds: ([^\n]+)/.exec(r.out);
     assert.ok(line, `doctor printed no policy line:\n${r.out}`);
     assert.ok(line[1].includes("tasks"), `a listed kind is reported: ${line[1]}`);
@@ -421,7 +421,7 @@ test("§8 doctor: policy with an overlay prints the policy line and passes; home
     assert.equal(r.status, 0, r.out);
 
     setPolicy(f.root, { home: "repo" });
-    const repoHome = cli(f, ["doctor"]);
+    const repoHome = cli(f, ["doctor", "--details"]);
     assert.match(repoHome.out, /memory policy: home=repo/, `doctor printed no home=repo policy line:\n${repoHome.out}`);
     assert.equal(repoHome.status, 0, repoHome.out);
   } finally { cleanupDir(f.base); }
@@ -434,25 +434,25 @@ test("§8 doctor + status warn when the policy file is not committed, so other c
     mkdirSync(overlay, { recursive: true });
     setPolicy(f.root, { home: "overlay" });
     const untracked = /memory policy: ⚠ \.hunch\/config\.json is not committed[^\n]*other checkouts, clones and CI/;
-    for (const args of [["doctor"], ["memory-policy", "status"]]) {
+    for (const args of [["doctor", "--details"], ["memory-policy", "status"]]) {
       const r = cli(f, args, { HUNCH_PRIVATE_DIR: overlay });
       assert.match(r.out, untracked, `${args.join(" ")}:\n${r.out}`);
       assert.equal(r.status, 0, `a warning, not a failure: ${r.out}`);
     }
     writeFileSync(join(f.root, ".gitignore"), ".hunch/\n");
-    for (const args of [["doctor"], ["memory-policy", "status"]]) {
+    for (const args of [["doctor", "--details"], ["memory-policy", "status"]]) {
       const ignored = cli(f, args, { HUNCH_PRIVATE_DIR: overlay });
       assert.match(ignored.out, /memory policy: ⚠ \.hunch\/config\.json is gitignored \(\.gitignore line 1: `\.hunch\/`\)[^\n]*git add -f/, `${args.join(" ")}:\n${ignored.out}`);
     }
     writeFileSync(join(f.root, ".gitignore"), "");
     git(f.root, f.env, "add", ".hunch/config.json");
     git(f.root, f.env, "commit", "-qm", "policy");
-    for (const args of [["doctor"], ["memory-policy", "status"]]) {
+    for (const args of [["doctor", "--details"], ["memory-policy", "status"]]) {
       const r = cli(f, args, { HUNCH_PRIVATE_DIR: overlay });
       assert.ok(!r.out.includes("config.json is not committed") && !r.out.includes("config.json is gitignored") && !r.out.includes("policy change"), `${args.join(" ")}:\n${r.out}`);
     }
     setPolicy(f.root, { home: "overlay", public_kinds: ["constraints"] });
-    for (const args of [["doctor"], ["memory-policy", "status"]]) {
+    for (const args of [["doctor", "--details"], ["memory-policy", "status"]]) {
       const r = cli(f, args, { HUNCH_PRIVATE_DIR: overlay });
       assert.match(r.out, /memory policy: ⚠ the policy change in \.hunch\/config\.json is not committed/, `${args.join(" ")}:\n${r.out}`);
     }
@@ -469,13 +469,13 @@ test("§8 doctor: an overlay resolved from the machine profile says so; a checko
     mkdirSync(other, { recursive: true });
     assert.equal(writeRepoProfile(f.root, { privateDir: overlay, mode: "private", autoCommit: true }), true);
 
-    const r = cli(f, ["doctor"]);
+    const r = cli(f, ["doctor", "--details"]);
     const source = /overlay: from this machine's profile → (.+?); run hunch init to persist it in this checkout/.exec(r.out);
     assert.ok(source, `doctor printed no machine-profile source line:\n${r.out}`);
     samePath(source[1], overlay);
 
     writeLocalPointer(f.root, { privateDir: other, mode: "private" });
-    const drifted = cli(f, ["doctor"]);
+    const drifted = cli(f, ["doctor", "--details"]);
     const drift = /memory profile drift: checkout uses (.+?), machine profile says (.+?); re-run hunch private\/shared to update/.exec(drifted.out);
     assert.ok(drift, `doctor printed no profile drift warning:\n${drifted.out}`);
     samePath(drift[1], other);
@@ -489,13 +489,13 @@ test("§8 doctor: a policy min_version newer than this Hunch is a ⛔ line and e
     const overlay = join(f.base, "overlay", ".hunch");
     mkdirSync(overlay, { recursive: true });
     setPolicy(f.root, { home: "overlay", min_version: "99.0.0" });
-    const r = cli(f, ["doctor"], { HUNCH_PRIVATE_DIR: overlay });
+    const r = cli(f, ["doctor", "--details"], { HUNCH_PRIVATE_DIR: overlay });
     assert.match(r.out, /⛔[^\n]*99\.0\.0/, `doctor printed no ⛔ line naming min_version 99.0.0:\n${r.out}`);
     assert.equal(r.status, 1);
 
     // Control: the same fixture with min_version equal to the running version passes.
     setPolicy(f.root, { home: "overlay", min_version: PKG_VERSION });
-    const current = cli(f, ["doctor"], { HUNCH_PRIVATE_DIR: overlay });
+    const current = cli(f, ["doctor", "--details"], { HUNCH_PRIVATE_DIR: overlay });
     assert.match(current.out, /memory policy: home=overlay/, `control: the policy line is printed:\n${current.out}`);
     assert.doesNotMatch(current.out, /⛔/, current.out);
     assert.equal(current.status, 0, `control: min_version equal to the running version passes:\n${current.out}`);
@@ -1296,7 +1296,7 @@ test("§9 memory-policy status and doctor warn about public_kinds names that are
   const f = fixture("mp-unknown", null);
   try {
     setPolicy(f.root, { home: "overlay", public_kinds: ["constraint", "policies"] });
-    for (const args of [["memory-policy", "status"], ["doctor"]]) {
+    for (const args of [["memory-policy", "status"], ["doctor", "--details"]]) {
       const r = cli(f, args);
       assert.match(r.out, /unknown kind\(s\) in public_kinds: constraint, policies/, `${args.join(" ")}:\n${r.out}`);
     }
@@ -1436,7 +1436,7 @@ test("§12 doctor and memory-policy status report an unreadable config.json as b
   try {
     mkdirSync(join(f.root, ".hunch"), { recursive: true });
     writeFileSync(join(f.root, ".hunch", "config.json"), BROKEN_POLICY);
-    const d = cli(f, ["doctor"]);
+    const d = cli(f, ["doctor", "--details"]);
     assert.match(d.out, /memory policy: ⛔ \.hunch\/config\.json cannot be parsed[^\n]*captures are REFUSED/, d.out);
     assert.equal(d.status, 1, d.out);
     const s = cli(f, ["memory-policy", "status"]);
@@ -1445,7 +1445,7 @@ test("§12 doctor and memory-policy status report an unreadable config.json as b
 
     // A min_version beside an unreadable policy is still reported.
     writeFileSync(join(f.root, ".hunch", "config.json"), "{\"memory\":{\"Home\":\"overlay\",\"min_version\":\"99.0.0\"}}");
-    const both = cli(f, ["doctor"]);
+    const both = cli(f, ["doctor", "--details"]);
     assert.match(both.out, /memory policy: ⛔ [^\n]*Home/, both.out);
     assert.match(both.out, /requires Hunch 99\.0\.0 or newer/, both.out);
   } finally { cleanupDir(f.base); }
@@ -1574,7 +1574,7 @@ test("§13 doctor names a worktree's strays and the outward link to unlink befor
     const target = join(f.base, "shared-deps");
     mkdirSync(target, { recursive: true });
     symlinkSync(target, join(wt, "node_modules"), process.platform === "win32" ? "junction" : "dir");
-    const r = cli(f, ["doctor"], { HUNCH_PRIVATE_DIR: overlay });
+    const r = cli(f, ["doctor", "--details"], { HUNCH_PRIVATE_DIR: overlay });
     assert.match(r.out, /1 record\(s\) in worktree .*wt not in the home — hunch memory-policy strays --import/, r.out);
     assert.match(r.out, /before git worktree remove: (cmd \/c rmdir|rm) ".*node_modules" \(removes the link, not the target\)/, r.out);
     assert.equal(existsSync(target), true);

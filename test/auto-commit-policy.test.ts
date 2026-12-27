@@ -273,17 +273,17 @@ test("retire-constraint --reason under a non-default hold says the policy held i
   assert.match(reasonOn("con_two"), /^removed .*: gone$/);
   assert.doesNotMatch(remove.stdout + remove.stderr, /default branch/);
 
-  const doctor = run("doctor");
+  const doctor = run("doctor", "--details");
   assert.equal(doctor.status, 0, "the policy line never fails doctor");
   assert.match(doctor.stdout, /auto-commit: public memory is never auto-committed \(\.hunch\/config\.json "auto_commit": false\)/);
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify(LEDGER));
-  assert.match(run("doctor").stdout, /auto-commit: public memory commits only on hunch\/ledger \(\.hunch\/config\.json auto_commit\.branches\)/);
+  assert.match(run("doctor", "--details").stdout, /auto-commit: public memory commits only on hunch\/ledger \(\.hunch\/config\.json auto_commit\.branches\)/);
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ autoCommit: false }));
-  const invalid = run("doctor");
+  const invalid = run("doctor", "--details");
   assert.equal(invalid.status, 0, "an invalid policy warns; it fails closed, so doctor does not fail");
   assert.match(invalid.stdout, /auto-commit: ⚠ \.hunch\/config\.json has a key "autoCommit"; .* — public memory is never auto-committed until it is fixed/);
   writeFileSync(join(root, ".hunch", "config.json"), JSON.stringify({ firmness: "advisory" }));
-  assert.doesNotMatch(run("doctor").stdout, /auto-commit:/, "silent at the default policy");
+  assert.doesNotMatch(run("doctor", "--details").stdout, /auto-commit:/, "silent at the default policy");
 });
 
 // Issue #642: a state write under a capture hold must not sweep the held capture into its commit.

@@ -202,7 +202,7 @@ test("pre-commit framework: a Hunch block previously appended after its exec is 
     assert.equal(report.postCommit.manager, "pre-commit");
     assert.equal(hookStatus(r).postCommit, false, "an unreachable block is not installed");
     assert.equal(installPostCommitHook(r, "hunch").action, "managed-elsewhere");
-    const run = spawnSync(process.execPath, [TSX, CLI, "doctor"], {
+    const run = spawnSync(process.execPath, [TSX, CLI, "doctor", "--details"], {
       cwd: r,
       env: { ...process.env, HUNCH_PRIVATE_DIR: "", HUNCH_SYNTH_PROVIDER: "deterministic", NO_COLOR: "1" },
       encoding: "utf8",

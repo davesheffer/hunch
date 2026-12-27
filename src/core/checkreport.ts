@@ -43,6 +43,12 @@ export interface CheckDirect {
   /** A rule of the base, enforced on the change that did this to it ("" when only the base has it). */
   ruleChange?: string;
 }
+/** Why a blocking rule doesn't stop this change, in words. */
+const WHY_NOT_BLOCKING: Record<NonNullable<CheckDirect["downgrade"]>, string> = {
+  stale: "only a reminder: its files have changed since it was last confirmed",
+  "low-confidence": "only a reminder: nobody has confirmed this rule yet",
+  "no-content-check": "please check: Hunch can't tell from the diff whether this holds",
+};
 export interface CheckNear { id: string; severity: string; statement: string; via: string[]; draft?: true; }
 export interface CheckRegression { kind: string; name: string; decision: string; title: string; reason: string; blocking: boolean; }
 /** A diff re-introducing an approach an in-force decision deliberately REJECTED. */
@@ -248,7 +254,7 @@ function checkText(r: CheckReport, alsoFails: readonly string[], brief: boolean)
     const always = brief ? r.direct.filter((c) => c.draft && c.everywhere && weight(c) === 2) : [], shown = r.direct.filter((c) => !always.includes(c));
     for (const c of few(brief ? [...shown].sort((a, b) => weight(a) - weight(b)) : shown)) {
       const note = c.draft ? "  (draft: nobody signed it yet)" : r.strict && c.severity === "blocking" && !c.strictBlocks
-        ? c.downgrade === "stale" ? "  (advisory: stale)" : c.downgrade === "no-content-check" ? "  (check it yourself: no content check)" : "  (advisory: low confidence)"
+        ? `  (${WHY_NOT_BLOCKING[c.downgrade ?? "low-confidence"]})`
         : "";
       if (brief && !isBroken(c) && c.ruleChange === undefined) {
         out.push(`  ${mark(c.severity)} [${c.severity}] ${clip(c.statement.replace(/\s+/g, " "))}${note} (${c.id} · ${c.files.length === 1 ? c.files[0] : `${c.files.length} files`})`);
@@ -323,7 +329,7 @@ function checkMarkdown(r: CheckReport, alsoFails: readonly string[]): string {
     out.push(title);
     for (const c of rules) {
       const note = c.draft ? " _(draft: nobody signed it yet)_" : r.strict && c.severity === "blocking" && !c.strictBlocks
-        ? c.downgrade === "stale" ? " _(advisory: record is stale)_" : c.downgrade === "no-content-check" ? " _(please check: Hunch can't tell from the diff whether this holds)_" : " _(advisory: low confidence)_"
+        ? ` _(${WHY_NOT_BLOCKING[c.downgrade ?? "low-confidence"]})_`
         : "";
       out.push(`- **[${c.severity}] ${c.statement}** — \`${c.id}\`${note}`);
       out.push(`  - in: ${some(c.files, (f) => `\`${f}\``)}`);
@@ -373,7 +379,7 @@ function checkMarkdown(r: CheckReport, alsoFails: readonly string[]): string {
   if (reportFailsStrict(r) || (r.strict && alsoFails.length)) {
     out.push(`❌ **Merge requires review: ${[...strictBlockerReasons(r), ...alsoFails].join(" + ")}.** Check the cited evidence and verify that the recorded requirements still hold before merging.`);
   } else if (r.strict) {
-    out.push(`ℹ️ Nothing here is a direct, high-confidence, non-stale blocking invariant — **not blocking** this PR.`);
+    out.push(`ℹ️ These are reminders, **not blocking** this PR.`);
   } else {
     out.push(`ℹ️ Advisory — review that these invariants still hold.`);
   }
@@ -477,7 +483,7 @@ export function renderSarif(r: CheckReport, version: string, extras: SarifExtras
     if (c.draft) text += " (draft: nobody signed it yet)";
     if (c.rationale) text += ` — ${c.rationale}`;
     if (c.ruleChange !== undefined) text += `\n${ruleChangeText(c)}`;
-    if (c.downgrade) text += ` (advisory under strict: ${c.downgrade})`;
+    if (c.downgrade) text += ` (${WHY_NOT_BLOCKING[c.downgrade]})`;
     if (c.unevaluable) text += `\nNOT EVALUATED (fails closed): ${c.unevaluable.reason}; added lines unavailable for ${some(c.unevaluable.files)}`;
     for (const l of brokenLines(c)) text += `\nbreaks it: ${l}`;
     if (c.why?.decision) text += `\nwhy: “${c.why.decision.title}” (${c.why.decision.id})`;
