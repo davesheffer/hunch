@@ -20,7 +20,7 @@ import { installPostCommitHook, installPreCommitHook, installPostMergeHook, inst
 import { ensureSharedOverlayPointer } from "../integrations/worktree.js";
 import { GRAPH_KEPT_LOCAL, keepNewGraphLocal, localIndexBlocker, makeIndexLocal, useNextCommit } from "../integrations/gitFootprint.js";
 import { graphRetryHeld, noteGraphFailure } from "../core/graphStatus.js";
-import { stowWaiting } from "../integrations/sync.js";
+import { defaultBranchCommitsAllowed, recordHeldCaptures, stowWaiting } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, describeMemoryIgnoreRule } from "../integrations/gitignore.js";
 import { keepOutOfNpm, npmMemoryLine } from "../integrations/npmPackage.js";
@@ -363,8 +363,10 @@ export function registerSetupCommands(program: Command): void {
         const overlay = syncToOverlay || store.unified;
         // Memory that is already in git, with nobody having chosen how it is committed: a commit of
         // Hunch's own after each code commit is one no review covered, and a push gate refuses it.
-        const ownCommits = !firstInit && hookCommit && opts.autoCommit !== true && !overlay && memoryInGit(root);
-        const moved = (firstInit || ownCommits) && autoCommitUnset(paths) && useNextCommit(root, awaited) && ownCommits;
+        // This machine's opt-in to commits on the default branch is a choice too.
+        const ownCommits = !firstInit && hookCommit && opts.autoCommit !== true && !overlay && memoryInGit(root) && !defaultBranchCommitsAllowed(paths.hunch);
+        const moved = (firstInit || ownCommits) && autoCommitUnset(paths) && useNextCommit(root, firstInit && awaited) && ownCommits; // its commits go on until the pre-commit lines are there
+        if (moved) recordHeldCaptures(paths.hunch); // what is waiting already goes along too
         summary.commits = commitHabit(paths.hunch, hookCommit, overlay, awaited);
         say(`  ✓ ${summary.commits}`);
         if (moved) console.log("  ↳ changed: Hunch made a commit of its own after yours until now. Commit .hunch/config.json so the whole team has this; `\"auto_commit\": true` there brings the separate commits back.");

@@ -85,7 +85,7 @@ test("merge lag: identical count lines merge silently, the doc lags by one, and 
     const check = hunch("grounding");
     assert.equal(check.status, 0, `lag is never red:\n${check.stdout}${check.stderr}`);
     assert.match(check.stdout, /CLAUDE\.md: counts lag the store \(decisions 2 → 3\)/);
-    assert.match(check.stdout, /lag a merge — transient/);
+    assert.match(check.stdout, /lag a merge/);
     const json = JSON.parse(hunch("grounding", "--json").stdout) as { docs: Array<{ doc: string; verdict: { kind: string; behind?: string[] } }>; ok: boolean };
     assert.equal(json.ok, true);
     assert.deepEqual(json.docs.find((d) => d.doc === "CLAUDE.md")?.verdict, {

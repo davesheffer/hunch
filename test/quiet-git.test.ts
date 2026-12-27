@@ -183,6 +183,36 @@ test("a re-init stops the separate commits a review gate refuses, unless somebod
     assert.equal(hunch(kept, "init", "--no-providers", flag).status, 0);
     assert.equal(config(kept).auto_commit, undefined, flag);
   }
+
+  // This machine's opt-in to commits on the default branch.
+  const optedIn = legacyRepo(t);
+  writeFileSync(join(optedIn, ".hunch", "local.json"), '{ "autoCommitDefaultBranch": true }\n');
+  assert.equal(hunch(optedIn, "init", "--no-providers").status, 0);
+  assert.equal(config(optedIn).auto_commit, undefined);
+});
+
+test("a re-init keeps the separate commits while a hook manager lacks the pre-commit lines", t => {
+  const root = legacyRepo(t);
+  mkdirSync(join(root, ".husky"));
+  const hook = join(root, ".husky", "pre-commit");
+  writeFileSync(hook, "#!/bin/sh\nnpm test\n", { mode: 0o755 });
+  git(root, "config", "core.hooksPath", ".husky");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "--no-verify", "-m", "chore: husky");
+  const r = hunch(root, "init", "--no-providers");
+  assert.equal(r.status, 0, r.out);
+  assert.equal(readFileSync(hook, "utf8"), "#!/bin/sh\nnpm test\n", "a tracked hook is the team's");
+  assert.equal(config(root).auto_commit, undefined);
+  assert.doesNotMatch(r.out, /changed: Hunch made a commit|no commits of its own/);
+});
+
+test("memory that was waiting when a re-init moves the repository is on the held list", t => {
+  const root = legacyRepo(t);
+  mkdirSync(join(root, ".hunch", "decisions"), { recursive: true });
+  writeFileSync(join(root, ".hunch", "decisions", "dec_waiting.json"), JSON.stringify({ id: "dec_waiting", title: "Wait", status: "accepted" }) + "\n");
+  assert.equal(hunch(root, "init", "--no-providers").status, 0);
+  assert.equal(config(root).auto_commit, "next-commit");
+  assert.match(readFileSync(join(root, ".hunch-cache", "held-captures.json"), "utf8"), /dec_waiting/);
 });
 
 test("a commit the hook makes has the identity of the commit it follows", t => {

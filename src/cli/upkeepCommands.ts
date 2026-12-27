@@ -160,7 +160,7 @@ export function registerUpkeepCommands(program: Command): void {
       }
       // A hook never rewrites grounding docs: they are tracked, and a merge that leaves tracked files
       // changed stops a merge queue. The post-merge hook, installed ones included, runs this with
-      // HUNCH_SYNC=1. The next capture commit or a hand-typed `hunch grounding --refresh` catches up.
+      // HUNCH_SYNC=1. A hand-typed `hunch grounding --refresh` catches up, and so does a commit Hunch makes itself.
       if (opts.refresh && process.env.HUNCH_SYNC) return;
       if (opts.force && !opts.refresh) console.error("hunch grounding: --force only applies with --refresh; checking without re-rendering.");
       // PUBLIC-ONLY by construction, exactly as the release gate and the freshness test
@@ -206,7 +206,7 @@ export function registerUpkeepCommands(program: Command): void {
           if (!opts.quiet && !failing.length) {
             const newer = verdicts.filter((v) => v.verdict.kind === "newer");
             console.log(lagging.length
-              ? `\n${lagging.length} doc(s) lag a merge — transient; the next capture commit or \`hunch grounding --refresh\` heals it.`
+              ? `\n${lagging.length} doc(s) lag a merge — not an error; \`hunch grounding --refresh\` brings them up to date.`
               : newer.length
                 ? `\n${newer.length} doc(s) written by a newer Hunch — kept as written; upgrade Hunch if a newer release exists, or run \`hunch grounding --refresh --force\` to re-render with this version (this replaces a newer teammate's block, so prefer upgrading when one exists).`
                 : "✓ grounding docs are fresh.");
