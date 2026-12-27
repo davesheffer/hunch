@@ -508,7 +508,10 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
     console.error(`✗ hunch ${name} works in a Git project, and ${root} is not one.`);
     process.exit(1);
   }
-  if (READS_MEMORY.has(name) && !existsSync(hunchPaths(root).hunch) && !isSetUpHere(root)) console.error("· There is no Hunch memory in this project yet. `hunch init` sets it up.");
+  if (READS_MEMORY.has(name) && !existsSync(hunchPaths(root).hunch) && !isSetUpHere(root)) {
+    const ignored = memoryIgnoreRule(root);
+    console.error(`· There is no Hunch memory in this project yet. ${ignored ? describeMemoryIgnoreRule(ignored) : "`hunch init` sets it up."}`);
+  }
 });
 
 // Read an already-known update and schedule any registry refresh in a detached
@@ -653,6 +656,8 @@ function memoryOnly(root: string): void {
     writeConfig(hunchPaths(root), { auto_commit: "next-commit" });
   } finally { store.close(); }
   console.log(`✓ Hunch remembers in ${basename(root)} from now on. New: .hunch/ and its lines in .gitignore.`);
+  const ignored = store.privateDir ? null : memoryIgnoreRule(root);
+  if (ignored) console.log(`⚠ ${describeMemoryIgnoreRule(ignored)}`);
 }
 
 /** Removes the answer that kept Hunch out of this project; true if there was one. */

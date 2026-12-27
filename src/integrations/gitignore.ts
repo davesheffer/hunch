@@ -31,6 +31,12 @@ const ENTRIES = [
   ".hunch/*.sqlite-wal",
   ".hunch/*.sqlite-journal",
   ".hunch/**/*.tmp*",
+  // Hunch's own locks, and the claim taken while clearing a stale one. Held while it writes.
+  ".hunch/write.lock",
+  ".hunch/write.lock.reclaim",
+  ".hunch/.hunch-commit.lock",
+  ".hunch/**/.rmw-lock/",
+  ".hunch/**/.rmw-lock.reclaim",
   ".hunch-cache/",
   // Per-machine private-overlay pointer written by `hunch private` (holds the local
   // path to the private store) — never committed.
@@ -104,7 +110,6 @@ const IDX_ENTRIES = [".hunch/symbols/", ".hunch/edges/"];
 // while the files stay on disk and Git would offer them for commit on a branch without Hunch.
 const CLONE_MARK = "# >>> hunch (this machine's files, kept out of every branch) >>>";
 const CLONE_END = "# <<< hunch <<<";
-const CLONE_ENTRIES = [...ENTRIES, ".hunch/write.lock", ".hunch/.hunch-commit.lock"];
 
 export interface GitignoreResult {
   path: string;
@@ -252,7 +257,7 @@ export function ensureCloneExclude(root: string, more: readonly string[] = []): 
     let local = false;
     try { local = readConfig(paths).index === "local"; } catch { /* unreadable config: keep what is there */ }
     const named = span?.inner.filter((e) => e.startsWith(".claude/")) ?? [];
-    const entries = [...new Set([...CLONE_ENTRIES, ...named, ...more, ...wanted(IDX_ENTRIES, local), ...wanted(MEM_ENTRIES, memoryIsUnpublished(root))])];
+    const entries = [...new Set([...ENTRIES, ...named, ...more, ...wanted(IDX_ENTRIES, local), ...wanted(MEM_ENTRIES, memoryIsUnpublished(root))])];
     const block = [CLONE_MARK, ...entries, CLONE_END];
     const next = span
       ? [...lines.slice(0, span.start), ...block, ...lines.slice(span.end + 1)].join("\n")
@@ -381,38 +386,49 @@ export interface MemoryIgnoreRule {
   pattern: string;
 }
 
+/** The record kinds a clone needs. One probe each: a rule can name a single directory. */
+const PROBED_KINDS = ["decisions", "bugs", "constraints", "components", "findings"] as const;
+
+/** Whether line `line` (1-based) of `file` sits inside a block Hunch wrote. */
+function inHunchBlock(file: string, line: number): boolean {
+  if (!existsSync(file)) return false;
+  const lines = readFileSync(file, "utf8").split("\n");
+  return ([[MARK, END], [MEM_MARK, MEM_END], [IDX_MARK, IDX_END], [CLONE_MARK, CLONE_END]] as const).some(([mark, end]) => {
+    const span = findBlock(lines, mark, end);
+    return !!span && line - 1 > span.start && line - 1 < span.end;
+  });
+}
+
 /** The user's ignore rule that keeps engineering memory out of Git, or null.
- *  A repository that ignores `.hunch/` (or `.hunch/decisions/`) silently loses every
- *  capture: the records are written, never committed, and gone on a fresh clone.
- *  Hunch's own private-only block ignores the same paths on purpose (memory lives
- *  in an overlay), so a rule inside that block is not reported, nor is any rule when
- *  the committed memory policy homes decisions in the overlay. Unknown git state
- *  yields null: the caller then says nothing rather than guessing. */
+ *  A repository that ignores `.hunch/` (or one record directory in it) silently loses
+ *  every capture: the records are written, never committed, and gone on a fresh clone.
+ *  Git answers, so a global excludes file and `.git/info/exclude` count too. Nothing is
+ *  reported for a private-only repository, for a rule inside a block Hunch wrote, or when
+ *  the committed memory policy homes decisions in the overlay. Unknown git state yields
+ *  null: the caller then says nothing rather than guessing. */
 export function memoryIgnoreRule(root: string): MemoryIgnoreRule | null {
   const paths = hunchPaths(root);
   // An unreadable or typo'd policy is unknown (doctor reports it as blocking): readConfig
   // would fall back to defaults and advise un-ignoring memory the policy may home in the overlay.
-  if (memoryPolicyProblem(paths)) return null;
+  if (memoryPolicyProblem(paths) || memoryIsUnpublished(root)) return null;
   const policy = memoryPolicy(readConfig(paths));
   if (policy.home === "overlay" && !policy.publicKinds.has("decisions")) return null;
-  const probe = ".hunch/decisions/dec_0000000000.json";
-  const r = spawnSync("git", ["check-ignore", "-v", "--no-index", "--", probe], { cwd: root, encoding: "utf8", windowsHide: true });
+  const probes = PROBED_KINDS.filter((k) => policy.home !== "overlay" || policy.publicKinds.has(k))
+    .map((k) => `.hunch/${k}/probe_0000000000.json`);
+  // -z (stdin only): a global excludes path comes back unquoted.
+  const r = spawnSync("git", ["check-ignore", "-z", "-v", "--no-index", "--stdin"], { cwd: root, encoding: "utf8", windowsHide: true, input: probes.map((p) => `${p}\0`).join("") });
   if (r.error || r.status !== 0) return null;
-  const m = /^(.*):(\d+):(.*)\t/.exec(r.stdout ?? "");
-  if (!m) return null;
-  const rule: MemoryIgnoreRule = { source: m[1]!, line: Number(m[2]), pattern: m[3]! };
-  if (rule.pattern.startsWith("!")) return null;
-  const file = resolve(root, rule.source);
-  if (existsSync(file)) {
-    const span = findBlock(readFileSync(file, "utf8").split("\n"), MEM_MARK, MEM_END);
-    if (span && rule.line - 1 > span.start && rule.line - 1 < span.end) return null;
+  const fields = (r.stdout ?? "").split("\0");
+  for (let i = 0; i + 3 < fields.length; i += 4) {
+    const rule: MemoryIgnoreRule = { source: fields[i]!, line: Number(fields[i + 1]), pattern: fields[i + 2]! };
+    if (rule.pattern && !rule.pattern.startsWith("!") && !inHunchBlock(resolve(root, rule.source), rule.line)) return rule;
   }
-  return rule;
+  return null;
 }
 
 /** One line telling the user their memory will not reach Git, and how to fix it. */
 export function describeMemoryIgnoreRule(rule: MemoryIgnoreRule): string {
-  return `${rule.source} line ${rule.line} (\`${rule.pattern}\`) ignores .hunch/, so captured memory is never committed or shared and is lost on a fresh clone. Remove that line, or keep memory in a private repository with \`hunch private --repo <url>\`.`;
+  return `${rule.source} line ${rule.line} (\`${rule.pattern}\`) keeps Hunch's records out of git, so other clones and cloud sessions start with no memory. Remove it, or run \`hunch private\` if that is intended.`;
 }
 
 export type PolicyNotCommitted =
@@ -493,6 +509,12 @@ export function describePolicyNotCommitted(p: PolicyNotCommitted): string {
 /** Whether `.gitignore` carries Hunch's private-only block: `hunch private --migrate` ran here. */
 export function memoryIsUnpublished(root: string): boolean {
   try { return !!findBlock(readFileSync(join(root, ".gitignore"), "utf8").split("\n"), MEM_MARK, MEM_END); } catch { return false; }
+}
+
+/** Whether `.gitignore` carries Hunch's runtime block: Hunch was set up in this repository,
+ *  even in a clone that got no `.hunch/` because another rule ignores all of it. */
+export function hasRuntimeBlock(root: string): boolean {
+  try { return !!findBlock(readFileSync(join(root, ".gitignore"), "utf8").split("\n"), MARK, END); } catch { return false; }
 }
 
 /** `.gitignore` text with every managed Hunch block removed (markers inclusive),

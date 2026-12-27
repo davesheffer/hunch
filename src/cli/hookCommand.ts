@@ -21,6 +21,7 @@ import { looksLikeCorrection, CORRECTION_NUDGE, CORRECTION_WATCH, stripHostBlock
 import { roleHasHunchTools } from "../core/subagentrole.js";
 import { integrationSessionWarning } from "../integrations/health.js";
 import { HunchStore, type AssembledContext, type VetoHit } from "../store/hunchStore.js";
+import { describeMemoryIgnoreRule, hasRuntimeBlock, memoryIgnoreRule } from "../integrations/gitignore.js";
 import { renamesFor } from "../extractors/moves.js";
 import { currentBranch, teamPullIsFresh, sameFilesystemEntry, checkoutCommonDir, headCommitTime } from "../extractors/git.js";
 import { readActivePendingRepairs, withheldRewrites } from "../core/repairqueue.js";
@@ -150,6 +151,9 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
         const command = evt.hook_event_name === "PreToolUse" && (evt.tool_name === "Bash" || evt.tool_name === "PowerShell") ? (evt.tool_input as { command?: unknown } | undefined)?.command : null;
         const refused = typeof command === "string" ? refusedLifecycleCommand(command) : null;
         if (refused) emitDeny(provider, refused);
+        // And this: a clone of a set-up project whose own ignore rule kept all of .hunch/ behind.
+        const hidden = evt.hook_event_name === "SessionStart" && hasRuntimeBlock(root) ? hiddenMemoryLine(root) : "";
+        if (hidden) emitContext(provider, "SessionStart", hidden);
         return;
       }
       // The host delivered this event: runtime evidence for `hunch integrations check`,
@@ -785,6 +789,7 @@ export async function runHookCommand(opts: { provider?: string }, input: () => P
           evt.source === "compact" || evt.source === "resume" ? unsavedTalk(evt.session_id, root, null, () => s) : ""].filter(Boolean).join("\n\n");
         lead = [lead, cloneHooksLine(root, () => s)].filter(Boolean).join("\n\n");
         if (memoryElsewhere(root)) lead = [lead, notConnected(root, evt, ELSEWHERE_LINE, "private")].filter(Boolean).join("\n\n");
+        lead = [lead, hiddenMemoryLine(root, s)].filter(Boolean).join("\n\n");
         const emitStart = (text: string): void => emitContext(host, "SessionStart", [lead, text].filter(Boolean).join("\n\n"));
         try {
           if (provider === "claude") {
@@ -1158,6 +1163,16 @@ function sayUnconnected(root: string, provider: HookProvider, evt: HunchHookInpu
   if (event === "PreToolUse" && !evt.session_id) return;
   const line = notConnected(root, evt, UNCONNECTED_LINE, team.shared_repo);
   if (line) emitContext(provider, event, line);
+}
+
+/** Why a session starts with no memory, when a rule of the project's own keeps the records out of
+ *  git: a fresh clone gets none of them. Silent once there is anything to show. */
+function hiddenMemoryLine(root: string, store?: HunchStore): string {
+  try {
+    if (store && (store.privateDir || (["decisions", "constraints", "bugs", "findings"] as const).some((kind) => store.advisoryRecs(kind).length))) return "";
+    const rule = memoryIgnoreRule(root);
+    return rule ? `Hunch has no memory here. Tell the user: ${describeMemoryIgnoreRule(rule)}` : "";
+  } catch { return ""; }
 }
 
 /** One line per session that the memory is out of reach. What the user wants kept would be lost, so then they hear it. */

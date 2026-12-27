@@ -82,6 +82,11 @@ export const OVERLAY_IGNORE = [
   ".hunch/*.sqlite-wal",
   ".hunch/*.sqlite-journal",
   ".hunch/**/*.tmp*",
+  ".hunch/write.lock", // Hunch's own locks and stale-lock claims
+  ".hunch/write.lock.reclaim",
+  ".hunch/.hunch-commit.lock",
+  ".hunch/**/.rmw-lock/",
+  ".hunch/**/.rmw-lock.reclaim",
   ".hunch-cache/",
   ".hunch/local.json",
   ".hunch/events.log",
