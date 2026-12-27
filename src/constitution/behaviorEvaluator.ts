@@ -5,8 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { headSha } from "../extractors/git.js";
 import { canonicalHash } from "./canonical.js";
-import { nodeTestInfrastructureError } from "./g2BehaviorCandidates.js";
-import { dependencySnapshotForCommit, materializeDependencySnapshot } from "./g2BehaviorDependencies.js";
+import { dependencySnapshotForCommit, materializeDependencySnapshot } from "./behaviorDependencies.js";
 import { cleanupReplayWorktree, hasUnsafeReplayFilter, replayGitArgs } from "./replay.js";
 import { hasUnsafeCheckoutAttributes } from "./safeCheckout.js";
 import { replacementFreeExactCommit, replacementFreeGitEnvironment } from "./replacementFreeGit.js";
@@ -20,6 +19,7 @@ import {
 import {
   NODE_TEST_REPORTER_SOURCE,
   exactNodeTestPattern,
+  nodeTestInfrastructureError,
   nodeTestIsolationFlag,
   nodeTestReporterEvents,
 } from "./nodeTestEvidence.js";
@@ -163,10 +163,10 @@ export function evaluateExecutableBehaviorPolicy(
     // both stay `error`, never a coerced pass.
     if (!existsSync(join(root, ".hunch-cache", "behavior-deps"))) {
       return evaluation(policy, commit, { ...baseExecution, commit, error_code: "dependency-snapshot-cache-absent" }, "error",
-        "no dependency snapshot cache exists on this machine (.hunch-cache/behavior-deps); executable behavior is unevaluated here, not failed — provision the policy's snapshots (hunch constitution g2 --behavior-deps <candidate> --behavior-review-hash <hash>) or evaluate where they were built");
+        "no dependency snapshot cache exists on this machine (.hunch-cache/behavior-deps); executable behavior is unevaluated here, not failed — Hunch no longer builds these snapshots: copy .hunch-cache/behavior-deps from a machine that has them, or retire the policy (hunch policy retire <id>)");
     }
     return evaluation(policy, commit, { ...baseExecution, commit, error_code: "dependency-snapshot-unavailable" }, "error",
-      `no unique exact dependency snapshot matches this commit's package.json/package-lock.json among the policy's pinned ids (${assertion.dependency_snapshot_ids.join(", ")}); restore and validate the exact pinned cache first. If dependency inputs changed, prepare a replacement behavior candidate and replay; human selection, activation and retirement remain required. Re-proving an active policy does not refresh its pins (docs/behavior-policy-recovery.md)`);
+      `no unique exact dependency snapshot matches this commit's package.json/package-lock.json among the policy's pinned ids (${assertion.dependency_snapshot_ids.join(", ")}); restore the exact pinned cache first. If the dependencies changed, this policy can no longer be evaluated, because Hunch no longer builds new snapshots: retire it (hunch policy retire <id>) and record the rule another way`);
   }
 
   const session = mkdtempSync(join(tmpdir(), "hunch-behavior-policy-"));

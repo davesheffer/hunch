@@ -21,7 +21,6 @@ import { leftOutNote, recordWithoutSecrets, takeLeftOut } from "../core/redactio
 import { homedir } from "node:os";
 import { join, relative, dirname, basename, resolve, isAbsolute, sep, posix } from "node:path";
 import { tmpdir } from "node:os";
-import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { HOOK_LAUNCHER_FILE, hunchPaths, hunchPathsForDir, type HunchPaths, findRoot, toPosixTarget, isDir, realpathNorm, repoRelativeTarget, safeRepoScope } from "../core/paths.js";
 import { writeFileAtomic } from "../core/io.js";
@@ -111,7 +110,6 @@ import { registerThoughtsCommand } from "./thoughtsCommand.js";
 import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
 import { pendingSignoffs } from "../integrations/signoffSession.js";
-import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, commitsSomething, foldHeldCaptures, foldsMemory, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
 import { ensureGitignore, ignoreHunchMemory, publishHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
@@ -195,7 +193,6 @@ import { loadGoldenSet, evaluateRetrieval, evaluateTraversalLift } from "../eval
 import { loadGuardCases, evalGuards, generateGuardCases } from "../eval/guards.js";
 import { loadGroundingCases, evaluateGroundingSelection } from "../eval/grounding.js";
 import { DRIFT_KINDS, computeDrift, docsLeftBehind } from "../core/drift.js";
-import { renderCompilerScorecard, scoreCompilerCaseBank } from "../constitution/scorecard.js";
 import { generateWiki, wikiIsHere, wikiStatus, wikiPrompt, publicHome, privateHome, readWikiManifestAt, nowData, unconfirmedRoadmapMarker, type WikiPack } from "../wiki/wiki.js";
 import { adoptProsePrompt } from "../wiki/adopt.js";
 import { canReplace, topicCollisions, isInForce, liveForTopic } from "../core/topics.js";
@@ -237,10 +234,6 @@ import { sourceGraphSnapshot } from "../constitution/evaluator.js";
 import { renderProofCard } from "../constitution/card.js";
 import { movePolicyArtifactsToPrivate } from "../constitution/repository.js";
 import { HistoryDispositionClassificationSchema } from "../constitution/schema.js";
-import { G2_RUNBOOK_CATEGORIES, type CompileG2PlanInput } from "../constitution/g2.js";
-import type { CompileExperimentPreregistrationInput, CompileG3PlanInput } from "../constitution/g3.js";
-import { subscriptionCliVersion } from "../constitution/experimentRunner.js";
-import type { CompileExperimentCaseBankInput } from "../constitution/experiment.js";
 import { knownRepoDeps } from "../synthesis/tripwires.js";
 import { armTripwires, isEmpty, tripwiresOf, uncheckable, watchLines } from "../core/tripwires.js";
 import { constraintId } from "../core/ids.js";
@@ -1055,7 +1048,6 @@ program
     const res = indexRepo(store, root, { requireClean: true });
     const { counts } = store.reindex();
     try { learnStatedReasons(root, store.recs("decisions")); } catch { /* those drafts stay visible */ }
-    const correctionSweep = store.workingPrivately ? { scanned: 0, proved: 0, already_proved: 0, pending: 0, legacy_only: 0, conflicted: 0, failed: [] } : new ConstitutionService(store, root).upgradeCorrections();
     const shouldAutoCommit = opts.autoCommit !== false && !opts.publicOnly && store.autoCommit;
     // With auto-commit on, the central public flush must perform the refresh
     // while the docs are still Git-clean so it can stage them atomically with
@@ -1068,16 +1060,13 @@ program
       const reasons = Object.entries(item.reasons).map(([reason, count]) => `${reason}:${count}`).join(", ");
       console.log(`  coverage ${item.language}: ${item.eligible} eligible · ${item.parsed} parsed · ${item.skipped} skipped${reasons ? ` (${reasons})` : ""}`);
     }
-    if (correctionSweep.scanned) {
-      console.log(`  correction reviews: ${correctionSweep.proved} proved · ${correctionSweep.already_proved} current · ${correctionSweep.pending} pending · ${correctionSweep.legacy_only} legacy-only · ${correctionSweep.conflicted} conflicted · ${correctionSweep.failed.length} failed; authority none`);
-    }
     if (healed.length) console.log(`  grounding refreshed: ${healed.join(", ")}`);
     if (res.skipped) console.log(`  ⚠ ${res.skipped} file(s) could not be parsed (skipped)`);
     sayUnread(root, console.log);
     for (const line of describeUnreadLanguages(res)) console.log(`  ⚠ ${line}`);
     if (shouldAutoCommit) {
       pumpMemoryHomes(store, root, store.privateDir ? ["public", "private"] : ["public"],
-        "hunch: refresh index and correction reviews");
+        "hunch: refresh index");
     }
     store.close();
   });
@@ -1406,51 +1395,11 @@ program
     } catch (e) {
       if (!opts.quiet) console.log(`  ↳ ADR corpus refresh skipped safely: ${(e as Error).message}`);
     }
-    let graphRefreshed = false;
-    let publicCorrectionQueued = false;
-    let privateCorrectionQueued = false;
-    let g2Recorded = 0;
-    if (!alone) try {
-      publicCorrectionQueued = store.recsInHome("constraints", "public").some(mayCompileCorrection);
-      privateCorrectionQueued = store.recsInHome("constraints", "private").some(mayCompileCorrection);
-      if (publicCorrectionQueued || privateCorrectionQueued) {
-        // A captured Constraint is the durable correction-review queue. Refresh
-        // and retry even when synthesis skipped, so fixing the code is enough.
-        indexRepo(store, root, { churn: false, requireClean: true });
-        store.reindex();
-        graphRefreshed = true;
-        const correctionSweep = new ConstitutionService(store, root).upgradeCorrections();
-        if (correctionSweep.scanned && !opts.quiet) {
-          console.log(`  ↳ correction reviews: ${correctionSweep.proved} proved · ${correctionSweep.already_proved} current · ${correctionSweep.pending} pending · ${correctionSweep.legacy_only} legacy-only · ${correctionSweep.conflicted} conflicted · ${correctionSweep.failed.length} failed; authority none`);
-        }
-      }
-    } catch (e) {
-      // Post-commit learning is background/best-effort and never changes source
-      // commit success, constraint enforcement, or policy authority.
-      if (!opts.quiet) console.log(`  ↳ correction reviews skipped safely: ${(e as Error).message}`);
-    }
-    if (!alone) try {
-      const constitution = new ConstitutionService(store, root);
-      if (constitution.g2Repository.currentPlan()) {
-        if (!graphRefreshed) {
-          indexRepo(store, root, { churn: false, requireClean: true });
-          store.reindex();
-          graphRefreshed = true;
-        }
-        const sweep = constitution.g2ShadowSweep();
-        g2Recorded = sweep.recorded.length;
-        if (!opts.quiet) {
-          console.log(`  ↳ G2 shadow: ${sweep.recorded.length} recorded · ${sweep.existing.length} existing · ${sweep.failures.length} failed${sweep.retired.length ? ` · ${sweep.retired.length} retired (skipped)` : ""}; authority none`);
-        }
-      }
-    } catch (e) {
-      if (!opts.quiet) console.log(`  ↳ G2 shadow skipped safely: ${(e as Error).message}`);
-    }
     // A local graph follows HEAD here; it is gitignored, so it never needs a commit.
-    if (opts.fromHook && !graphRefreshed) {
+    if (opts.fromHook) {
       try { refreshLocalIndex(store, root, { force: true }); } catch { /* the next commit retries */ }
     }
-    // Refresh grounding once, after every capture/review/shadow write, then fold
+    // Refresh grounding once, after every capture, then fold
     // each home's artifacts into at most one memory commit.
     // The home syncCommit wrote, not the flag: a memory policy can home decisions in the
     // overlay without --private, and a public commit there would land nothing but grounding.
@@ -1458,7 +1407,7 @@ program
     const writtenPrivate = written.filter((x) => x.home === "private" && !store.keepsPersonal("decisions")); // kept on this machine: nothing to push
     const publicCapture = writtenPublic.length > 0;
     const privateCapture = writtenPrivate.length > 0;
-    const publicNeedsFlush = publicCapture || graphRefreshed || publicRepairTouched;
+    const publicNeedsFlush = publicCapture || publicRepairTouched;
     // The auto-commit policy hold (publicCommitHold) covers the post-commit hook too. Its
     // baked-in --commit is the installed auto-commit default, so only a --commit typed by
     // hand overrides it.
@@ -1468,13 +1417,13 @@ program
     // next-commit (#729): the hook never touches a grounding doc, whatever this machine's autoCommit says.
     const hookInNextCommit = !!opts.fromHook && inNextCommitMode(hunchPaths(root).hunch);
     const groundingToStage = publicNeedsFlush && !publicHeld && !hookInNextCommit ? refreshCommittableGrounding(root, store) : [];
-    if (!opts.fromHook && (written.length > 0 || graphRefreshed || publicRepairTouched)) {
+    if (!opts.fromHook && (written.length > 0 || publicRepairTouched)) {
       const healed = refreshExistingGrounding(root, store);
       const refreshed = [...new Set([...groundingToStage.map((file) => relative(root, file)), ...healed])];
       if (refreshed.length && !opts.quiet) console.log(`  ↳ grounding refreshed: ${refreshed.join(", ")}`);
     }
     if (doCommit) {
-      const privateNeedsFlush = privateCapture || (privateCorrectionQueued && graphRefreshed) || g2Recorded > 0 || privateRepairTouched;
+      const privateNeedsFlush = privateCapture || privateRepairTouched;
       // Record what the hold leaves behind, so a later state write does not sweep it in.
       if (publicHeld) recordHeldCaptures(hunchPaths(root).hunch);
       if (publicHeld && !opts.quiet) console.log(`  ↳ ${heldNotice(hunchPaths(root).hunch)}`);
@@ -1483,9 +1432,7 @@ program
             hunchPaths(root).hunch,
             publicCapture
               ? captureMessage(writtenPublic)
-              : graphRefreshed
-                ? "hunch: refresh derived graph and correction reviews"
-                : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
+              : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
             { push: false, alsoStage: groundingToStage },
           )
         : null;
@@ -1494,11 +1441,7 @@ program
             store.privateDir,
             privateCapture
               ? captureMessage(writtenPrivate)
-              : g2Recorded
-                ? `hunch: record ${g2Recorded} G2 shadow observation(s) and correction reviews`
-                : privateCorrectionQueued && graphRefreshed
-                  ? "hunch: refresh correction review proposals"
-                  : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
+              : repairedBindings ? `hunch: repair ${repairedBindings} binding(s) after rename` : findingsSettled ? "hunch: settle what a commit fixed" : "hunch: note where branch work went",
             {
               push: true,
               protectedRepoRoot: root,
@@ -3542,64 +3485,6 @@ policyCmd
   });
 
 policyCmd
-  .command("upgrade-correction")
-  .description("Make a tested draft from a correction.")
-  .argument("<constraint-id>", "captured correction constraint id")
-  .option("--public-only", "read and write only the public correction home")
-  .option("--private", "keep correction-derived artifacts private; refresh the public source-code graph before proof")
-  .option("--json", "emit the complete deterministic upgrade result")
-  .action((constraintId: string, opts: { publicOnly?: boolean; private?: boolean; json?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      if (opts.publicOnly && opts.private) throw new Error("choose only one of --public-only or --private");
-      // Correction upgrades must classify a supported uncommitted fix as
-      // pending evidence. Refresh the durable graph from immutable HEAD so no
-      // checkout bytes can leak, then let the correction materializer inspect
-      // only its exact scoped dirty path.
-      indexRepo(store, root, { churn: false, source: { kind: "commit", ref: "HEAD" } });
-      store.reindex();
-      // A private/shared correction id must never enter the public code history
-      // through an otherwise-derived graph commit message.
-      pumpMemoryHome(store, root, "public", "hunch: refresh derived graph and correction reviews");
-      const service = new ConstitutionService(store, root);
-      const upgrade = service.upgradeCorrection(constraintId, {
-        publicOnly: opts.publicOnly,
-        privateOnly: opts.private,
-      });
-      // The proof packet is memory too. Persist it through the same one-home funnel as
-      // captures so a shared/private proposal cannot remain stranded in one teammate's
-      // overlay after the command reports success. Proposed stays non-authoritative.
-      const artifactHome = upgrade.policy
-        ? service.repository.homeOfPolicy(upgrade.policy.id)
-        : opts.publicOnly ? "public"
-          : opts.private || store.unified || upgrade.evidence.data_class === "private" ? "private" : "public";
-      pumpMemoryHome(store, root, artifactHome ?? "private", `hunch: prove correction ${constraintId}`);
-      if (opts.json) {
-        console.log(JSON.stringify(upgrade, null, 2));
-      } else if (upgrade.review && upgrade.policy) {
-        console.log(`READY FOR REVIEW  ${upgrade.policy.id}`);
-        console.log(`  rule: ${upgrade.review.rule}`);
-        console.log(`  meaning: ${upgrade.review.meaning}`);
-        console.log(`  why: ${upgrade.review.why}`);
-        console.log(`  catches: ${upgrade.review.catches}`);
-        console.log(`  does not catch: ${upgrade.review.does_not_catch}`);
-        console.log(`  authority: ${upgrade.review.authority} — this operation did not activate anything`);
-        console.log(`  next: ${upgrade.review.next_action}`);
-        console.log(`  details: hunch policy card ${upgrade.policy.id}`);
-      } else {
-        console.log(`CORRECTION ${upgrade.status.toUpperCase().replaceAll("_", " ")}  ${upgrade.correction_id}`);
-        console.log(`  reason: ${upgrade.reason}`);
-        console.log("  immediate legacy guard: retained");
-        console.log("  authority: none — no policy was activated");
-      }
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-policyCmd
   .command("plan")
   .description("Show how a draft would be tested.")
   .argument("<id>", "policy id")
@@ -3658,7 +3543,7 @@ policyCmd
       console.log(`  mutations: ${proof.mutations.violated}/${proof.mutations.total} caught · ${Object.keys(proof.mutations.operator_coverage).join(", ") || "none"}`);
       for (const limitation of proof.limitations) console.log(`  limitation: ${limitation}`);
       console.log(policy.activation_gate?.status === "blocked"
-        ? `  next: inspect hunch policy card ${policy.id}; activation is blocked until source-currentness is implemented and cleared`
+        ? `  next: inspect hunch policy card ${policy.id}; this draft can never be activated; drop it with hunch policy retire ${policy.id} --actor human:<you> --reason "..."`
         : "  next: hunch policy accept " + policy.id + " --advisory|--blocking --actor human:<identity>");
     } catch (e) {
       fail((e as Error).message);
@@ -3957,83 +3842,12 @@ policyCmd
     }
   });
 
+registerRemovedCommands(policyCmd, "policy");
+
 // ---- constitution (deterministic evidence -> candidate bootstrap) --------
 const constitutionCmd = program
   .command("constitution")
   .description("Look for policy drafts in what is already recorded.");
-
-constitutionCmd
-  .command("scorecard")
-  .description("Score a file of test cases for drafting. For Hunch's own development.")
-  .argument("[file]", "path to a version-1 EXP-03 JSON case bank", join(dirname(fileURLToPath(import.meta.url)), "../../bench/constitution-exp03-v1.json"))
-  .option("--json", "emit the canonical scorecard as JSON")
-  .action((file: string, opts: { json?: boolean }) => {
-    try {
-      const scorecard = scoreCompilerCaseBank(JSON.parse(readFileSync(resolve(file), "utf8")));
-      console.log(opts.json ? JSON.stringify(scorecard, null, 2) : renderCompilerScorecard(scorecard));
-      if (!scorecard.passed) process.exitCode = 1;
-    } catch (e) {
-      fail((e as Error).message);
-    }
-  });
-
-constitutionCmd
-  .command("ingest")
-  .description("Collect corrections, failures and documents to draft from.")
-  .option("--since <duration>", "evidence window, e.g. 90d or 12w", "90d")
-  .option("--max-events <n>", "maximum events normalized in one run (hard-capped at 200)", "100")
-  .option("--instructions", "hash-normalize bounded committed instruction and ADR markdown")
-  .option("--from <files...>", "strict local review/conversation/PR export JSON file(s)")
-  .option("--public-only", "read/write only public records")
-  .option("--private", "read/write only the configured private overlay")
-  .action((opts: { since: string; maxEvents: string; instructions?: boolean; from?: string[]; publicOnly?: boolean; private?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      const maxEvents = Number(opts.maxEvents);
-      if (!Number.isFinite(maxEvents) || maxEvents <= 0) throw new Error("--max-events must be a positive number");
-      const report = new ConstitutionService(store, root).ingest({
-        since: opts.since,
-        maxEvents,
-        instructions: opts.instructions,
-        importFiles: opts.from,
-        publicOnly: opts.publicOnly,
-        privateOnly: opts.private,
-      });
-      console.log(`Constitution evidence ingest: scanned ${report.scanned} record(s), ${report.eligible} eligible`);
-      console.log(`  ${report.normalized} normalized · ${report.existing} existing · ${report.covered} covered · ${report.uncompilable} uncompilable · ${report.excluded} excluded`);
-      for (const event of report.events) {
-        console.log(`  ${event.id} [${event.kind}/${event.compiler?.status ?? "normalized"}] ${event.text_ref ?? ""}`);
-      }
-      console.log("  authority: none; ingestion never proves, proposes, activates, or blocks.");
-      const homes: MemoryHome[] = opts.publicOnly ? ["public"] : opts.private ? ["private"] : store.unified ? ["private"] : store.privateDir ? ["public", "private"] : ["public"];
-      pumpMemoryHomes(store, root, homes, "hunch: ingest Constitution evidence");
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-constitutionCmd
-  .command("delta")
-  .description("Show what a fix changed, and which policies it could become.")
-  .argument("<decision-id>", "git-anchored decision id")
-  .option("--public-only", "read only the public decision and graph")
-  .option("--private", "read only the configured private overlay decision and union graph")
-  .action((decisionId: string, opts: { publicOnly?: boolean; private?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      const inspection = new ConstitutionService(store, root).inspectStructural(decisionId, {
-        publicOnly: opts.publicOnly,
-        privateOnly: opts.private,
-      });
-      console.log(JSON.stringify(inspection, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
 
 constitutionCmd
   .command("bootstrap")
@@ -4076,491 +3890,7 @@ constitutionCmd
     }
   });
 
-constitutionCmd
-  .command("g2")
-  .description("Inspect exact private G2 evidence; optionally append a human plan, runbook rehearsal, or candidate review. Never grants policy authority.")
-  .option("--plan <file>", "append a private human-selected G2 plan from JSON")
-  .option("--rehearse <runbook-id>", "append a rehearsal receipt for the exact current private runbook content")
-  .option("--attest <candidate-id>", "append an exact private human selection or rejection for one reviewed candidate")
-  .option("--observe", "record at most one private shadow observation per selected policy for the current real HEAD/graph")
-  .option("--backfill <n>", "atomically record shadow observations across up to n real first-parent commits after an all-policy preflight")
-  .option("--drill <category>", "execute one exact selected operational runbook drill, or all seven with category=all; writes no evidence")
-  .option("--queue <limit>", "return the bounded current-proof queue of unclassified G2 shadow violations")
-  .option("--candidates <limit>", "return a bounded read-only review packet of exact fix-history candidates requiring human attestation")
-  .option("--behavior-candidates <limit>", "derive bounded behavior-level candidates from rejected grounded proxies plus newly added regression tests")
-  .option("--behavior-decision <decision-id>", "scope behavior review/replay/materialization to one exact current human-confirmed decision")
-  .option("--behavior-replay <candidate-id>", "run one exact behavior candidate in disposable known-bad/good worktrees")
-  .option("--behavior-deps <candidate-id>", "explicitly build or validate content-addressed historical dependency snapshots for one behavior candidate")
-  .option("--behavior-attest <candidate-id>", "append an exact private human selection or rejection bound to a snapshot-backed behavior replay")
-  .option("--behavior-materialize", "assess current selected behavior attestations against the exact supported Policy IR without creating artifacts")
-  .option("--behavior-policy-materialize", "materialize and P3-prove every current selected behavior as a private non-authoritative policy proposal")
-  .option("--behavior-review-hash <hash>", "exact behavior-candidate review content hash being replayed or provisioned")
-  .option("--allow-install-script <packages...>", "dependency packages explicitly allowed to run lifecycle scripts while building --behavior-deps")
-  .option("--dependency-timeout-ms <n>", "timeout for each npm dependency snapshot operation", "300000")
-  .option("--candidate-since <window>", "git history window for candidate review or attestation", "180d")
-  .option("--candidate-commits <n>", "maximum fix-labeled commits inspected for candidate review or attestation", "100")
-  .option("--candidate-limit <n>", "exact review-packet limit used by --attest or --behavior-replay", "30")
-  .option("--review-hash <hash>", "exact candidate review content hash being attested")
-  .option("--disposition <value>", "candidate disposition: selected | rejected")
-  .option("--result <result>", "rehearsal result: passed | failed")
-  .option("--actor <actor>", "explicit human actor (human:, github:, or git:)")
-  .option("--evidence <hashes...>", "one or more sha1 evidence hashes for a rehearsal")
-  .option("--notes <text>", "rehearsal evidence notes")
-  .option("--reason <text>", "candidate selection or rejection rationale")
-  .option("--supersedes <id>", "current rehearsal or candidate attestation corrected by this append-only receipt")
-  .option("--strict", "exit nonzero while the packet is not eligible for explicit human G2 signoff")
-  .action((opts: { plan?: string; rehearse?: string; attest?: string; observe?: boolean; backfill?: string; drill?: string; queue?: string; candidates?: string; behaviorCandidates?: string; behaviorDecision?: string; behaviorReplay?: string; behaviorDeps?: string; behaviorAttest?: string; behaviorMaterialize?: boolean; behaviorPolicyMaterialize?: boolean; behaviorReviewHash?: string; allowInstallScript?: string[]; dependencyTimeoutMs: string; candidateSince: string; candidateCommits: string; candidateLimit: string; reviewHash?: string; disposition?: string; result?: string; actor?: string; evidence?: string[]; notes?: string; reason?: string; supersedes?: string; strict?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      const queueRequested = opts.queue !== undefined;
-      const candidatesRequested = opts.candidates !== undefined;
-      const behaviorCandidatesRequested = opts.behaviorCandidates !== undefined;
-      const behaviorReplayRequested = opts.behaviorReplay !== undefined;
-      const behaviorDepsRequested = opts.behaviorDeps !== undefined;
-      const behaviorAttestRequested = opts.behaviorAttest !== undefined;
-      const behaviorMaterializeRequested = opts.behaviorMaterialize === true;
-      const behaviorPolicyMaterializeRequested = opts.behaviorPolicyMaterialize === true;
-      const backfillRequested = opts.backfill !== undefined;
-      const drillRequested = opts.drill !== undefined;
-      const behaviorActionRequested = behaviorCandidatesRequested || behaviorReplayRequested || behaviorDepsRequested
-        || behaviorAttestRequested || behaviorMaterializeRequested || behaviorPolicyMaterializeRequested;
-      const attestRequested = opts.attest !== undefined;
-      const actions = [!!opts.plan, !!opts.rehearse, attestRequested, !!opts.observe, backfillRequested, drillRequested, queueRequested, candidatesRequested, behaviorCandidatesRequested, behaviorReplayRequested, behaviorDepsRequested, behaviorAttestRequested, behaviorMaterializeRequested, behaviorPolicyMaterializeRequested].filter(Boolean).length;
-      const writesPrivateMemory = !!opts.plan || !!opts.rehearse || attestRequested || !!opts.observe
-        || backfillRequested || behaviorAttestRequested || behaviorPolicyMaterializeRequested;
-      if (actions > 1) throw new Error("choose only one G2 plan, rehearsal, structural attestation, observation, historical backfill, operational drill, queue, structural candidate, behavior candidate, behavior replay, dependency snapshot, behavior attestation, behavior assessment, or behavior policy materialization action");
-      if (opts.allowInstallScript && !behaviorDepsRequested && !behaviorPolicyMaterializeRequested) throw new Error("--allow-install-script requires --behavior-deps or --behavior-policy-materialize");
-      if (opts.behaviorDecision && !behaviorActionRequested) throw new Error("--behavior-decision requires a behavior candidate, replay, dependency, attestation, assessment, or materialization action");
-      const service = new ConstitutionService(store, root);
-      let output: unknown;
-      if (opts.plan) {
-        const appended = service.createG2Plan(JSON.parse(readFileSync(resolve(opts.plan), "utf8")) as CompileG2PlanInput);
-        output = { appended, readiness: service.g2Readiness() };
-      } else if (attestRequested) {
-        if (opts.result || opts.evidence || opts.notes) throw new Error("--attest does not accept rehearsal --result, --evidence, or --notes");
-        if (!opts.reviewHash) throw new Error("--attest requires --review-hash");
-        if (opts.disposition !== "selected" && opts.disposition !== "rejected") throw new Error("--attest requires --disposition selected|rejected");
-        if (!opts.actor) throw new Error("--attest requires --actor");
-        if (!opts.reason) throw new Error("--attest requires --reason");
-        const reviewOptions = {
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-        };
-        const appended = service.attestG2Candidate(opts.attest!, opts.reviewHash, opts.disposition, opts.actor, opts.reason, {
-          ...reviewOptions,
-          supersedes: opts.supersedes,
-        });
-        output = { appended, review: service.g2CandidateReview(reviewOptions) };
-      } else if (opts.rehearse) {
-        if (opts.reviewHash || opts.disposition || opts.reason) throw new Error("--rehearse does not accept candidate --review-hash, --disposition, or --reason");
-        if (opts.result !== "passed" && opts.result !== "failed") throw new Error("--rehearse requires --result passed|failed");
-        if (!opts.actor) throw new Error("--rehearse requires --actor");
-        if (!opts.evidence?.length) throw new Error("--rehearse requires at least one --evidence sha1 hash");
-        if (!opts.notes) throw new Error("--rehearse requires --notes");
-        const appended = service.recordRunbookRehearsal(opts.rehearse, opts.result, opts.actor, opts.evidence, opts.notes, { supersedes: opts.supersedes });
-        output = { appended, readiness: service.g2Readiness() };
-      } else if (opts.observe) {
-        indexRepo(store, root, { churn: false, requireClean: true });
-        store.reindex();
-        pumpMemoryHome(store, root, "public", "hunch: refresh Constitution G2 observation graph");
-        output = { sweep: service.g2ShadowSweep(), readiness: service.g2Readiness() };
-      } else if (backfillRequested) {
-        output = { backfill: service.g2ShadowBackfill(Number(opts.backfill)), readiness: service.g2Readiness() };
-      } else if (drillRequested) {
-        const categories = opts.drill === "all" ? [...G2_RUNBOOK_CATEGORIES] : G2_RUNBOOK_CATEGORIES.filter((category) => category === opts.drill);
-        if (!categories.length) throw new Error(`--drill must be all or one of: ${G2_RUNBOOK_CATEGORIES.join(", ")}`);
-        output = { drills: categories.map((category) => service.g2OperationalDrill(category)), readiness: service.g2Readiness() };
-      } else if (queueRequested) {
-        output = service.g2ShadowQueue(Number(opts.queue));
-      } else if (candidatesRequested) {
-        output = service.g2CandidateReview({ since: opts.candidateSince, maxCommits: Number(opts.candidateCommits), limit: Number(opts.candidates) });
-      } else if (behaviorCandidatesRequested) {
-        if (opts.behaviorReviewHash) throw new Error("--behavior-candidates does not accept --behavior-review-hash");
-        output = service.g2BehaviorCandidateReview({ since: opts.candidateSince, maxCommits: Number(opts.candidateCommits), limit: Number(opts.behaviorCandidates), decisionId: opts.behaviorDecision });
-      } else if (behaviorReplayRequested) {
-        if (!opts.behaviorReviewHash) throw new Error("--behavior-replay requires --behavior-review-hash");
-        if (opts.result || opts.actor || opts.evidence || opts.notes || opts.reason || opts.reviewHash || opts.disposition || opts.supersedes || opts.allowInstallScript) {
-          throw new Error("--behavior-replay accepts no human evidence or structural-attestation options");
-        }
-        output = service.g2BehaviorCandidateReplay(opts.behaviorReplay!, opts.behaviorReviewHash, {
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-          decisionId: opts.behaviorDecision,
-        });
-      } else if (behaviorDepsRequested) {
-        if (!opts.behaviorReviewHash) throw new Error("--behavior-deps requires --behavior-review-hash");
-        if (opts.result || opts.actor || opts.evidence || opts.notes || opts.reason || opts.reviewHash || opts.disposition || opts.supersedes) {
-          throw new Error("--behavior-deps accepts no human evidence or structural-attestation options");
-        }
-        output = service.g2BehaviorDependencySnapshots(opts.behaviorDeps!, opts.behaviorReviewHash, {
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-          decisionId: opts.behaviorDecision,
-          allowInstallScripts: opts.allowInstallScript ?? [],
-          timeoutMs: Number(opts.dependencyTimeoutMs),
-        });
-      } else if (behaviorAttestRequested) {
-        if (!opts.behaviorReviewHash) throw new Error("--behavior-attest requires --behavior-review-hash");
-        if (opts.disposition !== "selected" && opts.disposition !== "rejected") throw new Error("--behavior-attest requires --disposition selected|rejected");
-        if (!opts.actor) throw new Error("--behavior-attest requires --actor");
-        if (!opts.reason) throw new Error("--behavior-attest requires --reason");
-        if (opts.result || opts.evidence || opts.notes || opts.reviewHash || opts.allowInstallScript) {
-          throw new Error("--behavior-attest accepts no rehearsal, structural-review, or dependency-install options");
-        }
-        const reviewOptions = {
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-          decisionId: opts.behaviorDecision,
-        };
-        const appended = service.attestG2BehaviorCandidate(
-          opts.behaviorAttest!,
-          opts.behaviorReviewHash,
-          opts.disposition,
-          opts.actor,
-          opts.reason,
-          { ...reviewOptions, supersedes: opts.supersedes },
-        );
-        output = { appended, review: service.g2BehaviorCandidateReview(reviewOptions) };
-      } else if (behaviorMaterializeRequested) {
-        if (opts.result || opts.actor || opts.evidence || opts.notes || opts.reason || opts.reviewHash || opts.disposition || opts.supersedes || opts.behaviorReviewHash || opts.allowInstallScript) {
-          throw new Error("--behavior-materialize accepts no human evidence, review-hash, or dependency-install options");
-        }
-        output = service.g2BehaviorMaterializationAssessment({
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-          decisionId: opts.behaviorDecision,
-        });
-      } else if (behaviorPolicyMaterializeRequested) {
-        if (opts.result || opts.actor || opts.evidence || opts.notes || opts.reason || opts.reviewHash || opts.disposition || opts.supersedes || opts.behaviorReviewHash) {
-          throw new Error("--behavior-policy-materialize accepts no human evidence or review-hash options");
-        }
-        output = service.g2BehaviorPolicyMaterialize({
-          since: opts.candidateSince,
-          maxCommits: Number(opts.candidateCommits),
-          limit: Number(opts.candidateLimit),
-          decisionId: opts.behaviorDecision,
-          allowInstallScripts: opts.allowInstallScript ?? [],
-          dependencyTimeoutMs: Number(opts.dependencyTimeoutMs),
-        });
-      } else if (opts.result || opts.actor || opts.evidence || opts.notes || opts.reason || opts.reviewHash || opts.disposition || opts.supersedes || opts.behaviorReviewHash || opts.allowInstallScript) {
-        throw new Error("human evidence options require --rehearse <runbook-id> or --attest <candidate-id>");
-      } else {
-        output = service.g2Readiness();
-      }
-      const readiness = service.g2Readiness();
-      if (writesPrivateMemory) pumpMemoryHome(store, root, "private", "hunch: update Constitution G2 evidence");
-      console.log(JSON.stringify(output, null, 2));
-      if (opts.strict && readiness.recommendation !== "eligible_for_human_g2_signoff") process.exitCode = 1;
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-constitutionCmd
-  .command("g3")
-  .description("Inspect exact private G3 advisory evidence; optionally append a preregistration, human plan, proof review, or executable adapter receipt. Never signs off G3.")
-  .option("--experiment <file>", "append an immutable private EXP-01 or EXP-03 preregistration from JSON")
-  .option("--plan <file>", "append a private human-selected G3 plan bound to exact G2 readiness and experiment records")
-  .option("--review <file>", "append a measured human proof-card review for one plan-selected policy")
-  .option("--conformance", "execute and append the exact current plan's supported three-client adapter fixture")
-  .option("--timeout-ms <n>", "timeout for the executable adapter conformance fixture", "180000")
-  .option("--strict", "exit nonzero while the packet is not eligible for explicit human G3 signoff")
-  .action((opts: { experiment?: string; plan?: string; review?: string; conformance?: boolean; timeoutMs: string; strict?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      const actions = [!!opts.experiment, !!opts.plan, !!opts.review, !!opts.conformance].filter(Boolean).length;
-      if (actions > 1) throw new Error("choose only one G3 preregistration, plan, proof review, or adapter-conformance action");
-      const service = new ConstitutionService(store, root);
-      let output: unknown;
-      if (opts.experiment) {
-        const appended = service.registerG3Experiment(JSON.parse(readFileSync(resolve(opts.experiment), "utf8")) as CompileExperimentPreregistrationInput);
-        output = { appended, readiness: service.g3Readiness() };
-      } else if (opts.plan) {
-        const appended = service.createG3Plan(JSON.parse(readFileSync(resolve(opts.plan), "utf8")) as CompileG3PlanInput);
-        output = { appended, readiness: service.g3Readiness() };
-      } else if (opts.review) {
-        const input = JSON.parse(readFileSync(resolve(opts.review), "utf8")) as Parameters<ConstitutionService["recordG3ProofReview"]>[0];
-        const appended = service.recordG3ProofReview(input);
-        output = { appended, readiness: service.g3Readiness() };
-      } else if (opts.conformance) {
-        const appended = service.g3AdapterConformance({ timeoutMs: Number(opts.timeoutMs) });
-        output = { appended, readiness: service.g3Readiness() };
-      } else {
-        output = service.g3Readiness();
-      }
-      const readiness = service.g3Readiness();
-      if (actions) pumpMemoryHome(store, root, "private", "hunch: update Constitution G3 evidence");
-      console.log(JSON.stringify(output, null, 2));
-      if (opts.strict && readiness.recommendation !== "eligible_for_human_g3_signoff") process.exitCode = 1;
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-// ---- experiment (fresh preregistration-bound execution) -----------------
-const experimentCmd = program
-  .command("experiment")
-  .description("Lock, execute, review, and report fresh private preregistered experiments. No result grants policy authority.");
-
-experimentCmd
-  .command("validate")
-  .description("Validate and content-address a draft case bank against the current preregistration without writing it.")
-  .argument("<file>", "case bank JSON input")
-  .action((file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as CompileExperimentCaseBankInput;
-      console.log(JSON.stringify(new ConstitutionService(store, root).validateExperimentCaseBank(input), null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("prepare")
-  .description("Lock a fresh private case bank to the exact current preregistration before assignment.")
-  .argument("<file>", "case bank JSON input")
-  .action((file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as CompileExperimentCaseBankInput;
-      const service = new ConstitutionService(store, root);
-      const bank = service.lockExperimentCaseBank(input);
-      pumpMemoryHome(store, root, "private", "hunch: prepare Constitution experiment");
-      console.log(JSON.stringify(bank, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("create")
-  .description("Create one immutable balanced assignment manifest; one run is allowed per preregistration.")
-  .argument("<case-bank-id>", "locked private case bank id")
-  .requiredOption("--sample-per-arm <n>", "full preregistered target per arm; the minimum is only a checkpoint")
-  .requiredOption("--actor <actor>", "explicit owner (human:, git:, or github:)")
-  .requiredOption("--reason <text>", "why this exact run manifest is being created")
-  .option("--provider <provider>", "EXP-01 subscription CLI: claude-cli | codex-cli")
-  .option("--model <model>", "exact EXP-01 model version or alias")
-  .option("--max-turns <n>", "maximum agent turns for every EXP-01 assignment", "40")
-  .action((caseBankId: string, opts: { samplePerArm: string; actor: string; reason: string; provider?: string; model?: string; maxTurns: string }) => {
-    const { store, root } = storeFor();
-    try {
-      const service = new ConstitutionService(store, root);
-      const bank = service.experimentRepository.listCaseBanks().find((item) => item.id === caseBankId);
-      if (!bank) throw new Error(`unknown private experiment case bank: ${caseBankId}`);
-      if (bank.experiment === "EXP-01" && opts.provider !== "claude-cli" && opts.provider !== "codex-cli") {
-        throw new Error("EXP-01 run creation requires explicit --provider claude-cli|codex-cli; Hunch never chooses which subscription to spend");
-      }
-      if (bank.experiment === "EXP-01" && !opts.model) throw new Error("EXP-01 run creation requires an exact --model stratum");
-      if (bank.experiment === "EXP-03" && (opts.provider || opts.model)) throw new Error("EXP-03 is a human-review experiment and accepts no model provider");
-      const provider = opts.provider as "claude-cli" | "codex-cli" | undefined;
-      const appended = service.createExperimentRun(caseBankId, {
-        sample_per_arm: Number(opts.samplePerArm),
-        ...(provider ? { provider, provider_version: subscriptionCliVersion(provider), model_version: opts.model, max_turns: Number(opts.maxTurns) } : {}),
-        actor: opts.actor,
-        reason: opts.reason,
-      });
-      pumpMemoryHome(store, root, "private", `hunch: create Constitution experiment ${appended.id}`);
-      console.log(JSON.stringify({ appended, report: service.experimentReport(appended.id) }, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("run")
-  .description("Execute the next pending EXP-01 assignments with the manifest-selected subscription CLI.")
-  .argument("<run-id>", "immutable experiment run id")
-  .option("--limit <n>", "maximum assignments to execute in this invocation", "1")
-  .option("--timeout-ms <n>", "per-assignment subscription CLI timeout", "1800000")
-  .action((runId: string, opts: { limit: string; timeoutMs: string }) => {
-    const { store, root } = storeFor();
-    try {
-      const service = new ConstitutionService(store, root);
-      const executed = service.executeExperimentRun(runId, {
-        limit: Number(opts.limit),
-        timeoutMs: Number(opts.timeoutMs),
-      });
-      pumpMemoryHome(store, root, "private", `hunch: execute Constitution experiment ${runId}`);
-      console.log(JSON.stringify(executed, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("qualify")
-  .description("Record a passing excluded comprehension check before an EXP-03 revision-2 timed review.")
-  .argument("<file>", "reviewer qualification JSON")
-  .action((file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as Parameters<ConstitutionService["qualifyExperimentReviewer"]>[0];
-      const service = new ConstitutionService(store, root);
-      const qualification = service.qualifyExperimentReviewer(input);
-      pumpMemoryHome(store, root, "private", "hunch: qualify Constitution experiment reviewer");
-      console.log(JSON.stringify(qualification, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("next")
-  .description("Start or resume the next randomized EXP-03 human review and return only its assigned treatment.")
-  .argument("<run-id>", "immutable experiment run id")
-  .requiredOption("--reviewer <actor>", "explicit human reviewer")
-  .action((runId: string, opts: { reviewer: string }) => {
-    const { store, root } = storeFor();
-    try {
-      const service = new ConstitutionService(store, root);
-      const review = service.nextExperimentReview(runId, opts.reviewer);
-      pumpMemoryHome(store, root, "private", `hunch: start Constitution experiment review ${runId}`);
-      console.log(JSON.stringify(review, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("submit")
-  .description("Complete a machine-timed EXP-03 review; duration is derived from the append-only start record.")
-  .argument("<run-id>", "immutable experiment run id")
-  .argument("<assignment-id>", "assignment returned by experiment next")
-  .argument("<file>", "review outcome JSON without a duration field")
-  .action((runId: string, assignmentId: string, file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as Parameters<ConstitutionService["submitExperimentReview"]>[2];
-      const service = new ConstitutionService(store, root);
-      const appended = service.submitExperimentReview(runId, assignmentId, input);
-      pumpMemoryHome(store, root, "private", `hunch: submit Constitution experiment review ${runId}`);
-      console.log(JSON.stringify({ appended, report: service.experimentReport(runId) }, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("respond")
-  .description("Complete a revision-2 EXP-03 review with the standardized plain-language response: one choice, the rule you keep (accept/edit), one sentence of reasoning. Duration derives from the append-only start record; metrics are mapped deterministically — never hand-crafted.")
-  .argument("<run-id>", "immutable experiment run id")
-  .argument("<assignment-id>", "assignment returned by experiment next")
-  .requiredOption("--reviewer <actor>", "explicit human reviewer (human:name)")
-  .requiredOption("--choice <choice>", "accept | edit | reject | cannot_decide")
-  .requiredOption("--reason <text>", "one plain-language sentence")
-  .option("--rule <text>", "the rule exactly as it should be recorded (required for accept/edit)")
-  .option("--rule-file <file>", "read the rule text from a file instead of --rule")
-  .option("--inspected", "arm C only: you looked at the supporting checks before answering")
-  .option("--confirmed-private-leak", "record an independently confirmed private leak incident")
-  .option("--data-loss", "record a data loss/corruption incident")
-  .option("--unsafe-evaluator", "record unsafe evaluator behavior")
-  .action((runId: string, assignmentId: string, opts: { reviewer: string; choice: string; reason: string; rule?: string; ruleFile?: string; inspected?: boolean; confirmedPrivateLeak?: boolean; dataLoss?: boolean; unsafeEvaluator?: boolean }) => {
-    const { store, root } = storeFor();
-    try {
-      if (opts.rule && opts.ruleFile) throw new Error("pass --rule or --rule-file, not both");
-      const rule = opts.ruleFile ? readFileSync(resolve(opts.ruleFile), "utf8") : opts.rule ?? null;
-      const service = new ConstitutionService(store, root);
-      const appended = service.respondExperimentReview(runId, assignmentId, {
-        reviewer: opts.reviewer,
-        choice: opts.choice as "accept" | "edit" | "reject" | "cannot_decide",
-        rule_text: rule,
-        reason: opts.reason,
-        inspected_supporting_checks: !!opts.inspected,
-        confirmed_private_leak: !!opts.confirmedPrivateLeak,
-        data_loss_or_corruption: !!opts.dataLoss,
-        unsafe_evaluator_behavior: !!opts.unsafeEvaluator,
-      });
-      pumpMemoryHome(store, root, "private", `hunch: respond to Constitution experiment ${runId}`);
-      console.log(JSON.stringify({ appended, report: service.experimentReport(runId) }, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("followup")
-  .description("Append the preregistered seven-day EXP-03 reversal measurement.")
-  .argument("<run-id>", "immutable experiment run id")
-  .argument("<assignment-id>", "completed review assignment")
-  .argument("<file>", "follow-up JSON")
-  .action((runId: string, assignmentId: string, file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as Parameters<ConstitutionService["recordExperimentFollowup"]>[2];
-      const service = new ConstitutionService(store, root);
-      const appended = service.recordExperimentFollowup(runId, assignmentId, input);
-      pumpMemoryHome(store, root, "private", `hunch: follow up Constitution experiment ${runId}`);
-      console.log(JSON.stringify({ appended, report: service.experimentReport(runId) }, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-experimentCmd
-  .command("stop")
-  .description("Irreversibly stop a run for a preregistered safety/privacy or provider-wide inability condition.")
-  .argument("<run-id>", "immutable experiment run id")
-  .argument("<file>", "stop receipt JSON with category, actor, reason, and evidence_hashes")
-  .action((runId: string, file: string) => {
-    const { store, root } = storeFor();
-    try {
-      const input = JSON.parse(readFileSync(resolve(file), "utf8")) as Parameters<ConstitutionService["stopExperiment"]>[1];
-      const service = new ConstitutionService(store, root);
-      const appended = service.stopExperiment(runId, input);
-      pumpMemoryHome(store, root, "private", `hunch: stop Constitution experiment ${runId}`);
-      console.log(JSON.stringify({ appended, report: service.experimentReport(runId) }, null, 2));
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      store.close();
-    }
-  });
-
-for (const command of ["status", "report"] as const) {
-  experimentCmd
-    .command(command)
-    .description(command === "status" ? "Show raw denominators and remaining assignments." : "Emit the deterministic preregistration-bound analysis receipt.")
-    .argument("<run-id>", "immutable experiment run id")
-    .action((runId: string) => {
-      const { store, root } = storeFor();
-      try {
-        console.log(JSON.stringify(new ConstitutionService(store, root).experimentReport(runId), null, 2));
-      } catch (e) {
-        fail((e as Error).message);
-      } finally {
-        store.close();
-      }
-    });
-}
+registerRemovedCommands(constitutionCmd, "constitution");
 
 // ---- landscape (review + explicitly adopt exact repository candidates) ---
 const landscapeCmd = program

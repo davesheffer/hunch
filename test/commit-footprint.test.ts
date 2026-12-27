@@ -12,7 +12,6 @@ import { join } from "node:path";
 import { mkConstraint } from "./helpers.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { HunchStore } from "../src/store/hunchStore.js";
-import { ConstitutionService } from "../src/constitution/service.js";
 import { refreshExistingGrounding } from "../src/integrations/providers.js";
 import { updateClaudeMd } from "../src/integrations/claudemd.js";
 import { buildDeliveryEnvelope } from "../src/core/delivery.js";
@@ -41,21 +40,6 @@ function repo(t: TestContext, rules: Constraint[]): { root: string; store: Hunch
   git(root, "commit", "-q", "-m", "init");
   return { root, store };
 }
-
-test("two machines with different remotes don't rewrite each other's evidence", (t) => {
-  const { root, store } = repo(t, [signed("con_a1")]);
-  git(root, "remote", "add", "origin", "https://github.com/acme/app.git");
-  new ConstitutionService(store, root).upgradeCorrections();
-  git(root, "add", "-A");
-  git(root, "commit", "-q", "-m", "evidence");
-  git(root, "remote", "set-url", "origin", "https://mirror.example.com/acme/app");
-  new ConstitutionService(store, root).upgradeCorrections();
-  assert.equal(git(root, "status", "--porcelain"), "");
-  // A real change still lands.
-  store.json.put("constraints", signed("con_a1", { statement: "another rule" }));
-  new ConstitutionService(store, root).upgradeCorrections();
-  assert.match(git(root, "status", "--porcelain", "-uall"), /\.hunch\/evidence\//);
-});
 
 test("a commit leaves the working tree alone when no rule could use a fresh index", (t) => {
   const { root } = repo(t, [signed("con_a1")]);

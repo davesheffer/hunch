@@ -11,8 +11,7 @@ import { HunchStore } from "../src/store/hunchStore.js";
 import { hunchPaths } from "../src/core/paths.js";
 import type { Decision } from "../src/core/types.js";
 
-/** Black-box coverage for high-consequence flags: `constitution g2 --allow-install-script`
- *  (lifecycle scripts are opt-in and only valid with a dependency action), `review
+/** Black-box coverage for high-consequence flags: `review
  *  --decline-import` (a hash-bound decline that must never grant authority), and
  *  `worktree --no-share` / `--branch`. Each runs on a temp repo after
  *  `hunch init --no-providers`; no model or network is reached. */
@@ -54,22 +53,6 @@ function makeRepo(label: string): Fixture {
   git(root, env, "commit", "-qm", "chore: hunch init");
   return f;
 }
-
-test("constitution g2 --allow-install-script is refused without a dependency action and writes nothing", () => {
-  const f = makeRepo("g2");
-  try {
-    const before = git(f.root, f.env, "status", "--porcelain", "--untracked-files=all");
-    refused(hunch(f, "constitution", "g2", "--allow-install-script", "esbuild"),
-      /--allow-install-script requires --behavior-deps or --behavior-policy-materialize/, "--allow-install-script alone");
-    refused(hunch(f, "constitution", "g2", "--behavior-materialize", "--allow-install-script", "esbuild"),
-      /--allow-install-script requires --behavior-deps or --behavior-policy-materialize/, "--allow-install-script with an assessment-only action");
-    refused(hunch(f, "constitution", "g2", "--behavior-deps", "cand_x", "--allow-install-script", "esbuild"),
-      /--behavior-deps requires --behavior-review-hash/, "--behavior-deps without its review hash never reaches an install");
-    assert.equal(git(f.root, f.env, "status", "--porcelain", "--untracked-files=all"), before, "refusals write nothing");
-  } finally {
-    cleanupDir(f.sandbox);
-  }
-});
 
 test("review --decline-import records a hash-bound decline that stays advisory; a stale hash is refused", () => {
   const f = makeRepo("decline");

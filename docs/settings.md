@@ -137,7 +137,7 @@ Which tools your assistant sees. Left out, it sees the everyday ones, plus those
 | --- | --- |
 | `"core"` | The everyday tools |
 | `"all"` | Every tool. This makes each conversation longer |
-| `"core,policy"` | The everyday tools and a group. Groups: `policy`, `nuryel` (shared state), `analysis`, and `constitution-experiments` (leaves in 2.3) |
+| `"core,policy"` | The everyday tools and a group. Groups: `policy`, `nuryel` (shared state) and `analysis` |
 
 Restart the assistant after a change.
 

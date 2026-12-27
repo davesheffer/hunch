@@ -16,19 +16,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { evaluateExecutableBehaviorPolicy } from "../src/constitution/behaviorEvaluator.js";
 import { canonicalHash } from "../src/constitution/canonical.js";
-import {
-  dependencySnapshotById,
-  dependencySnapshotTreeHash,
-  materializeDependencyTree,
-  provisionG2BehaviorDependencySnapshotsForCommits,
-} from "../src/constitution/g2BehaviorDependencies.js";
-import {
-  replayG2BehaviorCandidate,
-  type G2BehaviorCandidate,
-  type G2BehaviorCandidateReview,
-} from "../src/constitution/g2BehaviorCandidates.js";
+import { dependencySnapshotForCommit, dependencySnapshotTreeHash, materializeDependencyTree } from "../src/constitution/behaviorDependencies.js";
 import { PolicySpecSchema } from "../src/constitution/schema.js";
-import { shortHash } from "../src/core/ids.js";
+import { writeDependencySnapshot } from "./behavior-fixtures.js";
 import { SYMLINK_SKIP } from "./helpers.js";
 
 test("dependency materialization preserves internal relative symlinks but rejects escaping links", {
@@ -103,11 +93,9 @@ test("behavior execution cannot mutate its shared dependency snapshot and ordina
       content_hash: `sha1:${"0".repeat(40)}`,
       format_version: 1,
     }));
-    const provisioned = provisionG2BehaviorDependencySnapshotsForCommits(root, [head]);
-    const snapshot = provisioned.snapshots[0]!;
-    assert.equal(snapshot.format_version, 2);
-    assert.match(snapshot.node_modules_hash, /^sha256:[a-f0-9]{64}$/);
-    assert.notEqual(snapshot.id, legacyId, "v1 partial inventories are ignored and rebuilt as fresh v2 snapshots");
+    assert.equal(dependencySnapshotForCommit(root, head), null, "v1 partial inventories are never used");
+    const snapshot = writeDependencySnapshot(root, head);
+    assert.equal(dependencySnapshotForCommit(root, head)?.snapshot.id, snapshot.id);
     const cachedNodeModules = join(root, ".hunch-cache", "behavior-deps", snapshot.id, "node_modules");
     const runnerMutation = join(cachedNodeModules, "runner-created.js");
     const at = "2026-07-19T00:00:00.000Z";
@@ -163,61 +151,11 @@ test("behavior execution cannot mutate its shared dependency snapshot and ordina
       provenance: { source: "human_confirmed", confidence: 1, evidence: ["fixture"], last_verified: at },
     });
 
-    const candidate: G2BehaviorCandidate = {
-      id: "g2behavior_aaaaaaaaaa",
-      commit: head,
-      commit_subject: "fixture: dependency isolation",
-      commit_date: "2026-07-19T00:00:00.000Z",
-      statement: "guard remains enabled",
-      test: { file: "test/guard.test.mjs", name: "guard remains enabled", source_hash: canonicalHash(testSource) },
-      runner: { kind: "node-test", argv: ["node", "--test", "--test-name-pattern=guard remains enabled", "test/guard.test.mjs"] },
-      decision_ids: ["dec_fixture"],
-      source_candidate_ids: [],
-      source_attestation_ids: [],
-      proposed_corpus: {
-        known_bad: { ref: head, expected: "failed" },
-        known_good: { ref: head, expected: "passed" },
-        observed: false,
-      },
-      grounding: "human_decision_plus_added_test",
-      data_class: "private",
-      authority: "none",
-      writes: "none",
-      proof_status: "not_run",
-    };
-    const reviewBody = {
-      structural_review_hash: `sha1:${"d".repeat(40)}`,
-      since: "1d",
-      max_commits: 1,
-      limit: 1,
-      grounded_rejections_scanned: 0,
-      candidate_commits: 1,
-      behavior_candidates: 1,
-      commits_without_added_tests: [],
-      extraction_failures: [],
-      items: [candidate],
-      has_more: false,
-      limitations: [],
-      data_class: "private" as const,
-      authority: "none" as const,
-      writes: "none" as const,
-      proof_status: "not_run" as const,
-    };
-    const reviewHash = canonicalHash(reviewBody);
-    const review: G2BehaviorCandidateReview = {
-      id: `g2behaviorcandidates_${shortHash(reviewHash)}`,
-      content_hash: reviewHash,
-      ...reviewBody,
-    };
-
     const infoAttributes = join(root, ".git", "info", "attributes");
     writeFileSync(infoAttributes, "*.mjs ident\n");
     const unsafeEvaluation = evaluateExecutableBehaviorPolicy(root, policy, { commit: head });
     assert.equal(unsafeEvaluation.result, "error");
     assert.equal(unsafeEvaluation.behavior?.error_code, "unsafe-checkout-attributes");
-    const unsafeReplay = replayG2BehaviorCandidate(root, review, candidate.id, review.content_hash);
-    assert.equal(unsafeReplay.known_bad.error_code, "unsafe-checkout-attributes");
-    assert.equal(unsafeReplay.known_good.error_code, "unsafe-checkout-attributes");
     rmSync(infoAttributes, { force: true });
 
     const evaluation = evaluateExecutableBehaviorPolicy(root, policy, { commit: head });
@@ -269,29 +207,26 @@ test("behavior execution cannot mutate its shared dependency snapshot and ordina
     git("replace", head, replacement);
     const replaceResistantEvaluation = evaluateExecutableBehaviorPolicy(root, policy, { commit: head });
     assert.equal(replaceResistantEvaluation.result, "satisfied", "pinned source and dependency reads must ignore Git replace refs");
-    const replaceResistantReplay = replayG2BehaviorCandidate(root, review, candidate.id, review.content_hash);
-    assert.equal(replaceResistantReplay.known_good.result, "passed", "G2 source transplant must ignore Git replace refs");
     git("replace", "-d", head);
     assert.equal(existsSync(runnerMutation), false, "replace-ref evaluation must still leave the shared cache immutable");
 
     writeFileSync(join(cachedNodeModules, "ordinary-tamper.js"), "tampered\n");
     assert.equal(
-      dependencySnapshotById(root, snapshot.id),
+      dependencySnapshotForCommit(root, head, [snapshot.id]),
       null,
       "every regular file in node_modules must be bound by the snapshot manifest",
     );
     const evaluationAfterTamper = evaluateExecutableBehaviorPolicy(root, policy, { commit: head });
     assert.equal(evaluationAfterTamper.result, "error");
     assert.equal(evaluationAfterTamper.behavior?.error_code, "dependency-snapshot-unavailable");
-    assert.match(evaluationAfterTamper.explanation, /restore and validate the exact pinned cache first/, "tampered cache is not automatically a dependency change");
-    assert.match(evaluationAfterTamper.explanation, /human selection, activation and retirement remain required/);
-    assert.match(evaluationAfterTamper.explanation, /Re-proving an active policy does not refresh its pins/);
+    assert.match(evaluationAfterTamper.explanation, /restore the exact pinned cache first/, "tampered cache is not automatically a dependency change");
+    assert.match(evaluationAfterTamper.explanation, /no longer builds new snapshots: retire it \(hunch policy retire <id>\)/);
     // A machine that never built the cache is a different, named situation (fnd_b421b3f7ab).
     cleanupDir(join(root, ".hunch-cache", "behavior-deps"));
     const evaluationWithoutCache = evaluateExecutableBehaviorPolicy(root, policy, { commit: head });
     assert.equal(evaluationWithoutCache.result, "error", "an absent cache is never coerced into a pass");
     assert.equal(evaluationWithoutCache.behavior?.error_code, "dependency-snapshot-cache-absent");
-    assert.match(evaluationWithoutCache.explanation, /hunch constitution g2 --behavior-deps <candidate> --behavior-review-hash <hash>/);
+    assert.match(evaluationWithoutCache.explanation, /copy \.hunch-cache\/behavior-deps from a machine that has them, or retire the policy/);
   } finally {
     cleanupDir(root);
   }

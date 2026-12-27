@@ -1,5 +1,4 @@
-import { builtinModules } from "node:module";
-import { basename, extname } from "node:path";
+import { basename } from "node:path";
 import { externalImportNodeId, externalPackage, withFileImports } from "../core/externalImports.js";
 import { pathMatchesGlob } from "../core/glob.js";
 import { shortHash } from "../core/ids.js";
@@ -27,24 +26,12 @@ import {
   type StructuralSymbolRef,
 } from "./schema.js";
 
-const builtinModuleSpecifiers = new Set(builtinModules);
-
 export interface StructuralCandidate {
   id: string;
   assertion: PolicyAssertion;
   scope: PolicySpec["scope"];
   basis: "added-call" | "removed-call" | "added-symbol" | "removed-import" | "added-relative-import" | "removed-relative-import";
   reason: string;
-}
-
-export interface StructuralInspection {
-  decision: string;
-  commit: string;
-  kind: "revert" | "bug_fix" | "decision";
-  delta: StructuralDelta;
-  candidates: StructuralCandidate[];
-  unsupported: string[];
-  private: boolean;
 }
 
 interface Enumerated {
@@ -64,75 +51,6 @@ function scopeFor(store: HunchStore, file: string, publicOnly: boolean): PolicyS
 
 function candidateId(assertion: PolicyAssertion, scope: PolicySpec["scope"]): string {
   return `cand_${shortHash(canonicalHash({ assertion, scope }))}`;
-}
-
-export interface ExternalImportBoundaryCandidate {
-  id: string;
-  assertion: PolicyAssertion;
-  scope: PolicySpec["scope"];
-  basis: "correction-forbidden-import";
-  reason: string;
-}
-
-export type ExternalImportBoundaryInspection =
-  | { candidate: ExternalImportBoundaryCandidate; reason: null }
-  | { candidate: null; reason: string; code: "unsupported_dependency" | "unsupported_file" | "missing_anchor" | "baseline_violated" };
-
-/** Bind one exact file/package boundary to the existing static import graph.
- * The file-level fact is anchored to the first stable symbol because the
- * indexer attaches every external import in a file to every symbol in it. */
-export function inspectExternalImportBoundary(
-  store: HunchStore,
-  file: string,
-  specifier: string,
-  opts: { publicOnly?: boolean } = {},
-): ExternalImportBoundaryInspection {
-  const supportedExtensions = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
-  if (!supportedExtensions.has(extname(file).toLowerCase())) {
-    return {
-      candidate: null,
-      reason: `${file} is outside MD-1a's TypeScript/JavaScript static ESM import-declaration projection`,
-      code: "unsupported_file",
-    };
-  }
-  const exactSpecifier = specifier.trim();
-  const dependency = externalPackage(exactSpecifier);
-  const external = externalImportNodeId(exactSpecifier);
-  const exactNpmPackage = /^(?:@[A-Za-z0-9][A-Za-z0-9._~-]*\/)?[A-Za-z0-9][A-Za-z0-9._~-]*$/;
-  if (!dependency || !external || dependency !== exactSpecifier || builtinModuleSpecifiers.has(exactSpecifier)
-    || !exactNpmPackage.test(exactSpecifier)) {
-    return {
-      candidate: null,
-      reason: `${specifier} is not one exact top-level npm package identity; package subpaths, built-ins, and scheme specifiers are unsupported`,
-      code: "unsupported_dependency",
-    };
-  }
-  const symbols = (opts.publicOnly ? store.json.loadAll("symbols") : store.recs("symbols"))
-    .filter((symbol) => symbol.file === file)
-    .sort((left, right) => left.id.localeCompare(right.id));
-  if (!symbols.length) return { candidate: null, reason: `${file} has no exact current symbol to anchor a file-scoped import policy`, code: "missing_anchor" };
-  const edges = withFileImports(symbols, opts.publicOnly ? store.json.loadAll("edges") : store.recs("edges"));
-  const symbolIds = new Set(symbols.map((symbol) => symbol.id));
-  if (edges.some((edge) => edge.type === "imports" && symbolIds.has(edge.from) && edge.to === external)) {
-    return { candidate: null, reason: `${file} currently imports ${dependency}; fix the baseline before Hunch builds a proof packet`, code: "baseline_violated" };
-  }
-  const assertion: PolicyAssertion = {
-    kind: "not-reaches",
-    subject: exactSelector(symbols[0]!),
-    relation: { edges: ["imports"], transitive: false, max_depth: 1 },
-    object: { selector: `external:${dependency}` },
-  };
-  const scope = scopeFor(store, file, !!opts.publicOnly);
-  return {
-    candidate: {
-      id: candidateId(assertion, scope),
-      assertion,
-      scope,
-      basis: "correction-forbidden-import",
-      reason: `human correction forbids direct external package ${dependency} in ${file}`,
-    },
-    reason: null,
-  };
 }
 
 function alternativeFor(candidate: StructuralCandidate): CandidateAlternative {
@@ -516,55 +434,12 @@ export function enumerateStructuralCandidates(
   };
 }
 
-function sourceInHome(
-  store: HunchStore,
-  decisionId: string,
-  opts: { publicOnly?: boolean; privateOnly?: boolean },
-): { source: Decision; private: boolean } {
-  if (opts.publicOnly && opts.privateOnly) throw new Error("choose only one of publicOnly or privateOnly");
-  if (opts.privateOnly) {
-    if (!store.hasPrivate) throw new Error("private structural inspection needs a configured Hunch private overlay");
-    const source = store.overlayRec("decisions", decisionId);
-    if (!source) throw new Error(`private decision ${decisionId} not found`);
-    return { source, private: true };
-  }
-  if (opts.publicOnly) {
-    const source = store.json.get("decisions", decisionId);
-    if (!source) throw new Error(`public decision ${decisionId} not found`);
-    return { source, private: false };
-  }
-  const source = store.sharedRec("decisions", decisionId);
-  if (!source) throw new Error(`decision ${decisionId} not found`);
-  return { source, private: !!store.overlayRec("decisions", decisionId) };
-}
-
 function historyKind(source: Decision, meta: CommitMeta): "revert" | "bug_fix" | "decision" | null {
   const text = `${meta.subject}\n${meta.body}`;
   if (/^revert\b/i.test(meta.subject.trim())) return "revert";
   if (source.caused_by_bug || /\b(fix(?:e[ds]|ing)?|bug(?:fix)?|hotfix|regression|restore[ds]?)\b/i.test(text)) return "bug_fix";
   if (source.retired.deps.length > 0) return "decision";
   return null;
-}
-
-export function inspectStructuralDecision(
-  store: HunchStore,
-  root: string,
-  decisionId: string,
-  opts: { publicOnly?: boolean; privateOnly?: boolean } = {},
-): StructuralInspection {
-  const { source, private: isPrivate } = sourceInHome(store, decisionId, opts);
-  if (!source.commit) throw new Error(`decision ${decisionId} has no commit anchor`);
-  const meta = commitMeta(source.commit, root);
-  if (!meta) throw new Error(`decision ${decisionId} commit ${source.commit} does not resolve in this repository`);
-  const kind = historyKind(source, meta);
-  if (!kind) throw new Error(`decision ${decisionId} is not linked to a fixing or revert commit`);
-  const delta = extractStructuralDelta(root, meta.sha);
-  const enumerated = enumerateStructuralCandidates(store, delta, {
-    publicOnly: opts.publicOnly,
-    judgment: source,
-    retiredDependenciesOnly: kind === "decision",
-  });
-  return { decision: source.id, commit: meta.sha, kind, delta, ...enumerated, private: isPrivate };
 }
 
 function eventFor(

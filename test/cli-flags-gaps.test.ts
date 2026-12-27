@@ -8,7 +8,7 @@ import { hunchCliArgs } from "./cli-invocation.js";
 
 /** Black-box coverage for flags the options gate (test/cli-options-surface.test.ts) found
  *  only mentioned, never passed: veto --staged/--commit/--format, record-bug/runbook --private,
- *  wiki --heal, constitution g2 --strict, landscape review --ref and sync --commit. Each runs on a temp repo after
+ *  wiki --heal, landscape review --ref and sync --commit. Each runs on a temp repo after
  *  `hunch init --no-providers`; no model or network is reached. */
 
 interface Fixture { sandbox: string; root: string; env: NodeJS.ProcessEnv }
@@ -84,18 +84,13 @@ test("record-bug --private and runbook --private are refused without a private s
   }
 });
 
-test("wiki --heal writes the missing pages; constitution g2 --strict fails while the packet is not ready", () => {
-  const f = makeRepo("wiki-g2");
+test("wiki --heal writes the missing pages", () => {
+  const f = makeRepo("wiki-heal");
   try {
     const heal = hunch(f, "wiki", "--heal");
     assert.equal(heal.status, 0, heal.out);
     assert.match(heal.out, /wiki\/README\.md \(new\)/);
     assert.match(heal.out, /page\(s\) written/);
-    const plain = hunch(f, "constitution", "g2");
-    assert.equal(plain.status, 0, plain.out);
-    const strict = hunch(f, "constitution", "g2", "--strict");
-    assert.equal(strict.status, 1, strict.out);
-    assert.match(strict.out, /"g2_passed": false/);
   } finally {
     cleanupDir(f.sandbox);
   }

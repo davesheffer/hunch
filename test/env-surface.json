@@ -38,10 +38,6 @@
     "purpose": "Detects Claude Code as the invoking agent (initiator binding)",
     "tests": [
       {
-        "file": "test/experiment.test.ts",
-        "title": "EXP-01 runner uses a fresh worktree, strips ambient instructions, and scores only with a hidden external evaluator"
-      },
-      {
         "file": "test/fixture-environment.test.ts",
         "title": "fixture CLI environment drops every inherited initiator and preserves explicit fixture choices"
       }

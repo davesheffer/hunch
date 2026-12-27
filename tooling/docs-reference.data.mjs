@@ -3,9 +3,10 @@
  * `hunch help --all` prints. The rest comes from the code too (tooling/docs-reference.mjs). */
 
 /** Commands that leave in 2.3, or that no person runs: the reference says so in one line. */
-export const LEAVING = ["experiment", "landscape", "constitution g2", "constitution g3"];
+export const LEAVING = ["landscape"];
 /** Kept only to print where their work went, or started by Hunch itself. */
-export const INTERNAL = ["heal", "spec-sync", "ui", "shortlist", "evidence-map", "team-refresh", "daily-check", "home"];
+export const INTERNAL = ["heal", "spec-sync", "ui", "shortlist", "evidence-map", "team-refresh", "daily-check", "home",
+  "experiment", "constitution g2", "constitution g3", "constitution scorecard", "constitution ingest", "constitution delta", "policy upgrade-correction"];
 
 export const GROUPS = [
   ["Set up, update and remove", [
@@ -48,10 +49,10 @@ export const GROUPS = [
     "drift", "specs", "stale", "index", "embed", "grounding", "reconcile-topics", "repair", "repair-provenance", "migrate", "compact", "eval",
   ]],
   ["Policies", [
-    "policy", "policy list", "policy show", "policy card", "policy compile", "policy upgrade-correction", "policy plan", "policy prove",
+    "policy", "policy list", "policy show", "policy card", "policy compile", "policy plan", "policy prove",
     "policy history", "policy shadow", "policy corpus", "policy accept", "policy withdraw", "policy retire", "policy demote", "policy exception",
-    "policy relations", "policy consolidation", "policy evaluate", "constitution", "constitution scorecard", "constitution ingest",
-    "constitution delta", "constitution bootstrap",
+    "policy relations", "policy consolidation", "policy evaluate", "constitution",
+    "constitution bootstrap",
   ]],
   ["Project DNA", [
     "dna", "dna inspect", "dna context", "dna match", "dna diff",
@@ -88,7 +89,6 @@ export const TOOLS = {
   hunch_review_imported_adr: "Record the person's answer about an imported decision document.",
   hunch_policy: "Read the policies: the list, one card, its test results, or the verdicts.",
   hunch_policy_plan: "How a policy draft would be tested.",
-  hunch_policy_upgrade_correction: "Make a tested policy draft from a correction.",
   hunch_project_dna: "The project's habits.",
   hunch_project_dna_delta: "How the habits changed between two versions.",
   hunch_project_match: "Score a title or message against the habits.",
@@ -370,10 +370,6 @@ export const OPTIONS = {
   "policy evaluate --working": "Look at everything not committed yet. This is the normal choice",
   "policy evaluate --commit": "Look at one commit",
   "policy evaluate --strict": "Fail when a blocking policy is broken",
-  "constitution ingest --since": "How far back, for example `90d`",
-  "constitution ingest --max-events": "How many to collect, at most 200",
-  "constitution ingest --instructions": "Include instruction files and decision documents",
-  "constitution ingest --from": "Files with exported reviews or conversations",
   "constitution bootstrap --since": "How far back, for example `90d`",
   "constitution bootstrap --max-candidates": "How many to propose, at most 3",
   "constitution bootstrap --history": "Draft from the commits of confirmed fixes",

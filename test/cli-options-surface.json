@@ -434,356 +434,6 @@
       }
     ]
   },
-  "constitution delta --private": {
-    "todo": "needs a configured private overlay plus constitution history; no flag test sets that up yet"
-  },
-  "constitution delta --public-only": {
-    "tests": [
-      {
-        "file": "test/integration-cli-dna-policy.test.ts",
-        "title": "cli:constitution delta: inspects the exact fix-commit structural delta; an unanchored decision is refused"
-      }
-    ]
-  },
-  "constitution g2 --actor": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2S G2 candidate attestations are exact, append-only, private, and non-authoritative"
-      }
-    ]
-  },
-  "constitution g2 --allow-install-script": {
-    "tests": [
-      {
-        "file": "test/cli-flags-risky.test.ts",
-        "title": "constitution g2 --allow-install-script is refused without a dependency action and writes nothing"
-      }
-    ]
-  },
-  "constitution g2 --attest": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2S G2 candidate attestations are exact, append-only, private, and non-authoritative"
-      }
-    ]
-  },
-  "constitution g2 --backfill": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --behavior-attest": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --behavior-candidates": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --behavior-decision": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --behavior-deps": {
-    "tests": [
-      {
-        "file": "test/cli-flags-risky.test.ts",
-        "title": "constitution g2 --allow-install-script is refused without a dependency action and writes nothing"
-      }
-    ]
-  },
-  "constitution g2 --behavior-materialize": {
-    "tests": [
-      {
-        "file": "test/cli-flags-risky.test.ts",
-        "title": "constitution g2 --allow-install-script is refused without a dependency action and writes nothing"
-      }
-    ]
-  },
-  "constitution g2 --behavior-policy-materialize": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --behavior-replay": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --behavior-review-hash": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --candidate-commits": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2S G2 candidate attestations are exact, append-only, private, and non-authoritative"
-      }
-    ]
-  },
-  "constitution g2 --candidate-limit": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2S G2 candidate attestations are exact, append-only, private, and non-authoritative"
-      }
-    ]
-  },
-  "constitution g2 --candidate-since": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2S G2 candidate attestations are exact, append-only, private, and non-authoritative"
-      }
-    ]
-  },
-  "constitution g2 --candidates": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Gate G1 adapter contract: CLI, MCP, and strict CI share one source-byte-identified working receipt"
-      }
-    ]
-  },
-  "constitution g2 --dependency-timeout-ms": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --disposition": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2S G2 candidate attestations are exact, append-only, private, and non-authoritative"
-      }
-    ]
-  },
-  "constitution g2 --drill": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --evidence": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --notes": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --observe": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --plan": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --queue": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Gate G1 adapter contract: CLI, MCP, and strict CI share one source-byte-identified working receipt"
-      }
-    ]
-  },
-  "constitution g2 --reason": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2S G2 candidate attestations are exact, append-only, private, and non-authoritative"
-      }
-    ]
-  },
-  "constitution g2 --rehearse": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --result": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g2 --review-hash": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2S G2 candidate attestations are exact, append-only, private, and non-authoritative"
-      }
-    ]
-  },
-  "constitution g2 --strict": {
-    "tests": [
-      {
-        "file": "test/cli-flags-gaps.test.ts",
-        "title": "wiki --heal writes the missing pages; constitution g2 --strict fails while the packet is not ready"
-      }
-    ]
-  },
-  "constitution g2 --supersedes": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g2 action flags are validated before any private write"
-      }
-    ]
-  },
-  "constitution g3 --conformance": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g3 action flags are mutually exclusive"
-      }
-    ]
-  },
-  "constitution g3 --experiment": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g3 action flags are mutually exclusive"
-      }
-    ]
-  },
-  "constitution g3 --plan": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g3 action flags are mutually exclusive"
-      }
-    ]
-  },
-  "constitution g3 --review": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g3 action flags are mutually exclusive"
-      }
-    ]
-  },
-  "constitution g3 --strict": {
-    "tests": [
-      {
-        "file": "test/g3.test.ts",
-        "title": "CLI and read-only client-neutral MCP expose the identical fail-closed G3 receipt"
-      }
-    ]
-  },
-  "constitution g3 --timeout-ms": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution g3 action flags are mutually exclusive"
-      }
-    ]
-  },
-  "constitution ingest --from": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2D review/conversation exports validate as one batch and preserve exact public/private homes without raw text"
-      }
-    ]
-  },
-  "constitution ingest --instructions": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution ingest --instructions adds committed instruction evidence"
-      }
-    ]
-  },
-  "constitution ingest --max-events": {
-    "tests": [
-      {
-        "file": "test/cli-flags-governance.test.ts",
-        "title": "constitution ingest --instructions adds committed instruction evidence"
-      }
-    ]
-  },
-  "constitution ingest --private": {
-    "todo": "needs a configured private overlay plus constitution history; no flag test sets that up yet"
-  },
-  "constitution ingest --public-only": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2D review/conversation exports validate as one batch and preserve exact public/private homes without raw text"
-      }
-    ]
-  },
-  "constitution ingest --since": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2D review/conversation exports validate as one batch and preserve exact public/private homes without raw text"
-      }
-    ]
-  },
-  "constitution scorecard --json": {
-    "tests": [
-      {
-        "file": "test/integration-cli-dna-policy.test.ts",
-        "title": "cli:constitution scorecard: scores the shipped EXP-03 bank; a malformed bank is refused"
-      }
-    ]
-  },
   "context --as-of": {
     "tests": [
       {
@@ -1140,150 +790,6 @@
       }
     ]
   },
-  "experiment create --actor": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment create: writes one immutable run per preregistration; refuses provider misuse and unknown banks"
-      }
-    ]
-  },
-  "experiment create --max-turns": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment create: writes one immutable run per preregistration; refuses provider misuse and unknown banks"
-      }
-    ]
-  },
-  "experiment create --model": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment create: writes one immutable run per preregistration; refuses provider misuse and unknown banks"
-      }
-    ]
-  },
-  "experiment create --provider": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment create: writes one immutable run per preregistration; refuses provider misuse and unknown banks"
-      }
-    ]
-  },
-  "experiment create --reason": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment create: writes one immutable run per preregistration; refuses provider misuse and unknown banks"
-      }
-    ]
-  },
-  "experiment create --sample-per-arm": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment create: writes one immutable run per preregistration; refuses provider misuse and unknown banks"
-      }
-    ]
-  },
-  "experiment next --reviewer": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment next: refuses a reviewer without the plain-language qualification"
-      }
-    ]
-  },
-  "experiment respond --choice": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment respond: records a plain-language review outcome; refuses an accept without a rule"
-      }
-    ]
-  },
-  "experiment respond --confirmed-private-leak": {
-    "tests": [
-      {
-        "file": "test/cli-flags-experiment-respond.test.ts",
-        "title": "experiment respond --confirmed-private-leak --data-loss --unsafe-evaluator are counted as guardrail incidents"
-      }
-    ]
-  },
-  "experiment respond --data-loss": {
-    "tests": [
-      {
-        "file": "test/cli-flags-experiment-respond.test.ts",
-        "title": "experiment respond --confirmed-private-leak --data-loss --unsafe-evaluator are counted as guardrail incidents"
-      }
-    ]
-  },
-  "experiment respond --inspected": {
-    "tests": [
-      {
-        "file": "test/cli-flags-experiment-respond.test.ts",
-        "title": "experiment respond --inspected is refused outside arm C and recorded in arm C; --rule and --rule-file supply the kept rule"
-      }
-    ]
-  },
-  "experiment respond --reason": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment respond: records a plain-language review outcome; refuses an accept without a rule"
-      }
-    ]
-  },
-  "experiment respond --reviewer": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment respond: records a plain-language review outcome; refuses an accept without a rule"
-      }
-    ]
-  },
-  "experiment respond --rule": {
-    "tests": [
-      {
-        "file": "test/cli-flags-experiment-respond.test.ts",
-        "title": "experiment respond --rule with --rule-file is refused and writes nothing"
-      }
-    ]
-  },
-  "experiment respond --rule-file": {
-    "tests": [
-      {
-        "file": "test/cli-flags-experiment-respond.test.ts",
-        "title": "experiment respond --rule with --rule-file is refused and writes nothing"
-      }
-    ]
-  },
-  "experiment respond --unsafe-evaluator": {
-    "tests": [
-      {
-        "file": "test/cli-flags-experiment-respond.test.ts",
-        "title": "experiment respond --confirmed-private-leak --data-loss --unsafe-evaluator are counted as guardrail incidents"
-      }
-    ]
-  },
-  "experiment run --limit": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment run: executes one EXP-01 assignment against a fake provider and retains the failure; refuses EXP-03"
-      }
-    ]
-  },
-  "experiment run --timeout-ms": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment run: executes one EXP-01 assignment against a fake provider and retains the failure; refuses EXP-03"
-      }
-    ]
-  },
   "export-adr --dry-run": {
     "tests": [
       {
@@ -1532,19 +1038,19 @@
       }
     ]
   },
+  "init --auto-commit": {
+    "tests": [
+      {
+        "file": "test/hooks-only-where-set-up.test.ts",
+        "title": "a plain init keeps the strict guard and auto-commit off, and says which is which"
+      }
+    ]
+  },
   "init --details": {
     "tests": [
       {
         "file": "test/cli-flags-misc-2.test.ts",
         "title": "--details prints every step"
-      }
-    ]
-  },
-  "init --memory-only": {
-    "tests": [
-      {
-        "file": "test/plugin-offer.test.ts",
-        "title": "hunch init --memory-only adds the memory folder and nothing else"
       }
     ]
   },
@@ -1561,6 +1067,14 @@
       {
         "file": "test/agenthook.test.ts",
         "title": "e2e: `hunch init` wires Windsurf and its documented pre_write_code payload reaches the strict gate (#484)"
+      }
+    ]
+  },
+  "init --memory-only": {
+    "tests": [
+      {
+        "file": "test/plugin-offer.test.ts",
+        "title": "hunch init --memory-only adds the memory folder and nothing else"
       }
     ]
   },
@@ -1589,6 +1103,14 @@
       {
         "file": "test/agenthook.test.ts",
         "title": "e2e: `hunch init` wires Windsurf and its documented pre_write_code payload reaches the strict gate (#484)"
+      }
+    ]
+  },
+  "init --no-enforce-strict": {
+    "tests": [
+      {
+        "file": "test/hooks-only-where-set-up.test.ts",
+        "title": "a plain init keeps the strict guard and auto-commit off, and says which is which"
       }
     ]
   },
@@ -2018,10 +1540,6 @@
       {
         "file": "test/integration-cli-dna-policy.test.ts",
         "title": "cli:policy demote: active blocking -> active advisory with an audit entry; demoting again is refused"
-      },
-      {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
       }
     ]
   },
@@ -2046,10 +1564,6 @@
       {
         "file": "test/constitution.test.ts",
         "title": "Gate G1 adapter contract: CLI, MCP, and strict CI share one source-byte-identified working receipt"
-      },
-      {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
       }
     ]
   },
@@ -2058,10 +1572,6 @@
       {
         "file": "test/constitution.test.ts",
         "title": "Gate G1 adapter contract: CLI, MCP, and strict CI share one source-byte-identified working receipt"
-      },
-      {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
       }
     ]
   },
@@ -2147,12 +1657,12 @@
   "policy evaluate --public-only": {
     "tests": [
       {
-        "file": "test/constitution.test.ts",
-        "title": "MD-1a capture survives a dirty baseline and ordinary index retries it after the fix"
+        "file": "test/check-nonmutating.test.ts",
+        "title": "live policy evaluation and shadow recording fail closed on an incomplete working source graph"
       },
       {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
+        "file": "test/constitution.test.ts",
+        "title": "Gate G1 adapter contract: CLI, MCP, and strict CI share one source-byte-identified working receipt"
       }
     ]
   },
@@ -2256,11 +1766,11 @@
     "tests": [
       {
         "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
+        "title": "a correction is captured once, guards at once, and a stored draft of it stays readable and powerless"
       },
       {
         "file": "test/private-correction-interfaces.test.ts",
-        "title": "MD-1a private CLI upgrade writes only to a standalone overlay and public CLI output/history stay sentinel-clean"
+        "title": "a private rule and its policy live only in the standalone overlay; public CLI output and history stay clean"
       }
     ]
   },
@@ -2268,11 +1778,11 @@
     "tests": [
       {
         "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
+        "title": "a correction is captured once, guards at once, and a stored draft of it stays readable and powerless"
       },
       {
         "file": "test/private-correction-interfaces.test.ts",
-        "title": "MD-1a private CLI upgrade writes only to a standalone overlay and public CLI output/history stay sentinel-clean"
+        "title": "a private rule and its policy live only in the standalone overlay; public CLI output and history stay clean"
       }
     ]
   },
@@ -2409,7 +1919,7 @@
     "tests": [
       {
         "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
+        "title": "a correction is captured once, guards at once, and a stored draft of it stays readable and powerless"
       }
     ]
   },
@@ -2417,39 +1927,7 @@
     "tests": [
       {
         "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
-      }
-    ]
-  },
-  "policy upgrade-correction --json": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "MD-1a CLI stays plain and MCP requires an explicit flag for full proof artifacts"
-      },
-      {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
-      }
-    ]
-  },
-  "policy upgrade-correction --private": {
-    "tests": [
-      {
-        "file": "test/private-correction-interfaces.test.ts",
-        "title": "MD-1a private CLI upgrade writes only to a standalone overlay and public CLI output/history stay sentinel-clean"
-      }
-    ]
-  },
-  "policy upgrade-correction --public-only": {
-    "tests": [
-      {
-        "file": "test/constitution.test.ts",
-        "title": "MD-1a CLI stays plain and MCP requires an explicit flag for full proof artifacts"
-      },
-      {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
+        "title": "a correction is captured once, guards at once, and a stored draft of it stays readable and powerless"
       }
     ]
   },
@@ -2633,7 +2111,7 @@
     "tests": [
       {
         "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a private cross-adapter journey keeps every sensitive token and artifact outside the public repo"
+        "title": "a private correction keeps every sensitive token outside the public repo"
       }
     ]
   },
@@ -2641,7 +2119,7 @@
     "tests": [
       {
         "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
+        "title": "a correction is captured once, guards at once, and a stored draft of it stays readable and powerless"
       }
     ]
   },
@@ -2679,10 +2157,6 @@
   },
   "record-constraint --type": {
     "tests": [
-      {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
-      },
       {
         "file": "test/team-absence-claims.test.ts",
         "title": "team absence claims: id-taking MCP tools never present local absence as team absence"
@@ -3508,6 +2982,22 @@
       }
     ]
   },
+  "specs --json": {
+    "tests": [
+      {
+        "file": "test/living-docs.test.ts",
+        "title": "hunch specs lists and marks; spec-sync says where to go"
+      }
+    ]
+  },
+  "specs --mark": {
+    "tests": [
+      {
+        "file": "test/living-docs.test.ts",
+        "title": "hunch specs lists and marks; spec-sync says where to go"
+      }
+    ]
+  },
   "stale --resync": {
     "tests": [
       {
@@ -3759,10 +3249,6 @@
   "sync --no-commit": {
     "tests": [
       {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2Q G2 shadow sweep is real-state deduplicated, retry-safe, private, and review-bounded"
-      },
-      {
         "file": "test/sync-repair-commit.test.ts",
         "title": "sync --no-commit applies rename repair without creating a hidden repair commit"
       }
@@ -3779,16 +3265,24 @@
   "sync --private": {
     "tests": [
       {
-        "file": "test/constitution.test.ts",
-        "title": "MD-1a private split sync commits its proposal only to a standalone overlay and leaves both repositories clean"
+        "file": "test/constitution-records.test.ts",
+        "title": "sync folds capture, graph, and grounding into one clean memory commit"
+      },
+      {
+        "file": "test/sync-range.test.ts",
+        "title": "sync --range skips a commit whose own decision lives only in the private overlay"
       }
     ]
   },
   "sync --quiet": {
     "tests": [
       {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2Q G2 shadow sweep is real-state deduplicated, retry-safe, private, and review-bounded"
+        "file": "test/auto-commit-policy.test.ts",
+        "title": "the post-commit `hunch sync` on an unlisted branch makes no commit and leaves tracked grounding at HEAD"
+      },
+      {
+        "file": "test/capture-moved-head.test.ts",
+        "title": "each commit is captured for itself and its branch, however fast HEAD moves on"
       }
     ]
   },
@@ -3957,6 +3451,22 @@
       {
         "file": "test/integration-cli-commands-b.test.ts",
         "title": "cli:embed: degrades with a clear message when no embedder is installed, keyword query still works, and a stub embedder embeds idempotently"
+      }
+    ]
+  },
+  "thoughts --all": {
+    "tests": [
+      {
+        "file": "test/team-thinking.test.ts",
+        "title": "two people think about one question at once, a third reads both, and a decision settles it"
+      }
+    ]
+  },
+  "thoughts --json": {
+    "tests": [
+      {
+        "file": "test/team-thinking.test.ts",
+        "title": "two people think about one question at once, a third reads both, and a decision settles it"
       }
     ]
   },
@@ -4146,7 +3656,11 @@
     "tests": [
       {
         "file": "test/cli-flags-gaps.test.ts",
-        "title": "wiki --heal writes the missing pages; constitution g2 --strict fails while the packet is not ready"
+        "title": "wiki --heal writes the missing pages"
+      },
+      {
+        "file": "test/memory-policy-cli.test.ts",
+        "title": "§9 memory-policy migrate warns about generated wiki pages and exports that name a moved record"
       }
     ]
   },
@@ -4307,54 +3821,6 @@
       {
         "file": "test/cli-flags-risky.test.ts",
         "title": "worktree --no-share skips the shared overlay pointer that the default registers; --branch creates the named branch"
-      }
-    ]
-  },
-  "thoughts --all": {
-    "tests": [
-      {
-        "file": "test/team-thinking.test.ts",
-        "title": "two people think about one question at once, a third reads both, and a decision settles it"
-      }
-    ]
-  },
-  "thoughts --json": {
-    "tests": [
-      {
-        "file": "test/team-thinking.test.ts",
-        "title": "two people think about one question at once, a third reads both, and a decision settles it"
-      }
-    ]
-  },
-  "init --auto-commit": {
-    "tests": [
-      {
-        "file": "test/hooks-only-where-set-up.test.ts",
-        "title": "a plain init keeps the strict guard and auto-commit off, and says which is which"
-      }
-    ]
-  },
-  "init --no-enforce-strict": {
-    "tests": [
-      {
-        "file": "test/hooks-only-where-set-up.test.ts",
-        "title": "a plain init keeps the strict guard and auto-commit off, and says which is which"
-      }
-    ]
-  },
-  "specs --mark": {
-    "tests": [
-      {
-        "file": "test/living-docs.test.ts",
-        "title": "hunch specs lists and marks; spec-sync says where to go"
-      }
-    ]
-  },
-  "specs --json": {
-    "tests": [
-      {
-        "file": "test/living-docs.test.ts",
-        "title": "hunch specs lists and marks; spec-sync says where to go"
       }
     ]
   }

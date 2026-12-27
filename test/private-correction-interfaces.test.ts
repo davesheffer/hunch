@@ -2,12 +2,13 @@ import { cleanupDir, writeLocalPointer } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { tmpdir } from "node:os";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { buildCorrectionConstraint } from "../src/core/correction.js";
+import type { Decision } from "../src/core/types.js";
 import { hunchPaths } from "../src/core/paths.js";
 import { indexRepo } from "../src/extractors/indexer.js";
 import { HunchStore } from "../src/store/hunchStore.js";
@@ -19,16 +20,7 @@ const PROJECT_ROOT = process.cwd();
 const TSX = join(PROJECT_ROOT, "node_modules/tsx/dist/cli.mjs");
 const CLI = join(PROJECT_ROOT, "src/cli/index.ts");
 
-type PrivateUpgrade = {
-  status: "proved" | "already_proved";
-  correction_id: string;
-  evidence: { id: string; data_class: string };
-  policy: { id: string; data_class: string };
-  plan: { id: string; data_class: string };
-  proof: { id: string; data_class: string };
-  authority: string;
-  destination?: { root: string; branch: string }; // only the MCP path sets it (self-diagnosing destination report, issue #20)
-};
+type PrivatePacket = { rule: string; decision: string; policy: string; plans: string[]; proof: string };
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -54,28 +46,32 @@ function assertExactZero(label: string, text: string, privateTokens: readonly st
   }
 }
 
-function assertPrivatePacketOnlyInOverlay(
-  root: string,
-  privateRoot: string,
-  upgrade: PrivateUpgrade,
-): void {
-  const artifacts = [
-    ["constraints", upgrade.correction_id],
-    ["evidence", upgrade.evidence.id],
-    ["policies", upgrade.policy.id],
-    ["plans", upgrade.plan.id],
-    ["proofs", upgrade.proof.id],
-  ] as const;
-  for (const [kind, id] of artifacts) {
-    assert.ok(existsSync(join(privateRoot, kind, `${id}.json`)), `${kind}/${id} exists in the standalone private overlay`);
-    assert.equal(existsSync(join(root, ".hunch", kind, `${id}.json`)), false, `${kind}/${id} never exists in the public home`);
+/** Compile and prove one policy from the private decision, through the CLI, and check where it landed. */
+function privatePacket(fixture: ReturnType<typeof privateFixture>): PrivatePacket {
+  const run = (...args: string[]): string => {
+    const result = spawnSync(process.execPath, [TSX, CLI, ...args], { cwd: fixture.root, env: fixture.env, encoding: "utf8" });
+    assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+    return result.stdout;
+  };
+  const policy = run("policy", "compile", fixture.decisionId).match(/compiled (pol_[a-f0-9]+)/)?.[1];
+  assert.ok(policy);
+  const proof = run("policy", "prove", policy).match(/proof: (proof_[a-f0-9]+)/)?.[1];
+  assert.ok(proof);
+  const plans = readdirSync(join(fixture.privateRoot, "plans")).map((name) => name.replace(/\.json$/, ""));
+  assert.ok(plans.length > 0);
+  const packet = { rule: fixture.correctionId, decision: fixture.decisionId, policy, plans, proof };
+  for (const [kind, id] of [["constraints", packet.rule], ["decisions", packet.decision], ["policies", policy], ["proofs", proof], ...plans.map((id) => ["plans", id])] as const) {
+    const file = join(fixture.privateRoot, kind!, `${id}.json`);
+    assert.ok(existsSync(file), `${kind}/${id} exists in the standalone private overlay`);
+    assert.equal(existsSync(join(fixture.root, ".hunch", kind!, `${id}.json`)), false, `${kind}/${id} never exists in the public home`);
+    const dataClass = (JSON.parse(readFileSync(file, "utf8")) as { data_class?: string }).data_class;
+    if (kind !== "constraints" && kind !== "decisions") assert.equal(dataClass, "private");
   }
-  assert.equal(upgrade.evidence.data_class, "private");
-  assert.equal(upgrade.policy.data_class, "private");
-  assert.equal(upgrade.plan.data_class, "private");
-  assert.equal(upgrade.proof.data_class, "private");
-  assert.equal(upgrade.authority, "none");
+  return packet;
 }
+
+const privateTokens = (fixture: ReturnType<typeof privateFixture>, packet: PrivatePacket): string[] =>
+  [fixture.ruleSentinel, fixture.dependencySentinel, fixture.rationaleSentinel, packet.rule, packet.decision, packet.policy, packet.proof, ...packet.plans];
 
 function privateFixture(label: string, autoCommit = false): {
   root: string;
@@ -83,7 +79,9 @@ function privateFixture(label: string, autoCommit = false): {
   privateRoot: string;
   ruleSentinel: string;
   dependencySentinel: string;
+  rationaleSentinel: string;
   correctionId: string;
+  decisionId: string;
   env: NodeJS.ProcessEnv;
   cleanup: () => void;
 } {
@@ -113,16 +111,26 @@ function privateFixture(label: string, autoCommit = false): {
   });
   const ruleSentinel = `PRIVATE_${label.toUpperCase()}_RULE_SENTINEL: never import @private-${label}/transport`;
   const dependencySentinel = `@private-${label}/transport`;
+  const rationaleSentinel = `PRIVATE_${label.toUpperCase()}_RATIONALE_SENTINEL`;
+  const decisionId = `dec_private_${label}`;
   const configured = new HunchStore(hunchPaths(root));
   const correction = buildCorrectionConstraint({
     rule: ruleSentinel,
     scope_hint_file: "src/orders.ts",
     severity: "blocking",
-    rationale: `PRIVATE_${label.toUpperCase()}_RATIONALE_SENTINEL`,
+    rationale: rationaleSentinel,
     knownDeps: [dependencySentinel],
     vouched: true,
   }, NOW);
   configured.putPrivate("constraints", correction);
+  configured.putPrivate("decisions", {
+    id: decisionId, title: ruleSentinel, topic: `private.${label}`, status: "accepted", context: rationaleSentinel,
+    decision: dependencySentinel, consequences: [], alternatives_rejected: [], rejected_tripwires: [], related_components: [],
+    related_files: ["src/orders.ts"], supersedes: null, superseded_by: null, caused_by_bug: null, commit: null,
+    valid_from: NOW, valid_to: null, retired: { symbols: [], deps: [] },
+    conformance: [{ assert: "exists", subject: "src/orders.ts:listOrders", transitive: false }],
+    provenance: { source: "human_confirmed", confidence: 1, evidence: ["fixture"] }, date: NOW,
+  } as Decision);
   configured.reindex();
   configured.close();
 
@@ -137,7 +145,9 @@ function privateFixture(label: string, autoCommit = false): {
     privateRoot,
     ruleSentinel,
     dependencySentinel,
+    rationaleSentinel,
     correctionId: correction.id,
+    decisionId,
     env: { ...process.env, HUNCH_PRIVATE_DIR: privateRoot, HUNCH_SYNTH_PROVIDER: "deterministic" },
     cleanup: () => {
       cleanupDir(root);
@@ -146,27 +156,10 @@ function privateFixture(label: string, autoCommit = false): {
   };
 }
 
-test("MD-1a private CLI upgrade writes only to a standalone overlay and public CLI output/history stay sentinel-clean", () => {
+test("a private rule and its policy live only in the standalone overlay; public CLI output and history stay clean", () => {
   const fixture = privateFixture("cli", true);
   try {
-    const upgradeRun = spawnSync(process.execPath, [
-      TSX, CLI, "policy", "upgrade-correction", fixture.correctionId, "--private", "--json",
-    ], { cwd: fixture.root, env: fixture.env, encoding: "utf8" });
-    assert.equal(upgradeRun.status, 0, upgradeRun.stderr);
-    const upgrade = JSON.parse(upgradeRun.stdout) as PrivateUpgrade;
-    assert.equal(upgrade.status, "proved");
-    assertPrivatePacketOnlyInOverlay(fixture.root, fixture.privateRoot, upgrade);
-
-    const privateTokens = [
-      fixture.ruleSentinel,
-      fixture.dependencySentinel,
-      `PRIVATE_CLI_RATIONALE_SENTINEL`,
-      upgrade.correction_id,
-      upgrade.evidence.id,
-      upgrade.policy.id,
-      upgrade.plan.id,
-      upgrade.proof.id,
-    ];
+    const tokens = privateTokens(fixture, privatePacket(fixture));
     const publicList = spawnSync(process.execPath, [TSX, CLI, "policy", "list", "--public-only", "--json"], {
       cwd: fixture.root,
       env: fixture.env,
@@ -181,45 +174,27 @@ test("MD-1a private CLI upgrade writes only to a standalone overlay and public C
     });
     assert.equal(publicEvaluation.status, 0, publicEvaluation.stderr);
     assert.deepEqual(JSON.parse(publicEvaluation.stdout), []);
-    assertExactZero("public CLI outputs", `${publicList.stdout}\n${publicList.stderr}\n${publicEvaluation.stdout}\n${publicEvaluation.stderr}`, privateTokens);
-    assertExactZero("public publishable files after CLI upgrade", publishablePublicText(fixture.root), privateTokens);
-    assertExactZero("public Git history after CLI upgrade", git(fixture.root, "log", "--all", "-p", "--format=%H%n%s"), privateTokens);
+    assertExactZero("public CLI outputs", `${publicList.stdout}\n${publicList.stderr}\n${publicEvaluation.stdout}\n${publicEvaluation.stderr}`, tokens);
+    assertExactZero("public publishable files after the CLI writes", publishablePublicText(fixture.root), tokens);
+    assertExactZero("public Git history after the CLI writes", git(fixture.root, "log", "--all", "-p", "--format=%H%n%s"), tokens);
   } finally {
     fixture.cleanup();
   }
 });
 
-test("MD-1a private MCP upgrade writes only to a standalone overlay and public MCP output/history stay sentinel-clean", async () => {
+test("a private rule and its policy never show in public MCP output or history", async () => {
   const fixture = privateFixture("mcp", true);
   let client: Client | null = null;
   try {
+    const tokens = privateTokens(fixture, privatePacket(fixture));
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [TSX, CLI, "mcp"],
       cwd: fixture.root,
-      env: fixture.env,
+      env: fixture.env as Record<string, string>,
     });
     client = new Client({ name: "private-correction-interface-test", version: "1.0.0" });
     await client.connect(transport);
-    const upgradeCall = await client.callTool({
-      name: "hunch_policy_upgrade_correction",
-      arguments: { constraint_id: fixture.correctionId, private_only: true, include_artifacts: true },
-    });
-    const upgrade = JSON.parse((upgradeCall.content[0] as { type: "text"; text: string }).text) as PrivateUpgrade;
-    assert.equal(upgrade.status, "proved");
-    assertPrivatePacketOnlyInOverlay(fixture.root, fixture.privateRoot, upgrade);
-    assert.equal(upgrade.destination?.root, fixture.privateRoot, "the reported destination must be the private overlay, not the public repo");
-
-    const privateTokens = [
-      fixture.ruleSentinel,
-      fixture.dependencySentinel,
-      `PRIVATE_MCP_RATIONALE_SENTINEL`,
-      upgrade.correction_id,
-      upgrade.evidence.id,
-      upgrade.policy.id,
-      upgrade.plan.id,
-      upgrade.proof.id,
-    ];
     const candidates = await client.callTool({ name: "hunch_policy_candidates", arguments: { public_only: true } });
     const escalations = await client.callTool({ name: "hunch_escalations", arguments: {} });
     const evaluations = await client.callTool({ name: "hunch_policy_evaluate", arguments: { public_only: true } });
@@ -230,9 +205,9 @@ test("MD-1a private MCP upgrade writes only to a standalone overlay and public M
       .join("\n");
     assert.match(publicMcpOutput, /No Constitution policy candidates/);
     assert.match(publicMcpOutput, /Nothing needs a human decision/);
-    assertExactZero("public MCP outputs", publicMcpOutput, privateTokens);
-    assertExactZero("public publishable files after MCP upgrade", publishablePublicText(fixture.root), privateTokens);
-    assertExactZero("public Git history after MCP upgrade", git(fixture.root, "log", "--all", "-p", "--format=%H%n%s"), privateTokens);
+    assertExactZero("public MCP outputs", publicMcpOutput, tokens);
+    assertExactZero("public publishable files after the CLI writes", publishablePublicText(fixture.root), tokens);
+    assertExactZero("public Git history after the CLI writes", git(fixture.root, "log", "--all", "-p", "--format=%H%n%s"), tokens);
   } finally {
     if (client) await client.close();
     fixture.cleanup();
