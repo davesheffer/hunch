@@ -1,12 +1,11 @@
 /**
  * Inline escalations — the "ask the human IN THE PROMPT, not in a background queue"
- * half of the auto-trust model.
+ * half of reviewing memory.
  *
- * Captured memory auto-trusts the moment it lands (status accepted, advisory), so
- * there is no draft queue to drain. The only things that still need a human are the
- * rare cases the graph genuinely CANNOT resolve on its own — and those are surfaced
- * as a short, question-framed list the assistant raises in conversation at the
- * moment, then normally EMPTY.
+ * A captured draft informs from the moment it lands and never blocks, so it can wait in
+ * `hunch review` until a person has time. What cannot wait are the rare cases the graph
+ * genuinely CANNOT resolve on its own — and those are surfaced as a short, question-framed
+ * list the assistant raises in conversation at the moment, then normally EMPTY.
  *
  * Deterministic only. Memory questions include a topic conflict (>1 live decision for
  * one topic — a git merge can create these; see topics.topicCollisions). An imported ADR

@@ -147,7 +147,7 @@ describe("capture pipeline (CLI end-to-end, deterministic synthesis)", () => {
     assert.ok(d.provenance.evidence.includes(`commit:${shortSha}`), JSON.stringify(d.provenance));
     assert.equal(typeof d.provenance.confidence, "number");
     assert.ok(typeof d.title === "string" && d.title.length > 0);
-    assert.equal(d.status, "accepted");
+    assert.equal(d.status, "proposed", "a machine's draft waits for a person");
     assert.ok(d.valid_from, "valid-time window anchored at the commit date");
   });
 

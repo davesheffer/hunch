@@ -25,7 +25,7 @@ import { pathMatchesGlob, scopeCovers } from "../core/glob.js";
 import { hookSwitch } from "../core/hookSwitches.js";
 import { listingOrder, signedThenNewest } from "../core/recordOrder.js";
 import { bareTitle, isDisputed, standingNote } from "../core/standing.js";
-import { isBareDraft, withoutGaps } from "../core/statedReason.js";
+import { awaitsPerson, isBareDraft, withoutGaps } from "../core/statedReason.js";
 import { laterFixes, laterRewrites } from "../core/repairs.js";
 import type { SpecPassage } from "../core/livingDocs.js";
 import { isUnsettled, type Bug, type Constraint, type Decision, type Finding } from "../core/types.js";
@@ -133,7 +133,7 @@ function decisionLine(d: Decision, fixes: Fixes): string {
   const later = fixes.get(d.id)?.[0];
   const rewrite = fixes.rewrites.get(d.id)?.[0];
   const rejected = d.alternatives_rejected.map(oneLine).filter(Boolean).slice(0, draft ? 2 : 4).map((r) => clip(r, draft ? 120 : 160));
-  return `- ${standingNote(d.title)}${isDisputed(d) ? "One answer" : "Decided"}: ${sentence(clip(what, draft ? 220 : 320))}${why ? ` Why: ${sentence(clip(why, draft ? 160 : 240))}` : ""}${rejected.length ? ` Rejected: ${sentence(rejected.join("; "))}` : ""}${later ? ` Its code later needed a fix: ${sentence(clip(oneLine(later.title), 160))}` : rewrite ? ` Its code was rewritten since: ${sentence(clip(oneLine(rewrite.title), 160))}` : ""} (${d.id})`;
+  return `- ${standingNote(d.title)}${isDisputed(d) ? "One answer" : awaitsPerson(d) ? "Draft, nobody confirmed it" : "Decided"}: ${sentence(clip(what, draft ? 220 : 320))}${why ? ` Why: ${sentence(clip(why, draft ? 160 : 240))}` : ""}${rejected.length ? ` Rejected: ${sentence(rejected.join("; "))}` : ""}${later ? ` Its code later needed a fix: ${sentence(clip(oneLine(later.title), 160))}` : rewrite ? ` Its code was rewritten since: ${sentence(clip(oneLine(rewrite.title), 160))}` : ""} (${d.id})`;
 }
 
 function bugLine(b: Bug): string {
@@ -150,9 +150,9 @@ const specKey = (p: SpecPassage): string => `${p.rel}:${p.line}`;
 const WEIGHT: Record<Finding["severity"], number> = { critical: 3, high: 2, medium: 1, low: 0 };
 const heaviestThenNewest = (a: Finding, b: Finding): number => WEIGHT[b.severity] - WEIGHT[a.severity] || b.observed_at.localeCompare(a.observed_at) || a.id.localeCompare(b.id);
 
-/** Decisions that can stop a mistake: in force, and one side of a choice, the word on a topic, or
+/** Decisions that can stop a mistake: in force (or a captured draft, which is told as one), and one side of a choice, the word on a topic, or
  *  the source of a fault that was fixed later. */
-const speaks = (d: Decision, fixes: Fixes): boolean => d.status === "accepted" && !d.valid_to && !d.superseded_by
+const speaks = (d: Decision, fixes: Fixes): boolean => (d.status === "accepted" || awaitsPerson(d)) && !d.valid_to && !d.superseded_by
   && (d.alternatives_rejected.length > 0 || Boolean(d.topic) || fixes.has(d.id));
 
 /** Ids of the decisions Hunch learned from a commit that a file's history leaves out: no choice in

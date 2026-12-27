@@ -347,14 +347,12 @@ export async function syncCommit(
     // Auto-synthesized decisions are un-anchored (topic null) — a topic is a human
     // act, never a machine guess. Preserve one an earlier human capture attached.
     topic: existing?.topic ?? null,
-    // Auto-trust model: captured memory enters the graph LIVE (accepted = in-force
-    // advisory), never a `proposed` draft rotting in a review queue. It grounds and
-    // ranks immediately but NEVER blocks — the source stays llm_draft, so the veto /
-    // strict gates (which key on human_confirmed, not status) treat it as advisory
-    // and its tripwires stay unarmed until a human vouches INLINE (dec_a466655539
-    // intact). An existing human status (a deliberate `proposed` roadmap entry, or a
-    // `superseded` record) is preserved — re-sync never clobbers a human's intent.
-    status: existing?.status ?? "accepted",
+    // Nobody has read this yet, so the record says so: `proposed`, until a person accepts it
+    // (`hunch review`). Written as accepted, a later `git add -A` would commit a model's guess as
+    // the team's decision. As a draft it still informs (topics.isInForce) and never blocks: the
+    // veto and strict gates key on human_confirmed. A status that is already there stays, so a
+    // new sync never undoes what a person decided.
+    status: existing?.status ?? "proposed",
     context: draft.context + constraintNote,
     decision: draft.decision,
     consequences: draft.consequences,

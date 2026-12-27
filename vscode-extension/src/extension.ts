@@ -395,7 +395,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("hunch.openMove", (node?: MoveNode) => { if (node?.root) void openMove(node.root, node); }),
     vscode.commands.registerCommand("hunch.revertMove", (node?: MoveNode) => { if (node?.root) void revertMove(node.root, node, refreshAll); }),
     vscode.commands.registerCommand("hunch.memory.sync", () => { const folder = syncRoot(); if (folder) void syncNow(folder, refreshAll); }),
-    vscode.commands.registerCommand("hunch.memory.adopt", () => { const folder = syncRoot(); if (folder) void adoptDrafts(folder, refreshAll); }),
+    vscode.commands.registerCommand("hunch.memory.adopt", () => { const folder = syncRoot(); if (folder) adoptDrafts(folder); }),
     vscode.commands.registerCommand("hunch.memory.push", () => { const folder = syncRoot(); if (folder) void approveAndPush(folder, refreshAll); }),
     vscode.commands.registerCommand("hunch.memory.strictness", () => { const folder = syncRoot(); if (folder) void setFirmness(folder, refreshAll); }),
     // --- Constitution section (Phase 4: inline vouch from the panel) --------

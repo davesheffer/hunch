@@ -74,12 +74,12 @@ test("vetoHits: an llm_draft tripwire WARNS but never blocks, even at high confi
   }
 });
 
-test("auto-trust model: an accepted decision with an llm_draft source (auto-captured memory) grounds but NEVER blocks", () => {
+test("an accepted decision with an llm_draft source (auto-captured memory) grounds but NEVER blocks", () => {
   const { store, cleanup } = tempStore();
   try {
-    // Exactly what synthesis now writes under the auto-trust model: status `accepted`
-    // (in-force advisory memory, so it grounds + ranks) but source `llm_draft` — it
-    // must NEVER arm a hard block. Enforcement keys on the human vouch, not status.
+    // A captured draft after `hunch adopt-drafts`, or one saved before 2.5.0: status
+    // `accepted` (so it grounds + ranks) but source still `llm_draft` — it must NEVER arm
+    // a hard block. Enforcement keys on the human vouch, not status.
     store.json.put("decisions", mkDecision({
       id: "dec_auto", status: "accepted",
       provenance: { source: "llm_draft", confidence: 0.78, evidence: [] },

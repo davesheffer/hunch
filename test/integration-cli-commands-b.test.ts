@@ -171,11 +171,17 @@ test("cli:adopt-drafts: dry run lists drafts unchanged, apply flips them to acce
     assert.match(dry, /dec_adopt_draft/);
     assert.equal(readDecision(f, "dec_adopt_draft").status, "proposed");
 
+    // Only a person accepts: with no word from one, nothing changes.
+    const refused = run(f, ["adopt-drafts"], { HUNCH_PERSON_TOKEN: "" });
+    assert.equal(refused.status, 4, refused.out);
+    assert.match(refused.stdout, /dec_adopt_draft/, "the person is shown what they would accept");
+    assert.equal(readDecision(f, "dec_adopt_draft").status, "proposed");
+
     assert.match(ok(f, ["adopt-drafts"]), /Adopted 1 draft\(s\)/);
     const adopted = readDecision(f, "dec_adopt_draft");
     assert.equal(adopted.status, "accepted");
     assert.equal(adopted.provenance.source, "llm_draft", "source is unchanged so it still never blocks");
-    assert.match(ok(f, ["adopt-drafts"]), /No un-vouched drafts/);
+    assert.match(ok(f, ["adopt-drafts"]), /No drafts are waiting for you/);
 
     const priv = run(f, ["adopt-drafts", "--private"]);
     assert.notEqual(priv.status, 0);

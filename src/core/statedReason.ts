@@ -7,6 +7,7 @@
  */
 import { DIFF_TRUNCATED_LINE } from "../extractors/diff.js";
 import { laterFixes, laterRewrites } from "./repairs.js";
+import { elsewhere } from "./topics.js";
 import type { Decision } from "./types.js";
 
 /** On the evidence of a draft whose commit, chat and pull request gave no reason. */
@@ -56,10 +57,16 @@ export function withoutGaps(text: string): string {
   return text.split(/(?<=[.!?])\s+(?=\p{Lu})/u).filter((s) => !ABOUT_INPUT.test(s)).join(" ");
 }
 
-/** A machine-made draft that no person or assistant vouched for, tied to a commit. */
+/** Written by a capture alone: no person or assistant stood behind it. */
+const machineMade = (d: Decision): boolean => /\b(?:llm_draft|inferred)\b/.test(d.provenance.source) && !/\b(?:human_confirmed|agent_recorded)\b/.test(d.provenance.source);
+
+/** A captured draft that still waits for a person. One told as another branch's doesn't speak here. */
+export const awaitsPerson = (d: Decision): boolean => d.status === "proposed" && machineMade(d) && !elsewhere(d);
+
+/** A machine-made draft that no person or assistant vouched for, tied to a commit. Before 2.5
+ *  captures were saved as accepted, so both statuses count. */
 export function isBareDraft(d: Decision): boolean {
-  return !!d.commit && !d.topic && !d.caused_by_bug && d.status === "accepted"
-    && /\b(?:llm_draft|inferred)\b/.test(d.provenance.source) && !/\b(?:human_confirmed|agent_recorded)\b/.test(d.provenance.source);
+  return !!d.commit && !d.topic && !d.caused_by_bug && (d.status === "accepted" ? machineMade(d) : awaitsPerson(d));
 }
 
 /** Ids to leave out of what the assistant gets unasked: drafts without a reason, and drafts whose

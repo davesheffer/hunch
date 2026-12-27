@@ -52,14 +52,11 @@ export function parseSynth(evidence: string[] | undefined): SynthInfo {
 /** Grounded-ness at/above which a Critic-verified draft is a "quick yes". */
 export const READY_MIN_GROUNDED = 0.7;
 
-/** Whether a decision is an un-vouched draft still awaiting a human — the ONLY thing
- *  the review path surfaces under the auto-trust model.
+/** Whether a decision is a draft still awaiting a person: what a capture wrote, saved as
+ *  `proposed`. It informs and ranks while it waits, and never blocks.
  *
- *  Low confidence NO LONGER makes a draft: captured memory is trusted-advisory the
- *  moment it lands (status `accepted`, source `llm_draft`), so it grounds and ranks
- *  but never nags. Only a DELIBERATE, not-yet-human-vouched `proposed` record — an
- *  explicit roadmap/intent entry a human hasn't confirmed — counts as a review draft.
- *  (Enforcement authority is granted INLINE, not by draining a background queue.) */
+ *  Low confidence alone does not make a draft: captures were saved as `accepted` before 2.5,
+ *  and those stay as they are. */
 export function isReviewDraft(d: Decision): boolean {
   // Agent testimony (agent_recorded) is deliberate intent, not a machine draft: it shows
   // on the roadmap marked unconfirmed, and a human confirms it with `hunch review

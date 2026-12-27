@@ -465,7 +465,7 @@ export function registerUpkeepCommands(program: Command): void {
         for (const r of roadmap) console.log(`  • ${r.title}  (${r.id}${r.topic ? `, ${r.topic}` : ""}, since ${r.date})${r.unconfirmed ? `\n      ${unconfirmedRoadmapMarker(r, { private: !!store.getPrivateRec("decisions", r.id) })}` : ""}\n      ${r.note}`);
         const unlisted = opts.private ? 0 : store.recs("decisions").length - decisions.length;
         if (unlisted > 0) console.log(`\n  (${unlisted} private decision(s) not listed: hunch now --private)`);
-        if (pendingReview > 0) console.log(`\n  (${pendingReview} legacy un-vouched draft(s) — \`hunch adopt-drafts\` to auto-trust them as advisory)`);
+        if (pendingReview > 0) console.log(`\n  (${pendingReview} captured draft(s) wait for you: \`hunch review\`)`);
         // Task-record ranking: evaluated automatically on every task write; the kill rule applies itself.
         try {
           const ranking = resolveTaskRankingMode(store.publicRoot, store);

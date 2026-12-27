@@ -40,7 +40,7 @@ A path means the one in the folder you work in. If you start your assistant or t
 
 For a decision that matters, type `/capture` in Claude Code, or ask to be interviewed about it. Your assistant then asks one question at a time: the reason, the alternatives, what would break.
 
-Commits are remembered too. When you commit, Hunch drafts a decision from the message and the change. A commit message that says why gives a good one. A small change with a message like "tweak" leaves nothing behind.
+Commits are remembered too. When you commit, Hunch drafts a decision from the message and the change. A commit message that says why gives a good one. A small change with a message like "tweak" leaves nothing behind. The draft is saved as `proposed`. Your assistant can read it, and it blocks nothing. It becomes a decision when you accept it with `hunch review --accept <id>`.
 
 ## In the terminal
 

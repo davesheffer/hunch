@@ -689,7 +689,7 @@ hunch repair-ref <decision> [options]
 
 ### hunch adopt-drafts
 
-Accept old, never reviewed drafts as advice.
+Accept every waiting draft at once, as advice. Asks you first.
 
 ```
 hunch adopt-drafts [options]

@@ -12,6 +12,7 @@ import { writeFileAtomic } from "../core/io.js";
 import { PATCH_ID_PREFIX, recordedPatchId } from "../core/commitrepair.js";
 import { MAYBE_REVERTED, REVERTED, WORK_REVERTED } from "../core/standing.js";
 import { pathMatchesGlob } from "../core/glob.js";
+import { elsewhere } from "../core/topics.js";
 import type { Decision } from "../core/types.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { branchesContaining, commitPatchIds, commitRepairStatus, isCompleteRepo, ownCommits } from "./git.js";
@@ -271,8 +272,11 @@ const olderCommit = (root: string, a: Decision, b: Decision): number => {
  *  different things decided about one change, or a squash of several, all stay. */
 function onePerChange(told: Decision[], stored: readonly Decision[], root: string): Decision[] {
   const byPatch = new Map<string, number[]>();
+  // A capture waits as `proposed`; somebody's own proposal is a plan, not a record of the change,
+  // and what is told as another branch's is not in force here.
+  const stands = (d: Decision): boolean => live(d) && !elsewhere(d) && (d.status === "accepted" || (d.status === "proposed" && isDraft(d)));
   stored.forEach((d, i) => {
-    const patch = live(d) && d.status === "accepted" ? recordedPatchId(d) : null;
+    const patch = stands(d) ? recordedPatchId(d) : null;
     if (patch) byPatch.set(patch, [...(byPatch.get(patch) ?? []), i]);
   });
   const by = new Map<string, Decision>();
@@ -280,7 +284,7 @@ function onePerChange(told: Decision[], stored: readonly Decision[], root: strin
   for (const same of byPatch.values()) {
     if (same.length < 2) continue;
     // In force here, so not one that is told as another branch's, or as history.
-    const first = same.map((i) => told[i]!).filter((d) => live(d) && d.status === "accepted").sort((a, b) => weight(b) - weight(a) || a.date.localeCompare(b.date) || olderCommit(root, a, b) || a.id.localeCompare(b.id))[0];
+    const first = same.map((i) => told[i]!).filter(stands).sort((a, b) => weight(b) - weight(a) || a.date.localeCompare(b.date) || olderCommit(root, a, b) || a.id.localeCompare(b.id))[0];
     if (!first) continue;
     const from = stored.find((d) => d.id === first.id)!;
     for (const i of same) {
@@ -334,7 +338,7 @@ function tell(decisions: Decision[], root: string, isPublic: (id: string) => boo
     if (!at) return d;
     return { ...d, status: at.state === "unmerged" ? "proposed" as const : "rejected" as const, title: at.state === "unmerged" ? `(${branchOf(d) === DETACHED ? "made with no branch checked out" : `on branch ${branchOf(d)}`}${at.who ? ` by ${at.who}` : ""}, not merged yet) ${d.title}` : `(from branch ${branchOf(d)}, never merged) ${d.title}` };
   });
-  return gone.size ? told.map((d) => (d.superseded_by && gone.has(d.superseded_by) && !gone.has(d.id) ? { ...d, status: "accepted", superseded_by: null, valid_to: null } : d)) : told;
+  return gone.size ? told.map((d) => (d.superseded_by && gone.has(d.superseded_by) && !gone.has(d.id) ? { ...d, status: isDraft(d) ? "proposed" : "accepted", superseded_by: null, valid_to: null } : d)) : told;
 }
 
 /** `git pull --rebase` gives a commit a new id: the record of the old one, which no branch has any

@@ -659,23 +659,27 @@ scope: ${d.scope.join(", ")}`);
 
   program
     .command("adopt-drafts")
-    .description("Accept old, never reviewed drafts as advice.")
+    .description("Accept every waiting draft at once, as advice. Asks you first.")
     .option("--dry-run", "list what would be adopted; change nothing")
     .option("--private", "include local private/shared-overlay drafts")
-    .action((opts: { dryRun?: boolean; private?: boolean }) => {
+    .action(async (opts: { dryRun?: boolean; private?: boolean }) => {
       const { store, root } = storeFor();
       try {
         if (opts.private && !store.readsPrivate) return fail("--private needs HUNCH_PRIVATE_DIR set to a private store");
         if (store.memoryOverlayDir) opts.private = true; // the drafts are where the memory is
         const all = opts.private ? store.allRecs("decisions") : store.json.loadAll("decisions");
         const drafts = all.filter(isReviewDraft);
-        if (!drafts.length) { console.log("✓ No un-vouched drafts — the graph is already fully auto-trusted."); return; }
+        if (!drafts.length) { console.log("✓ No drafts are waiting for you."); return; }
         if (opts.dryRun) {
-          console.log(`Would adopt ${drafts.length} draft(s) as trusted advisory memory (still never block):`);
+          console.log(`Would adopt ${drafts.length} draft(s) as advice (they still never block):`);
           for (const d of drafts) console.log(`  ${d.id}  [${d.provenance.source} ${d.provenance.confidence}]  ${d.title}`);
           console.log(`\n${dim("Dry run — nothing changed. Re-run without --dry-run to adopt. Roadmap intent? Re-declare it with hunch_record_decision(status:proposed).")}`);
           return;
         }
+        // A draft becomes a decision only by a person's word, one at a time or all at once.
+        // The person sees what they are accepting before they are asked.
+        for (const d of drafts) console.log(`  ${d.id}  ${d.title}`);
+        if (!await gatePerson(`accept these ${drafts.length} draft(s)`, `adopt-${drafts.length}`, drafts.map((d) => d.id))) return;
         // Flip status proposed → accepted (in-force advisory). Source/confidence are
         // UNCHANGED: it stays llm_draft-sourced, so the veto/strict gates (which key on
         // human_confirmed, not status) keep treating it as advisory — never blocking.
@@ -689,7 +693,7 @@ scope: ${d.scope.join(", ")}`);
         }
         store.reindex();
         pumpMemoryHomes(store, root, touchedHomes, "hunch: adopt advisory decisions");
-        console.log(`✓ Adopted ${adopted} draft(s) as trusted advisory memory. The review backlog is clear; none of them can block an edit until a human grants blocking authority inline.`);
+        console.log(`✓ Adopted ${adopted} draft(s) as advice. None of them can block an edit until you confirm it by itself.`);
       } finally {
         store.close();
       }
