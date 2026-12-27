@@ -37,7 +37,6 @@ const CLASSIFICATION: Record<string, string> = {
   hunch_why: "checked",
   hunch_signoff: "checked",
   hunch_findings: "checked",
-  hunch_policy_upgrade_correction: "checked",
   hunch_policy: "checked",
   hunch_policy_plan: "checked",
   hunch_policy_card: "checked",
@@ -50,10 +49,6 @@ const CLASSIFICATION: Record<string, string> = {
   hunch_record_correction: "exempt: write; source_decision is only validated against the public home",
   hunch_challenge: "exempt: write; rule_id is looked up in the local store and the refusal (no such rule) claims nothing about team memory",
   nuryel_records: "exempt: nuryel.state/1 contract; ids resolve against the served partition's grants and ledger, not the team-memory pull",
-  hunch_constitution_g2_behavior_candidates: "exempt: private G2 review packet over code history; decision_id selects a batch",
-  hunch_constitution_g2_behavior_replay: "exempt: private G2 replay bound to an exact reviewed packet hash",
-  hunch_constitution_g2_behavior_materialization: "exempt: private G2 review packet over code history; decision_id selects a batch",
-  hunch_constitution_g2_behavior_policy_materialize: "exempt: private G2 write bound to an exact reviewed packet",
 };
 
 const ID_PARAM = /^(?:id|ids|topic)$|_id$/;
@@ -377,24 +372,6 @@ test("team absence claims: id-taking MCP tools never present local absence as te
       policyCase("hunch_policy_shadow"),
       policyCase("hunch_policy_proof"),
       policyCase("hunch_policy_evaluate"),
-      {
-        tool: "hunch_policy_upgrade_correction",
-        create: async (n) => {
-          const text = await mcpOk(a, "hunch_record_correction", {
-            rule: `ABSENCE_RULE_${n}: never import axios in src/orders.ts; use the shared fetch transport`,
-            scope_hint_file: "src/orders.ts",
-            severity: "warning",
-            type: "architecture",
-            rationale: "Retry and audit controls live in the shared transport boundary.",
-          });
-          const id = text.match(/constraint (con_[A-Za-z0-9_-]+)/)?.[1];
-          assert.ok(id, text);
-          return id;
-        },
-        args: (id) => ({ constraint_id: id }),
-        found: (id) => new RegExp(esc(id)),
-        absence: (id) => new RegExp(`correction ${esc(id)} not found|constraint ${esc(id)} not found`, "i"),
-      },
     ];
     assert.deepEqual(cases.map((c) => c.tool).sort(),
       Object.entries(CLASSIFICATION).filter(([, kind]) => kind === "checked").map(([tool]) => tool).sort(),
@@ -469,7 +446,6 @@ test("team absence claims: id-taking MCP tools never present local absence as te
       { tool: "hunch_why", args: { target: "dec_absence_never" }, absence: /No record|not found/i },
       { tool: "hunch_signoff", args: { action: "show", id: "dec_absence_never" }, absence: /was not found/ },
       { tool: "hunch_findings", args: { id: "fnd_absence_never" }, absence: /No finding|not found/i },
-      { tool: "hunch_policy_upgrade_correction", args: { constraint_id: "con_absence_never" }, absence: /not found/i },
       ...["hunch_policy_plan", "hunch_policy_card", "hunch_policy_shadow", "hunch_policy_proof", "hunch_policy_evaluate"]
         .map((tool, i) => ({ tool, args: { policy_id: `pol_absence_never_${i}` }, absence: /not found/i })),
       { tool: "hunch_policy", args: { view: "evaluate", policy_id: "pol_absence_never_view" }, absence: /not found/i },

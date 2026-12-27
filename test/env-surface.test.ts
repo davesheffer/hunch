@@ -272,7 +272,7 @@ test("env surface: each entry is documented and either tested or a baseline todo
 test("env surface: discovery sees aliases, helper reads and pass-through lists but not writes", () => {
   const discovered = discoverEnvReads();
   for (const name of ["HUNCH_SYNTH_PROVIDER", "HUNCH_MCP_TOOLS", "HUNCH_RRF_K", "TMPDIR", "CI"]) assert.ok(discovered.has(name), name);
-  // experimentRunner/cochange only assign these for a child; an assignment is not a read.
+  // cochange only assigns these for a child; an assignment is not a read.
   for (const name of ["CLAUDE_CODE_SAFE_MODE", "FORCE_COLOR", "GIT_TERMINAL_PROMPT"]) assert.ok(!discovered.has(name), name);
   for (const name of discovered.keys()) assert.match(name, /^[A-Z]|_proxy$|^npm_config_/, `${name}: not an env name`);
   // no truncated names from regex backtracking

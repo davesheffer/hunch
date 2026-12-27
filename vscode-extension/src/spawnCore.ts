@@ -1,5 +1,5 @@
 /**
- * The vscode-free core of the extension's CLI seam — extracted so the G3
+ * The vscode-free core of the extension's CLI seam — extracted so the
  * adapter-conformance fixture can execute the EXACT code path the panel uses
  * (arg quoting, the Windows npm-shim spawn strategy, result shaping) from a plain
  * node:test, without a VS Code host. Certification doctrine: labels are not

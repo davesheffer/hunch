@@ -39,7 +39,7 @@ test("importing the parse/indexer/constitution modules loads no native tree-sitt
     import { createRequire } from "node:module";
     await import(${moduleUrl("src/extractors/parse.ts")});
     await import(${moduleUrl("src/extractors/indexer.ts")});
-    await import(${moduleUrl("src/constitution/g2BehaviorCandidates.ts")});
+    await import(${moduleUrl("src/constitution/service.ts")});
     const require = createRequire(import.meta.url);
     const loaded = Object.keys(require.cache).filter((p) => ${ADDON}.test(p));
     console.log(JSON.stringify({ loaded }));

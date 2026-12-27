@@ -11,14 +11,13 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { hunchCliArgs } from "./cli-invocation.js";
 import { evaluateExecutableBehaviorPolicy } from "../src/constitution/behaviorEvaluator.js";
 import { canonicalHash } from "../src/constitution/canonical.js";
-import { provisionG2BehaviorDependencySnapshotsForCommits } from "../src/constitution/g2BehaviorDependencies.js";
 import { PolicySpecSchema, type PolicySpec } from "../src/constitution/schema.js";
-import { shortHash } from "../src/core/ids.js";
-import type { G2BehaviorAttestation } from "../src/constitution/g2BehaviorAttestation.js";
+import type { BehaviorAttestation } from "../src/constitution/behaviorAttestation.js";
+import { behaviorAttestation, writeDependencySnapshot } from "./behavior-fixtures.js";
 // These suites exercise specialist MCP tool groups; the everyday default hides them (src/mcp/toolset.ts).
 process.env.HUNCH_MCP_TOOLS = "all";
 
-function workspaceFixture(): { root: string; policy: PolicySpec; attestation: G2BehaviorAttestation; cleanup: () => void } {
+function workspaceFixture(): { root: string; policy: PolicySpec; attestation: BehaviorAttestation; cleanup: () => void } {
   const root = mkdtempSync(join(tmpdir(), "hunch-behavior-workspace-"));
   const git = (...args: string[]): string => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
   git("init", "-q");
@@ -46,31 +45,9 @@ function workspaceFixture(): { root: string; policy: PolicySpec; attestation: G2
   git("add", "-A");
   git("commit", "-qm", "fixture: guarded behavior");
   const head = git("rev-parse", "HEAD");
-  const snapshots = provisionG2BehaviorDependencySnapshotsForCommits(root, [head]);
+  const snapshot = writeDependencySnapshot(root, head);
   const at = "2026-07-11T20:00:00.000Z";
-  const attestationBody = {
-    candidate_id: "g2behavior_aaaaaaaaaa",
-    candidate_hash: `sha1:${"b".repeat(40)}`,
-    commit: head,
-    review_hash: `sha1:${"d".repeat(40)}`,
-    replay_id: "g2behaviorreplay_aaaaaaaaaa",
-    replay_hash: `sha1:${"c".repeat(40)}`,
-    dependency_snapshot_ids: snapshots.snapshots.map((snapshot) => snapshot.id),
-    disposition: "selected" as const,
-    actor: "human:test",
-    reason: "The exact executable regression is the durable behavior.",
-    supersedes: null,
-    data_class: "private" as const,
-    authority: "none" as const,
-    effects: "review_only" as const,
-    created_at: at,
-  };
-  const attestationHash = canonicalHash(attestationBody);
-  const attestation: G2BehaviorAttestation = {
-    id: `g2behaviorattest_${shortHash(attestationHash)}`,
-    content_hash: attestationHash,
-    ...attestationBody,
-  };
+  const attestation = behaviorAttestation(head, [snapshot.id]);
   const policy = PolicySpecSchema.parse({
     id: "pol_aaaaaaaaaa",
     topic: "behavior.workspace",
@@ -92,7 +69,7 @@ function workspaceFixture(): { root: string; policy: PolicySpec; attestation: G2
         replay_id: attestation.replay_id,
         replay_hash: attestation.replay_hash,
       },
-      dependency_snapshot_ids: snapshots.snapshots.map((snapshot) => snapshot.id),
+      dependency_snapshot_ids: [snapshot.id],
       timeout_ms: 30_000,
     },
     severity: "warning",
@@ -298,7 +275,7 @@ test("CLI, MCP, and check share one non-blocking working-snapshot receipt withou
   }
 });
 
-// The four-client conformance fixture (G3 profile ci/cli/mcp/vscode): the VS Code
+// The four-client conformance fixture (ci/cli/mcp/vscode): the VS Code
 // surface is certified by executing the extension's REAL spawn seam
 // (vscode-extension/src/spawnCore.runHunchWith) against a real npm-style shim —
 // the exact quoting, Windows .cmd handling, and result shaping the panel uses.

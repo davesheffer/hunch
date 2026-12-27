@@ -24,10 +24,8 @@ import { hunchPaths } from "../src/core/paths.js";
 import { isParserLoadError } from "../src/extractors/nativeTreeSitter.js";
 import { ConstitutionService } from "../src/constitution/service.js";
 import { bootstrapStructuralPolicies } from "../src/constitution/structural.js";
-import { buildG2CandidateReview } from "../src/constitution/g2Candidates.js";
 import type { Decision } from "../src/core/types.js";
 import { cleanupDir } from "./helpers.js";
-import { writeLocalPointer } from "./fixtures.js";
 
 const projectRoot = process.cwd();
 const tsx = join(projectRoot, "node_modules/tsx/dist/cli.mjs");
@@ -198,11 +196,11 @@ function killParserInProcess(): void {
   createRequire(import.meta.url)("tree-sitter");
 }
 
-/** A repo with one fixing commit over a parseable source file — the state both
- *  constitution readers need before they parse. Deliberately NOT indexed: the
+/** A repo with one fixing commit over a parseable source file — the state the
+ *  bootstrap needs before it parses. Deliberately NOT indexed: the
  *  rethrow under test happens at the first structural parse, and indexing here
  *  would memoize a working parser that can no longer be killed. */
-function structuralRepo(opts: { emptyWorkingTree?: boolean } = {}):
+function structuralRepo():
 { root: string; store: HunchStore; commit: string; cleanup: () => void } {
   const root = mkdtempSync(join(tmpdir(), "hunch-parser-load-structural-"));
   const run = (...args: string[]): string =>
@@ -221,21 +219,13 @@ function structuralRepo(opts: { emptyWorkingTree?: boolean } = {}):
   run("add", "-A");
   run("commit", "-qm", "fix: charge must verify the session");
   const commit = run("rev-parse", "HEAD");
-  // The G2 reader indexes the WORKING TREE before it grounds decisions, and the
-  // indexer has a rethrow of its own. Removing the source afterwards leaves
-  // nothing for that scan to parse, so the first parse of the run is the one
-  // under test — the decision still points at the commit that holds the code.
-  if (opts.emptyWorkingTree) {
-    run("rm", "-q", "--", "src/charge.ts");
-    run("commit", "-qm", "chore: retire the fixture source");
-  }
   const store = new HunchStore(hunchPaths(root));
   store.json.ensureDirs();
   return { root, store, commit, cleanup: () => { store.close(); cleanupDir(root); } };
 }
 
-/** A commit-anchored, human-confirmed fixing decision: eligible for both the
- *  bootstrap compiler and the G2 private grounding pass. */
+/** A commit-anchored, human-confirmed fixing decision: eligible for the
+ *  bootstrap compiler. */
 function fixingDecision(id: string, commit: string, now: string): Decision {
   return {
     id,
@@ -279,36 +269,6 @@ test("constitution bootstrap rethrows a parser load failure instead of recording
       (error: Error) => isParserLoadError(error),
       "a dead parser was swallowed into an uncompilable verdict",
     );
-  } finally {
-    fixture.cleanup();
-  }
-});
-
-// A dead parser makes EVERY private decision look structurally unbindable, so
-// the review packet would silently downgrade exact human grounding to
-// unattested coincidence (src/constitution/g2Candidates.ts).
-test("G2 candidate grounding rethrows a parser load failure instead of under-attesting", () => {
-  const fixture = structuralRepo({ emptyWorkingTree: true });
-  const now = new Date().toISOString();
-  try {
-    fixture.store.close();
-    const privateRoot = join(fixture.root, "private-parser-load/.hunch");
-    mkdirSync(privateRoot, { recursive: true });
-    execFileSync("git", ["init", "-q", join(fixture.root, "private-parser-load")], { stdio: "ignore" });
-    writeLocalPointer(fixture.root, { privateDir: privateRoot, autoCommit: false, mode: "private" });
-    const store = new HunchStore(hunchPaths(fixture.root));
-    try {
-      store.putPrivate("decisions", fixingDecision("dec_parser_load_g2", fixture.commit, now));
-      store.reindex();
-      killParserInProcess();
-      assert.throws(
-        () => buildG2CandidateReview(store, fixture.root, { since: "3650d" }),
-        (error: Error) => isParserLoadError(error),
-        "a dead parser was swallowed into a missing grounding entry",
-      );
-    } finally {
-      store.close();
-    }
   } finally {
     fixture.cleanup();
   }

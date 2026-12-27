@@ -55,3 +55,10 @@ export function nodeTestReporterEvents(output: string): NodeTestReporterEvent[] 
   }
   return events;
 }
+
+export function nodeTestInfrastructureError(output: string): string | null {
+  if (/ERR_MODULE_NOT_FOUND|Cannot find package|Cannot find module/.test(output)) return "dependency-snapshot-unavailable";
+  if (/Could not locate the bindings file|NODE_MODULE_VERSION|Module did not self-register|dlopen\(/.test(output)) return "dependency-snapshot-unavailable";
+  if (/does not provide an export named|Unknown file extension|ERR_UNKNOWN_FILE_EXTENSION/.test(output)) return "test-load-failed";
+  return null;
+}

@@ -92,14 +92,12 @@ import { compareCandidates } from "../core/compare.js";
 import { checkConformance } from "../core/conformance.js";
 import { judgeDecisionFiles } from "../core/ruleChanges.js";
 import { ConstitutionService, policyEvaluationEnvelope } from "../constitution/service.js";
-import { NOT_UPGRADABLE_REASON, isUpgradableCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { sourceGraphSnapshot } from "../constitution/evaluator.js";
-import { G2_RUNBOOK_CATEGORIES } from "../constitution/g2.js";
 import { KEEP_OUT, overlayNote, showsOverlayMemory } from "../integrations/keepOut.js";
 import { renderMarkdown, reportIsClean, renderImpact, verdict } from "../core/checkreport.js";
 import { nowData, wikiStatus, publicHome, readWikiManifestAt } from "../wiki/wiki.js";
 import { HUNCH_VERSION } from "../core/version.js";
-import { assertCompleteRepoScan, indexRepo, scanRepo } from "../extractors/indexer.js";
+import { assertCompleteRepoScan, scanRepo } from "../extractors/indexer.js";
 import type { Constraint, Decision, Finding, Symbol } from "../core/types.js";
 import { unmergedTag } from "../extractors/landing.js";
 import { usesHunch } from "../core/repoProfile.js";
@@ -740,8 +738,7 @@ function nuryelWriteSubject(facet: StateFacet, record: Record<string, unknown>):
 }
 
 /** Where a capture keyed to a storage home actually lands. Centralized so every
- *  destination-reporting call site agrees: hunch_policy_upgrade_correction once computed
- *  its own home but reported the public root regardless, misreporting a private-homed proof. */
+ *  destination-reporting call site agrees. */
 const destinationRoot = (home: "public" | "private", store: HunchStore, root: string): string =>
   home === "private" && store.privateDir ? store.privateDir : root;
 
@@ -3204,9 +3201,6 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         const where = kept ? KEPT_NOTE + observed.note : input.private
           ? ` [PRIVATE overlay — not committed to this repo]${flushed}`
           : home === "private" ? ` [${overlayLabel(store)}]${flushed}` : flushed;
-        // The Constraint itself is the durable retry queue. Normal `hunch index`
-        // and post-commit sync rescan it; no in-process timer can be lost on exit.
-        const reviewNote = kept || !effectiveForbids(rec)?.deps?.length ? "" : "\n\nREVIEW PENDING: After the fix is committed, run hunch index; an installed post-commit hook retries this automatically on the fixing commit. Only the supported static ESM import-declaration package projection is eligible, and it remains activation-blocked; the immediate guard is already durable.";
         // Say plainly which tier this landed in. A silent downgrade would be its own
         // dishonesty: the caller asked for "blocking" and must be told it is not.
         const capped = requested.severity !== rec.severity;
@@ -3234,10 +3228,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
             `. If this correction REVERSES one, re-record it with supersedes:["<id>"] so a person is asked to replace the reversed rule instead of both being served.`
           : "";
         if (existing?.status === "retired") {
-          return ok(`Recorded ${rec.id} as a draft; a person approves it with \`hunch review --confirm ${rec.id}\`.${where}${dest}${retiredNote}${reviewNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
+          return ok(`Recorded ${rec.id} as a draft; a person approves it with \`hunch review --confirm ${rec.id}\`.${where}${dest}${retiredNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
         }
         const keptReason = existing && input.rationale && rec.rationale !== input.rationale ? ` Its first reason is kept: "${clipForPrompt(rec.rationale).slice(0, 200)}".` : "";
-        return ok(`${existing ? "Updated" : "Recorded"} ${rec.severity} constraint ${rec.id}: "${rec.statement}" (scope: ${rec.scope.join(", ")}).${keptReason}${where}${dest}${retiredNote} It now ${enforce}.${reviewNote}${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
+        return ok(`${existing ? "Updated" : "Recorded"} ${rec.severity} constraint ${rec.id}: "${rec.statement}" (scope: ${rec.scope.join(", ")}).${keptReason}${where}${dest}${retiredNote} It now ${enforce}.${tierNote}${sameScopeNote}${groundingSkipNote(root)}`);
       } catch (e) {
         return err(`Failed to record correction: ${(e as Error).message}`);
       }
@@ -3760,107 +3754,6 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   );
 
   server.registerTool(
-    "hunch_policy_upgrade_correction",
-    {
-      title: "Build a proved review proposal from one exact correction",
-      description:
-        "Upgrade the exact supported static ESM import-declaration package projection of one captured correction into a deterministic review packet, when the baseline is clean. Writes proposal, plan, proof, and evidence artifacts only; never activates, warns, blocks, or grants authority. Unsupported corrections keep their immediate legacy guard and create no policy.",
-      inputSchema: {
-        constraint_id: z.string().describe("Captured correction constraint id (con_*)."),
-        public_only: z.boolean().optional().describe("Read and write only the public correction home."),
-        private_only: z.boolean().optional().describe("Keep correction-derived artifacts in the private overlay; the public source-code graph is refreshed before proof."),
-        include_artifacts: z.boolean().optional().describe("Include the full Policy IR, proof plan, receipts, and evidence. Default is a concise review envelope."),
-        cwd: cwdHintField,
-      },
-    },
-    async ({ constraint_id, public_only, private_only, include_artifacts }): Promise<ToolResult> => {
-      try {
-        if (public_only && private_only) return invalid("Choose only one of public_only or private_only.");
-        // A correction missing from every home this call may read is confirmed against
-        // fresh shared memory before the upgrade reports it "not found". Public-only
-        // reads never consult the team remote.
-        const heldCorrection = (): boolean => !!(store.getPrivateRec("constraints", constraint_id)
-          || (!private_only && store.json.get("constraints", constraint_id)));
-        if (!public_only && !heldCorrection()) {
-          const abstention = confirmSharedRecord(`correction ${constraint_id}`);
-          if (abstention) return err(abstention);
-        }
-        // Resolve the correction's exact home before any writes. Overlay-first is
-        // the same selection contract as ConstitutionService.upgradeCorrection;
-        // deriving this later from a policy id is unsafe when legacy public and
-        // private homes contain the same id, and `store.unified` routes captures,
-        // not pre-existing public records.
-        if (store.isPersonal("constraints", constraint_id)) return refused(`${constraint_id} is kept on this machine only (working privately); its rule already applies here and is not compiled into shared policy.`);
-        const artifactHome = public_only ? "public"
-          : private_only ? "private"
-            : store.getPrivateRec("constraints", constraint_id) ? "private" : "public";
-        // Asking to upgrade a record that can never be upgraded is a caller error,
-        // not a classification (#493): refuse it before any index or evidence write.
-        const held = artifactHome === "private" ? store.getPrivateRec("constraints", constraint_id) : store.json.get("constraints", constraint_id);
-        if (held && !isUpgradableCorrection(held)) {
-          return err(`${NOT_UPGRADABLE_REASON} ${constraint_id} is ${held.status}${held.valid_to ? ", retired" : ""}, from ${held.provenance.source}; its legacy guard is unchanged.`);
-        }
-        // Keep parity with the CLI: publish only immutable HEAD-derived graph
-        // data, while allowing upgradeCorrection to classify its exact dirty
-        // correction scope as pending evidence.
-        indexRepo(store, root, { churn: false, source: { kind: "commit", ref: "HEAD" } });
-        store.reindexIfMoved();
-        const service = new ConstitutionService(store, root);
-        const upgrade = service.upgradeCorrection(constraint_id, {
-          publicOnly: public_only,
-          privateOnly: private_only,
-        });
-        // Build commit-bound artifacts against the common source HEAD, then pump
-        // both actual homes before replying. Publishing the public index first
-        // would make a shared plan reference an architect-only memory commit that
-        // teammates cannot resolve. A public artifact naturally deduplicates to
-        // one completion commit containing both index and policy JSON.
-        // Public Git history is itself a public output surface. A private/team
-        // correction id must not leak through the message of the public derived-
-        // graph commit, even though its policy packet is correctly stored only in
-        // the overlay. Pump public first with a content-neutral message, then pump
-        // the exact private artifact home with its internal identifier.
-        flushMemoryHome(
-          store,
-          hunchPaths(root).hunch,
-          "public",
-          "hunch: refresh derived graph and correction reviews",
-          startupTeamRoute ?? undefined,
-        );
-        if (artifactHome === "private") {
-          flushMemoryHome(
-            store,
-            hunchPaths(root).hunch,
-            "private",
-            `hunch: prove correction ${constraint_id}`,
-            startupTeamRoute ?? undefined,
-          );
-        }
-        const destRoot = destinationRoot(artifactHome, store, root);
-        const destination = { root: destRoot, branch: currentBranch(destRoot) };
-        if (include_artifacts) return ok(JSON.stringify({ ...upgrade, destination }, null, 2));
-        return ok(JSON.stringify({
-          status: upgrade.status,
-          correction_id: upgrade.correction_id,
-          reason: upgrade.reason,
-          evidence_id: upgrade.evidence.id,
-          policy_id: upgrade.policy?.id ?? null,
-          plan_id: upgrade.plan?.id ?? null,
-          proof_id: upgrade.proof?.id ?? null,
-          review: upgrade.review,
-          authority: upgrade.authority,
-          effects: upgrade.effects,
-          activation: upgrade.activation,
-          destination,
-        }, null, 2));
-      } catch (e) {
-        return err(`Failed to upgrade correction: ${(e as Error).message}`);
-      }
-    },
-  );
-
-  // -- hunch_merge_verdict (Causal Merge Verdict — read-only, client-agnostic) --
-  server.registerTool(
     "hunch_merge_verdict",
     {
       title: "Is this change safe to merge?",
@@ -4215,105 +4108,6 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
     },
   );
 
-  if (toolset.enabled("constitution-experiments")) {
-  server.registerTool(
-    "hunch_constitution_g2_readiness",
-    {
-      title: "Inspect Constitution G2 readiness",
-      description:
-        "Return the exact private G2 dogfood evidence packet: human-selected policies, bound proof/corpus/shadow evidence, operational runbook rehearsals, and blockers. Read-only; it never creates evidence, signs off G2, activates policy, warns, or blocks.",
-      inputSchema: {},
-    },
-    async (): Promise<ToolResult> => {
-      try {
-        return ok(JSON.stringify(new ConstitutionService(store, root).g2Readiness(), null, 2));
-      } catch (e) {
-        return err(`Failed to inspect G2 readiness: ${(e as Error).message}`);
-      }
-    },
-  );
-
-  server.registerTool(
-    "hunch_constitution_g3_readiness",
-    {
-      title: "Inspect Constitution G3 readiness",
-      description:
-        "Return the exact private G3 advisory packet: human-selected policies and clients, immutable experiment preregistrations, proof-card comprehension/review measurements, executable adapter conformance, scorecard, and blockers. Read-only; it never records evidence, activates policy, or signs off G3.",
-      inputSchema: {},
-    },
-    async (): Promise<ToolResult> => {
-      try {
-        return ok(JSON.stringify(new ConstitutionService(store, root).g3Readiness(), null, 2));
-      } catch (e) {
-        return err(`Failed to inspect G3 readiness: ${(e as Error).message}`);
-      }
-    },
-  );
-
-  server.registerTool(
-    "hunch_constitution_g2_shadow_queue",
-    {
-      title: "Review unclassified G2 shadow violations",
-      description:
-        "Return a bounded private queue of exact-current-proof G2 shadow violations that still require human classification. Read-only; it never records an observation or disposition, changes lifecycle, grants authority, warns, or blocks.",
-      inputSchema: {
-        limit: z.number().int().min(1).max(100).optional().describe("Maximum queue items to return (default 20)."),
-      },
-    },
-    async ({ limit }): Promise<ToolResult> => {
-      try {
-        return ok(JSON.stringify(new ConstitutionService(store, root).g2ShadowQueue(limit ?? 20), null, 2));
-      } catch (e) {
-        return err(`Failed to inspect the G2 shadow queue: ${(e as Error).message}`);
-      }
-    },
-  );
-
-  server.registerTool(
-    "hunch_constitution_g2_operational_drill",
-    {
-      title: "Execute one exact G2 operational drill",
-      description:
-        "Execute the selected private G2 runbook's exact safety regression and return a content-addressed hash-only receipt. Diagnostic only: it writes no rehearsal or shadow evidence, grants no authority, and never signs off G2.",
-      inputSchema: {
-        category: z.enum(G2_RUNBOOK_CATEGORIES).describe("Exact operational category selected by the current private G2 plan."),
-      },
-    },
-    async ({ category }): Promise<ToolResult> => {
-      try {
-        return ok(JSON.stringify(new ConstitutionService(store, root).g2OperationalDrill(category), null, 2));
-      } catch (e) {
-        return err(`Failed to execute the G2 operational drill: ${(e as Error).message}`);
-      }
-    },
-  );
-
-  server.registerTool(
-    "hunch_constitution_g2_candidates",
-    {
-      title: "Review potential G2 dogfood candidates",
-      description:
-        "Return a bounded private review packet of exact structural candidates from fix-labeled git history, including the current append-only human selection/rejection when present. Read-only: proposed before/after corpus refs are not replayed evidence, and the tool creates no attestation, policy, proof, corpus, authority, warning, or block.",
-      inputSchema: {
-        since: z.string().min(1).max(100).optional().describe("Git history window (default 180d)."),
-        max_commits: z.number().int().min(1).max(200).optional().describe("Maximum fix-labeled commits to inspect (default 100)."),
-        limit: z.number().int().min(1).max(100).optional().describe("Maximum ranked candidates to return (default 30)."),
-      },
-    },
-    async ({ since, max_commits, limit }): Promise<ToolResult> => {
-      try {
-        return ok(JSON.stringify(new ConstitutionService(store, root).g2CandidateReview({
-          since: since ?? "180d",
-          maxCommits: max_commits ?? 100,
-          limit: limit ?? 30,
-        }), null, 2));
-      } catch (e) {
-        return err(`Failed to inspect G2 candidates: ${(e as Error).message}`);
-      }
-    },
-  );
-  } // toolset: constitution-experiments
-
   // -- hunch_conformance ----------------------------------------------------
   server.registerTool(
     "hunch_conformance",
@@ -4338,128 +4132,6 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
       }
     },
   );
-
-  if (toolset.enabled("constitution-experiments")) {
-  server.registerTool(
-    "hunch_constitution_g2_behavior_candidates",
-    {
-      title: "Review executable G2 behavior candidates",
-      description:
-        "Derive a bounded private review packet from human-grounded rejected structural proxies and newly added literal node:test cases in their exact fixing commits. Read-only: candidates remain unselected and create no policy, corpus, proof, authority, warning, or block.",
-      inputSchema: {
-        decision_id: z.string().regex(/^dec_[A-Za-z0-9_-]+$/).optional().describe("Exact current human-confirmed decision to use as the direct behavior grounding batch."),
-        since: z.string().min(1).max(100).optional().describe("Git history window (default 180d)."),
-        max_commits: z.number().int().min(1).max(200).optional().describe("Maximum fix-labeled commits to inspect (default 100)."),
-        limit: z.number().int().min(1).max(100).optional().describe("Maximum behavior candidates to return (default 30)."),
-      },
-    },
-    async ({ decision_id, since, max_commits, limit }): Promise<ToolResult> => {
-      try {
-        return ok(JSON.stringify(new ConstitutionService(store, root).g2BehaviorCandidateReview({
-          since: since ?? "180d",
-          maxCommits: max_commits ?? 100,
-          limit: limit ?? 30,
-          decisionId: decision_id,
-        }), null, 2));
-      } catch (e) {
-        return err(`Failed to inspect G2 behavior candidates: ${(e as Error).message}`);
-      }
-    },
-  );
-
-  server.registerTool(
-    "hunch_constitution_g2_behavior_replay",
-    {
-      title: "Replay one G2 behavior candidate",
-      description:
-        "Execute one exact behavior candidate without a shell in disposable known-bad and known-good worktrees, transplanting the hash-bound known-good test file into both. Diagnostic only: writes no Constitution artifact and grants no policy or G2 authority.",
-      inputSchema: {
-        candidate_id: z.string().regex(/^g2behavior_[a-f0-9]{10}$/),
-        review_hash: z.string().regex(/^sha1:[a-f0-9]{40}$/),
-        decision_id: z.string().regex(/^dec_[A-Za-z0-9_-]+$/).optional().describe("Exact decision batch used by the reviewed candidate."),
-        since: z.string().min(1).max(100).optional().describe("Git history window used by the exact review packet (default 180d)."),
-        max_commits: z.number().int().min(1).max(200).optional().describe("Fix-commit bound used by the exact review packet (default 100)."),
-        limit: z.number().int().min(1).max(100).optional().describe("Item limit used by the exact review packet (default 30)."),
-        timeout_ms: z.number().int().min(1).max(120000).optional().describe("Per-leg execution timeout (default 30000ms)."),
-      },
-    },
-    async ({ candidate_id, review_hash, decision_id, since, max_commits, limit, timeout_ms }): Promise<ToolResult> => {
-      try {
-        return ok(JSON.stringify(new ConstitutionService(store, root).g2BehaviorCandidateReplay(candidate_id, review_hash, {
-          since: since ?? "180d",
-          maxCommits: max_commits ?? 100,
-          limit: limit ?? 30,
-          decisionId: decision_id,
-          timeoutMs: timeout_ms ?? 30_000,
-        }), null, 2));
-      } catch (e) {
-        return err(`Failed to replay G2 behavior candidate: ${(e as Error).message}`);
-      }
-    },
-  );
-
-  server.registerTool(
-    "hunch_constitution_g2_behavior_materialization",
-    {
-      title: "Assess selected G2 behavior materialization",
-      description:
-        "Bind the complete current private behavior review and exact selected attestations, then report whether their durable meanings are expressible by the supported Policy IR. Read-only and fail-closed: unsupported behavior creates no policy, corpus, plan, proof, authority, warning, or block.",
-      inputSchema: {
-        decision_id: z.string().regex(/^dec_[A-Za-z0-9_-]+$/).optional().describe("Exact decision batch to assess."),
-        since: z.string().min(1).max(100).optional().describe("Git history window used by the exact review packet (default 180d)."),
-        max_commits: z.number().int().min(1).max(200).optional().describe("Fix-commit bound used by the exact review packet (default 100)."),
-        limit: z.number().int().min(1).max(100).optional().describe("Item limit used by the exact review packet (default 30)."),
-      },
-    },
-    async ({ decision_id, since, max_commits, limit }): Promise<ToolResult> => {
-      try {
-        return ok(JSON.stringify(new ConstitutionService(store, root).g2BehaviorMaterializationAssessment({
-          since: since ?? "180d",
-          maxCommits: max_commits ?? 100,
-          limit: limit ?? 30,
-          decisionId: decision_id,
-        }), null, 2));
-      } catch (e) {
-        return err(`Failed to assess G2 behavior materialization: ${(e as Error).message}`);
-      }
-    },
-  );
-
-  server.registerTool(
-    "hunch_constitution_g2_behavior_policy_materialize",
-    {
-      title: "Materialize selected G2 behavior policies",
-      description:
-        "Materialize every current exact selected behavior attestation into a separate private Policy IR v2 proposal, exact corpus and plan, and P3 executable proof. Writes private non-authoritative artifacts only; activation remains a separate explicit human action.",
-      inputSchema: {
-        decision_id: z.string().regex(/^dec_[A-Za-z0-9_-]+$/).optional().describe("Exact decision batch to materialize."),
-        since: z.string().min(1).max(100).optional().describe("Git history window used by the complete exact review packet (default 180d)."),
-        max_commits: z.number().int().min(1).max(200).optional().describe("Fix-commit bound used by the exact review packet (default 100)."),
-        limit: z.number().int().min(1).max(100).optional().describe("Item limit used by the exact review packet (default 30)."),
-        allow_install_scripts: z.array(z.string().min(1).max(214)).max(20).optional().describe("Exact dependency package names allowed to run lifecycle scripts while provisioning snapshots."),
-        dependency_timeout_ms: z.number().int().min(1).max(900000).optional().describe("Timeout for each exact dependency snapshot operation (default 300000ms)."),
-        cwd: cwdHintField,
-      },
-    },
-    async ({ decision_id, since, max_commits, limit, allow_install_scripts, dependency_timeout_ms }): Promise<ToolResult> => {
-      try {
-        const materialized = new ConstitutionService(store, root).g2BehaviorPolicyMaterialize({
-          since: since ?? "180d",
-          maxCommits: max_commits ?? 100,
-          limit: limit ?? 30,
-          decisionId: decision_id,
-          allowInstallScripts: allow_install_scripts ?? [],
-          dependencyTimeoutMs: dependency_timeout_ms ?? 300_000,
-        });
-        flushMemoryHome(store, hunchPaths(root).hunch, "private", "hunch: materialize G2 behavior policies", startupTeamRoute ?? undefined);
-        const destRoot = destinationRoot("private", store, root);
-        return ok(JSON.stringify({ ...materialized, destination: { root: destRoot, branch: currentBranch(destRoot) } }, null, 2));
-      } catch (e) {
-        return err(`Failed to materialize G2 behavior policies: ${(e as Error).message}`);
-      }
-    },
-  );
-  } // toolset: constitution-experiments
 
   return {
     server,

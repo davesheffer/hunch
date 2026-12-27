@@ -146,40 +146,40 @@
   "constitution delta": {
     "tests": [
       {
-        "file": "test/integration-cli-dna-policy.test.ts",
-        "title": "cli:constitution delta: inspects the exact fix-commit structural delta; an unanchored decision is refused"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: what left in 2.4.0 still answers, also below a command that stays"
       }
     ]
   },
   "constitution g2": {
     "tests": [
       {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2S G2 candidate attestations are exact, append-only, private, and non-authoritative"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: what left in 2.4.0 still answers, also below a command that stays"
       }
     ]
   },
   "constitution g3": {
     "tests": [
       {
-        "file": "test/g3.test.ts",
-        "title": "CLI and read-only client-neutral MCP expose the identical fail-closed G3 receipt"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: what left in 2.4.0 still answers, also below a command that stays"
       }
     ]
   },
   "constitution ingest": {
     "tests": [
       {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2D review/conversation exports validate as one batch and preserve exact public/private homes without raw text"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: what left in 2.4.0 still answers, also below a command that stays"
       }
     ]
   },
   "constitution scorecard": {
     "tests": [
       {
-        "file": "test/integration-cli-dna-policy.test.ts",
-        "title": "cli:constitution scorecard: scores the shipped EXP-03 bank; a malformed bank is refused"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: what left in 2.4.0 still answers, also below a command that stays"
       }
     ]
   },
@@ -310,104 +310,8 @@
   "experiment": {
     "tests": [
       {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment validate: content-addresses a draft bank without writing it; refuses an unknown preregistration"
-      }
-    ]
-  },
-  "experiment create": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment create: writes one immutable run per preregistration; refuses provider misuse and unknown banks"
-      }
-    ]
-  },
-  "experiment followup": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment followup: refuses before seven full days have elapsed"
-      }
-    ]
-  },
-  "experiment next": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment next: refuses a reviewer without the plain-language qualification"
-      }
-    ]
-  },
-  "experiment prepare": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment prepare: locks both case banks into the private overlay; refuses a stale case"
-      }
-    ]
-  },
-  "experiment qualify": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment qualify: records a bound reviewer qualification; refuses a mismatched preregistration hash"
-      }
-    ]
-  },
-  "experiment report": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment report: emits a deterministic, authority-free receipt; refuses an unknown run"
-      }
-    ]
-  },
-  "experiment respond": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment respond: records a plain-language review outcome; refuses an accept without a rule"
-      }
-    ]
-  },
-  "experiment run": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment run: executes one EXP-01 assignment against a fake provider and retains the failure; refuses EXP-03"
-      }
-    ]
-  },
-  "experiment status": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment status: reports raw denominators per run; refuses an unknown run"
-      }
-    ]
-  },
-  "experiment stop": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment stop: irreversibly stops a run and blocks further reviews; refuses a second, different stop"
-      }
-    ]
-  },
-  "experiment submit": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment submit: retains an abandoned review via the raw path; refuses a raw answer on a revision-2 case"
-      }
-    ]
-  },
-  "experiment validate": {
-    "tests": [
-      {
-        "file": "test/integration-cli-experiment.test.ts",
-        "title": "cli:experiment validate: content-addresses a draft bank without writing it; refuses an unknown preregistration"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: what left in 2.4.0 still answers, also below a command that stays"
       }
     ]
   },
@@ -958,12 +862,8 @@
   "policy upgrade-correction": {
     "tests": [
       {
-        "file": "test/constitution.test.ts",
-        "title": "MD-1a CLI stays plain and MCP requires an explicit flag for full proof artifacts"
-      },
-      {
-        "file": "test/md1-e2e.test.ts",
-        "title": "MD-1a black-box journey: CLI capture, durable retry, P3 review, MCP parity, guard, and tamper-safe strict CI"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: what left in 2.4.0 still answers, also below a command that stays"
       }
     ]
   },

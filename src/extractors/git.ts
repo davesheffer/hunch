@@ -4576,15 +4576,6 @@ export function logSince(spec: string, cwd: string, max = 200): string[] {
   return out ? out.split("\n").filter(Boolean) : [];
 }
 
-/** Commits that look like bug fixes (for backfill bug seeding). */
-export function fixCommits(spec: string, cwd: string, max = 200): string[] {
-  const out = gitSafe(
-    ["log", ...windowArgs(spec, max), "--format=%H", "--grep=fix", "--grep=bug", "--grep=hotfix", "-i"],
-    cwd,
-  );
-  return out ? out.split("\n").filter(Boolean) : [];
-}
-
 /** All tracked files matching the given extensions. */
 export function trackedFiles(cwd: string, exts: string[]): string[] {
   const out = gitSafe(["-c", "core.quotePath=false", "ls-files"], cwd);

@@ -1,0 +1,2434 @@
+{
+ "public": {
+  "constraints/con_d450c0a383.json": {
+   "id": "con_d450c0a383",
+   "type": "correctness",
+   "statement": "never import axios",
+   "scope": [
+    "src/api/orders.ts"
+   ],
+   "severity": "blocking",
+   "enforcement": "advisory_v1",
+   "match": null,
+   "forbids": {
+    "deps": [
+     "axios"
+    ],
+    "symbols": [],
+    "patterns": []
+   },
+   "rationale": "Captured from a human correction of the agent (Never Twice).",
+   "source_decision": null,
+   "violations": [],
+   "status": "active",
+   "valid_from": "2026-07-10T10:00:00.000Z",
+   "valid_to": null,
+   "provenance": {
+    "source": "human_confirmed",
+    "confidence": 1,
+    "evidence": [],
+    "last_verified": "2026-07-10T10:00:00.000Z"
+   }
+  },
+  "evidence/ev_e41c5f282f.json": {
+   "id": "ev_e41c5f282f",
+   "kind": "correction",
+   "occurred_at": "2026-07-10T10:00:00.000Z",
+   "repository": "git:8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+   "files": [
+    "src/api/orders.ts"
+   ],
+   "symbols": [],
+   "text_ref": "con_d450c0a383",
+   "related_records": [
+    "con_d450c0a383",
+    "pol_a0dfe80cee"
+   ],
+   "data_class": "public",
+   "content_hash": "sha1:b12abb54c7ca8b13ba64d0597937e925a97f6f1d",
+   "compiler": {
+    "status": "compiled",
+    "policy": "pol_a0dfe80cee",
+    "reason": "One exact supported correction projection was proved without granting authority: human correction forbids direct external package axios in src/api/orders.ts.",
+    "alternatives": [
+     {
+      "id": "cand_bf21fa0cb7",
+      "basis": "correction-forbidden-import",
+      "reason": "human correction forbids direct external package axios in src/api/orders.ts",
+      "assertion_hash": "sha1:9d907271b649ebdff65a13a43214e5d75b2073e7"
+     }
+    ],
+    "uncertainty": [],
+    "conflicts": [],
+    "incumbent": null,
+    "scope_suggestion": null,
+    "counterexamples": []
+   },
+   "provenance": {
+    "source": "derived",
+    "confidence": 1,
+    "evidence": [
+     "con_d450c0a383"
+    ],
+    "last_verified": "2026-07-10T10:00:00.000Z"
+   }
+  },
+  "plans/plan_b11525b391.json": {
+   "id": "plan_b11525b391",
+   "content_hash": "sha1:219bcbe2819fc36384ae99011ce47cebda031ee8",
+   "policy_id": "pol_a0dfe80cee",
+   "policy_candidate_hash": "sha1:e3924fa6c7618077d585f58ec50ad2cf7b3e2eff",
+   "repository": "git:8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+   "data_class": "public",
+   "source_commit": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+   "valid_from_commit": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+   "evaluator": {
+    "name": "hunch-graph-policy",
+    "version": "1.3.0"
+   },
+   "mutation_engine": {
+    "name": "hunch-static-graph-controls",
+    "version": "5"
+   },
+   "corpus": {
+    "current_baseline": {
+     "kind": "commit",
+     "ref": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "label": "current repository baseline",
+     "expected": "satisfied"
+    },
+    "accepted_history": {
+     "from": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "to": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "first_parent": true,
+     "max_commits": 0,
+     "exclude": []
+    },
+    "known_bad": [],
+    "known_good": [
+     {
+      "kind": "commit",
+      "ref": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+      "label": "current accepted baseline",
+      "expected": "satisfied"
+     }
+    ]
+   },
+   "mutations": [
+    {
+     "operator": "add-forbidden-import",
+     "base": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "expected": "violated",
+     "required": true
+    },
+    {
+     "operator": "comment-string-control",
+     "base": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "expected": "satisfied",
+     "required": true
+    },
+    {
+     "operator": "same-name-ambiguity-control",
+     "base": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "expected": "satisfied",
+     "required": true
+    }
+   ],
+   "budgets": {
+    "max_commits": 0,
+    "max_mutations": 3,
+    "max_minutes": 1
+   },
+   "expected": [
+    {
+     "leg": "current_baseline",
+     "result": "satisfied",
+     "classification_required": false
+    },
+    {
+     "leg": "known_good",
+     "result": "satisfied",
+     "classification_required": false
+    },
+    {
+     "leg": "accepted_history",
+     "classification_required": true
+    },
+    {
+     "leg": "mutations",
+     "result": "violated",
+     "classification_required": false
+    }
+   ],
+   "evidence_refs": [
+    "con_d450c0a383",
+    "ev_e41c5f282f"
+   ],
+   "limitations": [
+    "ProofPlan generation does not execute accepted-history replay or project tests.",
+    "Known-bad commits are included only when an attributable fix/revert delta identifies the first parent.",
+    "Scope is intentionally limited to one exact file and anchored to one stable symbol in that file.",
+    "TypeScript/JavaScript static ESM import declarations only; re-exports, require(), dynamic import(), package aliases, and runtime loading are not covered.",
+    "The immediate legacy Constraint remains the fast guard; this MD-1a policy cannot activate until the source-currentness gate is implemented and cleared."
+   ],
+   "created_at": "2026-07-10T12:00:00.000Z"
+  },
+  "policies/pol_a0dfe80cee.json": {
+   "id": "pol_a0dfe80cee",
+   "topic": "correction.con_d450c0a383",
+   "origin": "correction_md1a",
+   "ir_version": 3,
+   "revision": 2,
+   "state": "proposed",
+   "statement": "never import axios",
+   "rationale": "Captured from a human correction of the agent (Never Twice).",
+   "scope": {
+    "repos": [],
+    "paths": [
+     "src/api/orders.ts"
+    ],
+    "components": [
+     "cmp_45ab2a73f3"
+    ]
+   },
+   "assertion": {
+    "kind": "not-reaches",
+    "subject": {
+     "selector": "symbol:src/api/orders.ts:listOrders"
+    },
+    "relation": {
+     "edges": [
+      "imports"
+     ],
+     "transitive": false,
+     "max_depth": 1
+    },
+    "object": {
+     "selector": "external:axios"
+    }
+   },
+   "severity": "warning",
+   "surfaces": [
+    "cli",
+    "mcp",
+    "ci"
+   ],
+   "authority": null,
+   "activation_gate": {
+    "kind": "source_currentness",
+    "status": "blocked",
+    "reason": "MD-1a correction projections cannot activate until MD-2 proves that every source correction and decision is still current."
+   },
+   "evidence": [
+    "con_d450c0a383",
+    "ev_e41c5f282f"
+   ],
+   "proof": "proof_ddc0c3dbac",
+   "reversal_conditions": [
+    "Source correction con_d450c0a383 is retired or its exact structural interpretation is rejected."
+   ],
+   "supersedes": null,
+   "superseded_by": null,
+   "exception_of": null,
+   "valid_from": null,
+   "valid_to": null,
+   "data_class": "public",
+   "limitations": [
+    "Scope is intentionally limited to one exact file and anchored to one stable symbol in that file.",
+    "TypeScript/JavaScript static ESM import declarations only; re-exports, require(), dynamic import(), package aliases, and runtime loading are not covered.",
+    "The immediate legacy Constraint remains the fast guard; this MD-1a policy cannot activate until the source-currentness gate is implemented and cleared."
+   ],
+   "candidate": {
+    "alternatives": [
+     {
+      "id": "cand_bf21fa0cb7",
+      "basis": "correction-forbidden-import",
+      "reason": "human correction forbids direct external package axios in src/api/orders.ts",
+      "assertion_hash": "sha1:9d907271b649ebdff65a13a43214e5d75b2073e7"
+     }
+    ],
+    "uncertainty": [],
+    "conflicts": [],
+    "incumbent": null,
+    "scope_suggestion": null,
+    "counterexamples": []
+   },
+   "legacy_refs": [
+    "con_d450c0a383"
+   ],
+   "audit": [
+    {
+     "action": "compiled",
+     "actor_kind": "system",
+     "actor": "hunch:correction-policy-materializer",
+     "at": "2026-07-10T12:00:00.000Z",
+     "reason": "Compiled from one deterministic supported projection bound to correction con_d450c0a383.",
+     "proof": null
+    },
+    {
+     "action": "proved",
+     "actor_kind": "system",
+     "actor": "hunch:evidence-harness",
+     "at": "2026-07-10T12:00:00.000Z",
+     "reason": "Proof proof_ddc0c3dbac reached P3.",
+     "proof": "proof_ddc0c3dbac"
+    }
+   ],
+   "created_at": "2026-07-10T12:00:00.000Z",
+   "updated_at": "2026-07-10T12:00:00.000Z",
+   "provenance": {
+    "source": "derived",
+    "confidence": 1,
+    "evidence": [
+     "con_d450c0a383",
+     "ev_e41c5f282f"
+    ],
+    "last_verified": "2026-07-10T12:00:00.000Z"
+   }
+  },
+  "proofs/proof_ddc0c3dbac.json": {
+   "id": "proof_ddc0c3dbac",
+   "plan_hash": "sha1:219bcbe2819fc36384ae99011ce47cebda031ee8",
+   "policy_hash": "sha1:e3924fa6c7618077d585f58ec50ad2cf7b3e2eff",
+   "evaluator": {
+    "name": "hunch-graph-policy",
+    "version": "1.3.0"
+   },
+   "mutation_engine": {
+    "name": "hunch-static-graph-controls",
+    "version": "5"
+   },
+   "generated_at": "2026-07-10T12:00:00.000Z",
+   "current": {
+    "total": 1,
+    "satisfied": 1,
+    "violated": 0,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:52f3d9405837f155ac2d91cced27174fb8c90c9a"
+    ]
+   },
+   "known_bad": {
+    "total": 0,
+    "satisfied": 0,
+    "violated": 0,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": []
+   },
+   "known_good": {
+    "total": 1,
+    "satisfied": 1,
+    "violated": 0,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:d8264a073aba6801c148d681cb4460848d4c5b28"
+    ]
+   },
+   "accepted_history": {
+    "total": 0,
+    "satisfied": 0,
+    "violated": 0,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [],
+    "classified_hits": []
+   },
+   "mutations": {
+    "total": 1,
+    "satisfied": 0,
+    "violated": 1,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:2687d5a78bd7f9c0bbd03592846274b2a8b23b06"
+    ],
+    "operator_coverage": {
+     "add-forbidden-import": 1
+    }
+   },
+   "replay_receipts": [
+    {
+     "leg": "current_baseline",
+     "commit": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "expected": "satisfied",
+     "policy_hash": "sha1:e3924fa6c7618077d585f58ec50ad2cf7b3e2eff",
+     "evaluator": {
+      "name": "hunch-graph-policy",
+      "version": "1.3.0"
+     },
+     "result": "satisfied",
+     "graph_hash": "sha1:d5112ec5966747215d3a851cbcd021dc757db41d",
+     "evaluation_hash": "sha1:b3a3750dc72ad6610df992a2de93737b6b0f087e",
+     "deterministic_hash": "sha1:52f3d9405837f155ac2d91cced27174fb8c90c9a"
+    },
+    {
+     "leg": "known_good",
+     "commit": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "expected": "satisfied",
+     "policy_hash": "sha1:e3924fa6c7618077d585f58ec50ad2cf7b3e2eff",
+     "evaluator": {
+      "name": "hunch-graph-policy",
+      "version": "1.3.0"
+     },
+     "result": "satisfied",
+     "graph_hash": "sha1:d5112ec5966747215d3a851cbcd021dc757db41d",
+     "evaluation_hash": "sha1:b3a3750dc72ad6610df992a2de93737b6b0f087e",
+     "deterministic_hash": "sha1:d8264a073aba6801c148d681cb4460848d4c5b28"
+    }
+   ],
+   "mutation_receipts": [
+    {
+     "id": "mut_560f983d0e",
+     "kind": "primary",
+     "operator": "add-forbidden-import",
+     "required": true,
+     "engine": {
+      "name": "hunch-static-graph-controls",
+      "version": "5"
+     },
+     "policy_hash": "sha1:e3924fa6c7618077d585f58ec50ad2cf7b3e2eff",
+     "base_commit": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "base_graph_hash": "sha1:d5112ec5966747215d3a851cbcd021dc757db41d",
+     "mutated_graph_hash": "sha1:9d0da88e0fb36daa09b25d0ec3f54910fdcd3e29",
+     "expected": "violated",
+     "result": "violated",
+     "passed": true,
+     "parseability": "parseable",
+     "graph_diff": {
+      "added_symbols": [],
+      "removed_symbols": [],
+      "added_edges": [
+       "edge_dad68bda77"
+      ],
+      "removed_edges": []
+     },
+     "source_patch": {
+      "files": [
+       "src/api/orders.ts"
+      ],
+      "diff": "diff --git a/src/api/orders.ts b/src/api/orders.ts\nindex 477330e..fac474e 100644\n--- a/src/api/orders.ts\n+++ b/src/api/orders.ts\n@@ -1,2 +1,3 @@\n+import \"axios\"; // hunch deterministic source mutation\n import { fetchOrders } from \"../services/orders.js\";\n export function listOrders(u){ return fetchOrders(u); }\n",
+      "diff_hash": "sha1:156957d7b74c5f02b0cce84b8871a8422246cfb1"
+     },
+     "evaluation_hash": "sha1:2687d5a78bd7f9c0bbd03592846274b2a8b23b06",
+     "deterministic_hash": "sha1:007b46f178a467b0a60ee63af360fd46931b312e"
+    },
+    {
+     "id": "mut_5cbc0a599c",
+     "kind": "control",
+     "operator": "comment-string-control",
+     "required": true,
+     "engine": {
+      "name": "hunch-static-graph-controls",
+      "version": "5"
+     },
+     "policy_hash": "sha1:e3924fa6c7618077d585f58ec50ad2cf7b3e2eff",
+     "base_commit": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "base_graph_hash": "sha1:d5112ec5966747215d3a851cbcd021dc757db41d",
+     "mutated_graph_hash": "sha1:d5112ec5966747215d3a851cbcd021dc757db41d",
+     "expected": "satisfied",
+     "result": "satisfied",
+     "passed": true,
+     "parseability": "parseable",
+     "graph_diff": {
+      "added_symbols": [],
+      "removed_symbols": [],
+      "added_edges": [],
+      "removed_edges": []
+     },
+     "parser_control": {
+      "source_hash": "sha1:a1879e9ae1003a9826e0ef8412600922c833c41d",
+      "observed_target_calls": [],
+      "observed_target_imports": []
+     },
+     "evaluation_hash": "sha1:b3a3750dc72ad6610df992a2de93737b6b0f087e",
+     "deterministic_hash": "sha1:411cb43292aba1794f91a3dcb75f89e8ec927899"
+    },
+    {
+     "id": "mut_81c69895d7",
+     "kind": "control",
+     "operator": "same-name-ambiguity-control",
+     "required": true,
+     "engine": {
+      "name": "hunch-static-graph-controls",
+      "version": "5"
+     },
+     "policy_hash": "sha1:e3924fa6c7618077d585f58ec50ad2cf7b3e2eff",
+     "base_commit": "8c9ba2345e5581e498e549cfcae9029c460cd2ed",
+     "base_graph_hash": "sha1:d5112ec5966747215d3a851cbcd021dc757db41d",
+     "mutated_graph_hash": "sha1:ad2cf7635e2af312f35ba6211c4bb5b29924da9a",
+     "expected": "satisfied",
+     "result": "satisfied",
+     "passed": true,
+     "parseability": "not_applicable",
+     "graph_diff": {
+      "added_symbols": [
+       "sym_991ab36e48_mutation_control_1"
+      ],
+      "removed_symbols": [],
+      "added_edges": [],
+      "removed_edges": []
+     },
+     "evaluation_hash": "sha1:a67af4cc8750fa5a9ce1b5e983c078ba8c3ad158",
+     "deterministic_hash": "sha1:14e75bfb20a1507cb8480e625fd244ab78e73b9f"
+    }
+   ],
+   "mutation_controls": {
+    "total": 2,
+    "passed": 2,
+    "failed": 0,
+    "receipt_hashes": [
+     "sha1:411cb43292aba1794f91a3dcb75f89e8ec927899",
+     "sha1:14e75bfb20a1507cb8480e625fd244ab78e73b9f"
+    ]
+   },
+   "project_checks": {
+    "build": "not_run",
+    "test": "not_run",
+    "required_for_evaluator_sensitivity": false
+   },
+   "limitations": [
+    "Scope is intentionally limited to one exact file and anchored to one stable symbol in that file.",
+    "TypeScript/JavaScript static ESM import declarations only; re-exports, require(), dynamic import(), package aliases, and runtime loading are not covered.",
+    "The immediate legacy Constraint remains the fast guard; this MD-1a policy cannot activate until the source-currentness gate is implemented and cleared.",
+    "Replay uses the pinned static evaluator in disposable Git worktrees; project build/tests and repository code are never executed.",
+    "Accepted-history selector resolved to zero non-baseline commits.",
+    "Primary mutation applies to an immutable disposable source checkout and must remain parseable; comment/string and same-name controls are separate, while project build/test outcomes remain non-authoritative follow-on evidence.",
+    "Shadow outcomes are tracked as separate append-only measurements and never mutate this immutable proof."
+   ],
+   "proof_class": "P3",
+   "artifact_hashes": {
+    "policy": "sha1:e3924fa6c7618077d585f58ec50ad2cf7b3e2eff",
+    "plan": "sha1:219bcbe2819fc36384ae99011ce47cebda031ee8",
+    "graph": "sha1:d5112ec5966747215d3a851cbcd021dc757db41d",
+    "current_receipt": "sha1:52f3d9405837f155ac2d91cced27174fb8c90c9a",
+    "replay_manifest": "sha1:c841f559170ebe572f3966d6bf3ecfc2128a6437",
+    "mutation_receipt": "sha1:007b46f178a467b0a60ee63af360fd46931b312e",
+    "mutation_manifest": "sha1:13dedbdec4e29f88654ff460428f135f3950fdd0"
+   },
+   "data_class": "public"
+  }
+ },
+ "private": {
+  "behavior-attestations/g2behaviorattest_350ff2054a.json": {
+   "id": "g2behaviorattest_350ff2054a",
+   "content_hash": "sha1:c5c447c570025f4384d24ddb6b5b9e5e08bd530b",
+   "candidate_id": "g2behavior_bbe47885cd",
+   "candidate_hash": "sha1:12ff94f9bef06ed04eb6107d8b1489d022fae3d3",
+   "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+   "review_hash": "sha1:5be41f80b48f665708d4be46bf06de9257f82969",
+   "replay_id": "g2behaviorreplay_db4f003fab",
+   "replay_hash": "sha1:0d24429cb3c8552cbdfdb63ca36861b9f298ed1c",
+   "dependency_snapshot_ids": [
+    "g2deps_ac6353b673"
+   ],
+   "disposition": "rejected",
+   "actor": "human:reviewer",
+   "reason": "The selected meaning was corrected before policy materialization.",
+   "supersedes": "g2behaviorattest_fbf9af574d",
+   "data_class": "private",
+   "authority": "none",
+   "effects": "review_only",
+   "created_at": "2026-07-11T21:00:00.000Z"
+  },
+  "behavior-attestations/g2behaviorattest_78ad1b97e7.json": {
+   "id": "g2behaviorattest_78ad1b97e7",
+   "content_hash": "sha1:a4ef3e20af92afe173ebba9aa775d63673365bae",
+   "candidate_id": "g2behavior_4e5e3a3494",
+   "candidate_hash": "sha1:5b67c03bbb40e65e8b68e4cbea13f94b3817e58a",
+   "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+   "review_hash": "sha1:e5fcf89d804bab73a8a2cd02b9957ee1218d494f",
+   "replay_id": "g2behaviorreplay_566828fdba",
+   "replay_hash": "sha1:45e4a7f2dc493940b16d89d8fdd83e7fa37c4502",
+   "dependency_snapshot_ids": [
+    "g2deps_ac6353b673"
+   ],
+   "disposition": "selected",
+   "actor": "human:reviewer",
+   "reason": "The decision-grounded executable regression proves the durable behavior without a structural proxy.",
+   "supersedes": null,
+   "data_class": "private",
+   "authority": "none",
+   "effects": "review_only",
+   "created_at": "2026-07-11T19:30:00.000Z"
+  },
+  "behavior-attestations/g2behaviorattest_fbf9af574d.json": {
+   "id": "g2behaviorattest_fbf9af574d",
+   "content_hash": "sha1:c667668e63cbe6fc9d4634a7b8ed64f187d64949",
+   "candidate_id": "g2behavior_bbe47885cd",
+   "candidate_hash": "sha1:12ff94f9bef06ed04eb6107d8b1489d022fae3d3",
+   "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+   "review_hash": "sha1:4c7abef31b4b39edee4060e3e56a07f8f55a2316",
+   "replay_id": "g2behaviorreplay_c596ad56e9",
+   "replay_hash": "sha1:033861e14b1033f634d93053fb45021388255cd8",
+   "dependency_snapshot_ids": [
+    "g2deps_ac6353b673"
+   ],
+   "disposition": "selected",
+   "actor": "human:reviewer",
+   "reason": "The executable regression proves the durable behavior without binding its implementation.",
+   "supersedes": null,
+   "data_class": "private",
+   "authority": "none",
+   "effects": "review_only",
+   "created_at": "2026-07-11T20:00:00.000Z"
+  },
+  "candidate-attestations/g2attest_100d3ba858.json": {
+   "id": "g2attest_100d3ba858",
+   "content_hash": "sha1:e1fb1e33676ed02d43d36515bed885d4a30dab36",
+   "candidate_id": "g2candidate_f051f21738",
+   "candidate_hash": "sha1:aec62b087fe80c4dcfc8251a635e2814ec33e036",
+   "structural_candidate_id": "cand_ea18dff959",
+   "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+   "review_hash": "sha1:827915e95f175073017c3837a4fc264d81d567a5",
+   "disposition": "rejected",
+   "actor": "human:reviewer",
+   "reason": "The executable regression is durable; this structural proxy is not.",
+   "supersedes": null,
+   "data_class": "private",
+   "authority": "none",
+   "effects": "review_only",
+   "created_at": "2026-07-11T18:00:00.000Z"
+  },
+  "corpora/pol_4eed558cba.json": {
+   "id": "corpus_5734b061c2",
+   "content_hash": "sha1:6ce3bbc97e2ad2db66ce65da7b317b46dd4b3f08",
+   "policy_id": "pol_4eed558cba",
+   "policy_hash": "sha1:5b1c66f1230ffc0cbccfcb71648b32113b096d8e",
+   "repository": "hunch-constitution-r4voLa",
+   "data_class": "private",
+   "known_bad": [
+    {
+     "kind": "commit",
+     "ref": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+     "label": "known-bad behavior before 454fdd59780f9c68229545b9cc752d464a530cf3",
+     "expected": "violated"
+    }
+   ],
+   "known_good": [
+    {
+     "kind": "commit",
+     "ref": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "label": "human-selected fixing behavior 454fdd59780f9c68229545b9cc752d464a530cf3",
+     "expected": "satisfied",
+     "attestation": {
+      "actor": "human:reviewer",
+      "reason": "The decision-grounded executable regression proves the durable behavior without a structural proxy."
+     }
+    }
+   ],
+   "created_at": "2026-07-11T20:32:00.000Z"
+  },
+  "corpora/pol_cc07f77947.json": {
+   "id": "corpus_620af81880",
+   "content_hash": "sha1:21a5698e62425e5383a2893d1b16f49ac5cafafd",
+   "policy_id": "pol_cc07f77947",
+   "policy_hash": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+   "repository": "hunch-constitution-r4voLa",
+   "data_class": "private",
+   "known_bad": [
+    {
+     "kind": "commit",
+     "ref": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+     "label": "known-bad behavior before 454fdd59780f9c68229545b9cc752d464a530cf3",
+     "expected": "violated"
+    }
+   ],
+   "known_good": [
+    {
+     "kind": "commit",
+     "ref": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "label": "human-selected fixing behavior 454fdd59780f9c68229545b9cc752d464a530cf3",
+     "expected": "satisfied",
+     "attestation": {
+      "actor": "human:reviewer",
+      "reason": "The executable regression proves the durable behavior without binding its implementation."
+     }
+    }
+   ],
+   "created_at": "2026-07-11T20:30:00.000Z"
+  },
+  "plans/plan_18978bb8b8.json": {
+   "id": "plan_18978bb8b8",
+   "content_hash": "sha1:91d299da1003ec05c7c584af5162d008611d454b",
+   "policy_id": "pol_cc07f77947",
+   "policy_candidate_hash": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+   "repository": "hunch-constitution-r4voLa",
+   "data_class": "private",
+   "source_commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+   "valid_from_commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+   "evaluator": {
+    "name": "hunch-executable-behavior",
+    "version": "1.0.0"
+   },
+   "mutation_engine": {
+    "name": "hunch-behavior-controls",
+    "version": "1"
+   },
+   "corpus_manifest": {
+    "id": "corpus_620af81880",
+    "content_hash": "sha1:21a5698e62425e5383a2893d1b16f49ac5cafafd"
+   },
+   "corpus": {
+    "current_baseline": {
+     "kind": "commit",
+     "ref": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "label": "current committed executable behavior baseline",
+     "expected": "satisfied"
+    },
+    "accepted_history": {
+     "from": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "to": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "first_parent": true,
+     "max_commits": 0,
+     "exclude": [
+      "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+      "454fdd59780f9c68229545b9cc752d464a530cf3"
+     ]
+    },
+    "known_bad": [
+     {
+      "kind": "commit",
+      "ref": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+      "label": "known-bad behavior before 454fdd59780f9c68229545b9cc752d464a530cf3",
+      "expected": "violated"
+     }
+    ],
+    "known_good": [
+     {
+      "kind": "commit",
+      "ref": "454fdd59780f9c68229545b9cc752d464a530cf3",
+      "label": "human-selected fixing behavior 454fdd59780f9c68229545b9cc752d464a530cf3",
+      "expected": "satisfied",
+      "attestation": {
+       "actor": "human:reviewer",
+       "reason": "The executable regression proves the durable behavior without binding its implementation."
+      }
+     }
+    ]
+   },
+   "mutations": [
+    {
+     "operator": "known-bad-regression",
+     "base": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+     "expected": "violated",
+     "required": true
+    },
+    {
+     "operator": "selected-test-execution-control",
+     "base": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "expected": "error",
+     "required": true
+    }
+   ],
+   "budgets": {
+    "max_commits": 0,
+    "max_mutations": 2,
+    "max_minutes": 5
+   },
+   "expected": [
+    {
+     "leg": "current_baseline",
+     "result": "satisfied",
+     "classification_required": false
+    },
+    {
+     "leg": "known_bad",
+     "result": "violated",
+     "classification_required": false
+    },
+    {
+     "leg": "known_good",
+     "result": "satisfied",
+     "classification_required": false
+    },
+    {
+     "leg": "mutations",
+     "result": "violated",
+     "classification_required": false
+    }
+   ],
+   "evidence_refs": [
+    "dec_g2_behavior",
+    "g2attest_100d3ba858",
+    "g2behavior_bbe47885cd",
+    "g2behaviorattest_fbf9af574d",
+    "g2behaviorreplay_c596ad56e9"
+   ],
+   "limitations": [
+    "Executable behavior proof runs only a hash-pinned node:test case through an allowlisted runner in disposable committed worktrees.",
+    "The proof baseline is committed HEAD; advisory delivery may separately evaluate a content-addressed staged or working snapshot.",
+    "Known-bad replay is the primary historical regression mutation; a missing-name control proves that zero executed tests cannot satisfy the evaluator.",
+    "Repository test code executes as evidence but grants no authority; policy activation remains a separate explicit human action."
+   ],
+   "created_at": "2026-07-11T20:30:00.000Z"
+  },
+  "plans/plan_6c7f3cdc0b.json": {
+   "id": "plan_6c7f3cdc0b",
+   "content_hash": "sha1:ba312196f4f29728b6550ab55b0072557589078a",
+   "policy_id": "pol_4eed558cba",
+   "policy_candidate_hash": "sha1:5b1c66f1230ffc0cbccfcb71648b32113b096d8e",
+   "repository": "hunch-constitution-r4voLa",
+   "data_class": "private",
+   "source_commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+   "valid_from_commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+   "evaluator": {
+    "name": "hunch-executable-behavior",
+    "version": "1.0.0"
+   },
+   "mutation_engine": {
+    "name": "hunch-behavior-controls",
+    "version": "1"
+   },
+   "corpus_manifest": {
+    "id": "corpus_5734b061c2",
+    "content_hash": "sha1:6ce3bbc97e2ad2db66ce65da7b317b46dd4b3f08"
+   },
+   "corpus": {
+    "current_baseline": {
+     "kind": "commit",
+     "ref": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "label": "current committed executable behavior baseline",
+     "expected": "satisfied"
+    },
+    "accepted_history": {
+     "from": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "to": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "first_parent": true,
+     "max_commits": 0,
+     "exclude": [
+      "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+      "454fdd59780f9c68229545b9cc752d464a530cf3"
+     ]
+    },
+    "known_bad": [
+     {
+      "kind": "commit",
+      "ref": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+      "label": "known-bad behavior before 454fdd59780f9c68229545b9cc752d464a530cf3",
+      "expected": "violated"
+     }
+    ],
+    "known_good": [
+     {
+      "kind": "commit",
+      "ref": "454fdd59780f9c68229545b9cc752d464a530cf3",
+      "label": "human-selected fixing behavior 454fdd59780f9c68229545b9cc752d464a530cf3",
+      "expected": "satisfied",
+      "attestation": {
+       "actor": "human:reviewer",
+       "reason": "The decision-grounded executable regression proves the durable behavior without a structural proxy."
+      }
+     }
+    ]
+   },
+   "mutations": [
+    {
+     "operator": "known-bad-regression",
+     "base": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+     "expected": "violated",
+     "required": true
+    },
+    {
+     "operator": "selected-test-execution-control",
+     "base": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "expected": "error",
+     "required": true
+    }
+   ],
+   "budgets": {
+    "max_commits": 0,
+    "max_mutations": 2,
+    "max_minutes": 5
+   },
+   "expected": [
+    {
+     "leg": "current_baseline",
+     "result": "satisfied",
+     "classification_required": false
+    },
+    {
+     "leg": "known_bad",
+     "result": "violated",
+     "classification_required": false
+    },
+    {
+     "leg": "known_good",
+     "result": "satisfied",
+     "classification_required": false
+    },
+    {
+     "leg": "mutations",
+     "result": "violated",
+     "classification_required": false
+    }
+   ],
+   "evidence_refs": [
+    "dec_g2_direct",
+    "g2behavior_4e5e3a3494",
+    "g2behaviorattest_78ad1b97e7",
+    "g2behaviorreplay_566828fdba"
+   ],
+   "limitations": [
+    "Executable behavior proof runs only a hash-pinned node:test case through an allowlisted runner in disposable committed worktrees.",
+    "The proof baseline is committed HEAD; advisory delivery may separately evaluate a content-addressed staged or working snapshot.",
+    "Known-bad replay is the primary historical regression mutation; a missing-name control proves that zero executed tests cannot satisfy the evaluator.",
+    "Repository test code executes as evidence but grants no authority; policy activation remains a separate explicit human action."
+   ],
+   "created_at": "2026-07-11T20:32:00.000Z"
+  },
+  "policies/pol_4eed558cba.json": {
+   "id": "pol_4eed558cba",
+   "topic": "g2.behavior.g2behavior_4e5e3a3494",
+   "origin": "generic",
+   "ir_version": 2,
+   "revision": 2,
+   "state": "proposed",
+   "statement": "The decision-grounded executable regression proves the durable behavior without a structural proxy.",
+   "rationale": "Human-selected executable regression test/guard.test.mjs :: guarded path validates behavior",
+   "scope": {
+    "repos": [
+     "hunch-constitution-r4voLa"
+    ],
+    "paths": [],
+    "components": []
+   },
+   "assertion": {
+    "kind": "executable-behavior",
+    "test": {
+     "file": "test/guard.test.mjs",
+     "name": "guarded path validates behavior",
+     "source_commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+    },
+    "runner": "node-test",
+    "attestation": {
+     "id": "g2behaviorattest_78ad1b97e7",
+     "content_hash": "sha1:a4ef3e20af92afe173ebba9aa775d63673365bae",
+     "candidate_id": "g2behavior_4e5e3a3494",
+     "candidate_hash": "sha1:5b67c03bbb40e65e8b68e4cbea13f94b3817e58a",
+     "replay_id": "g2behaviorreplay_566828fdba",
+     "replay_hash": "sha1:45e4a7f2dc493940b16d89d8fdd83e7fa37c4502"
+    },
+    "dependency_snapshot_ids": [
+     "g2deps_ac6353b673"
+    ],
+    "timeout_ms": 30000
+   },
+   "severity": "warning",
+   "surfaces": [
+    "pre_commit",
+    "ci",
+    "mcp",
+    "cli"
+   ],
+   "authority": null,
+   "activation_gate": null,
+   "evidence": [
+    "dec_g2_direct",
+    "g2behavior_4e5e3a3494",
+    "g2behaviorattest_78ad1b97e7",
+    "g2behaviorreplay_566828fdba"
+   ],
+   "proof": "proof_46c17086aa",
+   "reversal_conditions": [
+    "Behavior attestation g2behaviorattest_78ad1b97e7 is superseded, rejected, or its exact test/replay binding no longer verifies."
+   ],
+   "supersedes": null,
+   "superseded_by": null,
+   "exception_of": null,
+   "valid_from": null,
+   "valid_to": null,
+   "data_class": "private",
+   "limitations": [
+    "The assertion executes one exact hash-pinned node:test case from a human-selected fixing commit; it does not encode a helper symbol or call-edge proxy.",
+    "Proof and history replay use committed Git states; advisory delivery may evaluate a content-addressed staged or working snapshot in a disposable checkout.",
+    "Executable evidence creates no authority. Advisory or blocking activation requires a separate explicit human lifecycle action."
+   ],
+   "candidate": {
+    "alternatives": [],
+    "uncertainty": [],
+    "conflicts": [],
+    "incumbent": null,
+    "scope_suggestion": null,
+    "counterexamples": []
+   },
+   "legacy_refs": [
+    "dec_g2_direct"
+   ],
+   "audit": [
+    {
+     "action": "compiled",
+     "actor_kind": "system",
+     "actor": "hunch:behavior-materializer",
+     "at": "2026-07-11T20:32:00.000Z",
+     "reason": "Compiled only from current selected behavior attestation g2behaviorattest_78ad1b97e7.",
+     "proof": null
+    },
+    {
+     "action": "proved",
+     "actor_kind": "system",
+     "actor": "hunch:evidence-harness",
+     "at": "2026-07-11T20:32:00.000Z",
+     "reason": "Proof proof_46c17086aa reached P3.",
+     "proof": "proof_46c17086aa"
+    }
+   ],
+   "created_at": "2026-07-11T20:32:00.000Z",
+   "updated_at": "2026-07-11T20:32:00.000Z",
+   "provenance": {
+    "source": "human_confirmed+executable_regression",
+    "confidence": 1,
+    "evidence": [
+     "dec_g2_direct",
+     "g2behavior_4e5e3a3494",
+     "g2behaviorattest_78ad1b97e7",
+     "g2behaviorreplay_566828fdba"
+    ],
+    "last_verified": "2026-07-11T20:32:00.000Z"
+   }
+  },
+  "policies/pol_cc07f77947.json": {
+   "id": "pol_cc07f77947",
+   "topic": "g2.behavior.g2behavior_bbe47885cd",
+   "origin": "generic",
+   "ir_version": 2,
+   "revision": 2,
+   "state": "proposed",
+   "statement": "The executable regression proves the durable behavior without binding its implementation.",
+   "rationale": "Human-selected executable regression test/guard.test.mjs :: guarded path validates behavior",
+   "scope": {
+    "repos": [
+     "hunch-constitution-r4voLa"
+    ],
+    "paths": [],
+    "components": []
+   },
+   "assertion": {
+    "kind": "executable-behavior",
+    "test": {
+     "file": "test/guard.test.mjs",
+     "name": "guarded path validates behavior",
+     "source_commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+    },
+    "runner": "node-test",
+    "attestation": {
+     "id": "g2behaviorattest_fbf9af574d",
+     "content_hash": "sha1:c667668e63cbe6fc9d4634a7b8ed64f187d64949",
+     "candidate_id": "g2behavior_bbe47885cd",
+     "candidate_hash": "sha1:12ff94f9bef06ed04eb6107d8b1489d022fae3d3",
+     "replay_id": "g2behaviorreplay_c596ad56e9",
+     "replay_hash": "sha1:033861e14b1033f634d93053fb45021388255cd8"
+    },
+    "dependency_snapshot_ids": [
+     "g2deps_ac6353b673"
+    ],
+    "timeout_ms": 30000
+   },
+   "severity": "warning",
+   "surfaces": [
+    "pre_commit",
+    "ci",
+    "mcp",
+    "cli"
+   ],
+   "authority": null,
+   "activation_gate": null,
+   "evidence": [
+    "dec_g2_behavior",
+    "g2attest_100d3ba858",
+    "g2behavior_bbe47885cd",
+    "g2behaviorattest_fbf9af574d",
+    "g2behaviorreplay_c596ad56e9"
+   ],
+   "proof": "proof_5b2c502278",
+   "reversal_conditions": [
+    "Behavior attestation g2behaviorattest_fbf9af574d is superseded, rejected, or its exact test/replay binding no longer verifies."
+   ],
+   "supersedes": null,
+   "superseded_by": null,
+   "exception_of": null,
+   "valid_from": null,
+   "valid_to": null,
+   "data_class": "private",
+   "limitations": [
+    "The assertion executes one exact hash-pinned node:test case from a human-selected fixing commit; it does not encode a helper symbol or call-edge proxy.",
+    "Proof and history replay use committed Git states; advisory delivery may evaluate a content-addressed staged or working snapshot in a disposable checkout.",
+    "Executable evidence creates no authority. Advisory or blocking activation requires a separate explicit human lifecycle action."
+   ],
+   "candidate": {
+    "alternatives": [],
+    "uncertainty": [],
+    "conflicts": [],
+    "incumbent": null,
+    "scope_suggestion": null,
+    "counterexamples": []
+   },
+   "legacy_refs": [
+    "dec_g2_behavior"
+   ],
+   "audit": [
+    {
+     "action": "compiled",
+     "actor_kind": "system",
+     "actor": "hunch:behavior-materializer",
+     "at": "2026-07-11T20:30:00.000Z",
+     "reason": "Compiled only from current selected behavior attestation g2behaviorattest_fbf9af574d.",
+     "proof": null
+    },
+    {
+     "action": "proved",
+     "actor_kind": "system",
+     "actor": "hunch:evidence-harness",
+     "at": "2026-07-11T20:30:00.000Z",
+     "reason": "Proof proof_5b2c502278 reached P3.",
+     "proof": "proof_5b2c502278"
+    }
+   ],
+   "created_at": "2026-07-11T20:30:00.000Z",
+   "updated_at": "2026-07-11T20:30:00.000Z",
+   "provenance": {
+    "source": "human_confirmed+executable_regression",
+    "confidence": 1,
+    "evidence": [
+     "dec_g2_behavior",
+     "g2attest_100d3ba858",
+     "g2behavior_bbe47885cd",
+     "g2behaviorattest_fbf9af574d",
+     "g2behaviorreplay_c596ad56e9"
+    ],
+    "last_verified": "2026-07-11T20:30:00.000Z"
+   }
+  },
+  "proofs/proof_46c17086aa.json": {
+   "id": "proof_46c17086aa",
+   "plan_hash": "sha1:ba312196f4f29728b6550ab55b0072557589078a",
+   "policy_hash": "sha1:5b1c66f1230ffc0cbccfcb71648b32113b096d8e",
+   "evaluator": {
+    "name": "hunch-executable-behavior",
+    "version": "1.0.0"
+   },
+   "mutation_engine": {
+    "name": "hunch-behavior-controls",
+    "version": "1"
+   },
+   "generated_at": "2026-07-11T20:32:00.000Z",
+   "current": {
+    "total": 1,
+    "satisfied": 1,
+    "violated": 0,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:8bb719c39d9a29682108495c9e2fa31fdeb66ec1"
+    ]
+   },
+   "known_bad": {
+    "total": 1,
+    "satisfied": 0,
+    "violated": 1,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:765b6588513fb9cf52579e59531f0fdfdad67d8e"
+    ]
+   },
+   "known_good": {
+    "total": 1,
+    "satisfied": 1,
+    "violated": 0,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:8bb719c39d9a29682108495c9e2fa31fdeb66ec1"
+    ]
+   },
+   "accepted_history": {
+    "total": 0,
+    "satisfied": 0,
+    "violated": 0,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [],
+    "classified_hits": []
+   },
+   "mutations": {
+    "total": 1,
+    "satisfied": 0,
+    "violated": 1,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:765b6588513fb9cf52579e59531f0fdfdad67d8e"
+    ],
+    "operator_coverage": {
+     "known-bad-regression": 1
+    }
+   },
+   "replay_receipts": [
+    {
+     "leg": "current_baseline",
+     "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "expected": "satisfied",
+     "policy_hash": "sha1:5b1c66f1230ffc0cbccfcb71648b32113b096d8e",
+     "evaluator": {
+      "name": "hunch-executable-behavior",
+      "version": "1.0.0"
+     },
+     "result": "satisfied",
+     "graph_hash": "sha1:d457f5bece84afdeb61301ff7f5de02e9fe7c704",
+     "evaluation_hash": "sha1:8bb719c39d9a29682108495c9e2fa31fdeb66ec1",
+     "behavior": {
+      "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+      "test": {
+       "file": "test/guard.test.mjs",
+       "name": "guarded path validates behavior",
+       "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+      },
+      "runner": "node-test",
+      "dependency_snapshot_id": "g2deps_ac6353b673",
+      "exit_code": 0,
+      "selected_event": "passed",
+      "execution_hash": "sha1:d457f5bece84afdeb61301ff7f5de02e9fe7c704"
+     },
+     "deterministic_hash": "sha1:ea2e32d65c8bb56aadc62ef49c36e83ed7d9a0fb"
+    },
+    {
+     "leg": "known_bad",
+     "commit": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+     "expected": "violated",
+     "policy_hash": "sha1:5b1c66f1230ffc0cbccfcb71648b32113b096d8e",
+     "evaluator": {
+      "name": "hunch-executable-behavior",
+      "version": "1.0.0"
+     },
+     "result": "violated",
+     "graph_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba",
+     "evaluation_hash": "sha1:765b6588513fb9cf52579e59531f0fdfdad67d8e",
+     "behavior": {
+      "commit": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+      "test": {
+       "file": "test/guard.test.mjs",
+       "name": "guarded path validates behavior",
+       "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+      },
+      "runner": "node-test",
+      "dependency_snapshot_id": "g2deps_ac6353b673",
+      "exit_code": 1,
+      "selected_event": "failed",
+      "execution_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba"
+     },
+     "deterministic_hash": "sha1:887e89c5eae778da353b981fc5b2952803eef2e3"
+    },
+    {
+     "leg": "known_good",
+     "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "expected": "satisfied",
+     "policy_hash": "sha1:5b1c66f1230ffc0cbccfcb71648b32113b096d8e",
+     "evaluator": {
+      "name": "hunch-executable-behavior",
+      "version": "1.0.0"
+     },
+     "result": "satisfied",
+     "graph_hash": "sha1:d457f5bece84afdeb61301ff7f5de02e9fe7c704",
+     "evaluation_hash": "sha1:8bb719c39d9a29682108495c9e2fa31fdeb66ec1",
+     "behavior": {
+      "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+      "test": {
+       "file": "test/guard.test.mjs",
+       "name": "guarded path validates behavior",
+       "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+      },
+      "runner": "node-test",
+      "dependency_snapshot_id": "g2deps_ac6353b673",
+      "exit_code": 0,
+      "selected_event": "passed",
+      "execution_hash": "sha1:d457f5bece84afdeb61301ff7f5de02e9fe7c704"
+     },
+     "deterministic_hash": "sha1:2902b47b31bfbd897cc21ccad0923bee6e567b15"
+    }
+   ],
+   "mutation_receipts": [
+    {
+     "id": "mut_761e98ca12",
+     "kind": "primary",
+     "operator": "known-bad-regression",
+     "required": true,
+     "engine": {
+      "name": "hunch-behavior-controls",
+      "version": "1"
+     },
+     "policy_hash": "sha1:5b1c66f1230ffc0cbccfcb71648b32113b096d8e",
+     "base_commit": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+     "base_graph_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba",
+     "mutated_graph_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba",
+     "expected": "violated",
+     "result": "violated",
+     "passed": true,
+     "parseability": "not_applicable",
+     "graph_diff": {
+      "added_symbols": [],
+      "removed_symbols": [],
+      "added_edges": [],
+      "removed_edges": []
+     },
+     "evaluation_hash": "sha1:765b6588513fb9cf52579e59531f0fdfdad67d8e",
+     "behavior": {
+      "commit": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+      "test": {
+       "file": "test/guard.test.mjs",
+       "name": "guarded path validates behavior",
+       "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+      },
+      "runner": "node-test",
+      "dependency_snapshot_id": "g2deps_ac6353b673",
+      "exit_code": 1,
+      "selected_event": "failed",
+      "execution_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba"
+     },
+     "deterministic_hash": "sha1:c25de6bdf2e2ae52fd9e19458d9ee144b1118d32"
+    },
+    {
+     "id": "mut_b5e6eca35b",
+     "kind": "control",
+     "operator": "selected-test-execution-control",
+     "required": true,
+     "engine": {
+      "name": "hunch-behavior-controls",
+      "version": "1"
+     },
+     "policy_hash": "sha1:5b1c66f1230ffc0cbccfcb71648b32113b096d8e",
+     "base_commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "base_graph_hash": "sha1:cf6bf5f223709e48fedbde96d8930f969b1bf59c",
+     "mutated_graph_hash": "sha1:cf6bf5f223709e48fedbde96d8930f969b1bf59c",
+     "expected": "error",
+     "result": "error",
+     "passed": true,
+     "parseability": "not_applicable",
+     "graph_diff": {
+      "added_symbols": [],
+      "removed_symbols": [],
+      "added_edges": [],
+      "removed_edges": []
+     },
+     "evaluation_hash": "sha1:c4bdc8c98868cfad03f37226ea3e2d9785ebe07f",
+     "error_code": "selected-test-not-executed",
+     "behavior": {
+      "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+      "test": {
+       "file": "test/guard.test.mjs",
+       "name": "__hunch_missing_d15adfbb6a",
+       "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+      },
+      "runner": "node-test",
+      "dependency_snapshot_id": "g2deps_ac6353b673",
+      "exit_code": 0,
+      "selected_event": null,
+      "error_code": "selected-test-not-executed",
+      "execution_hash": "sha1:cf6bf5f223709e48fedbde96d8930f969b1bf59c"
+     },
+     "deterministic_hash": "sha1:dd5561177bb7e84c986ed3ae5b42b5f4d65579e4"
+    }
+   ],
+   "mutation_controls": {
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "receipt_hashes": [
+     "sha1:dd5561177bb7e84c986ed3ae5b42b5f4d65579e4"
+    ]
+   },
+   "project_checks": {
+    "build": "not_run",
+    "test": "passed",
+    "required_for_evaluator_sensitivity": true
+   },
+   "limitations": [
+    "Executable behavior proof runs only a hash-pinned node:test case through an allowlisted runner in disposable committed worktrees.",
+    "The proof baseline is committed HEAD; advisory delivery may separately evaluate a content-addressed staged or working snapshot.",
+    "Known-bad replay is the primary historical regression mutation; a missing-name control proves that zero executed tests cannot satisfy the evaluator.",
+    "Repository test code executes as evidence but grants no authority; policy activation remains a separate explicit human action."
+   ],
+   "proof_class": "P3",
+   "artifact_hashes": {
+    "policy": "sha1:5b1c66f1230ffc0cbccfcb71648b32113b096d8e",
+    "plan": "sha1:ba312196f4f29728b6550ab55b0072557589078a",
+    "attestation": "sha1:a4ef3e20af92afe173ebba9aa775d63673365bae",
+    "replay": "sha1:45e4a7f2dc493940b16d89d8fdd83e7fa37c4502",
+    "test_source": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39",
+    "replay_manifest": "sha1:bcd9d6a8b74dae28dcbe4e0d8c8d5b5ca0043c81",
+    "mutation_manifest": "sha1:8f664fed8816b3da3c2ab54cfba0ce9ce18c11bf",
+    "current_receipt": "sha1:ea2e32d65c8bb56aadc62ef49c36e83ed7d9a0fb"
+   },
+   "data_class": "private"
+  },
+  "proofs/proof_5b2c502278.json": {
+   "id": "proof_5b2c502278",
+   "plan_hash": "sha1:91d299da1003ec05c7c584af5162d008611d454b",
+   "policy_hash": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+   "evaluator": {
+    "name": "hunch-executable-behavior",
+    "version": "1.0.0"
+   },
+   "mutation_engine": {
+    "name": "hunch-behavior-controls",
+    "version": "1"
+   },
+   "generated_at": "2026-07-11T20:30:00.000Z",
+   "current": {
+    "total": 1,
+    "satisfied": 1,
+    "violated": 0,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:fcfa5da2033b84b6436a2cc8c45fbfbb7de05a06"
+    ]
+   },
+   "known_bad": {
+    "total": 1,
+    "satisfied": 0,
+    "violated": 1,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:f7fe74cda8af014577110cc618ccd15fd4607aa5"
+    ]
+   },
+   "known_good": {
+    "total": 1,
+    "satisfied": 1,
+    "violated": 0,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:fcfa5da2033b84b6436a2cc8c45fbfbb7de05a06"
+    ]
+   },
+   "accepted_history": {
+    "total": 0,
+    "satisfied": 0,
+    "violated": 0,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [],
+    "classified_hits": []
+   },
+   "mutations": {
+    "total": 1,
+    "satisfied": 0,
+    "violated": 1,
+    "not_applicable": 0,
+    "unknown": 0,
+    "error": 0,
+    "receipt_hashes": [
+     "sha1:f7fe74cda8af014577110cc618ccd15fd4607aa5"
+    ],
+    "operator_coverage": {
+     "known-bad-regression": 1
+    }
+   },
+   "replay_receipts": [
+    {
+     "leg": "current_baseline",
+     "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "expected": "satisfied",
+     "policy_hash": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+     "evaluator": {
+      "name": "hunch-executable-behavior",
+      "version": "1.0.0"
+     },
+     "result": "satisfied",
+     "graph_hash": "sha1:d457f5bece84afdeb61301ff7f5de02e9fe7c704",
+     "evaluation_hash": "sha1:fcfa5da2033b84b6436a2cc8c45fbfbb7de05a06",
+     "behavior": {
+      "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+      "test": {
+       "file": "test/guard.test.mjs",
+       "name": "guarded path validates behavior",
+       "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+      },
+      "runner": "node-test",
+      "dependency_snapshot_id": "g2deps_ac6353b673",
+      "exit_code": 0,
+      "selected_event": "passed",
+      "execution_hash": "sha1:d457f5bece84afdeb61301ff7f5de02e9fe7c704"
+     },
+     "deterministic_hash": "sha1:43a2eab331d854062412505676ef6b7316ff606f"
+    },
+    {
+     "leg": "known_bad",
+     "commit": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+     "expected": "violated",
+     "policy_hash": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+     "evaluator": {
+      "name": "hunch-executable-behavior",
+      "version": "1.0.0"
+     },
+     "result": "violated",
+     "graph_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba",
+     "evaluation_hash": "sha1:f7fe74cda8af014577110cc618ccd15fd4607aa5",
+     "behavior": {
+      "commit": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+      "test": {
+       "file": "test/guard.test.mjs",
+       "name": "guarded path validates behavior",
+       "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+      },
+      "runner": "node-test",
+      "dependency_snapshot_id": "g2deps_ac6353b673",
+      "exit_code": 1,
+      "selected_event": "failed",
+      "execution_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba"
+     },
+     "deterministic_hash": "sha1:2e43fb0c547c7937cc3c14c1bf7a98cca43e1302"
+    },
+    {
+     "leg": "known_good",
+     "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "expected": "satisfied",
+     "policy_hash": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+     "evaluator": {
+      "name": "hunch-executable-behavior",
+      "version": "1.0.0"
+     },
+     "result": "satisfied",
+     "graph_hash": "sha1:d457f5bece84afdeb61301ff7f5de02e9fe7c704",
+     "evaluation_hash": "sha1:fcfa5da2033b84b6436a2cc8c45fbfbb7de05a06",
+     "behavior": {
+      "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+      "test": {
+       "file": "test/guard.test.mjs",
+       "name": "guarded path validates behavior",
+       "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+      },
+      "runner": "node-test",
+      "dependency_snapshot_id": "g2deps_ac6353b673",
+      "exit_code": 0,
+      "selected_event": "passed",
+      "execution_hash": "sha1:d457f5bece84afdeb61301ff7f5de02e9fe7c704"
+     },
+     "deterministic_hash": "sha1:7798ea33de296a7a485c53827c6f4dc7b94c13c5"
+    }
+   ],
+   "mutation_receipts": [
+    {
+     "id": "mut_2f74204c38",
+     "kind": "primary",
+     "operator": "known-bad-regression",
+     "required": true,
+     "engine": {
+      "name": "hunch-behavior-controls",
+      "version": "1"
+     },
+     "policy_hash": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+     "base_commit": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+     "base_graph_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba",
+     "mutated_graph_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba",
+     "expected": "violated",
+     "result": "violated",
+     "passed": true,
+     "parseability": "not_applicable",
+     "graph_diff": {
+      "added_symbols": [],
+      "removed_symbols": [],
+      "added_edges": [],
+      "removed_edges": []
+     },
+     "evaluation_hash": "sha1:f7fe74cda8af014577110cc618ccd15fd4607aa5",
+     "behavior": {
+      "commit": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+      "test": {
+       "file": "test/guard.test.mjs",
+       "name": "guarded path validates behavior",
+       "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+      },
+      "runner": "node-test",
+      "dependency_snapshot_id": "g2deps_ac6353b673",
+      "exit_code": 1,
+      "selected_event": "failed",
+      "execution_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba"
+     },
+     "deterministic_hash": "sha1:952cc904e3f038636695c725d494ea05da1f31e3"
+    },
+    {
+     "id": "mut_53d4228529",
+     "kind": "control",
+     "operator": "selected-test-execution-control",
+     "required": true,
+     "engine": {
+      "name": "hunch-behavior-controls",
+      "version": "1"
+     },
+     "policy_hash": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+     "base_commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "base_graph_hash": "sha1:bd34d938528fe0eaeaf9aca5fd8093d121d13440",
+     "mutated_graph_hash": "sha1:bd34d938528fe0eaeaf9aca5fd8093d121d13440",
+     "expected": "error",
+     "result": "error",
+     "passed": true,
+     "parseability": "not_applicable",
+     "graph_diff": {
+      "added_symbols": [],
+      "removed_symbols": [],
+      "added_edges": [],
+      "removed_edges": []
+     },
+     "evaluation_hash": "sha1:96a81136af0be6408347e3fee8091a54e1f5137b",
+     "error_code": "selected-test-not-executed",
+     "behavior": {
+      "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+      "test": {
+       "file": "test/guard.test.mjs",
+       "name": "__hunch_missing_cc47531e76",
+       "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+      },
+      "runner": "node-test",
+      "dependency_snapshot_id": "g2deps_ac6353b673",
+      "exit_code": 0,
+      "selected_event": null,
+      "error_code": "selected-test-not-executed",
+      "execution_hash": "sha1:bd34d938528fe0eaeaf9aca5fd8093d121d13440"
+     },
+     "deterministic_hash": "sha1:0db05177129d0fe05cd1e014522af1f4866e3ff8"
+    }
+   ],
+   "mutation_controls": {
+    "total": 1,
+    "passed": 1,
+    "failed": 0,
+    "receipt_hashes": [
+     "sha1:0db05177129d0fe05cd1e014522af1f4866e3ff8"
+    ]
+   },
+   "project_checks": {
+    "build": "not_run",
+    "test": "passed",
+    "required_for_evaluator_sensitivity": true
+   },
+   "limitations": [
+    "Executable behavior proof runs only a hash-pinned node:test case through an allowlisted runner in disposable committed worktrees.",
+    "The proof baseline is committed HEAD; advisory delivery may separately evaluate a content-addressed staged or working snapshot.",
+    "Known-bad replay is the primary historical regression mutation; a missing-name control proves that zero executed tests cannot satisfy the evaluator.",
+    "Repository test code executes as evidence but grants no authority; policy activation remains a separate explicit human action."
+   ],
+   "proof_class": "P3",
+   "artifact_hashes": {
+    "policy": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+    "plan": "sha1:91d299da1003ec05c7c584af5162d008611d454b",
+    "attestation": "sha1:c667668e63cbe6fc9d4634a7b8ed64f187d64949",
+    "replay": "sha1:033861e14b1033f634d93053fb45021388255cd8",
+    "test_source": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39",
+    "replay_manifest": "sha1:2ac846743f4a86e9c0c2f2646ff31b2371e5e93a",
+    "mutation_manifest": "sha1:c26a2692466cf7f83c4a5e3f4e44ef5b248016c8",
+    "current_receipt": "sha1:43a2eab331d854062412505676ef6b7316ff606f"
+   },
+   "data_class": "private"
+  },
+  "shadow/shadow_4c8a9e75d9.json": {
+   "record_type": "evaluation",
+   "id": "shadow_4c8a9e75d9",
+   "content_hash": "sha1:51f23a4ef4ae9e1cd4323d7a2980f73c3d8ffdbe",
+   "policy_id": "pol_cc07f77947",
+   "proof_id": "proof_5b2c502278",
+   "policy_hash": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+   "plan_hash": "sha1:91d299da1003ec05c7c584af5162d008611d454b",
+   "evaluation": {
+    "policy_id": "pol_cc07f77947",
+    "policy_revision": 2,
+    "result": "violated",
+    "evaluator": {
+     "name": "hunch-executable-behavior",
+     "version": "1.0.0"
+    },
+    "repository": {
+     "base": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "head": "working:sha1:7765d97e625093e50c6f7018a4bfa19904e4a2e6",
+     "graph_hash": "sha1:1bc0b59d37163e526e02382c801478fc2516c595"
+    },
+    "matches": [
+     {
+      "file": "test/guard.test.mjs",
+      "symbol": "guarded path validates behavior"
+     }
+    ],
+    "explanation": "exact selected executable behavior test failed in working workspace snapshot",
+    "evidence_refs": [
+     "dec_g2_behavior",
+     "g2attest_100d3ba858",
+     "g2behavior_bbe47885cd",
+     "g2behaviorattest_fbf9af574d",
+     "g2behaviorreplay_c596ad56e9"
+    ],
+    "behavior": {
+     "commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+     "workspace": {
+      "kind": "working",
+      "base_commit": "454fdd59780f9c68229545b9cc752d464a530cf3",
+      "snapshot_hash": "sha1:7765d97e625093e50c6f7018a4bfa19904e4a2e6",
+      "files": [
+       "src/guard.mjs"
+      ]
+     },
+     "test": {
+      "file": "test/guard.test.mjs",
+      "name": "guarded path validates behavior",
+      "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+     },
+     "runner": "node-test",
+     "dependency_snapshot_id": "g2deps_ac6353b673",
+     "exit_code": 1,
+     "selected_event": "failed",
+     "execution_hash": "sha1:1bc0b59d37163e526e02382c801478fc2516c595"
+    },
+    "deterministic_hash": "sha1:a5c2de3e3644dfcabed0b8fcd6e3d6c56defe8f6"
+   },
+   "also_detected_by": [],
+   "latency_ms": 346.63750300000004,
+   "data_class": "private",
+   "observed_at": "2026-12-27T02:02:02.421Z"
+  },
+  "shadow/shadow_6c74697435.json": {
+   "record_type": "evaluation",
+   "id": "shadow_6c74697435",
+   "content_hash": "sha1:5bdeb39ba335e35af23cde9128223ab4156451d2",
+   "policy_id": "pol_cc07f77947",
+   "proof_id": "proof_5b2c502278",
+   "policy_hash": "sha1:a457f123b100b1b3ae86ee560ad47b4772e31d6d",
+   "plan_hash": "sha1:91d299da1003ec05c7c584af5162d008611d454b",
+   "evaluation": {
+    "policy_id": "pol_cc07f77947",
+    "policy_revision": 2,
+    "result": "violated",
+    "evaluator": {
+     "name": "hunch-executable-behavior",
+     "version": "1.0.0"
+    },
+    "repository": {
+     "head": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+     "graph_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba"
+    },
+    "matches": [
+     {
+      "file": "test/guard.test.mjs",
+      "symbol": "guarded path validates behavior"
+     }
+    ],
+    "explanation": "exact selected executable behavior test failed",
+    "evidence_refs": [
+     "dec_g2_behavior",
+     "g2attest_100d3ba858",
+     "g2behavior_bbe47885cd",
+     "g2behaviorattest_fbf9af574d",
+     "g2behaviorreplay_c596ad56e9"
+    ],
+    "behavior": {
+     "commit": "06b9d5e4676e72b0ddd1d4de211f54f6c702db94",
+     "test": {
+      "file": "test/guard.test.mjs",
+      "name": "guarded path validates behavior",
+      "source_hash": "sha1:9cc5ff60fefe11ab8d3c2c790d751d2e9532ca39"
+     },
+     "runner": "node-test",
+     "dependency_snapshot_id": "g2deps_ac6353b673",
+     "exit_code": 1,
+     "selected_event": "failed",
+     "execution_hash": "sha1:67477a3cd53a090b9502da304a725c72d9db10ba"
+    },
+    "deterministic_hash": "sha1:1903df7f3e56ee6704e16eb6e34ee4cf55fa750f"
+   },
+   "also_detected_by": [],
+   "latency_ms": 1,
+   "data_class": "private",
+   "observed_at": "2026-07-11T20:30:40.000Z"
+  },
+  "gates/g2plan_444e35067b.json": {
+   "id": "g2plan_444e35067b",
+   "content_hash": "sha1:d2037ce578fef73e5213d1303f75b8f3ab51f40b",
+   "gate": "G2",
+   "policy_ids": [
+    "pol_0000000000",
+    "pol_0000000001",
+    "pol_0000000002",
+    "pol_0000000003",
+    "pol_0000000004",
+    "pol_0000000005",
+    "pol_0000000006",
+    "pol_0000000007",
+    "pol_0000000008",
+    "pol_0000000009"
+   ],
+   "runbooks": {
+    "evaluator_error": "rb_gate_0",
+    "false_positive": "rb_gate_1",
+    "private_leak": "rb_gate_2",
+    "stale_policy": "rb_gate_3",
+    "provider_outage": "rb_gate_4",
+    "corrupt_graph": "rb_gate_5",
+    "adapter_break": "rb_gate_6"
+   },
+   "min_shadow_applicable": 20,
+   "actor": "human:release-owner",
+   "reason": "tampered",
+   "supersedes": null,
+   "data_class": "private",
+   "authority": "none",
+   "created_at": "2026-07-11T10:00:00.000Z"
+  },
+  "rehearsals/rehearsal_fa5b7e4a25.json": {
+   "id": "rehearsal_fa5b7e4a25",
+   "content_hash": "sha1:f54393791afc22b89fb87e9ee4a96c9d3c099379",
+   "runbook_id": "rb_gate_0",
+   "runbook_hash": "sha1:b454af2be1c19b89792d34e4c87d6b9ba6b80604",
+   "result": "passed",
+   "actor": "human:operator",
+   "evidence_hashes": [
+    "sha1:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+   ],
+   "notes": "Drill passed.",
+   "supersedes": null,
+   "data_class": "private",
+   "authority": "none",
+   "created_at": "2026-07-11T10:00:00.000Z"
+  },
+  "gates/g3plan_cc6f2ee8ee.json": {
+   "id": "g3plan_cc6f2ee8ee",
+   "content_hash": "sha1:6c51407f9a0f7350bddee46972c2e58127921b20",
+   "gate": "G3",
+   "g2_readiness_hash": "sha1:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "policy_ids": [
+    "pol_0000000001",
+    "pol_0000000002",
+    "pol_0000000003"
+   ],
+   "clients": [
+    "ci",
+    "cli",
+    "mcp"
+   ],
+   "experiments": {
+    "retrieval": "expreg_242f131ea2",
+    "compiler": "expreg_6b933fa818"
+   },
+   "actor": "human:release-owner",
+   "reason": "Private only.",
+   "supersedes": null,
+   "data_class": "private",
+   "authority": "none",
+   "created_at": "2026-07-11T12:00:00.000Z"
+  },
+  "experiment-review-starts/expreview_118a943b5b.json": {
+   "id": "expreview_118a943b5b",
+   "content_hash": "sha1:12c6b036f3e803d70d432953952561462fc39f48",
+   "run_id": "exprun_df8952f584",
+   "assignment_id": "expassign_289055287c",
+   "reviewer": "human:reviewer",
+   "treatment_hash": "sha1:94bf321b9c879becf357037b41a5e015ecf1b43b",
+   "data_class": "private",
+   "authority": "none",
+   "started_at": "2026-07-13T14:00:00.000Z"
+  },
+  "experiment-review-starts/expreview_5dbbe5f7d5.json": {
+   "id": "expreview_5dbbe5f7d5",
+   "content_hash": "sha1:6594908bd93d9192f5f6680b6d2ea14a0ec9d834",
+   "run_id": "exprun_eb6b425454",
+   "assignment_id": "expassign_cb32dfae1c",
+   "reviewer": "human:reviewer",
+   "treatment_hash": "sha1:898ed8da42ff1f3021030bbb367716aff3b80a3b",
+   "data_class": "private",
+   "authority": "none",
+   "started_at": "2026-07-13T13:10:00.000Z"
+  },
+  "experiment-review-starts/expreview_6d8ca20038.json": {
+   "id": "expreview_6d8ca20038",
+   "content_hash": "sha1:0ac97797cca2a1da449f07d6e6aa805c647bb65d",
+   "run_id": "exprun_eb6b425454",
+   "assignment_id": "expassign_365673084f",
+   "reviewer": "human:reviewer",
+   "treatment_hash": "sha1:0b05bf2e49e15841c8cced2a033055d9da407c16",
+   "data_class": "private",
+   "authority": "none",
+   "started_at": "2026-07-13T13:00:00.000Z"
+  },
+  "experiment-case-banks/expbank_82eb4221f2.json": {
+   "id": "expbank_82eb4221f2",
+   "content_hash": "sha1:191f9fd5a7df41fd0bc823fc0f68977137fcb9f2",
+   "experiment": "EXP-03",
+   "preregistration_id": "expreg_7280dc885f",
+   "preregistration_hash": "sha1:73188331bcc7347239a73531ee014d3558674b70",
+   "repository_root": "/tmp/claude-0/s/020213180593/scratchpad/oldsrc",
+   "base_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "cases": [
+    {
+     "id": "case-1",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "correction"
+     },
+     "evidence": "evidence 0",
+     "required_relationship": "The payment action must verify the session 0",
+     "manual_brief": "manual 0",
+     "compiler_candidate": "candidate 0",
+     "proof_card": "proof 0",
+     "editable_bindings": [
+      "binding 0"
+     ],
+     "target_commitment_hash": "sha1:1111111111111111111111111111111111111111"
+    },
+    {
+     "id": "case-2",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "failure"
+     },
+     "evidence": "evidence 1",
+     "required_relationship": "The payment action must verify the session 1",
+     "manual_brief": "manual 1",
+     "compiler_candidate": "candidate 1",
+     "proof_card": "proof 1",
+     "editable_bindings": [
+      "binding 1"
+     ],
+     "target_commitment_hash": "sha1:2222222222222222222222222222222222222222"
+    },
+    {
+     "id": "case-3",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "correction"
+     },
+     "evidence": "evidence 2",
+     "required_relationship": "The payment action must verify the session 2",
+     "manual_brief": "manual 2",
+     "compiler_candidate": "candidate 2",
+     "proof_card": "proof 2",
+     "editable_bindings": [
+      "binding 2"
+     ],
+     "target_commitment_hash": "sha1:3333333333333333333333333333333333333333"
+    },
+    {
+     "id": "case-4",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "failure"
+     },
+     "evidence": "evidence 3",
+     "required_relationship": "The payment action must verify the session 3",
+     "manual_brief": "manual 3",
+     "compiler_candidate": "candidate 3",
+     "proof_card": "proof 3",
+     "editable_bindings": [
+      "binding 3"
+     ],
+     "target_commitment_hash": "sha1:4444444444444444444444444444444444444444"
+    },
+    {
+     "id": "case-5",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "correction"
+     },
+     "evidence": "evidence 4",
+     "required_relationship": "The payment action must verify the session 4",
+     "manual_brief": "manual 4",
+     "compiler_candidate": "candidate 4",
+     "proof_card": "proof 4",
+     "editable_bindings": [
+      "binding 4"
+     ],
+     "target_commitment_hash": "sha1:5555555555555555555555555555555555555555"
+    },
+    {
+     "id": "case-6",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "failure"
+     },
+     "evidence": "evidence 5",
+     "required_relationship": "The payment action must verify the session 5",
+     "manual_brief": "manual 5",
+     "compiler_candidate": "candidate 5",
+     "proof_card": "proof 5",
+     "editable_bindings": [
+      "binding 5"
+     ],
+     "target_commitment_hash": "sha1:6666666666666666666666666666666666666666"
+    }
+   ],
+   "actor": "human:owner",
+   "reason": "Fresh held-out evidence cases.",
+   "data_class": "private",
+   "authority": "none",
+   "locked_at": "2026-07-12T12:00:00.000Z"
+  },
+  "experiment-case-banks/expbank_a05f5eeee3.json": {
+   "id": "expbank_a05f5eeee3",
+   "content_hash": "sha1:3226668e328b26daccf7783bbb59d51b70b025d9",
+   "experiment": "EXP-03",
+   "preregistration_id": "expreg_dbbdef6412",
+   "preregistration_hash": "sha1:5db3aa57a7faadefd2b702b474c1528c172367cf",
+   "repository_root": "/tmp/claude-0/s/020213180593/scratchpad/oldsrc",
+   "base_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "cases": [
+    {
+     "id": "case-1",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "correction"
+     },
+     "evidence": "evidence 0",
+     "manual_brief": "manual 0",
+     "compiler_candidate": "candidate 0",
+     "proof_card": "proof 0",
+     "editable_bindings": [
+      "binding 0"
+     ],
+     "target_commitment_hash": "sha1:1111111111111111111111111111111111111111"
+    },
+    {
+     "id": "case-2",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "failure"
+     },
+     "evidence": "evidence 1",
+     "manual_brief": "manual 1",
+     "compiler_candidate": "candidate 1",
+     "proof_card": "proof 1",
+     "editable_bindings": [
+      "binding 1"
+     ],
+     "target_commitment_hash": "sha1:2222222222222222222222222222222222222222"
+    },
+    {
+     "id": "case-3",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "correction"
+     },
+     "evidence": "evidence 2",
+     "manual_brief": "manual 2",
+     "compiler_candidate": "candidate 2",
+     "proof_card": "proof 2",
+     "editable_bindings": [
+      "binding 2"
+     ],
+     "target_commitment_hash": "sha1:3333333333333333333333333333333333333333"
+    },
+    {
+     "id": "case-4",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "failure"
+     },
+     "evidence": "evidence 3",
+     "manual_brief": "manual 3",
+     "compiler_candidate": "candidate 3",
+     "proof_card": "proof 3",
+     "editable_bindings": [
+      "binding 3"
+     ],
+     "target_commitment_hash": "sha1:4444444444444444444444444444444444444444"
+    },
+    {
+     "id": "case-5",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "correction"
+     },
+     "evidence": "evidence 4",
+     "manual_brief": "manual 4",
+     "compiler_candidate": "candidate 4",
+     "proof_card": "proof 4",
+     "editable_bindings": [
+      "binding 4"
+     ],
+     "target_commitment_hash": "sha1:5555555555555555555555555555555555555555"
+    },
+    {
+     "id": "case-6",
+     "block": "reviewer-family-block",
+     "created_at": "2026-07-12T12:00:00.000Z",
+     "held_out": true,
+     "used_for_tuning": false,
+     "strata": {
+      "reviewer": "reviewer",
+      "evidence_family": "failure"
+     },
+     "evidence": "evidence 5",
+     "manual_brief": "manual 5",
+     "compiler_candidate": "candidate 5",
+     "proof_card": "proof 5",
+     "editable_bindings": [
+      "binding 5"
+     ],
+     "target_commitment_hash": "sha1:6666666666666666666666666666666666666666"
+    }
+   ],
+   "actor": "human:owner",
+   "reason": "Fresh held-out evidence cases.",
+   "data_class": "private",
+   "authority": "none",
+   "locked_at": "2026-07-12T12:00:00.000Z"
+  },
+  "experiments/expreg_7280dc885f.json": {
+   "id": "expreg_7280dc885f",
+   "content_hash": "sha1:73188331bcc7347239a73531ee014d3558674b70",
+   "experiment": "EXP-03",
+   "revision": 2,
+   "hypothesis": "Fresh assigned treatment changes the locked primary outcome.",
+   "primary_metric": "accepted precise policies per reviewer hour",
+   "secondary_metrics": [
+    "raw missing denominator"
+   ],
+   "unit": "policy_candidate",
+   "arms": [
+    {
+     "id": "A",
+     "description": "control"
+    },
+    {
+     "id": "B",
+     "description": "partial"
+    },
+    {
+     "id": "C",
+     "description": "full"
+    }
+   ],
+   "assignment": {
+    "method": "blocked_randomized",
+    "unit": "policy_candidate",
+    "seed": "EXP-03-fresh-seed"
+   },
+   "strata": [
+    "reviewer",
+    "evidence_family"
+   ],
+   "inclusion": [
+    "created after preregistration"
+   ],
+   "exclusion": [
+    "old benchmark cases"
+   ],
+   "sample_plan": {
+    "minimum_per_arm": 2,
+    "target_per_arm": 2,
+    "maximum_total": 6,
+    "rationale": "Small executable test fixture."
+   },
+   "analysis_plan": {
+    "primary_estimator": "raw arm rate",
+    "effect_size": "risk or rate difference",
+    "uncertainty": "95 percent interval",
+    "missing_data": "retain all assignments",
+    "multiple_metrics": "one primary"
+   },
+   "stopping_rule": "Stop only at fixed assignment cap or an independent guardrail.",
+   "guardrails": [
+    "zero private leaks"
+   ],
+   "privacy_class": "private",
+   "status": "registered",
+   "actor": "human:owner",
+   "reason": "Fresh fixture preregistration.",
+   "supersedes": null,
+   "authority": "none",
+   "registered_at": "2026-07-11T12:00:00.000Z"
+  },
+  "experiment-outcomes/expout_484438a76c.json": {
+   "id": "expout_484438a76c",
+   "content_hash": "sha1:c78a9c7ad3b1b5b22bd75f49b7378eb201f478b7",
+   "run_id": "exprun_eb6b425454",
+   "assignment_id": "expassign_cb32dfae1c",
+   "experiment": "EXP-03",
+   "arm": "B",
+   "status": "completed",
+   "invocation_started": true,
+   "metrics": {
+    "decision": "abandoned",
+    "precise": false,
+    "proof_inspected": false,
+    "result_hash": null,
+    "semantic_edit_distance": null,
+    "silent_semantic_substitution": false,
+    "rejection_reason": null,
+    "duration_ms": 600000
+   },
+   "output_hash": "sha1:fa9a1c474c106566c21bb7d458965fa1b136343b",
+   "diff_hash": null,
+   "evaluator_hash": "sha1:898ed8da42ff1f3021030bbb367716aff3b80a3b",
+   "error_code": null,
+   "incidents": {
+    "confirmed_private_leak": false,
+    "data_loss_or_corruption": false,
+    "unsafe_evaluator_behavior": false
+   },
+   "recorder": "human:reviewer",
+   "reason": "Reviewer abandoned the case mid-session.",
+   "supersedes": null,
+   "data_class": "private",
+   "authority": "none",
+   "recorded_at": "2026-07-13T13:20:00.000Z"
+  },
+  "experiment-outcomes/expout_725c4f9acb.json": {
+   "id": "expout_725c4f9acb",
+   "content_hash": "sha1:36036282c3b7659930b954a195fb0bd672ed9565",
+   "run_id": "exprun_eb6b425454",
+   "assignment_id": "expassign_365673084f",
+   "experiment": "EXP-03",
+   "arm": "B",
+   "status": "completed",
+   "invocation_started": true,
+   "metrics": {
+    "decision": "accepted_edited",
+    "precise": true,
+    "proof_inspected": false,
+    "result_hash": "sha1:9c12c54de4a3b7f64dbd7bcbe69c6854789d4139",
+    "semantic_edit_distance": 0.7317073170731707,
+    "silent_semantic_substitution": false,
+    "rejection_reason": null,
+    "duration_ms": 120000
+   },
+   "output_hash": "sha1:bce1864995725b81db8b60c4687b71b7a54de047",
+   "diff_hash": null,
+   "evaluator_hash": "sha1:0b05bf2e49e15841c8cced2a033055d9da407c16",
+   "error_code": null,
+   "incidents": {
+    "confirmed_private_leak": false,
+    "data_loss_or_corruption": false,
+    "unsafe_evaluator_behavior": false
+   },
+   "recorder": "human:reviewer",
+   "reason": "The rule needed a narrower scope.",
+   "supersedes": null,
+   "data_class": "private",
+   "authority": "none",
+   "recorded_at": "2026-07-13T13:02:00.000Z"
+  },
+  "experiment-runs/exprun_df8952f584.json": {
+   "id": "exprun_df8952f584",
+   "content_hash": "sha1:3625395fe8c7f534e93e25c3873dd01abd938726",
+   "experiment": "EXP-03",
+   "preregistration_id": "expreg_dbbdef6412",
+   "preregistration_hash": "sha1:5db3aa57a7faadefd2b702b474c1528c172367cf",
+   "case_bank_id": "expbank_a05f5eeee3",
+   "case_bank_hash": "sha1:3226668e328b26daccf7783bbb59d51b70b025d9",
+   "seed": "EXP-03-fresh-seed",
+   "sample_per_arm": 2,
+   "assignment_strategy": "exclusive_blocked",
+   "assignments": [
+    {
+     "id": "expassign_289055287c",
+     "case_id": "case-6",
+     "arm": "B",
+     "block": "reviewer-family-block",
+     "order": 0,
+     "treatment_hash": "sha1:94bf321b9c879becf357037b41a5e015ecf1b43b"
+    },
+    {
+     "id": "expassign_4f1688fa57",
+     "case_id": "case-1",
+     "arm": "A",
+     "block": "reviewer-family-block",
+     "order": 1,
+     "treatment_hash": "sha1:83a27baea3c454cdf7c4e474aa492be0f3baa6a3"
+    },
+    {
+     "id": "expassign_cc78068a97",
+     "case_id": "case-2",
+     "arm": "C",
+     "block": "reviewer-family-block",
+     "order": 2,
+     "treatment_hash": "sha1:f7cb222fedd8936a60d7294553f56a3cccb6541a"
+    },
+    {
+     "id": "expassign_70268b70dd",
+     "case_id": "case-4",
+     "arm": "C",
+     "block": "reviewer-family-block",
+     "order": 3,
+     "treatment_hash": "sha1:65579976ecf890c672e3d1889e8e47d042f3bd1a"
+    },
+    {
+     "id": "expassign_cb9b92e96a",
+     "case_id": "case-5",
+     "arm": "B",
+     "block": "reviewer-family-block",
+     "order": 4,
+     "treatment_hash": "sha1:c0473408125a01504c242e51f61f3c3cdda5ae59"
+    },
+    {
+     "id": "expassign_12b44b2ed5",
+     "case_id": "case-3",
+     "arm": "A",
+     "block": "reviewer-family-block",
+     "order": 5,
+     "treatment_hash": "sha1:752e0fd2147e1844f05ea9bd34cdf623656ca029"
+    }
+   ],
+   "runner": {
+    "implementation": "hunch-g3-experiment-v1",
+    "provider": null,
+    "provider_version": null,
+    "model_version": null,
+    "max_turns": null
+   },
+   "actor": "human:owner",
+   "reason": "Pilot continuation.",
+   "data_class": "private",
+   "authority": "none",
+   "created_at": "2026-07-12T12:00:00.000Z"
+  },
+  "experiment-runs/exprun_eb6b425454.json": {
+   "id": "exprun_eb6b425454",
+   "content_hash": "sha1:f827bf0bfe5304d50d7de2d787ea6d8ac8b76868",
+   "experiment": "EXP-03",
+   "preregistration_id": "expreg_7280dc885f",
+   "preregistration_hash": "sha1:73188331bcc7347239a73531ee014d3558674b70",
+   "case_bank_id": "expbank_82eb4221f2",
+   "case_bank_hash": "sha1:191f9fd5a7df41fd0bc823fc0f68977137fcb9f2",
+   "seed": "EXP-03-fresh-seed",
+   "sample_per_arm": 2,
+   "assignment_strategy": "exclusive_blocked",
+   "assignments": [
+    {
+     "id": "expassign_365673084f",
+     "case_id": "case-6",
+     "arm": "B",
+     "block": "reviewer-family-block",
+     "order": 0,
+     "treatment_hash": "sha1:0b05bf2e49e15841c8cced2a033055d9da407c16"
+    },
+    {
+     "id": "expassign_cb32dfae1c",
+     "case_id": "case-5",
+     "arm": "B",
+     "block": "reviewer-family-block",
+     "order": 1,
+     "treatment_hash": "sha1:898ed8da42ff1f3021030bbb367716aff3b80a3b"
+    },
+    {
+     "id": "expassign_83ea846808",
+     "case_id": "case-3",
+     "arm": "A",
+     "block": "reviewer-family-block",
+     "order": 2,
+     "treatment_hash": "sha1:ed1fab5a0a7b554b2b75d93021972fdf1b2f35af"
+    },
+    {
+     "id": "expassign_2fd0dd9fcc",
+     "case_id": "case-1",
+     "arm": "A",
+     "block": "reviewer-family-block",
+     "order": 3,
+     "treatment_hash": "sha1:0afe72adc430409022d56c0dcd3e002c203c1642"
+    },
+    {
+     "id": "expassign_e9b38e2ac9",
+     "case_id": "case-4",
+     "arm": "C",
+     "block": "reviewer-family-block",
+     "order": 4,
+     "treatment_hash": "sha1:d7e4cdaf841830fcebbd3732291e1c3fadce66fe"
+    },
+    {
+     "id": "expassign_36b21eef8e",
+     "case_id": "case-2",
+     "arm": "C",
+     "block": "reviewer-family-block",
+     "order": 5,
+     "treatment_hash": "sha1:0f404bbe49ebc8b464872c630a9f86f461b2376f"
+    }
+   ],
+   "runner": {
+    "implementation": "hunch-g3-experiment-v1",
+    "provider": null,
+    "provider_version": null,
+    "model_version": null,
+    "max_turns": null
+   },
+   "actor": "human:owner",
+   "reason": "Plain-language review.",
+   "data_class": "private",
+   "authority": "none",
+   "created_at": "2026-07-12T12:00:00.000Z"
+  },
+  "experiment-review-qualifications/expreviewqual_c33c281048.json": {
+   "id": "expreviewqual_c33c281048",
+   "content_hash": "sha1:3a142e7caca44de5114bd429d281be86b96b8287",
+   "preregistration_id": "expreg_7280dc885f",
+   "preregistration_hash": "sha1:73188331bcc7347239a73531ee014d3558674b70",
+   "reviewer": "human:reviewer",
+   "protocol": "exp03-plain-language-comprehension-v2",
+   "cases_hash": "sha1:ffffffffffffffffffffffffffffffffffffffff",
+   "passed": true,
+   "reason": "Reviewer passed the excluded comprehension check.",
+   "data_class": "private",
+   "authority": "none",
+   "recorded_at": "2026-07-12T13:00:00.000Z"
+  }
+ }
+}

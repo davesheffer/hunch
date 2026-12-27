@@ -43,7 +43,6 @@
     "dist/**/*.d.ts",
     "contracts/change-proof/*.json",
     "server.json",
-    "bench/constitution-exp03-v1.json",
     "LICENSE",
     "NOTICE"
   ],

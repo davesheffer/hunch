@@ -263,7 +263,6 @@ jobs:
             || path === "README.md"
             || path === "package.json"
             || path === "server.json"
-            || path === "bench/constitution-exp03-v1.json"
             || /^contracts\/change-proof\/hunch\.change-proof\.v1\.(?:example|schema)\.json$/.test(path)
             || /^dist\/.+\.d\.ts$/.test(path)
             || /^dist\/.+\.js$/.test(path);
@@ -811,7 +810,6 @@ jobs:
             || path === "README.md"
             || path === "package.json"
             || path === "server.json"
-            || path === "bench/constitution-exp03-v1.json"
             || /^contracts\/change-proof\/hunch\.change-proof\.v1\.(?:example|schema)\.json$/.test(path)
             || /^dist\/.+\.d\.ts$/.test(path)
             || /^dist\/.+\.js$/.test(path);

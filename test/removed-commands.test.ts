@@ -24,3 +24,28 @@ test("cli:removed: a removed command says in one line what to use instead and ex
     for (const name of ["ui", "shortlist", "evidence-map"]) assert.match(hunch(dir, name).stderr, /unknown command/, `${name} had its one version`);
   } finally { cleanupDir(dir); }
 });
+
+test("cli:removed: what left in 2.4.0 still answers, also below a command that stays", () => {
+  const dir = tempDir("hunch-removed-24-");
+  try {
+    for (const [name, ...options] of [
+      ["experiment", "run", "exp_1", "--limit", "3"],
+      ["constitution g2", "--strict"],
+      ["constitution g3", "--conformance"],
+      ["constitution scorecard", "--json"],
+      ["constitution ingest", "--since", "90d"],
+      ["constitution delta", "main..HEAD"],
+      ["policy upgrade-correction", "con_1", "--private"],
+    ] as [string, ...string[]][]) {
+      const r = hunch(dir, ...name.split(" "), ...options);
+      assert.equal(r.status, 1, name);
+      assert.equal(r.stdout, "", name);
+      assert.match(r.stderr, new RegExp(`^\`hunch ${name}\` was removed in 2\\.4\\.0: .+\\.\\n$`), name);
+    }
+    assert.doesNotMatch(hunch(dir, "--help").stdout, /^ {2}experiment\b/m);
+    const constitution = hunch(dir, "constitution", "--help").stdout;
+    assert.match(constitution, /^ {2}bootstrap\b/m);
+    assert.doesNotMatch(constitution, /^ {2}(?:g2|g3|scorecard|ingest|delta)\b/m);
+    assert.doesNotMatch(hunch(dir, "policy", "--help").stdout, /^ {2}upgrade-correction\b/m);
+  } finally { cleanupDir(dir); }
+});
