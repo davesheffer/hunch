@@ -71,6 +71,21 @@ The difference is small here: in small projects the assistant mostly finds the l
 
 **2.3.0**, 60 sessions in a folder where Claude Code also loads the project's rule files, $6.44: 58 right at the first answer, 0 of 24 known mistakes repeated, $0.107 per session, 4.7 turns, 22 seconds. That is the price of the same sessions without Hunch. One of the two misses fails in every arm, also without Hunch. The other forgot a settings file, which nobody had said anything about.
 
+**2.4.0, side by side with 2.3.0 and no Hunch**, 27 December 2026, 180 sessions, $18.93:
+
+| 60 sessions each | No Hunch | 2.3.0 | 2.4.0 |
+| --- | --- | --- | --- |
+| Right at the first answer | 54 | 58 | **59** |
+| Known mistake repeated, of 24 | 5 | 1 | **0** |
+| Dollars until it was right | 0.106 | 0.105 | **0.104** |
+| Turns per session | 5.0 | 4.6 | **4.5** |
+| Seconds, average | 19.3 | 20.4 | 19.5 |
+| ... of which Hunch's hooks, on a busy machine | | 1.6 | **1.1** |
+
+- **Against no Hunch:** 10% fewer turns (95% range 4% to 15%) and fewer repeated mistakes (21 points, range 4 to 37). The money is the same within chance: 2% less, range 7% less to 3% more.
+- **Against 2.3.0:** nothing here is beyond chance except the hooks' time.
+- **The one miss of 2.4.0** is an answer the person's own words led to: "when a command finds nothing, it prints nothing and exits with 0". The check wants an error when there is nothing to cancel. 2.3.0 did the same.
+
 ## What it can't show
 
 - **Hunch's makers wrote it**: the projects, the messages, the checks and what matters later. In real work far fewer sessions depend on something said earlier than the 40% here. Look at the 36 other sessions for what Hunch costs when it can't help.
