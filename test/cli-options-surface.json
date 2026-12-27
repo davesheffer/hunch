@@ -3492,6 +3492,14 @@
       }
     ]
   },
+  "signoff --approvers": {
+    "tests": [
+      {
+        "file": "test/approvers.test.ts",
+        "title": "the list itself: anyone makes the first, then only those on it change or end it"
+      }
+    ]
+  },
   "signoff --json": {
     "tests": [
       {

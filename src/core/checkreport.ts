@@ -6,6 +6,7 @@
 import { unreadLanguage, unreadLine } from "../extractors/unread.js";
 
 import type { RuleChange } from "./ruleChanges.js";
+import type { SignoffProblem } from "./signoffCheck.js";
 
 /** The causal chain behind an invariant — the WHY a diff-only reviewer can't see:
  *  the decision that motivated the guard, and the bug whose root cause spawned it.
@@ -70,12 +71,14 @@ export interface CheckReport {
   vetoBlocking: number;
   /** Signed blocking rules this change takes away or loosens. Allowed, but somebody should look. */
   ruleChanges?: RuleChange[];
+  /** Signatures by somebody the project's list of approvers does not name. */
+  signoffs?: SignoffProblem[];
   /** Rule files nobody can read. What they forbid is unknown, so strict fails. */
   unreadable?: string[];
 }
 
 export function reportIsClean(r: CheckReport): boolean {
-  return r.direct.length === 0 && r.near.length === 0 && r.regressions.length === 0 && r.vetoes.length === 0 && r.redundant.length === 0 && !r.ruleChanges?.length && !r.unreadable?.length;
+  return r.direct.length === 0 && r.near.length === 0 && r.regressions.length === 0 && r.vetoes.length === 0 && r.redundant.length === 0 && !r.ruleChanges?.length && !r.signoffs?.length && !r.unreadable?.length;
 }
 
 /** PR impact (read-only, advisory): the dependency + memory surface of a change.
@@ -131,6 +134,7 @@ function strictBlockerReasons(r: CheckReport): string[] {
     proven > 0 ? `${proven} high-confidence blocking invariant(s) broken` : "",
     unevaluable > 0 ? `${unevaluable} blocking invariant(s) that could not be evaluated against the complete diff` : "",
     r.unreadable?.length ? `${r.unreadable.length} unreadable rule file(s)` : "",
+    r.signoffs?.some((s) => s.fails) ? `${r.signoffs.filter((s) => s.fails).length} change(s) that only an approver of this project can sign off` : "",
     r.regBlocking ? `${r.regBlocking} blocking-linked regression(s)` : "",
     r.vetoBlocking ? `${r.vetoBlocking} rejected approach(es) brought back` : "",
   ].filter(Boolean);
@@ -175,7 +179,7 @@ const clip = (s: string, n = 160): string => (s.length > n ? s.slice(0, n - 1).t
 /** The deterministic VERDICT for a merge: block (a hard gate fired), warn (touches
  *  memory but nothing hard-blocks), or pass (touches no recorded memory at all). */
 export function verdict(r: CheckReport): "block" | "warn" | "pass" {
-  if (r.strictBlockers > 0 || r.regBlocking > 0 || r.vetoBlocking > 0 || r.unreadable?.length) return "block";
+  if (r.strictBlockers > 0 || r.regBlocking > 0 || r.vetoBlocking > 0 || r.unreadable?.length || r.signoffs?.some((s) => s.fails)) return "block";
   return reportIsClean(r) ? "pass" : "warn";
 }
 
@@ -235,6 +239,11 @@ function checkText(r: CheckReport, alsoFails: readonly string[], brief: boolean)
   const few = <T>(all: readonly T[]): readonly T[] => (brief ? all.slice(0, BRIEF_ITEMS) : all);
   const rest = (all: readonly unknown[]): void => { if (brief && all.length > BRIEF_ITEMS) out.push(`  …and ${all.length - BRIEF_ITEMS} more: hunch check`); };
   for (const f of r.unreadable ?? []) out.push(`  ⛔ A rule file ${unreadableText(f)}\n`);
+  if (r.signoffs?.length) {
+    out.push("Not signed off by an approver of this project:\n");
+    for (const s of few(r.signoffs)) out.push(`  ${s.fails ? "⛔" : "⚠"} ${s.text}${s.statement ? `\n      ${clip(s.statement, 240)}` : ""}\n      ${s.id}\n`);
+    rest(r.signoffs);
+  }
   if (r.ruleChanges?.length) {
     out.push(`Takes away or loosens ${r.ruleChanges.length} signed record(s) (have a person look):\n`);
     for (const c of few(r.ruleChanges)) out.push(`  ⚠ ${c.how}: ${clip(c.statement, 240)}\n      ${c.id}\n`);
@@ -316,6 +325,7 @@ function checkMarkdown(r: CheckReport, alsoFails: readonly string[]): string {
   }
   const out: string[] = [H, ""];
   if (r.unreadable?.length) out.push("### ⛔ Rule files nobody can read", ...r.unreadable.map((f) => `- A rule file ${unreadableText(`\`${f}\``)}`), "");
+  if (r.signoffs?.length) out.push("### Not signed off by an approver of this project", ...r.signoffs.map((s) => `- ${s.fails ? "⛔" : "⚠"} ${signoffMd(s)}`), "");
   if (r.ruleChanges?.length) out.push("### ⚠ Signed records this change takes away or loosens", ...r.ruleChanges.map(ruleChangeMd), "");
   const broken = r.direct.filter(isBroken), covering = r.direct.filter((c) => !isBroken(c));
   for (const [title, rules] of [["### ⛔ This change breaks", broken], ["### ℹ️ Rules covering files you changed (a reminder, not a failure)", covering]] as const) {
@@ -387,6 +397,8 @@ function checkMarkdown(r: CheckReport, alsoFails: readonly string[]): string {
 const COMMENT_ITEMS = 8;
 const ruleChangeMd = (c: RuleChange): string => `- This change ${c.how}: **${clip(c.statement, 240)}** (\`${c.id}\`)`;
 
+const signoffMd = (s: SignoffProblem): string => `${s.text}${s.statement ? `: **${clip(s.statement, 240)}**` : ""} (\`${s.id}\`)`;
+
 /** Empty when nothing is wrong: a rule that merely covers a changed file, a kept policy and a
  *  dependency of a guarded file stay in the full report. Every reason `--strict` fails for is
  *  named here, so a red check always comes with a comment. */
@@ -394,6 +406,7 @@ export function renderComment(r: CheckReport, extras: SarifExtras = {}): string 
   const fix: string[] = (r.unreadable ?? []).map((f) => `- A rule file ${unreadableText(codeSpan(f))}`);
   const broken = new Set([...r.direct.filter((c) => c.ruleChange && c.strictBlocks).map((c) => c.id), ...r.vetoes.filter((v) => v.ruleChange).map((v) => v.decision), ...(extras.conformance ?? []).map((c) => c.decision), ...(extras.policies ?? []).filter((p) => p.blocks).map((p) => p.id)]);
   const look: string[] = (r.ruleChanges ?? []).filter((c) => !broken.has(c.id)).map(ruleChangeMd);
+  for (const s of r.signoffs ?? []) (s.fails ? fix : look).push(`- ${signoffMd(s)}`);
   for (const c of r.direct.filter(isBroken)) {
     const why = c.why?.decision ? `${clip(c.why.decision.title)} (\`${c.why.decision.id}\`)` : clip(c.rationale);
     (c.strictBlocks ? fix : look).push([
@@ -485,6 +498,7 @@ export function renderSarif(r: CheckReport, version: string, extras: SarifExtras
     add(c.id, level, text, c.statement, c.files[0]);
   }
   for (const f of r.unreadable ?? []) add("hunch/unreadable-rule", "error", `A rule file ${unreadableText(f)}`, "A rule file cannot be read", f);
+  for (const s of r.signoffs ?? []) add(s.id, s.fails ? "error" : "warning", s.statement ? `${s.text}: ${s.statement}` : s.text, s.statement || s.text);
   for (const c of r.ruleChanges ?? []) add(c.id, "warning", `This change ${c.how}: ${c.statement}`, c.statement);
   for (const n of r.near) {
     add(n.id, "note", `[${n.severity}] near via blast radius: ${n.statement}${n.via[0] ? `\nvia ${n.via[0]}` : ""}`, n.statement);

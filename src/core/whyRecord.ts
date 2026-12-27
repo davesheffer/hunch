@@ -2,6 +2,7 @@
  *  `hunch_why("dec_…")`, so why() must resolve a record id, not only a path/symbol.
  *  The lookup lives in HunchStore.why(); this module holds the id shape and the one
  *  renderer the MCP tool and the CLI share, so the two surfaces cannot drift apart. */
+import { signedOffBy } from "./approvers.js";
 import { standing } from "./standing.js";
 import { repairedIds } from "./repairs.js";
 import type { Bug, Component, Constraint, Decision, Finding } from "./types.js";
@@ -53,6 +54,11 @@ const list = (label: string, items: readonly string[]): string[] =>
 const files = (label: string, items: readonly string[]): string[] =>
   items.length ? [`  ${label}: ${items.slice(0, WHY_CAP).join(", ")}${items.length > WHY_CAP ? ` …(+${items.length - WHY_CAP} more)` : ""}`] : [];
 
+const signed = (rec: Decision | Constraint): string[] => {
+  const by = signedOffBy(rec);
+  return by ? [`  signed off by: ${by.email}, ${by.at.slice(0, 10)}`] : [];
+};
+
 /** Plain-text detail lines for a record looked up by id. */
 export function formatWhyRecord(byId: WhyById): string[] {
   const hit = byId.record;
@@ -67,6 +73,7 @@ export function formatWhyRecord(byId: WhyById): string[] {
       const d = hit.record;
       out.push(`DECISION ${d.id} [${standing(d)}] ${d.title}`);
       if (d.topic) out.push(`  topic: ${d.topic}`);
+      out.push(...signed(d));
       if (d.decision) out.push(`  decision: ${clip(d.decision)}`);
       if (d.context) out.push(`  context: ${clip(d.context)}`);
       out.push(...list("rejected alternatives", d.alternatives_rejected), ...list("consequences", d.consequences));
@@ -95,6 +102,7 @@ export function formatWhyRecord(byId: WhyById): string[] {
       out.push(`CONSTRAINT ${c.id} [${c.severity}/${c.status}] ${clip(c.statement)}`);
       out.push(...(c.scope.length ? files("scope", c.scope) : ["  scope: repo"]));
       if (c.rationale) out.push(`  rationale: ${clip(c.rationale)}`);
+      out.push(...signed(c));
       if (c.source_decision) out.push(`  source decision: ${c.source_decision}`);
       break;
     }

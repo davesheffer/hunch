@@ -16,7 +16,10 @@ An assistant may suggest, write drafts and object. A few things only you can do.
 | Accept, change or drop rules taken from documents | `hunch derive-rules --accept`, `--accept-changes`, `--drop` |
 | Switch a policy on, weaken it, end it, or link an exception | `hunch policy accept`, `demote`, `withdraw`, `retire`, `exception` |
 | Lock, unlock or approve a design file | `hunch lock`, `hunch unlock`, `hunch hld-approve` |
+| Say who in the team may sign | `hunch signoff --approvers <list>` |
 | Stop working privately, or share a private record | `hunch work shared`, `hunch work share <id>` |
+
+In a project that [says who may sign](features/sign-off.md#who-may-sign), these commands also check that you are on its list, except for records only you have.
 
 What an assistant writes without you is a draft. It can be read and it can warn. It never blocks.
 

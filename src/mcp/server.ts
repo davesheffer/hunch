@@ -122,7 +122,9 @@ import { GRILL_ONE_AT_A_TIME } from "../core/grillrule.js";
 import { challengeRule, currentRunContext, appendRuleLog } from "../core/lifecycle.js";
 import { LOOKUP_DATA_FRAMING } from "../core/injectionScan.js";
 import { askCode, askLine, parseAnswer, planLine, VERDICTS } from "../core/signoff.js";
-import { findMemory, isPrivateRecord, openPlan, openSignoff, pendingSignoffs, settleSignoff } from "../integrations/signoffSession.js";
+import { signingAs } from "../core/approvers.js";
+import { signerHere } from "../integrations/approval.js";
+import { findMemory, isPrivateRecord, notTheirs, signerName, openPlan, openSignoff, pendingSignoffs, settleSignoff } from "../integrations/signoffSession.js";
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync, lstatSync } from "node:fs";
 import { join, isAbsolute, resolve, relative, sep, parse, dirname } from "node:path";
@@ -1102,8 +1104,10 @@ const consumeCaptureToken = (token: string | undefined): boolean => consumeToken
  *  capability-detected, so no client-specific behavior). A client without form
  *  elicitation, a failed/timed-out request, decline, cancel, or an unchecked box all
  *  leave the write as agent testimony. */
-type HumanConfirmation = "confirmed" | "declined" | "unavailable";
-async function askHumanToConfirm(server: McpServer, message: string): Promise<HumanConfirmation> {
+type HumanConfirmation = "confirmed" | "declined" | "unavailable" | { others: string };
+/** `others`: why somebody else signs for this project, so that this person isn't asked. */
+async function askHumanToConfirm(server: McpServer, message: string, others: string | null): Promise<HumanConfirmation> {
+  if (others) return { others };
   if (!server.server.getClientCapabilities()?.elicitation?.form) return "unavailable";
   try {
     const answer = await server.server.elicitInput({ mode: "form", message, requestedSchema: HUMAN_CONFIRMATION_SCHEMA });
@@ -1114,7 +1118,7 @@ async function askHumanToConfirm(server: McpServer, message: string): Promise<Hu
 }
 
 function unconfirmedReason(c: HumanConfirmation): string {
-  return c === "declined"
+  return typeof c === "object" ? c.others : c === "declined"
     ? "the human did not confirm it in the client prompt"
     : "this client could not ask the human to confirm it (no MCP form elicitation, or the request failed)";
 }
@@ -2537,7 +2541,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
             `Source hash: ${expected_source_hash}`,
             "",
             disposition === "approve" ? "Confirmed, it carries your authority (human_confirmed). Unconfirmed, it stays advisory." : "Confirmed, the decline is recorded and the ADR stays advisory. Unconfirmed, nothing is written.",
-          ].join("\n"));
+          ].join("\n"), notTheirs(store, [decision_id]));
           if (confirmation !== "confirmed") {
             return refused(
               `Not ${disposition === "approve" ? "approved" : "declined"}: ${unconfirmedReason(confirmation)}, so ${decision_id} stays advisory and nothing was written. ` +
@@ -2552,7 +2556,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           reviewer: reviewed_by ?? "human:interactive-chat",
         });
         const home = store.captureHome(false, "decisions");
-        store.putCapture("decisions", reviewed, home === "private");
+        signingAs(signerName(root), () => store.putCapture("decisions", reviewed, home === "private"));
         store.reindexIfMoved();
         // next-commit (#729): an MCP call never rewrites a grounding doc, whatever this machine's autoCommit says.
         if (home === "public" && !store.autoCommit && !inNextCommitMode(hunchPaths(root).hunch)) refreshExistingGrounding(root, store);
@@ -2931,6 +2935,8 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // prompt-spam every agent write), only after every refusal guard has passed (never
         // ask a human to confirm a write that is then refused), and only through the client
         // UI, a channel the agent does not control.
+        const signsHere = gated ? signerHere(root) : { may: true as const, email: null };
+        const ownCapture = store.keepsPersonal("decisions", privacy) || (home === "private" && !store.unified);
         const confirmation: HumanConfirmation | null = gated
           ? await askHumanToConfirm(server, [
             "Hunch: an agent is recording this engineering decision on your behalf. Confirm only if YOU made this decision.",
@@ -2942,7 +2948,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
             ...(rec.alternatives_rejected.length ? [`Rejected: ${clipForPrompt(rec.alternatives_rejected.join("; "))}`] : []),
             "",
             "Confirmed, it carries your authority (human_confirmed). Unconfirmed, it is kept as agent testimony.",
-          ].join("\n"))
+          ].join("\n"), ownCapture ? null : signsHere.may ? null : signsHere.why)
           : null;
         const humanSigned = confirmation === "confirmed";
         if (slotConflict && !humanSigned) return slotRefusal();
@@ -2952,7 +2958,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           if (decisionSubstanceChanged(existing!, rec)) {
             return refused(
               `Decision ${id} is human-confirmed and this write changes its content; refusing to keep the human's signature on unconfirmed text, so nothing was written. ` +
-                (confirmation === "unavailable"
+                (typeof confirmation === "object" && confirmation ? `${confirmation.others}: ask them.` : confirmation === "unavailable"
                   ? `This client can't show the user a form, so they answer in chat instead: hunch_signoff(action:"show", id:"${id}") to keep it as it is, action "revise" to reword it.`
                   : "Record the change through hunch_capture_decision (or the human's /capture) so the human confirms it in the client prompt."),
             );
@@ -2966,7 +2972,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         if (supersededIncumbent && !humanSigned && supersededIncumbent.provenance.source.split("+").includes("human_confirmed")) {
           return refused(
             `Decision ${supersededIncumbent.id} is human-confirmed; an unconfirmed write cannot supersede it, so nothing was written. ` +
-              (confirmation === "unavailable"
+              (typeof confirmation === "object" && confirmation ? `${confirmation.others}: ask them.` : confirmation === "unavailable"
                 ? `This client can't show the user a form, so they answer in chat instead: put the question with hunch_signoff(action:"plan", plan:[{id:"${supersededIncumbent.id}", answer:"archive", note:"<what replaces it>"}]). Once they said apply, save this one without supersedes.`
                 : "Record the change through hunch_capture_decision (or the human's /capture) so the human confirms it in the client prompt."),
           );
@@ -2988,10 +2994,11 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // turns that into a clean tool error instead of a silent twin.
         // Asked again with other processes held off: a second server may have answered the topic
         // since the first check.
-        const written = store.captureExclusively("decisions", privacy, () => {
+        const signer = humanSigned && signsHere.may ? signsHere.email : null;
+        const written = signingAs(signer, () => store.captureExclusively("decisions", privacy, () => {
           const late = topicTaken();
           return late ? { late } : { stored: store.putCapture("decisions", rec, privacy) };
-        });
+        }));
         if (written.late) return written.late;
         const stored = written.stored!;
         const kept = store.isPersonal("decisions", id);
@@ -3002,7 +3009,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         // private overlay; a public one in the committed store. A private write never
         // mutates the public store.
         const superseded = decision.supersedes
-          ? (home === "private" ? store.supersedePrivate(decision.supersedes, rec) : store.supersede(decision.supersedes, rec))
+          ? signingAs(signer, () => (home === "private" ? store.supersedePrivate(decision.supersedes!, rec) : store.supersede(decision.supersedes!, rec)))
           : null;
         store.reindexIfMoved();
         // Auto-flush the store the record landed in (on by default in every mode): a private
@@ -3379,6 +3386,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
             ...waiting.needed.slice(0, 40).map(row),
             ...(waiting.optional.length ? [`${waiting.optional.length} other record(s) only inform or remind; signing them is optional (optional: true).`] : []),
             ...(optional ? waiting.optional.slice(0, 40).map(row) : []),
+            ...(waiting.elsewhere ? [`${waiting.elsewhere.items.length} more for ${waiting.elsewhere.who} to sign, not for this user: don't ask them.`] : []),
           ].join("\n"));
         }
         if (action !== "next" && !id) return invalid(`${action} needs an id`);

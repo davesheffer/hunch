@@ -194,6 +194,20 @@ export interface DiffStatus {
   policies?: RuleFileChange[];
   /** The revision whose records these were. */
   baseRev?: string;
+  /** For the project's list of approvers: read only by a check that needs it. Null: the base has none. */
+  signoffs?: () => SignoffFacts | null;
+}
+
+/** What says who signed what a change does to the memory. */
+export interface SignoffFacts {
+  /** config.json where the change began and where it leads; the base's own list is what counts. */
+  config: { base: string | null; start: string | null; head: string | null };
+  /** The commits of this change that touch config.json: before, after and by whom. */
+  configCommits: Array<{ before: string | null; after: string | null; by: string }>;
+  /** Records the base does not have. */
+  added: Array<RuleFileChange & { kind: string }>;
+  /** Who made the last commit of this change to a record ("constraints/con_1.json"). */
+  lastBy: (name: string) => string | null;
 }
 
 /** A record file under `.hunch/` on both sides ("" when absent), read from git. */

@@ -724,6 +724,7 @@ hunch signoff [id] [options]
 | `--list` | Only list what is waiting. |
 | `--all` | Include records that only inform or remind. |
 | `--json` | Print the result as JSON, for a program. |
+| `--approvers [list]` | Who may sign in this project: show it, set it (a@x.com,b@y.com or *@x.com), or `none` for everybody. |
 
 ### hunch review
 

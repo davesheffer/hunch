@@ -4,6 +4,7 @@
  * authoritative read/write surface; SQLite is rebuilt from it.
  */
 import { withoutBom } from "../core/jsonc.js";
+import { withSignoffMark } from "../core/approvers.js";
 import { isOwnMeasurement } from "../core/ownMeasurement.js";
 import {
   closeSync,
@@ -1247,6 +1248,7 @@ export class JsonStore {
    *  `asIs`: a record that only changes place keeps every byte. */
   put<K extends EntityKind>(kind: K, record: EntityFor[K], opts: { asIs?: boolean } = {}): EntityFor[K] {
     this.writeGuard?.(kind);
+    record = withSignoffMark(kind, record);
     const schema = SCHEMAS[kind];
     const parsed = schema.parse(record) as EntityFor[K] & { id: string };
     const validated = opts.asIs ? parsed : this.withoutSecrets(kind, parsed);

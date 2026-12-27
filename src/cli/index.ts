@@ -110,7 +110,9 @@ import { registerWorkCommand, workLine } from "./workCommand.js";
 import { registerThoughtsCommand } from "./thoughtsCommand.js";
 import { thinkingBehind } from "../integrations/thinking.js";
 import { registerSignoffCommand } from "./signoffCommand.js";
-import { pendingSignoffs } from "../integrations/signoffSession.js";
+import { isPrivateRecord, notTheirs, pendingSignoffs, signerName } from "../integrations/signoffSession.js";
+import { signerHere } from "../integrations/approval.js";
+import { signAs } from "../core/approvers.js";
 import { mayCompileCorrection } from "../constitution/correctionPolicyMaterializer.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, commitsSomething, foldHeldCaptures, foldsMemory, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
@@ -327,7 +329,7 @@ registerReviewMemoryCommands(program, (records, repository, privateOnly) => {
     if (existing) throw new Error(`constraint ${record.id} already exists; use the existing correction review flow to change it`);
   }
   // Without a verified person the captured rules are drafts: they warn but never block until approved.
-  const byPerson = personTokenVerified();
+  const byPerson = tokenSigns(store, privateOnly);
   const written = records.map((record) => byPerson ? record : { ...record, status: "draft" as const });
   for (const record of written) store.putCapture("constraints", record, privateOnly);
   store.reindex();
@@ -3036,7 +3038,7 @@ program
     if (opts.private && store.refusesPrivate) { store.close(); return fail(PRIVATE_IN_TEAM); }
     const intents = extractInlineIntent(root);
     // Rules from comments enforce only when a person ran this; otherwise they land as unapproved drafts.
-    const byPerson = intents.some((i) => i.kind !== "why") ? (await requirePerson("capture rules from comments", "capture-comments")).ok : false;
+    const byPerson = intents.some((i) => i.kind !== "why") ? await signsNew(store, "constraints", opts.private, "capture rules from comments", "capture-comments") : false;
     let heldBack = 0;
     const now = new Date().toISOString();
     // Decisions and constraints can have different homes under a memory policy, so each
@@ -3279,7 +3281,7 @@ program
         for (const x of plan.changed) if (!await gatePerson("edit a rule", x.next.id)) return;
       }
       const needsPerson = plan.create.length > 0 || plan.moved.length > 0 || (opts.acceptChanges && plan.held.length > 0);
-      const byPerson = needsPerson ? (await requirePerson("derive rules from docs", "derive-rules")).ok : false;
+      const byPerson = needsPerson ? await signsNew(store, "constraints", opts.private, "derive rules from docs", "derive-rules") : false;
       const written = new Set<string>();
       let drafted = 0;
       for (const rec of writes) {
@@ -3345,7 +3347,7 @@ program
       if (store.getRec("decisions", decision)) {
         if (!await gatePerson("re-record an existing rule", decision)) { store.close(); return; }
         byPerson = true;
-      } else byPerson = (await requirePerson("record an architecture rule", decision)).ok;
+      } else byPerson = await signsNew(store, "decisions", false, "record an architecture rule", decision);
       store.json.ensureDirs();
       const now = new Date().toISOString();
       const arrow = opts.assert.startsWith("not-") ? "↛" : "→";
@@ -4949,7 +4951,7 @@ program
     if (opts.private && !store.readsPrivate) { store.close(); return fail("--private needs HUNCH_PRIVATE_DIR set to a private store"); }
     if (opts.private && store.refusesPrivate) { store.close(); return fail(PRIVATE_IN_TEAM); }
     store.json.ensureDirs();
-    const r = await recordFailure(store, root, { test: opts.test, message: opts.message }, { private: opts.private, byPerson: personTokenVerified() });
+    const r = await recordFailure(store, root, { test: opts.test, message: opts.message }, { private: opts.private, byPerson: tokenSigns(store, opts.private) });
     store.reindex();
     pumpMemoryHomes(store, root, r.touchedHomes, `hunch: capture ${r.bug.id}`);
     console.log(`✓ recorded bug ${r.bug.id} via ${r.provider}: "${r.bug.title}"${opts.private ? " [private overlay; local-only synthesis]" : ""}`);
@@ -4964,6 +4966,8 @@ program
  *  terminal, so an agent's shell can never approve its own change. */
 async function confirmHuman(question: string): Promise<boolean> {
   if (!process.stdin.isTTY || !process.stdout.isTTY) return false;
+  const here = signerHere(findRoot());
+  if (!here.may) throw new Error(`${here.why}; nothing was changed`);
   const rl = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const answer = (await rl.question(`${question} [y/N] `)).trim().toLowerCase();
@@ -5492,7 +5496,7 @@ program
       if (!await gatePerson("re-record an existing rule", newId)) { store.close(); return; }
       byPerson = true;
     } else {
-      byPerson = (await requirePerson("record a rule", newId)).ok;
+      byPerson = await signsNew(store, "constraints", opts.private, "record a rule", newId);
     }
     const c = store.putCapture("constraints", {
       id: newId,
@@ -5581,7 +5585,7 @@ program
       return;
     }
 
-    const cap = await captureTestRun(store, root, { report, status: run.status, cmd: cmdStr, output, private: opts.private, byPerson: personTokenVerified() });
+    const cap = await captureTestRun(store, root, { report, status: run.status, cmd: cmdStr, output, private: opts.private, byPerson: tokenSigns(store, opts.private) });
     for (const { bug, constraint, constraintKept } of cap.results) {
       if (constraint && constraintKept) console.log(`  ⚠ ${bug.id} "${bug.title}" → kept existing guard ${constraint.id} unchanged (${constraint.status})`);
       else if (constraint) console.log(`  ⚠ ${bug.id} "${bug.title}" → promoted constraint ${constraint.id} [${constraint.severity}]${constraint.status === "draft" ? ` as a DRAFT: approve with \`hunch review --confirm ${constraint.id}\` to activate` : ""}`);
@@ -5927,7 +5931,7 @@ const vetoCmd = program
     }
     // Render ONLY the veto class — zero the other sections so the shared renderer
     // shows just the rejected-alternative reversals (the rest is `hunch check`).
-    const vetoOnly: CheckReport = { ...full, direct: [], near: [], regressions: [], redundant: [], ruleChanges: [], unreadable: [], strictBlockers: 0, regBlocking: 0 };
+    const vetoOnly: CheckReport = { ...full, direct: [], near: [], regressions: [], redundant: [], ruleChanges: [], signoffs: [], unreadable: [], strictBlockers: 0, regBlocking: 0 };
     console.log(markdown ? renderMarkdown(vetoOnly) : renderText(vetoOnly));
     if (markdown && showsOverlayMemory(store, renderMarkdown(vetoOnly))) console.log(`\n> ${KEEP_OUT}`);
     if (reportFailsStrict(vetoOnly)) process.exitCode = 1;
@@ -6241,7 +6245,7 @@ async function runMemoryMove(
     if (heldByAll(store, target.collection, id)) return fail(SEEN_BY_ALL);
     // Rules (constraints) are person-only: decided by the resolved record, not the id's spelling. Gate before any write.
     // A verified person's edit is their own wording, so their signature stays on it.
-    const byPerson = target.collection === "constraints" ? true : verb === "edit" && personTokenVerified();
+    const byPerson = target.collection === "constraints" ? true : verb === "edit" && personTokenVerified() && !notTheirs(store, [id]);
     // A missing English line only helps to find the rule, so an assistant may add it.
     const findable = opts.english !== undefined && !(existing as Constraint).english;
     if (target.collection === "constraints" && !findable && !await gatePerson(verb === "edit" ? "edit a rule (a signature on it stays, now on your new text)" : `${verb} a rule`, id)) return;
@@ -6254,6 +6258,7 @@ async function runMemoryMove(
       return;
     }
     const wasSigned = isHumanConfirmed(existing.provenance.source);
+    if (byPerson && target.collection !== "constraints") signAs(signerName(root));
     if (verb === "edit" && byPerson && wasSigned && !isHumanConfirmed(result.record.provenance.source)) {
       result.record = resign(target.kind, existing, result.record);
     }
@@ -6474,10 +6479,10 @@ program
     if (leftOut.size) console.error(leftOutNote(leftOut));
     const collection = `${kind}s` as "decisions" | "constraints" | "findings";
     // A rule enforces only once a person added it; otherwise it lands as an unapproved draft.
-    const byPerson = kind === "constraint" ? (await requirePerson("add a rule", constraintId(text))).ok : false;
     const { store, root } = storeFor();
     try {
       const home = store.captureHome(false, collection);
+      const byPerson = kind === "constraint" ? await signsNew(store, "constraints", false, "add a rule", constraintId(text)) : false;
       const said = kind === "constraint" ? sameRule(store.allRecs("constraints"), text) : undefined;
       if (said) return fail(`${said.id} already exists ("${said.statement}") — edit it instead of adding it again`);
       if (opts.supersedes && heldByAll(store, "decisions", opts.supersedes)) return fail(SEEN_BY_ALL);
@@ -6972,7 +6977,7 @@ program
       if (!batch.ready.length) { store.close(); console.log("Nothing left to sign."); return; }
       console.log(`\n${batch.ready.length} to sign:`);
       for (const x of batch.ready) console.log(`  ${x.id}  ${x.label}`);
-      if (!await gatePerson(`sign these ${batch.ready.length} record(s)`, `sign-${batch.ready.length}`)) { store.close(); return; }
+      if (!await gatePerson(`sign these ${batch.ready.length} record(s)`, `sign-${batch.ready.length}`, batch.ready.map((x) => x.id))) { store.close(); return; }
       const now = new Date().toISOString();
       const homes = new Map<MemoryHome, number>();
       for (const x of batch.ready) {
@@ -7081,7 +7086,7 @@ program
       store.reindex();
       console.log(`✓ rejected ${d.id} (lifecycle retained for history and team sync)`);
     } else if (opts.rejectDuplicates) {
-      if (!await gatePerson("reject duplicate drafts", "reject-duplicates")) { store.close(); return; }
+      if (!await gatePerson("reject duplicate drafts", "reject-duplicates", decisions().filter((d) => d.status === "proposed").map((d) => d.id))) { store.close(); return; }
       // Deterministic hygiene, not a trust decision (dec_a466655539 stays intact):
       // only drafts, only against ACCEPTED records, conservative threshold.
       const all = decisions();
@@ -7102,7 +7107,7 @@ program
         console.log(`\n✓ Rejected ${rejected} duplicate draft(s). Accepted records untouched.`);
       }
     } else if (opts.acceptVerified) {
-      if (!await gatePerson("accept verified drafts", "accept-verified")) { store.close(); return; }
+      if (!await gatePerson("accept verified drafts", "accept-verified", decisions().filter((d) => d.status === "proposed").map((d) => d.id))) { store.close(); return; }
       // Batch path: only Critic-verified, well-grounded drafts qualify — still the
       // human-driven accept gate (the operator runs this), just over a safe subset.
       const proposed = decisions().filter((d) => d.status === "proposed");
@@ -7266,7 +7271,7 @@ program
       // plan is a person act exactly like `review --accept-verified` /
       // `--reject-duplicates`. Gate BEFORE any store mutation; an empty plan
       // changes nothing and needs no person.
-      if (planMutations(plan) && !await gatePerson("apply an auto-review plan (accept/reject drafts)", "auto-review")) return;
+      if (planMutations(plan) && !await gatePerson("apply an auto-review plan (accept/reject drafts)", "auto-review", [...plan.accept, ...plan.rejectDuplicate, ...plan.rejectIrrelevant].map((e) => e.d.id))) return;
 
       // Apply: accept the verified+relevant, lifecycle-reject duplicates + irrelevant.
       let accepted = 0, rejected = 0, armedTotal = 0, publicAccepted = false;
@@ -8798,9 +8803,42 @@ function keepLifecycle(prev: Constraint | undefined): Partial<Constraint> {
   if (prev.source_run !== undefined) keep.source_run = prev.source_run;
   return keep;
 }
+/** Whether all of these are records only this person has, which need no approver of the project. */
+function allPrivate(ids: readonly string[]): boolean {
+  const store = new HunchStore(hunchPaths(findRoot()));
+  const privatePolicy = (id: string): boolean => !store.unified && !!store.privateDir && existsSync(join(store.privateDir, "policies", `${id}.json`));
+  try { return ids.length > 0 && ids.every((id) => isPrivateRecord(store, id) || privatePolicy(id)); } finally { store.close(); }
+}
+/** Whether this person signs what they save now; if not, a sentence that says who does. */
+function signsOwn(store: HunchStore, kind: "constraints" | "decisions", isPrivate: boolean | undefined): string | null {
+  const here = signerHere(findRoot());
+  return here.may || store.keepsPersonal(kind, isPrivate) || (!store.unified && store.captureHome(!!isPrivate, kind) === "private") ? null : here.why;
+}
+/** Whether a record saved now is signed: by a person, and where the project says who signs, by one
+ *  of those. Otherwise it is kept as a draft. */
+async function signsNew(store: HunchStore, kind: "constraints" | "decisions", isPrivate: boolean | undefined, action: string, id: string): Promise<boolean> {
+  const others = signsOwn(store, kind, isPrivate);
+  if (others) { console.error(`· ${others}: this is kept as a draft and waits for them`); return false; }
+  const person = (await requirePerson(action, id)).ok;
+  if (person) signAs(signerName(findRoot()));
+  return person;
+}
+/** The same where nobody is asked: only a person's token counts. */
+function tokenSigns(store: HunchStore, isPrivate: boolean | undefined): boolean {
+  if (!personTokenVerified() || signsOwn(store, "constraints", isPrivate)) return false;
+  signAs(signerName(findRoot()));
+  return true;
+}
 /** Gate a person-only action inside the CLI; call BEFORE any store mutation. False means refused (exit 4). */
-async function gatePerson(action: string, ruleId: string): Promise<boolean> {
+async function gatePerson(action: string, ruleId: string, touches: readonly string[] = [ruleId]): Promise<boolean> {
+  const here = signerHere(findRoot());
+  if (!here.may && !allPrivate(touches)) {
+    console.error(`error: ${here.why}; nothing was changed, and it waits for them`);
+    process.exitCode = EXIT_PERSON_REQUIRED;
+    return false;
+  }
   const r = await requirePerson(action, ruleId);
+  if (here.may && r.ok) signAs(here.email);
   if (r.ok) return true;
   console.error(`error: ${r.message}`);
   process.exitCode = EXIT_PERSON_REQUIRED;
