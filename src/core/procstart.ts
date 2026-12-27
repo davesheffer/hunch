@@ -293,7 +293,8 @@ export function processStartedAt(pid: number): number | null {
     if (process.platform === "win32") {
       // Epoch milliseconds, not a formatted date: a custom format string follows the
       // culture's time separator (fi-FI prints `09.04.19`), which Date.parse rejects.
-      const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `([DateTimeOffset](Get-Process -Id ${pid} -ErrorAction Stop).StartTime).ToUnixTimeMilliseconds()`], { encoding: "utf8", timeout: 3_000, windowsHide: true });
+      // A first PowerShell on a busy machine takes longer than 3 s.
+      const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `([DateTimeOffset](Get-Process -Id ${pid} -ErrorAction Stop).StartTime).ToUnixTimeMilliseconds()`], { encoding: "utf8", timeout: 6_000, windowsHide: true });
       const ms = r.status === 0 && /^\d+$/.test(r.stdout.trim()) ? Number(r.stdout.trim()) : NaN;
       return Number.isFinite(ms) ? ms : null;
     }

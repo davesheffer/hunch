@@ -133,7 +133,8 @@ test("only a Claude Code that is new enough gets the server's hooks", (t) => {
   assert.deepEqual(["2.1.358 (Claude Code)", NEW, "2.1.353", "2.1.100", "", "what"].map(wants), [true, true, false, false, false, false]);
   installClaudeHooks(root, HOOK, true);
   assert.equal(wants(""), true, "a build machine without Claude Code leaves the project's settings as they are");
-  assert.equal(wants("2.1.353"), false);
+  assert.equal(wants("2.1.353"), true, "it reads them: a colleague's settings stay");
+  assert.equal(wants("2.1.117"), false);
 });
 
 test("no server's hooks where the server doesn't come with them", (t) => {
