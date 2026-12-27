@@ -335,7 +335,7 @@ test("generate-site-docs.mjs: the website's documentation is docs/ at this versi
 
 test("generate-site-docs.mjs: a broken link and a page missing from the menu stop it; text stays text", (t) => {
   const root = stage(t, "generate-site-docs.mjs", { "package.json": '{"version":"9.9.9"}' }), put = (file: string, text: string) => { mkdirSync(dirname(join(root, "docs", file)), { recursive: true }); writeFileSync(join(root, "docs", file), text); };
-  const rows = ["start", "how-it-fits", "settings", "reference", "person-actions", "rule-lifecycle", "features/a"];
+  const rows = ["start", "how-it-fits", "settings", "reference", "person-actions", "rule-lifecycle", "privacy", "features/a"];
   const readme = (names: string[]) => `# Docs\n\n## All\n\n| Page | What |\n| --- | --- |\n${names.map((n) => `| [${n}](${n}.md) | About ${n} |`).join("\n")}\n`;
   for (const name of rows) put(`${name}.md`, `# ${name}\n\nWords.\n`);
   put("README.md", readme(rows));
