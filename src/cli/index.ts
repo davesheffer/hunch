@@ -1422,7 +1422,7 @@ program
     }
     // A local graph follows HEAD here; it is gitignored, so it never needs a commit.
     if (opts.fromHook) {
-      try { refreshLocalIndex(store, root, { force: true }); } catch { /* the next commit retries */ }
+      try { refreshLocalIndex(store, root, { force: true, components: true }); } catch { /* the next commit retries */ }
     }
     // Refresh grounding once, after every capture, then fold
     // each home's artifacts into at most one memory commit.

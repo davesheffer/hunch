@@ -126,16 +126,17 @@ export function hooksWaitForLines(root: string): { path: string; hook: string } 
 /** Rebuild a local graph from HEAD: when it is missing (a fresh clone, a new worktree, or a
  *  merge that removed the once-tracked files), or always with `force` (HEAD moved). A no-op
  *  while the graph is committed, and for a day after an attempt failed: that is minutes of work
- *  in a large project, at every commit. Touches only ignored files, and the
- *  components where there are none yet. Returns whether it rebuilt. */
-export function refreshLocalIndex(store: HunchStore, root: string, opts: { force?: boolean } = {}): boolean {
+ *  in a large project, at every commit. Touches only ignored files; after the
+ *  user's own commit (`components`) also the components, where there are none yet: only looking at a project
+ *  leaves nothing in it. Returns whether it rebuilt. */
+export function refreshLocalIndex(store: HunchStore, root: string, opts: { force?: boolean; components?: boolean } = {}): boolean {
   if (!indexIsLocal(hunchPaths(root)) || !isGitRepo(root) || !revExists("HEAD", root)) return false;
   if (!opts.force && LOCAL_INDEX_DIRS.every((dir) => existsSync(join(root, dir, "index.json")))) return false;
   if (graphRetryHeld(root)) return false;
   store.json.ensureDirs();
   try {
     // A setup that could not read the code yet (the plugin's, or one before the first commit) has no components either.
-    indexRepo(store, root, { source: { kind: "commit", ref: "HEAD" }, churn: false, graphOnly: store.allRecs("components").length > 0 });
+    indexRepo(store, root, { source: { kind: "commit", ref: "HEAD" }, churn: false, graphOnly: !opts.components || !!store.privateDir || store.allRecs("components").length > 0 });
   } catch (error) {
     // A file that does not parse is fixed by the next commit, so that one is tried again.
     if (!(error instanceof LanguageUnreadableError) && !graphRetryHeld(root)) noteGraphFailure(root, (error as Error).message);
