@@ -107,7 +107,7 @@ const IDX_END = "# <<< hunch local index <<<";
 const IDX_ENTRIES = [".hunch/symbols/", ".hunch/edges/"];
 
 /** A question to git that hangs (a stuck filesystem) must not hold its caller. */
-const GIT_ASK_TIMEOUT_MS = 5000;
+export const GIT_ASK_TIMEOUT_MS = 5000;
 
 // The same entries for this clone, in the git dir's info/exclude: .gitignore leaves with its branch,
 // while the files stay on disk and Git would offer them for commit on a branch without Hunch.
@@ -477,26 +477,44 @@ export function memoryIgnoreRule(root: string): MemoryIgnoreRule | null {
   const probes = PROBED_KINDS.filter((k) => policy.home !== "overlay" || policy.publicKinds.has(k))
     .map((k) => `.hunch/${k}/probe_0000000000.json`);
   // -z (stdin only): a global excludes path comes back unquoted.
-  const r = spawnSync("git", ["check-ignore", "-z", "-v", "--no-index", "--stdin"], { cwd: root, encoding: "utf8", windowsHide: true, input: probes.map((p) => `${p}\0`).join("") });
+  const r = spawnSync("git", ["check-ignore", "-z", "-v", "--no-index", "--stdin"], { cwd: root, encoding: "utf8", windowsHide: true, timeout: GIT_ASK_TIMEOUT_MS, input: probes.map((p) => `${p}\0`).join("") });
   if (r.error || r.status !== 0) return null;
   const fields = (r.stdout ?? "").split("\0");
+  // Git names an ignore file from the top of the repository, which can be above this folder.
+  const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: root, encoding: "utf8", windowsHide: true, timeout: GIT_ASK_TIMEOUT_MS });
+  const base = !top.error && top.status === 0 ? top.stdout.replace(/\r?\n$/, "") : root;
   for (let i = 0; i + 3 < fields.length; i += 4) {
     const rule: MemoryIgnoreRule = { source: fields[i]!, line: Number(fields[i + 1]), pattern: fields[i + 2]! };
-    if (rule.pattern && !rule.pattern.startsWith("!") && !inHunchBlock(resolve(root, rule.source), rule.line)) return rule;
+    if (rule.pattern && !rule.pattern.startsWith("!") && !inHunchBlock(resolve(base, rule.source), rule.line)) return rule;
   }
   return null;
 }
 
-/** One line telling the user their memory will not reach Git, and how to fix it. */
-/** Where a rule stands and what it says, for a person and for a model's context. The repository
- *  writes both, so only a plain path and pattern are quoted: anything else (a character class can
- *  hold any text, a directory any name) is named by its place alone, never shown. */
-export function ruleReference(rule: MemoryIgnoreRule): string {
-  const source = /^[\w./\\:~-]{1,120}$/.test(rule.source) ? `\`${rule.source}\`` : "an ignore file";
-  const line = Number.isInteger(rule.line) && rule.line > 0 && rule.line < 1e7 ? ` line ${rule.line}` : "";
-  return /^[\w.*/!-]{1,80}$/.test(rule.pattern) ? `${source}${line} (\`${rule.pattern}\`)` : `${source}${line}`;
+/** Every word a pattern needs to reach Hunch's records or its config. */
+const RULE_WORDS = [".hunch", ...PROBED_KINDS, "config", "json"];
+
+/** The ignore file in words this code chose. A folder can be named after a sentence, with or
+ *  without spaces, so no folder name is repeated. */
+function ruleSource(source: string): string {
+  const path = source.replace(/\\/g, "/");
+  if (path === ".gitignore") return "`.gitignore`";
+  // A linked worktree gets the main checkout's file, by its full path.
+  if (path.endsWith(".git/info/exclude")) return "`.git/info/exclude`";
+  return !isAbsolute(source) && path.endsWith("/.gitignore") ? "a `.gitignore` in a subfolder" : "an ignore file";
 }
 
+/** Where a rule stands and what it says, for a person and for a model's context. The repository
+ *  writes both, so the file is described and a pattern is quoted only when it is made of Hunch's
+ *  own names and wildcards: anything else can hold a sentence. */
+export function ruleReference(rule: MemoryIgnoreRule): string {
+  const source = ruleSource(rule.source);
+  const line = Number.isInteger(rule.line) && rule.line > 0 && rule.line < 1e7 ? ` line ${rule.line}` : "";
+  const plain = /^[\w.*/!]{1,80}$/.test(rule.pattern)
+    && (rule.pattern.toLowerCase().match(/\w+/g) ?? []).every((word) => RULE_WORDS.some((known) => known.includes(word)));
+  return plain ? `${source}${line} (\`${rule.pattern}\`)` : `${source}${line}`;
+}
+
+/** One line telling the user their memory will not reach Git, and how to fix it. */
 export function describeMemoryIgnoreRule(rule: MemoryIgnoreRule): string {
   return `${ruleReference(rule)} keeps Hunch's records out of git, so other clones and cloud sessions start with no memory. Remove it, or run \`hunch private\` if that is intended.`;
 }
@@ -526,7 +544,7 @@ export function policyNotCommitted(root: string): PolicyNotCommitted | null {
   let working: unknown;
   try { working = existsSync(config) ? memoryBlockOf(readFileSync(config, "utf8")) : undefined; } catch { return null; }
   const file = ".hunch/config.json";
-  const git = (...args: string[]) => spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
+  const git = (...args: string[]) => spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true, timeout: GIT_ASK_TIMEOUT_MS });
   const tracked = git("ls-files", "--error-unmatch", "--", file);
   if (tracked.error) return null;
   if (tracked.status === 0) {
@@ -550,7 +568,7 @@ export function policyNotCommitted(root: string): PolicyNotCommitted | null {
   const inside = git("rev-parse", "--is-inside-work-tree");
   if (inside.error || inside.status !== 0 || inside.stdout.trim() !== "true") return null;
   // -z (stdin only): the source path comes back unquoted (a core.excludesFile path is otherwise C-quoted).
-  const ignored = spawnSync("git", ["check-ignore", "-z", "-v", "--stdin"], { cwd: root, encoding: "utf8", windowsHide: true, input: `${file}\0` });
+  const ignored = spawnSync("git", ["check-ignore", "-z", "-v", "--stdin"], { cwd: root, encoding: "utf8", windowsHide: true, timeout: GIT_ASK_TIMEOUT_MS, input: `${file}\0` });
   const [source, line, pattern] = !ignored.error && ignored.status === 0 ? (ignored.stdout ?? "").split("\0") : [];
   if (source && line && pattern && !pattern.startsWith("!")) {
     // A rule that excludes `.hunch` itself cannot be undone by a `!.hunch/config.json` line.

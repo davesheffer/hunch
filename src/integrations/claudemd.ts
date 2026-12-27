@@ -24,7 +24,7 @@ const END = HUNCH_END;
 /** Version of the block's PROSE. Bump it whenever renderHunchSection's wording
  *  changes. A block without the stamp is template 1. Skips 3-7: pre-release builds
  *  stamped 4 and 7, so it must stay monotonic across release and pre-release lines. */
-export const GROUNDING_TEMPLATE = 12;
+export const GROUNDING_TEMPLATE = 13;
 /** The pre-edit hook injects each in-scope invariant in full; the always-loaded
  *  list only has to name it (fnd_a65f71f38f, #369). Blocking statements are never
  *  clipped; others are cut at a word boundary within this many chars. */
@@ -157,10 +157,11 @@ function renderSectionFresh(store: HunchStore, root: string | undefined, variant
   // machine. No root (a bare render) keeps the full list.
   const policyTools = !root || counts.policies > 0;
 
-  // A repository that keeps its memory elsewhere must not claim there is none.
-  const holds = !root || !memoryKeptElsewhere(root) ? `It holds ${renderCountsMatch(counts)}.`
+  // A repository that keeps its memory elsewhere must not claim there is none. The file is
+  // committed and the records may not be, so a count is dated, never a claim about this checkout.
+  const holds = !root || !memoryKeptElsewhere(root) ? `When this file was last written, its memory held ${renderCountsMatch(counts)}; a checkout without the records in \`.hunch/\` has fewer.`
     : Object.entries(counts).some(([kind, n]) => kind !== "components" && n > 0)
-      ? `This repository holds ${renderCountsMatch(counts)}; the rest of the memory is kept outside it, where the \`hunch_*\` tools read it.`
+      ? `When this file was last written, this repository held ${renderCountsMatch(counts)}; the rest of the memory is kept outside it, where the \`hunch_*\` tools read it.`
       : "Its memory is kept outside this repository; the `hunch_*` tools read it from there.";
 
   const lines: string[] = [];

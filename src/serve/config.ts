@@ -52,7 +52,8 @@ export type ServeConfig = z.infer<typeof ServeConfigSchema>;
 export const PARTITION_GITIGNORE = [
   "# hunch serve partition — derived runtime artifacts (regenerable from .hunch/*.json)",
   ".hunch/*.sqlite", ".hunch/*.sqlite-shm", ".hunch/*.sqlite-wal", ".hunch/*.sqlite-journal",
-  ".hunch/**/*.tmp*", ".hunch/write.lock", ".hunch/.hunch-commit.lock", ".hunch/local.json", ".hunch/events.log", ".hunch-cache/", "",
+  ".hunch/**/*.tmp*", ".hunch/write.lock", ".hunch/write.lock.reclaim", ".hunch/**/.rmw-lock/", ".hunch/**/.rmw-lock.reclaim",
+  ".hunch/.hunch-commit.lock", ".hunch/local.json", ".hunch/events.log", ".hunch-cache/", "",
 ].join("\n");
 
 export function hashToken(token: string): string {

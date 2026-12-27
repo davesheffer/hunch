@@ -64,6 +64,12 @@ test("clone with an ignored store does not lower committed counts (#674)", (t) =
   assert.equal(claude(clone), before);
 });
 
+test("the counts are dated, not claimed for this checkout", (t) => {
+  const text = claude(fixture(t, false, 2));
+  assert.match(text, /When this file was last written, its memory held \*\*\d+ decisions/);
+  assert.doesNotMatch(text, /It holds \*\*/);
+});
+
 test("clone with an ignored store still refreshes upward", (t) => {
   const clone = fixture(t, false, 0);
   const rich = tempStore();
@@ -208,12 +214,14 @@ test("CLI: hunch init in a linked worktree does not advise a refresh that refuse
 test("CLI: hunch init in a fresh clone replaces old prose but keeps counts and rules", (t) => {
   const clone = fixture(t, false, 2);
   const committed = claude(clone);
-  const old = committed.replace(/<!-- hunch:template \d+ -->/, "<!-- hunch:template 2 -->\nOUTDATED PROSE");
-  assert.notEqual(old, committed);
+  const old = committed.replace(/<!-- hunch:template \d+ -->/, "<!-- hunch:template 2 -->\nOUTDATED PROSE")
+    .replace(/When this file was last written, its memory held (\*\*.*?\*\*);[^\n]*? has fewer\./, "It holds $1.");
+  assert.match(old, /OUTDATED PROSE[^]*It holds \*\*/);
   writeFileSync(join(clone, "CLAUDE.md"), old);
   const r = cliIn(t, clone)(["init"]);
   assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
   assert.doesNotMatch(claude(clone), /OUTDATED PROSE|hunch:template 2 /, "the new prose is written");
+  assert.match(claude(clone), /When this file was last written, its memory held \*\*/);
   assert.equal(countsOf(claude(clone)), countsOf(committed));
   assert.match(claude(clone), /C674_0/, "the rules this clone lacks are not dropped");
   assert.match(claude(clone), /C674_1/);

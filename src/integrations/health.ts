@@ -15,6 +15,7 @@ import { readHookObservations, type HookObservation } from "../core/hookObservat
 import { contextTiming, type HookProvider } from "../core/agenthook.js";
 import { HOOK_LAUNCHER_FILE, claudeHookLauncherCommand, HOOK_LAUNCHER_MARKER, LEGACY_HOOK_LAUNCHER_FILE, isLauncherHookCommand, isShape1LauncherHookCommand, isLegacyLauncherHookCommand, bootstrapRunsLauncher, declaredLauncherPin, launcherIsCurrent, launcherPinOf, ownsLauncherText, renderHookLauncher } from "./hookLauncher.js";
 import { isHunchHookCommand, isServerHook } from "./hookmatch.js";
+import { GIT_ASK_TIMEOUT_MS } from "./gitignore.js";
 
 /** Normalized hook events that prove each capability was delivered by the host. */
 const CAPABILITY_EVIDENCE: Record<Exclude<Capability, "mcp">, readonly string[]> = {
@@ -377,7 +378,7 @@ export function inspectIntegrations(root: string, selected?: Harness): Integrati
 export function machineLocalIntegrationFiles(root: string): string[] {
   const files = [...Object.values(HARNESSES).flatMap(s => [s.mcp, s.hooks]), HOOK_LAUNCHER_FILE].filter(f => f && existsSync(join(root, f)));
   if (!files.length) return [];
-  const r = spawnSync("git", ["check-ignore", "--", ...files], { cwd: root, encoding: "utf8", windowsHide: true });
+  const r = spawnSync("git", ["check-ignore", "--", ...files], { cwd: root, encoding: "utf8", windowsHide: true, timeout: GIT_ASK_TIMEOUT_MS });
   if (r.error || (r.status !== 0 && r.status !== 1)) return [];
   return (r.stdout ?? "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
 }
@@ -398,7 +399,7 @@ export function hooksLeftBehind(root: string, home = homedir()): string[] {
 /** Those of the files that git ignores here; [] when git can't say. */
 export function gitIgnored(root: string, files: readonly string[]): string[] {
   if (!files.length) return [];
-  const r = spawnSync("git", ["check-ignore", "--", ...files], { cwd: root, encoding: "utf8", windowsHide: true });
+  const r = spawnSync("git", ["check-ignore", "--", ...files], { cwd: root, encoding: "utf8", windowsHide: true, timeout: GIT_ASK_TIMEOUT_MS });
   return r.status === 0 ? r.stdout.split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
 }
 

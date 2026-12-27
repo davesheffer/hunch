@@ -26,6 +26,7 @@ import type { HunchStore } from "../store/hunchStore.js";
 import type { Invocation } from "./scaffold.js";
 import type { HookProvider } from "../core/agenthook.js";
 import { isHunchHookCommand } from "./hookmatch.js";
+import { GIT_ASK_TIMEOUT_MS } from "./gitignore.js";
 import { claudeImportsAgents, docFile, renderHunchSection, stripManagedSection, upsertSection, updateClaudeMd, preserveNewerTemplate, planSection, planClaudeMd, withGroundingRenderMemo, writeGroundingFile, HUNCH_START, renderedRules, type GroundingCarry, type SectionWriteOptions } from "./claudemd.js";
 import { execFileSync } from "node:child_process";
 import { normalizeEol } from "../core/eol.js";
@@ -657,6 +658,7 @@ export function groundingRefreshSuppressed(root: string): boolean {
       encoding: "utf8",
       env: foreignRepoEnv(process.env),
       stdio: ["ignore", "pipe", "ignore"],
+      timeout: GIT_ASK_TIMEOUT_MS,
     });
     const [gitDir, commonDir] = run(["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"])
       .split(/\r?\n/).filter(Boolean);
@@ -694,6 +696,7 @@ function untrackedCountedKinds(root: string): ReadonlySet<CountedKind> {
     env: foreignRepoEnv(process.env),
     stdio: ["ignore", "pipe", "ignore"],
     maxBuffer: 64 * 1024 * 1024,
+    timeout: GIT_ASK_TIMEOUT_MS,
   });
   try {
     const tracked = run(["ls-files", "-z", "--", ".hunch"]).split("\0").filter(Boolean);

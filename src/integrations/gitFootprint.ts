@@ -19,7 +19,7 @@ import { gitTrackedPaths, gitUntrackCached, isGitRepo, revExists } from "../extr
 import { indexRepo, isExtractorEdge, LanguageUnreadableError } from "../extractors/indexer.js";
 import { resolveDefaultBranch } from "../extractors/workspaces.js";
 import type { HunchStore } from "../store/hunchStore.js";
-import { graphIgnore, ignoreLocalIndex, LOCAL_INDEX_DIRS } from "./gitignore.js";
+import { GIT_ASK_TIMEOUT_MS, graphIgnore, ignoreLocalIndex, LOCAL_INDEX_DIRS } from "./gitignore.js";
 import { hasAnyHooks } from "./health.js";
 import { hookReport, installPreCommitHook, preCommitFoldMissing, type HookInstall, type HookReportEntry } from "./hooks.js";
 
@@ -80,7 +80,7 @@ function graphSettingChosen(root: string): boolean {
 function defaultBranchHasGraph(root: string): boolean {
   const branch = resolveDefaultBranch(root);
   if (!branch) return false;
-  const listed = spawnSync("git", ["ls-tree", "-r", "--name-only", branch.head, "--", ...LOCAL_INDEX_DIRS], { cwd: root, encoding: "utf8", windowsHide: true });
+  const listed = spawnSync("git", ["ls-tree", "-r", "--name-only", branch.head, "--", ...LOCAL_INDEX_DIRS], { cwd: root, encoding: "utf8", windowsHide: true, timeout: GIT_ASK_TIMEOUT_MS });
   return listed.status !== 0 || listed.stdout.trim() !== "";
 }
 
