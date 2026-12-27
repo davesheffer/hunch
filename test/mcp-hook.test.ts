@@ -180,6 +180,7 @@ test("an update converts what Hunch wrote, and nothing else", (t) => {
   assert.ok(usesServerHooks(root));
   assert.deepEqual(renew(NEW), []);
   assert.deepEqual(renew(""), []);
+  assert.deepEqual(renew("2.1.300"), [], "a colleague's older one that reads them leaves them alone");
   assert.deepEqual(renew("2.1.100"), [".claude/settings.json"]);
   assert.ok(!usesServerHooks(root));
   const own = settings(root);

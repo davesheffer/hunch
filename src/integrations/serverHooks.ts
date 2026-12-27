@@ -92,11 +92,13 @@ function bringsServer(root: string): boolean {
   return !ignored.includes(".mcp.json") || ignored.includes(".claude/settings.json");
 }
 
-/** Whether to write the server's hooks. Where no Claude Code answers (a build machine) the project keeps what it has. */
+/** Whether to write the server's hooks. Where no Claude Code answers (a build machine) the project keeps what it has,
+ *  and so it does with one that reads them: colleagues with different versions must not undo each other's settings. */
 export function wantsServerHooks(root: string): boolean {
   if (!bringsServer(root)) return false;
   const version = claudeCodeVersion();
-  return version ? !isNewerVersion(SAFE_SERVER_HOOKS, version) : usesServerHooks(root);
+  const used = usesServerHooks(root);
+  return version ? !isNewerVersion(used ? READS_SERVER_HOOKS : SAFE_SERVER_HOOKS, version) : used;
 }
 
 /** For the server to say at the start: this client reads none of the project's settings. */
