@@ -36,8 +36,6 @@ export interface KeptEntry {
   /** The schema version `text` was written in. */
   version: number;
   text: string;
-  /** Its file was taken out of a linked worktree, and the main checkout still owes it one. */
-  stowed?: boolean;
 }
 
 /** For which state of the checkout and of these branches the paths were the answer. */
@@ -69,7 +67,7 @@ export class KeptRecords {
     try {
       const raw = JSON.parse(readFileSync(this.file(path), "utf8")) as Partial<KeptEntry>;
       return typeof raw.text === "string" && typeof raw.branch === "string" && typeof raw.at === "string"
-        ? { path, branch: raw.branch, at: raw.at, made: Number(raw.made) || 0, version: Number(raw.version) || 1, text: raw.text, ...(raw.stowed === true ? { stowed: true } : {}) } : null;
+        ? { path, branch: raw.branch, at: raw.at, made: Number(raw.made) || 0, version: Number(raw.version) || 1, text: raw.text } : null;
     } catch { return null; }
   }
 
@@ -89,18 +87,8 @@ export class KeptRecords {
       const { branch, sha } = headOf(this.root);
       if (!had) return this.write({ path, branch, at: sha, made: Date.now(), version, text });
       // An edit made on another branch belongs to that branch until it is merged (`refresh`).
-      if (had.text !== text && (had.branch === branch || isNew || !branchTip(this.root, had.branch))) this.write({ ...had, version, text, stowed: undefined });
+      if (had.text !== text && (had.branch === branch || isNew || !branchTip(this.root, had.branch))) this.write({ ...had, version, text });
     } catch { /* best effort */ }
-  }
-
-  /** Mark that the main checkout owes this record a file, or that it has had it. */
-  setStowed(path: string, stowed: boolean): boolean {
-    try {
-      const had = this.read(path);
-      if (!had) return false;
-      if ((had.stowed ?? false) !== stowed) { this.write({ ...had, stowed: stowed || undefined }); this.memo = null; }
-      return true;
-    } catch { return false; }
   }
 
   /** A copy from Git's history, for a clone the record wasn't made in. */
@@ -189,7 +177,7 @@ export class KeptRecords {
       if (e.branch !== branch) continue;
       let text = "";
       try { text = readFileSync(join(this.hunch, e.path), "utf8"); } catch { continue; }
-      if (text.trim() && text !== e.text) try { this.write({ ...e, version, text, stowed: undefined }); } catch { /* best effort */ }
+      if (text.trim() && text !== e.text) try { this.write({ ...e, version, text }); } catch { /* best effort */ }
     }
   }
 }

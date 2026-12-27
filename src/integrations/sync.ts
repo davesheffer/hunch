@@ -567,8 +567,8 @@ function stashedFiles(publicHunchDir: string, env: NodeJS.ProcessEnv): Set<strin
 
 /** Write the files of records Git took away with somebody else's change, for Hunch's own commit.
  *  The ones of another branch, and any git would ignore, stay as they are. */
-function restoreHere(publicHunchDir: string, env: NodeJS.ProcessEnv, store: { json: JsonStore; kept: KeptRecords }, only: (path: string) => boolean = () => true): string[] {
-  let missing = [...store.json.keptHere().keys()].filter(only);
+function restoreHere(publicHunchDir: string, env: NodeJS.ProcessEnv, store: { json: JsonStore; kept: KeptRecords }): string[] {
+  let missing = [...store.json.keptHere().keys()];
   if (!missing.length) return [];
   const stashed = stashedFiles(publicHunchDir, env);
   missing = missing.filter((p) => !stashed.has(p));
@@ -584,27 +584,10 @@ function restoreForCommit(publicHunchDir: string): void {
   try { const store = keptStore(publicHunchDir); if (store) restoreHere(publicHunchDir, foreignRepoEnv(process.env), store); } catch { /* still read from the copies */ }
 }
 
-/** Give the main checkout the files `stowWaiting` took out of a linked worktree, once their work has
- *  arrived here. Only where no commit of the person's would carry them (next-commit does), and each
- *  one once: a file deleted by hand afterwards stays deleted. */
-export function bringBackStowed(publicHunchDir: string): void {
-  try {
-    const root = dirname(publicHunchDir);
-    const dirs = gitDirs(root);
-    if (!dirs || dirs.own !== dirs.common || readAutoCommitPolicy(publicHunchDir).kind === "next-commit" || gitHeadUnsettled(root) !== null) return;
-    const store = keptStore(publicHunchDir);
-    if (!store) return;
-    const owed = new Set(store.kept.all().filter((e) => e.stowed).map((e) => e.path));
-    if (!owed.size) return;
-    for (const p of restoreHere(publicHunchDir, foreignRepoEnv(process.env), store, (path) => owed.has(path))) store.kept.setStowed(p, false);
-  } catch { /* still read from the copies */ }
-}
-
 /** Take waiting records off the disk where they would be in the way, once their copy is safe: in a
  *  linked worktree, which `git worktree remove` refuses to delete over an untracked file, and on a
  *  branch they don't belong to, where `git add -A` would commit them. The store goes on reading
- *  the copy, and the next commit on their branch carries them. Without that mode a linked worktree
- *  is cleared too, and the main checkout gets the file back (`bringBackStowed`). */
+ *  the copy, and the next commit on their branch carries them. */
 export function stowWaiting(publicHunchDir: string): void {
   try {
     const root = dirname(publicHunchDir);
@@ -612,8 +595,7 @@ export function stowWaiting(publicHunchDir: string): void {
     const store = keptStore(publicHunchDir);
     if (!dirs || !store) return;
     const without = !["manifest.json", "config.json", "team.json"].some((f) => existsSync(join(publicHunchDir, f)));
-    const owes = !without && readAutoCommitPolicy(publicHunchDir).kind !== "next-commit";
-    if (owes && dirs.own === dirs.common) return bringBackStowed(publicHunchDir);
+    if (!without && readAutoCommitPolicy(publicHunchDir).kind !== "next-commit") return;
     const untracked = [...(hunchDirChangedPaths(publicHunchDir)?.untracked ?? [])].filter((p) => SAID.has(p.split("/")[0]!));
     const safe = untracked.flatMap((p) => { const e = store.kept.read(p); return e && e.text === worktreeBytes(publicHunchDir, p)?.toString("utf8") ? [e] : []; });
     if (!safe.length) return;
@@ -622,10 +604,7 @@ export function stowWaiting(publicHunchDir: string): void {
     // its commit, and something somebody said must still be told from its copy.
     const stay = without || dirs.own !== dirs.common ? null : ridesAlong(publicHunchDir, foreignRepoEnv(process.env), safe.map((e) => e.path), store.kept);
     const ofACommit = (e: KeptEntry): boolean => { try { return e.path.startsWith("decisions/") && typeof (JSON.parse(e.text) as { commit?: unknown }).commit === "string"; } catch { return false; } };
-    for (const e of safe) if (!told || (stay ? !stay.has(e.path) && (told.has(e.path) || ofACommit(e)) : told.has(e.path))) {
-      if (owes && !store.kept.setStowed(e.path, true)) continue; // nothing would bring it back
-      rmSync(join(publicHunchDir, e.path), { force: true });
-    }
+    for (const e of safe) if (!told || (stay ? !stay.has(e.path) && (told.has(e.path) || ofACommit(e)) : told.has(e.path))) rmSync(join(publicHunchDir, e.path), { force: true });
   } catch { /* they stay where they are */ }
 }
 
@@ -884,14 +863,6 @@ export function holdsOnDefaultBranch(publicHunchDir: string): boolean {
   return publicCommitHold(publicHunchDir) !== null;
 }
 
-/** What becomes of a held record's file: see `stowWaiting` for the linked worktree. */
-function whereItStays(publicHunchDir: string): string {
-  const dirs = gitDirs(dirname(publicHunchDir));
-  return dirs && dirs.own !== dirs.common
-    ? "commit the record here with your work, or its file moves to the main checkout once this branch is merged there"
-    : "the record stays in .hunch/ for you to commit";
-}
-
 /** Why an automatic public memory commit in `publicHunchDir` is held, or null when it may
  *  commit. Follows the team's `auto_commit` in .hunch/config.json, read fresh each call:
  *  false holds everywhere; `{ "branches": [...] }` commits only on a listed branch (exact
@@ -902,7 +873,7 @@ function whereItStays(publicHunchDir: string): string {
  *  where a commit belongs to no branch and is what a deploy script checks out. */
 export function publicCommitHold(publicHunchDir: string): string | null {
   const policy = readAutoCommitPolicy(publicHunchDir);
-  const stays = whereItStays(publicHunchDir);
+  const stays = "the record stays in .hunch/ for you to commit";
   switch (policy.kind) {
     case "off":
       return `not auto-committed: .hunch/config.json sets "auto_commit": false — ${stays}`;
@@ -927,7 +898,7 @@ export function publicCommitHold(publicHunchDir: string): string | null {
 /** Why the checked-out branch takes no commit of Hunch's own, whatever the mode; null when it may. */
 export function publicBranchHold(publicHunchDir: string): string | null {
   const root = dirname(publicHunchDir);
-  const stays = whereItStays(publicHunchDir);
+  const stays = "the record stays in .hunch/ for you to commit";
   if (onDefaultBranch(root)) return defaultBranchCommitsAllowed(publicHunchDir) ? null : HELD_ON_DEFAULT_BRANCH;
   const branch = checkedOutBranch(root);
   if (!branch) return `not auto-committed: HEAD is detached, so a commit would belong to no branch — ${stays}`;
