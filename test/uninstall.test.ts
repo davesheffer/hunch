@@ -66,7 +66,7 @@ test("init then uninstall --purge leaves only the user's files, and nothing re-i
     writeFileSync(join(root, ".git", "hunch", "kept", "root", "decisions", "dec_a.json"), "{}");
     const removed = hunch("uninstall", "--purge");
     assert.equal(removed.status, 0, out(removed));
-    assert.match(out(removed), /kept .*mcp_config\.json — Windsurf's global hunch MCP entry/, "a global registration it leaves alone is reported, not silently kept");
+    assert.match(out(removed), /Still there: .*mcp_config\.json — Windsurf's global hunch MCP entry/, "a global registration it leaves alone is reported, not silently kept");
 
     assert.equal(git("status", "--porcelain", "--untracked-files=all").trim(), `?? .hunch-removed`, "only the opt-out marker is new");
     for (const [rel, text] of Object.entries(USER_FILES)) assert.equal(readFileSync(join(root, rel), "utf8"), text, `${rel} is back to the user's bytes`);
@@ -120,7 +120,7 @@ test("uninstall without --purge keeps .hunch/ and its ignore block; --dry-run wr
     assert.ok(existsSync(join(root, ".hunch")), ".hunch/ (the memory) is kept");
     assert.match(readFileSync(join(root, ".gitignore"), "utf8"), /# >>> hunch/, "the ignore block still covers the kept .hunch/ runtime files");
     assert.equal(readFileSync(join(root, "CLAUDE.md"), "utf8"), USER_FILES["CLAUDE.md"]);
-    assert.match(out(removed), /kept \.hunch\/ — your engineering memory/);
+    assert.match(out(removed), /Your memory is kept in \.hunch\//);
   } finally { cleanupDir(base); }
 });
 

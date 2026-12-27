@@ -159,7 +159,7 @@ test("a scope touch exits 0 under --strict in every mode, listing the rule; a re
       assert.equal(run.status, 0, run.out);
       assert.match(run.out, /con_auth_limiter/, "the reader still sees the rule");
       // #426: the PR's own commit must not make the rule stale either.
-      assert.match(run.out, /check it yourself: no content check/);
+      assert.match(run.out, /please check: Hunch can't tell from the diff whether this holds/);
     }
   } finally { touch.cleanup(); }
 

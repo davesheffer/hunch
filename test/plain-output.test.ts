@@ -35,7 +35,7 @@ test("doctor: a few lines when all is well, everything behind --details; else on
   p.git("add", "-A"); p.git("commit", "-qm", "hunch");
   const well = hunch("doctor");
   assert.equal(well.status, 0, said(well));
-  assert.match(well.stdout, /^🧠 Hunch \S+ in shop: everything is in order\n {2}✓ memory: .+\n {2}✓ assistants: Claude Code\n/);
+  assert.match(well.stdout, /^🧠 Hunch \S+ in shop: everything is in order\n {2}✓ memory: .+\n {2}✓ assistants: .*Claude Code.*\n/);
   assert.ok(lines(well.stdout) <= 5, well.stdout);
   const all = hunch("doctor", "--details");
   assert.match(all.stdout, /schema: +v\d/); assert.match(all.stdout, /hooks: +post-commit, post-merge installed/); assert.match(all.stdout, /drift: +✓/);
@@ -83,10 +83,12 @@ test("uninstall says in short what went and what stayed; hunch init alone brings
 
 test("uninstall names what really stands in the way", { timeout: 120_000 }, (t) => {
   const f = (code?: string) => [{ path: "x", error: "e", ...(code ? { code } : {}) }];
-  assert.match(uninstallObstacle("/p", f("EROFS"), false), /\/p is read-only/);
-  assert.match(uninstallObstacle("/p", f("EACCES"), false), /no permission/);
-  assert.match(uninstallObstacle("C:\\p", f("EPERM"), true), /Close your editor/);
-  assert.match(uninstallObstacle("/p", f("EBUSY"), false), /Close your editor/);
+  const here = tempDir("hunch-obstacle-");
+  t.after(() => cleanupDir(here));
+  assert.match(uninstallObstacle("/p", f("EROFS")), /\/p is read-only/);
+  assert.match(uninstallObstacle(join(here, "gone"), f("EACCES")), /no permission/, "a folder that can't be written to");
+  assert.match(uninstallObstacle(here, f("EPERM")), /open, or they belong to another user/, "the folder can be written to");
+  assert.match(uninstallObstacle(here, f("EBUSY")), /Close your editor/);
   if (process.platform === "win32" || process.getuid?.() === 0) return;
   const p = project(t);
   const { hunch } = p;
