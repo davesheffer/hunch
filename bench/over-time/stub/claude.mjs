@@ -28,7 +28,7 @@ let told = "";
 function fire(hook_event_name, more = {}) {
   for (const group of hooks[hook_event_name] ?? []) {
     if (group.matcher && more.tool_name && !new RegExp(`^(?:${group.matcher})$`).test(more.tool_name)) continue;
-    for (const h of group.hooks) told += spawnSync(h.command, { shell: true, cwd: root, env: { ...process.env, CLAUDE_PROJECT_DIR: root }, encoding: "utf8", input: JSON.stringify({ hook_event_name, session_id, cwd: root, permission_mode: "acceptEdits", ...more }) }).stdout ?? "";
+    for (const h of group.hooks) told += spawnSync(h.command ?? hooks.Stop[0].hooks[0].command, { shell: true, cwd: root, env: { ...process.env, CLAUDE_PROJECT_DIR: root }, encoding: "utf8", input: JSON.stringify({ hook_event_name, session_id, cwd: root, permission_mode: "acceptEdits", ...more }) }).stdout ?? "";
   }
 }
 const slug = join(process.env.HOME, ".claude", "projects", root.replace(/[^A-Za-z0-9]/g, "-")), log = join(slug, `${session_id}.jsonl`);

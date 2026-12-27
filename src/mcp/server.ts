@@ -17,7 +17,7 @@ import type { DerivedState } from "../core/stateRecords.js";
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { InitializeRequestSchema, type InitializeRequest, type InitializeResult, RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { callerArgs, withNested } from "./callerArgs.js";
 import { noSuchFile, noSuchFileFor, whyLine } from "../core/whyNothing.js";
@@ -25,6 +25,9 @@ import { hunchPaths, findRoot, repoFiles, toPosixTarget, repoRelativeTarget } fr
 import { matchSymbolsTiered } from "../core/glob.js";
 import { resolveMcpToolset } from "./toolset.js";
 import { installLeanToolList } from "./leanToolList.js";
+import { answerHook } from "./hookTool.js";
+import { HOOK_TOOL } from "../integrations/hookmatch.js";
+import { tooOldForSettings } from "../integrations/serverHooks.js";
 import { PolicyRepository } from "../constitution/repository.js";
 import { effectiveForbids } from "../core/constraintmatch.js";
 import { readConfig } from "../core/config.js";
@@ -1486,12 +1489,18 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
   if (toolset.hidden.length && !options.inProcess) process.stderr.write(`[hunch-mcp] tool groups: ${toolset.groups.length ? toolset.groups.join(", ") : "core only"} (${toolset.source}); ${toolset.hidden.length} specialist tool(s) hidden — HUNCH_MCP_TOOLS=all or .hunch/config.json mcp_tools to expose\n`);
   const server = new McpServer({ name: "hunch", version: HUNCH_VERSION }, { instructions: mcpInstructions(root) });
   installLeanToolList(server, () => {
-    const left = new Set(toolset.unlisted);
+    const left = new Set([...toolset.unlisted, HOOK_TOOL]);
     // Two rare tools are listed while the user has something to answer with them.
     try { if (pendingImportedAdrReviews(store.recs("decisions")).length) left.delete("hunch_review_imported_adr"); } catch { /* unreadable memory: not listed */ }
     try { if (allDesigns(store, root).some(({ draft }) => draft.status !== "approved")) left.delete("hunch_hld"); } catch { /* unreadable design: not listed */ }
     return left;
   }, toolset.all);
+  // Which client asks is known only now.
+  const initialize = (server.server as unknown as { _oninitialize: (request: InitializeRequest) => Promise<InitializeResult> })._oninitialize.bind(server.server);
+  server.server.setRequestHandler(InitializeRequestSchema, async (request) => {
+    const result = await initialize(request), old = tooOldForSettings(root, request.params.clientInfo);
+    return old ? { ...result, instructions: `${result.instructions ?? ""}${old}` } : result;
+  });
   let activeRequests = 0;
   let pendingRoot: string | null = null;
   let closed = false;
@@ -1743,6 +1752,10 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
         admitWaiting();
       }
     }))) as typeof server.registerTool;
+
+  // For the host's hooks, never listed: registered past the boundary above, which is for questions about memory.
+  registerTool(HOOK_TOOL, { description: "Called by the host's hooks, not by an assistant.", inputSchema: z.looseObject({}) },
+    async (args) => ({ content: [{ type: "text", text: await answerHook((args ?? {}) as Record<string, unknown>, homeRoot) }] }));
 
   // -- hunch_query ----------------------------------------------------------
   server.registerTool(

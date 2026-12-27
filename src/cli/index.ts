@@ -130,6 +130,7 @@ import { HOOK_REMINDER } from "../core/hookText.js";
 import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } from "../core/groundingLag.js";
 import { mergeGroundingFile } from "../core/groundingMerge.js";
 import { writeMcpJson, writeSlashCommands, installClaudeHooks } from "../integrations/scaffold.js";
+import { wantsServerHooks } from "../integrations/serverHooks.js";
 import { claudeAgentHookCommand } from "../integrations/hookLauncher.js";
 import { scaffoldProviders, detectAssistants, hasClaudeCode, PROVIDER_ASSISTANTS, regenerateGrounding, refreshExistingGrounding, refreshCommittableGrounding, groundingRefreshSuppressed, writeKeepingCounts, takeGroundingSkipNotice, GROUNDING_DOC_PATHS } from "../integrations/providers.js";
 import { refreshGroundingAfterMove, type GroundingMoveRefresh } from "../integrations/movedRecords.js";
@@ -934,7 +935,7 @@ program
       // setup says to commit all of it.
       const hookCmd = claudeAgentHookCommand(root, inv, (text) => lines.push({ text, warn: !firstInit || text.includes("⚠") }), gitIgnored(root, [HOOK_LAUNCHER_FILE]).length > 0);
       try {
-        const a = installClaudeHooks(root, hookCmd);
+        const a = installClaudeHooks(root, hookCmd, wantsServerHooks(root));
         say(`  ✓ Claude Code agent hooks ${a.action} (firmness: ${firmness} — change with \`hunch firmness <level>\`)`);
       } catch (e) {
         unfinished.push(`Claude Code hooks: ${(e as Error).message}`);

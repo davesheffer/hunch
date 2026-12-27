@@ -64,3 +64,11 @@ function isClaudeCodeHookCommand(command: string): boolean {
     && /\s"?hunch"?\s+"?hook"?\s*$/.test(command);
   return published || SOURCE_HOOK.test(command) || isLauncherHookCommand(command);
 }
+
+/** The tool of Hunch's own server a hook can call instead of starting a process (src/mcp/hookTool.ts). */
+export const HOOK_TOOL = "hunch_hook";
+/** Is this hook entry a call of it? */
+export function isServerHook(hook: unknown): boolean {
+  const h = hook as { type?: unknown; server?: unknown; tool?: unknown } | null;
+  return h?.type === "mcp_tool" && h.server === "hunch" && h.tool === HOOK_TOOL;
+}

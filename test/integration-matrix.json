@@ -431,6 +431,14 @@
           "title": "install, update and migrate commits make no decision; the person's part of the same files does"
         }
       ]
+    },
+    "mcp->cli": {
+      "tests": [
+        {
+          "file": "test/mcp-hook.test.ts",
+          "title": "the server answers each event as the hook command does"
+        }
+      ]
     }
   },
   "externals": {

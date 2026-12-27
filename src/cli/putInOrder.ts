@@ -19,6 +19,7 @@ import { settledLine, settleFindings } from "../integrations/findingState.js";
 import { hooksWaitForLines, memoryStranded, refreshLocalIndex } from "../integrations/gitFootprint.js";
 import { assistantNeeds, hooksToRenew } from "../integrations/health.js";
 import { refreshGitHooks } from "../integrations/hooks.js";
+import { renewClaudeHooks } from "../integrations/scaffold.js";
 import { mendLeftConflicts } from "../integrations/leftConflicts.js";
 import { bringBackEnglish } from "../integrations/lostEnglish.js";
 import { moveCameBack } from "../integrations/homePolicy.js";
@@ -67,6 +68,11 @@ export async function putInOrder(store: HunchStore, root: string, { pulled, why 
     if (isLinkedWorktree(root) || carriedByPlugin()) return;
     const fixed = refreshGitHooks(root, resolveInvocation().shell);
     if (fixed.length) did.push(`Brought Hunch's Git hooks up to date: ${fixed.join(", ")}`);
+  });
+
+  await attempt("Claude Code's hooks", () => {
+    const changed = renewClaudeHooks(root);
+    if (changed.length) did.push(`Fitted Hunch's hooks to your version of Claude Code: ${changed.join(", ")}`);
   });
 
   if (!stopped) await attempt("Records with two versions in them", () => {

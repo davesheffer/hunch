@@ -29,6 +29,9 @@
 - **Install the plugin from Claude Code too:** `/plugin marketplace add davesheffer/hunch#plugin`. Uploading the zip works as before.
 - **A project with Hunch in its `package.json`** is updated by its own package manager. Your assistant shows you the command.
 - **A [privacy page](docs/privacy.md)** says what Hunch reads, keeps and sends, and how to delete it.
+- Faster in Claude Code 2.1.354 or newer: the checks around commands and after edits go through Hunch's server, which already runs, instead of starting a program each time. `hunch init`, `hunch update` and `hunch sync` set it up. The check before an edit works as before.
+- Where that server isn't running, Hunch says so once, checks at the end of the turn what commands wrote, and uses its usual hooks on that computer from the next session on.
+- A Claude Code older than 2.1.118 can't read the new settings and then reads none of the project's settings. Hunch's server says so and asks to update it.
 
 ## 2.3.0 — 2026-12-26
 

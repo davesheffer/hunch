@@ -1099,5 +1099,15 @@
         "title": "the daily check tells the assistant once, and in the cloud only what was replaced lately"
       }
     ]
+  },
+  "HUNCH_CLAUDE_CODE_VERSION": {
+    "class": "internal",
+    "purpose": "Says which Claude Code is installed instead of asking it, so that tests don't depend on this machine's; empty means none",
+    "tests": [
+      {
+        "file": "test/mcp-hook.test.ts",
+        "title": "only a Claude Code that is new enough gets the server's hooks"
+      }
+    ]
   }
 }
