@@ -3,7 +3,9 @@
 import { spawn } from "node:child_process";
 import { appendFileSync } from "node:fs";
 const [log, ...command] = process.argv.slice(2), asked = new Map();
-const server = spawn(process.execPath, command, { stdio: ["pipe", "pipe", "inherit"] });
+// After "--" stands a program of its own, such as npx; otherwise a script for this Node.
+const [program, ...rest] = command[0] === "--" ? command.slice(1) : [process.execPath, ...command];
+const server = spawn(program, rest, { stdio: ["pipe", "pipe", "inherit"] });
 const lines = (stream, each) => { let text = ""; stream.setEncoding("utf8"); stream.on("data", (d) => { text += d; for (let i; (i = text.indexOf("\n")) >= 0; text = text.slice(i + 1)) try { each(JSON.parse(text.slice(0, i))); } catch { /* not a message */ } }); };
 lines(process.stdin, (m) => { if (m.method === "tools/call" && m.params?.name === "hunch_hook") asked.set(m.id, performance.now()); });
 lines(server.stdout, (m) => {
