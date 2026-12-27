@@ -482,7 +482,7 @@ export function memoryIgnoreRule(root: string): MemoryIgnoreRule | null {
   const fields = (r.stdout ?? "").split("\0");
   // Git names an ignore file from the top of the repository, which can be above this folder.
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: root, encoding: "utf8", windowsHide: true, timeout: GIT_ASK_TIMEOUT_MS });
-  const base = !top.error && top.status === 0 ? top.stdout.replace(/\r?\n$/, "") : root;
+  const base = !top.error && top.status === 0 ? lineContent(top.stdout.replace(/\n$/, "")) : root;
   for (let i = 0; i + 3 < fields.length; i += 4) {
     const rule: MemoryIgnoreRule = { source: fields[i]!, line: Number(fields[i + 1]), pattern: fields[i + 2]! };
     if (rule.pattern && !rule.pattern.startsWith("!") && !inHunchBlock(resolve(base, rule.source), rule.line)) return rule;

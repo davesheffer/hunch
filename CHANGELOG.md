@@ -12,7 +12,7 @@
 - **The numbers in the instruction files say when they were counted.** `CLAUDE.md` and the like could say that the memory holds 26 decisions in a checkout that had none. They now say what the memory held when the file was last written.
 - **Smaller fixes from the 2.4.1 security review.** In a project inside a larger repository, Hunch now notices an ignore rule in the outer `.gitignore` that keeps its memory out of git. A warning about such a rule no longer repeats folder names from the repository. A git command that hangs no longer holds up these checks, and `hunch serve init` ignores two more kinds of lock file.
 - **`hunch index` works in a clean checkout on Windows.** It could refuse files you had not changed, because it didn't see the line-ending setting that Git for Windows keeps outside the repository (#771). It understands every way git lets you write that setting, such as `yes`, `on` or `1` (#773).
-- **Only a person can bring a removed draft back as accepted.** `hunch restore <id> --status accepted` now asks for a person, as `hunch review --accept` does, when the decision is a draft that nobody confirmed. Without a person it can still come back as a draft.
+- **Only a person can bring a removed draft back as accepted.** When `hunch restore <id>` would make a draft that nobody confirmed an accepted decision, it now asks for a person, as `hunch review --accept` does, and puts their signature on it. Without a person, `--status proposed` still brings it back as a draft.
 
 ## 2.4.2 — 2026-12-27
 

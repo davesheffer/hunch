@@ -637,24 +637,33 @@ export function repoAuxiliarySource(
  * leaves out the system and global config, where Git for Windows sets core.autocrlf.
  * Without it an unchanged CRLF file looks modified as soon as Git compares content. */
 function lineEndingArgs(root: string): string[] {
-  const read = (key: string, ...type: string[]): string => {
+  // The last entry wins. A bare key has no newline after its name, and Git reads it as true.
+  // `--type=bool` is no help: it fails on an `input` that a later level overrides.
+  const read = (key: string): string | null => {
     try {
-      return execFileSync("git", ["-C", root, "config", ...type, "--get", key], {
+      const last = execFileSync("git", ["-C", root, "config", "--null", "--get-regexp", `^${key.replace(".", "\\.")}$`], {
         encoding: "utf8",
         env: foreignRepoEnv(process.env),
         stdio: ["ignore", "pipe", "ignore"],
         timeout: 15_000,
-      }).trim().toLowerCase();
+      }).split("\0").at(-2);
+      if (last === undefined) return null;
+      const newline = last.indexOf("\n");
+      return newline < 0 ? "true" : last.slice(newline + 1).toLowerCase();
     } catch {
-      return ""; // not set, or not of this type
+      return null; // not set
     }
   };
-  // Git also takes yes, on, 1 or the bare key for true, so it says which one it is. `input` is no boolean.
-  const autocrlf = read("core.autocrlf", "--type=bool") || read("core.autocrlf");
+  const written = read("core.autocrlf");
+  const autocrlf = written === null ? null
+    : written === "input" ? "input"
+    : /^(?:true|yes|on|[-+]?0*[1-9]\d*[kmg]?)$/.test(written) ? "true"
+    : /^(?:false|no|off|[-+]?0+[kmg]?|)$/.test(written) ? "false"
+    : null;
   const eol = read("core.eol");
   return [
-    ...(/^(?:true|false|input)$/.test(autocrlf) ? ["-c", `core.autocrlf=${autocrlf}`] : []),
-    ...(/^(?:lf|crlf|native)$/.test(eol) ? ["-c", `core.eol=${eol}`] : []),
+    ...(autocrlf ? ["-c", `core.autocrlf=${autocrlf}`] : []),
+    ...(eol && /^(?:lf|crlf|native)$/.test(eol) ? ["-c", `core.eol=${eol}`] : []),
   ];
 }
 

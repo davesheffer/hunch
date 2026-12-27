@@ -101,7 +101,7 @@ async function runMemoryMove(
     }
     // Accepting what a capture drafted is a person's to do, by whatever command.
     if (verb === "restore" && target.collection === "decisions" && (result.record as Decision).status === "accepted" && machineMade(result.record as Decision)) {
-      if (!await gatePerson("bring a draft back as accepted (--status proposed brings it back as a draft)", id)) return;
+      if (!await gatePerson("bring a draft back as accepted, with your signature on it (--status proposed brings it back as a draft)", id)) return;
       result.record = { ...result.record, provenance: { ...result.record.provenance, source: withHumanSignature(result.record.provenance.source), confidence: 0.95 } };
     }
     const wasSigned = isHumanConfirmed(existing.provenance.source);

@@ -1,4 +1,4 @@
-<!-- follows 76e8523cc205 -->
+<!-- follows 6040117e82ff -->
 # אילו פעולות דורשות אדם
 
 עוזר יכול להציע, לכתוב טיוטות ולהתנגד. כמה דברים רק אתם יכולים לעשות. כאן נמצאת הרשימה, וגם איך Hunch יודע שזה אתם.
@@ -8,7 +8,7 @@
 | מה | פקודה |
 | --- | --- |
 | לאשר רשומה, או לבטל את האישור | `hunch review --confirm <id>`, `--confirm-file <file>`, `--unconfirm <id>` |
-| לקבל או לזרוק טיוטה של החלטה | `hunch review --accept <id>`, `--accept-verified`, `--reject <id>`, `hunch restore <id> --status accepted` |
+| לקבל או לזרוק טיוטה של החלטה | `hunch review --accept <id>`, `--accept-verified`, `--reject <id>`, `hunch restore <id>` כשהטיוטה חוזרת כהחלטה שהתקבלה |
 | לקבל בבת אחת את כל הטיוטות שמחכות, כהמלצות בלבד | `hunch adopt-drafts` |
 | לתת ל-Hunch לקבל או לזרוק טיוטות במקומכם | `hunch auto-review --apply` |
 | לסגור עניין של מסמכי החלטות שיובאו ושל כפילויות | `hunch review --approve-import`, `--decline-import`, `--reject-duplicates` |

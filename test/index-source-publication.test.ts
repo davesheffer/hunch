@@ -180,7 +180,12 @@ test("an unchanged CRLF checkout is clean when core.autocrlf comes from the user
     writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[core]\n\t${line}\n`);
     assert.deepEqual(dirtyIndexedCodePaths(root), [], line);
   }
-  for (const line of ["autocrlf = no", "autocrlf ="]) {
+  // The last one wins, whatever an earlier level says.
+  for (const lines of ["autocrlf = input\n\tautocrlf = yes", "autocrlf = input\n\tautocrlf", "autocrlf = false\n\tautocrlf = 1"]) {
+    writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[core]\n\t${lines}\n`);
+    assert.deepEqual(dirtyIndexedCodePaths(root), [], lines);
+  }
+  for (const line of ["autocrlf = no", "autocrlf =", "autocrlf = 0", "autocrlf = input\n\tautocrlf = off"]) {
     writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[core]\n\t${line}\n`);
     assert.deepEqual(dirtyIndexedCodePaths(root), ["a.ts"], line);
   }
