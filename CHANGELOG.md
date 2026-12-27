@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.4.0 — unreleased
+## 2.4.0 — 2026-12-27
+
+Faster, shorter, and for teams.
 
 - The first message of a session is answered faster: Hunch reads the memory while you type. In a project with 650 records it took 235 ms and now takes 140; later messages went from 155 to 113. Over a whole short session Hunch's own time is a third shorter in a large project and 42% shorter in a small one, with a recent Claude Code. [All measurements](bench/README.md), beside 2.3.0 and beside no Hunch.
 - Files opened many at a time bring their rules and decisions too: `cat */*.py`, a loop over files, and `cat $(git ls-files '*.py')`.
