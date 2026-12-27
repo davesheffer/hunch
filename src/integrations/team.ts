@@ -949,7 +949,7 @@ export function ensureTeamOverlay(root: string): string | null {
       const configuredRoot = join(configured, "..");
       if (!teamWiringConsented(root, team, configured)) return null;
       if (!overlayMatchesTeamRemote(root, configuredRoot)) return null;
-      installMergeDriver(configuredRoot, resolveInvocation().shell);
+      installMergeDriver(configuredRoot, resolveInvocation().own);
       ensureGitignore(configuredRoot);
       return null; // already wired and alive
     }
@@ -981,7 +981,7 @@ export function ensureTeamOverlay(root: string): string | null {
     // driver configuration never rides the memory remote. Install it for every freshly
     // discovered teammate/agent clone (idempotently) or same-record conflicts would keep
     // aborting forever on machines that did not run `hunch shared` themselves.
-    installMergeDriver(dest, resolveInvocation().shell);
+    installMergeDriver(dest, resolveInvocation().own);
     // A real Git conflict runs the Hunch CLI with this overlay as cwd, which can
     // create a derived local SQLite index alongside the shared JSON. Ignore that
     // rebuildable state so it can never poison the JSON-only publication guard.

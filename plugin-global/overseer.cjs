@@ -1,8 +1,8 @@
 "use strict";
 // What one project cannot see: what the projects beside it recorded about it, and that its own Hunch is out of date.
 const F = require("fs"), P = require("path"), OS = require("os");
-const { pathToFileURL } = require("url");
-const { due, dependency } = require("./update.cjs");
+const { due, versions } = require("./update.cjs");
+const { VERSION, newer } = require("./carried.cjs");
 const text = (f) => { try { return F.readFileSync(f, "utf8"); } catch { return ""; } };
 const json = (f) => { try { return JSON.parse(text(f)); } catch { return null; } };
 const LOOK_AGAIN = 5 * 60_000, AT_ONCE = 5, EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -75,20 +75,13 @@ function neighbours(state, dir, about) {
     (say.some((r) => r.apart) ? `\nFrom memory kept outside the code: don't copy it into ${P.basename(dir)}'s files or commits.` : "");
 }
 
-/** The Hunch version a project's own files name, when it is behind the published one. Said once per session. */
+/** The Hunch version a project's own files name, when it is behind the one in this plugin. Said once per session. */
 async function outdated(state, dir, remoteSession) {
   if (state.asked.includes(dir)) return "";
-  const pkg = json(P.join(dir, "package.json")), dep = dependency(dir);
-  const at = [...(text(P.join(dir, ".claude", "settings.json")) + text(P.join(dir, ".mcp.json"))).matchAll(/@davesheffer\/hunch@(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
-  if (/^[~^]?\d+\.\d+\.\d+$/.test(dep ?? "")) at.push(dep.replace(/^[~^]/, ""));
-  if (!at.length || pkg?.name === "@davesheffer/hunch") { state.asked.push(dir); return ""; }
-  const U = await import(pathToFileURL(P.join(__dirname, "app", "dist", "core", "updatecheck.js")).href);
   if (process.env.HUNCH_NO_UPDATE_CHECK || process.env.NO_UPDATE_NOTIFIER) return "";
-  const mine = at.sort((a, b) => (U.isNewerVersion(a, b) ? 1 : -1))[0];
-  const spawnImpl = (c, a, o) => require("child_process").spawn(c, a, { ...o, env: { ...process.env, NODE_USE_ENV_PROXY: "1" } });
-  const newer = U.scheduleUpdateCheck({ currentVersion: mine, spawnImpl }); if (!newer) return "";
-  state.asked.push(dir);
-  return due(dir, mine, newer.latest, process.env.CI || (/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "") && !process.env.HUNCH_ASK), remoteSession);
+  const mine = versions(dir)[0];
+  state.asked.push(dir); if (!mine || !newer(VERSION, mine)) return "";
+  return due(dir, mine, process.env.CI || (/^sdk/.test(process.env.CLAUDE_CODE_ENTRYPOINT ?? "") && !process.env.HUNCH_ASK), remoteSession);
 }
 
 async function overseer(e, dirs) {

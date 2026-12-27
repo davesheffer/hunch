@@ -16,7 +16,7 @@ const plain = (text) => text.replace(/`([^`]*)`/g, "$1").replace(/\[([^\]]*)\]\(
 const slug = (text) => plain(text).toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
 const cells = (row) => row.replace(/^\s*\||\|\s*$/g, "").split(/(?<!\\)\|/).map((cell) => cell.trim().replaceAll("\\|", "|"));
 
-const files = ["README.md", "start.md", "how-it-fits.md", "settings.md", "reference.md", "person-actions.md", "rule-lifecycle.md", ...readdirSync(path.join(root, "docs", "features")).filter((f) => f.endsWith(".md")).sort().map((f) => `features/${f}`)];
+const files = ["README.md", "start.md", "how-it-fits.md", "settings.md", "reference.md", "person-actions.md", "rule-lifecycle.md", "privacy.md", ...readdirSync(path.join(root, "docs", "features")).filter((f) => f.endsWith(".md")).sort().map((f) => `features/${f}`)];
 const route = (file) => (file === "README.md" ? "/docs" : `/docs/${path.posix.basename(file, ".md")}`);
 const sources = new Map(files.map((file) => [file, read(`docs/${file}`)]));
 
@@ -185,7 +185,7 @@ ${home ? "" : `<p class="where">${esc(me.group)}</p>\n`}${body}
 ${home ? "" : `<nav class="turn" aria-label="More pages">${before ? `<a href="${route(before.file)}"><span>Before</span>${esc(before.title)}</a>` : ""}${after ? `<a class="next" href="${route(after.file)}"><span>Next</span>${esc(after.title)}</a>` : ""}</nav>\n<p class="edit">For version ${esc(version)}. <a href="https://github.com/davesheffer/hunch/blob/main/docs/${file}">This page on GitHub</a></p>\n`}</main>
 ${!home && toc.length > 1 ? `<nav class="toc" aria-label="On this page"><h2>On this page</h2>${toc.map((h) => `<a href="#${esc(h.id)}">${esc(h.text)}</a>`).join("")}</nav>` : ""}
 </div>
-<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="/docs/privacy">Privacy</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
 </body>

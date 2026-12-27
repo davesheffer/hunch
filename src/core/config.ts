@@ -9,7 +9,7 @@ import { approversIn, type Approvers } from "./approvers.js";
 import { writeFileAtomic } from "./io.js";
 import type { HunchPaths } from "./paths.js";
 import { ENTITY_KINDS } from "./types.js";
-import { isNewerVersion } from "./updatecheck.js";
+import { isNewerVersion } from "./newerVersion.js";
 import { HUNCH_VERSION } from "./version.js";
 import type { HookSwitchName, HookSwitchValue } from "./hookSwitches.js";
 

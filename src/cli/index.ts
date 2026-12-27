@@ -28,7 +28,8 @@ import { writeFileAtomic } from "../core/io.js";
 import { boundedSpawnSync } from "../core/boundedSpawn.js";
 import { looksLikeCorrection, sameRule, CORRECTION_NUDGE, stripHostBlocks } from "../core/correction.js";
 import { roleHasHunchTools } from "../core/subagentrole.js";
-import { HUNCH_VERSION } from "../core/version.js";
+import { carriedByPlugin, HUNCH_VERSION } from "../core/version.js";
+import { lookAgain } from "../integrations/cloneHooks.js";
 import { registerIntegrationCommands } from "./integrations.js";
 import { recordCliTrace } from "./testTrace.js";
 import { registerTaskReportCommands } from "./taskReport.js";
@@ -779,7 +780,11 @@ program
     }
 
     if (opts.index !== false) {
-      if (isGitRepo(root) && revExists("HEAD", root)) {
+      if (carriedByPlugin()) {
+        // It has no parsers: the project's own Hunch builds the graph, with the next commit at the latest.
+        store.reindex();
+        say("  ✓ code graph: built with your next commit");
+      } else if (isGitRepo(root) && revExists("HEAD", root)) {
         // Without a graph the rest of Hunch still works, so a project that cannot be indexed
         // gets its hooks and assistants all the same.
         let res: ReturnType<typeof indexRepo> | null = null;
@@ -873,6 +878,7 @@ program
       sayHook(formatHookInstall(root, "post-checkout hook", pc, " (workspace ledger: records this machine's branches + worktrees on checkout)"), "post-checkout");
       const m = installMergeDriver(root, inv.shell);
       say(`  ✓ team merge driver ${m.action}`);
+      if (carriedByPlugin()) lookAgain(root);
       // Auto-install the pre-commit guard by default (advisory: flags invariants
       // touched directly OR via blast radius, never blocks). Opt out with
       // --no-enforce; --enforce-strict makes a broken blocking invariant fail the commit.
@@ -2046,7 +2052,7 @@ function configureOverlay(dir: string | undefined, opts: OverlaySetupOpts, mode:
   if (!isGitRepoRoot(overlayRoot) || sameGitPublication(overlayRoot, root)) {
     return fail("the private/shared overlay must be a standalone Git repository distinct from the code repository");
   }
-  installMergeDriver(overlayRoot, inv.shell);
+  installMergeDriver(overlayRoot, inv.own);
   // The overlay can itself host a Hunch CLI process (most notably Git invoking
   // `hunch merge-driver` with the overlay as cwd). Keep its derived SQLite files
   // out of the memory repo, or the next JSON-only auto-flush correctly refuses

@@ -9,7 +9,7 @@
 import { fileURLToPath } from "node:url";
 import type { Invocation } from "../integrations/scaffold.js";
 import { probeOllamaNumCtx, type ProviderResolution } from "../synthesis/provider.js";
-import { HUNCH_NPX_PACKAGE_SPEC } from "../core/version.js";
+import { carriedByPlugin, HUNCH_NPX_PACKAGE_SPEC } from "../core/version.js";
 
 export interface ResolvedInvocation {
   /** Shell command prefix for the git hook (e.g. `node /abs/dist/cli/index.js`). */
@@ -18,8 +18,10 @@ export interface ResolvedInvocation {
   agentHookShell: string;
   /** Structured command/args for .mcp.json (subcommand appended by the writer). */
   mcp: Invocation;
+  /** This very copy by its full path, for what stays outside the project's checkout. */
+  own: string;
   /** True only when running from an installed/published copy (global, local,
-   * or npx cache), never from a source checkout. */
+   * or npx cache) or from the copy inside the plugin, never from a source checkout. */
   installed: boolean;
 }
 
@@ -113,6 +115,7 @@ export function resolveInvocation(): ResolvedInvocation {
   // JSON.stringify yields a double-quoted, backslash-escaped token /bin/sh
   // accepts — so install paths with spaces don't break the hook command.
   const q = (s: string) => JSON.stringify(s);
+  const own = isDev ? `npx tsx ${q(entry)}` : `${q(process.execPath)} ${q(entry)}`;
 
   // The MCP/provider config files we write are committed and shared across a
   // team via git, so they must NOT embed this machine's absolute path or
@@ -121,22 +124,26 @@ export function resolveInvocation(): ResolvedInvocation {
   // floating to a newer release. The git hook lives in per-machine
   // .git/hooks (never committed), so it keeps the PATH-robust absolute-node
   // invocation below.
-  if (installed) {
+  if (installed || carriedByPlugin()) {
     const mcp = publishedMcpInvocation();
     return {
-      shell: `${q(process.execPath)} ${q(entry)}`,
+      // The plugin's folder is gone after its next update, so it leaves git hooks that run the published
+      // package. The project's own Hunch points them at its installed copy when it first starts (cloneHooks.ts).
+      shell: installed ? own : shellInvocation(mcp),
       agentHookShell: shellInvocation(mcp),
       mcp,
-      installed,
+      own,
+      installed: true,
     };
   }
 
   if (isDev) {
     const mcp = { command: "npx", args: ["tsx", entry] };
     return {
-      shell: `npx tsx ${q(entry)}`,
+      shell: own,
       agentHookShell: shellInvocation(mcp),
       mcp,
+      own,
       installed,
     };
   }
@@ -145,9 +152,10 @@ export function resolveInvocation(): ResolvedInvocation {
   // `node`, so the hook works even when nvm's `node` isn't on the hook's PATH.
   const mcp = { command: process.execPath, args: [entry] };
   return {
-    shell: `${q(process.execPath)} ${q(entry)}`,
+    shell: own,
     agentHookShell: shellInvocation(mcp),
     mcp,
+    own,
     installed,
   };
 }

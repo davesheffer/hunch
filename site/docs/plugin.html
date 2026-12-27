@@ -43,7 +43,7 @@
 <a class="top" href="/docs">Overview</a>
 <div class="group"><h2>Start here</h2><a href="/docs/start">Start in five minutes</a><a href="/docs/how-it-fits">How Hunch fits together</a></div>
 <div class="group"><h2>The parts</h2><a href="/docs/memory">Memory</a><a href="/docs/thinking">Thinking</a><a href="/docs/assistant-help">Help for your assistant</a><a href="/docs/ask-hunch">Ask Hunch</a><a href="/docs/sign-off">Sign-off</a><a href="/docs/veto">Veto</a><a href="/docs/hunch-guard">Hunch Guard</a><a href="/docs/tasks">Tasks</a><a href="/docs/team">Team</a><a href="/docs/plugin" aria-current="page">One install for every project</a><a href="/docs/private-work">Private work</a><a href="/docs/quiet-git">Quiet git</a><a href="/docs/dna-and-footprint">Project DNA and footprint</a><a href="/docs/designs-and-documents">Designs and documents</a><a href="/docs/smart-testing">Smart testing</a><a href="/docs/policies">Policies</a><a href="/docs/health-and-care">Health and care</a><a href="/docs/devops">DevOps files</a><a href="/docs/state-server">State server</a></div>
-<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a></div>
+<div class="group"><h2>Look something up</h2><a href="/docs/settings">Settings</a><a href="/docs/reference">Reference</a><a href="/docs/person-actions">Which actions need a person</a><a href="/docs/rule-lifecycle">The life of a rule</a><a href="/docs/privacy">Privacy</a></div>
 </nav></details></aside>
 <main id="main" tabindex="-1">
 <p class="where">The parts</p>
@@ -52,6 +52,11 @@
 <h2 id="get-it">Get it<a class="anchor" href="#get-it" aria-label="Link to Get it">#</a></h2>
 <ol><li>Download <a href="https://github.com/davesheffer/hunch/releases/latest/download/hunch-global.zip">hunch-global.zip</a>.</li><li>Upload it under <a href="https://claude.ai/customize/plugins">Plugins</a> in your Claude settings.</li></ol>
 <p>New sessions have it from then on, on every computer you are signed in on and in the cloud. For a newer version, upload the new file in its place.</p>
+<p>Or install it in Claude Code on one computer, where it can also be updated:</p>
+<div class="code"><button type="button" class="copy">Copy</button><pre tabindex="0"><code>/plugin marketplace add davesheffer/hunch#plugin
+/plugin install hunch-global@hunch-account</code></pre></div>
+<p>For a newer version, run <code>claude plugin marketplace update hunch-account</code> and then <code>claude plugin update hunch-global@hunch-account</code>.</p>
+<p>The plugin carries its own copy of Hunch. It downloads no packages and has no telemetry. What it reads, keeps and sends is on the <a href="/docs/privacy">privacy page</a>.</p>
 <h2 id="when-you-use-it">When you use it<a class="anchor" href="#when-you-use-it" aria-label="Link to When you use it">#</a></h2>
 <ul><li>You start Claude Code in the folder above your projects, and work in several of them at once.</li><li>You open a cloud session for a project that nobody ran <code>hunch init</code> in.</li><li>Something you decided in one project matters in another.</li></ul>
 <h2 id="what-you-notice">What you notice<a class="anchor" href="#what-you-notice" aria-label="Link to What you notice">#</a></h2>
@@ -60,7 +65,7 @@
 <h2 id="adding-hunch-to-a-project">Adding Hunch to a project<a class="anchor" href="#adding-hunch-to-a-project" aria-label="Link to Adding Hunch to a project">#</a></h2>
 <p>There is nothing to set up. When you work in a project that has no Hunch, your assistant does what you asked first and then asks one question:</p>
 <blockquote><p>shop has no Hunch yet, which remembers the reasons behind the project for every later session. Add it?</p></blockquote>
-<ul><li><strong>Yes</strong> sets up everything on the spot: the memory, the hooks and tools for every supported assistant (Claude Code, Cursor, VS Code, Codex, Windsurf, Antigravity and more) and the Git hooks. It works right away, in the same session, and keeps itself up to date. Commit the files, and every teammate and every cloud session has Hunch too, with or without the plugin. Without a network only the memory is added; your assistant tells you how to add the rest later.</li><li><strong>No</strong> leaves one small file, <code>.hunch-removed</code>, that only holds your answer. Commit it, and nobody is asked again in that project, in the cloud either. <code>hunch init</code> in the project, or a later yes, takes the no back.</li><li><strong>No answer</strong> counts as &quot;not now&quot;. You are not asked again on that computer. A cloud session starts on a new machine, so it may ask once more there.</li></ul>
+<ul><li><strong>Yes</strong> sets up everything on the spot: the memory, the hooks and tools for every supported assistant (Claude Code, Cursor, VS Code, Codex, Windsurf, Antigravity and more) and the Git hooks. It works right away, in the same session, and keeps itself up to date. Commit the files, and every teammate and every cloud session has Hunch too, with or without the plugin. The assistants then start the project's own Hunch, which <code>npx</code> downloads the first time. The map of your code follows with your next commit.</li><li><strong>No</strong> leaves one small file, <code>.hunch-removed</code>, that only holds your answer. Commit it, and nobody is asked again in that project, in the cloud either. <code>hunch init</code> in the project, or a later yes, takes the no back.</li><li><strong>No answer</strong> counts as &quot;not now&quot;. You are not asked again on that computer. A cloud session starts on a new machine, so it may ask once more there.</li></ul>
 <p>You can change your mind whenever you like. Ask &quot;do I have Hunch here?&quot; and your assistant tells you, also that you said no before. Then say yes. The same goes for a project Hunch was removed from: a yes brings it back, with the memory that is still there.</p>
 <p>You are not asked in a project you only downloaded to look at, until something in it is changed.</p>
 <h2 id="decisions-that-reach-another-project">Decisions that reach another project<a class="anchor" href="#decisions-that-reach-another-project" aria-label="Link to Decisions that reach another project">#</a></h2>
@@ -71,9 +76,11 @@
 <p>The projects need to be in the same folder, as <code>billing-api</code> and <code>billing-web</code> next to each other. Hunch listens to projects of the same owner and to those you commit in on this machine. It doesn't listen to other people's code that you only downloaded.</p>
 <p>A project whose name is an everyday word, like <code>web</code> or <code>docs</code>, is recognised when you write &quot;the web project&quot; or <code>acme/web</code>.</p>
 <h2 id="keeping-hunch-up-to-date">Keeping Hunch up to date<a class="anchor" href="#keeping-hunch-up-to-date" aria-label="Link to Keeping Hunch up to date">#</a></h2>
-<p>When you change something in a project whose own Hunch is behind, your assistant does your work first and then asks once whether to update it. You have three answers:</p>
+<p>When you change something in a project whose own Hunch is older than the one in the plugin, your assistant does your work first and then asks once whether to update it. You have three answers:</p>
 <ul><li><strong>Always</strong> updates this project and, from then on, every other project you work in on this computer, without asking. It also adds what an older setup never had, such as hooks for another assistant. You see one line: &quot;Hunch updated to 2.3.0&quot;.</li><li><strong>Yes</strong> updates this project now and shows you the files. You commit them.</li><li><strong>No</strong>, or no answer, changes nothing. On your computer you are not asked again until the next version.</li></ul>
 <p>With &quot;always&quot;, each update gets a small commit of its own. Nothing is pushed, and your own unfinished changes stay out of it. On <code>main</code>, on a branch you deploy from, or where the project's <a href="/docs/settings#auto_commit"><code>auto_commit</code></a> setting is <code>false</code> or leaves your branch out, there is no separate commit: the files go along with your next one.</p>
+<p>If the project has Hunch in its <code>package.json</code>, your assistant runs the update with the project's own package manager, so you see the command. Those files go along with your next commit.</p>
+<p>A project with a newer Hunch than the plugin is left alone.</p>
 <p>If something needs your hand, such as a workflow file you changed yourself, your assistant tells you what it is and commits nothing.</p>
 <p>A cloud session starts on a new machine. It knows your &quot;always&quot; from the project you said it in, where it is kept as <code>&quot;update&quot;: &quot;always&quot;</code> in <code>.hunch/config.json</code>. That also counts for teammates who use the plugin. In another project it asks once more.</p>
 <p>Changed your mind? Say &quot;ask me before updating Hunch&quot;.</p>
@@ -85,7 +92,7 @@
 </main>
 <nav class="toc" aria-label="On this page"><h2>On this page</h2><a href="#get-it">Get it</a><a href="#when-you-use-it">When you use it</a><a href="#what-you-notice">What you notice</a><a href="#adding-hunch-to-a-project">Adding Hunch to a project</a><a href="#decisions-that-reach-another-project">Decisions that reach another project</a><a href="#keeping-hunch-up-to-date">Keeping Hunch up to date</a><a href="#good-to-know">Good to know</a></nav>
 </div>
-<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
+<footer><div class="wrap"><span>© Hunch. Your project’s memory.</span><span><a href="/">Home</a> · <a href="/changelog">Changelog</a> · <a href="/compare">Compare</a> · <a href="/docs/privacy">Privacy</a> · <a href="https://www.npmjs.com/package/@davesheffer/hunch">npm</a></span></div></footer>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
 </body>

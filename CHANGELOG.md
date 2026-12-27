@@ -24,6 +24,11 @@
 - A team can say who may sign: `hunch signoff --approvers dana@example.com,lior@example.com`. Rules saved by anybody else stay drafts and wait for them. Without a list everybody signs, as before.
 - `hunch why <id>` shows who signed a rule or decision in a project with such a list.
 - The pull request check fails when somebody who may not sign signs, changes or removes a blocking rule, or changes the list.
+- **The plugin for your Claude account brings everything with it.** It downloads no packages: adding Hunch to a project and updating it use the Hunch inside the plugin. A project is updated when the plugin is newer, and never set back.
+- **The plugin is half the size** and starts as fast as before.
+- **Install the plugin from Claude Code too:** `/plugin marketplace add davesheffer/hunch#plugin`. Uploading the zip works as before.
+- **A project with Hunch in its `package.json`** is updated by its own package manager. Your assistant shows you the command.
+- **A [privacy page](docs/privacy.md)** says what Hunch reads, keeps and sends, and how to delete it.
 
 ## 2.3.0 — 2026-12-26
 

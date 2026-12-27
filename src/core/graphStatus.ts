@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { writeFileAtomic } from "./io.js";
 import { hunchPaths } from "./paths.js";
-import { HUNCH_VERSION } from "./version.js";
+import { carriedByPlugin, HUNCH_VERSION } from "./version.js";
 
 export interface GraphFailure {
   reason: string;
@@ -32,6 +32,8 @@ export function graphFailure(root: string): GraphFailure | null {
 
 /** Best effort: a note that cannot be written only costs another attempt. */
 export function noteGraphFailure(root: string, reason: string): void {
+  // The plugin has no parsers. Its failure says nothing about the project's own Hunch, which builds the graph.
+  if (carriedByPlugin()) return;
   try {
     if (!existsSync(join(root, ".hunch"))) return;
     mkdirSync(join(root, ".hunch-cache"), { recursive: true });
@@ -45,6 +47,7 @@ export function clearGraphFailure(root: string): void {
 
 /** Whether an automatic rebuild should stay out: this version failed less than a day ago. */
 export function graphRetryHeld(root: string): boolean {
+  if (carriedByPlugin()) return true;
   const failed = graphFailure(root);
   return !!failed && failed.version === HUNCH_VERSION && Date.now() - Date.parse(failed.at) < RETRY_AFTER_MS;
 }

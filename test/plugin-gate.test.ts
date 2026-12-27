@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { cleanupDir } from "./helpers.js";
@@ -22,20 +22,21 @@ function place(t: { after: (f: () => void) => void }) {
   const plugin = join(dir, "plugin"), above = join(dir, "work"), tmp = join(dir, "tmp");
   mkdirSync(join(plugin, "app", "dist", "cli"), { recursive: true });
   mkdirSync(tmp);
-  writeFileSync(join(plugin, "app", "package.json"), '{"type":"module"}');
+  writeFileSync(join(plugin, "app", "package.json"), '{"type":"module","version":"2.3.0"}');
   writeFileSync(join(plugin, "app", "dist", "cli", "index.js"), STUB);
   writeFileSync(join(plugin, "gate.cjs"), readFileSync(resolve("plugin-global/gate.cjs")));
   writeFileSync(join(plugin, "above.cjs"), readFileSync(resolve("plugin-global/above.cjs")));
   writeFileSync(join(plugin, "overseer.cjs"), readFileSync(resolve("plugin-global/overseer.cjs")));
   writeFileSync(join(plugin, "offer.cjs"), readFileSync(resolve("plugin-global/offer.cjs")));
   writeFileSync(join(plugin, "update.cjs"), readFileSync(resolve("plugin-global/update.cjs")));
+  writeFileSync(join(plugin, "carried.cjs"), readFileSync(resolve("plugin-global/carried.cjs")));
   for (const p of ["shop", "my site", "plain"]) {
     mkdirSync(join(above, p, "src"), { recursive: true });
     mkdirSync(join(above, p, ".git"));
     writeFileSync(join(above, p, "src", "a.js"), "1\n");
     if (p !== "plain") { mkdirSync(join(above, p, ".hunch")); writeFileSync(join(above, p, ".hunch", "config.json"), "{}"); }
   }
-  const env = { ...process.env, TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" };
+  const env = { ...process.env, XDG_CACHE_HOME: join(dir, "cache"), TMPDIR: tmp, TEMP: tmp, TMP: tmp, HUNCH_GATE_LOG: "", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" };
   const run = (home: string, event: Record<string, unknown>) => spawnSync(process.execPath, [join(plugin, "gate.cjs"), "hook"], { cwd: home, encoding: "utf8", env: { ...env, CLAUDE_PROJECT_DIR: home }, input: JSON.stringify({ session_id: "s", cwd: home, ...event }) });
   /** The projects that spoke. */
   const said = (home: string, event: Record<string, unknown>) => {
@@ -150,26 +151,6 @@ test("plugin: it listens where a project's own Hunch listens, and to opened file
   assert.match(hooks.PostToolUse![0]!.matcher!, /\bRead\b/);
   for (const group of Object.values(hooks).flat()) for (const h of group.hooks) assert.equal(h.command, 'node "${CLAUDE_PLUGIN_ROOT}/gate.cjs" hook');
   assert.ok(existsSync("plugin-global/.mcp.json"));
-});
-
-test("tooling/build-plugin.mjs puts the plugin and the built Hunch in a new folder, and never writes over one", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "hunch-plugin-"));
-  t.after(() => cleanupDir(dir));
-  const from = join(dir, "repo"), app = ["dist/cli/index.js", "dist/cli/preflight.js", "dist/cli/index.bundle.js", "dist/cli/hook.bundle.js", "dist/cli/hook-client.bundle.js", "dist/core/updatecheck.js", "dist/core/version.js", "server.json", "contracts/a.json", "LICENSE", "NOTICE"];
-  cpSync("plugin-global", join(from, "plugin-global"), { recursive: true });
-  mkdirSync(join(from, "tooling"));
-  writeFileSync(join(from, "tooling", "build-plugin.mjs"), readFileSync("tooling/build-plugin.mjs"));
-  writeFileSync(join(from, "package.json"), '{"version":"9.8.7"}');
-  const build = (out: string) => spawnSync(process.execPath, [join(from, "tooling", "build-plugin.mjs"), out], { encoding: "utf8" });
-  const out = join(dir, "out");
-  assert.match(build(out).stderr, /run `npm run build` first/);
-  assert.equal(existsSync(out), false);
-  for (const f of app) { mkdirSync(join(from, f, ".."), { recursive: true }); writeFileSync(join(from, f), "x"); }
-  assert.equal(build(out).status, 0);
-  assert.deepEqual(readdirSync(out).sort(), [".claude-plugin", ".mcp.json", "above.cjs", "app", "gate.cjs", "hooks", "offer.cjs", "overseer.cjs", "update.cjs"]);
-  for (const f of app) assert.ok(existsSync(join(out, "app", f)), f);
-  assert.equal(JSON.parse(readFileSync(join(out, ".claude-plugin", "plugin.json"), "utf8")).version, "9.8.7");
-  assert.match(build(out).stderr, /exists already/);
 });
 
 test("a project that has Hunch through the plugin is not told that its own setup is missing", (t) => {

@@ -9,6 +9,17 @@ A plugin for your Claude account. Install it once, and every Claude Code session
 
 New sessions have it from then on, on every computer you are signed in on and in the cloud. For a newer version, upload the new file in its place.
 
+Or install it in Claude Code on one computer, where it can also be updated:
+
+```text
+/plugin marketplace add davesheffer/hunch#plugin
+/plugin install hunch-global@hunch-account
+```
+
+For a newer version, run `claude plugin marketplace update hunch-account` and then `claude plugin update hunch-global@hunch-account`.
+
+The plugin carries its own copy of Hunch. It downloads no packages and has no telemetry. What it reads, keeps and sends is on the [privacy page](../privacy.md).
+
 ## When you use it
 
 - You start Claude Code in the folder above your projects, and work in several of them at once.
@@ -29,7 +40,7 @@ There is nothing to set up. When you work in a project that has no Hunch, your a
 
 > shop has no Hunch yet, which remembers the reasons behind the project for every later session. Add it?
 
-- **Yes** sets up everything on the spot: the memory, the hooks and tools for every supported assistant (Claude Code, Cursor, VS Code, Codex, Windsurf, Antigravity and more) and the Git hooks. It works right away, in the same session, and keeps itself up to date. Commit the files, and every teammate and every cloud session has Hunch too, with or without the plugin. Without a network only the memory is added; your assistant tells you how to add the rest later.
+- **Yes** sets up everything on the spot: the memory, the hooks and tools for every supported assistant (Claude Code, Cursor, VS Code, Codex, Windsurf, Antigravity and more) and the Git hooks. It works right away, in the same session, and keeps itself up to date. Commit the files, and every teammate and every cloud session has Hunch too, with or without the plugin. The assistants then start the project's own Hunch, which `npx` downloads the first time. The map of your code follows with your next commit.
 - **No** leaves one small file, `.hunch-removed`, that only holds your answer. Commit it, and nobody is asked again in that project, in the cloud either. `hunch init` in the project, or a later yes, takes the no back.
 - **No answer** counts as "not now". You are not asked again on that computer. A cloud session starts on a new machine, so it may ask once more there.
 
@@ -55,13 +66,17 @@ A project whose name is an everyday word, like `web` or `docs`, is recognised wh
 
 ## Keeping Hunch up to date
 
-When you change something in a project whose own Hunch is behind, your assistant does your work first and then asks once whether to update it. You have three answers:
+When you change something in a project whose own Hunch is older than the one in the plugin, your assistant does your work first and then asks once whether to update it. You have three answers:
 
 - **Always** updates this project and, from then on, every other project you work in on this computer, without asking. It also adds what an older setup never had, such as hooks for another assistant. You see one line: "Hunch updated to 2.3.0".
 - **Yes** updates this project now and shows you the files. You commit them.
 - **No**, or no answer, changes nothing. On your computer you are not asked again until the next version.
 
 With "always", each update gets a small commit of its own. Nothing is pushed, and your own unfinished changes stay out of it. On `main`, on a branch you deploy from, or where the project's [`auto_commit`](../settings.md#auto_commit) setting is `false` or leaves your branch out, there is no separate commit: the files go along with your next one.
+
+If the project has Hunch in its `package.json`, your assistant runs the update with the project's own package manager, so you see the command. Those files go along with your next commit.
+
+A project with a newer Hunch than the plugin is left alone.
 
 If something needs your hand, such as a workflow file you changed yourself, your assistant tells you what it is and commits nothing.
 
