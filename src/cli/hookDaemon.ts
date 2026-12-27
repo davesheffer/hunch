@@ -509,7 +509,7 @@ export function idleExitMs(payload: string): number {
 
 /** `hook-daemon <root>`: serve full-handler hooks for one repository root until idle,
  *  a rebuild, or a lost single-instance bind. `handle` is the in-process hook handler. */
-export async function runHookDaemon(root: string, handle: HookHandler, idleFor: (payload: string) => number = idleExitMs): Promise<void> {
+export async function runHookDaemon(root: string, handle: HookHandler, idleFor: (payload: string) => number = idleExitMs, warmUp?: () => void): Promise<void> {
   const build = buildId();
   if (!build) return;
   const endpoint = endpointFor(root, build, true);
@@ -713,6 +713,12 @@ export async function runHookDaemon(root: string, handle: HookHandler, idleFor: 
       queue = queue.then(() => serve(socket, reader, request)).catch(() => {});
     })();
   });
+
+  // Before anybody can reach it: a hook that comes meanwhile runs in its own process, as it would while this one starts.
+  // Mostly the session has just begun and its user is typing.
+  const from = Date.now();
+  try { warmUp?.(); } catch { /* the hook itself says what is wrong */ }
+  debugLog(`warm ${Date.now() - from}ms`);
 
   if (process.platform === "win32") {
     // A pipe name is single-instance: losing the bind means another daemon serves it.

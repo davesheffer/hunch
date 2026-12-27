@@ -7,7 +7,7 @@
  */
 import "./preflight.js"; // MUST stay the first import — Node-version gate before node:sqlite loads
 import { normalizeInitiator } from "../synthesis/initiator.js";
-import { runHookCommand } from "./hookCommand.js";
+import { runHookCommand, warmUp } from "./hookCommand.js";
 import { fastHookArgs } from "./hookArgs.js";
 import { runHookDaemon, runHookDaemonHost } from "./hookDaemon.js";
 import { markerFor } from "./optOutGate.js";
@@ -82,7 +82,7 @@ if (fast) {
   });
 } else if (argv.length === 2 && argv[0] === "hook-daemon") {
   // Hidden entries of the hook daemon (default on; hookSwitches.ts) (hookDaemon.ts), started by a hook.
-  runHookDaemon(argv[1]!, serve).catch(() => process.exit(0));
+  runHookDaemon(argv[1]!, serve, undefined, () => warmUp(argv[1]!)).catch(() => process.exit(0));
 } else if (argv.length === 2 && argv[0] === "hook-daemon-host") {
   runHookDaemonHost(argv[1]!);
 }

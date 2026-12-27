@@ -1408,14 +1408,27 @@ function scorePromptSelection(root: string, store: HunchStore, provider: HookPro
   // A relay continuation, compaction summary, interrupt or hand-back names no task: select nothing.
   if (nonTaskPromptReason(evt.prompt)) return { qualifying: [], top: [] };
   // Host-injected blocks (reminders, browser instructions) are not the task the human named.
+  return selectForTask(selectionRecords(root, store), textFromFolder(stripHostBlocks(evt.prompt ?? ""), { root, folder: evt.cwd }), { root, pathExists: (p) => existsSync(join(root, p)) });
+}
+
+/** What a prompt is held against. */
+function selectionRecords(root: string, store: HunchStore): Parameters<typeof selectForTask>[0] {
   const decisions = store.told(store.allRecs("decisions"));
   const quiet = heldBack(root, decisions);
-  return selectForTask(liveSelectionRecords({
+  return liveSelectionRecords({
     decisions: quiet.size ? decisions.filter((d) => !quiet.has(d.id)) : decisions,
     bugs: store.allRecs("bugs").filter(isReadBug),
     constraints: store.allRecs("constraints"),
     findings: store.allRecs("findings"),
-  }), textFromFolder(stripHostBlocks(evt.prompt ?? ""), { root, folder: evt.cwd }), { root, pathExists: (p) => existsSync(join(root, p)) });
+  });
+}
+
+/** Reads the memory once while nobody waits, as a prompt does, so that the first one finds it read. Writes nothing. */
+export function warmUp(root: string): void {
+  if (!usesHunch(root) || !taskSelectionEnabled() || readConfig(hunchPaths(root)).firmness === "off" || unconnectedTeam(root)) return;
+  beginHookInvocation();
+  const store = new HunchStore(hunchPaths(root));
+  try { selectForTask(selectionRecords(root, store), "Change how the settings are read and add a test"); } finally { store.close(); }
 }
 
 export function promptTaskSelection(root: string, provider: HookProvider, evt: HunchHookInput, selection: TaskSelection | null, openStore?: HunchStore): string {
