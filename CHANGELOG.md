@@ -2,9 +2,9 @@
 
 ## 2.5.0 — unreleased
 
-- **What Hunch drafts from a commit is saved as a draft.** Until now it was saved as `accepted`, though nobody had read it, so a later `git add -A` committed a guess as if the team had decided it. Now it is saved as `proposed`. Your assistant still sees it, marked as a draft, and it blocks nothing. It becomes a decision when you accept it with `hunch review --accept <id>`.
-- `hunch adopt-drafts` accepts all waiting drafts at once. It now shows them and asks you first; an assistant or a script can't run it. The VS Code extension opens it in a terminal for the same reason.
-- Drafts that were saved as `accepted` before 2.5.0 stay as they are.
+- **What Hunch drafts from a commit is saved as a draft.** Until now it was saved as `accepted`, though nobody had read it, so a later `git add -A` committed a guess as if the team had decided it. Now it is saved as `proposed`. Your assistant still sees it, marked as a draft, and it blocks nothing. It becomes a decision when you accept it with `hunch review --accept <id>`, or when your assistant records the decision itself, as it could before.
+- `hunch adopt-drafts` accepts all waiting drafts at once. It now shows them and asks you first, and needs a person's yes like `hunch review --accept`. The VS Code extension opens it in a terminal for the same reason.
+- Drafts that were saved as `accepted` before 2.5.0 stay as they are. A change you cherry-pick brings its drafted decision along as a draft.
 
 ## 2.4.2 — 2026-12-27
 

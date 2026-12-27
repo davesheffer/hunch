@@ -362,14 +362,16 @@ export function followRebase(store: HunchStore, root: string, sha: string, patch
 }
 
 /** A change picked from another branch brings what was decided about it: the copy names the new
- *  commit and claims nothing more, no topic, no place in a chain and no person's confirmation. */
+ *  commit and claims nothing more, no topic, no place in a chain and no person's confirmation. So a
+ *  copy of a draft is a draft, also when somebody accepted the first one. */
 export function copyOfPicked(store: HunchStore, root: string, sha: string, patch: string, branch: string, home: "public" | "private"): Decision | null {
   const d = [...store.recsInHome("decisions", home), ...(home === "public" ? store.json.keptElsewhere("decisions") : [])].find((x) => live(x) && !!x.commit && !sameCommit(x.commit, sha) && recordedPatchId(x) === patch && commitRepairStatus(x.commit, sha, root) !== "current");
   if (!d) return null;
   const commit = sha.slice(0, d.commit!.length);
   const evidence = [`commit:${commit}`, ...d.provenance.evidence.filter((e) => !/^(?:commit|patch-id|branch|unmerged|dropped|landed|work|amends):/.test(e)), ...(branch ? [`branch:${branch}`, ...unmergedTag(root, branch)] : []), ...amendsTags(root, sha), `${PATCH_ID_PREFIX}${patch}`];
   const source = d.provenance.source.includes("human") ? "llm_draft" : d.provenance.source;
-  return { ...d, id: decisionId(sha), commit, topic: null, supersedes: null, provenance: { ...d.provenance, source, evidence } };
+  const copy: Decision = { ...d, id: decisionId(sha), commit, topic: null, supersedes: null, provenance: { ...d.provenance, source, evidence } };
+  return isDraft(copy) ? { ...copy, status: "proposed" } : copy;
 }
 
 /** One squash merge, one record. Whoever merged without the author's records got a draft of the

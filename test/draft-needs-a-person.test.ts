@@ -111,3 +111,30 @@ test("a draft that is in force again after its replacement was undone is still a
     assert.equal(status("dec_mine"), "accepted");
   });
 });
+
+for (const [what, first, wanted] of [
+  ["a person accepted", { status: "accepted", ...by("llm_draft+human_confirmed") }, "proposed"],
+  ["saved as accepted before 2.5", { status: "accepted" }, "proposed"],
+  ["still waiting", {}, "proposed"],
+  ["the assistant recorded", { status: "accepted", ...by("agent_recorded") }, "accepted"],
+] as [string, Partial<Decision>, string][]) {
+  test(`the copy a cherry-picked change brings, of a decision ${what}, is ${wanted}`, async () => {
+    await inRepo(async ({ root, git, commit, store }) => {
+      git("checkout", "-qb", "feat");
+      const there = commit("export const a = () => fetch('/x');\n", "feat: load a from the server because the constant went stale");
+      await syncCommit(store, root, there, { localOnly: true, from: { branch: "feat" } });
+      const of = (sha: string): Decision => store.json.loadAll("decisions").find((d) => !!d.commit && sha.startsWith(d.commit))!;
+      const drafted = of(there);
+      store.json.put("decisions", { ...drafted, title: "kept word for word", ...first, provenance: { ...drafted.provenance, source: first.provenance?.source ?? drafted.provenance.source } });
+      git("checkout", "-q", "main");
+      git("commit", "-q", "--allow-empty", "-m", "chore: move main on");
+      git("cherry-pick", there);
+      const here = git("rev-parse", "HEAD");
+      await syncCommit(store, root, here, { localOnly: true, from: { branch: "main" } });
+      assert.notEqual(of(here).id, drafted.id);
+      assert.equal(of(here).title, "kept word for word", "it is the copy");
+      assert.equal(of(here).status, wanted);
+      assert.equal(of(there).status, first.status ?? "proposed", "the first one stays as it was");
+    });
+  });
+}
