@@ -241,7 +241,7 @@ test("the detached refresh worker cannot hold the foreground process open", { sk
 test("a spawned source-checkout CLI neither checks nor writes a user cache", () => {
   const home = mkdtempSync(join(tmpdir(), "hunch-updatecheck-home-"));
   try {
-    const result = spawnSync(process.execPath, hunchCliArgs("doctor"), {
+    const result = spawnSync(process.execPath, hunchCliArgs("doctor", "--details"), {
       cwd: process.cwd(),
       encoding: "utf8",
       env: { ...process.env, HOME: home, USERPROFILE: home, XDG_CACHE_HOME: join(home, ".cache") },

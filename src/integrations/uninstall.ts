@@ -14,7 +14,7 @@
  */
 import { personalDir } from "../store/personalHome.js";
 import { KeptRecords } from "../store/keptRecords.js";
-import { existsSync, lstatSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parse as parseToml } from "smol-toml";
@@ -508,7 +508,8 @@ export function applyUninstall(plan: UninstallPlan): UninstallResult {
   const failed: UninstallResult["failed"] = [];
   for (const step of plan.steps) {
     try { step.run?.(); applied.push(step); } catch (e) {
-      failed.push({ path: step.path, error: (e as Error).message, code: (e as NodeJS.ErrnoException).code });
+      const code = (e as NodeJS.ErrnoException).code;
+      failed.push({ path: step.path, error: (e as Error).message, ...(code ? { code } : {}) });
       if (step.path === OPT_OUT_FILE) return { applied, failed }; // never strip Hunch without the marker that keeps it out
     }
   }
@@ -538,11 +539,14 @@ export function formatUninstallPlan(plan: UninstallPlan, dryRun: boolean): strin
 }
 
 /** What stands in the way of the steps that failed, and what to do about it. */
-export function uninstallObstacle(root: string, failed: UninstallResult["failed"], windows = process.platform === "win32"): string {
+export function uninstallObstacle(root: string, failed: UninstallResult["failed"]): string {
   const every = (...codes: string[]): boolean => failed.every((f) => codes.includes(f.code ?? ""));
   if (every("EROFS")) return `${root} is read-only, so Hunch can't be taken out of it. Run this where the project can be written to.`;
-  // On Windows an open file is refused with the same codes as a missing permission.
-  if (every("EBUSY") || (windows && every("EBUSY", "EPERM", "EACCES"))) return "Another program still has these files open. Close your editor and assistant, then run it again.";
+  if (every("EBUSY")) return "Another program still has these files open. Close your editor and assistant, then run it again.";
+  // Windows refuses an open file with the codes of a missing permission: there the folder itself can be written to.
+  const writable = (path: string): boolean => { try { accessSync(path, constants.W_OK); return true; } catch { return false; } };
+  const locked = failed.some((f) => { const at = resolve(root, f.path); return !writable(root) || (existsSync(at) && !writable(at)) || (existsSync(dirname(at)) && !writable(dirname(at))); });
+  if (!locked && every("EBUSY", "EPERM", "EACCES")) return "Another program still has these files open, or they belong to another user. Close your editor and assistant, then run it again.";
   if (every("EACCES", "EPERM", "EROFS")) return `You have no permission to change these files in ${root}. Run it as the user they belong to, or get write permission first.`;
   return "Put these right, then run it again.";
 }
