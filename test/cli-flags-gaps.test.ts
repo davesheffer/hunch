@@ -8,7 +8,7 @@ import { hunchCliArgs } from "./cli-invocation.js";
 
 /** Black-box coverage for flags the options gate (test/cli-options-surface.test.ts) found
  *  only mentioned, never passed: veto --staged/--commit/--format, record-bug/runbook --private,
- *  wiki --heal, constitution g2 --strict, landscape review --ref and sync --commit. Each runs on a temp repo after
+ *  wiki --heal, constitution g2 --strict, and sync --commit. Each runs on a temp repo after
  *  `hunch init --no-providers`; no model or network is reached. */
 
 interface Fixture { sandbox: string; root: string; env: NodeJS.ProcessEnv }
@@ -96,27 +96,6 @@ test("wiki --heal writes the missing pages; constitution g2 --strict fails while
     const strict = hunch(f, "constitution", "g2", "--strict");
     assert.equal(strict.status, 1, strict.out);
     assert.match(strict.out, /"g2_passed": false/);
-  } finally {
-    cleanupDir(f.sandbox);
-  }
-});
-
-test("landscape review --ref inspects the named commit, not HEAD, and refuses a ref that is not a commit", () => {
-  const f = makeRepo("landscape");
-  try {
-    const parent = git(f, "rev-parse", "HEAD~1");
-    const head = git(f, "rev-parse", "HEAD");
-    const before = git(f, "status", "--porcelain", "--untracked-files=all");
-    const atParent = hunch(f, "landscape", "review", "--ref", "HEAD~1", "--json");
-    assert.equal(atParent.status, 0, atParent.out);
-    assert.match(atParent.out, new RegExp(`"sourceRevision": "${parent}"`));
-    assert.doesNotMatch(atParent.out, new RegExp(head));
-    const human = hunch(f, "landscape", "review", "--ref", "HEAD~1");
-    assert.equal(human.status, 0, human.out);
-    assert.match(human.out, new RegExp(`Landscape candidates at ${parent}`));
-    const bogus = hunch(f, "landscape", "review", "--ref", "no-such-ref");
-    assert.notEqual(bogus.status, 0, bogus.out);
-    assert.equal(git(f, "status", "--porcelain", "--untracked-files=all"), before, "review writes nothing");
   } finally {
     cleanupDir(f.sandbox);
   }

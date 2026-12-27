@@ -85,7 +85,6 @@ Nothing is overwritten. The old answer stays readable as history.
 | Retire a record | `hunch remove <id> --reason "..."` |
 | Bring it back | `hunch restore <id>` |
 | Say that a rule is wrong | `hunch challenge <id> --reason "..."` |
-| Retire a rule | `hunch retire-constraint <id>` |
 
 ```console
 $ hunch why src/checkout.js

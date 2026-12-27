@@ -20,9 +20,9 @@ function git(root: string, ...args: string[]): string {
   return execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 }
 
-/** Spawn `hunch retire-constraint ...` in `root` with the deterministic provider and no colour. */
+/** Spawn `hunch remove <con_id> ...` in `root` with the deterministic provider and no colour. */
 function retireCli(root: string, ...args: string[]): { run: ReturnType<typeof spawnSync>; output: string } {
-  const run = spawnSync(process.execPath, hunchCliArgs("retire-constraint", ...args), {
+  const run = spawnSync(process.execPath, hunchCliArgs("remove", ...args), {
     cwd: root, encoding: "utf8", env: isolatedCliEnv({ NO_COLOR: "1" }),
   });
   return { run, output: `${run.stdout ?? ""}${run.stderr ?? ""}` };
@@ -55,7 +55,7 @@ function initRepo(root: string): void {
   git(root, "config", "commit.gpgsign", "false");
 }
 
-test("retire-constraint keeps a private constraint and reason out of the public checkout", () => {
+test("remove on a rule keeps a private constraint and reason out of the public checkout", () => {
   const base = mkdtempSync(join(tmpdir(), "hunch-retire-private-"));
   const root = join(base, "public"), overlay = join(base, "overlay"), privateDir = join(overlay, ".hunch");
   try {
@@ -70,7 +70,7 @@ test("retire-constraint keeps a private constraint and reason out of the public 
     git(root, "add", "-A"); git(root, "commit", "-qm", "fixture public baseline");
     git(overlay, "add", "-A"); git(overlay, "commit", "-qm", "fixture private baseline");
     const publicHead = git(root, "rev-parse", "HEAD");
-    const run = spawnSync(process.execPath, hunchCliArgs("retire-constraint", constraint.id, "--reason", "PRIVATE_RETIREMENT_REASON"), {
+    const run = spawnSync(process.execPath, hunchCliArgs("remove", constraint.id, "--reason", "PRIVATE_RETIREMENT_REASON"), {
       cwd: root, encoding: "utf8", env: isolatedCliEnv({ HUNCH_PRIVATE_DIR: privateDir, NO_COLOR: "1" }),
     });
     assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
@@ -82,8 +82,8 @@ test("retire-constraint keeps a private constraint and reason out of the public 
   } finally { cleanupDir(base); }
 });
 
-test("retire-constraint closes an active constraint's window, keeps the reason out of the commit subject, and CLAUDE.md drops it from Top invariants", () => {
-  const root = mkdtempSync(join(tmpdir(), "hunch-retire-constraint-"));
+test("remove on a rule closes an active constraint's window, keeps the reason out of the commit subject, and CLAUDE.md drops it from Top invariants", () => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-remove-rule-"));
   try {
     initRepo(root);
     writeFileSync(join(root, "src.ts"), "export const value = 1;\n");
@@ -103,7 +103,7 @@ test("retire-constraint closes an active constraint's window, keeps the reason o
 
     const { run, output } = retireCli(root, constraint.id, "--reason", "superseded by the new gateway module");
     assert.equal(run.status, 0, output);
-    assert.match(output, /retired — window closed/);
+    assert.match(output, /removed \(retired, not deleted\)/);
 
     const closed = JSON.parse(readFileSync(join(root, ".hunch/constraints", `${constraint.id}.json`), "utf8")) as Constraint;
     assert.equal(closed.status, "retired");
@@ -115,7 +115,7 @@ test("retire-constraint closes an active constraint's window, keeps the reason o
 
     const subject = git(root, "log", "-1", "--format=%s");
     const body = git(root, "log", "-1", "--format=%b");
-    assert.equal(subject, `hunch: retire constraint ${constraint.id}`);
+    assert.equal(subject, `hunch: remove ${constraint.id}`);
     assert.doesNotMatch(subject, /superseded by the new gateway module/, "the --reason text must never land in the commit subject");
     assert.match(body, /superseded by the new gateway module/, "the --reason text lands in the commit body instead");
 
@@ -131,8 +131,8 @@ test("retire-constraint closes an active constraint's window, keeps the reason o
   }
 });
 
-test("retire-constraint on the default branch holds the commit and says so instead of failing silently (1.47.1)", () => {
-  const root = mkdtempSync(join(tmpdir(), "hunch-retire-constraint-held-"));
+test("remove on a rule on the default branch holds the commit and says so instead of failing silently (1.47.1)", () => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-remove-rule-held-"));
   try {
     initRepo(root);
     git(root, "symbolic-ref", "HEAD", "refs/heads/main");
@@ -149,26 +149,26 @@ test("retire-constraint on the default branch holds the commit and says so inste
     git(root, "commit", "-qm", "fixture: baseline on main");
     const head = git(root, "rev-parse", "HEAD");
 
-    const run = spawnSync(process.execPath, hunchCliArgs("retire-constraint", constraint.id, "--reason", "superseded by the new gateway module"), {
+    const run = spawnSync(process.execPath, hunchCliArgs("remove", constraint.id, "--reason", "superseded by the new gateway module"), {
       cwd: root,
       encoding: "utf8",
       env: { ...process.env, HUNCH_SYNTH_PROVIDER: "deterministic", NO_COLOR: "1", HUNCH_AUTO_COMMIT_DEFAULT_BRANCH: "" },
     });
     assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
-    assert.match(run.stdout, /retired — window closed/);
+    assert.match(run.stdout, /removed \(retired, not deleted\)/);
     assert.match(run.stderr, /not auto-committed: the default branch is checked out/, "a held flush is reported, on stderr");
     assert.equal(git(root, "rev-parse", "HEAD"), head, "no memory commit lands on main");
     const closed = JSON.parse(readFileSync(join(root, ".hunch/constraints", `${constraint.id}.json`), "utf8")) as Constraint;
     assert.equal(closed.status, "retired", "the retirement stays on disk for the user's next commit");
-    assert.match(closed.provenance.evidence.at(-1)!, /^retired .*: superseded by the new gateway module$/, "the reason stays with it");
+    assert.match(closed.provenance.evidence.at(-1)!, /^removed .*: superseded by the new gateway module$/, "the reason stays with it");
     assert.doesNotMatch(readFileSync(join(root, "CLAUDE.md"), "utf8"), /con_axios_boundary/, "a by-hand command refreshes grounding on disk when its commit is held, as with auto-commit off");
   } finally {
     cleanupDir(root);
   }
 });
 
-test("retire-constraint refuses a nonexistent id, without any write or commit", () => {
-  const root = mkdtempSync(join(tmpdir(), "hunch-retire-constraint-missing-"));
+test("remove on a rule refuses a nonexistent id, without any write or commit", () => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-remove-rule-missing-"));
   try {
     initRepo(root);
     const json = new JsonStore(hunchPaths(root));
@@ -186,8 +186,8 @@ test("retire-constraint refuses a nonexistent id, without any write or commit", 
   }
 });
 
-test("retire-constraint idempotent-refuses an already-retired id, reporting the existing retirement date", () => {
-  const root = mkdtempSync(join(tmpdir(), "hunch-retire-constraint-twice-"));
+test("remove on a rule idempotent-refuses an already-retired id, reporting the existing retirement date", () => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-remove-rule-twice-"));
   try {
     initRepo(root);
     const json = new JsonStore(hunchPaths(root));
@@ -211,8 +211,8 @@ test("retire-constraint idempotent-refuses an already-retired id, reporting the 
   }
 });
 
-test("retire-constraint keeps --reason on the record when auto-commit is off", () => {
-  const root = mkdtempSync(join(tmpdir(), "hunch-retire-constraint-no-commit-"));
+test("remove on a rule keeps --reason on the record when auto-commit is off", () => {
+  const root = mkdtempSync(join(tmpdir(), "hunch-remove-rule-no-commit-"));
   try {
     initRepo(root);
     const json = new JsonStore(hunchPaths(root));
@@ -226,12 +226,12 @@ test("retire-constraint keeps --reason on the record when auto-commit is off", (
 
     const { run, output } = retireCli(root, constraint.id, "--reason", "no longer applies");
     assert.equal(run.status, 0, output);
-    assert.match(output, /retired — window closed/);
+    assert.match(output, /removed \(retired, not deleted\)/);
     assert.equal(git(root, "rev-parse", "HEAD"), headBefore, "auto-commit is off, so no memory commit is created");
 
     const closed = JSON.parse(readFileSync(join(root, ".hunch/constraints", `${constraint.id}.json`), "utf8")) as Constraint;
     assert.equal(closed.status, "retired", "the retirement itself still lands on disk even without a commit");
-    assert.match(closed.provenance.evidence.at(-1)!, /^retired .*: no longer applies$/, "the reason lands with it");
+    assert.match(closed.provenance.evidence.at(-1)!, /^removed .*: no longer applies$/, "the reason lands with it");
   } finally {
     cleanupDir(root);
   }

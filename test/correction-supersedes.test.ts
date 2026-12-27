@@ -1,16 +1,17 @@
-import { cleanupDir, writeLocalPointer } from "./fixtures.js";
+import { hunchCliArgs } from "./cli-invocation.js";
+import { cleanupDir, isolatedCliEnv, personTokenEnv, tempDir, writeLocalPointer } from "./fixtures.js";
 /**
  * Never Twice, corrected (private #31): when a human corrects a correction, the
  * reversed rule must not stay active beside its replacement. hunch_record_correction
  * (1) discloses the other ACTIVE constraints on the exact same scope, and (2) accepts
  * `supersedes: con_*[]`, retiring each target (status retired + valid_to) in the same
  * home. An agent write may retire only agent testimony; a human-confirmed rule is
- * retired by the human (`hunch retire-constraint`). Every refusal writes nothing.
+ * retired by the human (`hunch remove`). Every refusal writes nothing.
  * Exercised through the REAL MCP handler via an in-memory transport.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -147,7 +148,7 @@ test("an agent write cannot retire a human-confirmed rule; it names the human's 
     const oldId = seedConstraint(dir, PALETTE_OLD, "site/dna-hero.js", "human_confirmed");
     const out = await s.call({ rule: PALETTE_NEW, scope_hint_file: "site/dna-hero.js", supersedes: [oldId] });
     assert.match(out, /^Refused:/);
-    assert.match(out, new RegExp(`hunch retire-constraint ${oldId}`));
+    assert.match(out, new RegExp(`hunch remove ${oldId}`));
     assert.equal(byId(dir, oldId)!.status, "active", "the human's rule is untouched");
     assert.equal(byId(dir, constraintId(PALETTE_NEW)), undefined, "nothing was written");
   } finally { await s.cleanup(); }
@@ -250,8 +251,10 @@ test("a draft that a newer one reverses is told as such, everywhere the two are 
     const signed = (readConstraints(join(s.root, ".hunch", "constraints")).find((c) => c.id === old)!);
     assert.equal(replacedNote({ ...signed, provenance: { ...signed.provenance, source: "human_confirmed" } } as never), "", "only a person says that about a signed rule");
     // Once the newer one is thrown away, the older one stands as before.
+    const removed = spawnSync(process.execPath, hunchCliArgs("remove", next), { cwd: s.root, encoding: "utf8", env: isolatedCliEnv(personTokenEnv(tempDir("hunch-person-supersedes-"))) });
+    assert.equal(removed.status, 0, removed.stderr);
     const store = new HunchStore(hunchPaths(s.root));
-    try { store.retireConstraint(store.json.get("constraints", next)!); assert.equal(store.json.get("constraints", old)!.challenge, null); } finally { store.close(); }
+    try { assert.equal(store.json.get("constraints", old)!.challenge, null); } finally { store.close(); }
     const gone = rules.map((c) => ((c as Con).id === next ? { ...(c as Con), status: "retired" } : c)) as never[];
     assert.doesNotMatch([...planRuleFiles(gone).values()].join(), /being replaced/);
   } finally { await s.cleanup(); }

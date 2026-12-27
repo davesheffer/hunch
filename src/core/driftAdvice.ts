@@ -4,7 +4,7 @@ import type { DriftFinding, DriftKind } from "./drift.js";
  *  reads as a broken loop. */
 export const DRIFT_ADVICE: Record<DriftKind, string> = {
   "dead-ref": "Heal: update the decision's related_files, `hunch repair-ref <id> --from <old> --to <new>`, or replace the decision if it no longer applies.",
-  "rule-covers-nothing": "Heal: a person decides. `hunch link <id> --add-file <new place>` if the code moved, `hunch retire-constraint <id>` if the rule went with it.",
+  "rule-covers-nothing": "Heal: a person decides. `hunch link <id> --add-file <new place>` if the code moved, `hunch remove <id>` if the rule went with it.",
   "rule-files-moved": "Heal: `hunch sync` follows files that went to one place. Otherwise a person decides: `hunch link <id> --add-file <new place>` if the rule still holds there, `hunch review --confirm <id>` if it stays as it is.",
   supersede: "Heal: `hunch supersede <old> --by <new>` closes the old decision and links the two.",
   "doc-stale": "Heal: update the document's status to match reality.",
@@ -27,6 +27,9 @@ export const DRIFT_ADVICE: Record<DriftKind, string> = {
   "hld-stale": "Heal: `hunch sync` writes it again. A locked one a person unlocks first.",
   "rejected-taken": "Heal: ask the user. If the later one replaces the earlier: `hunch supersede <earlier> --by <later>`. If both hold, give each its own topic.",
 };
+
+/** The same for a topic with two current decisions, which is about records and not a kind of finding. */
+export const TOPIC_ADVICE = "Heal: a person decides which one stands. `hunch supersede <old> --by <new>`, or give one its own topic: `hunch link <id> --feature <topic>`.";
 
 /** The findings, each kind together and followed by its way out. */
 export function driftLines(findings: readonly DriftFinding[], max = 50): string[] {

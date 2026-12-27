@@ -62,7 +62,6 @@ const FROZEN_TODOS: readonly string[] = [
   "constitution ingest --private",
   "integrations check --probe",
   "integrations check --require",
-  "landscape adopt --acknowledge-issues",
   "policy compile --private",
   "policy shadow --max-unknown-error-rate",
   "policy shadow --min-applicable",

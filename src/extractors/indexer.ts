@@ -934,7 +934,7 @@ export function isExtractorEdge(edge: Edge): boolean {
 
 /** Merge a fresh scan into the stored edge set. A scan can only re-derive what
  *  it extracted; `supersedes` edges (written by the store) and human-reviewed
- *  Landscape relationships have no other source, so replacing the whole index
+ *  resource relationships (from before 2.4.0) have no other source, so replacing the whole index
  *  with the scan deleted them on every `hunch index` (issue #288). Non-extractor
  *  edges are carried forward in their stored order and win an id collision:
  *  a reviewed or store-written fact outranks a re-derivable one. */

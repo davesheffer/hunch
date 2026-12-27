@@ -307,14 +307,6 @@
       }
     ]
   },
-  "evidence-map": {
-    "tests": [
-      {
-        "file": "test/removed-commands.test.ts",
-        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
-      }
-    ]
-  },
   "experiment": {
     "tests": [
       {
@@ -626,32 +618,8 @@
   "landscape": {
     "tests": [
       {
-        "file": "test/landscape-adoption.test.ts",
-        "title": "HLG-2 CLI review stays read-only and adopt persists only the hash-bound reviewed fragment"
-      },
-      {
-        "file": "test/parser-load-failure.test.ts",
-        "title": "landscape review discovers a valid SLO declaration when the parser is healthy"
-      }
-    ]
-  },
-  "landscape adopt": {
-    "tests": [
-      {
-        "file": "test/landscape-adoption.test.ts",
-        "title": "HLG-2 CLI review stays read-only and adopt persists only the hash-bound reviewed fragment"
-      }
-    ]
-  },
-  "landscape review": {
-    "tests": [
-      {
-        "file": "test/landscape-adoption.test.ts",
-        "title": "HLG-2 CLI review stays read-only and adopt persists only the hash-bound reviewed fragment"
-      },
-      {
-        "file": "test/parser-load-failure.test.ts",
-        "title": "landscape review discovers a valid SLO declaration when the parser is healthy"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
       }
     ]
   },
@@ -1071,7 +1039,7 @@
     "tests": [
       {
         "file": "test/integration-cli-commands-c.test.ts",
-        "title": "cli:reconcile-topics: clean graph exits 0; two live decisions on one topic exit non-zero naming both"
+        "title": "cli:drift and its old name reconcile-topics: two live decisions on one topic exit 1 naming both, one is fine"
       }
     ]
   },
@@ -1100,6 +1068,10 @@
       {
         "file": "test/memory-edit.test.ts",
         "title": "cli:remove then cli:restore round-trip a decision and a constraint; --reason lands in the body only"
+      },
+      {
+        "file": "test/remove-rule-cli.test.ts",
+        "title": "remove on a rule keeps a private constraint and reason out of the public checkout"
       }
     ]
   },
@@ -1162,8 +1134,8 @@
   "retire-constraint": {
     "tests": [
       {
-        "file": "test/retire-constraint-cli.test.ts",
-        "title": "retire-constraint keeps a private constraint and reason out of the public checkout"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
       }
     ]
   },
@@ -1331,14 +1303,6 @@
       }
     ]
   },
-  "shortlist": {
-    "tests": [
-      {
-        "file": "test/removed-commands.test.ts",
-        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
-      }
-    ]
-  },
   "signoff": {
     "tests": [
       {
@@ -1366,12 +1330,8 @@
   "stale": {
     "tests": [
       {
-        "file": "test/constitution.test.ts",
-        "title": "Phase 2R G2 candidate review separates human grounding from structural coincidence without writes"
-      },
-      {
-        "file": "test/hook-invocation-health.test.ts",
-        "title": "a block rewritten into an arbitrary probe command is stale, not installed"
+        "file": "test/removed-commands.test.ts",
+        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
       }
     ]
   },
@@ -1462,8 +1422,8 @@
   "supersede": {
     "tests": [
       {
-        "file": "test/retire-constraint-cli.test.ts",
-        "title": "retire-constraint closes an active constraint's window, keeps the reason out of the commit subject, and CLAUDE.md drops it from Top invariants"
+        "file": "test/supersede-cli.test.ts",
+        "title": "supersede closes an overlay (private) decision in the overlay, not the public repo (#294)"
       },
       {
         "file": "test/review-cli.test.ts",
@@ -1632,14 +1592,6 @@
       {
         "file": "test/integration-cli-commands-c.test.ts",
         "title": "cli:timeline: lists a file's decision history and says so when there is none"
-      }
-    ]
-  },
-  "ui": {
-    "tests": [
-      {
-        "file": "test/removed-commands.test.ts",
-        "title": "cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options"
       }
     ]
   },

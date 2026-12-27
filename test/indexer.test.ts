@@ -942,7 +942,7 @@ test("reindex keeps supersedes edges and reviewed relationships (#288)", () => {
   });
   store.json.put("edges", supersedes);
 
-  // a human-reviewed Landscape relationship, as `hunch landscape adopt` writes it
+  // a human-reviewed relationship between resources, as Hunch wrote them before 2.4.0
   const repositoryId = resourceId("repository", "https://github.com/acme/payments");
   const apiId = resourceId("api", "openapi.yaml");
   const relationship = EdgeSchema.parse({

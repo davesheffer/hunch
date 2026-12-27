@@ -1,12 +1,15 @@
 import { cleanupDir } from "./fixtures.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resourceId, resourceRelationshipId } from "../src/core/ids.js";
 import { migrateRaw, SCHEMA_VERSION } from "../src/core/migrate.js";
+import { assertDeliveryEnvelope, buildDeliveryEnvelope, type DeliveryEnvelope } from "../src/core/delivery.js";
 import { hunchPaths } from "../src/core/paths.js";
+import { readTaskReport, recordTaskDelivery, startReportTask } from "../src/core/taskReport.js";
+import { indexRepo } from "../src/extractors/indexer.js";
 import {
   EdgeSchema,
   RESOURCE_RELATIONSHIP_SCHEMA_VERSION,
@@ -17,6 +20,9 @@ import {
 } from "../src/core/types.js";
 import { HunchStore } from "../src/store/hunchStore.js";
 import { prov, tempStore } from "./helpers.js";
+
+/** What `hunch landscape adopt` of 2.3.0 left on disk, and a delivery made from it. */
+const adopted = JSON.parse(readFileSync(new URL("./support/adopted-landscape.json", import.meta.url), "utf8")) as { resources: Resource[]; edges: Edge[]; envelope: DeliveryEnvelope };
 
 const NOW = "2026-08-21T00:00:00.000Z";
 
@@ -191,4 +197,53 @@ test("resources preserve the public/private single-source boundary while the der
     else process.env.HUNCH_PRIVATE_DIR = previous;
     cleanupDir(base);
   }
+});
+
+test("records adopted with 2.3 still load, and writing beside them or indexing again leaves them as they were", async () => {
+  const { store, root, cleanup } = tempStore();
+  try {
+    store.json.ensureDirs();
+    const file = (kind: string) => join(root, ".hunch", kind, "index.json");
+    for (const kind of ["resources", "edges"] as const) {
+      mkdirSync(join(root, ".hunch", kind), { recursive: true });
+      writeFileSync(file(kind), `${JSON.stringify(adopted[kind], null, 2)}\n`);
+    }
+    const before = { resources: readFileSync(file("resources"), "utf8"), edges: readFileSync(file("edges"), "utf8") };
+    const fresh = new HunchStore(hunchPaths(root));
+    try {
+      assert.deepEqual(fresh.json.loadAll("resources"), adopted.resources);
+      assert.deepEqual(fresh.json.loadAll("edges"), adopted.edges);
+      assert.equal(fresh.reindex().counts.resources, adopted.resources.length);
+      assert.deepEqual(fresh.damagedFiles(), []);
+      // They are kept, no longer delivered.
+      const said = buildDeliveryEnvelope(fresh.assembleContext("payments api"));
+      assert.deepEqual(said.delivered, []);
+      assert.ok(!("landscape" in said));
+      assert.deepEqual({ resources: readFileSync(file("resources"), "utf8"), edges: readFileSync(file("edges"), "utf8") }, before, "reading writes nothing");
+
+      const [changed, ...rest] = adopted.resources;
+      const renamed = { ...changed!, name: "Another name" };
+      fresh.json.put("resources", renamed);
+      assert.deepEqual(new Map(JSON.parse(readFileSync(file("resources"), "utf8")).map((r: Resource) => [r.id, r])), new Map([renamed, ...rest].map((r) => [r.id, r])));
+
+      writeFileSync(join(root, "a.ts"), "import { b } from \"./b.js\";\nexport const a = b;\n");
+      writeFileSync(join(root, "b.ts"), "export const b = 1;\n");
+      await indexRepo(fresh, root);
+      const edges = JSON.parse(readFileSync(file("edges"), "utf8")) as Edge[];
+      for (const edge of adopted.edges) assert.deepEqual(edges.find((e) => e.id === edge.id), edge);
+      assert.equal((JSON.parse(readFileSync(file("resources"), "utf8")) as Resource[]).length, adopted.resources.length);
+    } finally { fresh.close(); }
+  } finally { cleanup(); }
+});
+
+test("a delivery stored with a landscape in it still verifies and reads back; a changed one is refused", () => {
+  assert.ok((adopted.envelope as unknown as { landscape: unknown }).landscape, "fixture");
+  assert.doesNotThrow(() => assertDeliveryEnvelope(adopted.envelope));
+  assert.throws(() => assertDeliveryEnvelope({ ...adopted.envelope, delivered: adopted.envelope.delivered.slice(1) }), /receipt does not match its content/);
+  const root = mkdtempSync(join(tmpdir(), "hunch-landscape-task-"));
+  try {
+    const task = startReportTask(root, "Before 2.4.0");
+    recordTaskDelivery(root, task.task_id, adopted.envelope, []);
+    assert.deepEqual(readTaskReport(root, task.task_id).deliveries.map((d) => d.envelope), [adopted.envelope]);
+  } finally { cleanupDir(root); }
 });

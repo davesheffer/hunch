@@ -24,7 +24,6 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:f
 import { cannotWriteIn } from "../core/io.js";
 import { toPosixTarget, repoRelativeTarget, isRepoFile, hunchPathsForDir, safeRepoScope, samePlace, type HunchPaths } from "../core/paths.js";
 import { unreadLanguage, unreadLanguages, type UnreadLanguage } from "../extractors/unread.js";
-import { replacedRules, retireRecord } from "../core/lifecycle.js";
 import { ENTITY_KINDS, isUnsettled, type Component, type Constraint, type Bug, type Decision, type Symbol, type Edge, type Finding, type RejectedTripwire, type EntityKind, type EntityFor, type TaskRecord } from "../core/types.js";
 import { SCHEMA_VERSION } from "../core/migrate.js";
 import { ensureCloneExclude } from "../integrations/gitignore.js";
@@ -69,10 +68,6 @@ import { toldDecisions } from "../extractors/landing.js";
 import { standing, withDisputes } from "../core/standing.js";
 import { analyzeDiff, diffContentGaps, type DiffAnalysis, type DiffContentGaps, type DiffStatus } from "../extractors/diff.js";
 import type { CheckReport, CheckDirect, CausalWhy, ImpactReport } from "../core/checkreport.js";
-import {
-  selectReviewedLandscape,
-  type ReviewedLandscapeSelection,
-} from "../core/landscapeDelivery.js";
 import {
   STATE_KINDS,
   STATE_SLICE_CAPS,
@@ -3066,19 +3061,6 @@ export class HunchStore {
     return this.why(target).decisions.sort((a, b) => (b.valid_from ?? b.date).localeCompare(a.valid_from ?? a.date));
   }
 
-  /** Invalidate, don't delete: close an active constraint's valid-time window
-   *  (status → "retired", valid_to → now) so `hunch check` and the strict hook
-   *  stop enforcing it while its full history stays on record. The caller has
-   *  already resolved `existing` (id lookup + already-retired refusal are the
-   *  CLI's job, not this method's), so there is no internal re-lookup and no
-   *  nullable return. Writes to whichever store already holds the record
-   *  (`putWhereItLives`), so a public/private twin can never be forked. */
-  retireConstraint(existing: Constraint): Constraint {
-    // What it was going to replace stands as before.
-    for (const old of replacedRules(this, existing.id)) this.putWhereItLives("constraints", { ...old, challenge: null });
-    return this.putWhereItLives("constraints", retireRecord(existing, new Date().toISOString()));
-  }
-
   /** Invalidate, don't delete (Zep edge-invalidation): close `oldId`'s valid-time
    *  window at the superseding decision's `valid_from`, mark it superseded + linked,
    *  and write a `supersedes` edge. Returns the updated old decision, or null if it
@@ -3313,15 +3295,6 @@ export class HunchStore {
     return undefined;
   }
 
-  /** Reviewed landscape slice for `target`. A relationship only counts when both
-   *  ends are readable resources, so with none there is nothing to connect and the
-   *  edges file (the code graph: tens of MB on a large repo) is not loaded at
-   *  all. The pre-edit hook calls this on every edit. */
-  private landscapeFor(target: string, canRead: (record: unknown) => boolean = () => true) {
-    const resources = this.allRecs("resources").filter(canRead);
-    return selectReviewedLandscape(resources, resources.length ? this.allRecs("edges").filter(canRead) : [], target);
-  }
-
   /** All edges (for graph export). */
   allEdges(): Edge[] {
     return this.allRecs("edges");
@@ -3399,10 +3372,6 @@ export class HunchStore {
       blast_radius: this.dependentsOfAny(symIds, 12),
       components: w.components,
       findings: this.liveFindingsFor(target).filter(opts.canRead ?? (() => true)).slice(0, 8),
-      // Landscape records do not yet carry a valid-time window. A historical
-      // query therefore withholds them instead of mixing current graph state
-      // into an as-of memory envelope.
-      landscape: opts.asOf ? undefined : this.landscapeFor(target, opts.canRead),
       budget_tokens: budget,
     };
     return ctx;
@@ -3414,7 +3383,7 @@ export class HunchStore {
   contextFor(target: string, budget = 1500, opts: { asOf?: string } = {}): { ctx: AssembledContext; hits: SearchHit[]; named: boolean; files?: string[] } {
     const ctx = this.assembleContext(target, budget, opts);
     const named = !!(ctx.constraints.some((c) => !holdsEverywhere(c.scope)) || ctx.decisions.length || (ctx.bugs.length && !ctx.bugs_by_text) || ctx.blast_radius.length
-      || ctx.findings.length || ctx.landscape?.resources.length || ctx.landscape?.relationships.length);
+      || ctx.findings.length);
     if (named || opts.asOf || this.isPathTarget(ctx.target)) return { ctx, hits: [], named };
     const files = promptPaths(target, this.paths.root).filter((f) => this.isKnownPath(f)).slice(0, 3);
     const hits = this.withRecordsFor(files, this.rankedSearch(target, 8));
@@ -3562,8 +3531,6 @@ export interface AssembledContext {
   blast_radius: Array<{ id: string; depth: number; via: string }>;
   components: Component[];
   findings: Finding[];
-  /** Current, explicitly reviewed Engineering Landscape orientation. */
-  landscape?: ReviewedLandscapeSelection;
   budget_tokens: number;
 }
 

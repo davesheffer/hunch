@@ -56,8 +56,6 @@ export const RELEASE_TEST_COVERAGE = Object.freeze({
     "test/private-correction-interfaces.test.ts",
     "test/record-constraint-cli.test.ts",
     "test/md1-e2e.test.ts",
-    "test/md1-benchmark.test.ts",
-    "tooling/md1-benchmark.mjs",
   ],
   correction_retry_durability: ["test/sync-repair-commit.test.ts", "test/sync.test.ts"],
   overlay_publication_safety: ["test/overlay-commit-guard.test.ts", "test/singlesource.test.ts", "test/worktree.test.ts", "test/team-matrix-e2e.test.ts"],

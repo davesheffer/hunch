@@ -160,53 +160,6 @@ test("doctor reports a parser that cannot load instead of a healthy environment"
   }
 });
 
-/** A repo whose only interesting content is one VALID OpenSLO declaration —
- *  the discovery path that parses YAML through the native parser. */
-function sloRepo(): { root: string; cleanup: () => void } {
-  const root = mkdtempSync(join(tmpdir(), "hunch-parser-load-slo-"));
-  writeFileSync(join(root, "package.json"), `${JSON.stringify({ name: "probe", version: "1.0.0" }, null, 2)}\n`);
-  mkdirSync(join(root, "slos"));
-  writeFileSync(join(root, "slos", "checkout.yaml"),
-    "apiVersion: openslo/v1\nkind: SLO\nmetadata:\n  name: checkout-availability\nspec:\n  service: checkout\n");
-  git(root, "init", "-q", ".");
-  git(root, "config", "user.email", "t@example.com");
-  git(root, "config", "user.name", "Fixture");
-  git(root, "add", "-A");
-  git(root, "commit", "-qm", "init");
-  return { root, cleanup: () => cleanupDir(root) };
-}
-
-test("landscape review discovers a valid SLO declaration when the parser is healthy", () => {
-  const fixture = sloRepo();
-  try {
-    const run = hunch(fixture.root, ["landscape", "review"]);
-    assert.equal(run.status, 0, run.out);
-    assert.match(run.out, /slo:repository\/slos\/checkout\.yaml/, run.out);
-    assert.doesNotMatch(run.out, /slo_declaration_invalid/, run.out);
-  } finally {
-    fixture.cleanup();
-  }
-});
-
-// The control above is what a dead parser silently destroys: `validYamlOpenSlo`
-// parses through the native parser, and the swallowing catch turned a load
-// failure into "this file is invalid" — the resource dropped, the user's valid
-// file blamed, exit 0, and a ready-made `landscape adopt --acknowledge-issues`
-// line inviting a store write of that false verdict.
-test("landscape review refuses rather than calling a valid SLO invalid when the parser cannot load", () => {
-  const fixture = sloRepo();
-  const scratch = mkdtempSync(join(tmpdir(), "hunch-preload-addon-"));
-  try {
-    const run = hunch(fixture.root, ["landscape", "review"], deadParserEnv(scratch));
-    assert.notEqual(run.status, 0, `landscape review exited 0 with a dead parser:\n${run.out}`);
-    assert.match(run.out, /native tree-sitter parser unavailable/, run.out);
-    assert.doesNotMatch(run.out, /slo_declaration_invalid/, `a dead parser was reported as an invalid SLO file:\n${run.out}`);
-  } finally {
-    cleanupDir(scratch);
-    fixture.cleanup();
-  }
-});
-
 // `hunch worktree` is the one caller where refusing is WORSE than continuing:
 // git has already created the worktree and branch by the time anything parses,
 // so dying there left external state behind with no success line, no ledger

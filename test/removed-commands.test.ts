@@ -10,15 +10,17 @@ const hunch = (cwd: string, ...args: string[]) =>
 test("cli:removed: a removed command says in one line what to use instead and exits 1, whatever its old options", () => {
   const dir = tempDir("hunch-removed-");
   try {
-    for (const [name, r] of [
-      ["ui", hunch(dir, "ui", "--port", "0", "--no-open")],
-      ["shortlist", hunch(dir, "shortlist", "sessions", "expire", "--limit", "3", "--json")],
-      ["evidence-map", hunch(dir, "evidence-map", "receipt.json", "--json")],
+    for (const [name, since, r] of [
+      ["spec-sync", "2.3.0", hunch(dir, "spec-sync", "--check")],
+      ["landscape", "2.4.0", hunch(dir, "landscape", "adopt", "--all", "--expected", "x")],
+      ["stale", "2.4.0", hunch(dir, "stale", "--resync")],
+      ["retire-constraint", "2.4.0", hunch(dir, "retire-constraint", "con_x", "--reason", "y")],
     ] as const) {
       assert.equal(r.status, 1, name);
       assert.equal(r.stdout, "", name);
-      assert.match(r.stderr, new RegExp(`^\`hunch ${name}\` was removed in 2\\.2\\.0: use .+\\.\\n$`), name);
+      assert.ok(r.stderr.startsWith(`\`hunch ${name}\` was removed in ${since}: `) && r.stderr.trimEnd().split("\n").length === 1, r.stderr);
     }
-    assert.doesNotMatch(hunch(dir, "--help").stdout, /^ {2}(?:ui|shortlist|evidence-map)\b/m);
+    assert.doesNotMatch(hunch(dir, "help", "--all").stdout, /^ {2}(?:spec-sync|landscape|stale|retire-constraint|reconcile-topics)\b/m);
+    for (const name of ["ui", "shortlist", "evidence-map"]) assert.match(hunch(dir, name).stderr, /unknown command/, `${name} had its one version`);
   } finally { cleanupDir(dir); }
 });
