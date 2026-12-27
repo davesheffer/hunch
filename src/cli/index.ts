@@ -118,7 +118,7 @@ import { signerHere } from "../integrations/approval.js";
 import { signAs } from "../core/approvers.js";
 import { flushCapture, flushMemoryHome, flushMemoryHomes, pinSharedRemote, sharedRemoteFor, holdsOnDefaultBranch, heldNotice, inNextCommitMode, recordHeldCaptures, reconcileHeldCaptures, commitsSomething, foldHeldCaptures, foldsMemory, stowWaiting, type MemoryHome } from "../integrations/sync.js";
 import { installMergeDriver } from "../integrations/mergeDriver.js";
-import { ensureGitignore, ignoreHunchMemory, publishHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
+import { ensureGitignore, ignoreHunchMemory, publishHunchMemory, HUNCH_MEMORY_DIRS, upgradeManagedGitignore, describeGitignoreUpgrade, memoryIgnoreRule, memoryIsUnpublished, describeMemoryIgnoreRule, ruleReference, policyNotCommitted, describePolicyNotCommitted } from "../integrations/gitignore.js";
 import { writeCiWorkflow } from "../integrations/ciAction.js";
 import { keepOutOfNpm, npmMemoryLine } from "../integrations/npmPackage.js";
 import { learnStatedReasons } from "../integrations/statedReasons.js";
@@ -508,7 +508,10 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
     console.error(`✗ hunch ${name} works in a Git project, and ${root} is not one.`);
     process.exit(1);
   }
-  if (READS_MEMORY.has(name) && !existsSync(hunchPaths(root).hunch) && !isSetUpHere(root)) console.error("· There is no Hunch memory in this project yet. `hunch init` sets it up.");
+  if (READS_MEMORY.has(name) && !existsSync(hunchPaths(root).hunch) && !isSetUpHere(root)) {
+    const ignored = memoryIgnoreRule(root);
+    console.error(`· There is no Hunch memory in this project yet. ${ignored ? describeMemoryIgnoreRule(ignored) : "`hunch init` sets it up."}`);
+  }
 });
 
 // Read an already-known update and schedule any registry refresh in a detached
@@ -653,6 +656,8 @@ function memoryOnly(root: string): void {
     writeConfig(hunchPaths(root), { auto_commit: "next-commit" });
   } finally { store.close(); }
   console.log(`✓ Hunch remembers in ${basename(root)} from now on. New: .hunch/ and its lines in .gitignore.`);
+  const ignored = store.privateDir ? null : memoryIgnoreRule(root);
+  if (ignored) console.log(`⚠ ${describeMemoryIgnoreRule(ignored)}`);
 }
 
 /** Removes the answer that kept Hunch out of this project; true if there was one. */
@@ -7864,7 +7869,7 @@ program
       const ignored = memoryIgnoreRule(root);
       if (ignored) {
         say(`memory:     ⚠ ${describeMemoryIgnoreRule(ignored)}`);
-        bad(2, `Git ignores the memory (.hunch/), so only this computer has it`, `remove line ${ignored.line} (${ignored.pattern}) from ${ignored.source}`);
+        bad(2, `Git ignores the memory (.hunch/), so only this computer has it`, `remove ${ruleReference(ignored)}`);
       }
     }
     // Memory home policy (dec_66636a2b1b): a policy that refuses every capture, or that

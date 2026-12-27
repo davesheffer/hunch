@@ -9,7 +9,8 @@ import { refreshGitHooks } from "../integrations/hooks.js";
 import { renewProviderHooks } from "../integrations/providers.js";
 import { refreshSlashCommands, renewClaudeHooks } from "../integrations/scaffold.js";
 import { publishedMcpInvocation, resolveInvocation } from "./invocation.js";
-import { describeGitignoreUpgrade, upgradeManagedGitignore } from "../integrations/gitignore.js";
+import { describeGitignoreUpgrade, describeMemoryIgnoreRule, memoryIgnoreRule, upgradeManagedGitignore } from "../integrations/gitignore.js";
+import { HunchStore } from "../store/hunchStore.js";
 
 export function registerIntegrationCommands(program: Command, refreshGrounding: () => string[]): void {
   const integrations = program.command("integrations").description("Check how Hunch is connected to each assistant.");
@@ -80,6 +81,13 @@ export function registerIntegrationCommands(program: Command, refreshGrounding: 
       } catch (error) {
         console.log(`.gitignore not upgraded: ${(error as Error).message}`);
       }
+      // With an overlay, captures go there, so what this repository ignores loses nothing.
+      try {
+        const store = new HunchStore(hunchPaths(root));
+        const ignored = store.privateDir ? null : memoryIgnoreRule(root);
+        store.close();
+        if (ignored) console.log(`⚠ ${describeMemoryIgnoreRule(ignored)}`);
+      } catch { /* doctor says what is wrong with the memory */ }
       const grounding = refreshGrounding();
       if (grounding.length) console.log(`Updated Hunch instructions: ${grounding.join(", ")}`);
       if (!setUp) return;
