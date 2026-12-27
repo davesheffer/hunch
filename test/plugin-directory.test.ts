@@ -1,12 +1,13 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { cleanupDir } from "./helpers.js";
 import { hunchCliArgs } from "./cli-invocation.js";
 import { tidyUp } from "./fixtures.js";
+import { claudeHookLauncherCommand, writeHookLauncher } from "../src/integrations/hookLauncher.js";
 // @ts-expect-error build tooling is plain JavaScript
 import { releasedVersion } from "../tooling/bundle-parts.mjs";
 
@@ -95,4 +96,26 @@ test("plugin directory: the Hunch in it runs by itself and names a version that 
 test("plugin directory: a pre-release sets projects up with the last released version", () => {
   const log = "# Changelog\n\n## 2.4.0 — not out yet\n\n## 2.3.0 — 2026-12-26\n\n## 2.2.0 — 2026-12-20\n";
   assert.equal(releasedVersion("2.4.0-beta.1", log), "2.3.0"); assert.equal(releasedVersion("2.4.0", log), "2.4.0"); assert.equal(releasedVersion("1.0.0-beta.1", "# Changelog\n"), null);
+});
+
+test("plugin directory: a project's own hooks start from it in a fresh clone, with nothing downloaded", { timeout: 60_000 }, (t) => {
+  const base = mkdtempSync(join(tmpdir(), "hunch-plugin-launch-")); tidyUp(t, base);
+  const project = join(base, "project"), version = JSON.parse(text("app/package.json")).version as string, npx = join(base, "npx.js"), asked = join(base, "asked");
+  cpSync(out, join(base, "claude", "plugins", "synced", "account", "hunch-global"), { recursive: true });
+  writeFileSync(npx, `require("fs").writeFileSync(${JSON.stringify(asked)}, "")`);
+  mkdirSync(join(project, ".hunch"), { recursive: true }); mkdirSync(join(project, ".claude"));
+  writeFileSync(join(project, ".hunch", "config.json"), "{}\n"); writeFileSync(join(project, ".hunch", "manifest.json"), "{}\n");
+  writeFileSync(join(project, ".claude", "settings.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: claudeHookLauncherCommand(version) }] }] } }));
+  writeHookLauncher(project, version);
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: base, USERPROFILE: base, CLAUDE_CONFIG_DIR: join(base, "claude"), CLAUDE_PROJECT_DIR: project, HUNCH_HOOK_NPX_CLI: npx, npm_config_cache: join(base, "npm"), npm_config_prefix: join(base, "prefix"), APPDATA: base, LOCALAPPDATA: base, XDG_CACHE_HOME: join(base, "cache"), XDG_CONFIG_HOME: join(base, "config"), HUNCH_SYNTH_PROVIDER: "deterministic", HUNCH_BY_PLUGIN: "", CI: "" };
+  const git = (...a: string[]) => spawnSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.test", ...a], { cwd: project, env, encoding: "utf8" });
+  git("init", "-q", "-b", "main"); git("add", "-A"); git("commit", "-qm", "a");
+  const start = () => spawnSync(process.execPath, [join(project, ".claude", "hunch-hook-launch.cjs"), "hook"], { cwd: project, env, encoding: "utf8", input: JSON.stringify({ session_id: "s", cwd: project, hook_event_name: "SessionStart", source: "startup" }) });
+  const r = start();
+  assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /Git hooks/, r.stdout + r.stderr); assert.ok(!existsSync(asked), "npx was not asked");
+  const hook = readFileSync(join(project, ".git", "hooks", "post-commit"), "utf8");
+  assert.match(hook, new RegExp(`hunch-exact@npm:@davesheffer/hunch@${version.replace(/\./g, "\\.")}`), "the hooks outlive this copy of the plugin");
+  assert.doesNotMatch(hook, /synced/);
+  assert.equal(JSON.parse(readFileSync(join(project, ".git", "hunch", "git-hooks.json"), "utf8")).version, undefined, "an installed Hunch looks once more");
+  assert.doesNotMatch(start().stdout, /Git hooks/, "said once");
 });
