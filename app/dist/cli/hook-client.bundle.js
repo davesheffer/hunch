@@ -5,18 +5,20 @@ import {
 import {
   hookDaemonEnabled,
   tryHookDaemon
-} from "./shared-QJGMFMZI.js";
+} from "./shared-FDSJ3ZMB.js";
 import {
   traceFastHook
 } from "./shared-4YQTXWSW.js";
 import {
   markerFor
-} from "./shared-IKR3W7DK.js";
-import "./shared-M3QR2L42.js";
+} from "./shared-XEMHMBZQ.js";
+import "./shared-RICVYU4C.js";
+import "./shared-MP4WVL64.js";
+import "./shared-KAUWAZWF.js";
 import {
   findRoot,
   realpathNorm
-} from "./shared-HPYIBHL7.js";
+} from "./shared-RMPEXU5T.js";
 import "./shared-WKMBDISR.js";
 
 // src/cli/hookClient.ts
