@@ -215,7 +215,7 @@
     "tests": [
       {
         "file": "test/integration-cli-dna-policy.test.ts",
-        "title": "cli:dna: bare group prints its subcommands; an unknown subcommand is refused"
+        "title": "cli:dna: alone it prints the card and writes nothing; an unknown subcommand is refused"
       }
     ]
   },

@@ -1998,7 +1998,7 @@ hunch constitution bootstrap [options]
 
 ### hunch dna
 
-See the project's habits.
+The project on one card: why it is the way it is, how the team writes, and what Hunch takes.
 
 #### hunch dna inspect
 

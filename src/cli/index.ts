@@ -4604,7 +4604,14 @@ landscapeCmd
 // ---- dna (read-only, exact-revision repository convention profile) -------
 const dnaCmd = program
   .command("dna")
-  .description("See the project's habits.");
+  .description("The project on one card: why it is the way it is, how the team writes, and what Hunch takes.")
+  .action(async () => {
+    const [{ dnaCard }, { measureFootprint }] = await Promise.all([import("./dnaCard.js"), import("../core/footprint.js")]);
+    const root = findRoot();
+    if (!hasMemory(root)) return void answeredAbove(root, ["dna"]);
+    const footprint = await measureFootprint(root), { store } = storeFor();
+    try { console.log(dnaCard(store, root, footprint)); } finally { store.close(); }
+  });
 
 dnaCmd
   .command("inspect")

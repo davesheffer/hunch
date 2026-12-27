@@ -221,12 +221,14 @@ describe("CLI dna, policy lifecycle and constitution inspection", () => {
 
   // ---- dna ---------------------------------------------------------------
 
-  test("cli:dna: bare group prints its subcommands; an unknown subcommand is refused", () => {
+  test("cli:dna: alone it prints the card and writes nothing; an unknown subcommand is refused", () => {
+    ok(f, "dna"); // what is only worked out once goes to .hunch-cache now
     const before = snapshot(f.root);
-    const bare = hunch(f, "dna");
-    const text = bare.stdout + bare.stderr;
-    for (const sub of ["inspect", "match", "context", "diff"]) assert.match(text, new RegExp(`\\b${sub}\\b`), text);
-    refused(f, /unknown command 'bogus'/, "dna", "bogus");
+    const card = ok(f, "dna").stdout;
+    for (const part of ["Why", "How", "Footprint"]) assert.match(card, new RegExp(`^  ${part} `, "m"), card);
+    const help = ok(f, "dna", "--help").stdout;
+    for (const sub of ["inspect", "match", "context", "diff"]) assert.match(help, new RegExp(`\\b${sub}\\b`), help);
+    refused(f, /too many arguments for 'dna'/, "dna", "bogus");
     assertUnchanged(before, f.root, "dna help/unknown");
   });
 
