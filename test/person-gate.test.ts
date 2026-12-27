@@ -76,7 +76,6 @@ const GATED: Array<[string, string[]]> = [
   ["review --unconfirm", ["review", "--unconfirm", "con_act"]],
   ["challenge clear", ["challenge", "clear", "con_chal", "--reason", "fine"]],
   ["replace", ["replace", "con_act", "--with", "con_new", "--reason", "newer"]],
-  ["retire-constraint", ["retire-constraint", "con_act"]],
   ["remove con_", ["remove", "con_act", "--reason", "x"]],
   ["restore con_", ["restore", "con_act"]],
   ["edit con_", ["edit", "con_act", "--rationale", "new"]],
@@ -186,7 +185,7 @@ test("a wrong token exits 4 and there is no terminal fallback", () => {
     assert.equal(r.status, 4, r.out);
     assert.doesNotMatch(r.out, /wrong-token|right-token/);
     assert.equal(snapshot(f), before);
-    const missing = hunch(f, { ...personHomeSeam(join(f.sandbox, "nowhere")), HUNCH_PERSON_TOKEN: "x" }, "retire-constraint", "con_act");
+    const missing = hunch(f, { ...personHomeSeam(join(f.sandbox, "nowhere")), HUNCH_PERSON_TOKEN: "x" }, "remove", "con_act");
     assert.equal(missing.status, 4, missing.out);
   } finally { cleanupDir(f.sandbox); }
 });
@@ -199,7 +198,7 @@ test("a symlinked token hash file is refused", (t) => {
     const linkHome = join(f.sandbox, "link-home");
     mkdirSync(join(linkHome, ".hunch"), { recursive: true });
     try { symlinkSync(personTokenFile(real), personTokenFile(linkHome)); } catch { t.skip("cannot create symlinks here"); return; }
-    const r = hunch(f, { ...personHomeSeam(linkHome), HUNCH_PERSON_TOKEN: "tok" }, "retire-constraint", "con_act");
+    const r = hunch(f, { ...personHomeSeam(linkHome), HUNCH_PERSON_TOKEN: "tok" }, "remove", "con_act");
     assert.equal(r.status, 4, r.out);
     assert.match(r.stderr, /symlink/);
   } finally { cleanupDir(f.sandbox); }
@@ -380,7 +379,6 @@ const WRITE_CASES: WriteCase[] = [
   { name: "review --decline-import", args: ["review", "--decline-import", "dec_none", ...HASHES], expect: "refuse" },
   { name: "challenge clear", args: ["challenge", "clear", "con_chal", "--reason", "fine"], expect: "refuse" },
   { name: "replace", args: ["replace", "con_act", "--with", "con_new", "--reason", "newer"], expect: "refuse" },
-  { name: "retire-constraint", args: ["retire-constraint", "con_act"], expect: "refuse" },
   { name: "remove", args: ["remove", "con_act", "--reason", "x"], expect: "refuse" },
   { name: "restore", args: ["restore", "con_act"], expect: "refuse" },
   { name: "edit", args: ["edit", "con_act", "--rationale", "new"], expect: "refuse" },
@@ -420,7 +418,7 @@ test("a token store forged through HOME, USERPROFILE or HUNCH_HOME is refused: t
     writeFileSync(join(forged, ".hunch", "person-token.json"), `${JSON.stringify({ v: 1, sha256: hashToken("forged-token"), created: "2026-01-01T00:00:00.000Z" })}\n`);
     const before = snapshot(f);
     for (const seam of [{ HOME: forged }, { USERPROFILE: forged }, { HUNCH_HOME: forged }, { HOME: forged, USERPROFILE: forged, HUNCH_HOME: forged }]) {
-      const r = hunch(f, { ...seam, HUNCH_PERSON_TOKEN: "forged-token" }, "retire-constraint", "con_act");
+      const r = hunch(f, { ...seam, HUNCH_PERSON_TOKEN: "forged-token" }, "remove", "con_act");
       assert.equal(r.status, 4, `${JSON.stringify(seam)}:\n${r.out}`);
       assert.equal(snapshot(f), before);
     }

@@ -87,7 +87,7 @@ import { renderRecalledLine } from "../core/taskReportRender.js";
 import { observeReportCapture } from "../core/taskReportCapture.js";
 import { snapshotDeliveredRecords } from "../core/taskReportEvidence.js";
 import { registerTaskReportTools, startTask } from "./taskReportTools.js";
-import { EdgeSchema, ResourceSchema, type Runbook } from "../core/types.js";
+import { type Runbook } from "../core/types.js";
 import { compareCandidates } from "../core/compare.js";
 import { checkConformance } from "../core/conformance.js";
 import { judgeDecisionFiles } from "../core/ruleChanges.js";
@@ -795,38 +795,6 @@ const EXECUTION_OBLIGATION_SCHEMA = z.object({
   }),
 });
 
-const LANDSCAPE_SELECTION_RECEIPT_SCHEMA = z.object({
-  selectionReason: z.enum(["exact-target", "task-match", "orientation-root", "graph-neighbor", "graph-connection"]),
-  selectionRank: z.number().int().positive(),
-  rank: z.number().int().positive(),
-  deliveryReason: z.literal("ranked"),
-  required: z.literal(false),
-  blocking: z.literal(false),
-  provenanceStatus: z.literal("current"),
-  tokenCost: z.number().int().positive(),
-});
-
-const LANDSCAPE_FRAGMENT_SCHEMA = z.object({
-  schema: z.literal("hunch.landscape-fragment/1"),
-  authority: z.literal("human_confirmed"),
-  target: z.string(),
-  resources: z.array(LANDSCAPE_SELECTION_RECEIPT_SCHEMA.extend({ record: ResourceSchema })),
-  relationships: z.array(LANDSCAPE_SELECTION_RECEIPT_SCHEMA.extend({
-    selectionReason: z.literal("graph-connection"),
-    record: EdgeSchema,
-  })),
-  omitted: z.array(z.object({
-    kind: z.enum(["resources", "relationships"]),
-    recordId: z.string(),
-    reason: z.enum(["budget", "stale-provenance", "endpoint-not-delivered", "landscape-cap"]),
-    detail: z.string(),
-  })),
-  reviewIds: z.array(z.string()),
-  discoveryHashes: z.array(z.string()),
-  sourceRevisions: z.array(z.string()),
-  fragmentHash: z.string(),
-});
-
 /** Public MCP shape for the canonical delivery envelope. Keeping the schema on
  *  the tool means orchestrators can consume receipt facts without scraping the
  *  backward-compatible text block. */
@@ -837,7 +805,7 @@ const DELIVERY_OUTPUT_SCHEMA = z.object({
   receipt_id: z.string().regex(/^hdr_[a-f0-9]{24}$/),
   text: z.string(),
   delivered: z.array(z.object({
-    kind: z.enum(["constraints", "decisions", "bugs", "findings", "resources", "relationships"]),
+    kind: z.enum(["constraints", "decisions", "bugs", "findings"]),
     record_id: z.string(),
     rank: z.number().int().positive(),
     delivery_reason: z.enum(["ranked", "blocking-reserved"]),
@@ -865,9 +833,9 @@ const DELIVERY_OUTPUT_SCHEMA = z.object({
     token_cost: z.number().int().nonnegative(),
   })),
   omitted: z.array(z.object({
-    kind: z.enum(["constraints", "decisions", "bugs", "findings", "resources", "relationships"]),
+    kind: z.enum(["constraints", "decisions", "bugs", "findings"]),
     record_id: z.string(),
-    reason: z.enum(["budget", "stale-provenance", "retired", "actionability-cap", "endpoint-not-delivered", "landscape-cap", "profile-cap", "low-confidence", "insufficient-context", "low-relevance"]),
+    reason: z.enum(["budget", "stale-provenance", "retired", "actionability-cap", "profile-cap", "low-confidence", "insufficient-context", "low-relevance"]),
     detail: z.string(),
   })),
   // The per-record list above is a SAMPLE on MCP (see compactOmissions); these
@@ -876,7 +844,6 @@ const DELIVERY_OUTPUT_SCHEMA = z.object({
   omitted_total: z.number().int().nonnegative().optional(),
   omitted_truncated: z.boolean().optional(),
   omitted_by_reason: z.record(z.string(), z.number().int().positive()).optional(),
-  landscape: LANDSCAPE_FRAGMENT_SCHEMA.nullable(),
   budget_tokens: z.number().int().nonnegative(),
   used_chars: z.number().int().nonnegative(),
   accounted_chars: z.number().int().nonnegative(),
@@ -893,11 +860,8 @@ const DELIVERY_OUTPUT_SCHEMA = z.object({
   }),
 });
 
-/** What tools/list advertises for hunch_context (#368). The landscape fragment embeds
- *  the full Resource and Edge record schemas (~7k of the ~13k chars), which every
- *  schema-loading host would pay on every session; it is advertised by its identity
- *  fields only. The handler still parses the result with the full
- *  DELIVERY_OUTPUT_SCHEMA, so the delivered shape is exactly as strict as before. */
+/** What tools/list advertises for hunch_context (#368). The handler parses the result with the
+ *  full DELIVERY_OUTPUT_SCHEMA, so the delivered shape is as strict as that. */
 const receiptRow = <T extends z.ZodRawShape>(shape: T) => z.array(z.object(shape).passthrough());
 const DELIVERY_ADVERTISED_OUTPUT_SCHEMA = DELIVERY_OUTPUT_SCHEMA.extend({
   // Each list is advertised by the fields a caller keys on. The rest of a row (the handler still
@@ -908,11 +872,6 @@ const DELIVERY_ADVERTISED_OUTPUT_SCHEMA = DELIVERY_OUTPUT_SCHEMA.extend({
   supplements: receiptRow({ id: z.string(), kind: z.string() }),
   omitted: receiptRow({ record_id: z.string(), reason: z.string() }),
   abstention: z.object({ active: z.boolean() }).passthrough(),
-  landscape: z.object({
-    schema: z.literal("hunch.landscape-fragment/1"),
-    target: z.string(),
-    fragmentHash: z.string(),
-  }).passthrough().nullable(),
 });
 
 const CHANGE_IDENTITY_OUTPUT_SCHEMA = z.object({
@@ -3194,7 +3153,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
           if (elsewhere && elsewhere.status !== "retired") {
             return refused(
               `supersedes target ${target} exists in both memory homes; retiring one copy would leave the other enforced, so nothing was written. ` +
-                `The human retires it outside the agent channel: hunch retire-constraint ${target}`,
+                `The human retires it outside the agent channel: hunch remove ${target}`,
             );
           }
           if (found.status === "retired") { alreadyRetired.push(target); continue; }
@@ -3204,7 +3163,7 @@ export function buildServerWithRootControl(initialRoot: string, options: RootCon
             const tier = found.provenance.source.split("+").includes("human_confirmed") ? "human-confirmed" : `not agent testimony (${found.provenance.source})`;
             return refused(
               `Constraint ${target} is ${tier}; an agent write cannot retire it, so nothing was written. ` +
-                `The human retires it outside the agent channel: hunch retire-constraint ${target}`,
+                `The human retires it outside the agent channel: hunch remove ${target}`,
             );
           }
           toRetire.push(found);

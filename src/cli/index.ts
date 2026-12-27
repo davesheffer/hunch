@@ -44,7 +44,7 @@ import { shortenHelp } from "./seldomUsed.js";
 import { registerUpdateCommand } from "./update.js";
 import { registerVerifyCommand } from "./verify.js";
 import { registerSpecsCommand } from "./specsCommand.js";
-import { driftLines } from "../core/driftAdvice.js";
+import { TOPIC_ADVICE, driftLines } from "../core/driftAdvice.js";
 import { registerReviewMemoryCommands } from "./reviewMemory.js";
 import { detectInitiator, normalizeInitiator } from "../synthesis/initiator.js";
 import { findingsWait, settledLine, settleFindings, settleWaiting, settleWithNextCommit } from "../integrations/findingState.js";
@@ -143,7 +143,7 @@ import { discoverProjectDna, evaluateProjectDnaMatch, type ProjectDnaArtifact } 
 import { diffProjectDna } from "../core/projectDnaDelta.js";
 import { projectDnaDeliverySupplement } from "../core/projectDnaDelivery.js";
 import { HOOK_SWITCH_ENV, HOOK_SWITCH_NAMES, hookSwitch, ignoredHookSwitchValues, hookConfigProblems, parseHookSwitch, type HookSwitchName } from "../core/hookSwitches.js";
-import { readConfig, savingStopped, indexIsLocal, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
+import { readConfig, savingStopped, readAutoCommitPolicy, readSharedConfig, firmnessHere, writeFirmnessHere, writeConfig, writeHookSwitchConfig, parseConfigText, FIRMNESS_LEVELS, isFirmness, type Firmness, workspacesConfig, memoryPolicy, memoryPolicyProblem, memoryConfigTextProblem, type HunchConfig } from "../core/config.js";
 import { readRepoProfile, resolveRepoProfile, removeRepoProfile, repoIdForgetConflict, repoProfileKey, repoIdOf, ensureRepoId, writeRepoProfileOrWarn, repoProfileFile } from "../core/repoProfile.js";
 import { moveCameBack, moveToOverlay } from "../integrations/homePolicy.js";
 import { outwardLinks, unlinkHint } from "../core/worktreeHazards.js";
@@ -222,12 +222,6 @@ import { inEveryFolder, pathMatchesGlob } from "../core/glob.js";
 import { listUnread, notIndexed, unreadLanguages } from "../extractors/unread.js";
 import { refreshShellBaseline, shellWrittenFiles } from "../core/shellwrites.js";
 import { compareCandidates } from "../core/compare.js";
-import { compareCodeUnits } from "../core/canonicalOrder.js";
-import {
-  MAX_LANDSCAPE_REFRESH_REVISIONS,
-  planLandscapeAdoption,
-} from "../core/landscapeAdoption.js";
-import { discoverRepositoryLandscape } from "../extractors/landscapeDiscovery.js";
 import { judgeDecisionFiles } from "../core/ruleChanges.js";
 import { checkConformance } from "../core/conformance.js";
 import { basePolicies } from "../constitution/basePolicies.js";
@@ -502,7 +496,7 @@ program.hook("preAction", (_thisCommand, actionCommand) => {
 /** Commands about a change in Git or the memory of a Git project. Elsewhere an empty answer would look like a pass. */
 const NEEDS_GIT = new Set(["check", "veto", "impact", "conform", "shared", "private"]);
 /** Commands that answer from the memory. */
-const READS_MEMORY = new Set(["check", "veto", "impact", "why", "query", "context", "now", "log", "timeline", "fragile", "stats", "rules", "rule", "findings", "thoughts", "status", "drift", "stale", "escalations", "signoff", "review", "conform", "locks", "hld", "served", "ci"]);
+const READS_MEMORY = new Set(["check", "veto", "impact", "why", "query", "context", "now", "log", "timeline", "fragile", "stats", "rules", "rule", "findings", "thoughts", "status", "drift", "escalations", "signoff", "review", "conform", "locks", "hld", "served", "ci"]);
 program.hook("preAction", (_thisCommand, actionCommand) => {
   let top = actionCommand;
   while (top.parent && top.parent !== program) top = top.parent;
@@ -3248,7 +3242,7 @@ program
         if (prev.scope.join(",") !== next.scope.join(",")) console.log(dim(`      scope: ${prev.scope.join(",")} → ${next.scope.join(",")}`));
         if (prev.type !== next.type) console.log(dim(`      type: ${prev.type} → ${next.type}`));
       }
-      for (const c of plan.orphaned) console.log(`  ? ${c.id} marker gone from its doc — retire with \`hunch retire-constraint ${c.id}\` or restore the marker: ${c.statement}`);
+      for (const c of plan.orphaned) console.log(`  ? ${c.id} marker gone from its doc — retire with \`hunch remove ${c.id}\` or restore the marker: ${c.statement}`);
       for (const c of plan.malformed) console.log(`  ? ${c.id} marker present but malformed (see issue above) — fix the marker: ${c.statement}`);
       for (const { rule, reason } of plan.conflicts) console.log(`  ✗ ${rule.file}:${rule.line} ${reason}`);
 
@@ -4562,45 +4556,6 @@ for (const command of ["status", "report"] as const) {
     });
 }
 
-// ---- landscape (review + explicitly adopt exact repository candidates) ---
-const landscapeCmd = program
-  .command("landscape")
-  .description("Review exact-revision Engineering Landscape candidates and explicitly adopt them into the graph.");
-
-landscapeCmd
-  .command("review")
-  .description("Discover a read-only, hash-bound candidate set. This command never writes graph authority.")
-  .option("--ref <ref>", "Git commit/ref to inspect", "HEAD")
-  .option("--json", "emit the complete machine-readable discovery envelope")
-  .action((opts: { ref: string; json?: boolean }) => {
-    const root = findRoot();
-    const discovery = discoverRepositoryLandscape(root, opts.ref);
-    if (opts.json) {
-      console.log(JSON.stringify(discovery, null, 2));
-      return;
-    }
-    console.log(`Landscape candidates at ${discovery.sourceRevision}`);
-    console.log(`Discovery: ${discovery.discoveryHash}`);
-    console.log(`Repository identity: ${discovery.repositoryRootIdentity}\n`);
-    console.log(`RESOURCES (${discovery.resources.length})`);
-    for (const candidate of discovery.resources) {
-      console.log(`  ${candidate.candidateHash}  ${candidate.record.id}  ${candidate.record.name}`);
-    }
-    console.log(`\nRELATIONSHIPS (${discovery.relationships.length})`);
-    for (const candidate of discovery.relationships) {
-      console.log(`  ${candidate.candidateHash}  ${candidate.record.from} --${candidate.record.type}--> ${candidate.record.to}`);
-    }
-    if (discovery.issues.length) {
-      console.log(`\nISSUES (${discovery.issues.length})`);
-      for (const issue of discovery.issues) {
-        console.log(`  ${issue.code}  ${issue.sourcePath}${issue.sourceField ? `#${issue.sourceField}` : ""} — ${issue.detail}`);
-      }
-    }
-    console.log("\nNothing was written. Review the candidates, then adopt all of them with:");
-    console.log(`  hunch landscape adopt --ref ${discovery.sourceRevision} --expected ${discovery.discoveryHash} --all --reviewed-by <you>${discovery.issues.length ? " --acknowledge-issues" : ""}`);
-    console.log("Or pass --candidate <hash...> to adopt an explicit subset; relationships require both endpoint resources.");
-  });
-
 // ---- dna (read-only, exact-revision repository convention profile) -------
 const dnaCmd = program
   .command("dna")
@@ -4710,84 +4665,6 @@ dnaCmd
       console.log("Observation only; no Project DNA profile or graph authority was rewritten.");
     } catch (error) {
       fail(error instanceof Error ? error.message : String(error));
-    }
-  });
-
-landscapeCmd
-  .command("adopt")
-  .description("Human-confirm a reviewed candidate set and write only those exact records through Hunch's normal graph boundary.")
-  .option("--ref <ref>", "exact Git commit/ref that was reviewed", "HEAD")
-  .requiredOption("--expected <hash>", "discovery hash printed by landscape review")
-  .requiredOption("--reviewed-by <label>", "credential-free operator/reviewer label")
-  .option("--all", "adopt every candidate in the reviewed discovery")
-  .option("--candidate <hashes...>", "adopt only these candidate hashes")
-  .option("--acknowledge-issues", "confirm that the printed discovery issues were reviewed")
-  .option("--refresh-reviewed", "replace only byte-proven records from an older reviewed exact revision")
-  .action((opts: {
-    ref: string;
-    expected: string;
-    reviewedBy: string;
-    all?: boolean;
-    candidate?: string[];
-    acknowledgeIssues?: boolean;
-    refreshReviewed?: boolean;
-  }) => {
-    if (opts.all && opts.candidate?.length) return fail("choose either --all or --candidate, not both");
-    if (!opts.all && !opts.candidate?.length) return fail("choose --all or name reviewed hashes with --candidate <hashes...>");
-    if (opts.refreshReviewed && !opts.all) return fail("--refresh-reviewed requires --all so the complete prior review can be proven");
-    const { store, root } = storeFor();
-    try {
-      const discovery = discoverRepositoryLandscape(root, opts.ref);
-      const existingResources = store.recs("resources");
-      const existingRelationships = store.recs("edges");
-      const selectedHashes = new Set(opts.all
-        ? [...discovery.resources, ...discovery.relationships].map((candidate) => candidate.candidateHash)
-        : opts.candidate!);
-      const selectedIds = new Set(
-        [...discovery.resources, ...discovery.relationships]
-          .filter((candidate) => selectedHashes.has(candidate.candidateHash))
-          .map((candidate) => candidate.record.id),
-      );
-      const previousRevisions = opts.refreshReviewed
-        ? [...new Set([...existingResources, ...existingRelationships]
-          .filter((record) => selectedIds.has(record.id))
-          .map((record) => record.currentness?.source_revision)
-          .filter((revision): revision is string => Boolean(revision) && revision !== discovery.sourceRevision))]
-          .sort(compareCodeUnits)
-        : [];
-      if (previousRevisions.length > MAX_LANDSCAPE_REFRESH_REVISIONS) {
-        return fail(`reviewed refresh needs ${previousRevisions.length} prior revisions; the safe limit is ${MAX_LANDSCAPE_REFRESH_REVISIONS}`);
-      }
-      const previousDiscoveries = previousRevisions.map((revision) => discoverRepositoryLandscape(root, revision));
-      const plan = planLandscapeAdoption({
-        discovery,
-        expectedDiscoveryHash: opts.expected,
-        reviewer: opts.reviewedBy,
-        candidateHashes: opts.all ? "all" : opts.candidate!,
-        acknowledgeIssues: opts.acknowledgeIssues,
-        existingResources,
-        existingRelationships,
-        refreshReviewed: opts.refreshReviewed,
-        previousDiscoveries,
-      });
-      // Reviewed relationships are stored in the edges index and nowhere else, so a gitignored
-      // index would lose them on the next clone.
-      if (plan.relationshipsToWrite.length && store.captureHome(false, "edges") === "public" && indexIsLocal(hunchPaths(root))) {
-        return fail("this repository keeps .hunch/edges out of git (\"index\": \"local\" in .hunch/config.json), so reviewed relationships would be lost on the next clone. Remove that setting and the hunch local index block in .gitignore first.");
-      }
-      for (const resource of plan.resourcesToWrite) store.putCapture("resources", resource);
-      for (const relationship of plan.relationshipsToWrite) store.putCapture("edges", relationship);
-      store.reindex();
-      if (plan.resourcesToWrite.length || plan.relationshipsToWrite.length) {
-        pumpMemoryHome(store, root, store.captureHome(false, "resources"), "hunch: adopt reviewed Engineering Landscape candidates");
-      }
-      console.log(JSON.stringify(plan.receipt, null, 2));
-      const refreshed = plan.refreshedResourceIds.length + plan.refreshedRelationshipIds.length;
-      console.log(`✓ accepted ${plan.receipt.acceptedResourceIds.length} resource(s) and ${plan.receipt.acceptedRelationshipIds.length} relationship(s); wrote ${plan.resourcesToWrite.length + plan.relationshipsToWrite.length} (${refreshed} refreshed), reused ${plan.receipt.reusedResourceIds.length + plan.receipt.reusedRelationshipIds.length}.`);
-    } catch (error) {
-      fail(error instanceof Error ? error.message : String(error));
-    } finally {
-      store.close();
     }
   });
 
@@ -5605,47 +5482,6 @@ ${testCaptureSummary(cap.results, cap.fixed.length, run.status)}`);
     if (run.status !== 0) process.exitCode = 1; // preserve CI semantics
   });
 
-// ---- stale (drift detection) ----------------------------------------------
-program
-  .command("stale")
-  .description("List records whose files changed since they were last checked.")
-  .option("--resync", "re-synthesize stale decisions from their commit via the LLM (drift repair)")
-  .action(async (opts: { resync?: boolean }) => {
-    const { store, root } = storeFor();
-    const stale = await staleBatched(store, root);
-    if (!stale.length) {
-      console.log("✓ No drift detected — every verified decision/constraint is current.");
-      store.close();
-      return;
-    }
-    if (!opts.resync) {
-      console.log(`⚠ ${stale.length} record(s) may be stale (a file in scope changed after last verification):\n`);
-      for (const s of stale) {
-        console.log(`  ${s.kind} ${s.id}\n      verified ${s.last_verified.slice(0, 10)} · changed ${s.changed_at.slice(0, 10)} · ${s.files.join(", ")}`);
-      }
-      console.log(`\nRepair: hunch stale --resync  (re-synthesize from commits)  ·  or  hunch review --accept <id>`);
-      store.close();
-      return;
-    }
-    // --resync: regenerate each stale DECISION from its commit. Constraints have no
-    // commit to replay, so they're reported as needing manual review instead.
-    let resynced = 0, skipped = 0;
-    const touchedHomes = new Set<MemoryHome>();
-    for (const s of stale) {
-      if (!s.kind.startsWith("decision")) { skipped++; console.log(`  · ${s.kind} ${s.id} — manual (no commit to replay)`); continue; }
-      const d = store.getRec("decisions", s.id);
-      if (!d?.commit) { skipped++; console.log(`  · ${s.id} — skipped (no source commit)`); continue; }
-      const home = decisionMemoryHome(store, d.id);
-      const r = await syncCommit(store, root, d.commit, { force: true, home });
-      if (r.status === "written") { touchedHomes.add(home); resynced++; console.log(`  ↻ ${s.id} ← ${d.commit.slice(0, 8)} (${r.provider})`); }
-      else { skipped++; console.log(`  · ${s.id} — skipped: ${r.reason}`); }
-    }
-    store.reindex();
-    if (touchedHomes.size) pumpMemoryHomes(store, root, touchedHomes, `hunch: resync ${resynced} stale decision(s)`);
-    store.close();
-    console.log(`\n✓ re-synthesized ${resynced} stale decision(s), ${skipped} left for manual review.`);
-  });
-
 // ---- check (constraint enforcement) ---------------------------------------
 program
   .command("check")
@@ -6185,43 +6021,6 @@ program
     store.close();
   });
 
-// ---- retire-constraint -----------------------------------------------------
-program
-  .command("retire-constraint")
-  .description("Retire a rule, so it is no longer checked.")
-  .argument("<id>", "constraint id (con_*)")
-  .option("--reason <text>", "why it's being retired — kept on the record and in the commit's text")
-  .action(async (id: string, opts: { reason?: string }) => {
-    if (!await gatePerson("retire a rule", id)) return;
-    const { store, root } = storeFor();
-    const existing = store.getRec("constraints", id);
-    if (!existing) { store.close(); return fail(`constraint "${id}" not found`); }
-    if (existing.status === "retired") {
-      store.close();
-      return fail(`constraint "${id}" is already retired — window closed at ${existing.valid_to?.slice(0, 10) ?? "unknown"}.`);
-    }
-    // Which store already holds the record decides where the close is written —
-    // same rule supersede applies to a decision's home (decisionMemoryHome).
-    const home: MemoryHome = store.getPrivateRec("constraints", id) ? "private" : "public";
-    const retired = store.retireConstraint(withReason(existing, "retired", opts.reason));
-    store.reindex();
-    // Public grounding docs (CLAUDE.md's Top invariants list) are a publishable
-    // artifact: flushMemoryHome regenerates them on the SAME commit when auto-commit
-    // is on, but no commit happens to carry that refresh when it's off, so do it here
-    // too — otherwise a retired constraint keeps showing as enforced on disk (the same
-    // gap record-constraint and `conform --add` close for their own capture path).
-    if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
-    // `--reason` goes in the commit BODY, never the subject: `hunch log`'s move
-    // classifier (src/core/memorylog.ts) regexes the commit SUBJECT for keywords
-    // like "supersed"/"repair"/"adopt"/"capture", so free-form reason text landing
-    // in the subject could accidentally match one and misclassify the move.
-    const message = `hunch: retire constraint ${id}${opts.reason ? `\n\n${opts.reason}` : ""}`;
-    const flush = pumpMemoryHome(store, root, home, message);
-    console.log(`✓ ${retired.id} retired — window closed at ${retired.valid_to?.slice(0, 10)}.`);
-    publicCopyNote(store, id);
-    store.close();
-  });
-
 // ---- edit / link / remove / restore (one memory record, human channel) -----
 /** A shared record while this clone works privately. The write itself would be refused too
  *  (privateGate.ts); this says so before a lookup or a question that no longer matters. */
@@ -6268,8 +6067,8 @@ async function runMemoryMove(
     // What a removed rule was going to replace stands as before.
     if (verb === "remove" && target.collection === "constraints") for (const old of replacedRules(store, id)) store.putWhereItLives("constraints", { ...old, challenge: null });
     store.reindex();
-    // Same grounding gap retire-constraint closes: a public flush that won't commit the
-    // tracked grounding docs must still refresh them on disk.
+    // A public flush that won't commit the tracked grounding docs must still refresh them on disk,
+    // or a retired rule keeps showing as enforced.
     if (home === "public" && !publicFlushCommitsGrounding(store, root)) refreshExistingGrounding(root, store);
     const flush = pumpMemoryHome(store, root, home, `hunch: ${verb} ${id}${opts.reason ? `\n\n${opts.reason}` : ""}`);
     const uncommitted = commitFailed(store, root, home, flush);
@@ -7374,10 +7173,13 @@ program
   });
 
 // ---- reconcile-topics (decision-grounding §4 Enforcement) -----------------
+// Part of `hunch drift` since 2.4.0. The docs told people to put this one in CI and in Git hooks of
+// their own, so the old name keeps its answer and its exit code.
 program
-  .command("reconcile-topics")
-  .description("Find topics with two current decisions.")
+  .command("reconcile-topics", { hidden: true })
+  .description("Find topics with two current decisions. `hunch drift` does this now.")
   .action(() => {
+    console.error("hunch reconcile-topics is part of `hunch drift` now; put that in its place.");
     const { store } = storeFor();
     try {
       const collisions = topicCollisions(store.told());
@@ -7390,7 +7192,7 @@ program
         console.error(`  topic "${topic}":`);
         for (const d of decs) console.error(`    - ${d.id} — "${bareTitle(d.title)}" (${d.status})`);
       }
-      console.error(`\nResolve: re-record one with supersedes:<other-id> to link it over the other, or give one a distinct topic to split.`);
+      console.error(`\n${TOPIC_ADVICE}`);
       process.exitCode = 1;
     } finally {
       store.close();
@@ -7925,16 +7727,50 @@ program
   });
 
 // ---- drift (doc≠graph detector; advisory + CI-gateable) -------------------
+/** Records whose files changed after they were last checked. Often nothing is wrong with them, so
+ *  `hunch drift` only counts them and never fails for them. */
+async function staleRecords(store: HunchStore, root: string, resync: boolean): Promise<void> {
+  if (!isCompleteRepo(root)) console.log("· This clone lacks part of the history, so the dates of changes can be wrong here.");
+  const stale = await staleBatched(store, root);
+  if (!stale.length) return console.log("✓ No record is older than the files it names.");
+  if (!resync) {
+    console.log(`${stale.length} record(s) name files that changed after they were last checked:\n`);
+    for (const s of stale) console.log(`  ${s.kind} ${s.id}\n      verified ${s.last_verified.slice(0, 10)} · changed ${s.changed_at.slice(0, 10)} · ${s.files.join(", ")}`);
+    console.log("\nHeal: `hunch review --accept <id>` if it still holds, or `hunch drift --resync` to write the decisions again from their commits.");
+    return;
+  }
+  // Only a decision has a commit to read again; the rest is listed for a person.
+  let resynced = 0, skipped = 0;
+  const touchedHomes = new Set<MemoryHome>();
+  for (const s of stale) {
+    if (!s.kind.startsWith("decision")) { skipped++; console.log(`  · ${s.kind} ${s.id} — manual (no commit to replay)`); continue; }
+    const d = store.getRec("decisions", s.id);
+    if (!d?.commit) { skipped++; console.log(`  · ${s.id} — skipped (no source commit)`); continue; }
+    const home = decisionMemoryHome(store, d.id);
+    const r = await syncCommit(store, root, d.commit, { force: true, home });
+    if (r.status === "written") { touchedHomes.add(home); resynced++; console.log(`  ↻ ${s.id} ← ${d.commit.slice(0, 8)} (${r.provider})`); }
+    else { skipped++; console.log(`  · ${s.id} — skipped: ${r.reason}`); }
+  }
+  store.reindex();
+  if (touchedHomes.size) pumpMemoryHomes(store, root, touchedHomes, `hunch: resync ${resynced} stale decision(s)`);
+  console.log(`\n✓ re-synthesized ${resynced} stale decision(s), ${skipped} left for manual review.`);
+}
+
 program
   .command("drift")
   .description("List places where the memory and the code or documents disagree, with what to do about each.")
   .option("--fail-on <kinds>", `comma-separated drift kinds that also fail the gate (${DRIFT_KINDS.join(", ")})`)
   .option("--public-only", "check only the records committed here; the shared or private memory is neither needed nor read")
-  .action((opts: { failOn?: string; publicOnly?: boolean }) => {
+  .option("--stale", "list every record whose files changed after it was last checked")
+  .option("--resync", "write the decisions among those again from their commits")
+  .action(async (opts: { failOn?: string; publicOnly?: boolean; stale?: boolean; resync?: boolean }) => {
     const failOn = new Set((opts.failOn ?? "").split(",").map((k) => k.trim()).filter(Boolean));
     for (const kind of failOn) if (!(DRIFT_KINDS as readonly string[]).includes(kind)) return fail(`--fail-on: unknown drift kind "${kind}" (known: ${DRIFT_KINDS.join(", ")})`);
     const { store, root } = storeFor();
     if (opts.publicOnly && memoryKeptElsewhere(root)) console.log(NOT_CHECKED);
+    if (opts.stale || opts.resync) {
+      try { return await staleRecords(store, root, !!opts.resync); } finally { store.close(); }
+    }
     try {
       const { findings, early } = computeDrift(store, root);
       if (early.length) console.log(`· ${notHereYet(early.length)}: ${early.join(", ")}`);
@@ -7951,12 +7787,16 @@ program
       const replayCount = replay && !replay.ok ? Math.max(1, replayFailing.length) : 0;
       const noGraph = store.graphMissing();
       if (noGraph) console.log(`· ${noGraph}`);
+      // Every date comes from Git; a clone without the whole history would call everything outdated.
+      const older = isCompleteRepo(root) ? (await staleBatched(store, root)).length : 0;
+      if (older) console.log(`· ${older} record(s) name files that changed after they were last checked: \`hunch drift --stale\` lists them.`);
       if (!findings.length && collisions.size === 0 && !replayCount) {
         console.log(`✓ No drift — memory is in sync with the code/docs.${replay ? ` Replay OK: ${scopePath(own)} ledger head ${replay.ledger.head_seq}, ${replay.records.verified + replay.records.verified_by_idempotency} record(s) verified.` : ""}`);
         return;
       }
       for (const line of driftLines(findings)) console.log(line);
-      for (const [topic, decs] of collisions) console.log(`· [topic-collision] "${topic}" has ${decs.length} live decisions: ${decs.map((d) => d.id).join(", ")} — run \`hunch reconcile-topics\``);
+      for (const [topic, decs] of collisions) console.log(`· [topic-collision] "${topic}" has ${decs.length} live decisions: ${decs.map((d) => d.id).join(", ")}`);
+      if (collisions.size) console.log(`  ${TOPIC_ADVICE}`);
       for (const d of replay?.divergences ?? []) console.log(`· [replay-${d.kind}] ${d.record_id} — ${d.detail}`);
       if (replayCount && !replayFailing.length) console.log(`· [replay-fingerprint] ${scopePath(own)}: ledger fold ${replay!.replay_hash} ≠ stored ${replay!.stored_hash}`);
       const anchor = findings.filter((f) => f.kind === "anchor-stale" || f.kind === "doc-anchor-stale").length;

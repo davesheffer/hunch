@@ -13,7 +13,7 @@ import { RecordVisibilitySchema } from "./recordVisibility.js";
  *   decided   — Decision (exists)              in force — Constraint / valid_to (exists)
  *   done      — ActionReceipt                  committed — Commitment
  *   changed   — ExternalRef version pointer    current — DerivedState with dependencies
- *   entity / relationship — external entities and their links (Landscape-shaped)
+ *   entity / relationship — external entities and their links (resource-shaped)
  *   DNA       — hunch.project-dna/1 profiles keyed by scope (exists; scope keying is new)
  *
  * Three verbs: read (with a delivery receipt), write (provenance + idempotency, returns

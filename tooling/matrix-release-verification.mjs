@@ -1095,7 +1095,7 @@ function runAnonymousLane(temp, codeRemote, memoryRemote, candidate, env, active
     "record-constraint", COMPAT_CANDIDATE,
     "--scope", "src/service.ts", "--severity", "warning", "--type", "correctness",
   ]);
-  const retire = refused(["retire-constraint", activeRuleId, "--reason", "anonymous lane"]);
+  const retire = refused(["remove", activeRuleId, "--reason", "anonymous lane"]);
   const confirm = refused(["review", "--confirm", draftId]);
   const probes = [rerecord, retire, confirm];
   return {

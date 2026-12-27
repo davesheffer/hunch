@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.0 — unreleased
+
+- **`hunch drift` is the one command for what is out of date.** `hunch drift --stale` lists the records whose files changed after they were last checked, and `hunch drift --resync` drafts the decisions among them again. `hunch stale` is gone. Drift itself only counts those records and does not fail for them.
+- **Two current decisions on one topic: `hunch drift` finds them too, and fails in CI as before.** `hunch reconcile-topics` still works, with the same exit code, and says to use `hunch drift`.
+- **`hunch remove <id>` retires a rule.** `hunch retire-constraint` did the same in other words and is gone. A person still has to do it, and the rule stays in the history with your reason.
+- **`hunch landscape` is gone.** What you adopted with it stays in `.hunch/` as it was, but no longer comes along with a file.
+- `hunch ui`, `hunch shortlist` and `hunch evidence-map` no longer answer with a hint.
+
 ## 2.3.0 — 2026-12-26
 
 One yes, and it takes care of itself.

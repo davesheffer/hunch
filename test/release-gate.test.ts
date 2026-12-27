@@ -264,9 +264,6 @@ test("Phase 2O release gate is fail-closed, content-addressed, and publish-neutr
     ["test/matrix-release-verification.test.ts", "test/team-matrix-e2e.test.ts", "tooling/matrix-release-verification.mjs",
       "test/support/personHomePreload.mjs"],
     "the release receipt binds pinned-version compatibility, crash recovery, and concurrent convergence");
-  assert.deepEqual(RELEASE_TEST_COVERAGE.md1_correction_bridge.slice(-2),
-    ["test/md1-benchmark.test.ts", "tooling/md1-benchmark.mjs"],
-    "the release receipt binds both the executable MD-1a benchmark and its real-CLI smoke test");
 
   assert.throws(
     () => validateReleaseContext({ packageVersion: "1.8.0", tag: "v1.7.0", clean: true, allowDirty: false }),

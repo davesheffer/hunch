@@ -41,7 +41,7 @@ const changes = (i: Ids): string[][] => [
   ["link", i.dec, "--add-file", `src/${secret}.ts`], ["link", i.con, "--add-file", `src/${secret}.ts`],
   ["remove", i.fnd, "--reason", secret], ["remove", i.dec2, "--reason", secret], ["remove", i.con, "--reason", secret],
   ["supersede", i.dec, "--by", i.dec2], ["challenge", i.con, "--reason", secret],
-  ["replace", i.con, "--with", i.con2, "--reason", secret], ["retire-constraint", i.con, "--reason", secret],
+  ["replace", i.con, "--with", i.con2, "--reason", secret],
   ["repair-ref", i.dec, "--from", "src/pay.ts", "--to", "src/mail.ts"],
 ];
 /** Everything else that writes: it lands with the person, or nowhere. */
@@ -52,7 +52,7 @@ const others = (i: Ids): string[][] => [
   ["record-constraint", `Always ${secret}`, "--scope", "src/pay.ts"], ["record-constraint", `Sometimes ${secret}`, "--scope", "src/pay.ts", "--private"],
   ["record-bug", "--test", secret, "--message", secret], ["runbook", "HEAD~1..HEAD", "--task", secret],
   ["import-adr", "docs/adr"], ["import-hld", "docs/hld.md"], ["capture-comments"], ["derive-rules", "docs/rules.md"],
-  ["repair"], ["repair-provenance"], ["heal"], ["sync", "--force"], ["index"], ["backfill"], ["workspaces", "snapshot"], ["adopt-drafts"],
+  ["repair"], ["repair-provenance"], ["heal"], ["drift", "--resync"], ["sync", "--force"], ["index"], ["backfill"], ["workspaces", "snapshot"], ["adopt-drafts"],
   ["migrate"], ["compact"], ["milestone", secret], ["signoff"], ["wiki", "--private", "--no-llm"], ["wiki", "--no-llm"], ["log"], ["constitution", "bootstrap"],
   ["private", "--sync"], ["shared", "--sync"],
 ];

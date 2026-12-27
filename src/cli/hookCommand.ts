@@ -1727,8 +1727,6 @@ function fileGrounding(root: string, store: HunchStore, provider: HookProvider, 
     ctx.bugs.length ||
     ctx.blast_radius.length ||
     ctx.findings.length ||
-    ctx.landscape?.resources.length ||
-    ctx.landscape?.relationships.length ||
     retired.length ||
     recentTasks.length ||
     docGround;

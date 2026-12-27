@@ -1000,6 +1000,26 @@
       }
     ]
   },
+  "drift --resync": {
+    "tests": [
+      {
+        "file": "test/drift.test.ts",
+        "title": "drift counts the records whose files changed later, --stale lists them, --resync takes the decisions and leaves the rest; none of it fails a gate"
+      },
+      {
+        "file": "test/team-cli-mutator-pump.test.ts",
+        "title": "shared CLI mutators pump their actual home and rejection leaves the next capture live"
+      }
+    ]
+  },
+  "drift --stale": {
+    "tests": [
+      {
+        "file": "test/drift.test.ts",
+        "title": "drift counts the records whose files changed later, --stale lists them, --resync takes the decisions and leaves the rest; none of it fails a gate"
+      }
+    ]
+  },
   "edit --context": {
     "tests": [
       {
@@ -1649,73 +1669,6 @@
   },
   "integrations check --require": {
     "todo": "depends on which external assistant CLIs are installed; not reproducible in a hermetic test"
-  },
-  "landscape adopt --acknowledge-issues": {
-    "todo": "needs a landscape candidate with recorded issues; no flag test builds one yet"
-  },
-  "landscape adopt --all": {
-    "tests": [
-      {
-        "file": "test/landscape-adoption.test.ts",
-        "title": "HLG-2 CLI review stays read-only and adopt persists only the hash-bound reviewed fragment"
-      }
-    ]
-  },
-  "landscape adopt --candidate": {
-    "tests": [
-      {
-        "file": "test/cli-flags-misc.test.ts",
-        "title": "landscape adopt --candidate is refused together with --all"
-      }
-    ]
-  },
-  "landscape adopt --expected": {
-    "tests": [
-      {
-        "file": "test/landscape-adoption.test.ts",
-        "title": "HLG-2 CLI review stays read-only and adopt persists only the hash-bound reviewed fragment"
-      }
-    ]
-  },
-  "landscape adopt --ref": {
-    "tests": [
-      {
-        "file": "test/landscape-adoption.test.ts",
-        "title": "HLG-2 CLI review stays read-only and adopt persists only the hash-bound reviewed fragment"
-      }
-    ]
-  },
-  "landscape adopt --refresh-reviewed": {
-    "tests": [
-      {
-        "file": "test/landscape-adoption.test.ts",
-        "title": "HLG-2 CLI review stays read-only and adopt persists only the hash-bound reviewed fragment"
-      }
-    ]
-  },
-  "landscape adopt --reviewed-by": {
-    "tests": [
-      {
-        "file": "test/landscape-adoption.test.ts",
-        "title": "HLG-2 CLI review stays read-only and adopt persists only the hash-bound reviewed fragment"
-      }
-    ]
-  },
-  "landscape review --json": {
-    "tests": [
-      {
-        "file": "test/landscape-adoption.test.ts",
-        "title": "HLG-2 CLI review stays read-only and adopt persists only the hash-bound reviewed fragment"
-      }
-    ]
-  },
-  "landscape review --ref": {
-    "tests": [
-      {
-        "file": "test/cli-flags-gaps.test.ts",
-        "title": "landscape review --ref inspects the named commit, not HEAD, and refuses a ref that is not a commit"
-      }
-    ]
   },
   "link --add-component": {
     "tests": [
@@ -2702,6 +2655,10 @@
       {
         "file": "test/memory-edit.test.ts",
         "title": "cli:remove then cli:restore round-trip a decision and a constraint; --reason lands in the body only"
+      },
+      {
+        "file": "test/remove-rule-cli.test.ts",
+        "title": "remove on a rule keeps a private constraint and reason out of the public checkout"
       }
     ]
   },
@@ -2894,14 +2851,6 @@
       {
         "file": "test/memory-edit.test.ts",
         "title": "cli:remove a proposed decision and a finding, cli:restore --status picks the reopened state"
-      }
-    ]
-  },
-  "retire-constraint --reason": {
-    "tests": [
-      {
-        "file": "test/retire-constraint-cli.test.ts",
-        "title": "retire-constraint keeps a private constraint and reason out of the public checkout"
       }
     ]
   },
@@ -3505,14 +3454,6 @@
       {
         "file": "test/signoff.test.ts",
         "title": "cli:signoff: lists what is waiting, and without a terminal never asks or answers"
-      }
-    ]
-  },
-  "stale --resync": {
-    "tests": [
-      {
-        "file": "test/team-cli-mutator-pump.test.ts",
-        "title": "shared CLI mutators pump their actual home and rejection leaves the next capture live"
       }
     ]
   },

@@ -1,6 +1,6 @@
 /**
  * Black-box CLI coverage for read-mostly subcommands: `compare`, `firmness`,
- * `footprint`, `fragile`, `impact`, `merge-driver-grounding`, `path`, `reconcile-topics`,
+ * `footprint`, `fragile`, `impact`, `merge-driver-grounding`, `path`, `drift` and its old name `reconcile-topics`,
  * `serve compact` / `serve revoke`, `structure`, `task forget` / `prune` /
  * `rank-eval`, `timeline`, `workspaces list` and retrieval `eval`.
  * One temp git repo (three source files, a short history, a feature branch) after
@@ -257,11 +257,19 @@ test("cli:serve revoke: removes a principal's credential from the config and ref
   refused(["serve", "revoke", "--principal", "agent@rv"], /principal is not configured/);
 });
 
-test("cli:reconcile-topics: clean graph exits 0; two live decisions on one topic exit non-zero naming both", () => {
-  assert.match(ok(["reconcile-topics"]), /No topic collisions/);
+test("cli:drift and its old name reconcile-topics: two live decisions on one topic exit 1 naming both, one is fine", () => {
+  const before = run(["reconcile-topics"]);
+  assert.equal(before.status, 0, before.out);
+  assert.match(before.stdout, /No topic collisions/);
+  assert.doesNotMatch(run(["drift"]).out, /topic-collision/);
   seed((s) => s.json.put("decisions", decision("dec_c_auth_two", { title: "Sessions are verified by an opaque lookup", decision: "Look sessions up per request." })));
+  const drift = run(["drift"]);
+  assert.equal(drift.status, 1, drift.out);
+  assert.match(drift.stdout, /\[topic-collision\] "auth\.sessions" has 2 live decisions: dec_c_auth, dec_c_auth_two\n +Heal: a person decides/);
+  // The docs told people to put the old name in CI and in Git hooks.
   const r = run(["reconcile-topics"]);
   assert.equal(r.status, 1, r.out);
+  assert.match(r.stderr, /^hunch reconcile-topics is part of `hunch drift` now/);
   assert.match(r.stderr, /topic "auth\.sessions"/);
   assert.match(r.stderr, /dec_c_auth\b/);
   assert.match(r.stderr, /dec_c_auth_two/);

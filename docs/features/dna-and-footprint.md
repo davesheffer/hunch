@@ -70,7 +70,7 @@ hunch served
 | --- | --- |
 | Leave `mcp_tools` at its default | The assistant sees only the everyday tools |
 | Keep `quiet_empty` on | Nothing is said when there is nothing to say |
-| Retire rules nobody needs, with `hunch retire-constraint <id>` | Less arrives with every file |
+| Retire rules nobody needs, with `hunch remove <id>` | Less arrives with every file |
 | Give a rule a narrow scope | It arrives only where it matters |
 
 These settings are explained in [Settings](../settings.md).

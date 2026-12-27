@@ -49,10 +49,10 @@ $ hunch drift
 
 | Command | What it does |
 | --- | --- |
-| `hunch drift` | List what doesn't match, rules whose files are all gone included, with what to do about each. Fails when a document or file follows a replaced decision, so it can run in CI |
-| `hunch stale` | Records whose files changed since they were last checked |
+| `hunch drift` | List what doesn't match, rules whose files are all gone and topics with two current decisions included, with what to do about each. Fails for such a topic and when a document or file follows a replaced decision, so it can run in CI |
+| `hunch drift --stale` | Records whose files changed since they were last checked |
+| `hunch drift --resync` | Draft the decisions among those again from their commits, with your assistant |
 | `hunch repair-ref <id> --from old.js --to new.js` | Correct a file name in a decision |
-| `hunch reconcile-topics` | Topics with two current decisions, for example after a merge |
 
 **When you rename a file or a folder,** its rules, decisions and past bugs go with it. They hold for the new name at once, and the commit that renames also corrects the records. When a teammate without Hunch did the renaming, your copy is corrected after the pull. If most of a folder moved to one new place and a file or two stayed, a rule for the folder covers both places from then on. If the files went to several places, Hunch doesn't guess: `hunch sync` names the rule and where its files went, and you say where it belongs.
 

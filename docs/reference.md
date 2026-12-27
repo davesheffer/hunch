@@ -31,7 +31,7 @@ Every command and every assistant tool. To learn what to use when, start with th
 | `--initiator <name>` | Which assistant started this command, so that its account is used for any drafting. |
 | `--cli-config <file>` | A file that describes another assistant's command line. |
 
-These leave in version 2.3 and are not described here: `hunch landscape`, `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.
+These leave in version 2.3 and are not described here: `hunch experiment`, `hunch constitution g2` and `hunch constitution g3`.
 
 ## Set up, update and remove
 
@@ -628,18 +628,6 @@ hunch replace <old> [options]
 | --- | --- |
 | `--with <new>` | The rule that replaces it. |
 | `--reason <text>` | Why. |
-
-### hunch retire-constraint
-
-Retire a rule, so it is no longer checked.
-
-```
-hunch retire-constraint <id> [options]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--reason <text>` | Why. Kept in the commit message, when Hunch makes the commit. |
 
 ### hunch challenge
 
@@ -1532,6 +1520,8 @@ hunch drift [options]
 | --- | --- |
 | `--fail-on <kinds>` | Also fail on these kinds, separated by commas. |
 | `--public-only` | Use only what is committed in this repository, not the shared or private memory. |
+| `--stale` | List every record whose files changed after it was last checked. |
+| `--resync` | Draft the decisions among those again with your assistant. |
 
 ### hunch specs
 
@@ -1545,18 +1535,6 @@ hunch specs [options]
 | --- | --- |
 | `--mark <files...>` | Mark these documents as specs: adds `hunch: spec` at the top. |
 | `--json` | Print the result as JSON, for a program. |
-
-### hunch stale
-
-List records whose files changed since they were last checked.
-
-```
-hunch stale [options]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--resync` | Draft outdated decisions again with your assistant. |
 
 ### hunch index
 
@@ -1597,14 +1575,6 @@ hunch grounding [options]
 | `--force` | With `--refresh`: write it even when a newer Hunch wrote the present one. |
 | `--json` | Print the result as JSON, for a program. |
 | `--quiet` | Print nothing when all is well. |
-
-### hunch reconcile-topics
-
-Find topics with two current decisions.
-
-```
-hunch reconcile-topics
-```
 
 ### hunch repair
 

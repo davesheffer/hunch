@@ -28,7 +28,7 @@ export function edgeId(from: string, to: string, type: string): string {
   return "edge_" + shortHash(`${from}->${to}:${type}`);
 }
 
-/** Stable Engineering Landscape resource identity. The kind remains visible so
+/** Stable resource identity. The kind remains visible so
  * fragments stay useful without a lookup table; the natural key is normalized
  * only where spelling cannot carry meaning (outer whitespace, path separators,
  * and a trailing slash). Kind-specific discovery may apply stricter canonical

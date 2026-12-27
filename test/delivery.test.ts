@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDeliveryEnvelope, CLOSING_REMINDER_PREFIX, deliveryDedupeInput } from "../src/core/delivery.js";
+import { assertDeliveryEnvelope, buildDeliveryEnvelope, contentHash, CLOSING_REMINDER_PREFIX, deliveryDedupeInput } from "../src/core/delivery.js";
 import type { AssembledContext } from "../src/store/hunchStore.js";
 
 const provenance = { source: "human_confirmed", confidence: 1, evidence: [] };
@@ -635,4 +635,42 @@ test("what is recorded for exactly this file keeps its place before rules for ev
   const full = buildDeliveryEnvelope(context({ budget_tokens: 400, constraints: [...general(60, "blocking"), rule("con_warn", ["**"])] as never }), opts);
   assert.equal(full.blocking_overflow, true);
   assert.match(full.text, /… 1 more record\(s\) not shown: hunch_why\("src\/x\.ts"\) lists them/);
+});
+
+const warning = (id: string, scope: string[], confidence = 1) => ({
+  id, type: "architecture", statement: `Constraint ${id} applies here.`, scope, severity: "warning", enforcement: "advisory_v1",
+  match: null, forbids: null, rationale: "", source_decision: null, violations: [], status: "active", valid_to: null,
+  provenance: { source: "human_confirmed", confidence, evidence: [] },
+});
+
+test("architect: a rule for exactly this file goes first among the rules of its severity, and every other kind keeps its place", () => {
+  const order = (scope: string[], confidence: number, others: unknown[]) => buildDeliveryEnvelope(context({
+    target: "src/a/b.ts",
+    constraints: [warning("con_z", scope, confidence), ...others] as never,
+    decisions: [fixtureDecision("dec_kept", "src/a/b.ts", "Keep the seam.", provenance)] as never,
+    findings: [{ id: "fnd_kept", title: "A finding", observation: "Seen.", severity: "low", triage: "open", affected_files: ["src/a/b.ts"], affected_symbols: [], evidence: [], provenance } as never],
+  }), { profile: "architect", commitReachability: () => "reachable" }).delivered.map((item) => `${item.kind}:${item.record_id}`);
+  const kinds = (ids: string[]) => ids.map((id) => id.split(":")[0]);
+  const rules = (ids: string[]) => ids.filter((id) => id.startsWith("constraints:"));
+  for (const confidence of [1, 0.9]) {
+    const direct = order(["src/a/b.ts"], confidence, [warning("con_a", ["src/**"], confidence === 1 ? 1 : 0.95)]);
+    const miss = order(["src/other.ts"], confidence, [warning("con_a", ["src/**"], confidence === 1 ? 1 : 0.95)]);
+    assert.deepEqual(new Set(kinds(direct)), new Set(["constraints", "decisions", "findings"]));
+    assert.deepEqual(kinds(direct), kinds(miss));
+    assert.deepEqual(rules(direct), ["constraints:con_z", "constraints:con_a"]);
+    assert.deepEqual(rules(miss), ["constraints:con_a", "constraints:con_z"]);
+  }
+  assert.deepEqual(order(["src/a/b.ts"], 1, []), order(["src/other.ts"], 1, []), "a single rule moves nothing");
+});
+
+test("a stored delivery is accepted with ranking policy /1 and /2, and refused with an unknown one or changed content", () => {
+  const envelope = buildDeliveryEnvelope(context({ target: "src/a/b.ts", constraints: [warning("con_a", ["src/**"])] as never }));
+  assert.equal(envelope.ranking_policy, "hunch.delivery-profile/1", "Hunch still stamps /1");
+  const reseal = (policy: string) => {
+    const { receipt_id: _id, ...unsigned } = { ...envelope, ranking_policy: policy as never };
+    return { ...unsigned, receipt_id: `hdr_${contentHash(unsigned).slice("sha256:".length, "sha256:".length + 24)}` };
+  };
+  for (const policy of ["hunch.delivery-profile/1", "hunch.delivery-profile/2"]) assert.doesNotThrow(() => assertDeliveryEnvelope(reseal(policy)), policy);
+  assert.throws(() => assertDeliveryEnvelope(reseal("hunch.delivery-profile/9")), /profile policy is unsupported/);
+  assert.throws(() => assertDeliveryEnvelope({ ...envelope, delivered: [] }), /receipt does not match its content/);
 });
