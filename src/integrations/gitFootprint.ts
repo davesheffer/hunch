@@ -9,14 +9,15 @@
  * `auto_commit: "next-commit"` and `index: "local"`, which removes both.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { styleSetting, suggestCommitStyle, type CommitStyle } from "./commitStyle.js";
-import { indexIsLocal, readAutoCommitPolicy, writeConfig, type AutoCommitPolicy } from "../core/config.js";
+import { indexIsLocal, parseConfigText, readAutoCommitPolicy, writeConfig, type AutoCommitPolicy } from "../core/config.js";
 import { graphRetryHeld, noteGraphFailure } from "../core/graphStatus.js";
 import { hunchPaths } from "../core/paths.js";
 import { gitTrackedPaths, gitUntrackCached, isGitRepo, revExists } from "../extractors/git.js";
 import { indexRepo, isExtractorEdge, LanguageUnreadableError } from "../extractors/indexer.js";
+import { resolveDefaultBranch } from "../extractors/workspaces.js";
 import type { HunchStore } from "../store/hunchStore.js";
 import { graphIgnore, ignoreLocalIndex, LOCAL_INDEX_DIRS } from "./gitignore.js";
 import { hasAnyHooks } from "./health.js";
@@ -67,13 +68,32 @@ export function makeIndexLocal(root: string): string[] {
   return tracked;
 }
 
+/** The project's config already says where the graph goes, in any spelling. Throws when unreadable. */
+function graphSettingChosen(root: string): boolean {
+  const file = hunchPaths(root).config;
+  if (!existsSync(file)) return false;
+  const parsed = parseConfigText(readFileSync(file, "utf8"));
+  return !!parsed && typeof parsed === "object" && "index" in parsed;
+}
+
+/** The default branch commits the graph, though this branch doesn't have it. True when git can't say. */
+function defaultBranchHasGraph(root: string): boolean {
+  const branch = resolveDefaultBranch(root);
+  if (!branch) return false;
+  const listed = spawnSync("git", ["ls-tree", "-r", "--name-only", branch.head, "--", ...LOCAL_INDEX_DIRS], { cwd: root, encoding: "utf8", windowsHide: true });
+  return listed.status !== 0 || listed.stdout.trim() !== "";
+}
+
 /** Before the code is read: a graph that isn't in git yet stays out of it. Without this, the first
  *  `hunch index` in a project set up by an older release put megabytes of generated files into a
- *  commit. A graph the project already commits, or already ignores, stays as the team has it. */
+ *  commit. A graph the project already commits (here or on the default branch), or already ignores,
+ *  stays as the team has it. */
 export function keepNewGraphLocal(store: HunchStore, root: string): boolean {
   try {
     if (!isGitRepo(root) || indexIsLocal(hunchPaths(root)) || gitTrackedPaths(root, LOCAL_INDEX_DIRS).length) return false;
-    if (!["none", "clone"].includes(graphIgnore(root)) || localIndexBlocker(store)) return false;
+    if (graphSettingChosen(root) || !["none", "clone"].includes(graphIgnore(root))) return false;
+    if (localIndexBlocker(store) || defaultBranchHasGraph(root)) return false;
+    ignoreLocalIndex(root); // first: if .gitignore can't be written, the config stays as it was
     makeIndexLocal(root);
     return true;
   } catch { return false; } // an unreadable config is reported by the commands that need it

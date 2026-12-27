@@ -229,11 +229,35 @@ export function ensureGitignore(root: string, opts: { upgradeExisting?: boolean 
   const result = appendBlock(root, MARK, ENTRIES, END, upgrade);
   let graph: GitignoreResult | null = null;
   try {
-    if (readConfig(hunchPaths(root)).index === "local" && graphIgnore(root) !== "ignored") graph = appendBlock(root, IDX_MARK, IDX_ENTRIES, IDX_END, upgrade);
+    if (readConfig(hunchPaths(root)).index === "local" && !["ignored", "kept"].includes(graphIgnore(root))) graph = appendBlock(root, IDX_MARK, IDX_ENTRIES, IDX_END, upgrade);
   } catch { /* unreadable config: nothing says the graph is local */ }
   ensureCloneExclude(root);
   if (!graph || graph.action === "unchanged") return result;
   return { ...result, action: result.action === "unchanged" ? graph.action : result.action };
+}
+
+/** Whether an ignore file has a line that brings the code graph back, such as `!.hunch/symbols/`.
+ *  Git names no rule for a file inside a folder brought back, so the files are read directly. */
+function graphBroughtBack(root: string): boolean {
+  const names = (file: string, prefixes: string[]): boolean => {
+    let text: string;
+    try { text = readFileSync(file, "utf8"); } catch { return false; }
+    return text.split("\n").map(cleanLine).some((line) => {
+      if (!line.startsWith("!")) return false;
+      const pattern = line.slice(1);
+      if (/^(\*\*\/)?(symbols|edges)\/?$/.test(pattern)) return true; // no other slash: any depth
+      const anchored = pattern.replace(/^\//, "");
+      return prefixes.some((prefix) => anchored.startsWith(prefix) && /^(\*\*\/)?(symbols|edges)(\/|$)/.test(anchored.slice(prefix.length)));
+    });
+  };
+  const from = (dir: string): string[] => ["**/.hunch/", `${relative(dir, join(root, ".hunch")).split(sep).join("/")}/`];
+  if (names(join(root, ".hunch", ".gitignore"), [""])) return true;
+  const exclude = cloneExcludeFile(root);
+  if (exclude && names(exclude, from(root))) return true;
+  for (let dir = resolve(root); ; dir = dirname(dir)) {
+    if (names(join(dir, ".gitignore"), from(dir))) return true;
+    if (existsSync(join(dir, ".git")) || dirname(dir) === dir) return false;
+  }
 }
 
 /** What git's ignore rules say about the derived code graph. "clone": only Hunch's own lines in this
@@ -245,7 +269,7 @@ export function graphIgnore(root: string): "ignored" | "clone" | "kept" | "none"
   const asked = spawnSync("git", ["check-ignore", "-z", "-v", "--no-index", "--stdin"], {
     cwd: root, encoding: "utf8", windowsHide: true, timeout: GIT_ASK_TIMEOUT_MS, input: [...graph, neighbour].map((path) => `${path}\0`).join(""),
   });
-  if (asked.status !== 0 && asked.status !== 1) return "unknown";
+  if (asked.status !== 0 && asked.status !== 1) return graphBroughtBack(root) ? "kept" : "unknown";
   // Four fields a path: source, line, pattern, path. A path no rule names is left out.
   const fields = (asked.stdout ?? "").split("\0");
   const byPath = new Map<string, { source: string; pattern: string }>();
@@ -253,6 +277,7 @@ export function graphIgnore(root: string): "ignored" | "clone" | "kept" | "none"
   const rules = graph.flatMap((path) => byPath.get(path) ?? []);
   if (rules.some((rule) => rule.pattern.startsWith("!"))) return "kept";
   if (rules.length < graph.length) {
+    if (graphBroughtBack(root)) return "kept";
     // `.hunch/*` with `!.hunch/symbols/`: git names no rule for a file in a folder brought back, but
     // the folder next to it is hidden.
     const beside = byPath.get(neighbour);

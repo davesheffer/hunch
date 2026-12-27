@@ -194,7 +194,13 @@ test("index leaves the graph setting alone where the project already decided", t
   assert.equal(config(tracked).index, undefined);
   assert.doesNotMatch(readFileSync(join(tracked, ".gitignore"), "utf8"), GRAPH_LINES);
 
-  for (const rules of [".hunch/*\n!.hunch/config.json\n", ".hunch/*\n!.hunch/symbols/\n!.hunch/edges/\n"]) {
+  for (const rules of [
+    ".hunch/*\n!.hunch/config.json\n",
+    ".hunch/*\n!.hunch/symbols/\n!.hunch/edges/\n",
+    "!.hunch/symbols/\n!.hunch/edges/\n",
+    "symbols/\n!.hunch/symbols/\n!.hunch/edges/\n",
+    ".hunch/symbols/\n!.hunch/symbols/\n",
+  ]) {
     const root = repo(t);
     mkdirSync(join(root, ".hunch"));
     writeFileSync(join(root, ".hunch", "config.json"), "{}\n");
@@ -204,6 +210,49 @@ test("index leaves the graph setting alone where the project already decided", t
     assert.equal(config(root).index, undefined, rules);
     assert.doesNotMatch(readFileSync(join(root, ".gitignore"), "utf8"), GRAPH_LINES, rules);
   }
+});
+
+test("graphIgnore: a line that brings the graph back counts, one about another folder or overruled later does not", t => {
+  const root = repo(t);
+  mkdirSync(join(root, ".hunch"));
+  const says = (rules: string): string => { writeFileSync(join(root, ".gitignore"), rules); return graphIgnore(root); };
+  for (const rules of ["!/.hunch/symbols/\n", "!**/.hunch/edges\n", "!symbols/\n", "!.hunch/symbols/**\r\n"]) assert.equal(says(rules), "kept", rules);
+  for (const rules of ["!src/symbols/\n", "!/symbols/\n", "!other/.hunch/symbols/\n", "# !.hunch/symbols/\n"]) assert.equal(says(rules), "none", rules);
+  assert.equal(says("!.hunch/symbols/\n.hunch/symbols/\n.hunch/edges/\n"), "ignored");
+  says("");
+  writeFileSync(join(root, ".hunch", ".gitignore"), "!symbols/\n");
+  assert.equal(graphIgnore(root), "kept");
+});
+
+test("a local graph setting does not override the project's line that brings the graph back", t => {
+  for (const rules of [".hunch/*\n!.hunch/symbols/\n!.hunch/edges/\n", "!.hunch/symbols/\n!.hunch/edges/\n"]) {
+    const root = repo(t);
+    mkdirSync(join(root, ".hunch"));
+    writeFileSync(join(root, ".hunch", "config.json"), '{ "index": "local" }\n');
+    writeFileSync(join(root, ".gitignore"), rules);
+    ensureGitignore(root);
+    assert.doesNotMatch(readFileSync(join(root, ".gitignore"), "utf8"), GRAPH_LINES, rules);
+  }
+});
+
+test("index keeps an explicit graph setting, and a graph that only the default branch has", t => {
+  const chosen = repo(t);
+  mkdirSync(join(chosen, ".hunch"));
+  writeFileSync(join(chosen, ".hunch", "config.json"), '{ "index": "committed" }\n');
+  assert.equal(hunch(chosen, "index", "--no-auto-commit").status, 0);
+  assert.equal(config(chosen).index, "committed");
+
+  const root = repo(t);
+  git(root, "branch", "older");
+  mkdirSync(join(root, ".hunch", "symbols"), { recursive: true });
+  writeFileSync(join(root, ".hunch", "symbols", "index.json"), "[]\n");
+  git(root, "add", "-A", "-f");
+  git(root, "commit", "-q", "-m", "graph");
+  git(root, "checkout", "-q", "older");
+  mkdirSync(join(root, ".hunch"), { recursive: true });
+  writeFileSync(join(root, ".hunch", "config.json"), "{}\n");
+  assert.equal(hunch(root, "index", "--no-auto-commit").status, 0);
+  assert.equal(config(root).index, undefined);
 });
 
 test("a project that had the graph's lines only in this clone gets them in .gitignore on the next init", t => {
