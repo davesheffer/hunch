@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.2 — 2026-12-27
+
+The plugin follows the rules of Claude's plugin directory.
+
+- **The plugin's program is split into smaller, readable files**, none over 256 KB. What it does for your project stays the same.
+- **The plugin no longer includes two optional features:** `hunch state`, the client for a state server you run yourself, and the `openai-compat` model endpoint. Both send a key or token to an address you set, and the directory does not allow that in a plugin. In the plugin, `hunch state` says it isn't included; with `openai-compat` selected, drafts are made without a model, and `hunch provider` says why.
+- **The npm package keeps both.** If you use either one, run it from there: `npx @davesheffer/hunch state --help`.
+
 ## 2.4.1 — 2026-12-27
 
 When git leaves the memory behind, Hunch says why.
