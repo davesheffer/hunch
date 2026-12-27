@@ -16,7 +16,7 @@ import { EXIT_PERSON_REQUIRED, personTokenHome, initPersonToken } from "../core/
 import { NOT_CHECKED } from "../integrations/keepOut.js";
 import { renderImpact } from "../core/checkreport.js";
 import { withGraphNote } from "../core/graphStatus.js";
-import { type MemoryHome } from "../integrations/sync.js";
+import { type MemoryHome, bringBackStowed } from "../integrations/sync.js";
 import { claudeImportsAgents, memoryKeptElsewhere, renderHunchSectionAs } from "../integrations/claudemd.js";
 import { classifyGroundingBlock, groundingVariant, describeGroundingFreshness } from "../core/groundingLag.js";
 import { mergeGroundingFile } from "../core/groundingMerge.js";
@@ -156,6 +156,7 @@ export function registerUpkeepCommands(program: Command): void {
             bringRuleFiles(root, store); // git ignores these copies, so a merge may bring them up to date
           } finally { store.close(); }
         } catch { /* hunch sync tries again and says why */ }
+        bringBackStowed(hunchPaths(root).hunch); // records of a worktree whose branch was just merged
       }
       // A hook never rewrites grounding docs: they are tracked, and a merge that leaves tracked files
       // changed stops a merge queue. The post-merge hook, installed ones included, runs this with

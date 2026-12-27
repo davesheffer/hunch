@@ -9,6 +9,7 @@
 - **Memory works with review checks.** A project from before `next-commit` got a separate `hunch: …` commit after each of yours, which a review check refuses because nobody reviewed it. When you run `hunch init` again in such a project, new memory goes along with your next commit instead, reviewed and signed with it. Commit `.hunch/config.json` so your team has it too. `"auto_commit": true` keeps the separate commits, and any other choice you made stays.
 - A separate commit that Hunch makes after yours now has your commit's name and email, not the computer's. Hunch still doesn't sign it, so where commits must be verified, use `next-commit`.
 - **A merge leaves the instruction files alone.** When a merge brought in memory, Hunch updated the numbers in `CLAUDE.md`, `AGENTS.md` and the like right after it. That left changed files behind and stopped merge queues. They now catch up with the next memory commit, or when you run `hunch grounding --refresh`. Hooks that are already installed follow this too.
+- **A merged worktree can be removed.** With `"auto_commit": false`, a record saved in a linked worktree stayed there as an uncommitted file, and `git worktree remove` refused to delete the worktree. Hunch now keeps such a record aside, still reads it, and puts the file in your main checkout after the branch is merged there.
 
 ## 2.4.2 — 2026-12-27
 

@@ -21,7 +21,7 @@ If Hunch adds more than you like, it says so and suggests a better way.
 | **With your next commit** | Hunch makes no commits. New memory joins your next one | Most projects. A new project starts this way |
 | **One per milestone** | One commit when a piece of work is finished, never on the main or a deployment branch | People who want code and memory in separate commits |
 | **After each save** | A commit for every record, never on the main branch | Teams that want each step on its own |
-| **Never** | You commit `.hunch/` yourself | Full control |
+| **Never** | You commit `.hunch/` yourself. A record you leave uncommitted in a linked worktree moves to the main checkout once that branch is merged there, so the worktree can be removed | Full control |
 
 ```console
 $ hunch quiet --apply --style milestones

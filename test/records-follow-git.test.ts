@@ -313,6 +313,40 @@ test("a linked worktree can be removed after a commit, and its record is not los
   assert.equal(r.carried().length, 1);
 });
 
+for (const [name, value] of [["off", false], ["for listed branches only", { branches: ["release"] }]] as const) {
+  test(`with auto_commit ${name}, a linked worktree can be removed and its record returns once after the merge`, async (t) => {
+    const r = repo(t);
+    const config = join(r.root, ".hunch", "config.json");
+    writeFileSync(config, `${JSON.stringify({ ...JSON.parse(readFileSync(config, "utf8")), auto_commit: value }, null, 2)}\n`);
+    r.git("add", "-f", ".hunch/config.json");
+    r.git("commit", "-qm", "chore: settings");
+    const wt = join(r.base, "wt");
+    r.git("worktree", "add", "-q", wt, "-b", "side");
+    writeFileSync(join(wt, "src", "w.ts"), "export const w = 1;\n");
+    execFileSync("git", ["-C", wt, "add", "src"], { env: r.env });
+    execFileSync("git", ["-C", wt, "commit", "-qm", "feat: add w"], { env: r.env, stdio: "ignore" });
+    const hunch = (cwd: string, ...args: string[]): void => {
+      const run = spawnSync(process.execPath, hunchCliArgs(...args), { cwd, env: { ...r.env, HUNCH_SYNC: "1" }, encoding: "utf8" });
+      assert.equal(run.status, 0, run.stderr);
+    };
+    const files = (): string[] => { try { return readdirSync(join(r.root, ".hunch", "decisions")).filter((f) => f.endsWith(".json")); } catch { return []; } };
+    hunch(wt, "sync", "--from-hook", "--quiet");
+    assert.equal(execFileSync("git", ["-C", wt, "status", "--porcelain"], { env: r.env, encoding: "utf8" }), "", "nothing untracked is left in the worktree");
+    r.git("worktree", "remove", wt);
+
+    hunch(r.root, "grounding", "--refresh", "--quiet");
+    assert.deepEqual(files(), [], "not before its work is here");
+    r.git("merge", "-q", "side");
+    hunch(r.root, "grounding", "--refresh", "--quiet");
+    assert.equal(files().length, 1, "the file is back for the person to commit");
+    assert.equal(r.live("w").length, 1);
+
+    rmSync(join(r.root, ".hunch", "decisions", files()[0]!));
+    hunch(r.root, "grounding", "--refresh", "--quiet");
+    assert.deepEqual(files(), [], "a file deleted by hand stays deleted");
+  });
+}
+
 test("a record waiting in the main checkout doesn't stop the merge of worktrees that carry it", async (t) => {
   const r = repo(t);
   await r.work("one");
